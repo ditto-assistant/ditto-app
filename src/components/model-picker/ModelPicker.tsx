@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   CircleAlert,
   Layers,
   Loader2,
@@ -39,23 +40,29 @@ import {
   useUnstarModel,
 } from "@/hooks/useModelCuration"
 import { useModelDataPolicyWarning } from "@/hooks/useModelDataPolicyWarning"
+import { useModelIndex } from "@/hooks/useModelIndex"
 import { useModelProviderQuotes } from "@/hooks/useModelProviderQuotes"
 import { useUser } from "@/hooks/useUser"
-import { msg, T, useT } from "@/i18n"
+import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
-import { groupIntoFamiliesNewestFirst, ModelFamily } from "@/lib/model-families"
+import {
+  compareFamiliesNewestFirst,
+  groupIntoFamiliesNewestFirst,
+  ModelFamily,
+} from "@/lib/model-families"
 import { normalizeReasoningEffortForModel } from "@/lib/model-reasoning"
 import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 import { getPlatformInfo } from "@/lib/platform"
 import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { cn } from "@/lib/utils"
-import { computeEasyModeChips } from "./easy-mode"
+import { computeEasyModeChips, lineOfFamily } from "./easy-mode"
 import { EasyModeChips } from "./EasyModeChips"
 import { FusionPanel } from "./FusionPanel"
 import { KeySelector } from "./KeySelector"
 import {
+  buildCanonicalResolver,
   familyId,
   findPolicyModel,
   getBestAccessibleFlavor,
@@ -67,7 +74,7 @@ import {
   toggleFusionPanelModel,
 } from "./model-picker-utils"
 import { ModelRow } from "./ModelRow"
-import { ReasoningSlider } from "./ReasoningSlider"
+import { ReasoningControl } from "./ReasoningSlider"
 import { RoutingSpectrum } from "./RoutingSpectrum"
 
 export interface ModelPickerFeatures {
@@ -128,57 +135,62 @@ interface PickerSection {
   families: ModelFamily[]
 }
 
+/** One section of the line view: a family with each tier as its own row. */
+interface LineSection {
+  id: string
+  familyKey: string
+  title: string
+  /** The family label, shown next to "Latest" on the first section. */
+  subtitle?: string
+  rows: ModelFamily[]
+}
+
 function isOpenRouterCatalogModel(model: LLMModel) {
   return model.catalogProvider
     ? model.catalogProvider === "openrouter"
     : model.characterClass === "openrouter"
 }
 
+/** One picker row per tier: a single-flavor family named after the model. */
+function tierRow(family: ModelFamily, flavor: LLMModel): ModelFamily {
+  return {
+    ...family,
+    key: `${family.key}:${modelSlug(flavor)}`,
+    name: flavor.index?.displayName || flavor.displayName,
+    flavors: [flavor],
+    inferredFlavorLabels: undefined,
+    aliases: family.aliases?.[flavor.name]
+      ? { [flavor.name]: family.aliases[flavor.name] }
+      : undefined,
+  }
+}
+
+const CONTROL_BUTTON_CLASS =
+  "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+
+const controlButtonState = (active: boolean) =>
+  active
+    ? "border-primary/60 bg-primary/10 text-foreground"
+    : "border-border text-muted-foreground hover:bg-accent hover:text-foreground"
+
 /**
- * The one model picker (CONTRACT §5): search + easy-mode chips + key/routing/
- * fusion controls + reasoning slider above a flat newest-first family list
- * (Starred first). Controlled: it never persists anything itself.
+ * The one model picker (CONTRACT §5, R2.2): search · Keys · Fusion on the
+ * first row, Cheap · Balanced · Fast · Reasoning on the second, product-line
+ * quick picks, then a flat newest-first family list (Starred first) grouped
+ * by model maker with tier/variant pills. Tapping a line chip opens the line
+ * view (Latest family first) on top of the list. Controlled: it never
+ * persists anything itself.
  *
  * Scroll stability: sections/families are memoized from catalog + search +
  * stars only, rows are keyed by stable family objects, and every selection
  * dependent read happens inside `ModelRow` through accessor props, so picking
- * a model re-renders the affected rows in place instead of rebuilding the list.
+ * a model re-renders the affected rows in place instead of rebuilding the
+ * list. The line view overlays the main list (visibility, not unmount) so
+ * going back lands on the same scroll position.
  */
-const NARROW_VIEWPORT_QUERY = "(max-width: 640px)"
-
-/** matchMedia-backed narrow-viewport flag; false where matchMedia is absent (jsdom). */
-function useNarrowViewport() {
-  const media =
-    typeof window !== "undefined" && typeof window.matchMedia === "function"
-      ? window.matchMedia(NARROW_VIEWPORT_QUERY)
-      : null
-  const [narrow, setNarrow] = createSignal(media?.matches ?? false)
-  if (media) {
-    const listener = () => setNarrow(media.matches)
-    media.addEventListener("change", listener)
-    onCleanup(() => media.removeEventListener("change", listener))
-  }
-  return narrow
-}
-
 export const ModelPicker: Component<ModelPickerProps> = (props) => {
   const t = useT()
   const { isMobile } = getPlatformInfo()
-  // On a phone the compact header (keys, routing, fusion, reasoning) would
-  // push the list below the fold, so those controls collapse into a single
-  // "Options" row until asked for. Viewport-driven so desktop browsers
-  // narrowed to phone width behave the same as the native app.
-  const narrowViewport = useNarrowViewport()
-  const [optionsOpen, setOptionsOpen] = createSignal(false)
-  const collapseOptions = () =>
-    variant() === "compact" && (isMobile || narrowViewport())
-  const hasOptions = () =>
-    features().keys ||
-    features().routing ||
-    features().fusion ||
-    features().filters ||
-    features().reasoning
-  const optionsVisible = () => !collapseOptions() || optionsOpen()
   const variant = () => props.variant ?? "compact"
   const features = (): ModelPickerFeatures => ({
     ...DEFAULT_FEATURES,
@@ -207,15 +219,27 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
   const isModelAccessible = (model: LLMModel) =>
     isOpenRouterRoutedModel(model) || model.minimumTier <= accessTier()
 
+  // -------------------------------------------------------------------------
+  // Canonical identity (CONTRACT R2.1/R2.2): stars, panel membership and the
+  // selection all key on the index canonical id so one model reads the same
+  // on every inference provider; legacy stored ids resolve through aliases.
+  // -------------------------------------------------------------------------
+  const modelIndex = useModelIndex()
+  const indexData = () => (modelIndex.isSuccess ? modelIndex.data : undefined)
+  const resolveCanonical = createMemo(() =>
+    buildCanonicalResolver(promptModels(), indexData())
+  )
+  const canonicalOf = (model: LLMModel) => resolveCanonical()(modelSlug(model))
+
   const curation = useModelCuration()
   const starModel = useStarModel()
   const unstarModel = useUnstarModel()
   const starredIds = createMemo(() => {
     const ids = curation.isSuccess ? (curation.data?.starredModelIds ?? []) : []
-    return new Set(ids)
+    const resolve = resolveCanonical()
+    return new Set(ids.map((id) => resolve(id)))
   })
-  const isStarred = (model: LLMModel) =>
-    starredIds().has(modelSlug(model)) || starredIds().has(model.name)
+  const isStarred = (model: LLMModel) => starredIds().has(canonicalOf(model))
 
   const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -240,18 +264,25 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
     return catalogModels().filter((model) => modelMatchesSearch(model, query))
   })
 
-  const allFamilies = createMemo(() =>
-    groupIntoFamiliesNewestFirst(searchedModels())
+  /** Every family in the (unsearched) catalog; drives the quick pick lines. */
+  const catalogFamilies = createMemo(() =>
+    groupIntoFamiliesNewestFirst(catalogModels())
   )
+
+  const allFamilies = createMemo(() => {
+    const query = needle()
+    if (!query) return catalogFamilies()
+    return groupIntoFamiliesNewestFirst(searchedModels(), { search: query })
+  })
 
   const starredFamilies = createMemo(() => {
     if (!features().stars) return []
     const ids = starredIds()
     if (ids.size === 0) return []
-    const models = searchedModels().filter(
-      (model) => ids.has(modelSlug(model)) || ids.has(model.name)
+    const models = searchedModels().filter((model) =>
+      ids.has(canonicalOf(model))
     )
-    return groupIntoFamiliesNewestFirst(models)
+    return groupIntoFamiliesNewestFirst(models, { search: needle() })
   })
 
   const sections = createMemo<PickerSection[]>(() => {
@@ -286,29 +317,103 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
     return byId
   })
 
-  const easyModeChips = createMemo(() => computeEasyModeChips(catalogModels()))
+  const easyModeChips = createMemo(() =>
+    computeEasyModeChips(catalogModels(), catalogFamilies(), indexData())
+  )
+
+  // -------------------------------------------------------------------------
+  // Line view (CONTRACT R2.2): a product line's families newest first, each
+  // tier as its own row. Overlays the main list so its scroll survives.
+  // -------------------------------------------------------------------------
+  const [activeLine, setActiveLine] = createSignal<string | null>(null)
+  let lineScrollRef: HTMLDivElement | undefined
+
+  const openLine = (line: string) => {
+    setActiveLine((current) => (current === line ? null : line))
+    if (lineScrollRef) lineScrollRef.scrollTop = 0
+  }
+  const closeLine = () => setActiveLine(null)
+
+  // Typing a search leaves the line view: results always show in the main list.
+  createEffect(
+    on(
+      needle,
+      (query) => {
+        if (query) setActiveLine(null)
+      },
+      { defer: true }
+    )
+  )
+
+  const lineFamilies = createMemo<ModelFamily[]>(() => {
+    const line = activeLine()
+    if (!line) return []
+    const families = catalogFamilies().filter(
+      (family) => lineOfFamily(family) === line
+    )
+    // Prefer the backend's family order for the line; fall back to release
+    // recency (then generation) for families the index does not know.
+    const order = new Map<string, number>()
+    indexData()
+      ?.lines.find((entry) => entry.line === line)
+      ?.families.forEach((family, index) => order.set(family.familyKey, index))
+    return families.sort((a, b) => {
+      const aOrder = order.get(a.key)
+      const bOrder = order.get(b.key)
+      if (aOrder !== undefined && bOrder !== undefined) return aOrder - bOrder
+      if (aOrder !== undefined) return -1
+      if (bOrder !== undefined) return 1
+      return compareFamiliesNewestFirst(a, b)
+    })
+  })
+
+  const lineSections = createMemo<LineSection[]>(() =>
+    lineFamilies().map((family, index) => ({
+      id: index === 0 ? "latest" : family.key,
+      familyKey: family.key,
+      title: index === 0 ? t(msg("Latest")) : family.name,
+      subtitle: index === 0 ? family.name : undefined,
+      rows: family.flavors.map((flavor) => tierRow(family, flavor)),
+    }))
+  )
 
   const selectedModel = createMemo(() =>
     findPolicyModel(promptModels(), props.value.model)
   )
-  // Prefer the exact catalog entry (by backend name) so a model that several
-  // catalogs expose under one OpenRouter slug is marked selected once.
-  const isSelectedModel = (model: LLMModel) => {
+  const selectedCanonical = createMemo(() => {
     const selected = selectedModel()
-    if (selected) return model.name === selected.name
+    if (selected) return canonicalOf(selected)
+    return props.value.model ? resolveCanonical()(props.value.model) : ""
+  })
+  // One canonical model is marked selected once, whichever provider row the
+  // policy happens to hold (rows already merge providers per canonical id).
+  const isSelectedModel = (model: LLMModel) => {
+    const canonical = selectedCanonical()
+    if (canonical) return canonicalOf(model) === canonical
     return modelMatchesPolicyModel(model, props.value.model)
   }
+  const isPendingModel = (model: LLMModel) => {
+    const pending = props.pendingModel
+    if (!pending) return false
+    return (
+      resolveCanonical()(pending) === canonicalOf(model) ||
+      modelMatchesPolicyModel(model, pending)
+    )
+  }
 
-  // Provider quotes for what is on screen: each family's display flavor plus
-  // the selected model.
+  // Provider quotes for what is on screen: each family's display flavor, the
+  // line view rows and the selected model.
   const quoteSlugs = createMemo(() => {
     const slugs = flatFamilies().map(({ family }) =>
-      modelSlug(
+      canonicalOf(
         getBestAccessibleFlavor(family, accessTier(), isModelAccessible)
       )
     )
+    for (const section of lineSections()) {
+      for (const row of section.rows) slugs.push(canonicalOf(row.flavors[0]))
+    }
     const selected = selectedModel()
-    if (selected) slugs.push(modelSlug(selected))
+    if (selected) slugs.push(canonicalOf(selected))
     return slugs
   })
   const quotes = useModelProviderQuotes(quoteSlugs)
@@ -322,6 +427,8 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
 
   const applyModel = (model: LLMModel) => {
     triggerHaptic(VibrationPatterns.Success)
+    const canonical = canonicalOf(model)
+    const resolve = resolveCanonical()
     emit({
       model: model.name,
       reasoningEffort: normalizeReasoningEffortForModel(
@@ -329,7 +436,7 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
         props.value.reasoningEffort
       ),
       fusionModels: props.value.fusionModels.filter(
-        (slug) => slug !== modelSlug(model) && slug !== model.name
+        (slug) => slug !== model.name && resolve(slug) !== canonical
       ),
     })
     track("model_selected", {
@@ -375,11 +482,15 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
     maybeWarnBeforeModelSelect(model, proceed)
   }
 
+  const isInPanel = (model: LLMModel) =>
+    isInFusionPanel(props.value, model, resolveCanonical())
+
   const togglePanel = (model: LLMModel) => {
     const next = toggleFusionPanelModel(
       props.value,
       model,
-      MAX_FUSION_PANEL_MODELS
+      MAX_FUSION_PANEL_MODELS,
+      resolveCanonical()
     )
     if (!next) {
       toast.error(
@@ -398,9 +509,9 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
   }
 
   const toggleStar = (model: LLMModel) => {
-    const slug = modelSlug(model)
-    if (isStarred(model)) unstarModel.mutate(slug)
-    else starModel.mutate(slug)
+    const canonical = canonicalOf(model)
+    if (isStarred(model)) unstarModel.mutate(canonical)
+    else starModel.mutate(canonical)
   }
 
   const handleLocked = () => {
@@ -444,9 +555,11 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
     if (isMobile) return
     if (event.key === "ArrowDown") {
       event.preventDefault()
+      if (activeLine()) closeLine()
       moveKeyboard(1)
     } else if (event.key === "ArrowUp") {
       event.preventDefault()
+      if (activeLine()) closeLine()
       moveKeyboard(-1)
     } else if (event.key === "Enter") {
       const entry = flatFamilies()[keyboardIndex()]
@@ -460,6 +573,9 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
         return
       }
       selectModel(model)
+    } else if (event.key === "Escape" && activeLine()) {
+      event.preventDefault()
+      closeLine()
     } else if (event.key === "Escape" && keyboardIndex() >= 0) {
       event.preventDefault()
       setKeyboardIndex(-1)
@@ -484,8 +600,8 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
     }
   }
 
-  // Eagerly page the catalog in while the picker is mounted so search and the
-  // easy-mode chips see the whole list without the user scrolling.
+  // Eagerly page the catalog in while the picker is mounted so search, the
+  // quick picks and the line view see the whole list without scrolling.
   createEffect(
     on(
       [hasNextPromptModels, isFetchingNextPromptModels, isLoadingPromptModels],
@@ -514,6 +630,33 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
     sections().length === 0 &&
     !isErrorPromptModels()
 
+  // Accessor params keep `id`/highlight reactive inside the JSX getters.
+  const renderRow = (
+    family: ModelFamily,
+    id?: () => string,
+    highlighted?: () => boolean
+  ) => (
+    <ModelRow
+      id={id?.()}
+      family={family}
+      keyboardHighlighted={highlighted?.()}
+      isSelectedModel={isSelectedModel}
+      fusionMode={() => features().fusion && fusionMode()}
+      isInPanel={isInPanel}
+      isPendingModel={isPendingModel}
+      isStarred={isStarred}
+      showStar={features().stars}
+      userTier={accessTier()}
+      isModelAccessible={isModelAccessible}
+      quotesFor={quotes.quotesFor}
+      onSelect={selectModel}
+      onTogglePanel={togglePanel}
+      onToggleStar={toggleStar}
+      onLocked={handleLocked}
+      onShowDetails={showDetails}
+    />
+  )
+
   return (
     <div
       class={cn(
@@ -524,9 +667,9 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
     >
       <Show when={props.header}>{props.header}</Show>
 
-      {/* Header: search + keys */}
       <div class="flex flex-col gap-2 px-3 pt-3">
-        <div class="flex items-center gap-2">
+        {/* Row 1: search · Keys · Fusion */}
+        <div class="flex items-center gap-2" data-model-picker-primary="true">
           <div class="relative min-w-0 flex-1">
             <Search
               class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
@@ -554,7 +697,7 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
               data-model-picker-search="true"
             />
           </div>
-          <Show when={features().keys && !collapseOptions()}>
+          <Show when={features().keys}>
             <KeySelector
               value={{
                 keyMode: props.value.keyMode,
@@ -563,124 +706,83 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
               onChange={(next) => emit(next)}
             />
           </Show>
-          <Show when={collapseOptions() && hasOptions()}>
+          <Show when={features().fusion}>
             <button
               type="button"
-              aria-expanded={optionsOpen()}
-              aria-controls={`${idPrefix()}-options`}
-              data-model-picker-options-toggle="true"
-              class={cn(
-                "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                optionsOpen()
-                  ? "border-primary/50 bg-primary/10 text-primary"
-                  : "border-border text-muted-foreground hover:bg-accent hover:text-foreground"
+              role="switch"
+              aria-checked={fusionMode()}
+              aria-label={t(msg("Fusion mode"))}
+              title={t(
+                msg("Ask several models at once and synthesize their answers")
               )}
-              onClick={() => setOptionsOpen((open) => !open)}
+              data-fusion-toggle="true"
+              class={cn(CONTROL_BUTTON_CLASS, controlButtonState(fusionMode()))}
+              onClick={toggleFusionMode}
             >
-              <SlidersHorizontal class="h-3.5 w-3.5" aria-hidden="true" />
-              {t(msg("Options"))}
+              <Layers class="h-3.5 w-3.5" aria-hidden="true" />
+              <span class="whitespace-nowrap">
+                {fusionMode() && props.value.fusionModels.length > 0
+                  ? t(msg("Fusion · {{count}}"), {
+                      count: props.value.fusionModels.length,
+                    })
+                  : t(msg("Fusion"))}
+              </span>
             </button>
           </Show>
         </div>
+
+        {/* Row 2: Cheap · Balanced · Fast · Reasoning (· Filters in full) */}
+        <Show
+          when={
+            features().routing || features().reasoning || features().filters
+          }
+        >
+          <div
+            class="flex items-center gap-2 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            data-model-picker-controls="true"
+          >
+            <Show when={features().routing}>
+              <RoutingSpectrum
+                value={props.value.routingMode}
+                onChange={(routingMode: RoutingMode) => emit({ routingMode })}
+              />
+            </Show>
+            <div class="ml-auto flex shrink-0 items-center gap-1.5">
+              <Show when={features().reasoning}>
+                <ReasoningControl
+                  model={selectedModel()}
+                  value={props.value.reasoningEffort}
+                  onChange={(reasoningEffort) => emit({ reasoningEffort })}
+                />
+              </Show>
+              <Show when={features().filters}>
+                <button
+                  type="button"
+                  aria-pressed={filtersOpen()}
+                  aria-controls={`${idPrefix()}-filters`}
+                  aria-label={t(msg("Filters"))}
+                  data-model-filters-toggle="true"
+                  class={cn(
+                    CONTROL_BUTTON_CLASS,
+                    controlButtonState(filtersOpen())
+                  )}
+                  onClick={() => setFiltersOpen((open) => !open)}
+                >
+                  <SlidersHorizontal class="h-3.5 w-3.5" aria-hidden="true" />
+                  {t(msg("Filters"))}
+                </button>
+              </Show>
+            </div>
+          </div>
+        </Show>
 
         <EasyModeChips
           chips={easyModeChips()}
           isSelected={isSelectedModel}
           onSelect={selectModel}
+          activeLine={activeLine}
+          onOpenLine={openLine}
         />
-
-        <div
-          id={`${idPrefix()}-options`}
-          class="contents"
-          hidden={!optionsVisible()}
-        >
-          <Show when={features().keys && collapseOptions()}>
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-xs text-muted-foreground">
-                <T>Provider keys</T>
-              </span>
-              <KeySelector
-                value={{
-                  keyMode: props.value.keyMode,
-                  keyProviders: props.value.keyProviders,
-                }}
-                onChange={(next) => emit(next)}
-              />
-            </div>
-          </Show>
-
-          <Show
-            when={features().routing || features().fusion || features().filters}
-          >
-            <div
-              class="flex items-center gap-2 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-              data-model-picker-controls="true"
-            >
-              <Show when={features().routing}>
-                <RoutingSpectrum
-                  value={props.value.routingMode}
-                  onChange={(routingMode: RoutingMode) => emit({ routingMode })}
-                />
-              </Show>
-              <div class="ml-auto flex shrink-0 items-center gap-1.5">
-                <Show when={features().fusion}>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={fusionMode()}
-                    aria-label={t(msg("Fusion mode"))}
-                    title={t(
-                      msg(
-                        "Ask several models at once and synthesize their answers"
-                      )
-                    )}
-                    data-fusion-toggle="true"
-                    class={cn(
-                      "inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors",
-                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
-                      fusionMode()
-                        ? "border-primary/60 bg-primary/10 text-foreground"
-                        : "border-border text-muted-foreground hover:bg-accent hover:text-foreground"
-                    )}
-                    onClick={toggleFusionMode}
-                  >
-                    <Layers class="h-3.5 w-3.5" aria-hidden="true" />
-                    {t(msg("Fusion"))}
-                  </button>
-                </Show>
-                <Show when={features().filters}>
-                  <button
-                    type="button"
-                    aria-pressed={filtersOpen()}
-                    aria-controls={`${idPrefix()}-filters`}
-                    aria-label={t(msg("Filters"))}
-                    data-model-filters-toggle="true"
-                    class={cn(
-                      "inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors",
-                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      filtersOpen()
-                        ? "border-primary/60 bg-primary/10 text-foreground"
-                        : "border-border text-muted-foreground hover:bg-accent hover:text-foreground"
-                    )}
-                    onClick={() => setFiltersOpen((open) => !open)}
-                  >
-                    <SlidersHorizontal class="h-3.5 w-3.5" aria-hidden="true" />
-                    {t(msg("Filters"))}
-                  </button>
-                </Show>
-              </div>
-            </div>
-          </Show>
-
-          <Show when={features().reasoning}>
-            <ReasoningSlider
-              model={selectedModel()}
-              value={props.value.reasoningEffort}
-              onChange={(reasoningEffort) => emit({ reasoningEffort })}
-            />
-          </Show>
-        </div>
 
         <Show when={features().fusion && fusionMode()}>
           <FusionPanel
@@ -714,111 +816,176 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
         </Show>
       </div>
 
-      {/* List */}
-      <div
-        ref={(el) => (listScrollRef = el)}
-        id={`${idPrefix()}-results`}
-        role="listbox"
-        aria-label={t(msg("Models"))}
-        onScroll={handleListScroll}
-        class="mt-2 min-h-0 flex-1 overflow-y-auto px-2 pb-3"
-        style={{ "-webkit-overflow-scrolling": "touch" }}
-        data-model-list-scroll="true"
-        data-scroll-reset-guard
-      >
-        <For each={sections()}>
-          {(section) => (
-            <section
-              class="mb-2"
-              aria-labelledby={`${idPrefix()}-section-${section.id}`}
-              data-model-picker-section={section.id}
-            >
-              <h3
-                id={`${idPrefix()}-section-${section.id}`}
-                class="sticky top-0 z-10 bg-background/95 px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground backdrop-blur"
-              >
-                {section.title}
-              </h3>
-              <div class="flex flex-col gap-0.5">
-                <For each={section.families}>
-                  {(family) => {
-                    const index = () =>
-                      familyIndexById().get(
-                        `${section.id}:${familyId(family)}`
-                      ) ?? -1
-                    return (
-                      <ModelRow
-                        id={keyboardFamilyId(index())}
-                        family={family}
-                        keyboardHighlighted={keyboardIndex() === index()}
-                        isSelectedModel={isSelectedModel}
-                        fusionMode={() => features().fusion && fusionMode()}
-                        isInPanel={(model) =>
-                          isInFusionPanel(props.value, model)
-                        }
-                        pendingModel={() => props.pendingModel}
-                        isStarred={isStarred}
-                        showStar={features().stars}
-                        userTier={accessTier()}
-                        isModelAccessible={isModelAccessible}
-                        quotesFor={quotes.quotesFor}
-                        onSelect={selectModel}
-                        onTogglePanel={togglePanel}
-                        onToggleStar={toggleStar}
-                        onLocked={handleLocked}
-                        onShowDetails={showDetails}
-                      />
-                    )
-                  }}
-                </For>
-              </div>
-            </section>
+      {/* Lists: the main list stays mounted (and keeps its scroll) under the
+          line view, which overlays it while a line chip is active. */}
+      <div class="relative mt-2 min-h-0 flex-1">
+        <div
+          ref={(el) => (listScrollRef = el)}
+          id={`${idPrefix()}-results`}
+          role="listbox"
+          aria-label={t(msg("Models"))}
+          aria-hidden={activeLine() ? "true" : undefined}
+          onScroll={handleListScroll}
+          class={cn(
+            "h-full min-h-0 overflow-y-auto px-2 pb-3",
+            activeLine() && "invisible"
           )}
-        </For>
+          style={{ "-webkit-overflow-scrolling": "touch" }}
+          data-model-list-scroll="true"
+          data-scroll-reset-guard
+        >
+          <For each={sections()}>
+            {(section) => (
+              <section
+                class="mb-2"
+                aria-labelledby={`${idPrefix()}-section-${section.id}`}
+                data-model-picker-section={section.id}
+              >
+                <h3
+                  id={`${idPrefix()}-section-${section.id}`}
+                  class="sticky top-0 z-10 bg-background/95 px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground backdrop-blur"
+                >
+                  {section.title}
+                </h3>
+                <div class="flex flex-col gap-0.5">
+                  <For each={section.families}>
+                    {(family) => {
+                      const index = () =>
+                        familyIndexById().get(
+                          `${section.id}:${familyId(family)}`
+                        ) ?? -1
+                      return renderRow(
+                        family,
+                        () => keyboardFamilyId(index()),
+                        () => keyboardIndex() === index()
+                      )
+                    }}
+                  </For>
+                </div>
+              </section>
+            )}
+          </For>
 
-        <Show when={isLoadingPromptModels() && sections().length === 0}>
-          <div
-            class="flex items-center justify-center gap-2 px-3 py-8 text-sm text-muted-foreground"
-            role="status"
-            aria-live="polite"
-          >
-            <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-            {t(msg("Loading models…"))}
-          </div>
-        </Show>
-        <Show when={isFetchingNextPromptModels() && sections().length > 0}>
-          <div
-            class="flex items-center justify-center gap-2 px-3 py-2 text-xs text-muted-foreground"
-            role="status"
-            aria-live="polite"
-          >
-            <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            {t(msg("Loading more models…"))}
-          </div>
-        </Show>
-        <Show when={showEmpty()}>
-          <p class="px-3 py-8 text-center text-sm text-muted-foreground">
-            {needle()
-              ? t(msg("No models match “{{query}}”"), {
-                  query: search().trim(),
-                })
-              : t(msg("No models available"))}
-          </p>
-        </Show>
-        <Show when={isErrorPromptModels() && sections().length === 0}>
-          <div class="flex flex-col items-center gap-2 px-3 py-8 text-center text-sm text-muted-foreground">
-            <CircleAlert class="h-5 w-5 text-destructive" aria-hidden="true" />
-            <span>{t(msg("Couldn't load the model catalog."))}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => void refetchPromptModels()}
+          <Show when={isLoadingPromptModels() && sections().length === 0}>
+            <div
+              class="flex items-center justify-center gap-2 px-3 py-8 text-sm text-muted-foreground"
+              role="status"
+              aria-live="polite"
             >
-              <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
-              {t(msg("Retry"))}
-            </Button>
-          </div>
+              <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+              {t(msg("Loading models…"))}
+            </div>
+          </Show>
+          <Show when={isFetchingNextPromptModels() && sections().length > 0}>
+            <div
+              class="flex items-center justify-center gap-2 px-3 py-2 text-xs text-muted-foreground"
+              role="status"
+              aria-live="polite"
+            >
+              <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              {t(msg("Loading more models…"))}
+            </div>
+          </Show>
+          <Show when={showEmpty()}>
+            <p class="px-3 py-8 text-center text-sm text-muted-foreground">
+              {needle()
+                ? t(msg("No models match “{{query}}”"), {
+                    query: search().trim(),
+                  })
+                : t(msg("No models available"))}
+            </p>
+          </Show>
+          <Show when={isErrorPromptModels() && sections().length === 0}>
+            <div class="flex flex-col items-center gap-2 px-3 py-8 text-center text-sm text-muted-foreground">
+              <CircleAlert
+                class="h-5 w-5 text-destructive"
+                aria-hidden="true"
+              />
+              <span>{t(msg("Couldn't load the model catalog."))}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void refetchPromptModels()}
+              >
+                <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
+                {t(msg("Retry"))}
+              </Button>
+            </div>
+          </Show>
+        </div>
+
+        <Show when={activeLine()}>
+          {(line) => (
+            <div
+              ref={(el) => (lineScrollRef = el)}
+              class="absolute inset-0 flex flex-col overflow-y-auto bg-background px-2 pb-3"
+              style={{ "-webkit-overflow-scrolling": "touch" }}
+              role="region"
+              aria-label={t(msg("{{line}} models"), { line: line() })}
+              data-line-view={line()}
+            >
+              <div class="sticky top-0 z-10 flex items-center gap-1 bg-background/95 py-1 backdrop-blur">
+                <button
+                  type="button"
+                  class="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label={t(msg("Back to all models"))}
+                  data-line-back="true"
+                  onClick={closeLine}
+                >
+                  <ArrowLeft class="h-4 w-4" aria-hidden="true" />
+                  {t(msg("All models"))}
+                </button>
+                <h3 class="min-w-0 flex-1 truncate px-1 text-sm font-semibold">
+                  {line()}
+                </h3>
+              </div>
+              <For each={lineSections()}>
+                {(section) => (
+                  <section
+                    class="mb-2"
+                    aria-labelledby={`${idPrefix()}-line-${section.id}`}
+                    data-line-section={section.id}
+                    data-family-key={section.familyKey}
+                  >
+                    <h4
+                      id={`${idPrefix()}-line-${section.id}`}
+                      class="flex items-baseline gap-1.5 px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
+                    >
+                      <span>{section.title}</span>
+                      <Show when={section.subtitle}>
+                        <span class="font-medium normal-case tracking-normal text-foreground">
+                          {section.subtitle}
+                        </span>
+                      </Show>
+                    </h4>
+                    <div class="flex flex-col gap-0.5">
+                      <For each={section.rows}>{(row) => renderRow(row)}</For>
+                    </div>
+                  </section>
+                )}
+              </For>
+              <Show when={lineSections().length === 0}>
+                <div
+                  class="flex items-center justify-center gap-2 px-3 py-8 text-sm text-muted-foreground"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <Show
+                    when={
+                      isLoadingPromptModels() || isFetchingNextPromptModels()
+                    }
+                    fallback={t(msg("No {{line}} models available"), {
+                      line: line(),
+                    })}
+                  >
+                    <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
+                    {t(msg("Loading models…"))}
+                  </Show>
+                </div>
+              </Show>
+            </div>
+          )}
         </Show>
       </div>
 

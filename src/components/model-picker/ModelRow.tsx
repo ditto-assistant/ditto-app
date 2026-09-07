@@ -1,4 +1,13 @@
-import { Check, Info, Loader2, Lock, Plus, Star } from "lucide-solid"
+import {
+  Check,
+  Cpu,
+  Info,
+  Loader2,
+  Lock,
+  Plus,
+  ShieldCheck,
+  Star,
+} from "lucide-solid"
 import { Component, createMemo, For, onCleanup, Show } from "solid-js"
 import { ModelProviderQuote, quoteTotalPerMillion } from "@/api/modelPolicy"
 import type { LLMModel } from "@/api/services"
@@ -18,7 +27,6 @@ import {
   familyId,
   getBestAccessibleFlavor,
   isExpensiveModel,
-  modelMatchesPolicyModel,
   modelSlug,
 } from "./model-picker-utils"
 
@@ -36,7 +44,8 @@ export interface ModelRowProps {
   isSelectedModel: (model: LLMModel) => boolean
   fusionMode: () => boolean
   isInPanel: (model: LLMModel) => boolean
-  pendingModel: () => string | undefined
+  /** True while a save for this model (or an alias of it) is in flight. */
+  isPendingModel: (model: LLMModel) => boolean
   isStarred: (model: LLMModel) => boolean
   showStar: boolean
   userTier: number
@@ -50,9 +59,10 @@ export interface ModelRowProps {
 }
 
 /**
- * One family (e.g. "GPT 5.5") in the picker list: icon, name, provider hint
- * derived from live quotes, variant pills, star and info actions. No reasoning
- * pills — reasoning lives in the slider above the list.
+ * One family (e.g. "GPT-5.6") in the picker list: the model maker's icon, the
+ * family name, a provider hint derived from live quotes (the only place
+ * inference providers appear), tier/variant pills, star and info actions.
+ * Rows never carry provider or reasoning pills.
  */
 export const ModelRow: Component<ModelRowProps> = (props) => {
   const t = useT()
@@ -93,15 +103,14 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
     return !!selected && !!layout?.baseFlavorByProName.has(selected.name)
   }
 
-  const isPendingInFamily = () => {
-    const pending = props.pendingModel()
-    return (
-      !!pending &&
-      props.family.flavors.some((flavor) =>
-        modelMatchesPolicyModel(flavor, pending)
-      )
+  const isPendingInFamily = () =>
+    props.family.flavors.some((flavor) => props.isPendingModel(flavor))
+
+  /** The same model is also served through confidential (TEE) inference. */
+  const confidentialAvailable = () =>
+    (props.family.aliases?.[displayModel().name] ?? [displayModel()]).some(
+      (row) => row.index?.confidential
     )
-  }
 
   const inPanel = () => props.fusionMode() && props.isInPanel(displayModel())
 
@@ -237,7 +246,9 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
             class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted/60 p-1.5"
             aria-hidden="true"
           >
-            {getModelIcon(displayModel().name, props.family.provider)}
+            {getModelIcon(displayModel().name, props.family.provider) ?? (
+              <Cpu class="h-full w-full text-muted-foreground" />
+            )}
           </span>
           <span class="flex min-w-0 flex-1 flex-col gap-0.5">
             <span class="flex min-w-0 items-center gap-1.5">
@@ -286,6 +297,13 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
               </Show>
               <Show when={quoteSummary().hasByok}>
                 <span class="whitespace-nowrap">{t(msg("your key"))}</span>
+              </Show>
+              <Show when={confidentialAvailable()}>
+                <ShieldCheck
+                  class="h-3 w-3 shrink-0"
+                  aria-label={t(msg("Confidential inference available"))}
+                  data-model-row-confidential="true"
+                />
               </Show>
             </span>
           </span>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { DEFAULT_MODEL_POLICY } from "@/api/modelPolicy"
 import type { LLMModel } from "@/api/services"
+import { groupIntoFamiliesNewestFirst } from "@/lib/model-families"
 import { computeEasyModeChips } from "./easy-mode"
 import {
   modelMatchesPolicyModel,
@@ -108,61 +109,114 @@ describe("modelMatchesPolicyModel", () => {
 })
 
 describe("computeEasyModeChips", () => {
-  it("derives Ditto default and the newest GPT / Claude / Gemini", () => {
-    const chips = computeEasyModeChips([
-      model({
-        name: "openai/gpt-5.6-luna",
-        displayName: "GPT-5.6 Luna",
-        releaseTimestamp: 10,
-      }),
-      model({
-        name: "openai/gpt-5.4",
-        displayName: "GPT-5.4",
-        releaseTimestamp: 20,
-      }),
-      model({
-        name: "openai/gpt-5.5",
-        displayName: "GPT-5.5",
-        releaseTimestamp: 30,
-      }),
-      model({ name: "openai/o9", displayName: "o9", releaseTimestamp: 99 }),
-      model({
-        name: "anthropic/claude-sonnet-5",
-        displayName: "Claude Sonnet 5",
-        provider: "anthropic",
-        releaseTimestamp: 5,
-      }),
-      model({
-        name: "anthropic/claude-opus-5",
-        displayName: "Claude Opus 5",
-        provider: "anthropic",
-        releaseTimestamp: 6,
-      }),
-      model({
-        name: "google/gemini-3.5-pro",
-        displayName: "Gemini 3.5 Pro",
-        provider: "google",
-        releaseTimestamp: 7,
-      }),
-      model({
-        name: "google/gemma-4",
-        displayName: "Gemma 4",
-        provider: "google",
-        releaseTimestamp: 70,
-      }),
+  const catalog = [
+    model({
+      name: "openai/gpt-5.6-luna",
+      displayName: "GPT-5.6 Luna",
+      releaseTimestamp: 10,
+    }),
+    model({
+      name: "openai/gpt-5.5",
+      displayName: "GPT-5.5",
+      releaseTimestamp: 30,
+    }),
+    model({
+      name: "anthropic/claude-opus-5",
+      displayName: "Claude Opus 5",
+      provider: "anthropic",
+      releaseTimestamp: 6,
+    }),
+    model({
+      name: "google/gemini-3.5-pro",
+      displayName: "Gemini 3.5 Pro",
+      provider: "google",
+      releaseTimestamp: 7,
+    }),
+    model({
+      name: "google/gemma-4",
+      displayName: "Gemma 4",
+      provider: "google",
+      releaseTimestamp: 70,
+    }),
+  ]
+
+  it("derives Ditto default and the pinned product lines from the catalog", () => {
+    const chips = computeEasyModeChips(
+      catalog,
+      groupIntoFamiliesNewestFirst(catalog),
+      undefined
+    )
+    expect(chips.map((chip) => chip.id)).toEqual([
+      "ditto-default",
+      "line:GPT",
+      "line:Claude",
+      "line:Gemini",
     ])
-    expect(chips.map((chip) => [chip.id, chip.model.name])).toEqual([
-      ["ditto-default", "openai/gpt-5.6-luna"],
-      ["latest-gpt", "openai/gpt-5.5"],
-      ["latest-claude", "anthropic/claude-opus-5"],
-      ["latest-gemini", "google/gemini-3.5-pro"],
-    ])
+    const dittoDefault = chips[0]
+    expect(dittoDefault.kind === "model" && dittoDefault.model.name).toBe(
+      "openai/gpt-5.6-luna"
+    )
   })
 
-  it("omits chips whose vendor is missing from the catalog", () => {
-    const chips = computeEasyModeChips([
-      model({ name: "openai/gpt-5.5", displayName: "GPT-5.5" }),
+  it("takes line order and open-weights lines from the backend index", () => {
+    const chips = computeEasyModeChips(catalog, [], {
+      lines: [
+        {
+          line: "GPT",
+          vendor: "openai",
+          openWeights: false,
+          latestRelease: 30,
+          families: [],
+        },
+        {
+          line: "Claude",
+          vendor: "anthropic",
+          openWeights: false,
+          latestRelease: 6,
+          families: [],
+        },
+        {
+          line: "Gemini",
+          vendor: "google",
+          openWeights: false,
+          latestRelease: 7,
+          families: [],
+        },
+        {
+          line: "Kimi",
+          vendor: "moonshotai",
+          openWeights: true,
+          latestRelease: 50,
+          families: [],
+        },
+        {
+          line: "Qwen",
+          vendor: "qwen",
+          openWeights: true,
+          latestRelease: 40,
+          families: [],
+        },
+      ],
+    })
+    expect(chips.map((chip) => chip.id)).toEqual([
+      "ditto-default",
+      "line:GPT",
+      "line:Claude",
+      "line:Gemini",
+      "line:Kimi",
+      "line:Qwen",
     ])
-    expect(chips.map((chip) => chip.id)).toEqual(["latest-gpt"])
+    const kimi = chips[4]
+    expect(kimi.kind === "line" && kimi.openWeights).toBe(true)
+  })
+
+  it("omits lines missing from the catalog when no index is loaded", () => {
+    const gptOnly = [model({ name: "openai/gpt-5.5", displayName: "GPT-5.5" })]
+    const chips = computeEasyModeChips(
+      gptOnly,
+      groupIntoFamiliesNewestFirst(gptOnly),
+      undefined
+    )
+    expect(chips.map((chip) => chip.id)).toEqual(["line:GPT"])
   })
 })

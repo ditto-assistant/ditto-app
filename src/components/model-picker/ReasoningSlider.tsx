@@ -1,7 +1,14 @@
 import { Brain } from "lucide-solid"
-import { Component, createMemo, For, Show } from "solid-js"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { LLMModel } from "@/api/services"
-import { useT } from "@/i18n"
+import { modalPortalMount } from "@/components/ui/dialog"
+import {
+  Popover,
+  PopoverContent,
+  PopoverPortal,
+  PopoverTrigger,
+} from "@/components/ui/popover"
+import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import type { ReasoningEffort } from "@/types/llm"
 import {
@@ -87,6 +94,65 @@ export const ReasoningSlider: Component<ReasoningSliderProps> = (props) => {
           </For>
         </div>
       </div>
+    </Show>
+  )
+}
+
+/**
+ * Compact "Reasoning · Medium" button that opens the slider in a popover
+ * (CONTRACT R2.2 row 2). Hidden when the selected model has no reasoning
+ * levels, exactly like the slider itself.
+ */
+export const ReasoningControl: Component<ReasoningSliderProps> = (props) => {
+  const t = useT()
+  const [open, setOpen] = createSignal(false)
+  const slider = createMemo(() =>
+    reasoningSliderModel(props.model, props.value)
+  )
+  const levelLabel = () => {
+    const value = slider().value
+    return value ? t(REASONING_SLIDER_LABELS[value]) : ""
+  }
+
+  return (
+    <Show when={slider().stops.length > 1}>
+      <Popover open={open()} onOpenChange={setOpen} placement="bottom-end">
+        <PopoverTrigger
+          class={cn(
+            "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-border px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
+            open() && "border-primary/50 text-foreground",
+            props.class
+          )}
+          aria-label={t(msg("Reasoning effort: {{level}}"), {
+            level: levelLabel(),
+          })}
+          title={t(msg("How hard the model thinks before answering"))}
+          data-reasoning-trigger="true"
+          data-reasoning-level={slider().value}
+          disabled={props.disabled}
+        >
+          <Brain class="h-3.5 w-3.5" aria-hidden="true" />
+          <span class="whitespace-nowrap">
+            {t("Reasoning")}
+            <span aria-hidden="true"> · </span>
+            <span class="text-foreground">{levelLabel()}</span>
+          </span>
+        </PopoverTrigger>
+        <PopoverPortal mount={modalPortalMount()}>
+          <PopoverContent
+            class="z-[60] w-72 max-w-[calc(100vw-1.5rem)] p-3"
+            data-reasoning-popover="true"
+          >
+            <ReasoningSlider
+              model={props.model}
+              value={props.value}
+              onChange={props.onChange}
+              disabled={props.disabled}
+            />
+          </PopoverContent>
+        </PopoverPortal>
+      </Popover>
     </Show>
   )
 }

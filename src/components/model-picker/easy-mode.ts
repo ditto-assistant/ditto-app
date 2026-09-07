@@ -1,101 +1,153 @@
+import type { ModelIndexResponse } from "@/api/modelIndex"
 import type { LLMModel } from "@/api/services"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { msg } from "@/i18n"
+import type { ModelFamily } from "@/lib/model-families"
 
-export type EasyModeChipID =
-  | "ditto-default"
-  | "latest-gpt"
-  | "latest-claude"
-  | "latest-gemini"
+/** Quick-pick ids: `ditto-default` plus one `line:<line>` per product line. */
+export type EasyModeChipID = "ditto-default" | `line:${string}`
 
-export interface EasyModeChip {
-  id: EasyModeChipID
+export interface EasyModeModelChip {
+  kind: "model"
+  id: "ditto-default"
   /** i18n message id (translate with `t()`). */
   label: string
   model: LLMModel
 }
 
-function newest(models: readonly LLMModel[]): LLMModel | undefined {
-  let best: LLMModel | undefined
-  for (const model of models) {
-    if (model.isDisabled) continue
-    if (!best) {
-      best = model
-      continue
-    }
-    const bestStamp = best.releaseTimestamp ?? 0
-    const stamp = model.releaseTimestamp ?? 0
-    if (stamp > bestStamp) best = model
-    else if (
-      stamp === bestStamp &&
-      model.intelligenceLevel > best.intelligenceLevel
-    )
-      best = model
-  }
-  return best
+export interface EasyModeLineChip {
+  kind: "line"
+  id: `line:${string}`
+  /** Product line name, shown verbatim ("GPT", "Claude", "DeepSeek"). */
+  label: string
+  line: string
+  vendor: string
+  openWeights: boolean
 }
 
-function isVendor(model: LLMModel, vendor: string): boolean {
-  const provider = model.provider.toLowerCase()
-  if (provider === vendor) return true
-  const slug = (model.openrouterName || model.name).toLowerCase()
-  return slug.startsWith(`${vendor}/`)
+export type EasyModeChip = EasyModeModelChip | EasyModeLineChip
+
+/** Lines pinned to the front of the chip row (CONTRACT R2.2). */
+const PINNED_LINES = ["GPT", "Claude", "Gemini"]
+
+function pinRank(line: string) {
+  const rank = PINNED_LINES.indexOf(line)
+  return rank === -1 ? PINNED_LINES.length : rank
 }
 
 /**
- * The "easy mode" shortcuts shown above the list (CONTRACT §5): Ditto's
- * default plus the newest GPT / Claude / Gemini in the loaded catalog. Purely
- * derived from catalog data — no hardcoded model ids beyond the app default.
+ * Product line a family belongs to. Indexed families carry `line`; families
+ * grouped by the legacy heuristics (no backend index) are matched by name so
+ * the GPT / Claude / Gemini chips keep working against an older backend.
+ */
+export function lineOfFamily(family: ModelFamily): string | undefined {
+  if (family.line) return family.line
+  const name = family.name.toLowerCase()
+  const provider = family.provider
+  if (
+    (provider === "openai" || provider === "openrouter") &&
+    /(^|\s)(chat)?gpt(\s|-|\d|$)/.test(name)
+  ) {
+    return "GPT"
+  }
+  if (provider === "anthropic" && /claude/.test(name)) return "Claude"
+  if (
+    (provider === "google" || provider === "google-ai") &&
+    /gemini/.test(name)
+  ) {
+    return "Gemini"
+  }
+  return undefined
+}
+
+interface LineDescriptor {
+  line: string
+  vendor: string
+  openWeights: boolean
+  latestRelease: number
+}
+
+/**
+ * Product lines to offer as chips: the backend index order when loaded, else
+ * derived from the loaded families (pinned lines first, then newest release).
+ */
+export function computeLines(
+  families: readonly ModelFamily[],
+  index: ModelIndexResponse | undefined
+): LineDescriptor[] {
+  if (index && index.lines.length > 0) {
+    return index.lines.map((line) => ({
+      line: line.line,
+      vendor: line.vendor,
+      openWeights: line.openWeights,
+      latestRelease: line.latestRelease ?? 0,
+    }))
+  }
+  const byLine = new Map<string, LineDescriptor>()
+  for (const family of families) {
+    const line = lineOfFamily(family)
+    if (!line) continue
+    const openWeights = family.flavors.some(
+      (flavor) => flavor.index?.openWeights
+    )
+    const existing = byLine.get(line)
+    if (existing) {
+      existing.latestRelease = Math.max(
+        existing.latestRelease,
+        family.latestRelease
+      )
+      existing.openWeights = existing.openWeights || openWeights
+    } else {
+      byLine.set(line, {
+        line,
+        vendor: family.provider,
+        openWeights,
+        latestRelease: family.latestRelease,
+      })
+    }
+  }
+  return [...byLine.values()].sort(
+    (a, b) =>
+      pinRank(a.line) - pinRank(b.line) || b.latestRelease - a.latestRelease
+  )
+}
+
+/**
+ * The quick picks shown above the list (CONTRACT R2.2): Ditto's default, then
+ * one chip per product line ("GPT", "Claude", "Gemini", then open-weights
+ * lines). Lines come from `/api/v5/models/index`; nothing is hardcoded beyond
+ * the app default and the pinned order.
  */
 export function computeEasyModeChips(
-  models: readonly LLMModel[]
+  models: readonly LLMModel[],
+  families: readonly ModelFamily[],
+  index: ModelIndexResponse | undefined
 ): EasyModeChip[] {
   const chips: EasyModeChip[] = []
-  const seen = new Set<string>()
-  const push = (id: EasyModeChipID, label: string, model?: LLMModel) => {
-    if (!model || seen.has(model.name)) return
-    seen.add(model.name)
-    chips.push({ id, label, model })
-  }
 
   const dittoDefault =
     models.find((model) => model.name === DEFAULT_PREFERENCES.mainModel) ??
     models.find(
       (model) => model.openrouterName === DEFAULT_PREFERENCES.mainModel
     )
-  push("ditto-default", msg("Ditto default"), dittoDefault)
+  if (dittoDefault) {
+    chips.push({
+      kind: "model",
+      id: "ditto-default",
+      label: msg("Ditto default"),
+      model: dittoDefault,
+    })
+  }
 
-  push(
-    "latest-gpt",
-    msg("Latest GPT"),
-    newest(
-      models.filter(
-        (model) =>
-          isVendor(model, "openai") &&
-          /\bgpt\b|^gpt/i.test(model.displayName.replaceAll("-", " ")) &&
-          model.name !== dittoDefault?.name
-      )
-    )
-  )
-  push(
-    "latest-claude",
-    msg("Latest Claude"),
-    newest(
-      models.filter(
-        (model) =>
-          isVendor(model, "anthropic") && /claude/i.test(model.displayName)
-      )
-    )
-  )
-  push(
-    "latest-gemini",
-    msg("Latest Gemini"),
-    newest(
-      models.filter(
-        (model) =>
-          isVendor(model, "google") && /gemini/i.test(model.displayName)
-      )
-    )
-  )
+  for (const line of computeLines(families, index)) {
+    chips.push({
+      kind: "line",
+      id: `line:${line.line}`,
+      label: line.line,
+      line: line.line,
+      vendor: line.vendor,
+      openWeights: line.openWeights,
+    })
+  }
   return chips
 }

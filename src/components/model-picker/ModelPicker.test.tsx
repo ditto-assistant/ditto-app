@@ -2,7 +2,9 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ModelIndexResponse } from "@/api/modelIndex"
 import { DEFAULT_MODEL_POLICY, type ModelPolicy } from "@/api/modelPolicy"
+import type { ModelIndexEntry } from "@/api/schemas/model"
 import type { LLMModel } from "@/api/services"
 
 const mocks = vi.hoisted(() => ({
@@ -19,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   starMutate: vi.fn(),
   unstarMutate: vi.fn(),
   quotes: {} as Record<string, unknown[]>,
+  modelIndex: { lines: [] } as ModelIndexResponse,
   platformInfo: { isMobile: false, isTablet: false },
   keyProviders: [
     { id: "openai", displayName: "OpenAI", category: "llm" },
@@ -36,9 +39,12 @@ vi.mock("lucide-solid", () => {
     <svg {...props} />
   )
   return {
+    ArrowLeft: Icon,
     Brain: Icon,
     Check: Icon,
+    ChevronRight: Icon,
     CircleAlert: Icon,
+    Cpu: Icon,
     Gauge: Icon,
     Info: Icon,
     KeyRound: Icon,
@@ -49,6 +55,7 @@ vi.mock("lucide-solid", () => {
     Plus: Icon,
     RefreshCw: Icon,
     Search: Icon,
+    ShieldCheck: Icon,
     SlidersHorizontal: Icon,
     Sparkles: Icon,
     Star: Icon,
@@ -103,6 +110,16 @@ vi.mock("@/hooks/useModelCuration", () => ({
   }),
   useStarModel: () => ({ mutate: mocks.starMutate }),
   useUnstarModel: () => ({ mutate: mocks.unstarMutate }),
+}))
+
+vi.mock("@/hooks/useModelIndex", () => ({
+  useModelIndex: () => ({
+    isSuccess: true,
+    isPending: false,
+    get data() {
+      return mocks.modelIndex
+    },
+  }),
 }))
 
 vi.mock("@/hooks/useModelDataPolicyWarning", () => ({
@@ -232,6 +249,255 @@ const catalog = () => [
   }),
 ]
 
+/** Backend index entry (CONTRACT R2.1) for the indexed-catalog tests. */
+function indexEntry(
+  overrides: Partial<ModelIndexEntry> & {
+    canonicalId: string
+    familyKey: string
+    familyLabel: string
+  }
+): ModelIndexEntry {
+  const [vendor] = overrides.canonicalId.split("/")
+  return {
+    vendor,
+    line: overrides.familyLabel.split(/[-\s]/)[0],
+    generation: "",
+    tier: "",
+    tierLabel: "",
+    tierRank: 0,
+    variants: [],
+    size: "",
+    snapshot: "",
+    confidential: false,
+    openWeights: false,
+    displayName: overrides.canonicalId,
+    ...overrides,
+  }
+}
+
+const GPT6 = {
+  familyKey: "openai/gpt-6",
+  familyLabel: "GPT-6",
+  generation: "6",
+}
+const GPT56 = {
+  familyKey: "openai/gpt-5.6",
+  familyLabel: "GPT-5.6",
+  generation: "5.6",
+}
+const GPT55 = {
+  familyKey: "openai/gpt-5.5",
+  familyLabel: "GPT-5.5",
+  generation: "5.5",
+}
+const CLAUDE5 = {
+  familyKey: "anthropic/claude-5",
+  familyLabel: "Claude 5",
+  generation: "5",
+}
+
+/**
+ * A catalog where the same model is exposed by several inference providers
+ * (OpenRouter, GM, Engy) and a dated snapshot, all carrying the backend index.
+ */
+const indexedCatalog = () => [
+  model({
+    name: "openai/gpt-5.6-luna",
+    displayName: "GPT-5.6 Luna",
+    releaseTimestamp: 560,
+    maxReasoningLevel: 3,
+    index: indexEntry({
+      ...GPT56,
+      canonicalId: "openai/gpt-5.6-luna",
+      tier: "luna",
+      tierLabel: "Luna",
+      tierRank: 1,
+      displayName: "GPT-5.6 Luna",
+    }),
+  }),
+  model({
+    name: "gm/gpt-5.6-luna",
+    openrouterName: undefined,
+    displayName: "GPT-5.6 Luna",
+    provider: "gm",
+    catalogProvider: "gm",
+    characterClass: "gm",
+    modelFlavor: "Frontier",
+    releaseTimestamp: 560,
+    index: indexEntry({
+      ...GPT56,
+      canonicalId: "openai/gpt-5.6-luna",
+      tier: "luna",
+      tierLabel: "Luna",
+      tierRank: 1,
+      displayName: "GPT-5.6 Luna",
+    }),
+  }),
+  model({
+    name: "engy/gpt-5.6-luna",
+    openrouterName: undefined,
+    displayName: "GPT-5.6 Luna",
+    provider: "engy",
+    catalogProvider: "engy",
+    characterClass: "engy",
+    modelFlavor: "Engy",
+    releaseTimestamp: 560,
+    index: indexEntry({
+      ...GPT56,
+      canonicalId: "openai/gpt-5.6-luna",
+      tier: "luna",
+      tierLabel: "Luna",
+      tierRank: 1,
+      confidential: true,
+      displayName: "GPT-5.6 Luna",
+    }),
+  }),
+  model({
+    name: "openai/gpt-5.6-sol",
+    displayName: "GPT-5.6 Sol",
+    releaseTimestamp: 560,
+    index: indexEntry({
+      ...GPT56,
+      canonicalId: "openai/gpt-5.6-sol",
+      tier: "sol",
+      tierLabel: "Sol",
+      tierRank: 3,
+      displayName: "GPT-5.6 Sol",
+    }),
+  }),
+  model({
+    name: "openai/gpt-5.6-terra",
+    displayName: "GPT-5.6 Terra",
+    releaseTimestamp: 560,
+    index: indexEntry({
+      ...GPT56,
+      canonicalId: "openai/gpt-5.6-terra",
+      tier: "terra",
+      tierLabel: "Terra",
+      tierRank: 2,
+      displayName: "GPT-5.6 Terra",
+    }),
+  }),
+  model({
+    name: "openai/gpt-6-astra",
+    displayName: "GPT-6 Astra",
+    releaseTimestamp: 600,
+    index: indexEntry({
+      ...GPT6,
+      canonicalId: "openai/gpt-6-astra",
+      tier: "astra",
+      tierLabel: "Astra",
+      tierRank: 4,
+      displayName: "GPT-6 Astra",
+    }),
+  }),
+  model({
+    name: "openai/gpt-6-astra-pro",
+    displayName: "GPT-6 Astra Pro",
+    releaseTimestamp: 600,
+    index: indexEntry({
+      ...GPT6,
+      canonicalId: "openai/gpt-6-astra-pro",
+      tier: "astra",
+      tierLabel: "Astra",
+      tierRank: 4,
+      variants: ["pro"],
+      displayName: "GPT-6 Astra Pro",
+    }),
+  }),
+  model({
+    name: "openai/gpt-5.5-pro",
+    displayName: "GPT-5.5 Pro",
+    releaseTimestamp: 550,
+    index: indexEntry({
+      ...GPT55,
+      canonicalId: "openai/gpt-5.5-pro",
+      tier: "pro",
+      tierLabel: "Pro",
+      tierRank: 4,
+      displayName: "GPT-5.5 Pro",
+    }),
+  }),
+  model({
+    name: "openai/gpt-5.5-pro-2026-04-23",
+    displayName: "GPT-5.5 Pro (2026-04-23)",
+    releaseTimestamp: 550,
+    index: indexEntry({
+      ...GPT55,
+      canonicalId: "openai/gpt-5.5-pro",
+      tier: "pro",
+      tierLabel: "Pro",
+      tierRank: 4,
+      snapshot: "2026-04-23",
+      displayName: "GPT-5.5 Pro",
+    }),
+  }),
+  model({
+    name: "anthropic/claude-opus-5",
+    displayName: "Claude Opus 5",
+    provider: "anthropic",
+    releaseTimestamp: 500,
+    index: indexEntry({
+      ...CLAUDE5,
+      canonicalId: "anthropic/claude-opus-5",
+      tier: "opus",
+      tierLabel: "Opus",
+      tierRank: 3,
+      displayName: "Claude Opus 5",
+    }),
+  }),
+]
+
+const indexedTree = (): ModelIndexResponse => ({
+  lines: [
+    {
+      line: "GPT",
+      vendor: "openai",
+      openWeights: false,
+      latestRelease: 600,
+      families: [
+        { ...GPT6, latestRelease: 600, models: [] },
+        { ...GPT56, latestRelease: 560, models: [] },
+        {
+          ...GPT55,
+          latestRelease: 550,
+          models: [
+            {
+              canonicalId: "openai/gpt-5.5-pro",
+              displayName: "GPT-5.5 Pro",
+              tier: "pro",
+              tierLabel: "Pro",
+              tierRank: 4,
+              variants: [],
+              size: "",
+              confidential: false,
+              releaseTimestamp: 550,
+              providers: [
+                { provider: "openrouter", id: "openai/gpt-5.5-pro" },
+                { provider: "openai", id: "gpt-5.5-pro-2026-04-23" },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      line: "Claude",
+      vendor: "anthropic",
+      openWeights: false,
+      latestRelease: 500,
+      families: [{ ...CLAUDE5, latestRelease: 500, models: [] }],
+    },
+    {
+      line: "DeepSeek",
+      vendor: "deepseek",
+      openWeights: true,
+      latestRelease: 400,
+      families: [],
+    },
+  ],
+})
+
 function Harness(
   props: Partial<ModelPickerProps> & {
     initial?: ModelPolicy
@@ -268,6 +534,7 @@ describe("ModelPicker", () => {
     mocks.promptModels = catalog()
     mocks.starredModelIds = []
     mocks.quotes = {}
+    mocks.modelIndex = { lines: [] }
     Object.assign(mocks.platformInfo, { isMobile: false, isTablet: false })
     Object.defineProperty(Element.prototype, "scrollIntoView", {
       configurable: true,
@@ -376,22 +643,182 @@ describe("ModelPicker", () => {
     ).toBeNull()
   })
 
-  it("computes easy-mode chips from the catalog and selects on tap", () => {
+  it("offers product-line chips and opens the line view without losing the list", () => {
     const onChange = vi.fn()
     const { container } = render(() => <Harness onChangeSpy={onChange} />)
     const chips = Array.from(
       container.querySelectorAll<HTMLElement>("[data-easy-mode-chip]")
     ).map((chip) => chip.getAttribute("data-easy-mode-chip"))
+    // No index loaded: lines fall back to the GPT / Claude / Gemini heuristics.
     expect(chips).toEqual([
       "ditto-default",
-      "latest-gpt",
-      "latest-claude",
-      "latest-gemini",
+      "line:GPT",
+      "line:Claude",
+      "line:Gemini",
+    ])
+    const list = container.querySelector<HTMLElement>(
+      "[data-model-list-scroll='true']"
+    )!
+    const before = rows(list)
+    list.scrollTop = 120
+
+    fireEvent.click(
+      container.querySelector("[data-easy-mode-chip='line:Gemini']")!
+    )
+    const view = container.querySelector<HTMLElement>("[data-line-view]")!
+    expect(view).toHaveAttribute("data-line-view", "Gemini")
+    expect(list.getAttribute("aria-hidden")).toBe("true")
+    const lineRows = rows(view)
+    expect(lineRows).toHaveLength(1)
+    expect(lineRows[0].querySelector("[data-model-name]")).toHaveAttribute(
+      "data-model-name",
+      "google/gemini-3.5-pro"
+    )
+    // Selecting stays in the line view.
+    fireEvent.click(lineRows[0].querySelector("button[data-model-name]")!)
+    expect(onChange.mock.calls[0][0].model).toBe("google/gemini-3.5-pro")
+    expect(container.querySelector("[data-line-view]")).not.toBeNull()
+    expect(lineRows[0]).toHaveAttribute("data-selected", "true")
+
+    // Back keeps the main list's DOM (and therefore its scroll position).
+    fireEvent.click(container.querySelector("[data-line-back]")!)
+    expect(container.querySelector("[data-line-view]")).toBeNull()
+    expect(list.getAttribute("aria-hidden")).toBeNull()
+    expect(list.scrollTop).toBe(120)
+    rows(list).forEach((row, index) => expect(row).toBe(before[index]))
+  })
+
+  it("groups indexed rows by model maker with tier pills and no provider pills", () => {
+    mocks.promptModels = indexedCatalog()
+    mocks.modelIndex = indexedTree()
+    const { container } = render(() => (
+      <Harness
+        initial={{ ...DEFAULT_MODEL_POLICY, model: "gm/gpt-5.6-luna" }}
+      />
+    ))
+    expect(
+      rows(container).map((row) => row.getAttribute("data-family-id"))
+    ).toEqual([
+      "openai/gpt-6",
+      "openai/gpt-5.6",
+      "openai/gpt-5.5",
+      "anthropic/claude-5",
+    ])
+    const gpt56 = rows(container)[1]
+    // The GM and Engy rows merged into the OpenRouter representative; the
+    // policy pointing at the GM id still marks the merged row selected.
+    expect(gpt56).toHaveAttribute("data-selected", "true")
+    expect(gpt56.querySelector("[data-model-name]")).toHaveAttribute(
+      "data-model-name",
+      "openai/gpt-5.6-luna"
+    )
+    expect(
+      Array.from(gpt56.querySelectorAll("[data-model-flavor]")).map(
+        (pill) => pill.textContent
+      )
+    ).toEqual(["Luna", "Terra", "Sol"])
+    expect(gpt56.textContent).not.toMatch(/Frontier|Engy|OpenAI/)
+    expect(gpt56.querySelector("[data-model-row-confidential]")).not.toBeNull()
+    // GPT-6: Astra then the stacked Pro variant.
+    expect(
+      Array.from(
+        rows(container)[0].querySelectorAll("[data-model-flavor]")
+      ).map((pill) => pill.textContent)
+    ).toEqual(["Astra", "Astra Pro"])
+    // The dated snapshot folds into GPT-5.5 Pro (one flavor, no pills).
+    expect(
+      rows(container)[2].querySelectorAll("[data-model-flavor]")
+    ).toHaveLength(0)
+    expect(
+      container.querySelectorAll(
+        "[data-model-name='openai/gpt-5.5-pro-2026-04-23']"
+      )
+    ).toHaveLength(0)
+  })
+
+  it("surfaces a dated snapshot only when the search matches its date", () => {
+    mocks.promptModels = indexedCatalog()
+    const { container } = render(() => <Harness />)
+    fireEvent.input(screen.getByPlaceholderText("Search models"), {
+      target: { value: "2026-04" },
+    })
+    const matches = rows(container)
+    expect(matches).toHaveLength(1)
+    expect(matches[0].querySelector("[data-model-name]")).toHaveAttribute(
+      "data-model-name",
+      "openai/gpt-5.5-pro-2026-04-23"
+    )
+  })
+
+  it("keys stars on the canonical id and matches legacy stored ids", () => {
+    mocks.promptModels = indexedCatalog()
+    mocks.modelIndex = indexedTree()
+    // A star saved before the index existed, under the GM id, and one saved
+    // under a snapshot id that only the index tree knows about.
+    mocks.starredModelIds = ["gm/gpt-5.6-luna", "gpt-5.5-pro-2026-04-23"]
+    const { container } = render(() => <Harness />)
+    const starred = container.querySelector<HTMLElement>(
+      "[data-model-picker-section='starred']"
+    )!
+    expect(
+      rows(starred).map((row) => row.getAttribute("data-family-id"))
+    ).toEqual(["openai/gpt-5.6", "openai/gpt-5.5"])
+    const luna = rows(starred)[0]
+    expect(luna.querySelector("[data-model-row-star]")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    fireEvent.click(luna.querySelector("[data-model-row-star]")!)
+    expect(mocks.unstarMutate).toHaveBeenCalledWith("openai/gpt-5.6-luna")
+    const claude = rows(container).find(
+      (row) => row.getAttribute("data-family-id") === "anthropic/claude-5"
+    )!
+    fireEvent.click(claude.querySelector("[data-model-row-star]")!)
+    expect(mocks.starMutate).toHaveBeenCalledWith("anthropic/claude-opus-5")
+  })
+
+  it("line view lists the newest family first with one row per tier", () => {
+    mocks.promptModels = indexedCatalog()
+    mocks.modelIndex = indexedTree()
+    const { container } = render(() => <Harness />)
+    const chips = Array.from(
+      container.querySelectorAll<HTMLElement>("[data-easy-mode-chip]")
+    ).map((chip) => chip.getAttribute("data-easy-mode-chip"))
+    // Lines come from the index tree, open-weights lines after the pinned ones.
+    expect(chips).toEqual([
+      "ditto-default",
+      "line:GPT",
+      "line:Claude",
+      "line:DeepSeek",
     ])
     fireEvent.click(
-      container.querySelector("[data-easy-mode-chip='latest-gemini']")!
+      container.querySelector("[data-easy-mode-chip='line:GPT']")!
     )
-    expect(onChange.mock.calls[0][0].model).toBe("google/gemini-3.5-pro")
+    const sections = Array.from(
+      container.querySelectorAll<HTMLElement>(
+        "[data-line-view] [data-line-section]"
+      )
+    )
+    expect(
+      sections.map((section) => section.getAttribute("data-line-section"))
+    ).toEqual(["latest", "openai/gpt-5.6", "openai/gpt-5.5"])
+    expect(sections[0]).toHaveAttribute("data-family-key", "openai/gpt-6")
+    expect(sections[0]).toHaveTextContent("Latest")
+    expect(sections[0]).toHaveTextContent("GPT-6")
+    expect(
+      rows(sections[0]).map((row) =>
+        row.querySelector("[data-model-name]")?.getAttribute("data-model-name")
+      )
+    ).toEqual(["openai/gpt-6-astra", "openai/gpt-6-astra-pro"])
+    expect(
+      rows(sections[1]).map((row) =>
+        row.querySelector("[data-model-name]")?.getAttribute("data-model-name")
+      )
+    ).toEqual([
+      "openai/gpt-5.6-luna",
+      "openai/gpt-5.6-terra",
+      "openai/gpt-5.6-sol",
+    ])
   })
 
   it("toggles fusion mode and adds models to the panel (≤5)", () => {
@@ -432,26 +859,38 @@ describe("ModelPicker", () => {
         }}
       />
     ))
-    const slider = container.querySelector<HTMLInputElement>(
+    const trigger = container.querySelector<HTMLElement>(
+      "[data-reasoning-trigger]"
+    )!
+    expect(trigger).toHaveTextContent("Reasoning")
+    expect(trigger).toHaveTextContent("Medium")
+    expect(trigger).toHaveAttribute("data-reasoning-level", "medium")
+    // The slider lives in a popover opened from the button.
+    expect(document.querySelector("[data-reasoning-slider]")).toBeNull()
+    fireEvent.click(trigger)
+    const slider = document.querySelector<HTMLInputElement>(
       "[data-reasoning-slider] input[type='range']"
     )!
+    expect(slider).not.toBeNull()
     // GPT-5.5 via OpenRouter accepts the full scale: minimal … xhigh.
     expect(slider.max).toBe("4")
     expect(slider.value).toBe("2")
     fireEvent.input(slider, { target: { value: "4" } })
     expect(onChange.mock.calls[0][0].reasoningEffort).toBe("xhigh")
     expect(
-      container.querySelector("[data-reasoning-slider-value]")
+      document.querySelector("[data-reasoning-slider-value]")
     ).toHaveAttribute("data-reasoning-slider-value", "xhigh")
+    expect(trigger).toHaveTextContent("Extra high")
   })
 
-  it("hides the reasoning slider for models without reasoning", () => {
+  it("hides the reasoning button for models without reasoning", () => {
     const { container } = render(() => (
       <Harness
         initial={{ ...DEFAULT_MODEL_POLICY, model: "anthropic/claude-opus-5" }}
       />
     ))
-    expect(container.querySelector("[data-reasoning-slider]")).toBeNull()
+    expect(container.querySelector("[data-reasoning-trigger]")).toBeNull()
+    expect(document.querySelector("[data-reasoning-slider]")).toBeNull()
   })
 
   it("changes routing mode through the segmented control", () => {
@@ -503,50 +942,47 @@ describe("ModelPicker", () => {
     ).toEqual(["openai:GPT-5.5", "openai:GPT-5.6 Luna"])
   })
 
-  it("collapses the compact header controls into an Options row on mobile", () => {
+  it("keeps both control rows visible on mobile with no Options menu", () => {
     Object.assign(mocks.platformInfo, { isMobile: true })
     const { container } = render(() => <Harness variant="compact" />)
-    const toggle = container.querySelector<HTMLElement>(
-      "[data-model-picker-options-toggle]"
-    )!
-    expect(toggle).toBeInTheDocument()
-    expect(toggle).toHaveAttribute("aria-expanded", "false")
-    // Routing, fusion, keys and the reasoning slider stay out of the way of
-    // the list until asked for; the search box and easy-mode chips remain.
-    const options = container.querySelector<HTMLElement>(
-      `#${toggle.getAttribute("aria-controls")}`
-    )!
-    expect(options.hidden).toBe(true)
-    expect(screen.getByPlaceholderText("Search models")).toBeInTheDocument()
-    expect(rows(container).length).toBeGreaterThan(0)
-
-    fireEvent.click(toggle)
-    expect(toggle).toHaveAttribute("aria-expanded", "true")
-    expect(options.hidden).toBe(false)
-    expect(container.querySelector("[data-routing-spectrum]")).not.toBeNull()
-    expect(container.querySelector("[data-fusion-toggle]")).not.toBeNull()
     expect(
-      container.querySelector("[data-key-selector-trigger]")
-    ).not.toBeNull()
+      container.querySelector("[data-model-picker-options-toggle]")
+    ).toBeNull()
+    expect(container.textContent).not.toMatch(/Options/)
+    // Row 1: search · Keys · Fusion. Row 2: routing · Reasoning.
+    const primary = container.querySelector<HTMLElement>(
+      "[data-model-picker-primary]"
+    )!
+    expect(primary.querySelector("[data-model-picker-search]")).not.toBeNull()
+    expect(primary.querySelector("[data-key-selector-trigger]")).not.toBeNull()
+    expect(primary.querySelector("[data-fusion-toggle]")).not.toBeNull()
+    const controls = container.querySelector<HTMLElement>(
+      "[data-model-picker-controls]"
+    )!
+    expect(controls.querySelector("[data-routing-spectrum]")).not.toBeNull()
+    expect(controls.querySelector("[data-reasoning-trigger]")).not.toBeNull()
+    expect(container.querySelector("[data-easy-mode-chips]")).not.toBeNull()
+    expect(rows(container).length).toBeGreaterThan(0)
   })
 
-  it("keeps the header controls inline on desktop and in the full variant", () => {
-    const compact = render(() => <Harness variant="compact" />)
-    expect(
-      compact.container.querySelector("[data-model-picker-options-toggle]")
-    ).toBeNull()
-    expect(
-      compact.container.querySelector("[data-routing-spectrum]")
-    ).not.toBeNull()
-    cleanup()
-    Object.assign(mocks.platformInfo, { isMobile: true })
-    const full = render(() => <Harness variant="full" />)
-    expect(
-      full.container.querySelector("[data-model-picker-options-toggle]")
-    ).toBeNull()
-    expect(
-      full.container.querySelector("[data-routing-spectrum]")
-    ).not.toBeNull()
+  it("shows the panel size on the Fusion button while fusion is on", () => {
+    const { container } = render(() => (
+      <Harness
+        initial={{
+          ...DEFAULT_MODEL_POLICY,
+          model: "openai/gpt-5.5",
+          mode: "fusion",
+          fusionModels: ["anthropic/claude-opus-5", "google/gemini-3.5-pro"],
+        }}
+      />
+    ))
+    const toggle = container.querySelector<HTMLElement>("[data-fusion-toggle]")!
+    expect(toggle).toHaveAttribute("aria-checked", "true")
+    expect(toggle).toHaveTextContent("Fusion · 2")
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-checked", "false")
+    expect(toggle).toHaveTextContent("Fusion")
+    expect(toggle).not.toHaveTextContent("· 2")
   })
 
   it("shows a Filters button only in the full variant", () => {

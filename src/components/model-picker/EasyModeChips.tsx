@@ -1,4 +1,4 @@
-import { Check } from "lucide-solid"
+import { Check, ChevronRight } from "lucide-solid"
 import { Component, For, Show } from "solid-js"
 import type { LLMModel } from "@/api/services"
 import { useT } from "@/i18n"
@@ -11,10 +11,25 @@ export interface EasyModeChipsProps {
   /** Accessor so a selection change never re-creates the chip row. */
   isSelected: (model: LLMModel) => boolean
   onSelect: (model: LLMModel) => void
+  /** The product line whose view is open, if any. */
+  activeLine: () => string | null
+  onOpenLine: (line: string) => void
   disabled?: boolean
 }
 
-/** One-tap shortcuts above the list: Ditto default · Latest GPT/Claude/Gemini. */
+const chipClass = (active: boolean) =>
+  cn(
+    "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+    active
+      ? "border-primary/60 bg-primary/10 text-foreground"
+      : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
+  )
+
+/**
+ * Quick picks above the list: Ditto default, then one chip per product line
+ * (GPT, Claude, Gemini, open-weights lines). Line chips open the line view.
+ */
 export const EasyModeChips: Component<EasyModeChipsProps> = (props) => {
   const t = useT()
   return (
@@ -27,30 +42,48 @@ export const EasyModeChips: Component<EasyModeChipsProps> = (props) => {
       >
         <For each={props.chips}>
           {(chip) => {
-            const selected = () => props.isSelected(chip.model)
+            if (chip.kind === "model") {
+              const selected = () => props.isSelected(chip.model)
+              return (
+                <button
+                  type="button"
+                  class={chipClass(selected())}
+                  aria-pressed={selected()}
+                  data-easy-mode-chip={chip.id}
+                  disabled={props.disabled}
+                  title={chip.model.displayName}
+                  onClick={() => props.onSelect(chip.model)}
+                >
+                  <span class="h-3.5 w-3.5 shrink-0" aria-hidden="true">
+                    {getModelIcon(chip.model.name, chip.model.provider)}
+                  </span>
+                  <span>{t(chip.label)}</span>
+                  <Show when={selected()}>
+                    <Check class="h-3 w-3" aria-hidden="true" />
+                  </Show>
+                </button>
+              )
+            }
+            const active = () => props.activeLine() === chip.line
             return (
               <button
                 type="button"
-                class={cn(
-                  "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs font-medium transition-colors",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  selected()
-                    ? "border-primary/60 bg-primary/10 text-foreground"
-                    : "border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground"
-                )}
-                aria-pressed={selected()}
+                class={chipClass(active())}
+                aria-pressed={active()}
+                aria-label={t("Browse {{line}} models", { line: chip.label })}
                 data-easy-mode-chip={chip.id}
+                data-easy-mode-line={chip.line}
                 disabled={props.disabled}
-                title={chip.model.displayName}
-                onClick={() => props.onSelect(chip.model)}
+                onClick={() => props.onOpenLine(chip.line)}
               >
                 <span class="h-3.5 w-3.5 shrink-0" aria-hidden="true">
-                  {getModelIcon(chip.model.name, chip.model.provider)}
+                  {getModelIcon(chip.line.toLowerCase(), chip.vendor)}
                 </span>
-                <span>{t(chip.label)}</span>
-                <Show when={selected()}>
-                  <Check class="h-3 w-3" aria-hidden="true" />
-                </Show>
+                <span>{chip.label}</span>
+                <ChevronRight
+                  class="-mr-1 h-3 w-3 opacity-60"
+                  aria-hidden="true"
+                />
               </button>
             )
           }}

@@ -1,5 +1,6 @@
-import type { LLMModel } from "@/api/services"
+import type { ModelIndexResponse } from "@/api/modelIndex"
 import type { ModelPolicy } from "@/api/modelPolicy"
+import type { LLMModel } from "@/api/services"
 import {
   getBestFlavor,
   ModelFamily,
@@ -8,21 +9,67 @@ import {
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
 import type { ReasoningEffort } from "@/types/llm"
 
-/** Catalog identity used for stars, fusion panels and provider quotes. */
+/**
+ * Canonical identity used for stars, fusion-panel membership, provider quotes
+ * and selection matching: the backend index `canonicalId` (one id for a model
+ * across every inference provider), falling back to the OpenRouter slug and
+ * then the catalog name for rows the backend has not indexed.
+ */
 export function modelSlug(model: LLMModel): string {
-  return model.openrouterName || model.name
+  return model.index?.canonicalId || model.openrouterName || model.name
+}
+
+/** Maps any stored id (catalog name, OpenRouter slug, provider id) to a canonical id. */
+export type CanonicalResolver = (id: string) => string
+
+/**
+ * Builds the alias table that turns legacy stored ids (`gm/gpt-5.4-nano`,
+ * `openai/gpt-5.5-pro-2026-04-23`, an old OpenRouter slug) into canonical
+ * ids, from the loaded catalog rows and the `/api/v5/models/index` tree.
+ */
+export function buildCanonicalResolver(
+  models: readonly LLMModel[],
+  index: ModelIndexResponse | undefined
+): CanonicalResolver {
+  const aliases = new Map<string, string>()
+  for (const model of models) {
+    const canonical = modelSlug(model)
+    aliases.set(model.name, canonical)
+    if (model.openrouterName) aliases.set(model.openrouterName, canonical)
+    if (model.index) aliases.set(model.index.canonicalId, canonical)
+  }
+  for (const line of index?.lines ?? []) {
+    for (const family of line.families) {
+      for (const entry of family.models) {
+        if (!aliases.has(entry.canonicalId)) {
+          aliases.set(entry.canonicalId, entry.canonicalId)
+        }
+        for (const provider of entry.providers) {
+          if (!aliases.has(provider.id)) {
+            aliases.set(provider.id, entry.canonicalId)
+          }
+        }
+      }
+    }
+  }
+  return (id: string) => aliases.get(id) ?? id
 }
 
 /**
  * The policy stores `model.name` (what the backend routes on); catalog rows may
- * only carry the OpenRouter slug, so match either identity.
+ * only carry the OpenRouter slug, so match either identity, or the canonical id
+ * when the policy already holds one.
  */
 export function modelMatchesPolicyModel(
   model: LLMModel,
   policyModel: string | undefined
 ): boolean {
   if (!policyModel) return false
-  return model.name === policyModel || model.openrouterName === policyModel
+  return (
+    model.name === policyModel ||
+    model.openrouterName === policyModel ||
+    model.index?.canonicalId === policyModel
+  )
 }
 
 export function familyContainsPolicyModel(
@@ -36,7 +83,7 @@ export function familyContainsPolicyModel(
 
 /** Stable DOM/list id for a family (independent of the selection). */
 export function familyId(family: ModelFamily): string {
-  return `${family.provider}:${family.name}`
+  return family.key
 }
 
 export function modelMatchesSearch(model: LLMModel, needle: string): boolean {
@@ -49,6 +96,12 @@ export function modelMatchesSearch(model: LLMModel, needle: string): boolean {
     model.provider,
     model.modelFamilyDisplayName,
     model.modelFlavor,
+    model.index?.canonicalId || "",
+    model.index?.displayName || "",
+    model.index?.familyLabel || "",
+    model.index?.line || "",
+    model.index?.vendor || "",
+    model.index?.snapshot || "",
   ]
     .join(" ")
     .toLowerCase()
@@ -62,7 +115,8 @@ export function findPolicyModel(
   if (!policyModel) return undefined
   return (
     models.find((model) => model.name === policyModel) ??
-    models.find((model) => model.openrouterName === policyModel)
+    models.find((model) => model.openrouterName === policyModel) ??
+    models.find((model) => model.index?.canonicalId === policyModel)
   )
 }
 
@@ -70,8 +124,10 @@ export function findModelBySlug(
   models: readonly LLMModel[],
   slug: string
 ): LLMModel | undefined {
-  return models.find(
-    (model) => model.openrouterName === slug || model.name === slug
+  return (
+    models.find(
+      (model) => model.openrouterName === slug || model.name === slug
+    ) ?? models.find((model) => model.index?.canonicalId === slug)
   )
 }
 
@@ -143,27 +199,48 @@ export function isSynthesizer(policy: ModelPolicy, model: LLMModel): boolean {
   return modelMatchesPolicyModel(model, policy.model)
 }
 
-export function isInFusionPanel(policy: ModelPolicy, model: LLMModel): boolean {
-  const slug = modelSlug(model)
-  return (
-    policy.fusionModels.includes(slug) ||
-    policy.fusionModels.includes(model.name)
+/** Every id a panel entry may have been stored under for this model. */
+function fusionPanelIds(model: LLMModel): string[] {
+  return Array.from(
+    new Set(
+      [model.name, model.openrouterName, model.index?.canonicalId].filter(
+        (id): id is string => !!id
+      )
+    )
   )
 }
 
-/** Toggles a model in the fusion panel; returns null when the cap is reached. */
+export function isInFusionPanel(
+  policy: ModelPolicy,
+  model: LLMModel,
+  resolve: CanonicalResolver = (id) => id
+): boolean {
+  const canonical = resolve(modelSlug(model))
+  const ids = fusionPanelIds(model)
+  return policy.fusionModels.some(
+    (entry) => ids.includes(entry) || resolve(entry) === canonical
+  )
+}
+
+/**
+ * Toggles a model in the fusion panel; returns null when the cap is reached.
+ * Panel entries are written as the catalog `name` (what the backend routes
+ * on, the OpenRouter slug for OpenRouter rows) and removed by any alias.
+ */
 export function toggleFusionPanelModel(
   policy: ModelPolicy,
   model: LLMModel,
-  max: number
+  max: number,
+  resolve: CanonicalResolver = (id) => id
 ): string[] | null {
-  const slug = modelSlug(model)
+  const canonical = resolve(modelSlug(model))
+  const ids = fusionPanelIds(model)
   const without = policy.fusionModels.filter(
-    (entry) => entry !== slug && entry !== model.name
+    (entry) => !ids.includes(entry) && resolve(entry) !== canonical
   )
   if (without.length !== policy.fusionModels.length) return without
   if (without.length >= max) return null
-  return [...without, slug]
+  return [...without, model.name]
 }
 
 // ---------------------------------------------------------------------------
