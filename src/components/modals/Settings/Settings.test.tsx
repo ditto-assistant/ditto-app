@@ -94,7 +94,9 @@ vi.mock("@/components/modals/Settings/AppsTabContent", () => ({
   default: () => (
     <div>
       Apps settings content
-      <div data-scroll-reset-guard>Nested apps list</div>
+      <div data-scroll-reset-guard data-scroll-reset-key="apps-list">
+        Nested apps list
+      </div>
     </div>
   ),
 }))
@@ -376,5 +378,23 @@ describe("SettingsSurfaceContent", () => {
         element.hasAttribute("data-scroll-reset-guard")
       )
     ).toBe(true)
+  })
+
+  it("persists a keyed nested scroll region for the active tab", () => {
+    mocks.settingsTab = "apps"
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    const nestedGuardCall = mocks.installScrollResetGuard.mock.calls.find(
+      ([element]) =>
+        (element as HTMLElement).dataset.scrollResetKey === "apps-list"
+    ) as unknown as [HTMLElement, { onMemoryChange?: (top: number) => void }]
+    expect(nestedGuardCall[1]?.onMemoryChange).toBeTypeOf("function")
+
+    nestedGuardCall[1].onMemoryChange!(512)
+    window.dispatchEvent(new Event("pagehide"))
+
+    expect(
+      sessionStorage.getItem("settings:nestedScrollTop:apps:apps-list")
+    ).toBe("512")
   })
 })

@@ -211,6 +211,7 @@ const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
 const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockQueryClient = {
   invalidateQueries: vi.fn(),
+  getQueryData: vi.fn(),
   setQueryData: vi.fn(),
 }
 
@@ -818,6 +819,7 @@ const mockUseGoogleStatus = vi.hoisted(() =>
 const mockUseMCPServersList = vi.hoisted(() =>
   vi.fn((_enabled?: () => boolean) => ({
     data: { servers: [] },
+    dataUpdatedAt: 0,
     isPending: false,
     status: "success" as const,
   }))
@@ -1329,6 +1331,7 @@ beforeEach(() => {
   })
   mockUseMCPServersList.mockReturnValue({
     data: { servers: [] },
+    dataUpdatedAt: 0,
     isPending: false,
     status: "success",
   })
@@ -1506,6 +1509,97 @@ describe("SendMessage", () => {
       expect(googleOptions?.enabled!()).toBe(true)
       expect(mcpEnabled!()).toBe(true)
       expect((composioOptions!() as { enabled: boolean }).enabled).toBe(true)
+    })
+
+    it("uses fresh cached MCP metadata without owning its Suspense resource", async () => {
+      const [revision, setRevision] = createSignal(1)
+      const readResourceData = vi.fn(() => ({ servers: [] }))
+      let cached = {
+        servers: [
+          {
+            id: "server-1",
+            name: "Linear",
+            description: "Project context v1",
+            enabled: true,
+          },
+        ],
+      }
+      mockUseMCPServersList.mockReturnValue({
+        get data() {
+          return readResourceData()
+        },
+        get dataUpdatedAt() {
+          return revision()
+        },
+        isPending: false,
+        status: "success" as const,
+      })
+      mockQueryClient.getQueryData.mockImplementation(() => cached)
+
+      renderSendMessage()
+      expect(readResourceData).not.toHaveBeenCalled()
+
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.input(textarea, { target: { value: "Use @lin" } })
+      expect(
+        mockRepoMentionPopover.mock.calls
+          .at(-1)?.[0]
+          .items.find((item) => item.key === "mcp:server-1")
+      ).toMatchObject({ detail: "Project context v1" })
+
+      cached = {
+        servers: [{ ...cached.servers[0], description: "Project context v2" }],
+      }
+      setRevision(2)
+      expect(
+        mockRepoMentionPopover.mock.calls
+          .at(-1)?.[0]
+          .items.find((item) => item.key === "mcp:server-1")
+      ).toMatchObject({ detail: "Project context v2" })
+      expect(readResourceData).not.toHaveBeenCalled()
+
+      fireEvent.input(textarea, {
+        target: { value: "Use @mcp:linear-server1 after closing " },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        contextMentions: [
+          {
+            type: "mcp_server",
+            id: "server-1",
+            token: "@mcp:linear-server1",
+          },
+        ],
+      })
+    })
+
+    it("clears the retained mention catalog after closing and changing threads", async () => {
+      mockQueryClient.getQueryData.mockReturnValue({
+        servers: [
+          {
+            id: "server-1",
+            name: "Linear",
+            description: "Project context",
+            enabled: true,
+          },
+        ],
+      })
+      renderSendMessage()
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.input(textarea, { target: { value: "Use @lin" } })
+      fireEvent.input(textarea, { target: { value: "Use Linear " } })
+      mockActiveThreadId[1]("another-thread")
+      mockQueryClient.getQueryData.mockReturnValue(undefined)
+      fireEvent.input(textarea, {
+        target: { value: "Use @mcp:linear-server1 after switching " },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        contextMentions: [],
+      })
     })
 
     it("opens a touch-first source sheet from the mobile composer", async () => {

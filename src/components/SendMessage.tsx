@@ -195,6 +195,7 @@ import { useComposioApps } from "@/hooks/useComposioApps"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
 import { useMCPServersList } from "@/hooks/useMCPServers"
+import type { MCPServer } from "@/api/mcpServers"
 import {
   activeComposerContextMentions,
   activeContextMentions,
@@ -1267,7 +1268,20 @@ export default function SendMessage(props: SendMessageProps) {
   // every New Chat mount, so an isLoading-only guard let the idle-pending
   // `.data` read suspend the app-root <Suspense> and remount the shell. Guard
   // with isPending. (#1845)
+  let retainedMentionScope = ""
+  let retainedMentionItems: MentionOption[] = []
   const mentionItems = createMemo<MentionOption[]>(() => {
+    const scope = `${authUser()?.uid ?? ""}\0${activeGraph().kgID}\0${
+      activeThreadId() ?? MAIN_SESSION_ID
+    }`
+    if (!mentionActive()) {
+      if (retainedMentionScope !== scope) {
+        retainedMentionScope = scope
+        retainedMentionItems = []
+      }
+      return retainedMentionItems
+    }
+
     const nativeGitHubConnected =
       githubStatus.status === "success" && !!githubStatus.data?.connected
     const connectedApps =
@@ -1334,26 +1348,33 @@ export default function SendMessage(props: SendMessageProps) {
         ]
       : []
     const apps = [...githubApp, ...googleWorkspaceApp, ...connectedApps]
-    const servers =
+    // React to successful cache revisions without reading Solid Query's data
+    // resource under the app-root Suspense owner.
+    void mcpServers.dataUpdatedAt
+    const cachedMCPServers =
       mcpServers.status !== "success"
         ? []
-        : mcpServers.data.servers
-            .filter((server) => server.enabled)
-            .map((server) => {
-              const token = mcpServerMentionToken(server.name, server.id)
-              return {
-                key: `mcp:${server.id}`,
-                kind: "mcp_server" as const,
-                label: server.name,
-                detail: server.description?.trim() || "Connected MCP server",
-                token,
-                contextMention: {
-                  type: "mcp_server" as const,
-                  id: server.id,
-                  token,
-                },
-              }
-            })
+        : (queryClient.getQueryData<{ servers: MCPServer[] }>([
+            "mcpServers",
+            authUser()?.uid,
+          ])?.servers ?? [])
+    const servers = cachedMCPServers
+      .filter((server) => server.enabled)
+      .map((server) => {
+        const token = mcpServerMentionToken(server.name, server.id)
+        return {
+          key: `mcp:${server.id}`,
+          kind: "mcp_server" as const,
+          label: server.name,
+          detail: server.description?.trim() || "Connected MCP server",
+          token,
+          contextMention: {
+            type: "mcp_server" as const,
+            id: server.id,
+            token,
+          },
+        }
+      })
     const repos =
       githubRepos.isPending || githubRepos.status !== "success"
         ? []
@@ -1403,7 +1424,9 @@ export default function SendMessage(props: SendMessageProps) {
                 contextMention: { type: "artifact", id: file.id, token },
               }
             })
-    return [...files, ...apps, ...servers, ...repos]
+    retainedMentionScope = scope
+    retainedMentionItems = [...files, ...apps, ...servers, ...repos]
+    return retainedMentionItems
   })
 
   const mentionFiltered = createMemo(() => {

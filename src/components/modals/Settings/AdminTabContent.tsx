@@ -1539,17 +1539,37 @@ const MyAppsSection: Component<{ companyId: string }> = (props) => {
 const AdminTabContent: Component = () => {
   const t = useT()
   const companies = useCompanies()
+  const { user } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
 
+  // A focus refetch can briefly report this query as pending even after it
+  // already resolved. Keep the last authoritative company list so the parent
+  // Developer surface does not dispose endpoint editors during that refresh.
+  const [resolvedCompanies, setResolvedCompanies] = createSignal<Company[]>([])
+  const [hasResolvedCompanies, setHasResolvedCompanies] = createSignal(false)
+  let resolvedCompanyScope = ""
+  createEffect(() => {
+    const scope = user()?.uid ?? ""
+    // Never carry a prior account's developer/company data over a re-auth
+    // boundary while the new scoped query is still pending.
+    if (scope !== resolvedCompanyScope && !companies.isSuccess) {
+      resolvedCompanyScope = scope
+      setResolvedCompanies([])
+      setHasResolvedCompanies(false)
+      return
+    }
+    if (!companies.isSuccess) return
+    resolvedCompanyScope = scope
+    setResolvedCompanies(companies.data?.companies ?? [])
+    setHasResolvedCompanies(true)
+  })
   const developerCompanies = createMemo<Company[]>(() =>
-    companies.isLoading || companies.isPending
-      ? []
-      : (companies.data?.companies ?? []).filter(
-          (company) =>
-            company.kind === "personal" ||
-            company.role === "owner" ||
-            company.role === "admin"
-        )
+    resolvedCompanies().filter(
+      (company) =>
+        company.kind === "personal" ||
+        company.role === "owner" ||
+        company.role === "admin"
+    )
   )
 
   const selectedCompany = createMemo(() => {
@@ -1573,7 +1593,7 @@ const AdminTabContent: Component = () => {
 
   return (
     <Show
-      when={!companies.isLoading && !companies.isPending}
+      when={hasResolvedCompanies() || companies.isError}
       fallback={
         <div class="p-6 text-sm text-muted-foreground">
           <T>Loading…</T>

@@ -58,6 +58,10 @@ declare global {
        * scroll, focus, and input drafts across a refetch of its own query.
        */
       refetchDeveloperApps: () => Promise<void>
+      /** Clear both Settings -> Models catalog sources while it is mounted. */
+      resetModels: () => Promise<void>
+      /** Refetch the current Models catalog without clearing retained rows. */
+      refetchModels: () => Promise<void>
       /**
        * Refetch the two query-backed Settings -> MCP sections together. This
        * mirrors the cache invalidations triggered by MCP key/server writes and
@@ -203,6 +207,20 @@ export function installSimulatorControls(
     },
     refetchDeveloperApps: async () => {
       await queryClient.refetchQueries({ queryKey: ["adminApps"] })
+    },
+    resetModels: async () => {
+      await Promise.all([
+        // Settings paints the fast prompt catalog as a fallback while the
+        // OpenRouter catalog is cold, then replaces it with this active list.
+        queryClient.resetQueries({ queryKey: ["modelsV5"] }),
+        queryClient.resetQueries({ queryKey: ["openRouterModels"] }),
+      ])
+    },
+    refetchModels: async () => {
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: ["modelsV5"] }),
+        queryClient.refetchQueries({ queryKey: ["openRouterModels"] }),
+      ])
     },
     refetchMCPSettings: async () => {
       await Promise.all([

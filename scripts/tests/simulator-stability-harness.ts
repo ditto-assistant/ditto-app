@@ -717,11 +717,19 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
     .locator(".settings-apps-content article")
     .filter({ hasText: "Google Workspace" })
   await googleApp.getByRole("button", { name: "Manage" }).click()
-  const googleDialog = page.getByRole("dialog", { name: "Google Workspace" })
+  const googleDialog = page.locator('[data-slot="dialog-content"]').filter({
+    has: page.getByRole("heading", {
+      name: "Google Workspace",
+      exact: true,
+    }),
+  })
   await googleDialog.getByText("maya@omniaura.ai", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
   })
+  if ((await googleDialog.getAttribute("role")) !== "dialog") {
+    throw new Error("Google Workspace Manage surface is missing role=dialog")
+  }
 
   const emptyCardCount = await page
     .locator(".settings-apps-content > [data-slot='card']")
@@ -820,12 +828,20 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
     )
   }
 
+  const gmailEnabledAfterSecondToggle = await gmailToggle.isChecked()
+  // Subsequent scenarios navigate Settings through simulator controls. Close
+  // the modal first, matching the only path a user can take before selecting a
+  // different Settings tab; leaving the blocking portal mounted makes later
+  // direct state changes exercise an impossible stacked-surface state.
+  await page.keyboard.press("Escape")
+  await googleDialog.waitFor({ state: "detached", timeout: 10_000 })
+
   return {
     ...appsSnapshot,
     chatFeedScrollTop: afterDisableLayout.chatFeedScrollTop,
     settingsScrollTop: afterDisableLayout.settingsScrollTop,
     mainContentRemovals: shellSnapshot.mainContentRemovals,
-    gmailEnabledAfterSecondToggle: await gmailToggle.isChecked(),
+    gmailEnabledAfterSecondToggle,
   }
 }
 
@@ -1635,6 +1651,75 @@ async function runMobileModelsSettingsLayout(page: Page) {
   return layout
 }
 
+/** A catalog reset must retain the independently-scrolling Models list. */
+async function runSettingsModelsResetPreservesScroll(page: Page) {
+  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("models"))
+  const list = page.locator("[data-model-list-scroll='true']")
+  await list.waitFor({ state: "visible", timeout: 30_000 })
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(
+        "[data-model-list-scroll='true'] button[aria-label^='Select ']"
+      ).length >= 3
+  )
+  const before = await list.evaluate((element) => {
+    element.scrollTop = Math.min(
+      240,
+      element.scrollHeight - element.clientHeight
+    )
+    element.dataset.modelsResetProbe = "true"
+    return {
+      top: element.scrollTop,
+      height: element.scrollHeight,
+      client: element.clientHeight,
+    }
+  })
+  if (before.top < 100) {
+    throw new Error(
+      `Models list was not tall enough to test reset: ${JSON.stringify(before)}`
+    )
+  }
+
+  await page.evaluate(() => window.__dittoSimulator!.resetModels())
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(
+        "[data-model-list-scroll='true'] button[aria-label^='Select ']"
+      ).length >= 3
+  )
+  const after = await list.evaluate((element) => ({
+    top: element.scrollTop,
+    sameElement: element.dataset.modelsResetProbe === "true",
+  }))
+  if (!after.sameElement || after.top < 100) {
+    throw new Error(
+      `Models reset lost catalog scroll: ${JSON.stringify({ before, after })}`
+    )
+  }
+
+  const firstFamily = list
+    .locator("[role='group'][aria-label$='model options']")
+    .first()
+  await firstFamily.waitFor({ state: "visible", timeout: 30_000 })
+  await firstFamily.evaluate((element) => {
+    element.setAttribute("data-models-refetch-family-probe", "true")
+  })
+  await page.evaluate(() => window.__dittoSimulator!.refetchModels())
+  const sameFamilyAfterRefetch = await list.evaluate(
+    (element) =>
+      element.querySelector("[data-models-refetch-family-probe='true']") !==
+      null
+  )
+  if (!sameFamilyAfterRefetch) {
+    throw new Error("Models refetch remounted an unchanged family row")
+  }
+  return {
+    beforeTop: before.top,
+    afterTop: after.top,
+    sameFamilyAfterRefetch,
+  }
+}
+
 async function runScenario(
   page: Page,
   id: string,
@@ -1720,6 +1805,10 @@ async function main() {
     {
       id: "settings-mcp-interactions-preserve-scroll-and-draft",
       run: () => runSettingsMCPInteractionStability(page),
+    },
+    {
+      id: "settings-models-reset-preserves-nested-scroll",
+      run: () => runSettingsModelsResetPreservesScroll(page),
     },
     {
       id: "composer-window-focus-does-not-double-refocus",

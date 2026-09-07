@@ -9,6 +9,7 @@ import {
 } from "lucide-solid"
 import {
   type Accessor,
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -31,6 +32,10 @@ import {
   type ConnectorFolder,
   folderSessions,
   MAIN_AGENT_ID,
+  promoteStableId,
+  promoteStablePinnedId,
+  reconcileStableOrder,
+  reconcileStablePinnedOrder,
 } from "./agentFolders"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
@@ -124,6 +129,55 @@ function persistFolderPrefs(prefs: Record<string, boolean>) {
   }
 }
 
+function promoteFolderContainingSession(
+  order: string[],
+  folders: readonly AgentFolder[],
+  sessionId: string
+) {
+  const folder = folders.find((candidate) =>
+    folderSessions(candidate).some((session) => session.id === sessionId)
+  )
+  if (!folder) return order
+  const byKey = new Map(folders.map((candidate) => [candidate.key, candidate]))
+  return promoteStablePinnedId(
+    order,
+    folder.key,
+    (key) => !!byKey.get(key)?.mainThread.pinned
+  )
+}
+
+function promoteConnectorContainingSession(
+  order: string[],
+  folders: readonly ConnectorFolder[],
+  sessionId: string
+) {
+  const folder = folders.find((candidate) =>
+    candidate.sessions.some((session) => session.id === sessionId)
+  )
+  return folder ? promoteStableId(order, folder.key) : order
+}
+
+function stableSessionOrder(previous: string[], sessions: readonly Session[]) {
+  const byId = new Map(sessions.map((session) => [session.id, session]))
+  return reconcileStablePinnedOrder(
+    previous,
+    sessions.map((session) => session.id),
+    (id) => !!byId.get(id)?.pinned
+  )
+}
+
+function stableFolderOrder(
+  previous: string[],
+  folders: readonly AgentFolder[]
+) {
+  const byKey = new Map(folders.map((folder) => [folder.key, folder]))
+  return reconcileStablePinnedOrder(
+    previous,
+    folders.map((folder) => folder.key),
+    (key) => !!byKey.get(key)?.mainThread.pinned
+  )
+}
+
 /** Per-row actions the folder hands to the rows it renders. */
 interface RowExtras {
   subtitlePrefix?: string
@@ -135,6 +189,7 @@ interface RowExtras {
 
 export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const t = useT()
+  const { user: authUser } = useAuth()
   const {
     activeThreadId,
     setActiveThreadId,
@@ -188,6 +243,10 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     return namedSessions().filter((s) => s.title.toLowerCase().includes(filter))
   })
 
+  const canonicalModel = createMemo(() =>
+    buildAgentSidebarModel(namedSessions(), agents())
+  )
+
   // Agents → folders. While searching, group by thread metadata only: a match
   // must never pull in a synthesized main thread that did not match itself.
   const model = createMemo(() =>
@@ -196,6 +255,107 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
       searching() ? undefined : agents()
     )
   )
+
+  const [mainThreadOrder, setMainThreadOrder] = createSignal(
+    canonicalModel().mainThreads.map((session) => session.id)
+  )
+  const [chatFolderOrder, setChatFolderOrder] = createSignal(
+    canonicalModel().chatFolders.map((folder) => folder.key)
+  )
+  const [externalFolderOrder, setExternalFolderOrder] = createSignal(
+    canonicalModel().externalFolders.map((folder) => folder.key)
+  )
+  const [connectorFolderOrder, setConnectorFolderOrder] = createSignal(
+    canonicalModel().connectorFolders.map((folder) => folder.key)
+  )
+
+  const orderScope = () => `${authUser()?.uid ?? ""}:${currentKgID()}`
+  let orderedGraphScope = orderScope()
+  createEffect(() => {
+    const current = canonicalModel()
+    const graphScope = orderScope()
+    const resetOrder = graphScope !== orderedGraphScope
+    const activeId = activeThreadId()
+    orderedGraphScope = graphScope
+    setMainThreadOrder((previous) =>
+      activeId && current.mainThreads.some((session) => session.id === activeId)
+        ? promoteStablePinnedId(
+            resetOrder
+              ? current.mainThreads.map((session) => session.id)
+              : stableSessionOrder(previous, current.mainThreads),
+            activeId,
+            (id) =>
+              !!current.mainThreads.find((session) => session.id === id)?.pinned
+          )
+        : resetOrder
+          ? current.mainThreads.map((session) => session.id)
+          : stableSessionOrder(previous, current.mainThreads)
+    )
+    setChatFolderOrder((previous) =>
+      activeId
+        ? promoteFolderContainingSession(
+            resetOrder
+              ? current.chatFolders.map((folder) => folder.key)
+              : stableFolderOrder(previous, current.chatFolders),
+            current.chatFolders,
+            activeId
+          )
+        : resetOrder
+          ? current.chatFolders.map((folder) => folder.key)
+          : stableFolderOrder(previous, current.chatFolders)
+    )
+    setExternalFolderOrder((previous) =>
+      activeId
+        ? promoteFolderContainingSession(
+            resetOrder
+              ? current.externalFolders.map((folder) => folder.key)
+              : stableFolderOrder(previous, current.externalFolders),
+            current.externalFolders,
+            activeId
+          )
+        : resetOrder
+          ? current.externalFolders.map((folder) => folder.key)
+          : stableFolderOrder(previous, current.externalFolders)
+    )
+    setConnectorFolderOrder((previous) =>
+      activeId
+        ? promoteConnectorContainingSession(
+            resetOrder
+              ? current.connectorFolders.map((folder) => folder.key)
+              : reconcileStableOrder(
+                  previous,
+                  current.connectorFolders.map((folder) => folder.key)
+                ),
+            current.connectorFolders,
+            activeId
+          )
+        : resetOrder
+          ? current.connectorFolders.map((folder) => folder.key)
+          : reconcileStableOrder(
+              previous,
+              current.connectorFolders.map((folder) => folder.key)
+            )
+    )
+  })
+
+  const mainThreadsById = createMemo(
+    () => new Map(model().mainThreads.map((session) => [session.id, session]))
+  )
+  const chatFoldersByKey = createMemo(
+    () => new Map(model().chatFolders.map((folder) => [folder.key, folder]))
+  )
+  const externalFoldersByKey = createMemo(
+    () => new Map(model().externalFolders.map((folder) => [folder.key, folder]))
+  )
+  const connectorFoldersByKey = createMemo(
+    () =>
+      new Map(model().connectorFolders.map((folder) => [folder.key, folder]))
+  )
+  const orderedMainThreads = () =>
+    mainThreadOrder().flatMap((id) => {
+      const session = mainThreadsById().get(id)
+      return session ? [session] : []
+    })
 
   const hasAnyRow = () =>
     model().mainThreads.length > 0 ||
@@ -251,6 +411,42 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     if (!props.persistent) props.onClose?.()
   }
 
+  const promoteSession = (sessionId: string) => {
+    const current = model()
+    const chatFolder = current.chatFolders.find((folder) =>
+      folderSessions(folder).some((session) => session.id === sessionId)
+    )
+    const externalFolder = current.externalFolders.find((folder) =>
+      folderSessions(folder).some((session) => session.id === sessionId)
+    )
+    const connectorFolder = current.connectorFolders.find((folder) =>
+      folder.sessions.some((session) => session.id === sessionId)
+    )
+    if (chatFolder)
+      setChatFolderOrder((ids) =>
+        promoteFolderContainingSession(ids, current.chatFolders, sessionId)
+      )
+    if (externalFolder)
+      setExternalFolderOrder((ids) =>
+        promoteFolderContainingSession(ids, current.externalFolders, sessionId)
+      )
+    if (connectorFolder)
+      setConnectorFolderOrder((ids) =>
+        promoteStableId(ids, connectorFolder.key)
+      )
+    if (current.mainThreads.some((session) => session.id === sessionId))
+      setMainThreadOrder((ids) => {
+        const byId = new Map(
+          current.mainThreads.map((session) => [session.id, session])
+        )
+        return promoteStablePinnedId(
+          ids,
+          sessionId,
+          (id) => !!byId.get(id)?.pinned
+        )
+      })
+  }
+
   const handleSwitch = (sessionId: string | null) => {
     track("threads", {
       action: "switch",
@@ -259,6 +455,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     })
     clearPendingAgentThread()
     if (sessionId) {
+      promoteSession(sessionId)
       setMainSurface("chat")
     } else {
       requestMainAgent()
@@ -345,21 +542,31 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     return [...known.values()]
   })
 
-  const renderAgentFolders = (folders: AgentFolder[]) => (
-    <For each={folders}>
-      {(folder) => (
-        <AgentFolderSection
-          agent={agentsById().get(folder.agentId)}
-          agents={menuAgents()}
-          currentKgID={currentKgID()}
-          folder={folder}
-          open={isFolderOpen(folder.key, folder.threads.length + 1)}
-          onToggle={() => toggleFolder(folder.key, folder.threads.length + 1)}
-          onNewThread={() => handleNewAgentThread(folder.agentId, folder.label)}
-          newThreadLabel={newThreadLabel(folder.label)}
-          {...folderProps()}
-        />
-      )}
+  const renderAgentFolders = (
+    keys: Accessor<string[]>,
+    foldersByKey: Accessor<Map<string, AgentFolder>>
+  ) => (
+    <For each={keys().filter((key) => foldersByKey().has(key))}>
+      {(key) => {
+        const folder = () => foldersByKey().get(key)!
+        return (
+          <AgentFolderSection
+            agent={agentsById().get(folder().agentId)}
+            agents={menuAgents()}
+            currentKgID={currentKgID()}
+            folder={folder()}
+            open={isFolderOpen(folder().key, folder().threads.length + 1)}
+            onToggle={() =>
+              toggleFolder(folder().key, folder().threads.length + 1)
+            }
+            onNewThread={() =>
+              handleNewAgentThread(folder().agentId, folder().label)
+            }
+            newThreadLabel={newThreadLabel(folder().label)}
+            {...folderProps()}
+          />
+        )
+      }}
     </For>
   )
 
@@ -421,13 +628,13 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         </Show>
 
         {/* The Main Agent's own threads sit right under it, indented. */}
-        <Show when={model().mainThreads.length > 0}>
+        <Show when={orderedMainThreads().length > 0}>
           <div
             class={cn(
               !props.compact && "ml-[13px] border-l border-border/40 pl-1"
             )}
           >
-            <ThreadList sessions={model().mainThreads} {...folderProps()} />
+            <ThreadList sessions={orderedMainThreads()} {...folderProps()} />
           </div>
         </Show>
 
@@ -518,7 +725,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
 
         {/* Chat agents: one folder each — a plain row until the agent has
             threads of its own, then main thread first and threads nested. */}
-        {renderAgentFolders(model().chatFolders)}
+        {renderAgentFolders(chatFolderOrder, chatFoldersByKey)}
 
         {/* External agents — inference endpoints, MCP/CLI keys, agent accounts
             and connected services. They get their own section so users can
@@ -545,16 +752,25 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
               </div>
             </Show>
           </div>
-          {renderAgentFolders(model().externalFolders)}
-          <For each={model().connectorFolders}>
-            {(group) => (
-              <ConnectorFolderSection
-                group={group}
-                open={isFolderOpen(group.key, group.sessions.length)}
-                onToggle={() => toggleFolder(group.key, group.sessions.length)}
-                {...folderProps()}
-              />
+          {renderAgentFolders(externalFolderOrder, externalFoldersByKey)}
+          <For
+            each={connectorFolderOrder().filter((key) =>
+              connectorFoldersByKey().has(key)
             )}
+          >
+            {(key) => {
+              const group = () => connectorFoldersByKey().get(key)!
+              return (
+                <ConnectorFolderSection
+                  group={group()}
+                  open={isFolderOpen(group().key, group().sessions.length)}
+                  onToggle={() =>
+                    toggleFolder(group().key, group().sessions.length)
+                  }
+                  {...folderProps()}
+                />
+              )
+            }}
           </For>
         </Show>
       </div>
@@ -804,8 +1020,11 @@ function ThreadList(
   }
 ) {
   const rowHeight = () => (props.compact ? 44 : 58)
-  const sessionIds = createMemo(() =>
+  const [sessionOrder, setSessionOrder] = createSignal(
     props.sessions.map((session) => session.id)
+  )
+  createEffect(() =>
+    setSessionOrder((previous) => stableSessionOrder(previous, props.sessions))
   )
   const sessionsById = createMemo(
     () => new Map(props.sessions.map((session) => [session.id, session]))
@@ -813,7 +1032,11 @@ function ThreadList(
 
   return (
     <div class={cn(!props.compact && "px-1")}>
-      <For each={sessionIds()}>
+      <For
+        each={sessionOrder().filter((sessionId) =>
+          sessionsById().has(sessionId)
+        )}
+      >
         {(sessionId) => {
           const session = () => sessionsById().get(sessionId)!
           return (
@@ -836,7 +1059,16 @@ function ThreadList(
                 }
                 compact={props.compact}
                 readOnly={props.readOnly}
-                onSwitch={() => props.onSwitch(sessionId)}
+                onSwitch={() => {
+                  setSessionOrder((ids) =>
+                    promoteStablePinnedId(
+                      ids,
+                      sessionId,
+                      (id) => !!sessionsById().get(id)?.pinned
+                    )
+                  )
+                  props.onSwitch(sessionId)
+                }}
                 onTogglePinned={() => props.onTogglePinned(session())}
                 onArchive={() => props.onArchive(session())}
               />

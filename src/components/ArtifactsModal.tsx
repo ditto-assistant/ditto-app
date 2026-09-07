@@ -367,7 +367,11 @@ import {
 } from "@/lib/docx"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 
-type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
+export type SavedItem = {
+  id: string
+  artifact: AgentArtifact
+  timestamp: number
+}
 type ArtifactSourceFilter = "all" | "generated" | "uploaded"
 type ArtifactFolderTarget = {
   path: string
@@ -478,7 +482,7 @@ const formatArtifactAssistantPasteFilename = (date = new Date()) => {
   return `pasted-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.md`
 }
 
-type ArtifactTreeNode =
+export type ArtifactTreeNode =
   | {
       type: "folder"
       id: string
@@ -11874,27 +11878,39 @@ const FolderAgentBadge: Component<{ agentIds: string[] }> = (props) => {
   )
 }
 
-const SavedItemFlatList: Component<{
+export const SavedItemFlatList: Component<{
   items: SavedItem[]
   selectedId: string | null
   onSelect: (item: SavedItem) => void
   showAgentBadge?: boolean
-}> = (props) => (
-  <div class="space-y-1">
-    <For each={props.items}>
-      {(item) => (
-        <SavedItemListItem
-          item={item}
-          selected={props.selectedId === item.id}
-          onSelect={() => props.onSelect(item)}
-          showAgentBadge={props.showAgentBadge}
-        />
-      )}
-    </For>
-  </div>
-)
+}> = (props) => {
+  const itemKey = (item: SavedItem) =>
+    `${normalizeArtifactAgentId(item.artifact.agentId)}:${item.id}`
+  const itemKeys = createMemo(() => props.items.map(itemKey))
+  const itemsByKey = createMemo(
+    () => new Map(props.items.map((item) => [itemKey(item), item]))
+  )
 
-const ArtifactTreeList: Component<{
+  return (
+    <div class="space-y-1">
+      <For each={itemKeys()}>
+        {(key) => {
+          const item = () => itemsByKey().get(key)!
+          return (
+            <SavedItemListItem
+              item={item()}
+              selected={props.selectedId === item().id}
+              onSelect={() => props.onSelect(item())}
+              showAgentBadge={props.showAgentBadge}
+            />
+          )
+        }}
+      </For>
+    </div>
+  )
+}
+
+export const ArtifactTreeList: Component<{
   nodes: ArtifactTreeNode[]
   selectedId: string | null
   depth?: number
@@ -11924,6 +11940,14 @@ const ArtifactTreeList: Component<{
 }> = (props) => {
   const t = useT()
   const depth = () => props.depth ?? 0
+  const nodeKey = (node: ArtifactTreeNode) =>
+    node.type === "folder"
+      ? `folder:${node.id}`
+      : `file:${normalizeArtifactAgentId(node.item.artifact.agentId)}:${node.id}`
+  const nodeKeys = createMemo(() => props.nodes.map(nodeKey))
+  const nodesByKey = createMemo(
+    () => new Map(props.nodes.map((node) => [nodeKey(node), node]))
+  )
   const folderAgentIdsFor = (
     folder: Extract<ArtifactTreeNode, { type: "folder" }>
   ) => {
@@ -11951,186 +11975,191 @@ const ArtifactTreeList: Component<{
 
   return (
     <div class="space-y-1">
-      <For each={props.nodes}>
-        {(node) => (
-          <Show
-            when={node.type === "folder"}
-            fallback={
-              <SavedItemListItem
-                item={
-                  (node as Extract<ArtifactTreeNode, { type: "file" }>).item
-                }
-                selected={
-                  props.selectedId ===
-                  (node as Extract<ArtifactTreeNode, { type: "file" }>).id
-                }
-                indent={depth()}
-                showAgentBadge={props.showAgentBadge}
-                onSelect={() =>
-                  props.onSelect(
-                    (node as Extract<ArtifactTreeNode, { type: "file" }>).item
-                  )
-                }
-                onRename={props.onRenameFile}
-                onDetails={props.onFileDetails}
-                onDelete={props.onRequestDeleteFile}
-                onMoveStart={props.onMoveStart}
-                onMoveEnd={props.onMoveEnd}
-              />
-            }
-          >
-            {(() => {
-              const folder = node as Extract<
-                ArtifactTreeNode,
-                { type: "folder" }
-              >
-              const expanded = () => props.isExpanded(folder.id, folder.path)
-              return (
-                <div>
-                  <div
-                    class={cn(
-                      "group/folder flex w-full select-none items-center gap-1 rounded-md text-sm font-medium text-foreground",
-                      props.moveTargetPath === folder.canonicalPath &&
-                        "bg-primary/10 ring-2 ring-primary/50"
-                    )}
-                    style={{
-                      "padding-left": `${0.5 + depth() * 0.75}rem`,
-                    }}
-                    onDragOver={(event) => {
-                      if (!dataTransferHasArtifactMoveType(event.dataTransfer))
-                        return
-                      event.preventDefault()
-                      event.stopPropagation()
-                      if (event.dataTransfer)
-                        event.dataTransfer.dropEffect = "move"
-                      props.onMoveOverFolder?.(event, folder.canonicalPath)
-                    }}
-                    onDrop={(event) => {
-                      if (!dataTransferHasArtifactMoveType(event.dataTransfer))
-                        return
-                      props.onDropOnFolder?.(event, folderTargetFor(folder))
-                    }}
-                  >
-                    <button
-                      type="button"
-                      draggable={
-                        !!props.onMoveStart &&
-                        folderAgentIdsFor(folder).length === 1
-                      }
-                      onDragStart={(event) => {
-                        const agentId = folderTargetFor(folder).agentId
-                        if (!agentId) return
-                        props.onMoveStart?.(event, {
-                          kind: "folder",
-                          agentId: normalizeArtifactAgentId(agentId),
-                          path: folder.canonicalPath,
-                        })
+      <For each={nodeKeys()}>
+        {(key) => {
+          const node = () => nodesByKey().get(key)
+          const file = () =>
+            node() as Extract<ArtifactTreeNode, { type: "file" }>
+          return (
+            <Show
+              when={
+                node()?.type === "folder"
+                  ? (node() as Extract<ArtifactTreeNode, { type: "folder" }>)
+                  : undefined
+              }
+              fallback={
+                <SavedItemListItem
+                  item={file().item}
+                  selected={props.selectedId === file().id}
+                  indent={depth()}
+                  showAgentBadge={props.showAgentBadge}
+                  onSelect={() => props.onSelect(file().item)}
+                  onRename={props.onRenameFile}
+                  onDetails={props.onFileDetails}
+                  onDelete={props.onRequestDeleteFile}
+                  onMoveStart={props.onMoveStart}
+                  onMoveEnd={props.onMoveEnd}
+                />
+              }
+            >
+              {(folder) => {
+                const expanded = () =>
+                  props.isExpanded(folder().id, folder().path)
+                return (
+                  <div>
+                    <div
+                      class={cn(
+                        "group/folder flex w-full select-none items-center gap-1 rounded-md text-sm font-medium text-foreground",
+                        props.moveTargetPath === folder().canonicalPath &&
+                          "bg-primary/10 ring-2 ring-primary/50"
+                      )}
+                      style={{
+                        "padding-left": `${0.5 + depth() * 0.75}rem`,
                       }}
-                      onDragEnd={() => props.onMoveEnd?.()}
-                      class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      aria-expanded={expanded()}
-                      onClick={() => props.onToggle(folder.id)}
+                      onDragOver={(event) => {
+                        if (
+                          !dataTransferHasArtifactMoveType(event.dataTransfer)
+                        )
+                          return
+                        event.preventDefault()
+                        event.stopPropagation()
+                        if (event.dataTransfer)
+                          event.dataTransfer.dropEffect = "move"
+                        props.onMoveOverFolder?.(event, folder().canonicalPath)
+                      }}
+                      onDrop={(event) => {
+                        if (
+                          !dataTransferHasArtifactMoveType(event.dataTransfer)
+                        )
+                          return
+                        props.onDropOnFolder?.(event, folderTargetFor(folder()))
+                      }}
                     >
+                      <button
+                        type="button"
+                        draggable={
+                          !!props.onMoveStart &&
+                          folderAgentIdsFor(folder()).length === 1
+                        }
+                        onDragStart={(event) => {
+                          const agentId = folderTargetFor(folder()).agentId
+                          if (!agentId) return
+                          props.onMoveStart?.(event, {
+                            kind: "folder",
+                            agentId: normalizeArtifactAgentId(agentId),
+                            path: folder().canonicalPath,
+                          })
+                        }}
+                        onDragEnd={() => props.onMoveEnd?.()}
+                        class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-expanded={expanded()}
+                        onClick={() => props.onToggle(folder().id)}
+                      >
+                        <Show
+                          when={expanded()}
+                          fallback={
+                            <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" />
+                          }
+                        >
+                          <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground" />
+                        </Show>
+                        <Show
+                          when={expanded()}
+                          fallback={
+                            <Folder class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
+                          }
+                        >
+                          <FolderOpen class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
+                        </Show>
+                        <span class="min-w-0 flex-1 truncate">
+                          {folder().name}
+                        </span>
+                        <Show
+                          when={
+                            props.showAgentBadge && folder().agentIds?.length
+                          }
+                        >
+                          <FolderAgentBadge agentIds={folder().agentIds!} />
+                        </Show>
+                        <span class="text-xs font-normal text-muted-foreground">
+                          {folder().count}
+                        </span>
+                      </button>
                       <Show
-                        when={expanded()}
-                        fallback={
-                          <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" />
+                        when={
+                          props.onRequestDeleteFolder ||
+                          props.onRenameFolder ||
+                          props.onFolderDetails
                         }
                       >
-                        <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground" />
+                        <div class="shrink-0 opacity-100 transition-opacity focus-within:opacity-100 md:opacity-0 md:group-hover/folder:opacity-100">
+                          <RowActionsMenu
+                            ariaLabel={t(msg("Actions for {{name}}"), {
+                              name: folder().name,
+                            })}
+                            onRename={
+                              props.onRenameFolder
+                                ? () =>
+                                    props.onRenameFolder?.(
+                                      folderTargetFor(folder()),
+                                      folder().name,
+                                      folder().agentIds?.length ?? 1
+                                    )
+                                : undefined
+                            }
+                            onDetails={
+                              props.onFolderDetails
+                                ? () =>
+                                    props.onFolderDetails?.(
+                                      folderTargetFor(folder()),
+                                      folder().name,
+                                      folder().agentIds?.length ?? 1
+                                    )
+                                : undefined
+                            }
+                            onDelete={
+                              props.onRequestDeleteFolder
+                                ? () =>
+                                    props.onRequestDeleteFolder?.(
+                                      folderTargetFor(folder()),
+                                      folder().name
+                                    )
+                                : undefined
+                            }
+                            renameLabel={t(msg("Rename folder"))}
+                            deleteLabel={t(msg("Delete folder"))}
+                          />
+                        </div>
                       </Show>
-                      <Show
-                        when={expanded()}
-                        fallback={
-                          <Folder class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
-                        }
-                      >
-                        <FolderOpen class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
-                      </Show>
-                      <span class="min-w-0 flex-1 truncate">{folder.name}</span>
-                      <Show
-                        when={props.showAgentBadge && folder.agentIds?.length}
-                      >
-                        <FolderAgentBadge agentIds={folder.agentIds!} />
-                      </Show>
-                      <span class="text-xs font-normal text-muted-foreground">
-                        {folder.count}
-                      </span>
-                    </button>
-                    <Show
-                      when={
-                        props.onRequestDeleteFolder ||
-                        props.onRenameFolder ||
-                        props.onFolderDetails
-                      }
-                    >
-                      <div class="shrink-0 opacity-100 transition-opacity focus-within:opacity-100 md:opacity-0 md:group-hover/folder:opacity-100">
-                        <RowActionsMenu
-                          ariaLabel={t(msg("Actions for {{name}}"), {
-                            name: folder.name,
-                          })}
-                          onRename={
-                            props.onRenameFolder
-                              ? () =>
-                                  props.onRenameFolder?.(
-                                    folderTargetFor(folder),
-                                    folder.name,
-                                    folder.agentIds?.length ?? 1
-                                  )
-                              : undefined
-                          }
-                          onDetails={
-                            props.onFolderDetails
-                              ? () =>
-                                  props.onFolderDetails?.(
-                                    folderTargetFor(folder),
-                                    folder.name,
-                                    folder.agentIds?.length ?? 1
-                                  )
-                              : undefined
-                          }
-                          onDelete={
-                            props.onRequestDeleteFolder
-                              ? () =>
-                                  props.onRequestDeleteFolder?.(
-                                    folderTargetFor(folder),
-                                    folder.name
-                                  )
-                              : undefined
-                          }
-                          renameLabel={t(msg("Rename folder"))}
-                          deleteLabel={t(msg("Delete folder"))}
-                        />
-                      </div>
+                    </div>
+                    <Show when={expanded()}>
+                      <ArtifactTreeList
+                        nodes={folder().children}
+                        selectedId={props.selectedId}
+                        depth={depth() + 1}
+                        isExpanded={props.isExpanded}
+                        onToggle={props.onToggle}
+                        onSelect={props.onSelect}
+                        onRequestDeleteFolder={props.onRequestDeleteFolder}
+                        onRenameFolder={props.onRenameFolder}
+                        onFolderDetails={props.onFolderDetails}
+                        onRequestDeleteFile={props.onRequestDeleteFile}
+                        onRenameFile={props.onRenameFile}
+                        onFileDetails={props.onFileDetails}
+                        onMoveStart={props.onMoveStart}
+                        onMoveEnd={props.onMoveEnd}
+                        onDropOnFolder={props.onDropOnFolder}
+                        onMoveOverFolder={props.onMoveOverFolder}
+                        moveTargetPath={props.moveTargetPath}
+                        showAgentBadge={props.showAgentBadge}
+                      />
                     </Show>
                   </div>
-                  <Show when={expanded()}>
-                    <ArtifactTreeList
-                      nodes={folder.children}
-                      selectedId={props.selectedId}
-                      depth={depth() + 1}
-                      isExpanded={props.isExpanded}
-                      onToggle={props.onToggle}
-                      onSelect={props.onSelect}
-                      onRequestDeleteFolder={props.onRequestDeleteFolder}
-                      onRenameFolder={props.onRenameFolder}
-                      onFolderDetails={props.onFolderDetails}
-                      onRequestDeleteFile={props.onRequestDeleteFile}
-                      onRenameFile={props.onRenameFile}
-                      onFileDetails={props.onFileDetails}
-                      onMoveStart={props.onMoveStart}
-                      onMoveEnd={props.onMoveEnd}
-                      onDropOnFolder={props.onDropOnFolder}
-                      onMoveOverFolder={props.onMoveOverFolder}
-                      moveTargetPath={props.moveTargetPath}
-                      showAgentBadge={props.showAgentBadge}
-                    />
-                  </Show>
-                </div>
-              )
-            })()}
-          </Show>
-        )}
+                )
+              }}
+            </Show>
+          )
+        }}
       </For>
     </div>
   )

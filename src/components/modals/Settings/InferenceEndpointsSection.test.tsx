@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import type { JSX } from "solid-js"
+import { createSignal, type JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import InferenceEndpointsSection from "./InferenceEndpointsSection"
 
@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => {
     deleteEndpoint: vi.fn(),
     updateEndpoint: vi.fn(),
     endpoints: [] as unknown[],
+    endpointSource: () => [] as unknown[],
     limit: -1,
     defaultSavings,
     savings: defaultSavings as Record<string, unknown>,
@@ -130,7 +131,10 @@ vi.mock("@/hooks/usePlanTierName", () => ({
   usePlanTierName: () => () => "Hero",
 }))
 
-vi.mock("@/lib/analytics", () => ({ track: vi.fn(), ANALYTICS_DOMAIN: "test" }))
+vi.mock("@/lib/analytics", () => ({
+  track: vi.fn(),
+  ANALYTICS_DOMAIN: "test",
+}))
 
 vi.mock("@/api/inferenceEndpoints", async (importOriginal) => {
   const actual =
@@ -155,7 +159,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
       if (url.includes("/traces")) return undefined
       return {
         baseUrl: "https://api.test/v1",
-        endpoints: mocks.endpoints,
+        endpoints: mocks.endpointSource(),
         limit: mocks.limit,
         used: mocks.endpoints.length,
       }
@@ -177,6 +181,24 @@ function renderSection() {
       <InferenceEndpointsSection />
     </QueryClientProvider>
   ))
+}
+
+function renderReactiveSection(initial: unknown[]) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  let setEndpoints!: (next: unknown[]) => void
+  render(() => {
+    const [endpoints, set] = createSignal(initial)
+    setEndpoints = set
+    mocks.endpointSource = endpoints
+    return (
+      <QueryClientProvider client={client}>
+        <InferenceEndpointsSection />
+      </QueryClientProvider>
+    )
+  })
+  return setEndpoints
 }
 
 const orgEndpoint = {
@@ -214,6 +236,7 @@ describe("InferenceEndpointsSection", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.endpoints = []
+    mocks.endpointSource = () => mocks.endpoints
     mocks.limit = -1
   })
 
@@ -251,6 +274,66 @@ describe("InferenceEndpointsSection", () => {
     const [, input] = mocks.updateEndpoint.mock.calls[0]
     expect(input.routingMode).toBe("fast")
     expect(input.billingMode).toBe("both")
+  })
+
+  it("keeps an endpoint editor and its dirty name draft through an unchanged refetch", () => {
+    const endpoint = {
+      ...orgEndpoint,
+      id: "e-me",
+      slug: "my-ep",
+      companyId: "",
+    }
+    const setEndpoints = renderReactiveSection([endpoint])
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
+    const name = screen.getByLabelText("Name") as HTMLInputElement
+    const card = document.querySelector("[data-endpoint-slug='my-ep']")
+    fireEvent.input(name, { target: { value: "Unsaved endpoint name" } })
+
+    setEndpoints([{ ...endpoint }])
+
+    expect(screen.getByLabelText("Name")).toBe(name)
+    expect(name.value).toBe("Unsaved endpoint name")
+    expect(document.querySelector("[data-endpoint-slug='my-ep']")).toBe(card)
+  })
+
+  it("merges a remote untouched field into a dirty editor before save", async () => {
+    const endpoint = {
+      ...orgEndpoint,
+      id: "e-me",
+      slug: "my-ep",
+      companyId: "",
+      tools: ["search_memories"],
+    }
+    mocks.updateEndpoint.mockResolvedValue({ ok: endpoint })
+    const setEndpoints = renderReactiveSection([endpoint])
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
+    fireEvent.input(screen.getByLabelText("Name"), {
+      target: { value: "Locally renamed" },
+    })
+
+    setEndpoints([{ ...endpoint, tools: ["search_memories", "web_search"] }])
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }))
+
+    await waitFor(() => expect(mocks.updateEndpoint).toHaveBeenCalled())
+    const [, input] = mocks.updateEndpoint.mock.calls[0]
+    expect(input.name).toBe("Locally renamed")
+    expect(input.tools).toEqual(["search_memories", "web_search"])
+  })
+
+  it("applies changed endpoint metadata to an untouched editor", () => {
+    const endpoint = {
+      ...orgEndpoint,
+      id: "e-me",
+      slug: "my-ep",
+      companyId: "",
+    }
+    const setEndpoints = renderReactiveSection([endpoint])
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
+    const name = screen.getByLabelText("Name") as HTMLInputElement
+
+    setEndpoints([{ ...endpoint, name: "Renamed remotely" }])
+
+    expect(name.value).toBe("Renamed remotely")
   })
 
   it("shows the base URL, an empty state and a quickstart", () => {

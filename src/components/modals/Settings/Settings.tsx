@@ -291,7 +291,11 @@ export function SettingsSurfaceContent(props: {
   const settingsScrollPositions = createPersistedScrollPositions(
     "settings:scrollTop:"
   )
+  const nestedSettingsScrollPositions = createPersistedScrollPositions(
+    "settings:nestedScrollTop:"
+  )
   onCleanup(() => settingsScrollPositions.dispose())
+  onCleanup(() => nestedSettingsScrollPositions.dispose())
 
   createEffect(() => {
     const element = settingsScrollRef
@@ -301,6 +305,15 @@ export function SettingsSurfaceContent(props: {
       // programmatic resets it reverts), so this feed is safe to persist as-is.
       onRootMemoryChange: (scrollTop) =>
         settingsScrollPositions.set(untrack(settingsSurfaceTab), scrollTop),
+      onNestedMemoryChange: (key, scrollTop) =>
+        nestedSettingsScrollPositions.set(
+          `${untrack(settingsSurfaceTab)}:${key}`,
+          scrollTop
+        ),
+      getNestedScrollTop: (key) =>
+        nestedSettingsScrollPositions.get(
+          `${untrack(settingsSurfaceTab)}:${key}`
+        ),
     })
     settingsScrollGuards = guards
     guards.restoreRootScroll(
@@ -505,7 +518,11 @@ const SETTINGS_SCROLL_GUARD_SELECTOR = "[data-scroll-reset-guard]"
 
 function installSettingsScrollResetGuards(
   root: HTMLElement,
-  options: { onRootMemoryChange?: (scrollTop: number) => void } = {}
+  options: {
+    onRootMemoryChange?: (scrollTop: number) => void
+    onNestedMemoryChange?: (key: string, scrollTop: number) => void
+    getNestedScrollTop?: (key: string) => number
+  } = {}
 ) {
   const guards = new Map<
     HTMLElement,
@@ -526,15 +543,28 @@ function installSettingsScrollResetGuards(
 
     for (const element of nextElements) {
       if (!guards.has(element)) {
+        const key = element.dataset.scrollResetKey
         guards.set(
           element,
           installScrollResetGuard(
             element,
             element === root
               ? { onMemoryChange: options.onRootMemoryChange }
-              : undefined
+              : key
+                ? {
+                    onMemoryChange: (scrollTop) =>
+                      options.onNestedMemoryChange?.(key, scrollTop),
+                  }
+                : undefined
           )
         )
+        if (key) {
+          const savedScrollTop = options.getNestedScrollTop?.(key) ?? 0
+          if (savedScrollTop > 0) {
+            element.scrollTop = savedScrollTop
+            guards.get(element)?.remember(savedScrollTop)
+          }
+        }
       }
     }
   }
@@ -555,9 +585,12 @@ function installSettingsScrollResetGuards(
      * the tab content mounts and grows tall enough to scroll.
      */
     restoreRootScroll: (savedScrollTop: number) => {
-      for (const guard of guards.values()) {
-        guard.reset(0)
-      }
+      // Tab changes replace nested panel contents. Resetting every nested
+      // guard here calls its persistence callback with 0 before the outgoing
+      // element is removed, which erases the Models catalog position that we
+      // need when its keyed scroller mounts again. Only the root panel belongs
+      // to the incoming tab's scroll lifecycle.
+      guards.get(root)?.reset(0)
       const rootGuard = guards.get(root)
       if (savedScrollTop > 0 && rootGuard) {
         root.scrollTop = savedScrollTop
