@@ -127,6 +127,12 @@ const mockModelPreferences = {
 }
 let mockModelPreferencesIsLoading = false
 let mockModelPreferencesIsError = false
+// Per-agent model policy behind the composer chip. Defaults to Main mirroring
+// the legacy preferences; tests may point the composer at another agent with
+// its own override.
+let mockActiveAgentId = "main"
+let mockAgentPolicyOverride: Record<string, unknown> | null = null
+const mockAgentPolicyUpdate = vi.fn()
 const mockUpdateModelPreferences = vi.fn()
 let mockModelDetailsData:
   | {
@@ -533,6 +539,34 @@ vi.mock("@/hooks/useUser", () => ({
     isLoading: false,
     isPending: false,
     refetch: mockUserRefetch,
+  }),
+}))
+
+vi.mock("@/hooks/useActiveThreadAgentId", () => ({
+  useActiveThreadAgentId: () => () => mockActiveAgentId,
+}))
+
+vi.mock("@/hooks/useModelPolicy", () => ({
+  useModelPolicy: (agentId: () => string) => ({
+    agentId,
+    policy: () => ({
+      model: mockModelPreferences.mainModel,
+      mode: "single",
+      fusionModels: [],
+      reasoningEffort: "medium",
+      routingMode: "balanced",
+      keyMode: "all",
+      keyProviders: [],
+      ...(mockAgentPolicyOverride ?? {}),
+    }),
+    isPending: () => false,
+    isError: () => false,
+    inherited: () => agentId() !== "main",
+    isSaving: () => false,
+    pendingModel: () => undefined,
+    update: mockAgentPolicyUpdate,
+    reset: vi.fn(),
+    isResetting: () => false,
   }),
 }))
 
@@ -1126,6 +1160,7 @@ vi.mock("lucide-solid", () => ({
   FileText: () => <span data-testid="icon-filetext" />,
   GripVertical: () => <span data-testid="icon-grip" />,
   Image: () => <span data-testid="icon-image" />,
+  Layers: () => <span data-testid="icon-layers" />,
   KeyRound: () => <span data-testid="icon-key" />,
   Loader2: () => <span data-testid="icon-loader" />,
   Mic: () => <span data-testid="icon-mic" />,
@@ -1287,6 +1322,8 @@ beforeEach(() => {
   mockModelPreferences.mainModel = "claude-sonnet-4-20250514"
   mockModelPreferencesIsLoading = false
   mockModelPreferencesIsError = false
+  mockActiveAgentId = "main"
+  mockAgentPolicyOverride = null
   mockModelDetailsData = {
     displayName: "Claude Sonnet 4",
     provider: "anthropic",
@@ -2268,6 +2305,34 @@ describe("SendMessage", () => {
       const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
       expect(modelBtn).toBeInTheDocument()
       expect(modelBtn).toHaveTextContent("Claude Sonnet 4")
+    })
+
+    it("shows the active agent's policy, including its Fusion badge, on a non-main thread", () => {
+      mockActiveAgentId = "agent-2"
+      mockAgentPolicyOverride = {
+        model: "claude-sonnet-4-20250514",
+        mode: "fusion",
+        fusionModels: ["openai/gpt-5.5", "google/gemini-3.1-pro"],
+      }
+      renderSendMessage()
+      const modelBtn = screen.getByLabelText(
+        "Fusion mode: 2 models. Switch model"
+      )
+      expect(modelBtn).toHaveTextContent("Fusion · 2")
+    })
+
+    it("resets a missing model on a non-main agent through its own policy, not Main's preferences", () => {
+      mockActiveAgentId = "agent-2"
+      mockAgentPolicyOverride = { model: "gm/gemini-2.5-flash-lite" }
+      mockModelDetailsData = undefined
+      mockModelDetailsIsError = true
+
+      renderSendMessage()
+
+      expect(mockUpdateModelPreferences).not.toHaveBeenCalled()
+      expect(mockAgentPolicyUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ model: DEFAULT_PREFERENCES.mainModel })
+      )
     })
 
     it("groups composer actions so send aligns to the right edge", () => {

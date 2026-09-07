@@ -106,7 +106,6 @@ import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
-import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
@@ -125,7 +124,10 @@ import {
 } from "@/hooks/usePendingAgentThread"
 import { createChatAgentThread } from "@/api/chatAgents"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
+import { MAIN_AGENT_ID } from "@/api/modelPolicy"
+import { useModelPolicy } from "@/hooks/useModelPolicy"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
+import { useActiveThreadAgentId } from "@/hooks/useActiveThreadAgentId"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
 import {
@@ -820,13 +822,24 @@ export default function SendMessage(props: SendMessageProps) {
     textAreaRef?.isConnected ? textAreaRef.value : message()
   const liveMode = useLiveMode()
   const preferences = useModelPreferences()
-  const fusion = useFusionModels()
+  // The chip reflects the policy of the agent behind the active thread: Main's
+  // policy is the legacy preferences, other agents may override it (or inherit
+  // Main, in which case the server already resolved the values).
+  const policyAgentId = useActiveThreadAgentId()
+  const agentPolicy = useModelPolicy(policyAgentId)
+  const isMainAgentActive = () => policyAgentId() === MAIN_AGENT_ID
   const { enterKeyBehavior } = useEnterKeyBehavior()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
   const currentModelName = () => {
     if (preferences.isLoading || preferences.isError) return undefined
-    return preferences.preferences?.mainModel
+    return agentPolicy.policy().model
   }
+  const fusionCount = () => {
+    const policy = agentPolicy.policy()
+    return policy.mode === "fusion" ? policy.fusionModels.length : 0
+  }
+  // Fusion mode takes over the model button label when active with a selection.
+  const fusionActive = createMemo(() => fusionCount() > 0)
   const currentModelQuery = useLLMModelDetails(
     () => currentModelName() as Model | undefined
   )
@@ -849,7 +862,16 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     lastMissingModelFallback = modelName
-    preferences.updatePreferences({ mainModel: DEFAULT_PREFERENCES.mainModel })
+    if (isMainAgentActive()) {
+      preferences.updatePreferences({
+        mainModel: DEFAULT_PREFERENCES.mainModel,
+      })
+    } else {
+      agentPolicy.update({
+        ...agentPolicy.policy(),
+        model: DEFAULT_PREFERENCES.mainModel,
+      })
+    }
   })
   const currentModelButtonState = createMemo<ModelButtonState>(() => {
     if (preferences.isLoading) return "loading"
@@ -866,9 +888,9 @@ export default function SendMessage(props: SendMessageProps) {
     return currentModelDetails()?.displayName ?? t(msg("Model"))
   })
   const currentModelAriaLabel = createMemo(() => {
-    if (fusion.enabled() && fusion.count() > 0) {
+    if (fusionActive()) {
       return t(msg("Fusion mode: {{count}} models. Switch model"), {
-        count: fusion.count(),
+        count: fusionCount(),
       })
     }
     const state = currentModelButtonState()
@@ -877,8 +899,8 @@ export default function SendMessage(props: SendMessageProps) {
     return t(msg("Switch model: {{model}}"), { model: currentModelLabel() })
   })
   const currentModelTooltip = createMemo(() => {
-    if (fusion.enabled() && fusion.count() > 0) {
-      return t(msg("Fusing {{count}} models"), { count: fusion.count() })
+    if (fusionActive()) {
+      return t(msg("Fusing {{count}} models"), { count: fusionCount() })
     }
     const state = currentModelButtonState()
     if (state === "loading") return t(msg("Loading selected model"))
@@ -886,8 +908,6 @@ export default function SendMessage(props: SendMessageProps) {
       return t(msg("Model failed to load. Click to choose one"))
     return t(msg("Switch model"))
   })
-  // Fusion mode takes over the model button label when active with a selection.
-  const fusionActive = createMemo(() => fusion.enabled() && fusion.count() > 0)
   const selectedModelIsTEE = createMemo(() => {
     const model = currentModelDetails()
     if (!model) return false
@@ -5119,7 +5139,7 @@ export default function SendMessage(props: SendMessageProps) {
                   <T>
                     Keep using{" "}
                     <Badge variant="outline" class="font-medium ml-1">
-                      {preferences.preferences?.mainModel || ""}
+                      {currentModelName() || ""}
                     </Badge>{" "}
                     with one of the options below.
                   </T>
@@ -5939,7 +5959,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 />
                                 <span class="min-w-0 truncate font-medium">
                                   <T>
-                                    Fusion · <Var>{fusion.count()}</Var>
+                                    Fusion · <Var>{fusionCount()}</Var>
                                   </T>
                                 </span>
                               </Show>
