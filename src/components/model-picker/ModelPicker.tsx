@@ -99,8 +99,13 @@ export interface ModelPickerProps {
   /** Optional content above the search row (e.g. an agent switcher). */
   header?: JSX.Element
   autoFocusSearch?: boolean
-  /** Install the scroll-reset guard on the list (default: compact only —
-   * Settings installs guards for every `[data-scroll-reset-guard]`). */
+  /**
+   * Install the scroll-reset guard on the list (default: on). Any query
+   * refetch under a Suspense boundary can briefly detach and re-attach the
+   * surface (same DOM nodes, scrollTop clamped to 0); the guard restores the
+   * user's position. Settings installs its own guards for
+   * `[data-scroll-reset-guard]` as well — a second guard is harmless.
+   */
   scrollGuard?: boolean
   class?: string
   /** Prefix for row ids used by keyboard navigation. */
@@ -253,6 +258,13 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
   const selectedModel = createMemo(() =>
     findPolicyModel(promptModels(), props.value.model)
   )
+  // Prefer the exact catalog entry (by backend name) so a model that several
+  // catalogs expose under one OpenRouter slug is marked selected once.
+  const isSelectedModel = (model: LLMModel) => {
+    const selected = selectedModel()
+    if (selected) return model.name === selected.name
+    return modelMatchesPolicyModel(model, props.value.model)
+  }
 
   // Provider quotes for what is on screen: each family's display flavor plus
   // the selected model.
@@ -408,9 +420,7 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
       if (!entry) return
       event.preventDefault()
       const model =
-        entry.family.flavors.find((flavor) =>
-          modelMatchesPolicyModel(flavor, props.value.model)
-        ) ??
+        entry.family.flavors.find((flavor) => isSelectedModel(flavor)) ??
         getBestAccessibleFlavor(entry.family, accessTier(), isModelAccessible)
       if (!isModelAccessible(model)) {
         handleLocked()
@@ -454,7 +464,7 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
   )
 
   onMount(() => {
-    const shouldGuard = props.scrollGuard ?? variant() === "compact"
+    const shouldGuard = props.scrollGuard ?? true
     if (shouldGuard && listScrollRef) {
       const guard = installScrollResetGuard(listScrollRef)
       onCleanup(() => guard.dispose())
@@ -525,9 +535,7 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
 
         <EasyModeChips
           chips={easyModeChips()}
-          isSelected={(model) =>
-            modelMatchesPolicyModel(model, props.value.model)
-          }
+          isSelected={isSelectedModel}
           onSelect={selectModel}
           disabled={props.isSaving}
         />
@@ -676,7 +684,7 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
                         id={keyboardFamilyId(index())}
                         family={family}
                         keyboardHighlighted={keyboardIndex() === index()}
-                        policyModel={() => props.value.model}
+                        isSelectedModel={isSelectedModel}
                         fusionMode={() => features().fusion && fusionMode()}
                         isInPanel={(model) =>
                           isInFusionPanel(props.value, model)

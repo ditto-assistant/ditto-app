@@ -33,7 +33,7 @@ export interface ModelRowProps {
    * Selection state is read through accessors so a selection change re-runs
    * only this row's derived state — never the list that owns the rows.
    */
-  policyModel: () => string | undefined
+  isSelectedModel: (model: LLMModel) => boolean
   fusionMode: () => boolean
   isInPanel: (model: LLMModel) => boolean
   pendingModel: () => string | undefined
@@ -58,10 +58,11 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
   const t = useT()
   const { isMobile } = getPlatformInfo()
 
-  const activeFlavor = () =>
-    props.family.flavors.find((flavor) =>
-      modelMatchesPolicyModel(flavor, props.policyModel())
-    )
+  // Memoized by reference so a selection change elsewhere in the list does
+  // not re-run this row's icon/label effects (they only track displayModel).
+  const activeFlavor = createMemo(() =>
+    props.family.flavors.find((flavor) => props.isSelectedModel(flavor))
+  )
   const isActiveFamily = () => !!activeFlavor()
 
   const proVariantLayout = () => getModelFamilyProLayout(props.family)
@@ -69,13 +70,15 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
     proVariantLayout()?.baseFlavors || props.family.flavors
   const hasFlavors = () => props.family.flavors.length > 1
 
-  const displayModel = () =>
-    activeFlavor() ||
-    getBestAccessibleFlavor(
-      props.family,
-      props.userTier,
-      props.isModelAccessible
-    )
+  const displayModel = createMemo(
+    () =>
+      activeFlavor() ||
+      getBestAccessibleFlavor(
+        props.family,
+        props.userTier,
+        props.isModelAccessible
+      )
+  )
 
   const selectedBaseFlavor = () => {
     const selected = activeFlavor()
@@ -263,9 +266,11 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
               <Show when={quoteSummary().providerCount > 0}>
                 <span aria-hidden="true">·</span>
                 <span class="whitespace-nowrap">
-                  {t(msg("{{count}} providers"), {
-                    count: quoteSummary().providerCount,
-                  })}
+                  {quoteSummary().providerCount === 1
+                    ? t(msg("1 provider"))
+                    : t(msg("{{count}} providers"), {
+                        count: quoteSummary().providerCount,
+                      })}
                 </span>
               </Show>
               <Show when={quoteSummary().discount > 0}>
@@ -402,7 +407,7 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
                 const base = selectedBaseFlavor()
                 return base
                   ? base.name === flavor.name
-                  : modelMatchesPolicyModel(flavor, props.policyModel())
+                  : props.isSelectedModel(flavor)
               }
               const flavorAccessible = () => props.isModelAccessible(flavor)
               const target = () => {

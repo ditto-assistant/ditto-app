@@ -59,7 +59,6 @@ const ModelPreferencesModal: Component = () => {
           policy.update(next)
         }}
         pendingModel={policy.pendingModel()}
-        scrollGuard={false}
         class="min-h-0 flex-1"
         idPrefix="settings-model-picker"
         header={

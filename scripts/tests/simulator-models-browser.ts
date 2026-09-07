@@ -72,18 +72,18 @@ async function main() {
   const hasGemma = bodyText.includes("Gemma")
   const hasClaudeSonnet = bodyText.includes("Claude Sonnet")
   const hasLlama = bodyText.includes("Llama")
-  const hasGptMini = bodyText.includes("GPT-5.4 Mini")
+  const hasLuna = bodyText.includes("GPT-5.6 Luna")
   const hasGpt55 = bodyText.includes("GPT-5.5")
 
   console.log("Visible catalog checks:", {
     hasGemma,
     hasClaudeSonnet,
     hasLlama,
-    hasGptMini,
+    hasLuna,
     hasGpt55,
   })
 
-  if (!hasGemma || !hasClaudeSonnet || !hasLlama || !hasGptMini || !hasGpt55) {
+  if (!hasGemma || !hasClaudeSonnet || !hasLlama || !hasLuna || !hasGpt55) {
     await page.screenshot({ path: "/tmp/sim-models-fail.png", fullPage: true })
     throw new Error(
       "Settings → Models should list the full OpenRouter catalog, not only Ditto picks"
@@ -122,11 +122,22 @@ async function main() {
     )
     if (!list || rows.length < 3) return { error: "list not ready" }
     list.scrollTop = Math.max(0, list.scrollHeight - list.clientHeight)
+    // Let the scroll event land (as a real wheel/touch scroll would) so the
+    // scroll-reset guard has remembered the position before we click.
+    await new Promise((resolve) => setTimeout(resolve, 250))
     const before = list.scrollTop
     const target = rows[rows.length - 1]
     target.querySelector<HTMLButtonElement>("button[data-model-name]")?.click()
-    await new Promise((resolve) => setTimeout(resolve, 400))
-    const after = list.scrollTop
+    // A query refetch under the Settings Suspense boundary can briefly detach
+    // the surface (scrollTop clamps to 0); the scroll-reset guard restores the
+    // position within a few frames, so poll instead of sampling once.
+    let after = list.scrollTop
+    const deadline = Date.now() + 1500
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      after = list.scrollTop
+      if (after === before) break
+    }
     const sameNodes = Array.from(
       document.querySelectorAll<HTMLElement>("[data-testid='model-row']")
     ).every((row, index) => row === rows[index])
