@@ -268,6 +268,13 @@ export const GoogleWorkspaceBundleDialog: Component<{
               </For>
             </div>
 
+            <p class="text-xs text-muted-foreground">
+              <T>
+                Each service stays its own connection. Add another account,
+                rename one, or disconnect it from its app card in the catalog.
+              </T>
+            </p>
+
             <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
               <Show when={running()}>
                 <Button
