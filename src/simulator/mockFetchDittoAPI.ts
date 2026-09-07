@@ -271,6 +271,93 @@ let simulatorArtifacts = [
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
 let simulatorTOSAccepted = true
 const simulatorAIDataConsentVersion = "2026-05-apple-ai-data-sharing"
+
+// A demo inference endpoint so Settings → Inference endpoints renders its
+// cards in the simulator. `both` billing showcases lowest-cost routing across
+// the caller's keys and Ditto's providers.
+const simInferenceEndpoint = {
+  id: "sim-endpoint-coding",
+  slug: "coding",
+  name: "Coding harness",
+  model: "anthropic/claude-sonnet-5",
+  kgId: "",
+  ownerUid: SIMULATOR_USER_ID,
+  systemPrompt: "",
+  streamGranularity: "tool",
+  spendPeriod: "monthly",
+  spendLimitTokens: null,
+  spentTokens: 0,
+  tools: [],
+  aliases: {},
+  modelRoutes: {},
+  modelMode: "default",
+  billingMode: "both",
+  routingMode: "cheap",
+  companyId: "",
+  createdByUid: SIMULATOR_USER_ID,
+  accessPolicy: null,
+  kindRoutes: {},
+  contextCompaction: "balanced",
+  providerOptions: {},
+  memoryDepth: 8,
+  maxToolRounds: 8,
+  recallEnabled: true,
+  recordEnabled: true,
+  recordTrace: true,
+  recordAttachments: true,
+  traceRetentionDays: 30,
+  toolCompression: true,
+  precompactAtTokens: 0,
+  resultCompression: "grouped",
+  status: "active",
+  activation: null,
+  createdAt: "2026-08-01T00:00:00.000Z",
+  updatedAt: "2026-09-06T00:00:00.000Z",
+}
+
+// A realistic non-zero savings summary so the SavingsCard shows the difference
+// the gateway makes (kind routing, provider discount, tool/context compression,
+// memory ledger). usdSaved / (usdSaved + usdBilled) ≈ savedShare.
+const simInferenceSavings = {
+  windowDays: 30,
+  requests: 128,
+  tokensSaved: 1_842_000,
+  usdSaved: 6.94,
+  usdBilled: 11.42,
+  savedShare: 0.378,
+  byStrategy: [
+    {
+      strategy: "kind_route",
+      requests: 34,
+      tokensSaved: 612_000,
+      usdSaved: 2.71,
+    },
+    {
+      strategy: "provider_discount",
+      requests: 128,
+      tokensSaved: 0,
+      usdSaved: 1.86,
+    },
+    {
+      strategy: "tool_compression",
+      requests: 96,
+      tokensSaved: 720_000,
+      usdSaved: 1.12,
+    },
+    {
+      strategy: "context_compaction",
+      requests: 22,
+      tokensSaved: 340_000,
+      usdSaved: 0.68,
+    },
+    {
+      strategy: "memory_ledger",
+      requests: 71,
+      tokensSaved: 170_000,
+      usdSaved: 0.57,
+    },
+  ],
+}
 let simulatorUserAcknowledgements: Array<{
   acknowledgementKey: string
   metadata?: Record<string, unknown>
@@ -2795,9 +2882,9 @@ const handleSimulatorRequest = (
       status: 200,
       body: {
         baseUrl: "https://api.heyditto.ai/v1",
-        endpoints: [],
-        limit: 1,
-        used: 0,
+        endpoints: [simInferenceEndpoint],
+        limit: -1,
+        used: 1,
       },
     }
   }
@@ -2812,6 +2899,10 @@ const handleSimulatorRequest = (
 
   if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/models-seen$/.test(path)) {
     return { handled: true, status: 200, body: { models: [] } }
+  }
+
+  if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/savings$/.test(path)) {
+    return { handled: true, status: 200, body: simInferenceSavings }
   }
 
   if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/sessions$/.test(path)) {
