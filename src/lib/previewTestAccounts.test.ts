@@ -148,5 +148,30 @@ describe("sticky comment", () => {
     expect(body).toContain("48 new / 0 existing")
     expect(body).toContain("backend lacks endpoint")
     expect(decodeCommentState("unrelated")).toBeNull()
+    // A per-PR backend is nobody else's; only shared lanes get the caveat.
+    expect(body).not.toContain("shared compatibility lane")
+  })
+  it("warns that a shared QA lane redeploy drops provisioning", () => {
+    const body = renderComment({
+      pr: 8,
+      scope: "pr8",
+      apiURL: "https://staging-api-16.heyditto.ai",
+      previewURL: "https://ditto-app-dev--pr-8-abc.web.app",
+      backendBranch: "qa (staging-16 @ 11e52eb)",
+      password: "Pv-secret",
+      outcomes: [
+        {
+          handle: "hero",
+          email: "pr8-hero@preview-test.heyditto.ai",
+          uid: "preview-pr8-hero",
+          planTier: "hero",
+          status: "ready",
+          balance: 50_000_000_000,
+        },
+      ],
+    })
+    expect(body).toContain("shared compatibility lane")
+    expect(body).toContain("retrigger the preview")
+    expect(body).toContain("staging-16 @ 11e52eb")
   })
 })

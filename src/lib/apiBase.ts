@@ -20,6 +20,10 @@ export type DevAPIBaseOption = {
 // Named compatibility staging lanes on prod-2 (staging-1..N). PR previews
 // (pr-N-api.heyditto.ai) are dynamic and never enumerated here.
 export const STAGING_LANE_COUNT = 16
+// Lane reserved for frontend-preview QA: a PR with no [backend:...] marker
+// builds against it (alias `qa`) so its preview can mint test-account logins.
+// Keep in sync with QA_LANE in scripts/preview-backend.ts.
+const QA_LANE = 16
 
 function stagingLaneOption(lane: number): DevAPIBaseOption {
   // staging-1 keeps the historical unsuffixed hostnames.
@@ -76,6 +80,11 @@ const API_BASE_ALIASES = new Map<string, string>(
 API_BASE_ALIASES.set("default", DEFAULT_STAGING_API_BASE_URL)
 API_BASE_ALIASES.set("staging", DEFAULT_STAGING_API_BASE_URL)
 API_BASE_ALIASES.set("production", "https://api.heyditto.ai")
+API_BASE_ALIASES.set(
+  "qa",
+  DEV_API_BASE_OPTIONS.find((option) => option.id === `staging-${QA_LANE}`)
+    ?.url ?? DEFAULT_STAGING_API_BASE_URL
+)
 
 export function getBuildAPIBaseURL(
   mode = MODE,
