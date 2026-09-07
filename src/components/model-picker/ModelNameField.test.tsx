@@ -67,10 +67,10 @@ describe("ModelNameField", () => {
       <ModelNameField
         value=""
         onChange={() => {}}
-        placeholder="Default — openai/gpt-5.6-luna"
+        placeholder="Default: openai/gpt-5.6-luna"
       />
     ))
-    expect(trigger()).toHaveTextContent("Default — openai/gpt-5.6-luna")
+    expect(trigger()).toHaveTextContent("Default: openai/gpt-5.6-luna")
     unmount()
 
     render(() => (
