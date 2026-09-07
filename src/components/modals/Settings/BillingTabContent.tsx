@@ -58,14 +58,11 @@ function monthlyPriceForTier(tier?: SubscriptionTier) {
   return tier?.prices.find((item) => item.interval === "month")
 }
 
-function normalizeSubscriptionAmount(amount: number) {
-  return amount >= 100 ? amount / 100 : amount
-}
-
 function formatMonthlyPrice(tier?: SubscriptionTier) {
   const price = monthlyPriceForTier(tier)
   if (!price) return "Unavailable"
-  const amount = normalizeSubscriptionAmount(price.amount)
+  // The subscription API already returns major currency units, including $100+ tiers.
+  const amount = price.amount
 
   return `${new Intl.NumberFormat("en-US", {
     currency: price.currency.toUpperCase(),

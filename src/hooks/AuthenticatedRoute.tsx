@@ -30,7 +30,13 @@ export default function AuthenticatedRoute(props: AuthenticatedRouteProps) {
       // the create-account card, regardless of the route's funnel preference.
       const target =
         currentUser || !props.signedOutPath ? "/login" : props.signedOutPath
-      if (props.preserveRedirect === false) {
+      // Transactional emails land on these settings surfaces. Keep their
+      // destination through signup/login even when ordinary app paths are
+      // discarded after logout.
+      const invitationDestination = /^\/settings\/(friends|companies)\/?$/.test(
+        location.pathname
+      )
+      if (props.preserveRedirect === false && !invitationDestination) {
         navigate(`${target}?authReason=${reason}`)
         return
       }
