@@ -17,6 +17,8 @@ export type OAuthAuthorizeRequest = {
   response_type: string
   scope?: string
   state: string
+  /** Daily spending cap in Ditto tokens; required when credits:spend is approved. */
+  spend_limit_tokens?: number
   /** OIDC nonce — bound to the auth code and echoed into the id_token. */
   nonce?: string
   /** Display name for this connection (stateful MCP OAuth grant). */
@@ -36,6 +38,9 @@ export const OAuthGrantSchema = z.object({
   name: z.string().default(""),
   agentId: z.string().nullable().default(null),
   scope: z.string().default(""),
+  spendLimitTokens: z.number().optional(),
+  spentTokens: z.number().optional(),
+  spendPeriod: z.literal("daily").optional(),
   authorizationExpiresAt: z.coerce.date().nullable().default(null),
   createdAt: z.coerce.date(),
   lastUsedAt: z.coerce.date().nullable().default(null),
