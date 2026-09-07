@@ -92,7 +92,8 @@ export interface ModelPickerProps {
   filterModel?: (model: LLMModel) => boolean
   /** Model slug of the in-flight save (shows a spinner on its row). */
   pendingModel?: string
-  /** Disables controls while a save is in flight. */
+  /** A save is in flight (shown as a status hint; controls stay usable because
+   * saves are optimistic and ordered). */
   isSaving?: boolean
   /** Fired after a model row is chosen (the quick picker closes on it). */
   onSelectModel?: (model: LLMModel) => void
@@ -560,7 +561,6 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
                 keyProviders: props.value.keyProviders,
               }}
               onChange={(next) => emit(next)}
-              disabled={props.isSaving}
             />
           </Show>
           <Show when={collapseOptions() && hasOptions()}>
@@ -588,7 +588,6 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
           chips={easyModeChips()}
           isSelected={isSelectedModel}
           onSelect={selectModel}
-          disabled={props.isSaving}
         />
 
         <div
@@ -607,7 +606,6 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
                   keyProviders: props.value.keyProviders,
                 }}
                 onChange={(next) => emit(next)}
-                disabled={props.isSaving}
               />
             </div>
           </Show>
@@ -623,7 +621,6 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
                 <RoutingSpectrum
                   value={props.value.routingMode}
                   onChange={(routingMode: RoutingMode) => emit({ routingMode })}
-                  disabled={props.isSaving}
                 />
               </Show>
               <div class="ml-auto flex shrink-0 items-center gap-1.5">
@@ -639,7 +636,6 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
                       )
                     )}
                     data-fusion-toggle="true"
-                    disabled={props.isSaving}
                     class={cn(
                       "inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors",
                       "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
@@ -682,7 +678,6 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
               model={selectedModel()}
               value={props.value.reasoningEffort}
               onChange={(reasoningEffort) => emit({ reasoningEffort })}
-              disabled={props.isSaving}
             />
           </Show>
         </div>
@@ -698,7 +693,6 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
                 ),
               })
             }
-            disabled={props.isSaving}
           />
         </Show>
 

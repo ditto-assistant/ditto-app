@@ -52,6 +52,15 @@ async function step(name: string, fn: () => Promise<string | void>) {
     await page
       .screenshot({ path: `${shotDir}/fail-${slug(name)}.png` })
       .catch(() => {})
+    // Leave the page usable for the next step.
+    for (let i = 0; i < 3; i += 1) {
+      const open = await page
+        .locator('[data-slot="dialog-overlay"], [data-modal-root]')
+        .count()
+      if (!open) break
+      await page.keyboard.press("Escape")
+      await page.waitForTimeout(400)
+    }
   }
 }
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-")
@@ -154,8 +163,6 @@ const composer = () =>
 const modelChip = () =>
   page.locator('[data-testid="model-button-slot"] button').first()
 const quickPicker = () => page.locator("[data-model-switch-modal]")
-const picker = (root: Locator) =>
-  root.locator('[data-testid="unified-model-picker"]')
 
 async function openQuickPicker(): Promise<Locator> {
   if (!(await quickPicker().count())) {
@@ -301,7 +308,7 @@ try {
   })
 
   await step("no provider tabs and no Ditto Picks", async () => {
-    const root = quickPicker()
+    const root = await openQuickPicker()
     const tabs = await root.locator('[role="tablist"]').count()
     expect(tabs === 0, `found ${tabs} tablist(s) in the picker`)
     const text = (await root.textContent()) ?? ""
@@ -317,7 +324,7 @@ try {
   await step(
     "easy-mode chips present (default, GPT, Claude, Gemini)",
     async () => {
-      const root = quickPicker()
+      const root = await openQuickPicker()
       const chips = root.locator("[data-easy-mode-chip]")
       const ids = await chips.evaluateAll((els) =>
         els.map((el) => el.getAttribute("data-easy-mode-chip"))
@@ -330,7 +337,7 @@ try {
   await step(
     "key icon opens the BYOK popover with ALL + per-provider toggles",
     async () => {
-      const root = quickPicker()
+      const root = await openQuickPicker()
       const trigger = root.locator("[data-key-selector-trigger]").first()
       if (!(await trigger.isVisible())) {
         const options = root.locator("[data-model-picker-options-toggle]")
@@ -340,11 +347,29 @@ try {
       const pop = page.locator("[data-key-selector-popover]")
       await pop.waitFor({ state: "visible", timeout: 5_000 })
       const all = await pop.locator("[data-key-selector-all]").count()
+      await pop
+        .locator("[data-key-selector-provider]")
+        .first()
+        .waitFor({ timeout: 20_000 })
       const providers = await pop
         .locator("[data-key-selector-provider]")
         .count()
+      const stacking = await pop.evaluate((el) => {
+        const r = el.getBoundingClientRect()
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + 12)
+        return {
+          onTop: !!hit && el.contains(hit),
+          hit: hit
+            ? `${hit.tagName}.${(hit as HTMLElement).className.split(" ")[0]}`
+            : "none",
+        }
+      })
       expect(all === 1, "ALL toggle missing")
       expect(providers >= 3, `only ${providers} provider toggles`)
+      expect(
+        stacking.onTop,
+        `popover renders behind the dialog (top-most element: ${stacking.hit})`
+      )
       await page.screenshot({ path: `${shotDir}/02-key-popover.png` })
       await page.keyboard.press("Escape")
       await pop.waitFor({ state: "hidden", timeout: 5_000 }).catch(() => {})
@@ -353,7 +378,7 @@ try {
   )
 
   await step("routing spectrum switches to Cheap", async () => {
-    const root = quickPicker()
+    const root = await openQuickPicker()
     const cheap = root.locator('[data-routing-mode="cheap"]').first()
     await cheap.click()
     await page.waitForTimeout(300)
@@ -362,7 +387,10 @@ try {
   })
 
   await step("reasoning slider moves", async () => {
-    const root = quickPicker()
+    const root = await openQuickPicker()
+    await root.locator('[data-easy-mode-chip="ditto-default"]').click()
+    await acceptModelConfirmations()
+    await page.waitForTimeout(600)
     const slider = root.locator("[data-reasoning-slider]").first()
     expect(await slider.count(), "no reasoning slider for the selected model")
     const valueEl = slider.locator("[data-reasoning-slider-value]").first()
@@ -384,7 +412,7 @@ try {
   await step(
     "selecting a model keeps the scroll position and the list",
     async () => {
-      const root = quickPicker()
+      const root = await openQuickPicker()
       const list = root.locator("[data-model-list-scroll]").first()
       await list.evaluate((el) => {
         el.scrollTop = Math.min(el.scrollHeight - el.clientHeight, 700)
@@ -459,7 +487,7 @@ try {
   await step(
     "Done closes the picker and the chip shows the new model",
     async () => {
-      chosenModel = await selectedFamilyName(quickPicker())
+      chosenModel = await selectedFamilyName(await openQuickPicker())
       await closeQuickPicker()
       await page.waitForTimeout(500)
       const chip = (await modelChip().textContent())?.trim() ?? ""
@@ -501,9 +529,16 @@ try {
       if (await options.count()) await options.click()
     }
     await toggle.click()
-    await page.waitForTimeout(400)
     const panel = root.locator("[data-fusion-panel]")
     await panel.waitFor({ state: "visible", timeout: 5_000 })
+    await page.waitForTimeout(1_500)
+    // start from an empty panel so the assertion is about this run's add
+    for (let i = 0; i < 5; i += 1) {
+      const remove = root.locator("[data-fusion-panel-chip] button").first()
+      if (!(await remove.count())) break
+      await remove.click()
+      await page.waitForTimeout(700)
+    }
     const add = root
       .locator(
         '[data-testid="model-row"]:not([data-selected="true"]) [data-model-row-panel-toggle]'
@@ -511,7 +546,11 @@ try {
       .first()
     await add.click()
     await acceptModelConfirmations()
-    await page.waitForTimeout(500)
+    await root
+      .locator("[data-fusion-panel-chip]")
+      .first()
+      .waitFor({ timeout: 8_000 })
+    await page.waitForTimeout(1_500)
     const chips = await root.locator("[data-fusion-panel-chip]").count()
     expect(chips >= 1, `panel chips=${chips}`)
     const synth = await root
@@ -561,8 +600,8 @@ try {
     await trigger.first().click()
     const section = page.locator('[data-testid="agent-model-section"]')
     await section.waitFor({ state: "visible", timeout: 15_000 })
-    await section.locator("button").first().click()
-    const agentPicker = picker(section)
+    await section.locator("button[aria-expanded]").first().click()
+    const agentPicker = page.locator("#agent-model-section-body")
     await agentPicker
       .locator('[data-testid="model-row"]')
       .first()
@@ -571,10 +610,11 @@ try {
     const row = agentPicker
       .locator('[data-testid="model-row"]:not([data-selected="true"])')
       .first()
-    newAgentThreadModel = (await row.getAttribute("data-model-name")) ?? ""
     await row.click()
     await acceptModelConfirmations()
-    await page.waitForTimeout(400)
+    await page.waitForTimeout(600)
+    newAgentThreadModel = await selectedFamilyName(agentPicker)
+    expect(newAgentThreadModel, "agent picker has no selected row after click")
     const nameInput = page
       .locator('input[placeholder*="Resume Research"]')
       .first()
@@ -619,6 +659,9 @@ try {
     }
     await settings.waitFor({ state: "visible", timeout: 10_000 })
     await settings.click()
+    const nav = page.getByRole("button", { name: /^Models$/ })
+    await nav.first().waitFor({ state: "visible", timeout: 15_000 })
+    await nav.first().click()
     const full = page.locator('[data-model-picker="full"]')
     await full.waitFor({ state: "visible", timeout: 20_000 })
     const rows = await full.locator('[data-testid="model-row"]').count()
