@@ -36,6 +36,8 @@ import {
   stagingAppLoginURL,
 } from "./preview-backend"
 
+import { verifyUnifiedLink } from "./preview-services"
+
 const action = process.argv[2]
 
 function resolvePreviewKind(): PreviewKind {
@@ -286,6 +288,8 @@ const request = {
   } } } : {}),
 }
 const manifest = callPreviewHost(request)
+if (action === "link" && request.services)
+  verifyUnifiedLink(pr, request.services, manifest)
 if (action === "deploy") {
   const expected = previewAPIURL(pr)
   if (manifest.status !== "ready" || manifest.api_url !== expected) {
@@ -312,4 +316,5 @@ if (action === "deploy") {
         "\n"
     )
   }
+
 }

@@ -3,6 +3,7 @@ import {
   artifactFromChecks,
   type BuildCheck,
   parseServiceSelection,
+  verifyUnifiedLink,
 } from "../../scripts/preview-services"
 const sha = "a".repeat(40)
 const check: BuildCheck = {
@@ -99,4 +100,53 @@ it.each([
   expect(() =>
     artifactFromChecks("platform", sha, [{ ...check, output: { summary } }])
   ).toThrow()
+})
+
+describe("unified link acknowledgement", () => {
+  const artifacts = {
+    app: { url: "https://ditto-app-dev--qa.web.app", sha },
+    platform: {
+      url: "https://abc12345-console-platform.omni-aura.workers.dev",
+      sha,
+    },
+  }
+  const manifest = () => ({
+    status: "ready",
+    api_url: "https://pr-2607-api.heyditto.ai",
+    app_url: "https://pr-2607-app.heyditto.ai",
+    services: structuredClone(artifacts),
+    service_urls: {
+      app: "https://pr-2607-app.heyditto.ai",
+      platform: "https://pr-2607-platform.heyditto.ai",
+      api: "https://pr-2607-api.heyditto.ai",
+      share: "https://pr-2607-share.heyditto.ai",
+    },
+  })
+  it("accepts exact canonical services and revisions", () => {
+    expect(() => verifyUnifiedLink(2607, artifacts, manifest())).not.toThrow()
+  })
+  it("rejects the old controller success response", () => {
+    expect(() =>
+      verifyUnifiedLink(2607, artifacts, {
+        status: "ready",
+        api_url: manifest().api_url,
+        app_url: artifacts.app.url,
+      })
+    ).toThrow(/controller/)
+  })
+  it("rejects stale revisions, mismatched routes, and extra stale services", () => {
+    const stale = manifest()
+    stale.services.platform.sha = "b".repeat(40)
+    expect(() => verifyUnifiedLink(2607, artifacts, stale)).toThrow(/revision/)
+    const wrongRoute = manifest()
+    wrongRoute.service_urls.share = "https://share.heyditto.ai"
+    expect(() => verifyUnifiedLink(2607, artifacts, wrongRoute)).toThrow(
+      /share/
+    )
+    const extra = manifest()
+    Object.assign(extra.services, { landing: artifacts.app })
+    expect(() => verifyUnifiedLink(2607, artifacts, extra)).toThrow(
+      /controller/
+    )
+  })
 })

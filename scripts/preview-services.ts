@@ -91,3 +91,48 @@ export function artifactFromChecks(
     )
   return { url: urls[0], sha }
 }
+
+/** Fail closed when an older controller accepts link input but ignores services. */
+export function verifyUnifiedLink(
+  pr: number,
+  requested: Record<string, ServiceArtifact>,
+  value: unknown
+): void {
+  const manifest = value as {
+    status?: string
+    api_url?: string
+    app_url?: string
+    services?: Record<string, ServiceArtifact>
+    service_urls?: Record<string, string>
+  } | null
+  const canonical = (service: string) =>
+    `https://pr-${pr}-${service}.heyditto.ai`
+  if (
+    !manifest ||
+    manifest.status !== "ready" ||
+    manifest.api_url !== canonical("api") ||
+    manifest.app_url !== canonical("app") ||
+    !manifest.services ||
+    !manifest.service_urls ||
+    Object.keys(manifest.services).sort().join(",") !==
+      Object.keys(requested).sort().join(",")
+  )
+    throw new Error(
+      "Unified link manifest is missing the expected canonical services; verify the installed preview controller"
+    )
+  for (const [service, artifact] of Object.entries(requested)) {
+    const actual = manifest.services[service]
+    if (
+      !actual ||
+      actual.sha !== artifact.sha ||
+      actual.url !== artifact.url ||
+      manifest.service_urls[service] !== canonical(service)
+    )
+      throw new Error(
+        `Unified link did not confirm the exact ${service} revision and URL`
+      )
+  }
+  for (const service of ["api", "share"])
+    if (manifest.service_urls[service] !== canonical(service))
+      throw new Error(`Unified link did not confirm canonical ${service}`)
+}
