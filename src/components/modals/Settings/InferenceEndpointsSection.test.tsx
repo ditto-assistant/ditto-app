@@ -113,6 +113,29 @@ vi.mock("@/lib/useDittoQuery", () => ({
       if (url.endsWith("/sessions")) return { sessions: [] }
       if (url.endsWith("/tools")) return { tools: [] }
       if (url.endsWith("/models-seen")) return { models: [] }
+      if (url.endsWith("/savings"))
+        return {
+          windowDays: 30,
+          requests: 12,
+          tokensSaved: 52000,
+          usdSaved: 0.42,
+          usdBilled: 1.08,
+          savedShare: 0.28,
+          byStrategy: [
+            {
+              strategy: "kind_route",
+              requests: 4,
+              tokensSaved: 2000,
+              usdSaved: 0.02,
+            },
+            {
+              strategy: "tool_compression",
+              requests: 12,
+              tokensSaved: 50000,
+              usdSaved: 0.4,
+            },
+          ],
+        }
       if (url.includes("/traces")) return undefined
       return {
         baseUrl: "https://api.test/v1",
@@ -390,5 +413,13 @@ describe("InferenceEndpointsSection tier limits", () => {
     expect(button?.disabled).toBe(true)
     expect(screen.getByText(/Upgrade to Hero/)).toBeTruthy()
     expect(screen.getByText("1 / 1")).toBeTruthy()
+  })
+
+  it("shows what Ditto saved the endpoint", async () => {
+    renderSection()
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
+    const card = await screen.findByTestId("inference-savings")
+    expect(card.textContent).toMatch(/Ditto saved \$0\.420 of \$1\.50 \(28%\)/)
+    expect(card.textContent).toMatch(/Compressed tool descriptions/)
   })
 })
