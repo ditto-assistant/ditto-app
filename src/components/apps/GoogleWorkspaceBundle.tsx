@@ -12,11 +12,15 @@ import { toast } from "sonner-solid"
 import type { ComposioApp } from "@/api/composio"
 import { useComposioApps, useConnectComposioApp } from "@/hooks/useComposioApps"
 import {
-  awaitComposioConnection,
-  browserConnectPopup,
+  beginComposioBundleRun,
+  cancelComposioBundleRun,
+  clearComposioBundleRun,
+  type ComposioBundleRun,
   type ComposioBundleStepState,
-  connectComposioAppsInSequence,
+  composioBundleStepStates,
+  onComposioConnectionComplete,
   openComposioConnectPopup,
+  readComposioBundleRun,
 } from "@/lib/composioConnectFlow"
 import { msg, Plural, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -77,12 +81,48 @@ export const GoogleWorkspaceBundleDialog: Component<{
   const t = useT()
   const connect = useConnectComposioApp()
   const [selected, setSelected] = createSignal<ReadonlySet<string>>(new Set())
-  const [running, setRunning] = createSignal(false)
-  const [stepState, setStepState] = createSignal<
-    Record<string, ComposioBundleStepState>
-  >({})
-  let abort: AbortController | undefined
-  onCleanup(() => abort?.abort())
+  // The run lives in shared storage because the window making progress is the
+  // popup, not this one. Mirror it into a signal and follow its updates.
+  const [run, setRun] = createSignal<ComposioBundleRun | null>(
+    readComposioBundleRun()
+  )
+  const running = () => run()?.status === "running"
+  const stepState = (): Record<string, ComposioBundleStepState> => {
+    const current = run()
+    return current ? composioBundleStepStates(current) : {}
+  }
+  let finishedRunAt = 0
+  onCleanup(onComposioConnectionComplete(() => setRun(readComposioBundleRun())))
+
+  // A run ends in another window, so completion is observed rather than
+  // awaited: report it once, refresh what the catalog now says, and let the
+  // dialog fall back to its normal selection state.
+  createEffect(() => {
+    const current = run()
+    if (!current || current.status === "running") return
+    if (current.startedAt === finishedRunAt) return
+    finishedRunAt = current.startedAt
+    props.bundle.refetch()
+    if (current.connected.length > 0) props.onConnected?.()
+    if (current.failed.length > 0) {
+      toast.error(
+        t(msg("Couldn't start {{count}} of your Google connections."), {
+          count: current.failed.length,
+        })
+      )
+    } else if (current.connected.length > 0) {
+      toast.success(
+        t(msg("Connected {{count}} Google apps."), {
+          count: current.connected.length,
+        })
+      )
+    }
+    clearComposioBundleRun()
+    setRun(null)
+    if (current.status === "done" && current.failed.length === 0) {
+      props.onOpenChange(false)
+    }
+  })
 
   const apps = () => props.bundle.summary().apps
   const connectable = createMemo(() =>
@@ -95,7 +135,6 @@ export const GoogleWorkspaceBundleDialog: Component<{
   createEffect(() => {
     if (!props.open || running()) return
     setSelected(new Set(props.bundle.summary().suggestedSlugs))
-    setStepState({})
   })
 
   const toggle = (slug: string) =>
@@ -123,53 +162,27 @@ export const GoogleWorkspaceBundleDialog: Component<{
       toast.error(t(msg("Allow pop-ups to connect your Google apps.")))
       return
     }
-    const controller = new AbortController()
-    abort = controller
-    setRunning(true)
-    setStepState(
-      Object.fromEntries(queue.map((slug) => [slug, "queued" as const]))
-    )
     track("apps", {
       action: "google_workspace_bundle_connect",
       count: queue.length,
     })
-
-    const handle = browserConnectPopup(popup)
-    void connectComposioAppsInSequence({
-      slugs: queue,
-      popup: handle,
-      connect: async (slug) => {
+    finishedRunAt = 0
+    void beginComposioBundleRun(queue, {
+      mintLink: async (slug) => {
         const { redirectUrl } = await connect.mutateAsync({ slug })
         return redirectUrl
       },
-      awaitCompletion: () => awaitComposioConnection(handle, controller.signal),
-      onState: (slug, state) =>
-        setStepState((current) => ({ ...current, [slug]: state })),
-    })
-      .then((result) => {
-        props.bundle.refetch()
-        if (result.connected.length > 0) props.onConnected?.()
-        if (result.failed.length > 0) {
-          toast.error(
-            t(msg("Couldn't start {{count}} of your Google connections."), {
-              count: result.failed.length,
-            })
-          )
-        } else if (result.connected.length > 0) {
-          toast.success(
-            t(msg("Connected {{count}} Google apps."), {
-              count: result.connected.length,
-            })
-          )
-        }
-        if (result.connected.length > 0 && result.stopped.length === 0) {
-          props.onOpenChange(false)
-        }
-      })
-      .finally(() => {
-        setRunning(false)
-        abort = undefined
-      })
+      navigate: (url) => {
+        popup.location.href = url
+      },
+      close: () => popup.close(),
+    }).then(setRun)
+    setRun(readComposioBundleRun())
+  }
+
+  const stopRun = () => {
+    cancelComposioBundleRun()
+    setRun(readComposioBundleRun())
   }
 
   return (
@@ -281,7 +294,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
                   type="button"
                   variant="ghost"
                   class="min-h-11"
-                  onClick={() => abort?.abort()}
+                  onClick={stopRun}
                 >
                   <T>Stop</T>
                 </Button>

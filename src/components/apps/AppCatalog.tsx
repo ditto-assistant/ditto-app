@@ -62,9 +62,12 @@ import {
   useUpdateComposioConnectionAlias,
 } from "@/hooks/useComposioApps"
 import {
-  completeComposioCallbackPage,
+  clearComposioCallbackParam,
+  isComposioCallbackPage,
   onComposioConnectionComplete,
   openComposioConnectPopup,
+  resumeComposioBundleRun,
+  signalComposioConnectionComplete,
 } from "@/lib/composioConnectFlow"
 import { isGoogleWorkspaceSlug } from "./googleWorkspace"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
@@ -344,7 +347,30 @@ export const AppCatalog: Component<{
       window.clearInterval(activeConnectionPopup.pollTimer)
     })
 
-    if (completeComposioCallbackPage()) void catalog.refetch()
+    if (!isComposioCallbackPage()) return
+
+    // This page load is the tail of a hosted flow, running inside the popup.
+    // Tell the opener, drop the marker so a refresh cannot replay it, then ask
+    // the bundle runner whether this window still owes another hosted flow.
+    // Only this window can answer that: once the popup reaches the provider,
+    // Cross-Origin-Opener-Policy stops the opener from navigating or closing
+    // it. The shell renders this surface only when signed in, so the client
+    // here can mint the next link.
+    signalComposioConnectionComplete()
+    clearComposioCallbackParam()
+    void resumeComposioBundleRun({
+      mintLink: async (slug) => {
+        const { redirectUrl } = await connect.mutateAsync({ slug })
+        return redirectUrl
+      },
+      navigate: (url) => {
+        window.location.href = url
+      },
+      close: () => window.close(),
+    }).then((run) => {
+      if (!run) window.close()
+      void catalog.refetch()
+    })
   })
 
   const pages = createMemo(() => catalog.data?.pages ?? [])

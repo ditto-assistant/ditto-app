@@ -1,193 +1,209 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
-  completeComposioCallbackPage,
-  composioBundleRunActive,
-  type ComposioConnectPopup,
-  connectComposioAppsInSequence,
-  setComposioBundleRunActive,
+  beginComposioBundleRun,
+  cancelComposioBundleRun,
+  composioBundleStepStates,
+  type ComposioLinkNavigator,
+  isComposioCallbackPage,
+  newComposioBundleRun,
+  readComposioBundleRun,
+  resumeComposioBundleRun,
+  signalComposioConnectionComplete,
+  writeComposioBundleRun,
 } from "./composioConnectFlow"
 
-const fakePopup = () => {
-  const popup = {
-    closed: false,
+/**
+ * Stands in for the window running the hosted flow. In production this is the
+ * popup itself after the first hop — Google's COOP puts it out of the opener's
+ * reach, so the same interface is driven from whichever window is live.
+ */
+const fakeWindow = () => {
+  const win = {
     visited: [] as string[],
+    closed: false,
     navigate(url: string) {
-      popup.visited.push(url)
+      win.visited.push(url)
     },
     close() {
-      popup.closed = true
+      win.closed = true
     },
   }
-  return popup as ComposioConnectPopup & { visited: string[]; closed: boolean }
+  return win
 }
+
+const linkFor =
+  (fail: string[] = []) =>
+  async (slug: string) => {
+    if (fail.includes(slug)) throw new Error("toolkit unavailable")
+    return `https://connect.composio.dev/${slug}`
+  }
+
+const navigatorFor = (
+  win: ReturnType<typeof fakeWindow>,
+  fail: string[] = []
+): ComposioLinkNavigator => ({
+  mintLink: linkFor(fail),
+  navigate: win.navigate,
+  close: win.close,
+})
 
 beforeEach(() => {
   localStorage.clear()
 })
 
-describe("connectComposioAppsInSequence", () => {
-  it("walks every toolkit through the one window the click opened", async () => {
-    const popup = fakePopup()
-    const states: string[] = []
+describe("beginComposioBundleRun", () => {
+  it("sends the window to the first toolkit and leaves the rest queued", async () => {
+    const win = fakeWindow()
 
-    const result = await connectComposioAppsInSequence({
-      slugs: ["gmail", "googlecalendar"],
-      popup,
-      connect: async (slug) => `https://connect.composio.dev/${slug}`,
-      awaitCompletion: async () => "completed",
-      onState: (slug, state) => states.push(`${slug}:${state}`),
-    })
+    const run = await beginComposioBundleRun(
+      ["gmail", "googlecalendar"],
+      navigatorFor(win)
+    )
 
-    expect(popup.visited).toEqual([
-      "https://connect.composio.dev/gmail",
-      "https://connect.composio.dev/googlecalendar",
-    ])
-    expect(result.connected).toEqual(["gmail", "googlecalendar"])
-    expect(states).toEqual([
-      "gmail:connecting",
-      "gmail:connected",
-      "googlecalendar:connecting",
-      "googlecalendar:connected",
-    ])
-    // The run owns the window, so it also has to give it back.
-    expect(popup.closed).toBe(true)
+    expect(win.visited).toEqual(["https://connect.composio.dev/gmail"])
+    expect(win.closed).toBe(false)
+    expect(run.index).toBe(0)
+    // The record must outlive this window: the popup reads it after Composio
+    // redirects back, in a page load this tab knows nothing about.
+    expect(readComposioBundleRun()?.slugs).toEqual(["gmail", "googlecalendar"])
   })
 
-  it("keeps going when one toolkit refuses to mint a link", async () => {
-    const popup = fakePopup()
+  it("skips a toolkit whose link will not mint instead of stalling the run", async () => {
+    const win = fakeWindow()
 
-    const result = await connectComposioAppsInSequence({
-      slugs: ["gmail", "googleslides", "googledrive"],
-      popup,
-      connect: async (slug) => {
-        if (slug === "googleslides") throw new Error("toolkit unavailable")
-        return `https://connect.composio.dev/${slug}`
-      },
-      awaitCompletion: async () => "completed",
-    })
+    await beginComposioBundleRun(
+      ["googleslides", "gmail"],
+      navigatorFor(win, ["googleslides"])
+    )
 
-    expect(result.connected).toEqual(["gmail", "googledrive"])
-    expect(result.failed).toEqual(["googleslides"])
-    expect(result.stopped).toEqual([])
+    expect(win.visited).toEqual(["https://connect.composio.dev/gmail"])
+    expect(readComposioBundleRun()?.failed).toEqual(["googleslides"])
   })
 
-  it("stops the run when the person closes the window mid-flow", async () => {
-    const popup = fakePopup()
+  it("finishes and releases the window when nothing can be authorized", async () => {
+    const win = fakeWindow()
 
-    const result = await connectComposioAppsInSequence({
-      slugs: ["gmail", "googlecalendar", "googledrive"],
-      popup,
-      connect: async (slug) => `https://connect.composio.dev/${slug}`,
-      awaitCompletion: async (slug) => {
-        if (slug === "googlecalendar") return "interrupted"
-        return "completed"
-      },
-    })
+    const run = await beginComposioBundleRun(
+      ["gmail"],
+      navigatorFor(win, ["gmail"])
+    )
 
-    expect(result.connected).toEqual(["gmail"])
-    expect(result.stopped).toEqual(["googlecalendar", "googledrive"])
-    expect(popup.visited).toHaveLength(2)
-  })
-
-  it("never touches a window that is already gone", async () => {
-    const popup = fakePopup()
-    popup.closed = true
-
-    const result = await connectComposioAppsInSequence({
-      slugs: ["gmail"],
-      popup,
-      connect: async () => {
-        throw new Error("connect must not be called")
-      },
-      awaitCompletion: async () => "completed",
-    })
-
-    expect(result.stopped).toEqual(["gmail"])
-    expect(popup.visited).toEqual([])
-  })
-
-  it("marks the run only for its duration, so a later single connect still self-closes", async () => {
-    const popup = fakePopup()
-    let activeDuringRun = false
-
-    await connectComposioAppsInSequence({
-      slugs: ["gmail"],
-      popup,
-      connect: async (slug) => `https://connect.composio.dev/${slug}`,
-      awaitCompletion: async () => {
-        activeDuringRun = composioBundleRunActive()
-        return "completed"
-      },
-    })
-
-    expect(activeDuringRun).toBe(true)
-    expect(composioBundleRunActive()).toBe(false)
+    expect(run.status).toBe("done")
+    expect(run.failed).toEqual(["gmail"])
+    expect(win.closed).toBe(true)
   })
 })
 
-describe("completeComposioCallbackPage", () => {
-  const callbackWindow = (search: string) => {
-    const close = vi.fn()
-    const replaceState = vi.fn()
-    return {
-      close,
-      replaceState,
-      target: {
-        location: { href: `https://app.heyditto.ai/settings/apps${search}` },
-        history: { state: null, replaceState },
-        close,
-      } as unknown as Window,
-    }
-  }
+describe("resumeComposioBundleRun", () => {
+  it("advances to the next toolkit from inside the window that owns the flow", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googlecalendar"]))
 
-  it("ignores a normal Apps page load", () => {
-    const { target, close } = callbackWindow("")
-    expect(completeComposioCallbackPage(target)).toBe(false)
-    expect(close).not.toHaveBeenCalled()
+    const run = await resumeComposioBundleRun(navigatorFor(win))
+
+    expect(run?.connected).toEqual(["gmail"])
+    expect(win.visited).toEqual(["https://connect.composio.dev/googlecalendar"])
+    expect(win.closed).toBe(false)
   })
 
-  it("closes itself after a single connection and tells the opener", () => {
-    const { target, close, replaceState } = callbackWindow(
-      "?composio_connection=complete"
-    )
+  it("closes the window after the last toolkit", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun({
+      ...newComposioBundleRun(["gmail", "googlecalendar"]),
+      index: 1,
+      connected: ["gmail"],
+    })
 
-    expect(completeComposioCallbackPage(target)).toBe(true)
-    expect(close).toHaveBeenCalledOnce()
-    expect(replaceState).toHaveBeenCalled()
+    const run = await resumeComposioBundleRun(navigatorFor(win))
+
+    expect(run?.status).toBe("done")
+    expect(run?.connected).toEqual(["gmail", "googlecalendar"])
+    expect(win.closed).toBe(true)
+    expect(win.visited).toEqual([])
+  })
+
+  it("stops where it is when the run was cancelled from the other window", async () => {
+    const win = fakeWindow()
+    writeComposioBundleRun(newComposioBundleRun(["gmail", "googlecalendar"]))
+    cancelComposioBundleRun()
+
+    const run = await resumeComposioBundleRun(navigatorFor(win))
+
+    expect(run?.status).toBe("cancelled")
+    expect(win.visited).toEqual([])
+    expect(win.closed).toBe(true)
+    expect(readComposioBundleRun()).toBeNull()
+  })
+
+  it("leaves a single connection alone so it keeps closing itself", async () => {
+    const win = fakeWindow()
+
+    expect(await resumeComposioBundleRun(navigatorFor(win))).toBeNull()
+    expect(win.visited).toEqual([])
+  })
+
+  it("ignores a run abandoned mid-consent rather than hijacking a later connect", async () => {
+    const win = fakeWindow()
+    const stale = newComposioBundleRun(["gmail", "googlecalendar"])
+    writeComposioBundleRun({
+      ...stale,
+      startedAt: Date.now() - 60 * 60_000,
+    })
+
+    expect(await resumeComposioBundleRun(navigatorFor(win))).toBeNull()
+    expect(win.visited).toEqual([])
+  })
+})
+
+describe("composioBundleStepStates", () => {
+  it("shows the queue the way the dialog reads it", () => {
+    const states = composioBundleStepStates({
+      ...newComposioBundleRun(["gmail", "googlecalendar", "googledrive"]),
+      index: 1,
+      connected: ["gmail"],
+    })
+
+    expect(states).toEqual({
+      gmail: "connected",
+      googlecalendar: "connecting",
+      googledrive: "queued",
+    })
+  })
+
+  it("reports what a stopped run never reached", () => {
+    const states = composioBundleStepStates({
+      ...newComposioBundleRun(["gmail", "googledrive"]),
+      index: 1,
+      connected: ["gmail"],
+      status: "cancelled",
+    })
+
+    expect(states).toEqual({ gmail: "connected", googledrive: "stopped" })
+  })
+})
+
+describe("callback signalling", () => {
+  const callbackWindow = (search: string) =>
+    ({
+      location: { href: `https://app.heyditto.ai/settings/apps${search}` },
+      history: { state: null, replaceState: vi.fn() },
+      close: vi.fn(),
+    }) as unknown as Window
+
+  it("recognizes only a real callback load", () => {
+    expect(isComposioCallbackPage(callbackWindow(""))).toBe(false)
     expect(
-      localStorage.getItem("apps:composio-connection-complete")
-    ).toBeTruthy()
-  })
-
-  it("stays open during a bundle run so the next Google service can reuse it", () => {
-    setComposioBundleRunActive(true)
-    const { target, close } = callbackWindow("?composio_connection=complete")
-
-    expect(completeComposioCallbackPage(target)).toBe(true)
-    expect(close).not.toHaveBeenCalled()
-  })
-
-  it("closes itself when a crashed tab left the bundle marker behind", () => {
-    localStorage.setItem(
-      "apps:composio-bundle-run",
-      String(Date.now() - 60 * 60_000)
-    )
-    const { target, close } = callbackWindow("?composio_connection=complete")
-
-    expect(completeComposioCallbackPage(target)).toBe(true)
-    expect(close).toHaveBeenCalledOnce()
+      isComposioCallbackPage(callbackWindow("?composio_connection=complete"))
+    ).toBe(true)
   })
 
   it("writes a different value each time, or the opener never hears the second one", () => {
-    const first = callbackWindow("?composio_connection=complete")
-    completeComposioCallbackPage(first.target)
-    const firstValue = localStorage.getItem("apps:composio-connection-complete")
-
-    const second = callbackWindow("?composio_connection=complete")
-    completeComposioCallbackPage(second.target)
+    signalComposioConnectionComplete()
+    const first = localStorage.getItem("apps:composio-connection-complete")
+    signalComposioConnectionComplete()
 
     expect(localStorage.getItem("apps:composio-connection-complete")).not.toBe(
-      firstValue
+      first
     )
   })
 })

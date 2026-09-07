@@ -2,29 +2,49 @@
  * The browser half of Composio's hosted connection flow.
  *
  * Composio authorizes one toolkit per link — there is no provider API that
- * grants Gmail, Calendar and Drive in a single redirect. A "connect all of
- * Google" experience is therefore a sequence of hosted flows, and the only way
- * to run it without a popup blocker killing step two is to keep the window
- * opened by the user's click alive across every step. That is what this module
- * coordinates: the popup, the callback page that lands back on our origin, and
- * the run that walks a list of toolkits through both.
+ * grants Gmail, Calendar and Drive in a single redirect. Connecting "all of
+ * Google" is therefore a sequence of hosted flows, and the sequence has to
+ * survive a hard browser constraint:
+ *
+ *   Once the popup reaches `accounts.google.com`, Cross-Origin-Opener-Policy
+ *   severs it from the tab that opened it. The opener can no longer read
+ *   `popup.closed`, navigate it, or close it — verified on a preview, where
+ *   driving step two from the opener fails with "The current window does not
+ *   have permission to navigate the target frame".
+ *
+ * So the popup drives itself. The run lives in `localStorage`, which both
+ * windows share; the opener starts it and watches, and each time the hosted
+ * flow lands back on Ditto's own callback page — inside that same popup — the
+ * callback mints the next link and navigates itself. Self-navigation is always
+ * permitted, and a window may always close itself.
  */
 
 export const COMPOSIO_CONNECTION_COMPLETE_KEY =
   "apps:composio-connection-complete"
 export const COMPOSIO_CALLBACK_PARAM = "composio_connection"
 
-/**
- * Set while a bundle run owns the popup. The callback page reads it to decide
- * whether to close itself (single connect) or stay open for the next toolkit.
- */
-const COMPOSIO_BUNDLE_RUN_KEY = "apps:composio-bundle-run"
+/** Where the in-flight multi-app run lives, readable by both windows. */
+export const COMPOSIO_BUNDLE_RUN_KEY = "apps:composio-bundle-run"
 
 /**
- * A crashed tab can leave the flag behind. Past this age the callback page
- * ignores it and closes itself, so a stale marker can never strand popups.
+ * A run older than this is treated as abandoned. Someone who closes the popup
+ * mid-consent leaves a record nobody will ever advance; without an expiry it
+ * would suppress the callback's self-close forever.
  */
 const COMPOSIO_BUNDLE_RUN_TTL_MS = 15 * 60_000
+
+export type ComposioBundleStatus = "running" | "done" | "cancelled"
+
+export interface ComposioBundleRun {
+  slugs: string[]
+  /** Index of the toolkit whose hosted flow is open right now. */
+  index: number
+  connected: string[]
+  failed: string[]
+  status: ComposioBundleStatus
+  startedAt: number
+  updatedAt: number
+}
 
 const readStorage = (key: string): string | null => {
   try {
@@ -38,7 +58,7 @@ const writeStorage = (key: string, value: string): void => {
   try {
     localStorage.setItem(key, value)
   } catch {
-    // Storage is optional: the opener also polls the popup for closure.
+    // Storage is best effort; a run simply cannot span windows without it.
   }
 }
 
@@ -50,27 +70,83 @@ const removeStorage = (key: string): void => {
   }
 }
 
-export function setComposioBundleRunActive(active: boolean): void {
-  if (active) {
-    writeStorage(COMPOSIO_BUNDLE_RUN_KEY, String(Date.now()))
-    return
+export function readComposioBundleRun(
+  now = Date.now()
+): ComposioBundleRun | null {
+  const raw = readStorage(COMPOSIO_BUNDLE_RUN_KEY)
+  if (!raw) return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return null
   }
+  const run = parsed as Partial<ComposioBundleRun>
+  if (!Array.isArray(run.slugs) || run.slugs.length === 0) return null
+  if (typeof run.startedAt !== "number") return null
+  if (now - run.startedAt > COMPOSIO_BUNDLE_RUN_TTL_MS) return null
+  return {
+    slugs: run.slugs,
+    index: typeof run.index === "number" ? run.index : 0,
+    connected: Array.isArray(run.connected) ? run.connected : [],
+    failed: Array.isArray(run.failed) ? run.failed : [],
+    status:
+      run.status === "done" || run.status === "cancelled"
+        ? run.status
+        : "running",
+    startedAt: run.startedAt,
+    updatedAt:
+      typeof run.updatedAt === "number" ? run.updatedAt : run.startedAt,
+  }
+}
+
+export function writeComposioBundleRun(
+  run: ComposioBundleRun,
+  now = Date.now()
+): ComposioBundleRun {
+  const stamped = { ...run, updatedAt: now }
+  writeStorage(COMPOSIO_BUNDLE_RUN_KEY, JSON.stringify(stamped))
+  return stamped
+}
+
+export function clearComposioBundleRun(): void {
   removeStorage(COMPOSIO_BUNDLE_RUN_KEY)
 }
 
-export function composioBundleRunActive(now = Date.now()): boolean {
-  const raw = readStorage(COMPOSIO_BUNDLE_RUN_KEY)
-  if (!raw) return false
-  const startedAt = Number(raw)
-  if (!Number.isFinite(startedAt)) return false
-  return now - startedAt < COMPOSIO_BUNDLE_RUN_TTL_MS
+export function newComposioBundleRun(
+  slugs: string[],
+  now = Date.now()
+): ComposioBundleRun {
+  return {
+    slugs,
+    index: 0,
+    connected: [],
+    failed: [],
+    status: "running",
+    startedAt: now,
+    updatedAt: now,
+  }
 }
 
+export function cancelComposioBundleRun(now = Date.now()): void {
+  const run = readComposioBundleRun(now)
+  if (!run || run.status !== "running") return
+  writeComposioBundleRun({ ...run, status: "cancelled" }, now)
+}
+
+export const composioBundleRunActive = (now = Date.now()): boolean =>
+  readComposioBundleRun(now)?.status === "running"
+
+/** The toolkit whose consent screen is showing, for progress copy. */
+export const composioBundleCurrentSlug = (
+  run: ComposioBundleRun
+): string | undefined => run.slugs[run.index]
+
 /**
- * Announce a finished hosted flow to the tab that opened it. The value must
- * change every time: browsers skip the `storage` event when a key is rewritten
- * with the value it already had, and two connections in one bundle can easily
- * complete inside the same millisecond.
+ * Announce a finished hosted flow to other windows. The value must change every
+ * time: browsers skip the `storage` event when a key is rewritten with the
+ * value it already had, and two steps of one run can finish in the same
+ * millisecond.
  */
 export function signalComposioConnectionComplete(): void {
   writeStorage(
@@ -79,38 +155,15 @@ export function signalComposioConnectionComplete(): void {
   )
 }
 
-/**
- * Runs in the popup after Composio redirects back to Ditto. Returns true when
- * this page load was a connection callback.
- */
-export function completeComposioCallbackPage(target: Window = window): boolean {
-  const callback = new URL(target.location.href).searchParams.get(
-    COMPOSIO_CALLBACK_PARAM
-  )
-  if (callback !== "complete") return false
-
-  signalComposioConnectionComplete()
-
-  // During a bundle run the opener drives this same window to the next
-  // toolkit, so closing here would end the run after its first app.
-  if (!composioBundleRunActive()) target.close()
-
-  // A normal browser tab cannot close itself. Leave it on the Apps page but
-  // remove the callback marker so refreshes do not repeat completion logic.
-  const cleanURL = new URL(target.location.href)
-  cleanURL.searchParams.delete(COMPOSIO_CALLBACK_PARAM)
-  target.history.replaceState(
-    target.history.state,
-    "",
-    `${cleanURL.pathname}${cleanURL.search}${cleanURL.hash}`
-  )
-  return true
-}
-
-/** Subscribes to completion signals from popups opened by this tab. */
+/** Subscribes to connection completions and bundle-run progress. */
 export function onComposioConnectionComplete(listener: () => void): () => void {
   const handle = (event: StorageEvent) => {
-    if (event.key !== COMPOSIO_CONNECTION_COMPLETE_KEY) return
+    if (
+      event.key !== COMPOSIO_CONNECTION_COMPLETE_KEY &&
+      event.key !== COMPOSIO_BUNDLE_RUN_KEY
+    ) {
+      return
+    }
     listener()
   }
   window.addEventListener("storage", handle)
@@ -144,128 +197,134 @@ export type ComposioBundleStepState =
   | "failed"
   | "stopped"
 
-export interface ComposioConnectPopup {
-  readonly closed: boolean
-  navigate(url: string): void
-  close(): void
+/**
+ * Progress for one toolkit, derived from the shared run record rather than
+ * held in the dialog — the window making progress is not the window rendering
+ * it.
+ */
+export function composioBundleStepStates(
+  run: ComposioBundleRun
+): Record<string, ComposioBundleStepState> {
+  const states: Record<string, ComposioBundleStepState> = {}
+  for (const [index, slug] of run.slugs.entries()) {
+    if (run.connected.includes(slug)) states[slug] = "connected"
+    else if (run.failed.includes(slug)) states[slug] = "failed"
+    else if (run.status !== "running") states[slug] = "stopped"
+    else if (index === run.index) states[slug] = "connecting"
+    else states[slug] = "queued"
+  }
+  return states
 }
 
-export const browserConnectPopup = (popup: Window): ComposioConnectPopup => ({
-  get closed() {
-    return popup.closed
-  },
-  navigate(url: string) {
-    popup.location.href = url
-  },
-  close() {
-    popup.close()
-  },
-})
-
-export interface SequentialConnectOptions {
-  slugs: string[]
-  popup: ComposioConnectPopup
+export interface ComposioLinkNavigator {
   /** Mints the hosted link for one toolkit and returns its redirect URL. */
-  connect: (slug: string) => Promise<string>
-  /** Resolves when the popup reports a finished flow, or is interrupted. */
-  awaitCompletion: (slug: string) => Promise<"completed" | "interrupted">
-  onState?: (slug: string, state: ComposioBundleStepState) => void
-}
-
-export interface SequentialConnectResult {
-  connected: string[]
-  failed: string[]
-  stopped: string[]
+  mintLink: (slug: string) => Promise<string>
+  navigate: (url: string) => void
+  close: () => void
 }
 
 /**
- * Walks a list of toolkits through the hosted flow in one popup.
+ * Sends the window at `run.index` to its hosted flow, skipping toolkits whose
+ * link will not mint.
  *
- * A failed link is not fatal: the run reports it and moves to the next app, so
- * one unavailable toolkit cannot cost the user the other nine consents. A
- * closed popup or a cancelled run is fatal, because both mean the person
- * stopped, and every remaining app is reported as stopped rather than failed.
+ * A refused link is recorded and the run moves on: one unavailable toolkit must
+ * not cost someone the other nine consents. When nothing is left to authorize
+ * the run is finished and the window closes itself.
  */
-export async function connectComposioAppsInSequence(
-  options: SequentialConnectOptions
-): Promise<SequentialConnectResult> {
-  const result: SequentialConnectResult = {
-    connected: [],
-    failed: [],
-    stopped: [],
-  }
-  setComposioBundleRunActive(true)
-  try {
-    for (const [index, slug] of options.slugs.entries()) {
-      if (options.popup.closed) {
-        result.stopped = options.slugs.slice(index)
-        break
-      }
-      options.onState?.(slug, "connecting")
-
-      let redirectUrl: string
-      try {
-        redirectUrl = await options.connect(slug)
-      } catch {
-        options.onState?.(slug, "failed")
-        result.failed.push(slug)
-        continue
-      }
-      if (options.popup.closed) {
-        result.stopped = options.slugs.slice(index)
-        break
-      }
-
-      options.popup.navigate(redirectUrl)
-      const outcome = await options.awaitCompletion(slug)
-      if (outcome !== "completed") {
-        options.onState?.(slug, "stopped")
-        result.stopped = options.slugs.slice(index)
-        break
-      }
-      options.onState?.(slug, "connected")
-      result.connected.push(slug)
+async function authorizeFromIndex(
+  run: ComposioBundleRun,
+  navigator: ComposioLinkNavigator
+): Promise<ComposioBundleRun> {
+  let current = run
+  while (current.index < current.slugs.length) {
+    if (current.status !== "running") break
+    const slug = current.slugs[current.index]
+    try {
+      const url = await navigator.mintLink(slug)
+      navigator.navigate(url)
+      return current
+    } catch {
+      current = writeComposioBundleRun({
+        ...current,
+        failed: [...current.failed, slug],
+        index: current.index + 1,
+      })
     }
-  } finally {
-    setComposioBundleRunActive(false)
-    if (!options.popup.closed) options.popup.close()
   }
-  return result
+  const finished = writeComposioBundleRun({
+    ...current,
+    status: current.status === "running" ? "done" : current.status,
+  })
+  navigator.close()
+  return finished
 }
 
-/** How long one hosted flow may stay open before the run gives up on it. */
-const COMPOSIO_STEP_TIMEOUT_MS = 10 * 60_000
+/**
+ * Starts a run from the tab the person clicked in. Only the first hop is driven
+ * from here — after that the popup is cross-origin and unreachable.
+ */
+export function beginComposioBundleRun(
+  slugs: string[],
+  navigator: ComposioLinkNavigator
+): Promise<ComposioBundleRun> {
+  return authorizeFromIndex(
+    writeComposioBundleRun(newComposioBundleRun(slugs)),
+    navigator
+  )
+}
 
 /**
- * Waits for the popup to report a completed flow. Closing the popup, aborting
- * the run, or letting a step sit untouched for ten minutes all resolve as an
- * interruption.
+ * Runs in the popup after Composio redirects back to Ditto, and advances the
+ * run from inside the window that owns it.
+ *
+ * Returns the run it advanced, or null when this page load was not a callback
+ * or no run is in flight — in which case the caller handles it as a single
+ * connection.
  */
-export function awaitComposioConnection(
-  popup: ComposioConnectPopup,
-  signal: AbortSignal
-): Promise<"completed" | "interrupted"> {
-  return new Promise((resolve) => {
-    let settled = false
-    const finish = (outcome: "completed" | "interrupted") => {
-      if (settled) return
-      settled = true
-      unsubscribe()
-      window.clearInterval(poll)
-      window.clearTimeout(timeout)
-      signal.removeEventListener("abort", onAbort)
-      resolve(outcome)
-    }
-    const onAbort = () => finish("interrupted")
-    const unsubscribe = onComposioConnectionComplete(() => finish("completed"))
-    const poll = window.setInterval(() => {
-      if (popup.closed) finish("interrupted")
-    }, 250)
-    const timeout = window.setTimeout(
-      () => finish("interrupted"),
-      COMPOSIO_STEP_TIMEOUT_MS
-    )
-    signal.addEventListener("abort", onAbort)
-    if (signal.aborted) onAbort()
+export async function resumeComposioBundleRun(
+  navigator: ComposioLinkNavigator,
+  now = Date.now()
+): Promise<ComposioBundleRun | null> {
+  const run = readComposioBundleRun(now)
+  if (!run) return null
+  if (run.status !== "running") {
+    clearComposioBundleRun()
+    navigator.close()
+    return run
+  }
+  const slug = run.slugs[run.index]
+  // The callback carries no toolkit identity, so the step that just finished is
+  // recorded optimistically. The catalog refetch behind the dialog is what
+  // actually decides what is connected.
+  const advanced = writeComposioBundleRun({
+    ...run,
+    connected: slug ? [...run.connected, slug] : run.connected,
+    index: run.index + 1,
   })
+  return authorizeFromIndex(advanced, navigator)
+}
+
+/**
+ * The callback page. Returns true when this page load was a connection
+ * callback, in which case the caller must not treat it as a normal mount.
+ */
+export function isComposioCallbackPage(target: Window = window): boolean {
+  return (
+    new URL(target.location.href).searchParams.get(COMPOSIO_CALLBACK_PARAM) ===
+    "complete"
+  )
+}
+
+/**
+ * Clears the callback marker so a refresh does not replay completion logic. A
+ * popup closes instead; a normal tab cannot close itself and stays on Apps.
+ */
+export function clearComposioCallbackParam(target: Window = window): void {
+  const cleanURL = new URL(target.location.href)
+  cleanURL.searchParams.delete(COMPOSIO_CALLBACK_PARAM)
+  target.history.replaceState(
+    target.history.state,
+    "",
+    `${cleanURL.pathname}${cleanURL.search}${cleanURL.hash}`
+  )
 }
