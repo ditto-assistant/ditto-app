@@ -20,6 +20,7 @@ import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import type { V2FileCategory } from "@/components/v2/v2FilesState"
 import V2FileRowMenu from "@/components/v2/V2FileRowMenu"
 import { useThreads } from "@/hooks/useThreads"
+import { useT } from "@/i18n"
 import {
   artifactExtension,
   isAudioArtifact,
@@ -400,6 +401,7 @@ function emptyDescription(category: V2FileCategory): string {
 }
 
 export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
+  const t = useT()
   const directory = useV2FilesDirectory()
   const { sessions } = useThreads()
   const isSidebar = () => props.variant === "sidebar"
@@ -466,8 +468,8 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
     directory.sort() === "size"
       ? formatV2FileSize(artifact.sizeBytes)
       : directory.category() === "recents"
-        ? formatV2FileUsedAt(directory.recentAccessedAt(artifact))
-        : formatV2FileUpdatedAt(artifact.updatedAt || artifact.createdAt)
+        ? formatV2FileUsedAt(directory.recentAccessedAt(artifact), t)
+        : formatV2FileUpdatedAt(artifact.updatedAt || artifact.createdAt, t)
 
   const fileRows = (items: AgentArtifact[], depth = 0) => (
     <For each={items}>

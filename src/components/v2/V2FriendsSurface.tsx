@@ -18,6 +18,7 @@ import {
   type SendFriendRequestInput,
 } from "@/api/friends"
 import { V2Icon } from "@/components/v2/V2Brand"
+import { msg, useT } from "@/i18n"
 import {
   useAcceptFriendRequest,
   useFriendProfile,
@@ -131,13 +132,14 @@ export default function V2FriendsSurface() {
 }
 
 function V2FriendSelectionState() {
+  const t = useT()
   return (
     <section
       class="v2-depth-surface v2-friend-selection-state"
-      aria-label="Friend details"
+      aria-label={t(msg("Friend details"))}
       data-main-surface="friends"
     >
-      <h1 class="sr-only">Friend details</h1>
+      <h1 class="sr-only">{t(msg("Friend details"))}</h1>
       <div class="v2-depth-scroll v2-friend-selection-scroll">
         <div class="v2-friend-selection-copy">
           <span class="v2-friend-selection-mark" aria-hidden="true">
@@ -147,8 +149,10 @@ function V2FriendSelectionState() {
               <V2Icon name="people" />
             </span>
           </span>
-          <h2>Choose a friend</h2>
-          <p>Select someone in the sidebar to view their profile.</p>
+          <h2>{t(msg("Choose a friend"))}</h2>
+          <p>
+            {t(msg("Select someone in the sidebar to view their profile."))}
+          </p>
         </div>
       </div>
     </section>
@@ -160,6 +164,7 @@ export function V2FriendsSidebarDirectory() {
 }
 
 function V2FriendsDirectory(props: { sidebar?: boolean }) {
+  const t = useT()
   const surfaces = useSurfaceCoordinator()
   const { user } = useAuth()
   const profile = useUser()
@@ -214,7 +219,11 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
   }
 
   const viewTabs = () => (
-    <div class="v2-segmented" role="tablist" aria-label="Friends views">
+    <div
+      class="v2-segmented"
+      role="tablist"
+      aria-label={t(msg("Friends views"))}
+    >
       <For each={["contacts", "explore"] as const}>
         {(view) => (
           <button
@@ -226,7 +235,7 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
             classList={{ "is-active": surfaces.friendsView() === view }}
             onClick={() => surfaces.openFriends(view)}
           >
-            {view === "contacts" ? "Friends" : "For You"}
+            {view === "contacts" ? t(msg("Friends")) : t(msg("For You"))}
           </button>
         )}
       </For>
@@ -242,23 +251,27 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
       <Show when={props.sidebar}>
         <header class="v2-sidebar-section-header">
           <span>
-            <strong>Friends</strong>
-            <small>People you know</small>
+            <strong>{t(msg("Friends"))}</strong>
+            <small>{t(msg("People you know"))}</small>
           </span>
-          <button type="button" onClick={showExplore} aria-label="Find friends">
+          <button
+            type="button"
+            onClick={showExplore}
+            aria-label={t(msg("Find friends"))}
+          >
             <V2Icon name="plus" />
           </button>
         </header>
       </Show>
       <Show when={!props.sidebar}>
         <header class="v2-depth-header v2-friends-header">
-          <h1 class="sr-only">Friends</h1>
+          <h1 class="sr-only">{t(msg("Friends"))}</h1>
           {viewTabs()}
           <button
             type="button"
             class="v2-icon-action"
             onClick={showExplore}
-            aria-label="Add friend"
+            aria-label={t(msg("Add friend"))}
           >
             <V2Icon name="plus" />
           </button>
@@ -342,6 +355,7 @@ function ContactsView(props: {
   onAccept: (id: number) => void
   onRemove: (id: number, message: string) => void
 }) {
+  const t = useT()
   const surfaces = useSurfaceCoordinator()
   const [requestsOpen, setRequestsOpen] = createSignal(false)
   const requestsContentId = `${props.headingIdPrefix}-friend-requests-content`
@@ -384,7 +398,7 @@ function ContactsView(props: {
       <Show when={props.requests.length > 0}>
         <section
           class="v2-directory-section v2-friend-requests"
-          aria-label="Friend Requests"
+          aria-label={t(msg("Friend Requests"))}
         >
           <button
             type="button"
@@ -395,7 +409,7 @@ function ContactsView(props: {
             onClick={() => setRequestsOpen((open) => !open)}
           >
             <span>
-              <strong>Friend Requests</strong>
+              <strong>{t(msg("Friend Requests"))}</strong>
               <small>{props.requests.length}</small>
             </span>
             <V2Icon name="down" class={requestsOpen() ? "is-open" : ""} />
@@ -419,8 +433,8 @@ function ContactsView(props: {
                         <small class="v2-person-meta">
                           <span>
                             {incoming()
-                              ? "Sent you a request"
-                              : "Request pending"}
+                              ? t(msg("Sent you a request"))
+                              : t(msg("Request pending"))}
                           </span>
                           <span class="v2-person-source-badge">Ditto</span>
                         </small>
@@ -448,12 +462,12 @@ function ContactsView(props: {
                             props.onRemove(
                               friendship.id,
                               incoming()
-                                ? "Friend request declined"
-                                : "Friend request cancelled"
+                                ? t(msg("Friend request declined"))
+                                : t(msg("Friend request cancelled"))
                             )
                           }
                         >
-                          {incoming() ? "Decline" : "Cancel"}
+                          {incoming() ? t(msg("Decline")) : t(msg("Cancel"))}
                         </button>
                       </span>
                     </div>
@@ -491,7 +505,7 @@ function ContactsView(props: {
         <Switch>
           <Match when={props.isLoading}>
             <div class="v2-friends-loading" role="status">
-              <span class="sr-only">Loading friends…</span>
+              <span class="sr-only">{t(msg("Loading friends…"))}</span>
               <For each={[0, 1, 2]}>
                 {() => (
                   <span class="v2-friends-skeleton-row" aria-hidden="true">
@@ -510,8 +524,10 @@ function ContactsView(props: {
           <Match when={props.friends.length === 0}>
             <div class="v2-directory-state v2-directory-empty-actions">
               <span>
-                <strong>No friends yet</strong>
-                <small>Find someone on Ditto to start connecting.</small>
+                <strong>{t(msg("No friends yet"))}</strong>
+                <small>
+                  {t(msg("Find someone on Ditto to start connecting."))}
+                </small>
               </span>
               <button
                 type="button"
@@ -578,6 +594,7 @@ function FriendExplore(props: {
   requests: Friendship[]
   requestsPending: boolean
 }) {
+  const t = useT()
   const surfaces = useSurfaceCoordinator()
   const [input, setInput] = createSignal(surfaces.friendsSearchQuery())
   const [term, setTerm] = createSignal(surfaces.friendsSearchQuery().trim())
@@ -643,8 +660,8 @@ function FriendExplore(props: {
           type="search"
           value={input()}
           onInput={(event) => updateSearch(event.currentTarget.value)}
-          placeholder="Search names, usernames, or email"
-          aria-label="Search Ditto profiles"
+          placeholder={t(msg("Search names, usernames, or email"))}
+          aria-label={t(msg("Search Ditto profiles"))}
         />
       </label>
 
@@ -666,7 +683,9 @@ function FriendExplore(props: {
           </div>
         </Match>
         <Match when={results().length === 0}>
-          <div class="v2-directory-state">No matching Ditto profiles.</div>
+          <div class="v2-directory-state">
+            {t(msg("No matching Ditto profiles."))}
+          </div>
         </Match>
         <Match when={results().length > 0}>
           <For each={results()}>
@@ -698,7 +717,7 @@ function FriendExplore(props: {
                     <small>
                       {profile.username
                         ? `@${profile.username} · Ditto`
-                        : "Ditto profile"}
+                        : t(msg("Ditto profile"))}
                     </small>
                   </span>
                   <button
@@ -735,7 +754,7 @@ function FriendExplore(props: {
                         <V2Icon name="check" />
                         Sent
                       </Match>
-                      <Match when={isSending()}>Sending…</Match>
+                      <Match when={isSending()}>{t(msg("Sending…"))}</Match>
                     </Switch>
                   </button>
                 </div>
@@ -753,6 +772,7 @@ function V2FriendDetail(props: {
   pending: boolean
   onBack: () => void
 }) {
+  const t = useT()
   const removeFriend = useRemoveFriend()
   const [confirmRemove, setConfirmRemove] = createSignal(false)
   const person = createMemo(() =>
@@ -783,7 +803,7 @@ function V2FriendDetail(props: {
     try {
       await removeFriend.mutateAsync({
         friendshipId: props.friendship.id,
-        successMessage: "Friend removed",
+        successMessage: t(msg("Friend removed")),
       })
       props.onBack()
     } catch {
@@ -801,11 +821,11 @@ function V2FriendDetail(props: {
         <button
           type="button"
           class="v2-header-back"
-          aria-label="Back to Friends"
+          aria-label={t(msg("Back to Friends"))}
           onClick={props.onBack}
         >
           <V2Icon name="back" />
-          <span class="v2-header-back-label">Friends</span>
+          <span class="v2-header-back-label">{t(msg("Friends"))}</span>
         </button>
       </header>
 
@@ -817,7 +837,9 @@ function V2FriendDetail(props: {
             </div>
           </Match>
           <Match when={!props.friendship}>
-            <div class="v2-directory-state">This friend is unavailable.</div>
+            <div class="v2-directory-state">
+              {t(msg("This friend is unavailable."))}
+            </div>
           </Match>
           <Match when={props.friendship}>
             <div class="v2-friend-profile-hero">
@@ -836,7 +858,7 @@ function V2FriendDetail(props: {
               <button type="button" onClick={() => void shareProfile()}>
                 <V2Icon name="forward" />
                 <span>
-                  <strong>Share profile</strong>
+                  <strong>{t(msg("Share profile"))}</strong>
                   <small>
                     Send this Ditto contact using the device share sheet
                   </small>
@@ -863,7 +885,9 @@ function V2FriendDetail(props: {
                     disabled={removeFriend.isPending}
                     onClick={() => void confirmDisconnect()}
                   >
-                    {removeFriend.isPending ? "Removing…" : "Remove"}
+                    {removeFriend.isPending
+                      ? t(msg("Removing…"))
+                      : t(msg("Remove"))}
                   </button>
                 </div>
               </Show>

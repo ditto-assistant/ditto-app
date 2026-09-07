@@ -16,6 +16,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { track } from "@/lib/analytics"
+import { msg, useT } from "@/i18n"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 
@@ -29,6 +30,7 @@ import { activateModalFocusTrap } from "@/lib/modal-accessibility"
  * than by the amber/purple/blue coding main uses.
  */
 export default function V2NewAgentSheet(props: { onClose: () => void }) {
+  const t = useT()
   const { createThread } = useThreads()
   const surfaces = useSurfaceCoordinator()
   const topSubjectsResult = useTopSubjects()
@@ -148,7 +150,7 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
           type="button"
           class="v2-create-scrim"
           onClick={props.onClose}
-          aria-label="Close New agent sheet"
+          aria-label={t(msg("Close New agent sheet"))}
         />
         <div
           ref={panelRef}
@@ -161,37 +163,49 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
         >
           <header>
             <div>
-              <p>NEW AGENT</p>
-              <h2 id="v2-new-agent-title">Give it a name and a head start</h2>
+              <p>{t(msg("NEW AGENT"))}</p>
+              <h2 id="v2-new-agent-title">
+                {t(msg("Give it a name and a head start"))}
+              </h2>
             </div>
-            <button type="button" onClick={props.onClose} aria-label="Close">
+            <button
+              type="button"
+              onClick={props.onClose}
+              aria-label={t(msg("Close"))}
+            >
               <V2Icon name="plus" class="v2-create-close-icon" />
             </button>
           </header>
 
           <div class="v2-agent-body">
             <label class="v2-agent-field">
-              <span>Agent name</span>
+              <span>{t(msg("Agent name"))}</span>
               <input
                 ref={nameRef}
                 type="text"
                 value={title()}
-                placeholder="Resume research, launch planning..."
+                placeholder={t(msg("Resume research, launch planning..."))}
                 onInput={(event) => setTitle(event.currentTarget.value)}
                 onKeyDown={handleNameKeyDown}
                 data-testid="v2-new-agent-name"
               />
             </label>
 
-            <section class="v2-agent-section" aria-label="Add context">
-              <p class="v2-agent-section-title">Context</p>
+            <section
+              class="v2-agent-section"
+              aria-label={t(msg("Add context"))}
+            >
+              <p class="v2-agent-section-title">{t(msg("Context"))}</p>
               <p class="v2-agent-section-hint">
                 Optional. Seed the agent with subjects, memories, or notes it
                 should already know.
               </p>
 
               <Show when={hasSeeds()}>
-                <ul class="v2-agent-chips" aria-label="Selected context">
+                <ul
+                  class="v2-agent-chips"
+                  aria-label={t(msg("Selected context"))}
+                >
                   <For each={subjects()}>
                     {(item, index) => (
                       <li class="v2-agent-chip">
@@ -257,9 +271,9 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
                 <input
                   type="search"
                   value={searchTerm()}
-                  placeholder="Search subjects or memories"
+                  placeholder={t(msg("Search subjects or memories"))}
                   onInput={(event) => setSearchTerm(event.currentTarget.value)}
-                  aria-label="Search subjects or memories"
+                  aria-label={t(msg("Search subjects or memories"))}
                   data-testid="v2-new-agent-search"
                 />
               </div>
@@ -273,7 +287,9 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
                     </p>
                   }
                 >
-                  <p class="v2-agent-group-label">Your top subjects</p>
+                  <p class="v2-agent-group-label">
+                    {t(msg("Your top subjects"))}
+                  </p>
                   <div class="v2-agent-options">
                     <For each={topSubjectsResult.topSubjects()}>
                       {(subject) => (
@@ -299,7 +315,9 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
               <Show when={searchTerm().length >= 2}>
                 <Show
                   when={!search.isSearching}
-                  fallback={<p class="v2-agent-empty">Searching…</p>}
+                  fallback={
+                    <p class="v2-agent-empty">{t(msg("Searching…"))}</p>
+                  }
                 >
                   <Show
                     when={
@@ -312,7 +330,7 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
                     }
                   >
                     <Show when={search.subjects.length > 0}>
-                      <p class="v2-agent-group-label">Subjects</p>
+                      <p class="v2-agent-group-label">{t(msg("Subjects"))}</p>
                       <div class="v2-agent-options">
                         <For each={search.subjects}>
                           {(subject) => (
@@ -334,7 +352,7 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
                       </div>
                     </Show>
                     <Show when={search.memories.length > 0}>
-                      <p class="v2-agent-group-label">Memories</p>
+                      <p class="v2-agent-group-label">{t(msg("Memories"))}</p>
                       <div class="v2-agent-options is-stacked">
                         <For each={search.memories}>
                           {(memory) => (
@@ -363,8 +381,8 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
                 <input
                   type="text"
                   value={noteText()}
-                  placeholder="Add a note…"
-                  aria-label="Add a note"
+                  placeholder={t(msg("Add a note…"))}
+                  aria-label={t(msg("Add a note"))}
                   onInput={(event) => setNoteText(event.currentTarget.value)}
                   onKeyDown={(event) => {
                     if (event.key !== "Enter") return
@@ -398,7 +416,7 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
               disabled={isSaving()}
               data-testid="v2-new-agent-submit"
             >
-              {isSaving() ? "Creating…" : "Create agent"}
+              {isSaving() ? t(msg("Creating…")) : t(msg("Create agent"))}
             </button>
           </footer>
         </div>
