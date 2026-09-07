@@ -199,6 +199,11 @@ describe("apiBase", () => {
     expect(getBuildAPIBaseURL("staging", "staging")).toBe(
       "https://staging-api-4.heyditto.ai"
     )
+    // The no-marker preview default; must match QA_LANE in
+    // scripts/preview-backend.ts, which is what the workflow builds against.
+    expect(getBuildAPIBaseURL("staging", "qa")).toBe(
+      "https://staging-api.heyditto.ai"
+    )
     expect(getBuildAPIBaseURL("staging", "prod")).toBe(
       "https://api.heyditto.ai"
     )

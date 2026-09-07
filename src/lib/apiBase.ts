@@ -28,10 +28,11 @@ export const STAGING_LANE_COUNT = 16
 // unlocked. Keep in sync with scripts/preview-backend.ts.
 const PREVIEW_API_HOST_PATTERN = /^(pr|be)-([1-9][0-9]*)-api\.heyditto\.ai$/
 const PREVIEW_SHARE_HOST_PATTERN = /^(pr|be)-([1-9][0-9]*)-share\.heyditto\.ai$/
-// Lane reserved for frontend-preview QA: a PR with no [backend:...] marker
-// builds against it (alias `qa`) so its preview can mint test-account logins.
+// Lane used for frontend-preview QA: a PR with no [backend:...] marker builds
+// against it (alias `qa`) so its preview can mint test-account logins. Lane 1
+// is the canonical staging-api.heyditto.ai.
 // Keep in sync with QA_LANE in scripts/preview-backend.ts.
-const QA_LANE = 16
+const QA_LANE = 1
 
 function stagingLaneOption(lane: number): DevAPIBaseOption {
   // staging-1 keeps the historical unsuffixed hostnames.

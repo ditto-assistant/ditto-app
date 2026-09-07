@@ -157,9 +157,9 @@ describe("sticky comment", () => {
     const body = renderComment({
       pr: 8,
       scope: "pr8",
-      apiURL: "https://staging-api-16.heyditto.ai",
+      apiURL: "https://staging-api.heyditto.ai",
       previewURL: "https://ditto-app-dev--pr-8-abc.web.app",
-      backendBranch: "qa (staging-16 @ 11e52eb)",
+      backendBranch: "qa (staging-1 @ 11e52eb)",
       password: "Pv-secret",
       outcomes: [
         {
@@ -174,7 +174,7 @@ describe("sticky comment", () => {
     })
     expect(body).toContain("shared compatibility lane")
     expect(body).toContain("retrigger the preview")
-    expect(body).toContain("staging-16 @ 11e52eb")
+    expect(body).toContain("staging-1 @ 11e52eb")
   })
 })
 
