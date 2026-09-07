@@ -37,7 +37,8 @@ export default function InferenceTraceTurn(props: {
     session.isPending
       ? []
       : [...(session.data?.traces || [])].sort(
-          (a, b) => a.createdAt.getTime() - b.createdAt.getTime()
+          (a, b) =>
+            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
         )
   )
   const [content, { refetch }] = createResource(
@@ -187,7 +188,8 @@ export default function InferenceTraceTurn(props: {
                   >
                     <span>{index() + 1}.</span>
                     <span>
-                      {trace.createdAt.toLocaleTimeString()} · {trace.model}
+                      {new Date(trace.createdAt).toLocaleTimeString()} ·{" "}
+                      {trace.model}
                     </span>
                     <span class="ml-auto">
                       {trace.promptTokens.toLocaleString()} in /{" "}

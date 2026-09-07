@@ -8,7 +8,29 @@ vi.mock("@/api/inferenceEndpoints", () => ({
   getInferenceTraceContent: mocks.getContent,
 }))
 vi.mock("@/hooks/useInferenceEndpoints", () => ({
-  useInferenceTraces: () => ({ isPending: false, data: { traces: [] } }),
+  useInferenceTraces: () => ({
+    isPending: false,
+    data: {
+      traces: [
+        {
+          id: "trace-2",
+          createdAt: "2026-09-06T12:01:00Z",
+          kind: "tool_round",
+          model: "Claude",
+          promptTokens: 20,
+          completionTokens: 5,
+        },
+        {
+          id: "trace-1",
+          createdAt: "2026-09-06T12:00:00Z",
+          kind: "chat",
+          model: "Claude",
+          promptTokens: 10,
+          completionTokens: 3,
+        },
+      ],
+    },
+  }),
 }))
 vi.mock("./MessagePartsRenderer", () => ({
   default: (props: { parts: { content?: string }[] }) => (
@@ -28,7 +50,7 @@ const context: InferenceContext = {
 }
 
 describe("InferenceTraceTurn", () => {
-  it("shows one human prompt followed by consecutive agent activity and loads trace on demand", async () => {
+  it("shows consecutive activity and opens traces after persisted cache restores dates as strings", async () => {
     mocks.getContent.mockReset().mockResolvedValue({
       ok: {
         trace: {
@@ -59,6 +81,7 @@ describe("InferenceTraceTurn", () => {
       expect(screen.getByText("Original instructions")).toBeTruthy()
     )
     expect(screen.getByText("1. Tool result")).toBeTruthy()
+    expect(screen.getByText("Session requests (2)")).toBeTruthy()
   })
   it("does not replay the human prompt on a live tool continuation", () => {
     render(() => (
