@@ -77,9 +77,13 @@ function V2SettingsDetail(props: {
   settingsSurface: JSX.Element
   onOpenSettingsNavigation: () => void
 }) {
+  const t = useT()
   const surfaces = useSurfaceCoordinator()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
-  const title = createMemo(() => settingsNavTitleForTab(settingsSurfaceTab()))
+  // settingsNavTitleForTab returns a msg()-marked source string.
+  const title = createMemo(() =>
+    t(settingsNavTitleForTab(settingsSurfaceTab()))
+  )
   const handleBack = (): void => {
     surfaces.openSettings("general")
   }
@@ -87,7 +91,7 @@ function V2SettingsDetail(props: {
   return (
     <section
       class="v2-depth-surface v2-settings-surface"
-      aria-label={`${title()} settings`}
+      aria-label={t(msg("{{title}} settings"), { title: title() })}
       data-main-surface="settings"
     >
       <Show when={isDesktop()}>
@@ -95,17 +99,17 @@ function V2SettingsDetail(props: {
           <button
             type="button"
             class="v2-header-back"
-            aria-label="Back to Account"
+            aria-label={t(msg("Back to Account"))}
             onClick={handleBack}
           >
             <V2Icon name="back" />
-            <span class="v2-header-back-label">Account</span>
+            <span class="v2-header-back-label">{t(msg("Account"))}</span>
           </button>
           <h1 class="v2-settings-depth-title">{title()}</h1>
           <button
             type="button"
             class="v2-icon-action v2-settings-nav-trigger"
-            aria-label="Open settings navigation"
+            aria-label={t(msg("Open settings navigation"))}
             onClick={props.onOpenSettingsNavigation}
           >
             <V2Icon name="sliders" />
@@ -125,6 +129,7 @@ function V2SettingsDetail(props: {
 }
 
 function V2UsageOverview(props: { settingsSurface: JSX.Element }) {
+  const t = useT()
   const profile = useUser()
   const storage = useHippiusStorage()
   const balance = createMemo(() =>
@@ -144,17 +149,18 @@ function V2UsageOverview(props: { settingsSurface: JSX.Element }) {
   const storageLabel = createMemo(() => {
     switch (storageState()) {
       case "loading":
-        return "Loading…"
+        return t(msg("Loading…"))
       case "error":
-        return "Unavailable"
+        return t(msg("Unavailable"))
       case "off":
-        return "Not connected"
+        return t(msg("Not connected"))
       case "reconnect":
-        return "Reconnect required"
+        return t(msg("Reconnect required"))
       case "paused":
-        return "Connected · Paused"
+        return t(msg("Connected · Paused"))
       case "connected":
-        return storage.data?.bucket || "Connected"
+        // A bucket name is user data, never a translatable string.
+        return storage.data?.bucket || t(msg("Connected"))
     }
   })
   return (
@@ -162,53 +168,59 @@ function V2UsageOverview(props: { settingsSurface: JSX.Element }) {
       <section class="v2-usage-overview" aria-labelledby="v2-usage-title">
         <header>
           <div>
-            <p>Account</p>
-            <h2 id="v2-usage-title">Usage overview</h2>
+            <p>{t(msg("Account"))}</p>
+            <h2 id="v2-usage-title">{t(msg("Usage overview"))}</h2>
           </div>
-          <span>Live account state</span>
+          <span>{t(msg("Live account state"))}</span>
         </header>
 
         <article class="v2-usage-summary-row">
           <div class="v2-usage-card-heading">
             <span>
-              <strong>Inference</strong>
-              <small>Ditto-managed model balance</small>
+              <strong>{t(msg("Inference"))}</strong>
+              <small>{t(msg("Ditto-managed model balance"))}</small>
             </span>
             <b>{balance()}</b>
           </div>
-          <p>Detailed usage history isn’t available yet.</p>
+          <p>{t(msg("Detailed usage history isn’t available yet."))}</p>
         </article>
 
         <article class="v2-usage-summary-row">
           <div class="v2-usage-card-heading">
             <span>
-              <strong>Storage</strong>
-              <small>Private DittoStorage connection</small>
+              <strong>{t(msg("Storage"))}</strong>
+              <small>{t(msg("Private DittoStorage connection"))}</small>
             </span>
             <b>{storageLabel()}</b>
           </div>
-          <p>Storage totals aren’t available for this connection yet.</p>
+          <p>
+            {t(msg("Storage totals aren’t available for this connection yet."))}
+          </p>
         </article>
       </section>
 
-      <section class="v2-usage-settings" aria-label="Usage settings">
+      <section class="v2-usage-settings" aria-label={t(msg("Usage settings"))}>
         {props.settingsSurface}
       </section>
     </div>
   )
 }
 
+// These helpers return either user data (a display name, an email) or a
+// fallback. The fallback is passed in already translated so `t()` is never
+// applied to a person's own name, which could collide with a dictionary key.
 function profileName(
   profile: ReturnType<typeof useUser>,
-  authName: string | null | undefined
+  authName: string | null | undefined,
+  fallback: string
 ): string {
-  if (profile.isPending || profile.isLoading) return authName || "Your account"
+  if (profile.isPending || profile.isLoading) return authName || fallback
   return (
     [profile.data?.firstName, profile.data?.lastName]
       .filter(Boolean)
       .join(" ") ||
     authName ||
-    "Your account"
+    fallback
   )
 }
 
@@ -223,18 +235,18 @@ type AccountIdentity = Pick<
   "uid" | "email" | "displayName" | "photoURL"
 >
 
-function accountLabel(account: AccountIdentity): string {
-  return account.displayName?.trim() || account.email || "Ditto account"
+function accountLabel(account: AccountIdentity, fallback: string): string {
+  return account.displayName?.trim() || account.email || fallback
 }
 
-function accountDetail(account: AccountIdentity): string {
-  const label = accountLabel(account)
+function accountDetail(account: AccountIdentity, fallback: string): string {
+  const label = accountLabel(account, fallback)
   const detail = account.email || account.uid
   return detail === label ? "" : detail
 }
 
-function accountInitial(account: AccountIdentity): string {
-  return accountLabel(account).charAt(0).toUpperCase() || "D"
+function accountInitial(account: AccountIdentity, fallback: string): string {
+  return accountLabel(account, fallback).charAt(0).toUpperCase() || "D"
 }
 
 function ConnectedServiceMark(props: { service: ConnectedService }) {
@@ -304,6 +316,7 @@ function V2AccountLanding(props: {
   onOpenSettingsNavigation: () => void
   navigateToAccountLogin: (path: string) => void
 }) {
+  const t = useT()
   const {
     user,
     accountSessions,
@@ -326,7 +339,10 @@ function V2AccountLanding(props: {
     () => 100,
     { allAgentIds: () => sessions().map((session) => session.id) }
   )
-  const name = createMemo(() => profileName(profile, user()?.displayName))
+  const accountFallback = (): string => t(msg("Ditto account"))
+  const name = createMemo(() =>
+    profileName(profile, user()?.displayName, t(msg("Your account")))
+  )
   const handle = createMemo(() =>
     profile.isPending || profile.isLoading
       ? ""
@@ -356,28 +372,31 @@ function V2AccountLanding(props: {
     return profile.data?.profileLinks ?? []
   })
   const plan = createMemo(() => {
-    if (profile.isPending || profile.isLoading) return "Loading plan…"
+    if (profile.isPending || profile.isLoading) return t(msg("Loading plan…"))
     const planTier = profile.data?.planTier ?? 0
     return profile.data?.subscriptionStatus === "active" || planTier > 0
-      ? `${planTierDisplayName(planTier || 1)} · Active`
-      : "Free plan"
+      ? t(msg("{{tier}} · Active"), {
+          tier: planTierDisplayName(planTier || 1),
+        })
+      : t(msg("Free plan"))
   })
   const storageDetail = createMemo(() => {
-    if (storage.isPending || storage.isLoading) return "Loading storage…"
-    if (storage.isError) return "Storage unavailable"
-    if (!storage.data?.configured) return "Not connected"
-    if (!storage.data.enabled) return "Connected · Paused"
+    if (storage.isPending || storage.isLoading)
+      return t(msg("Loading storage…"))
+    if (storage.isError) return t(msg("Storage unavailable"))
+    if (!storage.data?.configured) return t(msg("Not connected"))
+    if (!storage.data.enabled) return t(msg("Connected · Paused"))
     if (storage.data.credentialState === "reconnect_required")
-      return "Reconnect storage"
-    return storage.data.bucket || "Connected"
+      return t(msg("Reconnect storage"))
+    return storage.data.bucket || t(msg("Connected"))
   })
   const storageState = createMemo(() => {
     if (storage.isPending || storage.isLoading) return "…"
-    if (storage.isError || !storage.data?.configured) return "Off"
-    if (!storage.data.enabled) return "Paused"
+    if (storage.isError || !storage.data?.configured) return t(msg("Off"))
+    if (!storage.data.enabled) return t(msg("Paused"))
     if (storage.data.credentialState === "reconnect_required")
-      return "Action needed"
-    return "Ready"
+      return t(msg("Action needed"))
+    return t(msg("Ready"))
   })
   const hasPaidPlan = createMemo(() => {
     if (profile.isPending || profile.isLoading) return false
@@ -393,11 +412,12 @@ function V2AccountLanding(props: {
       const installs = slack.data.installs ?? []
       services.push({
         id: "slack",
+        // Slack and Google are brand names and stay untranslated.
         label: "Slack",
         detail:
           installs.length === 1
-            ? installs[0].teamName || "1 workspace"
-            : `${installs.length} workspaces`,
+            ? installs[0].teamName || t(msg("1 workspace"))
+            : t(msg("{{count}} workspaces"), { count: installs.length }),
       })
     }
 
@@ -406,7 +426,10 @@ function V2AccountLanding(props: {
       services.push({
         id: "google",
         label: "Google",
-        detail: `${accountCount} ${accountCount === 1 ? "account" : "accounts"}`,
+        detail:
+          accountCount === 1
+            ? t(msg("1 account"))
+            : t(msg("{{count}} accounts"), { count: accountCount }),
       })
     }
 
@@ -418,8 +441,8 @@ function V2AccountLanding(props: {
         id: "storage",
         label: "DittoStorage",
         detail: storage.data.enabled
-          ? storage.data.bucket || "Connected"
-          : "Paused",
+          ? storage.data.bucket || t(msg("Connected"))
+          : t(msg("Paused")),
       })
     }
 
@@ -449,16 +472,16 @@ function V2AccountLanding(props: {
   const returnLabel = createMemo(() => {
     switch (settingsReturnSurface()) {
       case "friends":
-        return "Friends"
+        return t(msg("Friends"))
       case "files":
       case "memories":
-        return "Files"
+        return t(msg("Files"))
       case "temporary":
-        return "Temporary chat"
+        return t(msg("Temporary chat"))
       case "agent-tasks":
-        return "Tasks"
+        return t(msg("Tasks"))
       default:
-        return "Chats"
+        return t(msg("Chats"))
     }
   })
   const activeAccount = createMemo<AccountIdentity | undefined>(() => {
@@ -491,7 +514,7 @@ function V2AccountLanding(props: {
       closeAccountSwitcher()
     } catch (error) {
       console.error("Unable to switch Ditto accounts:", error)
-      setAccountError("Couldn’t switch accounts. Please try again.")
+      setAccountError(t(msg("Couldn’t switch accounts. Please try again.")))
     } finally {
       setSwitchingAccountID(null)
     }
@@ -510,7 +533,7 @@ function V2AccountLanding(props: {
       )
     } catch (error) {
       console.error("Unable to add a Ditto account:", error)
-      setAccountError("Couldn’t start sign-in. Please try again.")
+      setAccountError(t(msg("Couldn’t start sign-in. Please try again.")))
       setAddingAccount(false)
     }
   }
@@ -586,10 +609,10 @@ function V2AccountLanding(props: {
     label: string
     tab: SettingsSurfaceTab
   }> = [
-    { label: "Personalization", tab: "preferences" },
-    { label: "Workflows", tab: "workflows" },
-    { label: "Privacy rules", tab: "memory" },
-    { label: "Connectors", tab: "apps" },
+    { label: msg("Personalization"), tab: "preferences" },
+    { label: msg("Workflows"), tab: "workflows" },
+    { label: msg("Privacy rules"), tab: "memory" },
+    { label: msg("Connectors"), tab: "apps" },
   ]
 
   return (
@@ -601,7 +624,7 @@ function V2AccountLanding(props: {
         <button
           type="button"
           class="v2-header-back"
-          aria-label={`Back to ${returnLabel()}`}
+          aria-label={t(msg("Back to {{surface}}"), { surface: returnLabel() })}
           onClick={returnFromSettings}
         >
           <V2Icon name="back" />
@@ -610,7 +633,7 @@ function V2AccountLanding(props: {
         <button
           type="button"
           class="v2-icon-action v2-settings-nav-trigger"
-          aria-label="Open settings navigation"
+          aria-label={t(msg("Open settings navigation"))}
           onClick={props.onOpenSettingsNavigation}
         >
           <V2Icon name="sliders" />
@@ -643,13 +666,19 @@ function V2AccountLanding(props: {
                     }}
                     type="button"
                     class="v2-account-switcher-trigger"
-                    aria-label={`Switch account. Current account: ${accountLabel(account())}`}
+                    aria-label={t(
+                      msg("Switch account. Current account: {{account}}"),
+                      { account: accountLabel(account(), accountFallback()) }
+                    )}
                     aria-haspopup="menu"
                     aria-expanded={accountSwitcherOpen()}
                     aria-controls="v2-account-switcher"
                     onClick={toggleAccountSwitcher}
                   >
-                    <span>{account().email || accountLabel(account())}</span>
+                    <span>
+                      {account().email ||
+                        accountLabel(account(), accountFallback())}
+                    </span>
                     <V2Icon
                       name="down"
                       class={accountSwitcherOpen() ? "is-open" : ""}
@@ -665,7 +694,10 @@ function V2AccountLanding(props: {
               <p class="v2-profile-description">{description()}</p>
             </Show>
             <Show when={profileLinks().length > 0}>
-              <div class="v2-profile-links" aria-label="Profile links">
+              <div
+                class="v2-profile-links"
+                aria-label={t(msg("Profile links"))}
+              >
                 <For each={profileLinks()}>
                   {(link) => (
                     <a href={link.url} target="_blank" rel="noreferrer">
@@ -682,13 +714,14 @@ function V2AccountLanding(props: {
                   id="v2-account-switcher"
                   class="v2-account-switcher-list"
                   role="menu"
-                  aria-label="Signed in accounts"
+                  aria-label={t(msg("Signed in accounts"))}
                   onKeyDown={handleAccountSwitcherKeyDown}
                 >
                   <For each={accountSessions()}>
                     {(account) => {
                       const isActive = () => account.id === activeAccountID()
-                      const detail = () => accountDetail(account)
+                      const detail = () =>
+                        accountDetail(account, accountFallback())
                       return (
                         <button
                           ref={(element) => {
@@ -702,8 +735,19 @@ function V2AccountLanding(props: {
                           classList={{ "is-active": isActive() }}
                           aria-label={
                             isActive()
-                              ? `Current account: ${accountLabel(account)}`
-                              : `Switch to ${accountLabel(account)}, ${account.email || account.uid}`
+                              ? t(msg("Current account: {{account}}"), {
+                                  account: accountLabel(
+                                    account,
+                                    accountFallback()
+                                  ),
+                                })
+                              : t(msg("Switch to {{account}}, {{detail}}"), {
+                                  account: accountLabel(
+                                    account,
+                                    accountFallback()
+                                  ),
+                                  detail: account.email || account.uid,
+                                })
                           }
                           aria-current={isActive() ? "true" : undefined}
                           aria-busy={
@@ -720,23 +764,28 @@ function V2AccountLanding(props: {
                           >
                             <Show
                               when={account.photoURL}
-                              fallback={accountInitial(account)}
+                              fallback={accountInitial(
+                                account,
+                                accountFallback()
+                              )}
                             >
                               {(photoURL) => <img src={photoURL()} alt="" />}
                             </Show>
                           </span>
                           <span class="v2-account-switcher-copy">
-                            <strong>{accountLabel(account)}</strong>
+                            <strong>
+                              {accountLabel(account, accountFallback())}
+                            </strong>
                             <Show when={detail()}>
                               {(value) => <small>{value()}</small>}
                             </Show>
                           </span>
                           <span class="v2-account-switcher-state">
                             {switchingAccountID() === account.id
-                              ? "Switching…"
+                              ? t(msg("Switching…"))
                               : isActive()
-                                ? "Current"
-                                : "Switch"}
+                                ? t(msg("Current"))
+                                : t(msg("Switch"))}
                           </span>
                         </button>
                       )
@@ -757,8 +806,8 @@ function V2AccountLanding(props: {
                     <V2Icon name="plus" />
                     <span>
                       {addingAccount()
-                        ? "Opening sign-in…"
-                        : "Add another account"}
+                        ? t(msg("Opening sign-in…"))
+                        : t(msg("Add another account"))}
                     </span>
                   </button>
                 </div>
@@ -778,15 +827,17 @@ function V2AccountLanding(props: {
           aria-labelledby="v2-connected-services"
         >
           <header class="v2-profile-section-heading">
-            <h2 id="v2-connected-services">Connected services</h2>
+            <h2 id="v2-connected-services">{t(msg("Connected services"))}</h2>
             <button type="button" onClick={() => openSettingsTab("apps")}>
-              Manage
+              {t(msg("Manage"))}
             </button>
           </header>
           <Show
             when={connectedServices().length > 0}
             fallback={
-              <p class="v2-profile-section-empty">No connected services.</p>
+              <p class="v2-profile-section-empty">
+                {t(msg("No connected services."))}
+              </p>
             }
           >
             <div class="v2-profile-service-list">
@@ -816,9 +867,9 @@ function V2AccountLanding(props: {
             aria-labelledby="v2-connected-agents"
           >
             <header class="v2-profile-section-heading">
-              <h2 id="v2-connected-agents">Connected agents</h2>
+              <h2 id="v2-connected-agents">{t(msg("Connected agents"))}</h2>
               <button type="button" onClick={() => openSettingsTab("agents")}>
-                Manage
+                {t(msg("Manage"))}
               </button>
             </header>
             <div class="v2-profile-service-list">
@@ -850,7 +901,7 @@ function V2AccountLanding(props: {
             aria-labelledby="v2-shared-objects"
           >
             <header class="v2-profile-section-heading">
-              <h2 id="v2-shared-objects">Shared with you</h2>
+              <h2 id="v2-shared-objects">{t(msg("Shared with you"))}</h2>
               <button
                 type="button"
                 onClick={() => {
@@ -858,7 +909,7 @@ function V2AccountLanding(props: {
                   surfaces.openFiles({ workspaceId: null })
                 }}
               >
-                View all
+                {t(msg("View all"))}
               </button>
             </header>
             <div class="v2-profile-shared-grid">
@@ -900,17 +951,21 @@ function V2AccountLanding(props: {
           onClick={() => openSettingsTab("usage")}
         >
           <span class="v2-person-copy">
-            <strong>{hasPaidPlan() ? "Manage plan" : "Ditto Pro"}</strong>
+            <strong>
+              {hasPaidPlan() ? t(msg("Manage plan")) : t(msg("Ditto Pro"))}
+            </strong>
             <small>
-              {hasPaidPlan() ? plan() : "More storage and managed inference"}
+              {hasPaidPlan()
+                ? plan()
+                : t(msg("More storage and managed inference"))}
             </small>
           </span>
           <span>
             {profile.isPending || profile.isLoading
               ? "…"
               : hasPaidPlan()
-                ? "Active"
-                : "Plans"}
+                ? t(msg("Active"))
+                : t(msg("Plans"))}
           </span>
         </button>
 
@@ -919,13 +974,13 @@ function V2AccountLanding(props: {
           <For each={settingsRows}>
             {(row) => (
               <button type="button" onClick={() => openSettingsTab(row.tab)}>
-                <span>{row.label}</span>
+                <span>{t(row.label)}</span>
                 <V2Icon name="forward" />
               </button>
             )}
           </For>
           <button type="button" onClick={() => void signOut()}>
-            <span>Log out</span>
+            <span>{t(msg("Log out"))}</span>
             <V2Icon name="forward" />
           </button>
         </div>

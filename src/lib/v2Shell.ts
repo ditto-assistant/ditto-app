@@ -1,4 +1,5 @@
 import { type MainSurface, settingsReturnSurface } from "@/hooks/useHomeScreen"
+import { msg } from "@/i18n"
 import type { PrimarySurfaceDestination } from "@/hooks/useSurfaceCoordinator"
 
 export type V2PrimaryDestination = PrimarySurfaceDestination
@@ -17,15 +18,18 @@ export interface V2DestinationDefinition {
 // Keep route ids stable while presenting the approved navigation language.
 // "Storage" remains reserved for provider, connection, quota, and Settings
 // terminology.
+// Labels are marked with `msg()` for extraction and translated at render time
+// by the consuming component — these definitions are module-level constants and
+// have no reactive scope of their own.
 export const V2_DOCK_DESTINATIONS: readonly V2DestinationDefinition[] = [
-  { id: "chats", label: "Chats", path: "/" },
-  { id: "files", label: "Folders", path: "/files" },
-  { id: "friends", label: "Social", path: "/friends" },
+  { id: "chats", label: msg("Chats"), path: "/" },
+  { id: "files", label: msg("Folders"), path: "/files" },
+  { id: "friends", label: msg("Social"), path: "/friends" },
 ]
 
 export const V2_TEMPORARY_DESTINATION: V2DestinationDefinition = {
   id: "temporary",
-  label: "Temporary",
+  label: msg("Temporary"),
   path: "/temporary",
 }
 
