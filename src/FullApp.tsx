@@ -354,7 +354,10 @@ const FullApp = () => {
                                   path="/device"
                                   component={() => (
                                     <Suspense fallback={<PageLoader />}>
-                                      <AuthenticatedRoute signedOutPath="/signup">
+                                      {/* v2's door already qualified this visitor, so a signed-out
+                                        session means an existing user: send them to Sign in,
+                                        not Create account (main's default). */}
+                                      <AuthenticatedRoute signedOutPath="/login">
                                         <Layout class="device-auth-layout">
                                           <DeviceAuth />
                                         </Layout>
