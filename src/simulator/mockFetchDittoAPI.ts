@@ -1906,6 +1906,17 @@ const handleSimulatorRequest = (
     const openRouterModel = simulatorOpenRouterModels.find(
       (model) => model.id === modelId
     )
+    // Models outside the OpenRouter fixture (prompt-catalog / gm rows) get a
+    // slug-derived name so the composer chip never falls back to the main
+    // model's label after the picker selects them.
+    const fallbackName =
+      modelId === simulatorMainModel.name
+        ? simulatorMainModel.displayName
+        : (modelId.split("/").pop() ?? modelId)
+            .replace(/:free$/, "")
+            .split(/[-_]/)
+            .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+            .join(" ")
     return {
       handled: true,
       status: 200,
@@ -1913,14 +1924,20 @@ const handleSimulatorRequest = (
         ...simulatorMainModel,
         name: modelId,
         openrouterName: modelId.includes("/") ? modelId : undefined,
-        displayName: openRouterModel?.name ?? simulatorMainModel.displayName,
+        displayName: openRouterModel?.name ?? fallbackName,
         description:
-          openRouterModel?.description ?? simulatorMainModel.description,
+          openRouterModel?.description ??
+          (modelId === simulatorMainModel.name
+            ? simulatorMainModel.description
+            : `Simulator fixture for ${modelId}.`),
         provider: modelId.includes("/")
           ? modelId.split("/")[0]
           : simulatorMainModel.provider,
         modelFamilyDisplayName:
-          openRouterModel?.name ?? simulatorMainModel.modelFamilyDisplayName,
+          openRouterModel?.name ??
+          (modelId === simulatorMainModel.name
+            ? simulatorMainModel.modelFamilyDisplayName
+            : fallbackName),
         modelFlavor: openRouterModel?.free ? "Free" : "Mini",
         minimumTier: modelId.includes("/") ? 1 : simulatorMainModel.minimumTier,
         zeroDataRetentionSupported:

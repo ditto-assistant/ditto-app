@@ -80,6 +80,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
             : undefined
         }
         data-model-switch-modal="true"
+        data-model-policy-agent={agentId()}
       >
         <DialogHeader class="sticky top-0 z-10 gap-0 space-y-0 border-b bg-background px-4 py-3">
           <DialogTitle class="flex items-baseline gap-2 text-base font-semibold">
