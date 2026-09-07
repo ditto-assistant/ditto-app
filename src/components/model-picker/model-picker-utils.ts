@@ -189,3 +189,17 @@ export function getBestAccessibleFlavor(
   if (affordable.length > 0) return affordable[affordable.length - 1]
   return accessible[0]
 }
+
+// ---------------------------------------------------------------------------
+// Price label
+// ---------------------------------------------------------------------------
+
+/** Renders a model's per-million-token cost, e.g. `$1.00/M in · $5.00/M out`. */
+export function priceLabel(model: LLMModel): string {
+  const inCost = model.costPerMillionInputTokens
+  const outCost = model.costPerMillionOutputTokens
+  if (inCost === 0 && outCost === 0) return "Free"
+  const fmt = (n: number) =>
+    n === 0 ? "$0" : n < 0.01 ? "<$0.01" : `$${n.toFixed(n >= 10 ? 0 : 2)}`
+  return `${fmt(inCost)}/M in · ${fmt(outCost)}/M out`
+}

@@ -61,7 +61,7 @@ import { inferenceHarnessLabel } from "@/api/sessions"
 import AgentActionsMenu from "@/components/agents/AgentActionsMenu"
 import { resolveEndpointAgent } from "@/components/agents/agentMoveMerge"
 import { ModelPicker } from "@/components/model-picker/ModelPicker"
-import { ModelPicker as ModelNamePicker } from "@/components/model-preferences/ModelPicker"
+import { ModelNameField } from "@/components/model-picker/ModelNameField"
 import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -1023,7 +1023,6 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const [aliases, setAliases] = createSignal<[string, string][]>(
     Object.entries(props.endpoint.aliases)
   )
-  const [aliasEditing, setAliasEditing] = createSignal<number | null>(null)
   const [modelMode, setModelMode] = createSignal<"default" | "passthrough">(
     props.endpoint.modelMode
   )
@@ -1079,7 +1078,6 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const [kindRoutes, setKindRoutes] = createSignal<Record<string, string>>({
     ...props.endpoint.kindRoutes,
   })
-  const [kindEditing, setKindEditing] = createSignal<string | null>(null)
   const setKindRoute = (kind: string, model: string) =>
     setKindRoutes((r) => {
       const next = { ...r }
@@ -1117,7 +1115,6 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const [routes, setRoutes] = createSignal<Record<string, string>>({
     ...props.endpoint.modelRoutes,
   })
-  const [routeEditing, setRouteEditing] = createSignal<string | null>(null)
   const setRoute = (requested: string, model: string) =>
     setRoutes((r) => {
       const next = { ...r }
@@ -1288,7 +1285,6 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const addAlias = () => {
     if (aliases().length >= INFERENCE_MAX_ALIASES) return
     setAliases((a) => [...a, ["", model() || DEFAULT_MODEL]])
-    setAliasEditing(aliases().length - 1)
   }
   const setAlias = (i: number, alias: string, target: string) =>
     setAliases((a) => a.map((row, j) => (j === i ? [alias, target] : row)))
@@ -1651,22 +1647,13 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
                   <div class="flex flex-wrap items-center gap-2 text-xs">
                     <code class="font-mono">{m.requested}</code>
                     <span class="text-muted-foreground">→</span>
-                    <button
-                      type="button"
-                      class="min-w-0 flex-1 truncate rounded border border-input bg-background px-2 py-1 text-left font-mono"
-                      onClick={() =>
-                        setRouteEditing(
-                          routeEditing() === m.requested ? null : m.requested
-                        )
-                      }
-                    >
-                      {routes()[m.requested] ?? m.resolvedModel}
-                      <Show when={!routes()[m.requested]}>
-                        <span class="ml-1 text-muted-foreground">
-                          (<T>auto</T>)
-                        </span>
-                      </Show>
-                    </button>
+                    <ModelNameField
+                      class="flex-1 basis-40"
+                      value={routes()[m.requested] ?? ""}
+                      onChange={(n) => setRoute(m.requested, n)}
+                      placeholder={`${m.resolvedModel || DEFAULT_MODEL} (${t(msg("auto"))})`}
+                      allowDefault
+                    />
                     <Badge variant="secondary">{m.count}×</Badge>
                     <For each={Object.entries(m.kinds)}>
                       {([kind, n]) => (
@@ -1687,17 +1674,6 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
                       </Button>
                     </Show>
                   </div>
-                  <Show when={routeEditing() === m.requested}>
-                    <ModelNamePicker
-                      value={routes()[m.requested] ?? ""}
-                      onSelect={(n) => {
-                        setRoute(m.requested, n)
-                        setRouteEditing(null)
-                      }}
-                      defaultLabel={m.resolvedModel || DEFAULT_MODEL}
-                      hideSelectedSummary
-                    />
-                  </Show>
                 </div>
               )}
             </For>
@@ -1716,20 +1692,13 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
                     {kindDescription(kind, t)}
                   </span>
                   <span class="text-muted-foreground">→</span>
-                  <button
-                    type="button"
-                    class="min-w-0 flex-1 truncate rounded border border-input bg-background px-2 py-1 text-left font-mono"
-                    onClick={() =>
-                      setKindEditing(kindEditing() === kind ? null : kind)
-                    }
-                  >
-                    {kindRoutes()[kind] ?? t(msg("requested model"))}
-                    <Show when={!kindRoutes()[kind]}>
-                      <span class="ml-1 text-muted-foreground">
-                        (<T>auto</T>)
-                      </span>
-                    </Show>
-                  </button>
+                  <ModelNameField
+                    class="flex-1 basis-40"
+                    value={kindRoutes()[kind] ?? ""}
+                    onChange={(n) => setKindRoute(kind, n)}
+                    placeholder={`${t(msg("requested model"))} (${t(msg("auto"))})`}
+                    allowDefault
+                  />
                   <Show when={kindRoutes()[kind]}>
                     <Button
                       type="button"
@@ -1742,17 +1711,6 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
                     </Button>
                   </Show>
                 </div>
-                <Show when={kindEditing() === kind}>
-                  <ModelNamePicker
-                    value={kindRoutes()[kind] ?? ""}
-                    onSelect={(n) => {
-                      setKindRoute(kind, n)
-                      setKindEditing(null)
-                    }}
-                    defaultLabel={t(msg("requested model"))}
-                    hideSelectedSummary
-                  />
-                </Show>
               </div>
             )}
           </For>
@@ -1798,15 +1756,12 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
                   }
                 />
                 <span class="text-xs text-muted-foreground">→</span>
-                <button
-                  type="button"
-                  class="min-w-0 flex-1 truncate rounded border border-input bg-background px-2 py-1.5 text-left font-mono text-xs"
-                  onClick={() =>
-                    setAliasEditing(aliasEditing() === i() ? null : i())
-                  }
-                >
-                  {target}
-                </button>
+                <ModelNameField
+                  class="flex-1"
+                  value={target}
+                  onChange={(n) => setAlias(i(), alias, n || DEFAULT_MODEL)}
+                  placeholder={DEFAULT_MODEL}
+                />
                 <Button
                   type="button"
                   size="sm"
@@ -1818,17 +1773,6 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
                   <Trash2 class="h-4 w-4" />
                 </Button>
               </div>
-              <Show when={aliasEditing() === i()}>
-                <ModelNamePicker
-                  value={target}
-                  onSelect={(n) => {
-                    setAlias(i(), alias, n || DEFAULT_MODEL)
-                    setAliasEditing(null)
-                  }}
-                  defaultLabel={DEFAULT_MODEL}
-                  hideSelectedSummary
-                />
-              </Show>
             </div>
           )}
         </For>

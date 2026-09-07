@@ -116,12 +116,12 @@ vi.mock("@/components/model-picker/ModelPicker", () => ({
   ),
 }))
 
-vi.mock("@/components/model-preferences/ModelPicker", () => ({
-  ModelPicker: (props: { value: string; onSelect: (n: string) => void }) => (
+vi.mock("@/components/model-picker/ModelNameField", () => ({
+  ModelNameField: (props: { value: string; onChange: (n: string) => void }) => (
     <input
-      aria-label="model picker"
+      aria-label="model name"
       value={props.value}
-      onInput={(e) => props.onSelect(e.currentTarget.value)}
+      onInput={(e) => props.onChange(e.currentTarget.value)}
     />
   ),
 }))
