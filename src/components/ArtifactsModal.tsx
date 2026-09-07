@@ -7081,6 +7081,18 @@ export const ArtifactsWorkspace: Component<{
     // opened (right pane stuck on "Pick a file to preview").
     if (filter() === "projects") return
 
+    // A direct file link can select an image while the Docs list is empty.
+    // Keep the independently loaded selection before reconciling list filters.
+    if (
+      selectedKey &&
+      (readQuery.isLoading ||
+        readQuery.isFetching ||
+        readQuery.error ||
+        selectedRead()?.artifact.id === selectedKey)
+    ) {
+      return
+    }
+
     if (items.length === 0) {
       if (!listIsLoading()) {
         setSelectedArtifactId(null)
@@ -7091,16 +7103,6 @@ export const ArtifactsWorkspace: Component<{
     const selectionIsVisible =
       !!selectedKey && items.some((item) => item.id === selectedKey)
     if (selectionIsVisible) return
-
-    if (
-      selectedKey &&
-      (readQuery.isLoading ||
-        readQuery.isFetching ||
-        readQuery.error ||
-        selectedRead()?.artifact.id === selectedKey)
-    ) {
-      return
-    }
 
     if (!shouldAutoSelectFirstItem()) {
       if (selectedKey) {
