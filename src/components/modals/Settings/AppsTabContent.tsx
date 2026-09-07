@@ -41,6 +41,7 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import AppSpendingGrants from "@/components/modals/Settings/AppSpendingGrants"
 import AppDataSharing from "@/components/modals/Settings/AppDataSharing"
 import CrossAppInterop from "@/components/modals/Settings/CrossAppInterop"
 import { GitHubLinkedAccounts } from "@/components/modals/Settings/GitHubLinkedAccounts"
@@ -579,6 +580,8 @@ const AppsTabContent: Component = () => {
 
       {/* Code Mode is the best way to use a large connected catalog. */}
       <CodeModeSection />
+
+      <AppSpendingGrants />
 
       {/* App data sharing (Ditto memory access requests + grants) */}
       <Card>

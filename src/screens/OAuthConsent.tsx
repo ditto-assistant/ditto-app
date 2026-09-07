@@ -19,6 +19,12 @@ import { useAuth } from "@/hooks/useAuth"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { msg, T, useT } from "@/i18n"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import {
+  DEFAULT_DAILY_SPEND_TOKENS,
+  requestsSpending,
+  spendingConsentFields,
+  TOKENS_PER_USD,
+} from "@/lib/oauthSpendingConsent"
 import { getErrorMessage } from "@/types/errors"
 
 type ConsentState = "idle" | "authorizing" | "success" | "error"
@@ -65,13 +71,22 @@ export function buildConsentRequest(
     state: string
     nonce?: string
   },
-  connection: AgentConnectionValue
+  connection: AgentConnectionValue,
+  spendingEnabled = false,
+  dailySpendTokens = DEFAULT_DAILY_SPEND_TOKENS
 ): OAuthAuthorizeRequest | null {
   const seconds = connectionDurationSeconds(connection.duration)
   if (seconds === null || !agentConnectionValueValid(connection)) return null
+  const spending = spendingConsentFields(
+    params.scope,
+    spendingEnabled,
+    dailySpendTokens
+  )
+  if (!spending) return null
   const target = agentTargetFor(connection)
   return {
     ...params,
+    ...spending,
     authorization_duration_seconds: seconds,
     connection_name: connection.name.trim() || undefined,
     agent_id: target.agentId,
@@ -110,6 +125,11 @@ export default function OAuthConsent() {
   const responseType = () => searchParams.response_type ?? ""
   const scope = () => searchParams.scope ?? ""
 
+  const [spendingEnabled, setSpendingEnabled] = createSignal(false)
+  const [dailySpendTokens, setDailySpendTokens] = createSignal(
+    DEFAULT_DAILY_SPEND_TOKENS
+  )
+
   // Connection fields: name defaults to the client, 7 days recommended.
   const [connection, setConnection] = createSignal<AgentConnectionValue>(
     defaultAgentConnectionValue({
@@ -129,7 +149,9 @@ export default function OAuthConsent() {
         state: state(),
         nonce: nonce() || undefined,
       },
-      connection()
+      connection(),
+      spendingEnabled(),
+      dailySpendTokens()
     )
   )
 
@@ -214,7 +236,7 @@ export default function OAuthConsent() {
               fallback={<T>Invalid or missing OAuth parameters.</T>}
             >
               <T>Allow</T> <strong>{oauthClientDisplayName(clientId())}</strong>{" "}
-              <T>to access your Ditto memories?</T>
+              <T>to connect to your Ditto account?</T>
             </Show>
           </p>
         </CardHeader>
@@ -243,6 +265,74 @@ export default function OAuthConsent() {
                   <Show when={consentState() === "error"}>
                     <p class="text-sm text-destructive">{errorMessage()}</p>
                   </Show>
+                  <Show when={requestsSpending(scope())}>
+                    <fieldset
+                      class="space-y-3 rounded-lg border border-primary/40 bg-primary/5 p-4"
+                      disabled={consentState() === "authorizing"}
+                    >
+                      <label
+                        class="flex min-h-11 cursor-pointer items-start gap-3"
+                        for="oauth-spending-consent"
+                      >
+                        <input
+                          id="oauth-spending-consent"
+                          type="checkbox"
+                          class="mt-1 h-4 w-4 accent-primary"
+                          checked={spendingEnabled()}
+                          onChange={(event) =>
+                            setSpendingEnabled(event.currentTarget.checked)
+                          }
+                          aria-describedby="oauth-spending-description"
+                        />
+                        <span class="text-sm font-medium">
+                          <T>Spend your Ditto credits</T>
+                        </span>
+                      </label>
+                      <p
+                        id="oauth-spending-description"
+                        class="text-xs leading-relaxed text-muted-foreground"
+                      >
+                        <T>
+                          Optional. Let this app pay for AI requests using your
+                          balance. Leave this off to continue signing in without
+                          spending permission.
+                        </T>
+                      </p>
+                      <Show when={spendingEnabled()}>
+                        <label
+                          class="block space-y-2 text-sm"
+                          for="oauth-spending-cap"
+                        >
+                          <span>
+                            <T>Daily spending limit (USD)</T>
+                          </span>
+                          <select
+                            id="oauth-spending-cap"
+                            class="h-11 w-full rounded-md border border-input bg-background px-3 text-foreground"
+                            value={dailySpendTokens() / TOKENS_PER_USD}
+                            onChange={(event) =>
+                              setDailySpendTokens(
+                                Number(event.currentTarget.value) *
+                                  TOKENS_PER_USD
+                              )
+                            }
+                          >
+                            <option value="1">$1.00</option>
+                            <option value="5">$5.00</option>
+                            <option value="10">$10.00</option>
+                            <option value="25">$25.00</option>
+                            <option value="100">$100.00</option>
+                          </select>
+                        </label>
+                        <p class="text-xs text-muted-foreground">
+                          <T>
+                            Shared across this app's connections. Review
+                            spending and revoke access in Settings → Apps.
+                          </T>
+                        </p>
+                      </Show>
+                    </fieldset>
+                  </Show>
                   {/* The connection is stateful: it writes into one agent, is
                       named, and expires. Same fields as an MCP API key. */}
                   <AgentConnectionForm
@@ -269,7 +359,7 @@ export default function OAuthConsent() {
                       {consentState() === "authorizing" ? (
                         <T>Authorizing...</T>
                       ) : (
-                        <T>Allow</T>
+                        <T>Continue</T>
                       )}
                     </Button>
                     <Button
