@@ -5,9 +5,9 @@ import { msg } from "@/i18n"
 import type { ModelFamily } from "@/lib/model-families"
 
 /** Quick-pick ids: `ditto-default` plus one `line:<line>` per product line. */
-export type EasyModeChipID = "ditto-default" | `line:${string}`
+type EasyModeChipID = "ditto-default" | `line:${string}`
 
-export interface EasyModeModelChip {
+interface EasyModeModelChip {
   kind: "model"
   id: "ditto-default"
   /** i18n message id (translate with `t()`). */
@@ -15,7 +15,7 @@ export interface EasyModeModelChip {
   model: LLMModel
 }
 
-export interface EasyModeLineChip {
+interface EasyModeLineChip {
   kind: "line"
   id: `line:${string}`
   /** Product line name, shown verbatim ("GPT", "Claude", "DeepSeek"). */
@@ -71,7 +71,7 @@ interface LineDescriptor {
  * Product lines to offer as chips: the backend index order when loaded, else
  * derived from the loaded families (pinned lines first, then newest release).
  */
-export function computeLines(
+function computeLines(
   families: readonly ModelFamily[],
   index: ModelIndexResponse | undefined
 ): LineDescriptor[] {

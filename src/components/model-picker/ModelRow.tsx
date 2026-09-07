@@ -79,6 +79,15 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
   const visibleFlavors = () =>
     proVariantLayout()?.baseFlavors || props.family.flavors
   const hasFlavors = () => props.family.flavors.length > 1
+  /**
+   * Multi-tier families are titled by family ("GPT-5.6") with the tiers as
+   * pills; a single-tier family names the model itself ("Claude Sonnet 4.6")
+   * so the tier is never hidden.
+   */
+  const title = () =>
+    hasFlavors()
+      ? props.family.name
+      : displayModel().index?.displayName || props.family.name
 
   const displayModel = createMemo(
     () =>
@@ -252,9 +261,7 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
           </span>
           <span class="flex min-w-0 flex-1 flex-col gap-0.5">
             <span class="flex min-w-0 items-center gap-1.5">
-              <span class="truncate text-sm font-medium">
-                {props.family.name}
-              </span>
+              <span class="truncate text-sm font-medium">{title()}</span>
               <Show when={displayModel().recommended}>
                 <span class="shrink-0 rounded-full bg-primary/10 px-1.5 py-px text-[10px] font-medium text-primary">
                   {t(msg("Pick"))}

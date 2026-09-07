@@ -1,7 +1,7 @@
 import { EMPTY_MODEL_INDEX, ModelIndexResponseSchema } from "@/api/modelIndex"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
-export const MODEL_INDEX_QUERY_KEY = "modelIndex"
+const MODEL_INDEX_QUERY_KEY = "modelIndex"
 
 /**
  * The backend model index (`GET /api/v5/models/index`): product lines →

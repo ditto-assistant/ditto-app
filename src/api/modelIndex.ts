@@ -6,13 +6,13 @@ import { z } from "zod"
  * the caller can see and cached for a few minutes.
  */
 
-export const ModelIndexProviderSchema = z.object({
+const ModelIndexProviderSchema = z.object({
   provider: z.string(),
   /** The provider-specific catalog id (what `policy.model` may hold). */
   id: z.string(),
 })
 
-export const ModelIndexModelSchema = z.object({
+const ModelIndexModelSchema = z.object({
   canonicalId: z.string(),
   displayName: z.string(),
   tier: z.string().default(""),
@@ -25,7 +25,7 @@ export const ModelIndexModelSchema = z.object({
   providers: z.array(ModelIndexProviderSchema).default([]),
 })
 
-export const ModelIndexFamilySchema = z.object({
+const ModelIndexFamilySchema = z.object({
   familyKey: z.string(),
   familyLabel: z.string(),
   generation: z.string().default(""),
@@ -33,7 +33,7 @@ export const ModelIndexFamilySchema = z.object({
   models: z.array(ModelIndexModelSchema).default([]),
 })
 
-export const ModelIndexLineSchema = z.object({
+const ModelIndexLineSchema = z.object({
   line: z.string(),
   vendor: z.string(),
   openWeights: z.boolean().default(false),
@@ -45,10 +45,10 @@ export const ModelIndexResponseSchema = z.object({
   lines: z.array(ModelIndexLineSchema).default([]),
 })
 
-export type ModelIndexProvider = z.infer<typeof ModelIndexProviderSchema>
-export type ModelIndexModel = z.infer<typeof ModelIndexModelSchema>
-export type ModelIndexFamily = z.infer<typeof ModelIndexFamilySchema>
-export type ModelIndexLine = z.infer<typeof ModelIndexLineSchema>
+type ModelIndexProvider = z.infer<typeof ModelIndexProviderSchema>
+type ModelIndexModel = z.infer<typeof ModelIndexModelSchema>
+type ModelIndexFamily = z.infer<typeof ModelIndexFamilySchema>
+type ModelIndexLine = z.infer<typeof ModelIndexLineSchema>
 export type ModelIndexResponse = z.infer<typeof ModelIndexResponseSchema>
 
 export const EMPTY_MODEL_INDEX: ModelIndexResponse = { lines: [] }

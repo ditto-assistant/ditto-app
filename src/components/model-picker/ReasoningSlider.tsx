@@ -133,9 +133,13 @@ export const ReasoningControl: Component<ReasoningSliderProps> = (props) => {
           disabled={props.disabled}
         >
           <Brain class="h-3.5 w-3.5" aria-hidden="true" />
+          {/* Phones show the icon + level so row 2 fits; wider screens
+              spell out "Reasoning · Level". */}
           <span class="whitespace-nowrap">
-            {t("Reasoning")}
-            <span aria-hidden="true"> · </span>
+            <span class="hidden sm:inline">
+              {t("Reasoning")}
+              <span aria-hidden="true"> · </span>
+            </span>
             <span class="text-foreground">{levelLabel()}</span>
           </span>
         </PopoverTrigger>

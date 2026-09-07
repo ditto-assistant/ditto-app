@@ -2,8 +2,9 @@
 /**
  * Model picker QA against a deployed preview, in real Chromium: sign in with a
  * preview test account and exercise the unified ModelPicker end to end —
- * quick picker (no provider tabs / no Ditto Picks, easy-mode chips, key popover,
- * routing spectrum, reasoning slider, select without losing scroll position,
+ * quick picker (no provider tabs / no Ditto Picks / no Options menu, product-line
+ * quick picks + line view, key popover, routing spectrum, Reasoning popover
+ * slider, select without losing scroll position,
  * Fusion panel), persistence across reload, a chat turn in single mode and in
  * Fusion mode, and a new agent with its own model policy.
  *
@@ -319,30 +320,114 @@ try {
     )
     const controls = await root.locator("[data-model-picker-controls]").count()
     expect(controls === 1, "picker controls row missing")
+    const primary = await root.locator("[data-model-picker-primary]").count()
+    expect(primary === 1, "search / Keys / Fusion row missing")
+    const options = await root
+      .locator("[data-model-picker-options-toggle]")
+      .count()
+    expect(options === 0, "picker still has an Options toggle")
+    expect(
+      !/Changes are saved as you go/i.test(text),
+      "footer still says changes are saved as you go"
+    )
+    // Row 1 and row 2 controls are all visible without opening anything.
+    for (const selector of [
+      "[data-key-selector-trigger]",
+      "[data-fusion-toggle]",
+      "[data-routing-spectrum]",
+      "[data-model-switch-done]",
+    ]) {
+      expect(
+        await root.locator(selector).first().isVisible(),
+        `${selector} is not visible`
+      )
+    }
   })
 
   await step(
-    "easy-mode chips present (default, GPT, Claude, Gemini)",
+    "quick picks are product lines (Ditto default, GPT, Claude, Gemini, ...)",
     async () => {
       const root = await openQuickPicker()
       const chips = root.locator("[data-easy-mode-chip]")
       const ids = await chips.evaluateAll((els) =>
         els.map((el) => el.getAttribute("data-easy-mode-chip"))
       )
-      expect(ids.length >= 3, `only ${ids.length} chips: ${ids.join(",")}`)
+      for (const id of [
+        "ditto-default",
+        "line:GPT",
+        "line:Claude",
+        "line:Gemini",
+      ]) {
+        expect(ids.includes(id), `chip ${id} missing: ${ids.join(",")}`)
+      }
+      expect(
+        !ids.some((id) => id?.startsWith("latest-")),
+        `old "Latest X" chips still present: ${ids.join(",")}`
+      )
+      const labels = await chips.evaluateAll((els) =>
+        els.map((el) => el.textContent?.trim() ?? "")
+      )
+      expect(
+        labels.some((label) => label === "GPT"),
+        `GPT chip should read exactly "GPT": ${labels.join(" | ")}`
+      )
       return ids.join(", ")
     }
   )
+
+  await step("line view shows the latest family first", async () => {
+    const root = await openQuickPicker()
+    await waitForRowsToSettle(root)
+    const list = root.locator("[data-model-list-scroll]").first()
+    await list.evaluate((el) => {
+      el.scrollTop = Math.min(el.scrollHeight - el.clientHeight, 300)
+    })
+    const scrollBefore = await list.evaluate((el) => el.scrollTop)
+    await root.locator('[data-easy-mode-chip="line:GPT"]').click()
+    const view = root.locator('[data-line-view="GPT"]')
+    await view.waitFor({ state: "visible", timeout: 10_000 })
+    await view.locator('[data-testid="model-row"]').first().waitFor({
+      timeout: 15_000,
+    })
+    const sections = await view
+      .locator("[data-line-section]")
+      .evaluateAll((els) =>
+        els.map((el) => ({
+          id: el.getAttribute("data-line-section"),
+          family: el.getAttribute("data-family-key") ?? "",
+          title: el.querySelector("h4")?.textContent?.trim() ?? "",
+          rows: el.querySelectorAll('[data-testid="model-row"]').length,
+        }))
+      )
+    expect(sections.length >= 2, `only ${sections.length} GPT sections`)
+    expect(sections[0].id === "latest", `first section is ${sections[0].id}`)
+    expect(/^Latest/.test(sections[0].title), `title "${sections[0].title}"`)
+    expect(sections[0].rows >= 1, "Latest section has no rows")
+    // Families run newest-first: generation numbers must not increase.
+    const generation = (key: string) =>
+      Number.parseFloat(/(\d+(?:\.\d+)?)$/.exec(key)?.[1] ?? "0")
+    for (let i = 1; i < sections.length; i += 1) {
+      expect(
+        generation(sections[i - 1].family) >= generation(sections[i].family),
+        `families out of order: ${sections.map((s) => s.family).join(" > ")}`
+      )
+    }
+    await page.screenshot({ path: `${shotDir}/02b-line-view.png` })
+    await root.locator("[data-line-back]").click()
+    await view.waitFor({ state: "hidden", timeout: 5_000 })
+    const scrollAfter = await list.evaluate((el) => el.scrollTop)
+    expect(
+      scrollAfter === scrollBefore,
+      `main list scroll changed ${scrollBefore} -> ${scrollAfter}`
+    )
+    return sections.map((s) => `${s.title} (${s.rows})`).join(", ")
+  })
 
   await step(
     "key icon opens the BYOK popover with ALL + per-provider toggles",
     async () => {
       const root = await openQuickPicker()
       const trigger = root.locator("[data-key-selector-trigger]").first()
-      if (!(await trigger.isVisible())) {
-        const options = root.locator("[data-model-picker-options-toggle]")
-        if (await options.count()) await options.click()
-      }
       await trigger.click()
       const pop = page.locator("[data-key-selector-popover]")
       await pop.waitFor({ state: "visible", timeout: 5_000 })
@@ -386,28 +471,45 @@ try {
     expect(checked === "true", `cheap aria-checked=${checked}`)
   })
 
-  await step("reasoning slider moves", async () => {
-    const root = await openQuickPicker()
-    await root.locator('[data-easy-mode-chip="ditto-default"]').click()
-    await acceptModelConfirmations()
-    await page.waitForTimeout(600)
-    const slider = root.locator("[data-reasoning-slider]").first()
-    expect(await slider.count(), "no reasoning slider for the selected model")
-    const valueEl = slider.locator("[data-reasoning-slider-value]").first()
-    const before = await valueEl.getAttribute("data-reasoning-slider-value")
-    const input = slider.locator('input[type="range"]').first()
-    await input.focus()
-    await page.keyboard.press("ArrowRight")
-    await page.waitForTimeout(300)
-    let after = await valueEl.getAttribute("data-reasoning-slider-value")
-    if (after === before) {
-      await page.keyboard.press("ArrowLeft")
+  await step(
+    "Reasoning button opens the slider popover and moves",
+    async () => {
+      const root = await openQuickPicker()
+      await root.locator('[data-easy-mode-chip="ditto-default"]').click()
+      await acceptModelConfirmations()
+      await page.waitForTimeout(600)
+      const trigger = root.locator("[data-reasoning-trigger]").first()
+      expect(
+        await trigger.count(),
+        "no Reasoning button for the selected model"
+      )
+      const label = (await trigger.textContent()) ?? ""
+      expect(/Reasoning/.test(label), `button label "${label}"`)
+      await trigger.click()
+      const slider = page.locator(
+        "[data-reasoning-popover] [data-reasoning-slider]"
+      )
+      await slider.waitFor({ state: "visible", timeout: 5_000 })
+      const valueEl = slider.locator("[data-reasoning-slider-value]").first()
+      const before = await valueEl.getAttribute("data-reasoning-slider-value")
+      const input = slider.locator('input[type="range"]').first()
+      await input.focus()
+      await page.keyboard.press("ArrowRight")
       await page.waitForTimeout(300)
-      after = await valueEl.getAttribute("data-reasoning-slider-value")
+      let after = await valueEl.getAttribute("data-reasoning-slider-value")
+      if (after === before) {
+        await page.keyboard.press("ArrowLeft")
+        await page.waitForTimeout(300)
+        after = await valueEl.getAttribute("data-reasoning-slider-value")
+      }
+      expect(after !== before, `slider stuck at ${before}`)
+      const level = await trigger.getAttribute("data-reasoning-level")
+      expect(level === after, `button shows ${level}, slider at ${after}`)
+      await page.keyboard.press("Escape")
+      await slider.waitFor({ state: "hidden", timeout: 5_000 }).catch(() => {})
+      return `${before} -> ${after}`
     }
-    expect(after !== before, `slider stuck at ${before}`)
-    return `${before} → ${after}`
-  })
+  )
 
   await step(
     "selecting a model keeps the scroll position and the list",
@@ -524,10 +626,6 @@ try {
   await step("Fusion mode: toggle on and add a panel model", async () => {
     const root = await openQuickPicker()
     const toggle = root.locator("[data-fusion-toggle]").first()
-    if (!(await toggle.isVisible())) {
-      const options = root.locator("[data-model-picker-options-toggle]")
-      if (await options.count()) await options.click()
-    }
     await toggle.click()
     const panel = root.locator("[data-fusion-panel]")
     await panel.waitFor({ state: "visible", timeout: 5_000 })
@@ -553,6 +651,11 @@ try {
     await page.waitForTimeout(1_500)
     const chips = await root.locator("[data-fusion-panel-chip]").count()
     expect(chips >= 1, `panel chips=${chips}`)
+    const toggleLabel = (await toggle.textContent()) ?? ""
+    expect(
+      new RegExp(`Fusion\\s*·\\s*${chips}`).test(toggleLabel),
+      `Fusion button should show the panel size: "${toggleLabel}"`
+    )
     const synth = await root
       .locator("[data-fusion-synthesizer]")
       .first()
@@ -577,10 +680,6 @@ try {
   await step("Fusion off again (restore single mode)", async () => {
     const root = await openQuickPicker()
     const toggle = root.locator("[data-fusion-toggle]").first()
-    if (!(await toggle.isVisible())) {
-      const options = root.locator("[data-model-picker-options-toggle]")
-      if (await options.count()) await options.click()
-    }
     await toggle.click()
     await page.waitForTimeout(400)
     await closeQuickPicker()

@@ -70,11 +70,16 @@ async function main() {
 
   await openSettingsModels(page)
 
+  // Rows are families grouped by model maker (GPT-5.6) with the tiers as
+  // pills (Luna); a single-tier family is titled by its model (Claude Sonnet
+  // 4.6), so look for the family plus its pill or the model title.
   const bodyText = await page.locator("body").innerText()
   const hasGemma = bodyText.includes("Gemma")
-  const hasClaudeSonnet = bodyText.includes("Claude Sonnet")
+  const hasClaudeSonnet =
+    bodyText.includes("Claude Sonnet") ||
+    (/Claude 4/.test(bodyText) && bodyText.includes("Sonnet"))
   const hasLlama = bodyText.includes("Llama")
-  const hasLuna = bodyText.includes("GPT-5.6 Luna")
+  const hasLuna = bodyText.includes("GPT-5.6") && bodyText.includes("Luna")
   const hasGpt55 = bodyText.includes("GPT-5.5")
 
   console.log("Visible catalog checks:", {
@@ -89,6 +94,28 @@ async function main() {
     await page.screenshot({ path: "/tmp/sim-models-fail.png", fullPage: true })
     throw new Error(
       "Settings → Models should list the full OpenRouter catalog, not only Ditto picks"
+    )
+  }
+
+  // Pills are tiers/variants only: inference providers never become pills,
+  // and a model served by several providers collapses into one row.
+  const pillTexts = await page
+    .locator("[data-model-flavor]")
+    .evaluateAll((els) => els.map((el) => el.textContent?.trim() ?? ""))
+  const providerPills = pillTexts.filter((text) =>
+    /^(Frontier|Confidential|Engy|OpenAI|OpenRouter|GM|Anthropic)$/.test(text)
+  )
+  if (providerPills.length > 0) {
+    throw new Error(
+      `Provider names rendered as pills: ${providerPills.join(", ")}`
+    )
+  }
+  const lunaRows = await page
+    .locator("[data-model-name='openai/gpt-5.6-luna']")
+    .count()
+  if (lunaRows !== 1) {
+    throw new Error(
+      `GPT-5.6 Luna should collapse into one row across providers, found ${lunaRows}`
     )
   }
 

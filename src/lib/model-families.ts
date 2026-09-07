@@ -80,12 +80,18 @@ export function groupIntoFamilies(
     .map(({ family }) => family)
 }
 
-/** Composes the pill label for an indexed model: tier, size, then variants. */
-export function indexFlavorLabel(index: ModelIndexEntry): string {
+/**
+ * Composes the pill label for an indexed model: tier, size, then variants.
+ * The snapshot date is appended only when the search text matched it (a
+ * dated row that is the sole entry for its model reads like the base model).
+ */
+function indexFlavorLabel(index: ModelIndexEntry, search = ""): string {
   const parts = [index.tierLabel]
   if (index.size) parts.push(index.size.toUpperCase())
   parts.push(...index.variants.map(titleCase))
-  if (index.snapshot) parts.push(`(${index.snapshot})`)
+  if (search && index.snapshot && index.snapshot.includes(search)) {
+    parts.push(`(${index.snapshot})`)
+  }
   return parts.filter(Boolean).join(" ") || "Base"
 }
 
@@ -166,7 +172,10 @@ function groupIndexedFamilies(
     const first = representatives[0].index!
     const flavors = [...representatives].sort(compareIndexedFlavors)
     const inferredFlavorLabels = Object.fromEntries(
-      flavors.map((flavor) => [flavor.name, indexFlavorLabel(flavor.index!)])
+      flavors.map((flavor) => [
+        flavor.name,
+        indexFlavorLabel(flavor.index!, search),
+      ])
     )
     const latestRelease = Math.max(
       0,
