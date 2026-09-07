@@ -86,6 +86,36 @@ vi.mock("lucide-solid", () => {
   }
 })
 
+vi.mock("@/components/model-picker/ModelPicker", () => ({
+  ModelPicker: (props: {
+    value: { model: string; routingMode: string }
+    onChange: (next: { model: string; routingMode: string }) => void
+    features?: Record<string, boolean>
+  }) => (
+    <div
+      data-testid="unified-model-picker"
+      data-model={props.value.model}
+      data-routing-mode={props.value.routingMode}
+      data-features={JSON.stringify(props.features ?? {})}
+    >
+      <button
+        type="button"
+        onClick={() => props.onChange({ ...props.value, routingMode: "cheap" })}
+      >
+        pick cheap routing
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          props.onChange({ ...props.value, model: "anthropic/claude-opus-5" })
+        }
+      >
+        pick opus
+      </button>
+    </div>
+  ),
+}))
+
 vi.mock("@/components/model-preferences/ModelPicker", () => ({
   ModelPicker: (props: { value: string; onSelect: (n: string) => void }) => (
     <input
@@ -310,7 +340,7 @@ describe("InferenceEndpointsSection", () => {
     expect(screen.getByText(/keys: members/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
     expect(screen.getByTestId("org-readonly")).toBeInTheDocument()
-    expect(screen.queryByLabelText("Provider preference")).toBeNull()
+    expect(screen.queryByText("Default model & provider preference")).toBeNull()
     expect(
       screen.getByRole("link", { name: /Manage in the developer console/ })
     ).toHaveAttribute("href", "https://developer.heyditto.ai/endpoints/e-org")
@@ -452,12 +482,25 @@ describe("InferenceEndpointsSection", () => {
     renderSection()
     expect(screen.queryByTestId("org-badge")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
-    expect(screen.getByLabelText("Provider preference")).toHaveTextContent(
-      /Fast/
+    // The summary line shows the model and the routing mode before the
+    // picker is opened.
+    expect(screen.getByTestId("endpoint-model-summary")).toHaveTextContent(
+      /· Fast/
     )
     expect(screen.getByLabelText("Provider routing")).toHaveTextContent(
       /My keys first/
     )
+    fireEvent.click(screen.getByRole("button", { name: /^Change$/ }))
+    const picker = screen.getByTestId("unified-model-picker")
+    expect(picker).toHaveAttribute("data-routing-mode", "fast")
+    expect(picker).toHaveAttribute("data-model", "openai/gpt-5.6-luna")
+    // Endpoint model selection never exposes fusion, keys or reasoning.
+    expect(JSON.parse(picker.getAttribute("data-features") ?? "{}")).toEqual({
+      fusion: false,
+      keys: false,
+      reasoning: false,
+      filters: false,
+    })
     fireEvent.click(screen.getByRole("button", { name: /^Save/ }))
     await waitFor(() => expect(mocks.updateEndpoint).toHaveBeenCalled())
     const [, input] = mocks.updateEndpoint.mock.calls[0]
@@ -630,6 +673,35 @@ describe("InferenceEndpointsSection", () => {
     setEndpoints([{ ...endpoint, name: "Renamed remotely" }])
 
     expect(name.value).toBe("Renamed remotely")
+  })
+
+  it("writes the picker's model and routing spectrum back into the endpoint form", async () => {
+    mocks.endpoints = [
+      { ...orgEndpoint, id: "e-me", slug: "my-ep", companyId: "" },
+    ]
+    mocks.updateEndpoint.mockResolvedValue({
+      ok: { ...orgEndpoint, id: "e-me", companyId: "" },
+    })
+    renderSection()
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
+    fireEvent.click(screen.getByRole("button", { name: /^Change$/ }))
+    fireEvent.click(screen.getByRole("button", { name: "pick cheap routing" }))
+    fireEvent.click(screen.getByRole("button", { name: "pick opus" }))
+    const picker = screen.getByTestId("unified-model-picker")
+    expect(picker).toHaveAttribute("data-routing-mode", "cheap")
+    expect(picker).toHaveAttribute("data-model", "anthropic/claude-opus-5")
+    expect(screen.getByTestId("endpoint-model-summary")).toHaveTextContent(
+      /anthropic\/claude-opus-5.*· Cheap/
+    )
+    // Selecting does not collapse the picker (routing is adjusted in place);
+    // Done does.
+    fireEvent.click(screen.getByRole("button", { name: /^Done$/ }))
+    expect(screen.queryByTestId("unified-model-picker")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /^Save/ }))
+    await waitFor(() => expect(mocks.updateEndpoint).toHaveBeenCalled())
+    const [, input] = mocks.updateEndpoint.mock.calls[0]
+    expect(input.model).toBe("anthropic/claude-opus-5")
+    expect(input.routingMode).toBe("cheap")
   })
 
   it("shows the base URL, an empty state and a quickstart", () => {

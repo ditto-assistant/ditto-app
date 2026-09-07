@@ -52,10 +52,16 @@ import {
   isInferenceEndpointActive,
 } from "@/api/inferenceEndpoints"
 import type { ChatAgent } from "@/api/chatAgents"
+import {
+  DEFAULT_MODEL_POLICY,
+  type ModelPolicy,
+  normalizeModelPolicy,
+} from "@/api/modelPolicy"
 import { inferenceHarnessLabel } from "@/api/sessions"
 import AgentActionsMenu from "@/components/agents/AgentActionsMenu"
 import { resolveEndpointAgent } from "@/components/agents/agentMoveMerge"
-import { ModelPicker } from "@/components/model-preferences/ModelPicker"
+import { ModelPicker } from "@/components/model-picker/ModelPicker"
+import { ModelPicker as ModelNamePicker } from "@/components/model-preferences/ModelPicker"
 import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -957,6 +963,20 @@ function kindDescription(kind: string, t: ReturnType<typeof useT>): string {
   }
 }
 
+function routingModeLabel(
+  mode: InferenceRoutingMode,
+  t: ReturnType<typeof useT>
+): string {
+  switch (mode) {
+    case "cheap":
+      return t(msg("Cheap"))
+    case "fast":
+      return t(msg("Fast"))
+    default:
+      return t(msg("Balanced"))
+  }
+}
+
 const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const t = useT()
   const update = useUpdateInferenceEndpoint()
@@ -1080,6 +1100,20 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const [routingMode, setRoutingMode] = createSignal<InferenceRoutingMode>(
     props.endpoint.routingMode
   )
+  // The unified picker is a controlled component over a whole policy; the
+  // endpoint only persists `model` + `routingMode`, so build the value from
+  // those two fields and write both back on every change.
+  const modelPolicy = createMemo<ModelPolicy>(() =>
+    normalizeModelPolicy({
+      ...DEFAULT_MODEL_POLICY,
+      model: model() || DEFAULT_MODEL,
+      routingMode: routingMode(),
+    })
+  )
+  const applyModelPolicy = (next: ModelPolicy) => {
+    setModel(next.model || DEFAULT_MODEL)
+    setRoutingMode(next.routingMode)
+  }
   const [routes, setRoutes] = createSignal<Record<string, string>>({
     ...props.endpoint.modelRoutes,
   })
@@ -1309,42 +1343,6 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
           />
         </div>
         <div class="space-y-1">
-          <Label>
-            <T>Default model</T>
-          </Label>
-          <div class="flex items-center gap-2">
-            <code class="flex-1 truncate rounded border border-input bg-background px-3 py-2 text-xs">
-              {model() || DEFAULT_MODEL}
-            </code>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setShowModelPicker(!showModelPicker())}
-            >
-              <T>Change</T>
-            </Button>
-          </div>
-          <p class="text-xs text-muted-foreground">
-            <T>
-              Used when a request sends no model, the endpoint slug, or an
-              unknown id. Requests may also pass any OpenRouter, gm/, chutes/ or
-              engy/ model directly.
-            </T>
-          </p>
-          <Show when={showModelPicker()}>
-            <ModelPicker
-              value={model()}
-              onSelect={(n) => {
-                setModel(n || DEFAULT_MODEL)
-                setShowModelPicker(false)
-              }}
-              defaultLabel={DEFAULT_MODEL}
-              hideSelectedSummary
-            />
-          </Show>
-        </div>
-        <div class="space-y-1">
           <Label for={`granularity-${props.endpoint.id}`}>
             <T>Tool streaming</T>
           </Label>
@@ -1391,28 +1389,57 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
           />
         </div>
       </div>
-      <div class="space-y-1">
-        <Label for={`routing-mode-${props.endpoint.id}`}>
-          <T>Provider preference</T>
+      <div class="space-y-1" data-endpoint-model-policy="true">
+        <Label>
+          <T>Default model & provider preference</T>
         </Label>
-        <ThemedSelect
-          id={`routing-mode-${props.endpoint.id}`}
-          value={routingMode()}
-          options={[
-            { value: "cheap", label: t(msg("Cheap · lowest price first")) },
-            { value: "fast", label: t(msg("Fast · fastest observed first")) },
-            { value: "balanced", label: t(msg("Balanced · price and speed")) },
-          ]}
-          onChange={setRoutingMode}
-          aria-label={t(msg("Provider preference"))}
-        />
+        <div class="flex items-center gap-2">
+          <code
+            data-testid="endpoint-model-summary"
+            class="flex-1 truncate rounded border border-input bg-background px-3 py-2 text-xs"
+          >
+            {model() || DEFAULT_MODEL}
+            <span class="ml-2 text-muted-foreground">
+              · {routingModeLabel(routingMode(), t)}
+            </span>
+          </code>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-expanded={showModelPicker()}
+            onClick={() => setShowModelPicker(!showModelPicker())}
+          >
+            {showModelPicker() ? <T>Done</T> : <T>Change</T>}
+          </Button>
+        </div>
         <p class="text-xs text-muted-foreground">
           <T>
-            Ranks the providers that can serve a model using Ditto's live
-            statistics (time to first token, throughput, error rate, price).
-            Requests can override it with the X-Ditto-Routing header.
+            Used when a request sends no model, the endpoint slug, or an unknown
+            id. Requests may also pass any OpenRouter, gm/, chutes/ or engy/
+            model directly. Cheap · Balanced · Fast ranks the providers that can
+            serve a model using Ditto's live statistics (time to first token,
+            throughput, error rate, price); requests can override it with the
+            X-Ditto-Routing header.
           </T>
         </p>
+        <Show when={showModelPicker()}>
+          <div class="h-[26rem] max-h-[60vh] overflow-hidden rounded-md border border-border">
+            <ModelPicker
+              variant="compact"
+              features={{
+                fusion: false,
+                keys: false,
+                reasoning: false,
+                filters: false,
+              }}
+              value={modelPolicy()}
+              onChange={applyModelPolicy}
+              idPrefix={`endpoint-${props.endpoint.id}-model`}
+              scrollGuard={false}
+            />
+          </div>
+        </Show>
       </div>
       <div class="grid gap-3 sm:grid-cols-2">
         <div class="space-y-1">
@@ -1661,7 +1688,7 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
                     </Show>
                   </div>
                   <Show when={routeEditing() === m.requested}>
-                    <ModelPicker
+                    <ModelNamePicker
                       value={routes()[m.requested] ?? ""}
                       onSelect={(n) => {
                         setRoute(m.requested, n)
@@ -1716,7 +1743,7 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
                   </Show>
                 </div>
                 <Show when={kindEditing() === kind}>
-                  <ModelPicker
+                  <ModelNamePicker
                     value={kindRoutes()[kind] ?? ""}
                     onSelect={(n) => {
                       setKindRoute(kind, n)
@@ -1792,7 +1819,7 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
                 </Button>
               </div>
               <Show when={aliasEditing() === i()}>
-                <ModelPicker
+                <ModelNamePicker
                   value={target}
                   onSelect={(n) => {
                     setAlias(i(), alias, n || DEFAULT_MODEL)
