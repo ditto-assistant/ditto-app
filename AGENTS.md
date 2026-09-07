@@ -69,12 +69,26 @@ pin `[backend:prod]` when you specifically need live production.
 The QA lane is shared by every unpinned preview, so the workflow never links it
 to a preview URL (linking rewrites `APP_BASE_URL` and restarts the lane). App
 links the backend generates during QA — share links, emails — point at
-`staging.heyditto.ai`. Pin a backend branch when that matters. Keep the lane on
-backend `main`: deploy it with the backend `Deploy to Staging` workflow using
-`backend_hostname=staging-api-16.heyditto.ai`, and do not pin unrelated branches
-to lane 16. If the lane is not serving, an unpinned preview falls back to
-production with minting off and says so in the job summary; an explicitly pinned
-lane fails the build instead of silently switching to production.
+`staging.heyditto.ai`. Pin a backend branch when that matters. If the lane is
+not serving, an unpinned preview falls back to production with minting off and
+says so in the job summary; an explicitly pinned lane fails the build instead of
+silently switching to production.
+
+**Why a reserved lane instead of `staging` (lane 1).** Lane 1 is the default
+`backend_hostname` for both backend staging workflows _and_ a normal
+`[backend:staging-1]` pin target, so it serves whatever someone last deployed —
+on 2026-09-06 that was a branch 64 commits behind `main`, and lanes 2–8 were on
+another branch 69 behind. An unpinned preview must not silently inherit that, so
+lane 16 is reserved: keep it on backend `main` with the `Deploy to Staging`
+workflow (`backend_hostname=staging-api-16.heyditto.ai`) and do not pin
+unrelated branches to it.
+
+**Refresh it by hand, not on a schedule or per merge.** `previewctl` only
+preserves a lane's database when the _same_ commit is redeployed
+(`refresh_build`); any new commit restores a fresh snapshot and drops
+provisioning for every open PR, so an automatic refresh would wipe QA accounts
+out from under whoever is mid-session. The sticky comment prints the commit the
+lane is serving, so drift is visible where you read the credentials.
 
 A branch marker provisions `https://pr-N-api.heyditto.ai` on prod-2 with its own
 database cloned from a recent validated production-replica snapshot. Cloudflare
