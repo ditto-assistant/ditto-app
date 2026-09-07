@@ -8,31 +8,69 @@ import {
 
 const served = {
   accounts: [
-    { handle: "hero", planTier: "hero", balanceTokens: 5_000_000 },
+    {
+      handle: "hero",
+      planTier: 3,
+      balanceTokens: 5_000_000,
+      memories: [],
+      enabled: true,
+    },
     {
       handle: "seeded",
-      planTier: "free",
+      planTier: 0,
+      balanceTokens: null,
       memories: ["Prefers dark mode", "Lives in Denver", ""],
+      enabled: true,
     },
-    { handle: "legend", planTier: "legend" },
+    {
+      handle: "legend",
+      planTier: 4,
+      balanceTokens: null,
+      memories: { seed: 7, count: 12 },
+      enabled: true,
+    },
+    {
+      handle: "retired",
+      planTier: 1,
+      balanceTokens: null,
+      memories: [],
+      enabled: false,
+    },
   ],
 }
 
 describe("normalizeServerRoster", () => {
-  it("keeps the count of Backroom memory strings as a seeded persona", () => {
+  it("maps the backend's integer tiers, null balances and disabled rows", () => {
     const roster = normalizeServerRoster(served)
+    expect(roster.accounts.map((a) => a.handle)).toEqual([
+      "hero",
+      "seeded",
+      "legend",
+    ])
+    const hero = roster.accounts.find((a) => a.handle === "hero")
+    expect(hero?.planTier).toBe("hero")
+    expect(hero?.balanceTokens).toBe(5_000_000)
+    expect(hero?.memories).toBeUndefined()
     const seeded = roster.accounts.find((a) => a.handle === "seeded")
+    expect(seeded?.planTier).toBe("free")
+    expect(seeded?.balanceTokens).toBeUndefined()
     expect(seeded?.memories).toMatchObject({ count: 2 })
-    expect(roster.accounts.find((a) => a.handle === "legend")?.planTier).toBe(
-      "legend"
-    )
   })
 
-  it("still validates like the repo roster", () => {
-    expect(() => normalizeServerRoster({ accounts: "nope" })).toThrow()
+  it("honors an explicit {seed, count} persona and the legend tier", () => {
+    const legend = normalizeServerRoster(served).accounts.find(
+      (a) => a.handle === "legend"
+    )
+    expect(legend?.planTier).toBe("legend")
+    expect(legend?.memories).toEqual({ seed: 7, count: 12 })
+  })
+
+  it("rejects tiers outside 0..4 and malformed documents", () => {
     expect(() =>
-      normalizeServerRoster({ accounts: [{ handle: "x", planTier: "gold" }] })
-    ).toThrow()
+      normalizeServerRoster({ accounts: [{ handle: "x", planTier: 9 }] })
+    ).toThrow(/planTier/)
+    expect(() => normalizeServerRoster({ accounts: 1 })).toThrow(/array/)
+    expect(() => normalizeServerRoster(null)).toThrow()
   })
 })
 
