@@ -201,17 +201,21 @@ try {
         origin(service) + "/feature-flags"
       )
       if (!document?.ok()) throw new Error("Backroom document unavailable")
+      stage = "backroom membership page"
       await servicePage
         .getByRole("heading", { name: "Sign in to Backroom", exact: true })
         .waitFor()
+      stage = "backroom membership copy"
       await servicePage
         .getByText("Team membership is required.", { exact: false })
         .waitFor()
+      stage = "backroom session label"
       await servicePage
         .getByText("Shared Ditto session", { exact: true })
         .waitFor()
+      stage = "backroom continue button"
       await servicePage
-        .getByRole("button", { name: "Continue with Ditto", exact: true })
+        .getByRole("button", { name: /Continue with Ditto$/ })
         .waitFor()
       if (
         (await servicePage
@@ -286,10 +290,11 @@ try {
       sessionHTTP.join(", ") +
       "; raw error suppressed to protect credentials",
   })
-  await page
+  const failedPage = context.pages().at(-1) ?? page
+  await failedPage
     .screenshot({
       path: `${output}/failure.png`,
-      mask: [page.locator('input[type="password"]')],
+      mask: [failedPage.locator('input[type="password"]')],
     })
     .catch(() => {})
   process.exitCode = 1
