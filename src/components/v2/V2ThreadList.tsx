@@ -14,6 +14,7 @@ import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
 import { useThreads } from "@/hooks/useThreads"
+import { msg, type TranslateFn, useT } from "@/i18n"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import {
   groupConnectorSessions,
@@ -45,6 +46,7 @@ export default function V2ThreadList(props: {
    */
   showCreate?: boolean
 }) {
+  const t = useT()
   const {
     activeThreadId,
     isError,
@@ -208,9 +210,9 @@ export default function V2ThreadList(props: {
   }
 
   return (
-    <section class="v2-thread-directory" aria-label="Chats">
+    <section class="v2-thread-directory" aria-label={t(msg("Chats"))}>
       <header>
-        <span>Chats</span>
+        <span>{t(msg("Chats"))}</span>
         <Show when={props.showCreate}>
           <V2CreateControl variant="compact" />
         </Show>
@@ -218,7 +220,7 @@ export default function V2ThreadList(props: {
 
       <div class="v2-chat-search" role="search">
         <label class="sr-only" for={searchInputId}>
-          Search chats
+          {t(msg("Search chats"))}
         </label>
         <V2Icon name="search" />
         <input
@@ -230,7 +232,7 @@ export default function V2ThreadList(props: {
           role="searchbox"
           inputmode="search"
           value={searchQuery()}
-          placeholder="Search chats"
+          placeholder={t(msg("Search chats"))}
           autocomplete="off"
           spellcheck={false}
           data-v2-chat-search-input="true"
@@ -250,7 +252,7 @@ export default function V2ThreadList(props: {
         <Show when={isSearching()}>
           <button
             type="button"
-            aria-label="Clear chat search"
+            aria-label={t(msg("Clear chat search"))}
             onClick={() => {
               setSearchQuery("")
               searchInputRef?.focus()
@@ -261,26 +263,32 @@ export default function V2ThreadList(props: {
         </Show>
       </div>
 
-      <div class="v2-chat-filters" role="group" aria-label="Filter chats">
+      <div
+        class="v2-chat-filters"
+        role="group"
+        aria-label={t(msg("Filter chats"))}
+      >
         <button
           type="button"
-          aria-label="All chats"
+          aria-label={t(msg("All chats"))}
           aria-pressed={filter() === "all"}
           onClick={() => setFilter("all")}
         >
-          All
+          {t(msg("All"))}
         </button>
         <button
           type="button"
           aria-label={
             unreadSessions().length > 0
-              ? `Unread chats, ${unreadSessions().length} unread`
-              : "Unread chats"
+              ? t(msg("Unread chats, {{count}} unread"), {
+                  count: unreadSessions().length,
+                })
+              : t(msg("Unread chats"))
           }
           aria-pressed={filter() === "unread"}
           onClick={() => setFilter("unread")}
         >
-          Unread
+          {t(msg("Unread"))}
           <Show when={unreadSessions().length > 0}>
             <span class="v2-chat-filter-count">{unreadSessions().length}</span>
           </Show>
@@ -290,11 +298,12 @@ export default function V2ThreadList(props: {
       <Show when={isSearching()}>
         <section
           class="v2-chat-search-results"
-          aria-label="Chat search results"
+          aria-label={t(msg("Chat search results"))}
         >
           <p aria-live="polite">
-            {searchResults().length}{" "}
-            {searchResults().length === 1 ? "chat" : "chats"}
+            {searchResults().length === 1
+              ? t(msg("1 chat"))
+              : t(msg("{{count}} chats"), { count: searchResults().length })}
           </p>
           <Show
             when={searchResults().length > 0}
@@ -346,7 +355,7 @@ export default function V2ThreadList(props: {
                     <ThreadSubtitle
                       unread={isThreadUnread(session)}
                       streaming={isThreadStreaming(session.id)}
-                      text={formatSearchResultSubtitle(session)}
+                      text={formatSearchResultSubtitle(session, t)}
                     />
                   </span>
                 </button>
@@ -357,12 +366,15 @@ export default function V2ThreadList(props: {
       </Show>
 
       <Show when={!isSearching() && filter() === "unread"}>
-        <section class="v2-chat-unread-results" aria-label="Unread chats">
+        <section
+          class="v2-chat-unread-results"
+          aria-label={t(msg("Unread chats"))}
+        >
           <Show
             when={unreadSessions().length > 0}
             fallback={
               <div class="v2-thread-state">
-                You’re all caught up. New messages will appear here.
+                {t(msg("You’re all caught up. New messages will appear here."))}
               </div>
             }
           >
@@ -406,15 +418,15 @@ export default function V2ThreadList(props: {
                   <span>
                     <strong>
                       {session.id === "main"
-                        ? "Main Ditto"
+                        ? t(msg("Main Ditto"))
                         : connectorTitles().get(session.id) ||
                           session.title ||
-                          "Untitled chat"}
+                          t(msg("Untitled chat"))}
                     </strong>
                     <ThreadSubtitle
                       unread
                       streaming={isThreadStreaming(session.id)}
-                      text={formatSearchResultSubtitle(session)}
+                      text={formatSearchResultSubtitle(session, t)}
                     />
                   </span>
                 </button>
@@ -426,7 +438,10 @@ export default function V2ThreadList(props: {
 
       <Show when={!isSearching() && filter() === "all"}>
         <Show when={connectorFolders().length > 0}>
-          <section class="v2-connected-sources" aria-label="Chat apps">
+          <section
+            class="v2-connected-sources"
+            aria-label={t(msg("Chat apps"))}
+          >
             <button
               type="button"
               class="v2-chat-apps-header"
@@ -437,7 +452,7 @@ export default function V2ThreadList(props: {
               <span class="v2-chat-apps-mark" aria-hidden="true">
                 <V2Icon name="chat" />
               </span>
-              <span class="v2-chat-apps-label">Chat apps</span>
+              <span class="v2-chat-apps-label">{t(msg("Chat apps"))}</span>
               <span class="v2-connector-folder-count">
                 {connectorThreadCount()}
               </span>
@@ -547,7 +562,8 @@ export default function V2ThreadList(props: {
                                     unread={isThreadUnread(session)}
                                     streaming={isThreadStreaming(session.id)}
                                     text={formatThreadUpdatedAt(
-                                      session.updatedAt
+                                      session.updatedAt,
+                                      t
                                     )}
                                   />
                                 </span>
@@ -571,7 +587,10 @@ export default function V2ThreadList(props: {
           account collects a row per MCP client, and expanded they bury Main
           Ditto and every real conversation. */}
         <Show when={externalAgents().length > 0}>
-          <section class="v2-external-agents" aria-label="External agents">
+          <section
+            class="v2-external-agents"
+            aria-label={t(msg("External agents"))}
+          >
             <button
               type="button"
               class="v2-external-agents-header"
@@ -583,14 +602,14 @@ export default function V2ThreadList(props: {
                 <V2Icon name="plug" />
               </span>
               <span class="v2-external-agents-title">
-                <strong>External agents</strong>
+                <strong>{t(msg("External agents"))}</strong>
                 {/* Collapsed, the header carries the section's news: which source
                   spoke last, and when. Expanded, every row says it already. */}
                 <Show when={!externalOpen() && latestExternalAgent()}>
                   {(latest) => (
                     <small>
-                      {latest().title || "Connected source"} ·{" "}
-                      {formatSourceRecency(latest().updatedAt)}
+                      {latest().title || t(msg("Connected source"))} ·{" "}
+                      {formatSourceRecency(latest().updatedAt, t)}
                     </small>
                   )}
                 </Show>
@@ -630,16 +649,21 @@ export default function V2ThreadList(props: {
                         "is-unread": isThreadUnread(session),
                         "is-streaming": isThreadStreaming(session.id),
                       }}
-                      title={`${session.status || "Connected"}; last sync ${formatSourceSync(session.updatedAt)}`}
+                      title={t(msg("{{status}}; last sync {{when}}"), {
+                        status: session.status || t(msg("Connected")),
+                        when: formatSourceSync(session.updatedAt, t),
+                      })}
                       onClick={() => openSession(session)}
                     >
                       <V2SourceMark title={session.title} />
                       <span>
-                        <strong>{session.title || "Connected source"}</strong>
+                        <strong>
+                          {session.title || t(msg("Connected source"))}
+                        </strong>
                         <ThreadSubtitle
                           unread={isThreadUnread(session)}
                           streaming={isThreadStreaming(session.id)}
-                          text={formatSourceSubtitle(session.updatedAt)}
+                          text={formatSourceSubtitle(session.updatedAt, t)}
                         />
                       </span>
                     </button>
@@ -665,27 +689,31 @@ export default function V2ThreadList(props: {
             <V2Glyph />
           </span>
           <span>
-            <strong>Main Ditto</strong>
+            <strong>{t(msg("Main Ditto"))}</strong>
             <ThreadSubtitle
               unread={!!mainSession() && isThreadUnread(mainSession()!)}
               streaming={mainStreaming()}
-              text="All conversations"
+              text={t(msg("All conversations"))}
             />
           </span>
         </button>
 
         <Show when={isPending()}>
           <div class="v2-thread-state" role="status">
-            Loading conversations…
+            {t(msg("Loading conversations…"))}
           </div>
         </Show>
         <Show when={isError() && visibleSessions().length === 0}>
-          <div class="v2-thread-state">Conversations could not be loaded.</div>
+          <div class="v2-thread-state">
+            {t(msg("Conversations could not be loaded."))}
+          </div>
         </Show>
         <Show
           when={!isPending() && !isError() && visibleSessions().length === 0}
         >
-          <div class="v2-thread-state">New chats will appear here.</div>
+          <div class="v2-thread-state">
+            {t(msg("New chats will appear here."))}
+          </div>
         </Show>
 
         <For each={visibleSessions()}>
@@ -708,11 +736,11 @@ export default function V2ThreadList(props: {
                   <V2Icon name="chat" />
                 </span>
                 <span>
-                  <strong>{session.title || "Untitled chat"}</strong>
+                  <strong>{session.title || t(msg("Untitled chat"))}</strong>
                   <ThreadSubtitle
                     unread={isThreadUnread(session)}
                     streaming={isThreadStreaming(session.id)}
-                    text={formatThreadUpdatedAt(session.updatedAt)}
+                    text={formatThreadUpdatedAt(session.updatedAt, t)}
                   />
                 </span>
               </button>
@@ -738,6 +766,7 @@ function ThreadSubtitle(props: {
   streaming?: boolean
   text: string
 }): JSX.Element {
+  const t = useT()
   return (
     <small
       classList={{
@@ -747,11 +776,11 @@ function ThreadSubtitle(props: {
     >
       <Show when={props.streaming}>
         <span class="v2-streaming-dot" aria-hidden="true" />
-        <span>Streaming · </span>
+        <span>{t(msg("Streaming"))} · </span>
       </Show>
       <Show when={props.unread && !props.streaming}>
         <span class="v2-unread-dot" aria-hidden="true" />
-        <span>Unread · </span>
+        <span>{t(msg("Unread"))} · </span>
       </Show>
       {props.text}
     </small>
@@ -760,12 +789,13 @@ function ThreadSubtitle(props: {
 
 /** A collapsed section's only sign that a chat inside it is streaming. */
 function FolderStreamingDot(): JSX.Element {
+  const t = useT()
   return (
     <span
       class="v2-streaming-dot is-folder"
       role="img"
-      aria-label="Streaming"
-      title="Streaming"
+      aria-label={t(msg("Streaming"))}
+      title={t(msg("Streaming"))}
     />
   )
 }
@@ -805,9 +835,9 @@ function sessionSearchText(session: Session): string {
     .toLocaleLowerCase()
 }
 
-function formatSearchResultSubtitle(session: Session): string {
+function formatSearchResultSubtitle(session: Session, t: TranslateFn): string {
   const provider = session.metadata?.connector || session.metadata?.provider
-  const updated = formatThreadUpdatedAt(session.updatedAt)
+  const updated = formatThreadUpdatedAt(session.updatedAt, t)
   return provider ? `${provider} · ${updated}` : updated
 }
 
@@ -862,26 +892,32 @@ function V2SourceMark(props: { title: string }): JSX.Element {
  * the count and the chevron inside a ~180px sidebar, where the long form is
  * ellipsed away exactly at the part that carries the information.
  */
-function formatSourceRecency(value: string): string {
+// These build sentences, so they take `t` rather than returning a bare key —
+// word order around the date differs by language.
+function formatSourceRecency(value: string, t: TranslateFn): string {
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return "connected"
+  if (Number.isNaN(date.getTime())) return t(msg("connected"))
   const elapsed = Date.now() - date.getTime()
-  if (elapsed < 60_000) return "just now"
+  if (elapsed < 60_000) return t(msg("just now"))
   if (elapsed < 3_600_000) {
-    return `${Math.max(1, Math.floor(elapsed / 60_000))} min ago`
+    return t(msg("{{n}} min ago"), {
+      n: Math.max(1, Math.floor(elapsed / 60_000)),
+    })
   }
-  if (elapsed < 86_400_000) return "today"
+  if (elapsed < 86_400_000) return t(msg("today"))
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
 
-function formatSourceSubtitle(value: string): string {
-  const synced = formatSourceSync(value)
-  return synced === "unknown" ? "Connected" : `Synced ${synced}`
+function formatSourceSubtitle(value: string, t: TranslateFn): string {
+  const synced = formatSourceSync(value, t)
+  return synced === t(msg("unknown"))
+    ? t(msg("Connected"))
+    : t(msg("Synced {{when}}"), { when: synced })
 }
 
-function formatSourceSync(value: string): string {
+function formatSourceSync(value: string, t: TranslateFn): string {
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return "unknown"
+  if (Number.isNaN(date.getTime())) return t(msg("unknown"))
   return date.toLocaleString(undefined, {
     month: "short",
     day: "numeric",
@@ -890,17 +926,21 @@ function formatSourceSync(value: string): string {
   })
 }
 
-function formatThreadUpdatedAt(value: string): string {
+function formatThreadUpdatedAt(value: string, t: TranslateFn): string {
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return "Conversation"
+  if (Number.isNaN(date.getTime())) return t(msg("Conversation"))
   const elapsed = Date.now() - date.getTime()
-  if (elapsed < 60_000) return "Updated just now"
+  if (elapsed < 60_000) return t(msg("Updated just now"))
   if (elapsed < 3_600_000) {
-    return `Updated ${Math.max(1, Math.floor(elapsed / 60_000))} min ago`
+    return t(msg("Updated {{n}} min ago"), {
+      n: Math.max(1, Math.floor(elapsed / 60_000)),
+    })
   }
-  if (elapsed < 86_400_000) return "Updated today"
-  return `Updated ${date.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-  })}`
+  if (elapsed < 86_400_000) return t(msg("Updated today"))
+  return t(msg("Updated {{date}}"), {
+    date: date.toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+    }),
+  })
 }

@@ -36,7 +36,8 @@ export { T, Var, Num, Currency, DateTime, Plural, msg } from "solid-translate"
 
 export const LOCALE_STORAGE_KEY = "ditto:locale"
 
-type TranslateFn = (
+/** Exported so pure helpers outside a component can accept `t` as a param. */
+export type TranslateFn = (
   key: string,
   params?: Record<string, string | number>
 ) => string

@@ -15,6 +15,7 @@ import {
   type V2FileSort,
 } from "@/components/v2/v2FilesState"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { msg, type TranslateFn, useT } from "@/i18n"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
 export type {
@@ -32,26 +33,42 @@ export function v2FileKind(artifact: AgentArtifact): string {
     .toUpperCase()
 }
 
-export function formatV2FileUpdatedAt(value: string): string {
+// Sentence-shaped, so they take `t`: the date's position in the phrase is not
+// the same in every language.
+export function formatV2FileUpdatedAt(value: string, t: TranslateFn): string {
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return "Saved file"
+  if (Number.isNaN(date.getTime())) return t(msg("Saved file"))
   const elapsed = Date.now() - date.getTime()
-  if (elapsed < 60_000) return "Updated just now"
+  if (elapsed < 60_000) return t(msg("Updated just now"))
   if (elapsed < 3_600_000)
-    return `Updated ${Math.max(1, Math.floor(elapsed / 60_000))} min ago`
-  if (elapsed < 86_400_000) return "Updated today"
-  return `Updated ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+    return t(msg("Updated {{n}} min ago"), {
+      n: Math.max(1, Math.floor(elapsed / 60_000)),
+    })
+  if (elapsed < 86_400_000) return t(msg("Updated today"))
+  return t(msg("Updated {{date}}"), {
+    date: date.toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+    }),
+  })
 }
 
-export function formatV2FileUsedAt(value: number): string {
+export function formatV2FileUsedAt(value: number, t: TranslateFn): string {
   const date = new Date(value)
-  if (!value || Number.isNaN(date.getTime())) return "Recently used"
+  if (!value || Number.isNaN(date.getTime())) return t(msg("Recently used"))
   const elapsed = Date.now() - date.getTime()
-  if (elapsed < 60_000) return "Used just now"
+  if (elapsed < 60_000) return t(msg("Used just now"))
   if (elapsed < 3_600_000)
-    return `Used ${Math.max(1, Math.floor(elapsed / 60_000))} min ago`
-  if (elapsed < 86_400_000) return "Used today"
-  return `Used ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+    return t(msg("Used {{n}} min ago"), {
+      n: Math.max(1, Math.floor(elapsed / 60_000)),
+    })
+  if (elapsed < 86_400_000) return t(msg("Used today"))
+  return t(msg("Used {{date}}"), {
+    date: date.toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+    }),
+  })
 }
 
 export function formatV2FileSize(sizeBytes: number): string {
@@ -66,18 +83,19 @@ export function formatV2FileSize(sizeBytes: number): string {
 }
 
 export function V2FileFilterMenu(props: { class?: string }) {
+  const t = useT()
   const directory = useV2FilesDirectory()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const agentRadioName = `${createUniqueId()}-file-agent`
   const sourceLabel = () =>
     V2_FILE_SOURCE_FILTERS.find(
       (source) => source.id === directory.sourceFilter()
-    )?.label ?? "All files"
+    )?.label ?? t(msg("All files"))
   const sortLabel = () =>
     V2_FILE_SORT_OPTIONS.find((option) => option.id === directory.sort())
-      ?.label ?? "Date"
+      ?.label ?? t(msg("Date"))
   const agentChoices = () => [
-    { id: null, label: "All agents" },
+    { id: null, label: t(msg("All agents")) },
     ...directory.agentOptions(),
   ]
   const selectAgent = (agentId: string | null): void => {
@@ -140,9 +158,12 @@ export function V2FileFilterMenu(props: { class?: string }) {
       </PopoverTrigger>
       <PopoverPortal>
         <PopoverContent class="v2-file-filter-popover v2-floating-menu v2-portal-scope">
-          <section class="v2-file-filter-section is-agent" aria-label="Agent">
+          <section
+            class="v2-file-filter-section is-agent"
+            aria-label={t(msg("Agent"))}
+          >
             <header>
-              <strong>Agent</strong>
+              <strong>{t(msg("Agent"))}</strong>
               <Show when={directory.agentFilter() !== null}>
                 <button
                   type="button"
@@ -155,7 +176,7 @@ export function V2FileFilterMenu(props: { class?: string }) {
             <div
               class="v2-file-filter-agent-list"
               role="radiogroup"
-              aria-label="Filter files by agent"
+              aria-label={t(msg("Filter files by agent"))}
             >
               <Index each={agentChoices()}>
                 {(agent, index) => (
@@ -180,9 +201,12 @@ export function V2FileFilterMenu(props: { class?: string }) {
             </div>
           </section>
 
-          <section class="v2-file-filter-section is-source" aria-label="Source">
+          <section
+            class="v2-file-filter-section is-source"
+            aria-label={t(msg("Source"))}
+          >
             <header>
-              <strong>Source</strong>
+              <strong>{t(msg("Source"))}</strong>
               <Show when={directory.sourceFilter() !== "all"}>
                 <button
                   type="button"
@@ -211,14 +235,17 @@ export function V2FileFilterMenu(props: { class?: string }) {
             </div>
           </section>
 
-          <section class="v2-file-filter-section is-sort" aria-label="Sort by">
+          <section
+            class="v2-file-filter-section is-sort"
+            aria-label={t(msg("Sort by"))}
+          >
             <header>
-              <strong>Sort by</strong>
+              <strong>{t(msg("Sort by"))}</strong>
             </header>
             <div
               class="v2-file-filter-sort-list"
               role="radiogroup"
-              aria-label="Sort files"
+              aria-label={t(msg("Sort files"))}
             >
               <For each={V2_FILE_SORT_OPTIONS}>
                 {(option) => (
