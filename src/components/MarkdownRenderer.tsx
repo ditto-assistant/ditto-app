@@ -21,6 +21,7 @@ import {
   resolveContextMentionDisplay,
 } from "@/lib/contextMentionPresentation"
 import { artifactMentionId } from "@/lib/contextMentions"
+import { useArtifactMention } from "@/hooks/useArtifactMention"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import "./MarkdownRenderer.css"
 
@@ -347,7 +348,32 @@ export const renderDittoLinkButton = ({
         : `data-artifactid="${escapedId}"`
   const extras = extraAttributes ? ` ${extraAttributes}` : ""
 
-  return `<button type="button" class="${className}" data-ditto-kind="${kind}" data-ditto-id="${escapedId}"${escapedAgent} ${dataAttribute}${escapedTitle}${extras} aria-label="${dittoLinkLabels[kind]}: ${accessibleText}">${dittoLinkIcons[kind]}${renderedText}</button>`
+  return `<button type="button" class="${className}" data-ditto-kind="${kind}" data-ditto-id="${escapedId}"${escapedAgent} ${dataAttribute}${escapedTitle}${extras} aria-label="${dittoLinkLabels[kind]}: ${accessibleText}">${dittoLinkIcons[kind]}<span data-ditto-link-label>${renderedText}</span></button>`
+}
+
+/** Hydrate only the label, preserving the markdown DOM, focus and scroll. */
+function MarkdownFileMention(props: {
+  id: string
+  container: () => HTMLDivElement | undefined
+  html: string
+}) {
+  const { title } = useArtifactMention(() => props.id)
+  createEffect(() => {
+    // Reapply after a streamed markdown parse replaces the generated buttons.
+    void props.html
+    const label = title()
+    props
+      .container()
+      ?.querySelectorAll<HTMLButtonElement>("[data-context-file-id]")
+      .forEach((button) => {
+        if (button.dataset.contextFileId !== props.id) return
+        const text = button.querySelector("[data-ditto-link-label]")
+        if (text) text.textContent = label
+        button.setAttribute("aria-label", `Open artifact: ${label}`)
+        button.title = label
+      })
+  })
+  return <ArtifactMentionPreview id={props.id} thumbnailOnly />
 }
 
 // Configure marked with custom renderer using marked.use() (v5+ API)
@@ -417,7 +443,7 @@ marked.use({
           return renderDittoLinkButton({
             kind: "artifact",
             id: fileId,
-            text: display.label,
+            text: "Attached file",
             extraAttributes: `data-context-file-id="${fileId}"`,
           })
         const label = escapeHtml(display.label)
@@ -527,6 +553,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     return repairStyledInlineSpansInParsedMarkdown(parsed)
   })
 
+  let contentElement: HTMLDivElement | undefined
   const fileMentionIds = createMemo(() => {
     const html = htmlContent()
     if (!html.includes("data-context-file-id=")) return []
@@ -666,6 +693,9 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   return (
     <Show when={hasContent()}>
       <div
+        ref={(element) => {
+          contentElement = element
+        }}
         class={`markdown-content ${cssClass()}`}
         innerHTML={htmlContent()}
         onClick={handleClick}
@@ -673,7 +703,13 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       <Show when={fileMentionIds().length > 0}>
         <div class="flex flex-wrap gap-2" aria-label="Attached images">
           <For each={fileMentionIds()}>
-            {(id) => <ArtifactMentionPreview id={id} />}
+            {(id) => (
+              <MarkdownFileMention
+                id={id}
+                container={() => contentElement}
+                html={htmlContent()}
+              />
+            )}
           </For>
         </div>
       </Show>

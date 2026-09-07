@@ -1,28 +1,27 @@
 import { createSignal, Show } from "solid-js"
 import { FileText } from "lucide-solid"
-import { useAgentArtifactPreview } from "@/hooks/useAgentArtifacts"
+import { useArtifactMention } from "@/hooks/useArtifactMention"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { isImageArtifact } from "@/lib/artifactTypes"
-import { useThreads } from "@/hooks/useThreads"
 
 /** The same authorized file viewer is used for documents and image attachments. */
 export function ArtifactMentionPreview(props: {
   id: string
   label?: string
   showFile?: boolean
+  thumbnailOnly?: boolean
 }) {
-  const { activeThreadId } = useThreads()
-  const agentId = () => activeThreadId() ?? "main"
-  const query = useAgentArtifactPreview(agentId, () => props.id)
+  const {
+    agentId,
+    query,
+    data,
+    title: label,
+  } = useArtifactMention(
+    () => props.id,
+    () => props.label || "Attached file"
+  )
   const { viewArtifact } = useArtifactViewer()
   const [failedImage, setFailedImage] = createSignal("")
-  const data = () => (query.isSuccess ? query.data : undefined)
-  const label = () =>
-    data()?.artifact.title ||
-    data()?.artifact.originalFilename ||
-    data()?.artifact.path ||
-    props.label ||
-    "Attached file"
   const imageURL = () => {
     const result = data()
     if (!result) return ""
@@ -67,12 +66,14 @@ export function ArtifactMentionPreview(props: {
             />
           )}
         </Show>
-        <span class="inline-flex min-h-9 max-w-64 items-center gap-1 text-sm underline underline-offset-2">
-          <Show when={!image()}>
-            <FileText class="h-4 w-4 shrink-0" aria-hidden="true" />
-          </Show>
-          <span class="truncate">{label()}</span>
-        </span>
+        <Show when={!props.thumbnailOnly || !image()}>
+          <span class="inline-flex min-h-9 max-w-64 items-center gap-1 text-sm underline underline-offset-2">
+            <Show when={!image()}>
+              <FileText class="h-4 w-4 shrink-0" aria-hidden="true" />
+            </Show>
+            <span class="truncate">{label()}</span>
+          </span>
+        </Show>
         <Show when={query.isError || (imageURL() && !image())}>
           <span class="text-xs text-muted-foreground">
             Preview unavailable · open file
