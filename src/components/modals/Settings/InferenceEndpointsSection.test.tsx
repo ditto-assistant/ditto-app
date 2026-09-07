@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, type JSX } from "solid-js"
+import { batch, createSignal, type JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import InferenceEndpointsSection from "./InferenceEndpointsSection"
 
@@ -47,6 +47,14 @@ const mocks = vi.hoisted(() => {
     updateEndpoint: vi.fn(),
     endpoints: [] as unknown[],
     endpointSource: () => [] as unknown[],
+    endpointStatusSource: (): string => "success",
+    endpointErrorStatusSource: (): number | undefined => undefined,
+    authUidSource: (): string => "test-user",
+    companyStateSource: (): { status: string; companies: unknown[] } => ({
+      status: "success",
+      companies: [] as unknown[],
+    }),
+    companyErrorStatusSource: (): number | undefined => undefined,
     limit: -1,
     defaultSavings,
     savings: defaultSavings as Record<string, unknown>,
@@ -59,6 +67,7 @@ vi.mock("lucide-solid", () => {
   )
   return {
     ArrowRightLeft: Icon,
+    AlertCircle: Icon,
     Check: Icon,
     ChevronDown: Icon,
     ChevronRight: Icon,
@@ -90,7 +99,7 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     isLoading: () => false,
-    user: () => ({ uid: "test-user" }),
+    user: () => ({ uid: mocks.authUidSource() }),
   }),
 }))
 
@@ -151,6 +160,9 @@ vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: (opts: { url: string | (() => string) }) => ({
     get data() {
       const url = typeof opts.url === "function" ? opts.url() : opts.url
+      if (url === "/api/v5/companies") {
+        return { companies: mocks.companyStateSource().companies }
+      }
       if (url.endsWith("/keys")) return { keys: [] }
       if (url.endsWith("/sessions")) return { sessions: [] }
       if (url.endsWith("/tools")) return { tools: [] }
@@ -164,10 +176,49 @@ vi.mock("@/lib/useDittoQuery", () => ({
         used: mocks.endpoints.length,
       }
     },
-    isLoading: false,
-    isPending: false,
-    isSuccess: true,
-    isError: false,
+    get isLoading() {
+      const url = typeof opts.url === "function" ? opts.url() : opts.url
+      return (
+        (url === "/api/v5/companies" &&
+          mocks.companyStateSource().status === "pending") ||
+        (url === "/api/v5/inference/endpoints" &&
+          mocks.endpointStatusSource() === "pending")
+      )
+    },
+    get isPending() {
+      const url = typeof opts.url === "function" ? opts.url() : opts.url
+      return (
+        (url === "/api/v5/companies" &&
+          mocks.companyStateSource().status === "pending") ||
+        (url === "/api/v5/inference/endpoints" &&
+          mocks.endpointStatusSource() === "pending")
+      )
+    },
+    get isSuccess() {
+      const url = typeof opts.url === "function" ? opts.url() : opts.url
+      if (url === "/api/v5/companies")
+        return mocks.companyStateSource().status === "success"
+      if (url === "/api/v5/inference/endpoints")
+        return mocks.endpointStatusSource() === "success"
+      return true
+    },
+    get isError() {
+      const url = typeof opts.url === "function" ? opts.url() : opts.url
+      return url === "/api/v5/companies"
+        ? mocks.companyStateSource().status === "error"
+        : url === "/api/v5/inference/endpoints"
+          ? mocks.endpointStatusSource() === "error"
+          : false
+    },
+    get error() {
+      const url = typeof opts.url === "function" ? opts.url() : opts.url
+      if (url === "/api/v5/companies" && mocks.companyErrorStatusSource())
+        return new Error(`HTTP ${mocks.companyErrorStatusSource()}`)
+      return url === "/api/v5/inference/endpoints" &&
+        mocks.endpointErrorStatusSource()
+        ? new Error(`HTTP ${mocks.endpointErrorStatusSource()}`)
+        : null
+    },
     refetch: vi.fn(),
   }),
 }))
@@ -237,6 +288,11 @@ describe("InferenceEndpointsSection", () => {
     vi.clearAllMocks()
     mocks.endpoints = []
     mocks.endpointSource = () => mocks.endpoints
+    mocks.endpointStatusSource = () => "success"
+    mocks.endpointErrorStatusSource = () => undefined
+    mocks.authUidSource = () => "test-user"
+    mocks.companyStateSource = () => ({ status: "success", companies: [] })
+    mocks.companyErrorStatusSource = () => undefined
     mocks.limit = -1
   })
 
@@ -251,6 +307,132 @@ describe("InferenceEndpointsSection", () => {
     expect(
       screen.getByRole("link", { name: /Manage in the developer console/ })
     ).toHaveAttribute("href", "https://developer.heyditto.ai/endpoints/e-org")
+  })
+
+  it("keeps an org editor mounted through pending permission refresh, then applies revocation", () => {
+    mocks.endpoints = [orgEndpoint]
+    const [companyState, setCompanyState] = createSignal({
+      status: "success",
+      companies: [{ id: "c1", name: "Team", role: "owner" }],
+    })
+    mocks.companyStateSource = companyState
+    renderSection()
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
+    const name = screen.getByLabelText("Name") as HTMLInputElement
+    fireEvent.input(name, { target: { value: "Unsaved org endpoint" } })
+
+    setCompanyState({ status: "pending", companies: [] })
+
+    expect(screen.getByLabelText("Name")).toBe(name)
+    expect(name.value).toBe("Unsaved org endpoint")
+
+    setCompanyState({
+      status: "success",
+      companies: [{ id: "c1", name: "Team", role: "viewer" }],
+    })
+    expect(screen.getByTestId("org-readonly")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Name")).toBeNull()
+  })
+
+  it("keeps an org editor and draft through a permission refresh network error", () => {
+    mocks.endpoints = [orgEndpoint]
+    const [companyState, setCompanyState] = createSignal({
+      status: "success",
+      companies: [{ id: "c1", name: "Team", role: "owner" }],
+    })
+    mocks.companyStateSource = companyState
+    renderSection()
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
+    const name = screen.getByLabelText("Name") as HTMLInputElement
+    fireEvent.input(name, { target: { value: "Unsaved org endpoint" } })
+
+    setCompanyState({ status: "error", companies: [] })
+    expect(screen.getByLabelText("Name")).toBe(name)
+    expect(name.value).toBe("Unsaved org endpoint")
+
+    setCompanyState({ status: "pending", companies: [] })
+    setCompanyState({
+      status: "success",
+      companies: [{ id: "c1", name: "Team", role: "owner" }],
+    })
+    expect(screen.getByLabelText("Name")).toBe(name)
+    expect(name.value).toBe("Unsaved org endpoint")
+  })
+
+  it("does not resurrect cached org permission after an authorization error", () => {
+    mocks.endpoints = [orgEndpoint]
+    const [companyState, setCompanyState] = createSignal({
+      status: "success",
+      companies: [{ id: "c1", name: "Team", role: "owner" }],
+    })
+    mocks.companyStateSource = companyState
+    mocks.companyErrorStatusSource = () => 403
+    renderSection()
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
+    expect(screen.getByLabelText("Name")).toBeInTheDocument()
+
+    setCompanyState({ status: "error", companies: [] })
+    expect(screen.getByTestId("org-readonly")).toBeInTheDocument()
+
+    setCompanyState({ status: "pending", companies: [] })
+    expect(screen.getByTestId("org-readonly")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Name")).toBeNull()
+  })
+
+  it("does not retain org permission across an auth scope change", () => {
+    mocks.endpoints = [orgEndpoint]
+    const [authUid, setAuthUid] = createSignal("test-user")
+    const [endpointStatus, setEndpointStatus] = createSignal("success")
+    const [companyState, setCompanyState] = createSignal({
+      status: "success",
+      companies: [{ id: "c1", name: "Team", role: "owner" }],
+    })
+    mocks.authUidSource = authUid
+    mocks.endpointStatusSource = endpointStatus
+    mocks.companyStateSource = companyState
+    renderSection()
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
+    expect(screen.getByLabelText("Name")).toBeInTheDocument()
+
+    setCompanyState({ status: "pending", companies: [] })
+    setEndpointStatus("pending")
+    setAuthUid("another-user")
+
+    expect(screen.queryByTestId("org-readonly")).toBeNull()
+    expect(screen.queryByLabelText("Name")).toBeNull()
+    expect(screen.getByText(/Loading endpoints/)).toBeInTheDocument()
+
+    mocks.endpoints = [
+      { ...orgEndpoint, id: "e-new", slug: "new-user-ep", companyId: "" },
+    ]
+    setEndpointStatus("success")
+
+    expect(
+      document.querySelector("[data-endpoint-slug='new-user-ep']")
+    ).toBeInTheDocument()
+  })
+
+  it("does not retain permission when an endpoint changes organizations", () => {
+    const [companyState, setCompanyState] = createSignal({
+      status: "success",
+      companies: [{ id: "c1", name: "First team", role: "owner" }],
+    })
+    mocks.companyStateSource = companyState
+    const setEndpoints = renderReactiveSection([orgEndpoint])
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
+    expect(screen.getByLabelText("Name")).toBeInTheDocument()
+
+    setCompanyState({ status: "pending", companies: [] })
+    setEndpoints([{ ...orgEndpoint, companyId: "c2" }])
+
+    expect(screen.getByTestId("org-readonly")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Name")).toBeNull()
+
+    setCompanyState({
+      status: "success",
+      companies: [{ id: "c2", name: "Second team", role: "owner" }],
+    })
+    expect(screen.getByLabelText("Name")).toBeInTheDocument()
   })
 
   it("shows routing mode and the 'both' billing mode on a personal endpoint and saves them", async () => {
@@ -294,6 +476,113 @@ describe("InferenceEndpointsSection", () => {
     expect(screen.getByLabelText("Name")).toBe(name)
     expect(name.value).toBe("Unsaved endpoint name")
     expect(document.querySelector("[data-endpoint-slug='my-ep']")).toBe(card)
+  })
+
+  it("keeps an expanded endpoint editor through a transient pending list reset", () => {
+    const endpoint = {
+      ...orgEndpoint,
+      id: "e-me",
+      slug: "my-ep",
+      companyId: "",
+    }
+    const [status, setStatus] = createSignal("success")
+    mocks.endpointStatusSource = status
+    mocks.endpoints = [endpoint]
+    renderSection()
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
+    const name = screen.getByLabelText("Name") as HTMLInputElement
+    fireEvent.input(name, { target: { value: "Unsaved endpoint name" } })
+
+    setStatus("pending")
+
+    expect(screen.getByLabelText("Name")).toBe(name)
+    expect(name.value).toBe("Unsaved endpoint name")
+  })
+
+  it("adopts a warm successful endpoint result after an auth scope change", () => {
+    const [authUid, setAuthUid] = createSignal("test-user")
+    const [endpoints, setEndpoints] = createSignal([
+      { ...orgEndpoint, id: "e-old", slug: "old-user-ep", companyId: "" },
+    ])
+    mocks.authUidSource = authUid
+    mocks.endpointSource = endpoints
+    renderSection()
+    expect(
+      document.querySelector("[data-endpoint-slug='old-user-ep']")
+    ).toBeInTheDocument()
+
+    batch(() => {
+      setAuthUid("another-user")
+      setEndpoints([
+        { ...orgEndpoint, id: "e-new", slug: "new-user-ep", companyId: "" },
+      ])
+    })
+
+    expect(
+      document.querySelector("[data-endpoint-slug='old-user-ep']")
+    ).toBeNull()
+    expect(
+      document.querySelector("[data-endpoint-slug='new-user-ep']")
+    ).toBeInTheDocument()
+  })
+
+  it("applies an authoritative successful empty endpoint result", () => {
+    const endpoint = {
+      ...orgEndpoint,
+      id: "e-me",
+      slug: "my-ep",
+      companyId: "",
+    }
+    const setEndpoints = renderReactiveSection([endpoint])
+    expect(
+      document.querySelector("[data-endpoint-slug='my-ep']")
+    ).toBeInTheDocument()
+
+    setEndpoints([])
+
+    expect(document.querySelector("[data-endpoint-slug='my-ep']")).toBeNull()
+    expect(screen.getByText(/No endpoints yet/)).toBeInTheDocument()
+  })
+
+  it("keeps the last endpoint editor and draft through a refresh error", () => {
+    const endpoint = {
+      ...orgEndpoint,
+      id: "e-me",
+      slug: "my-ep",
+      companyId: "",
+    }
+    const [status, setStatus] = createSignal("success")
+    mocks.endpointStatusSource = status
+    mocks.endpoints = [endpoint]
+    renderSection()
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
+    const name = screen.getByLabelText("Name") as HTMLInputElement
+    fireEvent.input(name, { target: { value: "Unsaved endpoint name" } })
+
+    setStatus("error")
+
+    expect(screen.getByLabelText("Name")).toBe(name)
+    expect(name.value).toBe("Unsaved endpoint name")
+    expect(screen.getByText(/Showing the last result/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Retry" })).toBeInTheDocument()
+  })
+
+  it("clears retained endpoints on an authorization error", () => {
+    const [status, setStatus] = createSignal("success")
+    mocks.endpointStatusSource = status
+    mocks.endpointErrorStatusSource = () => 403
+    mocks.endpoints = [
+      { ...orgEndpoint, id: "e-me", slug: "my-ep", companyId: "" },
+    ]
+    renderSection()
+    expect(
+      document.querySelector("[data-endpoint-slug='my-ep']")
+    ).toBeInTheDocument()
+
+    setStatus("error")
+
+    expect(document.querySelector("[data-endpoint-slug='my-ep']")).toBeNull()
+    expect(screen.getByText(/Failed to load endpoints/)).toBeInTheDocument()
   })
 
   it("merges a remote untouched field into a dirty editor before save", async () => {

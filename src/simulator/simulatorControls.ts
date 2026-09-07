@@ -37,6 +37,13 @@ type SimulatorQueryState = {
   observerCount: number
 }
 
+type ExpandedEndpointQuery =
+  | "endpoints"
+  | "companies"
+  | "savings"
+  | "modelsSeen"
+  | "keys"
+
 declare global {
   interface Window {
     __dittoSimulator?: {
@@ -58,6 +65,16 @@ declare global {
        * scroll, focus, and input drafts across a refetch of its own query.
        */
       refetchDeveloperApps: () => Promise<void>
+      /**
+       * Clear one query that an expanded inference-endpoint card owns. This is
+       * intentionally a fixed set rather than a general cache-mutation API so
+       * stability scenarios can reproduce each real reset path independently.
+       */
+      resetExpandedEndpointQuery: (
+        endpointId: string,
+        query: ExpandedEndpointQuery,
+        delayMs?: number
+      ) => Promise<void>
       /** Clear both Settings -> Models catalog sources while it is mounted. */
       resetModels: () => Promise<void>
       /** Refetch the current Models catalog without clearing retained rows. */
@@ -207,6 +224,57 @@ export function installSimulatorControls(
     },
     refetchDeveloperApps: async () => {
       await queryClient.refetchQueries({ queryKey: ["adminApps"] })
+    },
+    resetExpandedEndpointQuery: async (endpointId, source, delayMs = 0) => {
+      const [targetKey, path] =
+        source === "endpoints"
+          ? [["inferenceEndpoints"], "/api/v5/inference/endpoints"]
+          : source === "companies"
+            ? [["companies"], "/api/v5/companies"]
+            : source === "savings"
+              ? [
+                  ["inferenceSavings", endpointId],
+                  `/api/v5/inference/endpoints/${encodeURIComponent(endpointId)}/savings`,
+                ]
+              : source === "modelsSeen"
+                ? [
+                    ["inferenceModelsSeen", endpointId],
+                    `/api/v5/inference/endpoints/${encodeURIComponent(endpointId)}/models-seen`,
+                  ]
+                : [
+                    ["inferenceEndpointKeys", endpointId],
+                    `/api/v5/inference/endpoints/${encodeURIComponent(endpointId)}/keys`,
+                  ]
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find((candidate) => {
+          const key = Array.isArray(candidate.queryKey)
+            ? candidate.queryKey
+            : [candidate.queryKey]
+          return targetKey.every((part, index) => key[index] === part)
+        })
+      const body = query?.state.data
+      if (!query || body === undefined) {
+        throw new Error(`Cannot reset cold expanded endpoint query: ${source}`)
+      }
+      // The endpoint-list prefix also contains each endpoint's child routes.
+      // Match this exact wire path so replaying the list cannot corrupt a
+      // concurrent keys/savings/models request with the wrong response shape.
+      const matcher = new RegExp(
+        `^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
+      )
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body,
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({ queryKey: query.queryKey })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
     },
     resetModels: async () => {
       await Promise.all([

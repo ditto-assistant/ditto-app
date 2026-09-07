@@ -27,6 +27,7 @@ import {
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { toast } from "sonner-solid"
+import { hasErrorStatus } from "@/types/errors"
 import {
   getInferenceTraceContent,
   INFERENCE_DEFAULT_MODEL,
@@ -1670,13 +1671,55 @@ const EndpointCard: Component<{
   // them here; everyone else gets a read-only view and the console link.
   const companies = useCompanies()
   const orgId = () => props.endpoint.companyId ?? ""
-  const org = createMemo(() =>
-    orgId() && companies.isSuccess
-      ? (companies.data?.companies ?? []).find((c) => c.id === orgId())
-      : undefined
-  )
+  const [resolvedOrg, setResolvedOrg] = createSignal<
+    NonNullable<typeof companies.data>["companies"][number] | undefined
+  >()
+  let resolvedCompanyUid = props.currentUid
+  let resolvedOrgId = orgId()
+  createEffect(() => {
+    // Read status before a scope-change early return so this effect remains
+    // subscribed to the new query's pending -> settled transition.
+    const companiesSucceeded = companies.isSuccess
+    const successfulCompanies = companiesSucceeded ? companies.data : undefined
+    const uid = props.currentUid
+    const nextOrgId = orgId()
+    if (uid !== resolvedCompanyUid) {
+      resolvedCompanyUid = uid
+      resolvedOrgId = nextOrgId
+      setResolvedOrg(undefined)
+    }
+    if (nextOrgId !== resolvedOrgId) {
+      resolvedOrgId = nextOrgId
+      setResolvedOrg(undefined)
+    }
+    if (!nextOrgId) {
+      setResolvedOrg(undefined)
+      return
+    }
+    if (
+      companies.isError &&
+      (hasErrorStatus(companies.error, 401) ||
+        hasErrorStatus(companies.error, 403))
+    ) {
+      setResolvedOrg(undefined)
+      return
+    }
+    // Keep the last permission result for this account and organization through
+    // transient pending and ordinary errors so an expanded editor is not remounted.
+    if (!companiesSucceeded) return
+    setResolvedOrg(
+      (successfulCompanies?.companies ?? []).find((c) => c.id === nextOrgId)
+    )
+  })
+  const org = createMemo(() => resolvedOrg())
   const canManage = createMemo(() => {
     if (!orgId()) return true
+    if (
+      companies.isError &&
+      (hasErrorStatus(companies.error, 401) ||
+        hasErrorStatus(companies.error, 403))
+    )
+      return false
     const role = org()?.role ?? ""
     return role === "owner" || role === "admin"
   })
@@ -2018,13 +2061,12 @@ const InferenceEndpointsSection: Component = () => {
     if (justCreated()) setHighlightSlug("")
   })
 
-  const baseUrl = createMemo(
-    () =>
-      (endpoints.isSuccess ? endpoints.data?.baseUrl : undefined) ??
-      "https://api.heyditto.ai/v1"
+  const [resolvedBaseUrl, setResolvedBaseUrl] = createSignal(
+    "https://api.heyditto.ai/v1"
   )
+  const [resolvedLimit, setResolvedLimit] = createSignal(INFERENCE_UNLIMITED)
   // Guard every .data read: a cold or re-keyed query suspends the app shell.
-  const list = createMemo(() =>
+  const currentList = createMemo(() =>
     endpoints.isSuccess ? (endpoints.data?.endpoints ?? []) : []
   )
   // Endpoint editors have local drafts. The endpoint query returns fresh object
@@ -2035,8 +2077,39 @@ const InferenceEndpointsSection: Component = () => {
     Record<string, InferenceEndpoint>
   >({})
   const [endpointIds, setEndpointIds] = createSignal<string[]>([])
+  let resolvedEndpointScope = user()?.uid ?? ""
   createEffect(() => {
-    const incoming = list()
+    // Keep tracking the re-keyed query when an auth change clears old data.
+    const endpointsSucceeded = endpoints.isSuccess
+    const endpointsFailed = endpoints.isError
+    const successfulEndpoints = endpointsSucceeded ? endpoints.data : undefined
+    const scope = user()?.uid ?? ""
+    if (scope !== resolvedEndpointScope) {
+      resolvedEndpointScope = scope
+      setEndpointIds([])
+      setEndpointRecords(reconcile({}))
+      setResolvedBaseUrl("https://api.heyditto.ai/v1")
+      setResolvedLimit(INFERENCE_UNLIMITED)
+    }
+    // Retain the last successful list through transient pending and ordinary
+    // background failures. A cold load still renders Loading/Error below.
+    if (
+      endpointsFailed &&
+      (hasErrorStatus(endpoints.error, 401) ||
+        hasErrorStatus(endpoints.error, 403))
+    ) {
+      setEndpointIds([])
+      setEndpointRecords(reconcile({}))
+      setResolvedBaseUrl("https://api.heyditto.ai/v1")
+      setResolvedLimit(INFERENCE_UNLIMITED)
+      return
+    }
+    if (!endpointsSucceeded) return
+    const incoming = successfulEndpoints?.endpoints ?? currentList()
+    setResolvedBaseUrl(
+      successfulEndpoints?.baseUrl ?? "https://api.heyditto.ai/v1"
+    )
+    setResolvedLimit(successfulEndpoints?.limit ?? INFERENCE_UNLIMITED)
     setEndpointIds(incoming.map((endpoint) => endpoint.id))
     setEndpointRecords(
       reconcile(
@@ -2046,13 +2119,10 @@ const InferenceEndpointsSection: Component = () => {
       )
     )
   })
-  const limit = createMemo(() =>
-    endpoints.isSuccess
-      ? (endpoints.data?.limit ?? INFERENCE_UNLIMITED)
-      : INFERENCE_UNLIMITED
-  )
+  const baseUrl = resolvedBaseUrl
+  const limit = resolvedLimit
   const atLimit = createMemo(
-    () => limit() !== INFERENCE_UNLIMITED && list().length >= limit()
+    () => limit() !== INFERENCE_UNLIMITED && endpointIds().length >= limit()
   )
 
   // One click: the backend picks a name, a unique slug and the default model
@@ -2112,7 +2182,7 @@ const InferenceEndpointsSection: Component = () => {
             </Label>
             <Show when={limit() !== INFERENCE_UNLIMITED}>
               <Badge variant={atLimit() ? "destructive" : "secondary"}>
-                {list().length} / {limit()}
+                {endpointIds().length} / {limit()}
               </Badge>
             </Show>
           </div>
@@ -2136,19 +2206,19 @@ const InferenceEndpointsSection: Component = () => {
         </Show>
 
         <SolidSwitch>
-          <Match when={endpoints.isLoading}>
+          <Match when={endpoints.isLoading && endpointIds().length === 0}>
             <p class="text-sm text-muted-foreground">
               <T>Loading endpoints…</T>
             </p>
           </Match>
-          <Match when={endpoints.isError}>
+          <Match when={endpoints.isError && endpointIds().length === 0}>
             <ErrorState
               title={t(msg("Inference endpoints"))}
               message={t(msg("Failed to load endpoints"))}
               onRetry={() => endpoints.refetch()}
             />
           </Match>
-          <Match when={list().length === 0}>
+          <Match when={endpointIds().length === 0}>
             <p class="text-sm text-muted-foreground">
               <T>
                 No endpoints yet. Click New endpoint: it starts on GPT Luna with
@@ -2156,7 +2226,7 @@ const InferenceEndpointsSection: Component = () => {
               </T>
             </p>
           </Match>
-          <Match when={list().length > 0}>
+          <Match when={endpointIds().length > 0}>
             <div class="space-y-2">
               <For each={endpointIds()}>
                 {(endpointId) => {
@@ -2185,6 +2255,18 @@ const InferenceEndpointsSection: Component = () => {
                   )
                 }}
               </For>
+              <Show when={endpoints.isError}>
+                <div class="flex items-center justify-between gap-2 rounded-md border border-destructive/40 px-3 py-2 text-xs text-muted-foreground">
+                  <T>Could not refresh endpoints. Showing the last result.</T>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => endpoints.refetch()}
+                  >
+                    <T>Retry</T>
+                  </Button>
+                </div>
+              </Show>
             </div>
           </Match>
         </SolidSwitch>
