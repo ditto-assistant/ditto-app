@@ -84,8 +84,8 @@ jobs:
         id: preview_sources_token
         uses: actions/create-github-app-token@v2
         with:
-          app-id: ${{ secrets.RELEASE_NOTES_GITHUB_APP_ID }}
-          private-key: ${{ secrets.RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY }}
+          app-id: ${{ secrets.PREVIEW_SOURCES_APP_ID }}
+          private-key: ${{ secrets.PREVIEW_SOURCES_APP_PRIVATE_KEY }}
           owner: ditto-assistant
           repositories: |
             console
