@@ -106,15 +106,17 @@ jobs:
         run: bun scripts/manage-preview-backend.ts link
 
       # Deterministic QA logins so agents can sign in to the preview without a
-      # human OAuth step. Firebase users are per-PR (deleted on close); the
-      # backend only honours them on ephemeral previews and refuses them on prod.
+      # human OAuth step. Firebase users are per-PR (deleted on close); every
+      # previewctl-managed backend (PR previews and compatibility lanes, which
+      # includes the default QA lane) honours them, and production refuses the
+      # reserved email domain outright.
       - name: Mint preview test accounts
-        if: steps.backend_alias.outputs.kind == 'branch'
+        if: steps.backend_alias.outputs.mint == 'true'
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
-          API_URL: ${{ steps.backend_alias.outputs.backend_alias }}
-          BACKEND_BRANCH: ${{ steps.backend_alias.outputs.backend_branch }}
+          API_URL: ${{ steps.backend_alias.outputs.api_url }}
+          BACKEND_BRANCH: ${{ steps.backend_alias.outputs.backend_label }}
           PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}

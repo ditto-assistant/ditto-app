@@ -52,10 +52,43 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
 Firebase PR previews read the backend selection from the PR title. Add a
 bracketed marker to choose the backend compiled into the staging build:
 
-- `[backend:prod]` or `[backend=prod]`
+- `[backend:qa]` or `[backend=qa]` — the QA lane, same as no marker
+- `[backend:prod]`
 - `[backend:staging]`
 - `[backend:staging-1]` through `[backend:staging-16]`
 - `[backend:feature/my-branch]` for an existing branch in the backend repository
+
+**A PR with no marker builds against the QA lane (`qa` = compatibility lane 16,
+`https://staging-api-16.heyditto.ai`), not production**, so that every preview
+can mint test-account logins: previewctl runs each compatibility lane in preview
+mode, which is what exposes the backend's preview-test-account endpoint.
+Production refuses the reserved email domain, so `[backend:prod]` previews still
+get no accounts. A no-marker preview therefore cannot write to production data;
+pin `[backend:prod]` when you specifically need live production.
+
+The QA lane is shared by every unpinned preview, so the workflow never links it
+to a preview URL (linking rewrites `APP_BASE_URL` and restarts the lane). App
+links the backend generates during QA — share links, emails — point at
+`staging.heyditto.ai`. Pin a backend branch when that matters. If the lane is
+not serving, an unpinned preview falls back to production with minting off and
+says so in the job summary; an explicitly pinned lane fails the build instead of
+silently switching to production.
+
+**Why a reserved lane instead of `staging` (lane 1).** Lane 1 is the default
+`backend_hostname` for both backend staging workflows _and_ a normal
+`[backend:staging-1]` pin target, so it serves whatever someone last deployed —
+on 2026-09-06 that was a branch 64 commits behind `main`, and lanes 2–8 were on
+another branch 69 behind. An unpinned preview must not silently inherit that, so
+lane 16 is reserved: keep it on backend `main` with the `Deploy to Staging`
+workflow (`backend_hostname=staging-api-16.heyditto.ai`) and do not pin
+unrelated branches to it.
+
+**Refresh it by hand, not on a schedule or per merge.** `previewctl` only
+preserves a lane's database when the _same_ commit is redeployed
+(`refresh_build`); any new commit restores a fresh snapshot and drops
+provisioning for every open PR, so an automatic refresh would wipe QA accounts
+out from under whoever is mid-session. The sticky comment prints the commit the
+lane is serving, so drift is visible where you read the credentials.
 
 A branch marker provisions `https://pr-N-api.heyditto.ai` on prod-2 with its own
 database cloned from a recent validated production-replica snapshot. Cloudflare
@@ -66,15 +99,15 @@ After another backend push, rerun this frontend's preview workflow. A retry at
 the same backend commit preserves its healthy database. Staging aliases remain
 compatibility targets; new branch previews do not consume a fixed staging slot.
 
-If the PR title has no backend marker, the preview defaults to `prod`. Invalid
-markers fail the preview build. Pinned builds make the Dev settings tab
+Invalid markers fail the preview build. Pinned builds make the Dev settings tab
 read-only; unpinned local/staging builds keep the Dev tab backend selector
 unlocked.
 
 ### Preview test accounts
 
-Every branch preview also mints deterministic QA logins so an agent can sign in
-with email + password and test the PR itself. The default roster lives in
+Every preview on a non-production backend — the default QA lane, an explicit
+staging lane, or a branch preview — mints deterministic QA logins so an agent
+can sign in with email + password and test the PR itself. The default roster lives in
 `scripts/preview-test-accounts.json` (free, spark, strong and hero accounts,
 some with a zero or large balance, some pre-seeded with fake memories). The
 workflow creates one Firebase user per entry as `pr<N>-<handle>@preview-test.heyditto.ai`
@@ -92,11 +125,19 @@ retrigger the preview. `handle` is lowercase kebab-case; `planTier` is free,
 spark, strong or hero; `balanceTokens` is an absolute balance; `memories` is
 `true` or `{"seed": 101, "count": 24}` (max 200). Accounts are deleted from
 Firebase when the PR closes. The backend refuses this email domain on
-production, and the endpoint is a 404 outside ephemeral previews, so a backend
-branch without the endpoint still gets Firebase logins but reports "backend
-lacks endpoint" in the comment. `PLAYWRIGHT_BASE_URL=<preview url>
-VITE_TEST_EMAIL=... VITE_TEST_PASSWORD=... bun run test:login` drives a real
-browser login against a preview.
+production, and the endpoint is a 404 outside preview-mode runtimes, so a
+backend branch without the endpoint still gets Firebase logins but reports
+"backend lacks endpoint" in the comment.
+
+On the shared QA lane the Firebase identities are per-PR but the database is
+not: redeploying the lane restores a fresh snapshot, which drops the plan tier,
+balance and seeded memories and leaves plain free users behind. Edit the PR
+title to retrigger the preview and they are provisioned again — minting is
+idempotent. The sticky comment names the lane and the backend commit it was
+serving, so you can tell what you actually tested against.
+
+`PLAYWRIGHT_BASE_URL=<preview url> VITE_TEST_EMAIL=... VITE_TEST_PASSWORD=...
+bun run test:login` drives a real browser login against a preview.
 
 For a local backend (`just local` in the backend repo, which enables the same
 endpoint under `DITTO_ENV=local`), `bun run test-accounts:local` mints the

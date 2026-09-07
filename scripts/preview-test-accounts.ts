@@ -305,6 +305,27 @@ export interface CommentInput {
   outcomes: ProvisionOutcome[]
 }
 
+/**
+ * Compatibility lanes are shared by every frontend preview that did not pin its
+ * own backend, and each lane redeploy restores a fresh database from the
+ * production snapshot. The Firebase logins survive that, but the plan tier,
+ * balance and seeded memories do not, so QA needs to know how to get them back.
+ */
+function sharedLaneNote(apiURL: string): string | null {
+  let host: string
+  try {
+    host = new URL(apiURL).host
+  } catch {
+    return null
+  }
+  if (!/^staging-api(-[0-9]+)?\.heyditto\.ai$/.test(host)) return null
+  return (
+    "This is a shared compatibility lane, not a per-PR backend. If the lane is " +
+    "redeployed these accounts fall back to plain free users — edit the PR " +
+    "title to retrigger the preview and they are provisioned again."
+  )
+}
+
 /** Sticky PR comment body listing every credential the agent needs to log in. */
 export function renderComment(input: CommentInput): string {
   const rows = input.outcomes.map((o) => {
@@ -338,6 +359,7 @@ export function renderComment(input: CommentInput): string {
     )
   })
   const ready = input.outcomes.filter((o) => o.status === "ready").length
+  const laneNote = sharedLaneNote(input.apiURL)
   const lines = [
     COMMENT_MARKER,
     encodeCommentState({
@@ -368,6 +390,7 @@ export function renderComment(input: CommentInput): string {
     "| --- | --- | --- | --- | --- | --- |",
     ...rows,
     "",
+    ...(laneNote ? [laneNote, ""] : []),
     "These accounts only work on ephemeral previews; production rejects the `@" +
       PREVIEW_TEST_EMAIL_DOMAIN +
       "` domain. " +

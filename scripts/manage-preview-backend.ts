@@ -8,27 +8,101 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { parseBackendSelection, previewAPIURL } from "./preview-backend"
+import {
+  aliasAPIURL,
+  aliasLane,
+  parseBackendSelection,
+  previewAPIURL,
+  probeLane,
+} from "./preview-backend"
 
 const action = process.argv[2]
 const pr = Number(process.env.PR_NUMBER)
 previewAPIURL(pr)
 const selection = parseBackendSelection(process.env.PR_TITLE ?? "")
-if (action === "deploy" && selection.kind === "alias") {
+
+/**
+ * The contract the workflow reads: which backend the frontend is built against,
+ * where it lives, and whether that backend can mint QA logins.
+ */
+function emitSelection(outputs: Record<string, string>) {
   if (!process.env.GITHUB_OUTPUT) throw new Error("Missing GITHUB_OUTPUT")
   appendFileSync(
     process.env.GITHUB_OUTPUT,
-    "backend_alias=" + selection.value + "\nkind=alias\n"
+    Object.entries(outputs)
+      .map(([key, value]) => key + "=" + value + "\n")
+      .join("")
   )
+}
+
+function summarize(text: string) {
+  process.stderr.write(text + "\n")
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + "\n\n")
+  }
+}
+
+const PRODUCTION_OUTPUTS = {
+  backend_alias: "prod",
+  kind: "alias",
+  api_url: aliasAPIURL("prod"),
+  backend_label: "production",
+  backend_sha: "",
+  mint: "false",
+}
+
+if (action === "deploy" && selection.kind === "alias") {
+  const lane = aliasLane(selection.value)
+  if (lane === null) {
+    emitSelection(PRODUCTION_OUTPUTS)
+    process.exit(0)
+  }
+  const health = await probeLane(lane)
+  if (!health.ready) {
+    // An explicitly pinned lane must never be silently swapped for production.
+    if (!selection.implicit) {
+      throw new Error(
+        "Backend " + selection.value + " is not serving: " + health.detail
+      )
+    }
+    summarize(
+      "QA lane staging-" +
+        lane +
+        " is unavailable (" +
+        health.detail +
+        "); building against production without test accounts. " +
+        "Deploy the lane from backend main, or pin a backend with a [backend:...] title marker."
+    )
+    emitSelection(PRODUCTION_OUTPUTS)
+    process.exit(0)
+  }
+  const laneName = "staging-" + lane
+  const label =
+    (selection.value === laneName
+      ? laneName
+      : selection.value + " (" + laneName + ")") +
+    (health.commit ? " @ " + health.commit.slice(0, 7) : "")
+  emitSelection({
+    backend_alias: selection.value,
+    kind: "alias",
+    api_url: aliasAPIURL(selection.value),
+    backend_label: label,
+    backend_sha: health.commit ?? "",
+    mint: "true",
+  })
+  summarize("Backend: " + label + " at " + aliasAPIURL(selection.value))
   process.exit(0)
 }
 if (action !== "deploy" && action !== "link" && action !== "destroy") {
   throw new Error("Unsupported preview action")
 }
+// Production has nothing to link, and the shared QA lane must not be relinked
+// per PR: link rewrites APP_BASE_URL and restarts the lane every frontend
+// preview would fight over it.
 if (
   action === "link" &&
   selection.kind === "alias" &&
-  (selection.value === "prod" || selection.value === "production")
+  (aliasLane(selection.value) === null || selection.value === "qa")
 )
   process.exit(0)
 if (!process.env.DITTOBOX_SSH_KEY)
@@ -46,12 +120,7 @@ try {
   const request = {
     action,
     ...(action === "link" && selection.kind === "alias"
-      ? {
-          lane:
-            selection.value === "staging"
-              ? 4
-              : Number(selection.value.replace("staging-", "")),
-        }
+      ? { lane: aliasLane(selection.value) }
       : { pr }),
     ...(action === "deploy" ? { branch: selection.value } : {}),
     ...(action === "link" ? { url: process.env.PREVIEW_URL } : {}),
@@ -88,17 +157,15 @@ try {
     if (manifest.status !== "ready" || manifest.api_url !== expected) {
       throw new Error("Preview host did not return the expected healthy API")
     }
-    if (!process.env.GITHUB_OUTPUT) throw new Error("Missing GITHUB_OUTPUT")
-    appendFileSync(
-      process.env.GITHUB_OUTPUT,
-      "backend_alias=" +
-        expected +
-        "\nkind=branch\nbackend_branch=" +
-        selection.value +
-        "\nbackend_sha=" +
-        String(manifest.sha ?? "") +
-        "\n"
-    )
+    emitSelection({
+      backend_alias: expected,
+      kind: "branch",
+      backend_branch: selection.value,
+      backend_sha: String(manifest.sha ?? ""),
+      api_url: expected,
+      backend_label: selection.value,
+      mint: "true",
+    })
     if (process.env.GITHUB_STEP_SUMMARY) {
       appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,
