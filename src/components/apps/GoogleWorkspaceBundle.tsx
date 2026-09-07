@@ -180,9 +180,16 @@ export const GoogleWorkspaceBundleDialog: Component<{
     setRun(readComposioBundleRun())
   }
 
+  /**
+   * Stopping ends the run here, but it cannot reach into the Google window:
+   * COOP severed that handle the moment the popup left Ditto's origin. The
+   * popup closes itself the next time a hosted flow lands back on Ditto, so
+   * say plainly that an abandoned consent screen is the person's to close.
+   */
   const stopRun = () => {
     cancelComposioBundleRun()
     setRun(readComposioBundleRun())
+    toast.info(t(msg("Stopped. You can close the Google window.")))
   }
 
   return (
@@ -281,11 +288,22 @@ export const GoogleWorkspaceBundleDialog: Component<{
               </For>
             </div>
 
-            <p class="text-xs text-muted-foreground">
-              <T>
-                Each service stays its own connection. Add another account,
-                rename one, or disconnect it from its app card in the catalog.
-              </T>
+            <p class="text-xs text-muted-foreground" aria-live="polite">
+              <Show
+                when={running()}
+                fallback={
+                  <T>
+                    Each service stays its own connection. Add another account,
+                    rename one, or disconnect it from its app card in the
+                    catalog.
+                  </T>
+                }
+              >
+                <T>
+                  Finish each Google sign-in in the other window. Ditto moves to
+                  the next service on its own; you can leave this open.
+                </T>
+              </Show>
             </p>
 
             <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-end">
@@ -308,7 +326,10 @@ export const GoogleWorkspaceBundleDialog: Component<{
                 <Show when={running()}>
                   <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
                 </Show>
-                <Show when={!running()} fallback={<T>Waiting for Google…</T>}>
+                <Show
+                  when={!running()}
+                  fallback={<T>Waiting for the Google window…</T>}
+                >
                   <Plural
                     n={selectedApps().length}
                     one="Connect 1 service"
