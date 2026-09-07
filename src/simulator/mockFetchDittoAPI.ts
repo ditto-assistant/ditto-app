@@ -3987,6 +3987,28 @@ const handleSimulatorRequest = (
     }
   }
 
+  const smartNameMatch = path.match(
+    /^\/api\/v5\/agents\/([^/]+)\/artifacts\/([^/?]+)\/smart-name(?:\?|$)/
+  )
+  if (smartNameMatch && method === "POST") {
+    const id = decodeURIComponent(smartNameMatch[2])
+    const artifact = simulatorArtifacts.find((item) => item.id === id)
+    if (!artifact) return { handled: true, status: 404 }
+    const dir = artifact.path.slice(0, artifact.path.lastIndexOf("/") + 1)
+    const extension = artifact.path.match(/\.[^./]+$/)?.[0] ?? ""
+    const filename = `memory-map-sketch${extension}`
+    const updated = {
+      ...artifact,
+      path: dir + filename,
+      title: filename,
+      revision: artifact.revision + 1,
+    }
+    simulatorArtifacts = simulatorArtifacts.map((item) =>
+      item.id === id ? updated : item
+    )
+    return { handled: true, status: 200, body: updated }
+  }
+
   // Artifact subjects (knowledge-graph subjects extracted from a file). Must be
   // matched BEFORE the generic /artifacts/{id} handler below, which would
   // otherwise swallow this path and return an artifact body.

@@ -134,6 +134,7 @@ import {
   type ArtifactDetailsData,
   ArtifactDetailsDialog,
 } from "@/components/artifacts/ArtifactDetailsDialog"
+import { SmartNameArtifactButton } from "@/components/artifacts/SmartNameArtifactButton"
 import { RenameArtifactDialog } from "@/components/artifacts/RenameArtifactDialog"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -9927,11 +9928,25 @@ ${instruction}`
                             isSidebarContext() && "max-w-none"
                           )}
                         >
-                          {artifact.title || artifact.path}
+                          {selectedArtifact()?.title ||
+                            artifact.title ||
+                            artifact.path}
                         </h3>
                         <span class="hidden shrink-0 rounded border border-border bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground md:inline">
                           {getArtifactKindLabel(artifact)}
                         </span>
+                      </Show>
+                      <Show
+                        when={
+                          isGraphWritable() &&
+                          !isReaderMode() &&
+                          !isAppProjectArtifact(artifact)
+                        }
+                      >
+                        <SmartNameArtifactButton
+                          artifact={selectedArtifact() ?? artifact}
+                          disabled={isSaving() || isDirty()}
+                        />
                       </Show>
                     </div>
                     <Show
@@ -9948,7 +9963,9 @@ ${instruction}`
                             >
                               <div class="hidden min-w-0 md:block">
                                 <h3 class="max-w-[48rem] truncate font-mono text-sm font-semibold leading-5">
-                                  {artifact.title || artifact.path}
+                                  {selectedArtifact()?.title ||
+                                    artifact.title ||
+                                    artifact.path}
                                 </h3>
                                 <Show
                                   when={shouldShowViewerPath(
@@ -10082,7 +10099,9 @@ ${instruction}`
                       }
                     >
                       <h3 class="mt-1 truncate text-sm font-semibold">
-                        {artifact.title || artifact.path}
+                        {selectedArtifact()?.title ||
+                          artifact.title ||
+                          artifact.path}
                       </h3>
                     </Show>
                   </div>
@@ -10387,6 +10406,20 @@ ${instruction}`
                               <X class="h-4 w-4" />
                             </Button>
                           </Show>
+                        </Show>
+                        <Show
+                          when={
+                            isGraphWritable() &&
+                            !isReaderMode() &&
+                            !isAppProjectArtifact(artifact)
+                          }
+                        >
+                          <span class="md:hidden">
+                            <SmartNameArtifactButton
+                              artifact={selectedArtifact() ?? artifact}
+                              disabled={isSaving() || isDirty()}
+                            />
+                          </span>
                         </Show>
                         <DropdownMenu>
                           <DropdownMenuTrigger
@@ -10958,6 +10991,20 @@ ${instruction}`
                           >
                             <X class="h-4 w-4" />
                           </ArtifactHeaderAction>
+                        </Show>
+                        <Show
+                          when={
+                            isGraphWritable() &&
+                            !isReaderMode() &&
+                            !isAppProjectArtifact(artifact)
+                          }
+                        >
+                          <span class="md:hidden">
+                            <SmartNameArtifactButton
+                              artifact={selectedArtifact() ?? artifact}
+                              disabled={isSaving() || isDirty()}
+                            />
+                          </span>
                         </Show>
                         <DropdownMenu>
                           <DropdownMenuTrigger

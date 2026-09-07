@@ -61,25 +61,31 @@ describe("ArtifactMentionPreview", () => {
       "https://example.com/upload.jpg"
     )
   })
-  it("shows a compact thumbnail for a pasted PNG with generic content type", () => {
-    state.query = {
-      isSuccess: true,
-      data: {
-        artifact: {
-          title: "pasted-image-20260905-012627-523697.png",
-          path: "messages/dfda0847-c34/input-1/pasted-image-20260905-012627-523697.png",
-          contentType: "application/octet-stream",
-          fileType: "file",
-          downloadURL: "https://example.com/pasted.png",
+  it.each([
+    ["application/octet-stream", "file"],
+    ["image", "jpeg"],
+  ])(
+    "shows a compact pasted-image thumbnail for %s / %s metadata",
+    (contentType, fileType) => {
+      state.query = {
+        isSuccess: true,
+        data: {
+          artifact: {
+            title: "pasted-image-20260905-012627-523697.png",
+            path: "messages/dfda0847-c34/input-1/pasted-image-20260905-012627-523697.png",
+            contentType,
+            fileType,
+            downloadURL: "https://example.com/pasted.png",
+          },
         },
-      },
+      }
+      render(() => <ArtifactMentionPreview id="file-id" showFile />)
+      const thumbnail = screen.getByRole("img")
+      expect(thumbnail).toHaveAttribute("src", "https://example.com/pasted.png")
+      expect(thumbnail).toHaveAttribute("width", "44")
+      expect(thumbnail).toHaveAttribute("height", "44")
     }
-    render(() => <ArtifactMentionPreview id="file-id" showFile />)
-    const thumbnail = screen.getByRole("img")
-    expect(thumbnail).toHaveAttribute("src", "https://example.com/pasted.png")
-    expect(thumbnail).toHaveAttribute("width", "44")
-    expect(thumbnail).toHaveAttribute("height", "44")
-  })
+  )
   it("uses the browser URL when the durable file reference is not renderable", () => {
     state.query = {
       isSuccess: true,
