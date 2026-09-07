@@ -728,6 +728,9 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const [precompactAtTokens, setPrecompactAtTokens] = createSignal(
     props.endpoint.precompactAtTokens
   )
+  const [traceRetentionDays, setTraceRetentionDays] = createSignal(
+    props.endpoint.traceRetentionDays
+  )
   const [resultCompression, setResultCompression] = createSignal<
     "off" | "conservative" | "grouped"
   >(props.endpoint.resultCompression)
@@ -823,6 +826,7 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
         routingMode: routingMode(),
         contextCompaction: contextCompaction(),
         precompactAtTokens: precompactAtTokens(),
+        traceRetentionDays: traceRetentionDays(),
         resultCompression: resultCompression(),
         memoryDepth: depth(),
         maxToolRounds: rounds(),
@@ -1072,6 +1076,33 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
               the stored summary plus a short update for the latest rounds is
               returned in seconds instead of re-reading the whole context on the
               main model. 0 turns it off.
+            </T>
+          </p>
+        </div>
+        <div class="space-y-1">
+          <Label for={`trace-retention-${props.endpoint.id}`}>
+            <T>Trace retention (days)</T>
+          </Label>
+          <Input
+            id={`trace-retention-${props.endpoint.id}`}
+            type="number"
+            min={0}
+            step={1}
+            value={traceRetentionDays()}
+            onInput={(e) =>
+              setTraceRetentionDays(
+                Math.max(0, Math.floor(Number(e.currentTarget.value) || 0))
+              )
+            }
+            aria-label={t(msg("Trace retention window in days"))}
+          />
+          <p class="text-xs text-muted-foreground">
+            <T>
+              How long recorded traces (and their stored payloads) are kept
+              before a scheduled sweep deletes them. 0 keeps them permanently,
+              which company-owned endpoints and the Legend plan may choose; a
+              personal endpoint is capped at its plan's window, so a larger
+              number is reduced to the maximum your plan allows when saved.
             </T>
           </p>
         </div>

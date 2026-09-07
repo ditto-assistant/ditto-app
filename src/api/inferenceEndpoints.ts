@@ -81,6 +81,10 @@ export const InferenceEndpointSchema = z.object({
   recordEnabled: z.boolean(),
   recordTrace: z.boolean().default(false),
   recordAttachments: z.boolean().default(true),
+  // Days a recorded trace is kept before the retention sweep deletes it; 0 =
+  // permanent (company-owned and Legend endpoints only). See backend
+  // inference/trace_retention.go.
+  traceRetentionDays: z.number().int().default(0),
   toolCompression: z.boolean().default(false),
   precompactAtTokens: z.number().default(0),
   resultCompression: z.enum(["off", "conservative", "grouped"]).default("off"),
@@ -271,6 +275,8 @@ export interface InferenceEndpointInput {
   recordEnabled?: boolean
   recordTrace?: boolean
   recordAttachments?: boolean
+  /** days a recorded trace is kept; 0 = permanent (company-owned/Legend only) */
+  traceRetentionDays?: number
   /** replace the harness tool descriptions with stored condensed rewrites */
   toolCompression?: boolean
   /** start a background compaction snapshot once a session's prompt reaches this many tokens; 0 disables */
