@@ -55,6 +55,18 @@ export function oauthClientDisplayName(id: string): string {
   return id
 }
 
+/** Identity and spending grants do not write into an agent. Empty scopes retain legacy MCP behavior. */
+export function usesAgentConnection(scope?: string): boolean {
+  const scopes = scope?.trim().split(/\s+/).filter(Boolean) ?? []
+  return (
+    scopes.length === 0 ||
+    scopes.some(
+      (value) =>
+        !["openid", "profile", "email", "credits:spend"].includes(value)
+    )
+  )
+}
+
 /**
  * The consent request body for a connection form value. The grant is a
  * stateful connection: named, bound to an agent (existing or new) and expiring
@@ -76,22 +88,28 @@ export function buildConsentRequest(
   dailySpendTokens = DEFAULT_DAILY_SPEND_TOKENS
 ): OAuthAuthorizeRequest | null {
   const seconds = connectionDurationSeconds(connection.duration)
-  if (seconds === null || !agentConnectionValueValid(connection)) return null
+  const withAgent = usesAgentConnection(params.scope)
+  if (seconds === null || (withAgent && !agentConnectionValueValid(connection)))
+    return null
   const spending = spendingConsentFields(
     params.scope,
     spendingEnabled,
     dailySpendTokens
   )
   if (!spending) return null
-  const target = agentTargetFor(connection)
+  const target = withAgent ? agentTargetFor(connection) : undefined
   return {
     ...params,
     ...spending,
     authorization_duration_seconds: seconds,
     connection_name: connection.name.trim() || undefined,
-    agent_id: target.agentId,
-    new_agent_name: target.newAgentName,
-    session_cooldown_seconds: connection.cooldownSeconds,
+    ...(target
+      ? {
+          agent_id: target.agentId,
+          new_agent_name: target.newAgentName,
+          session_cooldown_seconds: connection.cooldownSeconds,
+        }
+      : {}),
   }
 }
 
@@ -340,15 +358,27 @@ export default function OAuthConsent() {
                     value={connection()}
                     onChange={setConnection}
                     agents={agents()}
+                    showAgent={usesAgentConnection(scope())}
+                    showCooldown={usesAgentConnection(scope())}
                     durations={CONSENT_DURATIONS}
                     namePlaceholder={oauthClientDisplayName(clientId())}
                   />
                   <p class="text-xs leading-relaxed text-muted-foreground">
-                    <T>
-                      Ditto uses short-lived access tokens and can renew them
-                      during this period. You can rename, move or revoke this
-                      connection any time from Settings → Agents.
-                    </T>
+                    <Show
+                      when={usesAgentConnection(scope())}
+                      fallback={
+                        <T>
+                          You can review and revoke this connection any time
+                          from Settings → Apps.
+                        </T>
+                      }
+                    >
+                      <T>
+                        Ditto uses short-lived access tokens and can renew them
+                        during this period. You can rename, move or revoke this
+                        connection any time from Settings → Agents.
+                      </T>
+                    </Show>
                   </p>
                   <div class="flex gap-3">
                     <Button

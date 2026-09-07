@@ -169,6 +169,7 @@ export function AgentConnectionForm(props: {
   hideName?: boolean
   namePlaceholder?: string
   showCooldown?: boolean
+  showAgent?: boolean
   disabled?: boolean
   class?: string
 }) {
@@ -179,25 +180,27 @@ export function AgentConnectionForm(props: {
 
   return (
     <div class={cn("space-y-4", props.class)}>
-      <div class="space-y-1">
-        <Label for={`${props.idPrefix}-agent`}>
-          <T>Writes into agent</T>
-        </Label>
-        <AgentPicker
-          id={`${props.idPrefix}-agent`}
-          value={props.value.agentId}
-          newAgentName={props.value.newAgentName}
-          agents={props.agents}
-          disabled={props.disabled}
-          onAgent={(agentId) => set({ agentId })}
-          onNewAgentName={(newAgentName) => set({ newAgentName })}
-        />
-        <p class="text-xs text-muted-foreground">
-          <T>
-            Each burst of activity becomes its own thread inside this agent.
-          </T>
-        </p>
-      </div>
+      <Show when={props.showAgent !== false}>
+        <div class="space-y-1">
+          <Label for={`${props.idPrefix}-agent`}>
+            <T>Writes into agent</T>
+          </Label>
+          <AgentPicker
+            id={`${props.idPrefix}-agent`}
+            value={props.value.agentId}
+            newAgentName={props.value.newAgentName}
+            agents={props.agents}
+            disabled={props.disabled}
+            onAgent={(agentId) => set({ agentId })}
+            onNewAgentName={(newAgentName) => set({ newAgentName })}
+          />
+          <p class="text-xs text-muted-foreground">
+            <T>
+              Each burst of activity becomes its own thread inside this agent.
+            </T>
+          </p>
+        </div>
+      </Show>
       <Show when={!props.hideName}>
         <div class="space-y-1">
           <Label for={`${props.idPrefix}-name`}>

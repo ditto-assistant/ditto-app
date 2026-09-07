@@ -55,6 +55,12 @@ describe("OAuth spending consent UI", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue" }))
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
     expect(mocks.authorize.mock.calls[0][0].scope).toBe("openid")
+    expect(screen.queryByText("Writes into agent")).toBeNull()
+    expect(screen.queryByText("Session ends after")).toBeNull()
+    expect(mocks.authorize.mock.calls[0][0]).not.toHaveProperty("agent_id")
+    expect(mocks.authorize.mock.calls[0][0]).not.toHaveProperty(
+      "session_cooldown_seconds"
+    )
     expect(mocks.authorize.mock.calls[0][0]).not.toHaveProperty(
       "spend_limit_tokens"
     )
@@ -70,6 +76,7 @@ describe("OAuth spending consent UI", () => {
     })
     fireEvent.click(screen.getByRole("button", { name: "Continue" }))
     await waitFor(() => expect(mocks.authorize).toHaveBeenCalled())
+    expect(mocks.authorize.mock.calls[0][0]).not.toHaveProperty("agent_id")
     expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
       scope: "openid credits:spend",
       spend_limit_tokens: 5_000_000_000,
