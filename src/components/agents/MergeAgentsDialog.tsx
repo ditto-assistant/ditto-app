@@ -2,6 +2,8 @@ import { GitMerge } from "lucide-solid"
 import { type Component, createMemo, createSignal, Show } from "solid-js"
 import { type ChatAgent, chatAgentDisplayName } from "@/api/chatAgents"
 import { bothInferenceEndpoints } from "@/components/agents/agentMoveMerge"
+import { AgentPicker } from "@/components/agents/AgentPicker"
+import { MAIN_AGENT_ID } from "@/components/threads/agentFolders"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -12,7 +14,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
-import { ThemedSelect } from "@/components/ui/themed-select"
 import { useMergeChatAgents } from "@/hooks/useChatAgents"
 import { msg, T, useT, Var } from "@/i18n"
 
@@ -20,6 +21,8 @@ import { msg, T, useT, Var } from "@/i18n"
  * "Merge into another agent…": folds `agent` (the source) into a target agent
  * of the same graph. Everything the source owns joins the target and the
  * source is removed; the union semantics are spelled out in the dialog body.
+ * The target comes from the grouped {@link AgentPicker}, so a graph with
+ * hundreds of Telegram chats is one collapsed group, not a flat list.
  */
 export const MergeAgentsDialog: Component<{
   /** The agent being merged AWAY. */
@@ -36,7 +39,7 @@ export const MergeAgentsDialog: Component<{
   const [targetId, setTargetId] = createSignal(props.candidates[0]?.id ?? "")
 
   const displayName = (agent: ChatAgent) =>
-    chatAgentDisplayName(agent, t(msg("Main Agent")), t(msg("Untitled agent")))
+    chatAgentDisplayName(agent, t(msg("Main agent")), t(msg("Untitled agent")))
   const sourceName = () => displayName(props.agent)
   const target = createMemo(() =>
     props.candidates.find((c) => c.id === targetId())
@@ -45,9 +48,8 @@ export const MergeAgentsDialog: Component<{
     const found = target()
     return found ? displayName(found) : ""
   }
-  const options = createMemo(() =>
-    props.candidates.map((c) => ({ value: c.id, label: displayName(c) }))
-  )
+  const mainIsCandidate = () =>
+    props.candidates.some((c) => c.id === MAIN_AGENT_ID)
   const endpointMerge = createMemo(() => {
     const found = target()
     return !!found && bothInferenceEndpoints(props.agent, found)
@@ -96,12 +98,16 @@ export const MergeAgentsDialog: Component<{
               <Label for={`merge-target-${props.agent.id}`}>
                 <T>Merge into</T>
               </Label>
-              <ThemedSelect
+              <AgentPicker
                 id={`merge-target-${props.agent.id}`}
-                aria-label={t(msg("Merge into"))}
+                mode="single"
                 value={targetId()}
-                options={options()}
                 onChange={setTargetId}
+                agents={props.candidates}
+                exclude={[props.agent.id]}
+                includeMain={mainIsCandidate()}
+                placeholder={t(msg("Choose the agent that keeps everything"))}
+                aria-label={t(msg("Merge into"))}
               />
             </div>
           </Show>

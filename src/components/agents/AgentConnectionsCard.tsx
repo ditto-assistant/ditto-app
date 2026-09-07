@@ -5,7 +5,7 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { MCPAPIKeyListItem } from "@/api/mcpKeys"
 import type { OAuthGrant } from "@/api/oauth"
 import {
-  AgentPicker,
+  ConnectionAgentPicker,
   MAIN_AGENT_ID,
   NEW_AGENT_ID,
 } from "@/components/agents/AgentConnectionForm"
@@ -311,7 +311,7 @@ const AgentConnectionsCard: Component = () => {
                         value={editName()}
                         onInput={(e) => setEditName(e.currentTarget.value)}
                       />
-                      <AgentPicker
+                      <ConnectionAgentPicker
                         value={editAgent()}
                         newAgentName={editNewAgentName()}
                         agents={agents()}

@@ -26,6 +26,7 @@ import {
   listSimulatorConversations,
   listSimulatorSessions,
   makeSimulatorMemory,
+  simulatorChatAgents,
   simulatorTimestamp,
 } from "./mockChatState"
 import { matchSimulatorOverride } from "./simulatorOverrides"
@@ -4232,29 +4233,7 @@ const handleSimulatorRequest = (
         },
       }
     }
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        agents: [
-          {
-            id: "sim-chat-agent",
-            kind: "chat",
-            name: "Research agent",
-            mainThreadId: "main",
-            kgId: "",
-            status: "active",
-            pinned: false,
-            threadCount: 1,
-            lastActivityAt: simulatorTimestamp,
-            createdAt: simulatorTimestamp,
-            updatedAt: simulatorTimestamp,
-            metadata: {},
-            connections: [],
-          },
-        ],
-      },
-    }
+    return { handled: true, status: 200, body: { agents: simulatorChatAgents } }
   }
 
   if (/^\/api\/v5\/chat-agents\/[^/]+\/threads(\?.*)?$/.test(path)) {

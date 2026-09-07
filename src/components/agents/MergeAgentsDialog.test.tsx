@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { For, type JSX } from "solid-js"
+import { fireEvent, render, screen, within } from "@solidjs/testing-library"
+import { createContext, type JSX, Show, splitProps, useContext } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 
@@ -13,7 +13,14 @@ vi.mock("lucide-solid", () => {
   const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
     <svg {...props} />
   )
-  return { ChevronDown: Icon, GitMerge: Icon }
+  return {
+    Check: Icon,
+    ChevronDown: Icon,
+    ChevronRight: Icon,
+    GitMerge: Icon,
+    Minus: Icon,
+    Search: Icon,
+  }
 })
 
 // Kobalte's dialog portals into #modal-root and locks the app root; plain
@@ -34,32 +41,49 @@ vi.mock("@/components/ui/dialog", () => {
     DialogDescription: (props: { children?: JSX.Element }) => (
       <p>{props.children}</p>
     ),
+    modalPortalMount: () => undefined,
   }
 })
 
-vi.mock("@/components/ui/themed-select", () => ({
-  ThemedSelect: (props: {
-    id?: string
-    value: string
-    options: { value: string; label: string }[]
-    onChange: (v: string) => void
-    "aria-label"?: string
-  }) => (
-    <select
-      id={props.id}
-      aria-label={props["aria-label"]}
-      value={props.value}
-      onChange={(e) => props.onChange(e.currentTarget.value)}
-    >
-      <For each={props.options}>
-        {(o) => <option value={o.value}>{o.label}</option>}
-      </For>
-    </select>
-  ),
-}))
+// The agent picker's popover, as a reactive stand-in (see AgentPicker.test).
+vi.mock("@/components/ui/popover", () => {
+  type Ctx = { open: boolean; onOpenChange: (open: boolean) => void }
+  const PopoverCtx = createContext<Ctx>()
+  return {
+    Popover: (props: Ctx & { children?: JSX.Element }) => (
+      <PopoverCtx.Provider value={props}>
+        <div>{props.children}</div>
+      </PopoverCtx.Provider>
+    ),
+    PopoverTrigger: (props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) => {
+      const ctx = useContext(PopoverCtx)!
+      const [, rest] = splitProps(props, ["children"])
+      return (
+        <button
+          type="button"
+          {...rest}
+          onClick={() => ctx.onOpenChange(!ctx.open)}
+        >
+          {props.children}
+        </button>
+      )
+    },
+    PopoverPortal: (props: { children?: JSX.Element }) => <>{props.children}</>,
+    PopoverContent: (props: { children?: JSX.Element }) => {
+      const ctx = useContext(PopoverCtx)!
+      return (
+        <Show when={ctx.open}>
+          <div data-testid="agent-picker-content">{props.children}</div>
+        </Show>
+      )
+    },
+  }
+})
 
 vi.mock("@/hooks/useChatAgents", () => ({
   useMergeChatAgents: () => ({ mutate: mocks.merge, isPending: false }),
+  // The dialog hands the picker its candidates, so the query stays disabled.
+  useChatAgents: () => ({ isSuccess: false, data: undefined }),
 }))
 
 import MergeAgentsDialog from "@/components/agents/MergeAgentsDialog"
@@ -106,17 +130,38 @@ const codex = agent("codex", {
   kind: "inference_endpoint",
   connections: [endpointConnection("codex", "ep-codex")],
 })
+const telegram = ["Ditto Execs", "Ditto Board", "Ditto Team"].map(
+  (name, index) =>
+    agent(`tg-${index + 1}`, {
+      kind: "connector",
+      name,
+      metadata: { source: "telegram" },
+    })
+)
 
-function renderDialog(currentKgID = "") {
+function renderDialog(
+  currentKgID = "",
+  candidates: ChatAgent[] = [main, work, codex]
+) {
   return render(() => (
     <MergeAgentsDialog
       agent={source}
-      candidates={[main, work, codex]}
+      candidates={candidates}
       currentKgID={currentKgID}
       open
       onOpenChange={mocks.onOpenChange}
     />
   ))
+}
+
+const trigger = () => screen.getByRole("button", { name: "Merge into" })
+const openPicker = () => {
+  fireEvent.click(trigger())
+  return screen.getByTestId("agent-picker-content")
+}
+const pick = (name: string) => {
+  const content = openPicker()
+  fireEvent.click(within(content).getByRole("option", { name }))
 }
 
 describe("MergeAgentsDialog", () => {
@@ -125,24 +170,47 @@ describe("MergeAgentsDialog", () => {
     mocks.onOpenChange.mockReset()
   })
 
-  it("lists the candidates with the Main Agent labelled and defaults to the first", () => {
+  it("defaults to the first candidate and lists the rest grouped", () => {
     renderDialog()
-    const select = screen.getByLabelText("Merge into") as HTMLSelectElement
-    expect(Array.from(select.options).map((o) => o.textContent)).toEqual([
-      "Main Agent",
-      "Work",
-      "Codex",
-    ])
-    expect(select.value).toBe("main")
-    expect(screen.getByText(/join Main Agent/)).toBeInTheDocument()
+    expect(trigger()).toHaveTextContent("Main agent")
+    expect(screen.getByText(/join Main agent/)).toBeInTheDocument()
     expect(screen.queryByText(/Both agents are inference endpoints/)).toBeNull()
+    const content = openPicker()
+    expect(
+      within(content)
+        .getAllByRole("option")
+        .map((o) => o.textContent)
+    ).toEqual(["Main agent", "Codex", "Work"])
+    expect(
+      within(content)
+        .getAllByRole("group")
+        .map((g) => g.getAttribute("aria-label"))
+    ).toEqual(["Inference endpoints", "Ditto agents"])
+  })
+
+  it("collapses a chat app's agents into one group", () => {
+    renderDialog("", [
+      main,
+      work,
+      codex,
+      ...telegram,
+      ...telegram.map((a) => ({ ...a, id: `${a.id}-b`, name: `${a.name} B` })),
+    ])
+    const content = openPicker()
+    const group = within(content).getByRole("group", { name: "Telegram" })
+    expect(within(group).getByText("6")).toBeInTheDocument()
+    expect(within(content).queryByText("Ditto Board")).toBeNull()
+    fireEvent.click(within(group).getByRole("button", { name: /Telegram/ }))
+    fireEvent.click(
+      within(content).getByRole("option", { name: "Ditto Board" })
+    )
+    expect(trigger()).toHaveTextContent("Ditto Board")
+    expect(screen.getByText(/join Ditto Board/)).toBeInTheDocument()
   })
 
   it("explains the endpoint merge when both agents front an endpoint", () => {
     renderDialog()
-    fireEvent.change(screen.getByLabelText("Merge into"), {
-      target: { value: "codex" },
-    })
+    pick("Codex")
     expect(
       screen.getByText(/Both agents are inference endpoints/)
     ).toBeInTheDocument()
@@ -153,9 +221,7 @@ describe("MergeAgentsDialog", () => {
 
   it("merges the source into the chosen target scoped to the current graph", () => {
     renderDialog("app_acme_u9")
-    fireEvent.change(screen.getByLabelText("Merge into"), {
-      target: { value: "work" },
-    })
+    pick("Work")
     fireEvent.click(screen.getByRole("button", { name: "Merge agents" }))
     expect(mocks.merge).toHaveBeenCalledTimes(1)
     expect(mocks.merge.mock.calls[0][0]).toEqual({
