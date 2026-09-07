@@ -1,6 +1,17 @@
-import { Brain, FileText, Lightbulb, Search, Tag, X } from "lucide-solid"
+import {
+  Brain,
+  ChevronDown,
+  Cpu,
+  FileText,
+  Lightbulb,
+  RotateCcw,
+  Search,
+  Tag,
+  X,
+} from "lucide-solid"
 import {
   createEffect,
+  createMemo,
   createSignal,
   For,
   Match,
@@ -12,12 +23,19 @@ import {
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { toast } from "sonner-solid"
 import { msg, T, useT, Var } from "@/i18n"
+import {
+  areModelPoliciesEqual,
+  MAIN_AGENT_ID,
+  type ModelPolicy,
+} from "@/api/modelPolicy"
 import { ThoughtTrainSeedItem } from "@/api/sessions"
 import Modal from "@/components/modals/Modal"
+import { ModelPicker } from "@/components/model-picker/ModelPicker"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { useModelPolicy, useSaveAgentModelPolicy } from "@/hooks/useModelPolicy"
 import { useThreads } from "@/hooks/useThreads"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
@@ -27,6 +45,7 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 import { Subject } from "@/types/common"
 import { Memory } from "@/types/memory"
 import { track } from "@/lib/analytics"
+import { cn } from "@/lib/utils"
 import {
   type AgentToolMode,
   AgentToolPicker,
@@ -102,6 +121,36 @@ export function NewThreadModal() {
 
   const isEditing = () => !!editingSession()
   const allItems = () => [...subjects(), ...memories(), ...notes()]
+
+  // Model policy (CONTRACT §1/§5). An existing agent is addressed by its
+  // `agentId` (older sessions without one are their own agent, so fall back to
+  // the thread id). A new agent starts from a copy of Main's policy and only
+  // gets an override written after creation when the user changed it.
+  const editingAgentId = createMemo(() => {
+    const session = editingSession()
+    if (!session) return ""
+    return session.agentId?.trim() || session.id
+  })
+  const agentPolicy = useModelPolicy(() => editingAgentId() || MAIN_AGENT_ID)
+  const saveAgentModelPolicy = useSaveAgentModelPolicy()
+  const [draftPolicy, setDraftPolicy] = createSignal<ModelPolicy | null>(null)
+  const [modelSectionOpen, setModelSectionOpen] = createSignal(false)
+  const effectivePolicy = (): ModelPolicy =>
+    draftPolicy() ?? agentPolicy.policy()
+  const policyChanged = () => {
+    const draft = draftPolicy()
+    return !!draft && !areModelPoliciesEqual(draft, agentPolicy.policy())
+  }
+  const modelSummary = () => {
+    const slug = effectivePolicy().model
+    const idx = slug.indexOf("/")
+    return idx >= 0 ? slug.slice(idx + 1) : slug
+  }
+  const resetPolicyToMain = () => {
+    setDraftPolicy(null)
+    agentPolicy.reset()
+    track("threads", { action: "model_policy_reset" })
+  }
   const hasSelected = () => subjects().length > 0 || memories().length > 0
 
   // Load existing data when editing. Key the effect on the session *id* (not the
@@ -124,9 +173,13 @@ export function NewThreadModal() {
           setOriginalItemIds(new Map())
           setToolMode("all")
           setSelectedTools([])
+          setDraftPolicy(null)
+          setModelSectionOpen(false)
           return
         }
 
+        setDraftPolicy(null)
+        setModelSectionOpen(false)
         setTitle(session.title || "")
         const allowedTools = session.metadata?.allowed_tools ?? []
         setToolMode(allowedTools.length > 0 ? "custom" : "all")
@@ -314,6 +367,14 @@ export function NewThreadModal() {
           toast.error(t(msg("Some agent context could not be saved")))
         }
 
+        // The model policy lives on the agent (not in session metadata), so
+        // it is written before the final session update and can't clobber
+        // allowedTools. Left untouched when the user did not change it.
+        if (policyChanged()) {
+          agentPolicy.update(draftPolicy()!)
+          track("threads", { action: "model_policy_update" })
+        }
+
         // Deliberately last: this write carries allowedTools (and the title),
         // so the intermediate metadata updates above can't clobber it.
         await updateThread(session.id, {
@@ -337,9 +398,25 @@ export function NewThreadModal() {
           action: "create",
           context: allItems().length > 0 ? "seeded" : "empty",
         })
+        // Only agents whose model setup diverges from Main get an override;
+        // otherwise the new agent keeps inheriting Main at turn time.
+        const draft = draftPolicy()
+        if (draft && policyChanged()) {
+          const newAgentId = newSession.agentId?.trim() || newSession.id
+          try {
+            await saveAgentModelPolicy(newAgentId, draft)
+            track("threads", { action: "model_policy_create" })
+          } catch (e) {
+            console.error("Failed to save the new agent's model policy:", e)
+            toast.error(
+              t(msg("Agent created, but its model setup could not be saved"))
+            )
+          }
+        }
         toast.success(t(msg("Agent created")))
       }
       handleClose()
+      setDraftPolicy(null)
       setTitle("")
       setSubjects([])
       setMemories([])
@@ -447,6 +524,94 @@ export function NewThreadModal() {
           requestingConnectionId={requestingConnectionId()}
           onRequestConnection={requestConnectionAccess}
         />
+
+        {/* Model — collapsed by default; the agent's policy (or a copy of
+            Main's for a new agent) is edited in place and written on save. */}
+        <div
+          class="rounded-md border border-border"
+          data-testid="agent-model-section"
+        >
+          <button
+            type="button"
+            aria-expanded={modelSectionOpen()}
+            aria-controls="agent-model-section-body"
+            onClick={() => setModelSectionOpen((open) => !open)}
+            class="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-muted/50 rounded-md focus:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            <Cpu class="h-4 w-4 shrink-0 text-muted-foreground" />
+            <span class="text-sm font-medium">
+              <T>Model</T>
+            </span>
+            <span
+              class="ml-auto min-w-0 truncate text-xs text-muted-foreground"
+              data-testid="agent-model-summary"
+            >
+              {modelSummary()}
+            </span>
+            <Show when={effectivePolicy().mode === "fusion"}>
+              <span class="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+                <T>Fusion</T>
+              </span>
+            </Show>
+            <Show when={policyChanged()}>
+              <span
+                class="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
+                aria-label={t(msg("Unsaved model changes"))}
+              />
+            </Show>
+            <ChevronDown
+              class={cn(
+                "h-4 w-4 shrink-0 text-muted-foreground transition-transform",
+                modelSectionOpen() && "rotate-180"
+              )}
+            />
+          </button>
+          <Show when={modelSectionOpen()}>
+            <div
+              id="agent-model-section-body"
+              class="space-y-2 border-t border-border px-3 py-2"
+            >
+              <div class="flex min-h-7 items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                <span>
+                  <Switch>
+                    <Match when={!isEditing()}>
+                      <T>Starts from your main setup</T>
+                    </Match>
+                    <Match when={draftPolicy() || !agentPolicy.inherited()}>
+                      <T>Custom setup for this agent</T>
+                    </Match>
+                    <Match when={agentPolicy.inherited()}>
+                      <T>Inherits main setup</T>
+                    </Match>
+                  </Switch>
+                </span>
+                <Show when={isEditing() && !agentPolicy.inherited()}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="h-7 px-2 text-xs"
+                    disabled={agentPolicy.isResetting() || isSaving()}
+                    onClick={resetPolicyToMain}
+                  >
+                    <RotateCcw class="mr-1 h-3 w-3" />
+                    <T>Reset to main</T>
+                  </Button>
+                </Show>
+              </div>
+              <div class="h-[22rem] max-h-[55vh] overflow-hidden rounded-md border border-border">
+                <ModelPicker
+                  variant="compact"
+                  value={effectivePolicy()}
+                  onChange={setDraftPolicy}
+                  isSaving={isSaving()}
+                  idPrefix="agent-model"
+                  scrollGuard
+                />
+              </div>
+            </div>
+          </Show>
+        </div>
 
         {/* Loading state for edit mode */}
         <Show when={isLoadingItems()}>

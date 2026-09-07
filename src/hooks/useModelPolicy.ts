@@ -85,12 +85,12 @@ export function useModelPolicy(
     })
 
   const policy = (): ModelPolicy => {
-    if (query.isSuccess && query.data) return query.data.policy
+    if (query.isSuccess && query.data?.policy) return query.data.policy
     return legacyPolicy()
   }
 
   const inherited = (): boolean => {
-    if (query.isSuccess && query.data) return query.data.inherited
+    if (query.isSuccess && query.data?.policy) return query.data.inherited
     return !isMain()
   }
 
@@ -225,5 +225,30 @@ export function useModelPolicy(
     update,
     reset,
     isResetting: () => resetMutation.isPending,
+  }
+}
+
+/**
+ * Write a policy for an agent whose id is only known after it was created
+ * (the agent editor's create flow). Primes the policy cache so the composer
+ * chip and Settings → Models reflect the override without a refetch.
+ */
+export function useSaveAgentModelPolicy(): (
+  agentId: string,
+  policy: ModelPolicy
+) => Promise<ModelPolicyResponse> {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return async (agentId, policy) => {
+    const resolved = agentId.trim() || MAIN_AGENT_ID
+    const response = await putModelPolicy(
+      resolved,
+      normalizeModelPolicy(policy)
+    )
+    queryClient.setQueryData(
+      modelPolicyQueryKey(user()?.uid, resolved),
+      response
+    )
+    return response
   }
 }
