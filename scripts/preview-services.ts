@@ -68,6 +68,23 @@ export function artifactFromChecks(
           "g"
         )
   const urls = [...new Set(content.match(pattern) ?? [])]
+  if (urls.length === 0 && service !== "landing") {
+    // Production-main builds omit Preview URL but still publish an immutable
+    // version. Derive only from the verified Cloudflare check's UUID field.
+    const versions = [
+      ...new Set(
+        [
+          ...content.matchAll(
+            /^Version ID: ([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\s*$/gm
+          ),
+        ].map((match) => match[1])
+      ),
+    ]
+    if (versions.length === 1)
+      urls.push(
+        `https://${versions[0].slice(0, 8)}-${worker}.omni-aura.workers.dev`
+      )
+  }
   if (urls.length !== 1)
     throw new Error(
       `${service}: successful build did not report exactly one supported version URL`

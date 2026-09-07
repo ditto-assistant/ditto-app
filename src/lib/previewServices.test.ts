@@ -65,3 +65,38 @@ describe("preview service deployment selection", () => {
     ).toEqual({ sha, url: "https://heyditto--pr-386-gaqc9wdr.web.app" })
   })
 })
+
+it("derives a main build version URL only from the trusted exact-SHA UUID field", () => {
+  const versionCheck = {
+    ...check,
+    output: { summary: "Version ID: fe4fdf93-a197-41e5-9647-9d3618772224\n" },
+  }
+  expect(artifactFromChecks("platform", sha, [versionCheck])).toEqual({
+    sha,
+    url: "https://fe4fdf93-console-platform.omni-aura.workers.dev",
+  })
+  expect(() =>
+    artifactFromChecks("platform", sha, [
+      { ...versionCheck, app: { slug: "other" } },
+    ])
+  ).toThrow()
+  expect(() =>
+    artifactFromChecks("platform", sha, [
+      { ...versionCheck, head_sha: "b".repeat(40) },
+    ])
+  ).toThrow()
+  expect(() =>
+    artifactFromChecks("platform", sha, [
+      { ...versionCheck, name: "Workers Builds: console-admin" },
+    ])
+  ).toThrow()
+})
+
+it.each([
+  "Version ID: fe4fdf93",
+  "Version ID: fe4fdf93-a197-41e5-9647-9d3618772224\nVersion ID: 9c9352d2-69bc-463a-858d-2e9b314a4082",
+])("rejects missing or ambiguous UUID version evidence", (summary) => {
+  expect(() =>
+    artifactFromChecks("platform", sha, [{ ...check, output: { summary } }])
+  ).toThrow()
+})
