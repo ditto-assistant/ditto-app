@@ -510,6 +510,63 @@ async function main() {
       run: () => Promise<Record<string, unknown> | void>
     }> = [
       {
+        id: "inference-thousand-tools-bounded",
+        run: async () => {
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openThread("external:inference-sim-named")
+          )
+          const activity = page.getByRole("region", {
+            name: "Agent activity browser",
+          })
+          await activity.waitFor({ state: "visible" })
+          const rows = activity.getByTestId("trace-activity-row")
+          if ((await rows.count()) !== 25)
+            throw new Error("Initial activity DOM is not bounded to 25 rows")
+          if ((await activity.locator("pre").count()) !== 0)
+            throw new Error("Unselected tool bodies mounted eagerly")
+          const start = Date.now()
+          await activity
+            .getByRole("button", { name: "Latest", exact: true })
+            .click()
+          await rows.last().click()
+          await activity
+            .getByText('"command":"inspect fixture 997"', { exact: false })
+            .waitFor()
+          const selectionMs = Date.now() - start
+          if ((await activity.locator("pre").count()) !== 2)
+            throw new Error("Expected only selected arguments and result")
+          await activity
+            .getByRole("button", { name: "First", exact: true })
+            .click()
+          await rows.nth(1).click()
+          await activity
+            .getByText('"file_path":"src/auth/callback.ts"', { exact: false })
+            .waitFor()
+          if (
+            await activity
+              .getByText("Fixture 997 completed.", { exact: false })
+              .count()
+          )
+            throw new Error("Previous tool detail retained")
+          await activity
+            .getByRole("textbox", { name: "Filter activity" })
+            .fill("Bash")
+          if ((await rows.count()) !== 25)
+            throw new Error("Filtered rows accumulated")
+          const horizontalOverflow = await activity.evaluate(
+            (element) => element.scrollWidth > element.clientWidth + 1
+          )
+          if (horizontalOverflow)
+            throw new Error("Activity overflows horizontally")
+          return {
+            calls: 1000,
+            mountedRows: await rows.count(),
+            selectedTextNodes: await activity.locator("pre").count(),
+            latestSelectionMs: selectionMs,
+          }
+        },
+      },
+      {
         id: "invalidate-mid-scroll",
         run: async () => {
           const before = await setScrollFraction(page, 0.45)

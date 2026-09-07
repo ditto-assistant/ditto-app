@@ -434,6 +434,27 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
             content: "",
             toolCallResponse: { id: "test-1", output: "12 tests passed" },
           },
+          ...Array.from({ length: 998 }, (_, index): ContentV2[] => [
+            {
+              type: "tool_call",
+              content: "",
+              toolCall: {
+                id: `perf-${index}`,
+                name: index % 2 ? "Read" : "Bash",
+                args: JSON.stringify({ command: `inspect fixture ${index}` }),
+              },
+            },
+            {
+              type: "tool_result",
+              content: "",
+              toolCallResponse: {
+                id: `perf-${index}`,
+                output:
+                  `Fixture ${index} completed.\n` +
+                  "Bounded trace result.\n".repeat(100),
+              },
+            },
+          ]).flat(),
           makeText(
             "The redirect now preserves the destination. All 12 authentication tests passed."
           ),

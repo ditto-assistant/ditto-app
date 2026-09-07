@@ -12,13 +12,13 @@ import { T } from "@/i18n"
 import { useInferenceTraces } from "@/hooks/useInferenceEndpoints"
 import { type InferenceContext, kindLabel } from "@/lib/inferenceTrace"
 import MessagePartsRenderer from "./MessagePartsRenderer"
+import InferenceActivity from "./InferenceActivity"
+import { TraceDisclosure, TracePage, TraceText } from "./TraceNavigator"
 
 const object = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {}
-const formatted = (value: unknown) =>
-  typeof value === "string" ? value : JSON.stringify(value, null, 2)
 
 /** A recorded human turn and its agent activity, never an alternating chat. */
 export default function InferenceTraceTurn(props: {
@@ -57,6 +57,11 @@ export default function InferenceTraceTurn(props: {
   const messages = () =>
     Array.isArray(request().messages) ? (request().messages as unknown[]) : []
   const tools = () => props.output.filter((p) => p.type === "tool_call").length
+  const answerStart = createMemo(() => {
+    let index = props.output.length
+    while (index > 0 && props.output[index - 1].type === "text") index--
+    return index
+  })
   return (
     <section
       class="w-full py-5 text-foreground"
@@ -132,12 +137,28 @@ export default function InferenceTraceTurn(props: {
           class="space-y-3 py-3 text-sm leading-relaxed"
           data-testid="inference-agent-activity"
         >
-          <MessagePartsRenderer
-            parts={props.output}
-            keyPrefix="trace-output"
-            isMessageStreaming={props.streaming}
-            streamingArgs={props.streamingArgs}
-          />
+          <Show
+            when={tools() > 10}
+            fallback={
+              <MessagePartsRenderer
+                parts={props.output}
+                keyPrefix="trace-output"
+                isMessageStreaming={props.streaming}
+                streamingArgs={props.streamingArgs}
+              />
+            }
+          >
+            <InferenceActivity
+              parts={props.output.slice(0, answerStart())}
+              streaming={props.streaming}
+              streamingArgs={props.streamingArgs}
+            />
+            <MessagePartsRenderer
+              parts={props.output.slice(answerStart())}
+              keyPrefix="trace-answer"
+              isMessageStreaming={props.streaming}
+            />
+          </Show>
         </div>
       </Show>
       <Show when={props.context.omittedAttachments > 0}>
@@ -155,10 +176,7 @@ export default function InferenceTraceTurn(props: {
           class="mt-3 border-t border-border py-4"
           aria-label="Request inspector"
         >
-          <details class="mb-4">
-            <summary class="cursor-pointer text-sm font-medium">
-              Session requests ({requests().length})
-            </summary>
+          <TraceDisclosure label={`Session requests (${requests().length})`}>
             <p class="my-2 text-xs text-muted-foreground">
               Inspect each model call, including tool rounds and harness
               requests. Up to 500 recent requests.
@@ -175,8 +193,8 @@ export default function InferenceTraceTurn(props: {
                 </button>
               </p>
             </Show>
-            <div class="max-h-60 overflow-auto">
-              <For each={requests()}>
+            <div>
+              <TracePage items={requests()} label="Session requests">
                 {(trace, index) => (
                   <button
                     type="button"
@@ -186,7 +204,7 @@ export default function InferenceTraceTurn(props: {
                     }
                     onClick={() => setSelectedTrace(trace.id)}
                   >
-                    <span>{index() + 1}.</span>
+                    <span>{index + 1}.</span>
                     <span>
                       {new Date(trace.createdAt).toLocaleTimeString()} ·{" "}
                       {trace.model}
@@ -197,9 +215,9 @@ export default function InferenceTraceTurn(props: {
                     </span>
                   </button>
                 )}
-              </For>
+              </TracePage>
             </div>
-          </details>
+          </TraceDisclosure>
           <Show
             when={!content.loading}
             fallback={
@@ -241,53 +259,40 @@ export default function InferenceTraceTurn(props: {
                   replayed model context, not new conversation turns.
                 </T>
               </p>
-              <ol class="divide-y divide-border">
-                <For each={messages()}>
+              <div class="divide-y divide-border">
+                <TracePage items={messages()} label="Transcript">
                   {(raw, index) => {
                     const message = () => object(raw)
                     const role = () => String(message().role || "context")
                     return (
-                      <li>
-                        <details class="py-2">
-                          <summary class="cursor-pointer text-xs font-medium">
-                            {index() + 1}.{" "}
-                            {role() === "tool"
-                              ? "Tool result"
-                              : role() === "assistant"
-                                ? "Agent"
-                                : role() === "user"
-                                  ? "Input / harness context"
-                                  : "Instructions"}
-                          </summary>
-                          <pre class="max-h-80 overflow-auto whitespace-pre-wrap break-words py-3 text-xs">
-                            {formatted(message())}
-                          </pre>
-                        </details>
-                      </li>
+                      <div>
+                        <TraceDisclosure
+                          label={`${index + 1}. ${role() === "tool" ? "Tool result" : role() === "assistant" ? "Agent" : role() === "user" ? "Input / harness context" : "Instructions"}`}
+                        >
+                          <TraceText value={message()} />
+                        </TraceDisclosure>
+                      </div>
                     )
                   }}
-                </For>
-              </ol>
+                </TracePage>
+              </div>
               <For
                 each={["response", "toolCalls", "usage", "timing", "memory"]}
               >
                 {(key) => (
-                  <details class="border-t border-border py-2">
-                    <summary class="cursor-pointer text-xs font-medium">
+                  <TraceDisclosure
+                    label={
                       {
-                        {
-                          response: "Response",
-                          toolCalls: "Server tools",
-                          usage: "Token usage & cost",
-                          timing: "Timing",
-                          memory: "Memory context",
-                        }[key]
-                      }
-                    </summary>
-                    <pre class="max-h-80 overflow-auto whitespace-pre-wrap break-words py-3 text-xs">
-                      {formatted(document()[key])}
-                    </pre>
-                  </details>
+                        response: "Response",
+                        toolCalls: "Server tools",
+                        usage: "Token usage & cost",
+                        timing: "Timing",
+                        memory: "Memory context",
+                      }[key] || key
+                    }
+                  >
+                    <TraceText value={document()[key]} />
+                  </TraceDisclosure>
                 )}
               </For>
             </Show>
