@@ -58,7 +58,6 @@ function makeUser(realtimeModel: "fast" | "smart"): User {
         googleSearch: true,
         readLinks: true,
       },
-      memory: { shortTermMemoryCount: 7 },
       voice: { realtimeModel },
       reasoningEffort: "medium",
     },
