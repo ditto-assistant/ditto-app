@@ -303,8 +303,12 @@ export function useRevokeOAuthGrant() {
   const t = useT()
   const queryClient = useQueryClient()
   return useMutation(() => ({
-    mutationFn: async (grantId: string) =>
-      unwrap(await revokeOAuthGrant(grantId), "Failed to revoke connection"),
+    mutationFn: async (grantId: string) => {
+      const result = await revokeOAuthGrant(grantId)
+      if (result.err) throw result.err
+      if (!("ok" in result)) throw new Error("Failed to revoke connection")
+      // Revocation returns 204; an empty success must still invalidate the list.
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [OAUTH_GRANTS_QUERY_KEY] })
       queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
