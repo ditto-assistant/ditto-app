@@ -372,7 +372,7 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
-  it("closes the hosted callback window and notifies the opener", () => {
+  it("closes the hosted callback window and notifies the opener", async () => {
     window.history.replaceState(
       {},
       "",
@@ -382,12 +382,14 @@ describe("AppCatalog", () => {
 
     render(() => <AppCatalog />)
 
-    expect(close).toHaveBeenCalledOnce()
+    // The opener is told synchronously; closing waits on the bundle runner,
+    // which has to decide whether this window still owes another hosted flow.
     expect(
       localStorage.getItem("apps:composio-connection-complete")
     ).not.toBeNull()
     expect(window.location.search).toBe("")
-    expect(mocks.refetch).toHaveBeenCalledOnce()
+    await waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect(mocks.refetch).toHaveBeenCalled()
     close.mockRestore()
   })
 

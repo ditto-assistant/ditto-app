@@ -28,6 +28,10 @@ import {
 import { GOOGLE_APP_ICONS, GOOGLE_APPS } from "@/components/apps/GoogleIcons"
 import AppIcon from "@/components/apps/AppIcon"
 import AppCatalog from "@/components/apps/AppCatalog"
+import {
+  GoogleWorkspaceBundleDialog,
+  useGoogleWorkspaceBundle,
+} from "@/components/apps/GoogleWorkspaceBundle"
 import { BASE_URL } from "@/firebaseConfig"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { Badge } from "@/components/ui/badge"
@@ -282,6 +286,28 @@ const AppsTabContent: Component = () => {
   const googleAccounts = createMemo<GoogleAccount[]>(() =>
     googleStatus.isPending ? [] : (googleStatus.data?.accounts ?? [])
   )
+  const workspace = useGoogleWorkspaceBundle()
+  const workspaceConnectedCount = () =>
+    workspace.summary().connectedSlugs.length
+  const workspaceStatus = (): SettingsAppStatus => {
+    if (workspace.isError()) return "attention"
+    if (workspace.summary().needsAttention) return "attention"
+    return workspaceConnectedCount() > 0 ? "connected" : "available"
+  }
+  const workspaceSummary = (): string => {
+    if (workspace.isError())
+      return t(msg("Ditto couldn't check these connections. Open to retry."))
+    const connected = workspaceConnectedCount()
+    if (connected === 0)
+      return t(msg("Gmail, Calendar, Drive, Docs, Sheets and more."))
+    const total = workspace.summary().apps.length
+    const account = workspace.summary().accounts[0]
+    const connectedPart = t(msg("{{connected}} of {{total}} services"), {
+      connected,
+      total,
+    })
+    return account ? `${connectedPart} · ${account}` : connectedPart
+  }
   const disconnectAllGoogleAccounts = useDisconnectAllGoogleAccounts()
   const { showConfirmationDialog } = useConfirmationDialog()
   // After a Google app connects through the catalog, offer to retire the
@@ -445,17 +471,27 @@ const AppsTabContent: Component = () => {
 
         <SettingsAppRow
           icon={<AppRowIcon icon={<GoogleWorkspaceGlyph />} />}
-          name={t(msg("Google Workspace (legacy)"))}
-          summary={googleSummary()}
-          status={
-            googleStatus.isError
-              ? "attention"
-              : googleAccounts().length > 0
-                ? "connected"
-                : "available"
-          }
-          onOpen={() => setOpenAppId(GOOGLE_APP_ID)}
+          name={t(msg("Google Workspace"))}
+          summary={workspaceSummary()}
+          status={workspaceStatus()}
+          onOpen={() => setOpenAppId(GOOGLE_WORKSPACE_APP_ID)}
         />
+
+        {/*
+          The legacy Google connection is only a migration artifact. Someone who
+          never used it has nothing to manage there, so the row would be a dead
+          end advertising a deprecated integration — show it only while it still
+          holds accounts, or while Ditto cannot tell whether it does.
+        */}
+        <Show when={googleAccounts().length > 0 || googleStatus.isError}>
+          <SettingsAppRow
+            icon={<AppRowIcon icon={<GoogleWorkspaceGlyph />} />}
+            name={t(msg("Google Workspace (legacy)"))}
+            summary={googleSummary()}
+            status={googleStatus.isError ? "attention" : "connected"}
+            onOpen={() => setOpenAppId(GOOGLE_APP_ID)}
+          />
+        </Show>
 
         <div class="border-t border-border p-4">
           <AppCatalog
@@ -523,6 +559,19 @@ const AppsTabContent: Component = () => {
         </SettingsAppSection>
       </SettingsAppDialog>
 
+      <GoogleWorkspaceBundleDialog
+        bundle={workspace}
+        open={openAppId() === GOOGLE_WORKSPACE_APP_ID}
+        onOpenChange={(open) => {
+          if (!open) setOpenAppId(null)
+        }}
+        onConnected={
+          googleAccounts().length > 0
+            ? recommendLegacyGoogleDisconnect
+            : undefined
+        }
+      />
+
       <SettingsAppDialog
         open={openAppId() === GOOGLE_APP_ID}
         onOpenChange={(open) => {
@@ -554,6 +603,7 @@ const AppsTabContent: Component = () => {
 // their provider id, and the connector catalog never advertises these.
 const GITHUB_APP_ID = "__github"
 const GOOGLE_APP_ID = "__google"
+const GOOGLE_WORKSPACE_APP_ID = "__google_workspace"
 
 /** Frames a lucide/brand glyph the way ConnectorLogo frames a chat app logo. */
 const AppRowIcon: Component<{ icon: JSX.Element }> = (props) => (

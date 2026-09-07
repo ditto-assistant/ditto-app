@@ -190,6 +190,23 @@ describe("Apps tab consolidation", () => {
     expect(appsTab).toContain("Manage the older Google connection")
     expect(appsTab).toContain("New Google services connect")
   })
+
+  it("hides the legacy Google row for accounts that never used it", () => {
+    // A "Not connected" row for a deprecated integration is a dead end: it can
+    // only be opened, read, and closed again.
+    expect(appsTab).toContain(
+      "<Show when={googleAccounts().length > 0 || googleStatus.isError}>"
+    )
+  })
+
+  it("offers Google as one bundle above the legacy row", () => {
+    const bundleIndex = appsTab.indexOf("GOOGLE_WORKSPACE_APP_ID")
+    const legacyIndex = appsTab.indexOf('msg("Google Workspace (legacy)")')
+    expect(bundleIndex).toBeGreaterThan(-1)
+    expect(bundleIndex).toBeLessThan(legacyIndex)
+    expect(appsTab).toContain("<GoogleWorkspaceBundleDialog")
+    expect(appsTab).toContain("useGoogleWorkspaceBundle()")
+  })
 })
 
 describe("Switch contrast", () => {
