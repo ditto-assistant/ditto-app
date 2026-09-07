@@ -1,3 +1,4 @@
+import { serviceURL } from "@/lib/previewEnvironment"
 import {
   Check,
   ChevronDown,
@@ -1680,7 +1681,10 @@ const EndpointCard: Component<{
     return role === "owner" || role === "admin"
   })
   const consoleURL = () =>
-    `https://developer.heyditto.ai/endpoints/${encodeURIComponent(props.endpoint.id)}`
+    serviceURL(
+      "platform",
+      `/endpoints/${encodeURIComponent(props.endpoint.id)}`
+    )
   const requiredTierName = usePlanTierName(
     props.endpoint.activation?.requiredTier ?? UNLIMITED_ENDPOINTS_TIER
   )

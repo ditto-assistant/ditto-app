@@ -1,3 +1,4 @@
+import { previewServiceURL } from "@/lib/previewEnvironment"
 import {
   AlertTriangle,
   Download,
@@ -35,6 +36,11 @@ import { formatBytes } from "./passport/formatters"
  * localhost), and to production everywhere else.
  */
 function getPassportVerifyURL(): string {
+  const preview =
+    typeof window === "undefined"
+      ? null
+      : previewServiceURL("landing", window.location.hostname)
+  if (preview) return `${preview}/passport/verify`
   const isStaging =
     (typeof window !== "undefined" &&
       window.location.hostname.includes("staging")) ||
