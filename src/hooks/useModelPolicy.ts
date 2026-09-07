@@ -3,24 +3,24 @@ import { Accessor, createMemo } from "solid-js"
 import type { FusionSelection } from "@/api/fusion"
 import type { User } from "@/api/getUser"
 import {
+  areModelPoliciesEqual,
   deleteModelPolicy,
   fetchModelPolicy,
   MAIN_AGENT_ID,
   ModelPolicy,
-  modelPoliciesEqual,
   ModelPolicyResponse,
   normalizeModelPolicy,
   putModelPolicy,
 } from "@/api/modelPolicy"
-import {
-  modelPolicyQueryKey,
-  MODEL_POLICY_QUERY_KEY,
-} from "@/hooks/modelPolicyKeys"
+import { modelPolicyQueryKey } from "@/hooks/modelPolicyKeys"
 import { useAuth } from "@/hooks/useAuth"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 
-export { MODEL_POLICY_QUERY_KEY, modelPolicyQueryKey }
+export {
+  MODEL_POLICY_QUERY_KEY,
+  modelPolicyQueryKey,
+} from "@/hooks/modelPolicyKeys"
 
 export interface UseModelPolicyResult {
   /** The agent id this hook is bound to (`"main"` when empty). */
@@ -204,7 +204,7 @@ export function useModelPolicy(
   const update = (partial: Partial<ModelPolicy>) => {
     const current = policy()
     const next = normalizeModelPolicy({ ...current, ...partial })
-    if (modelPoliciesEqual(current, next)) return
+    if (areModelPoliciesEqual(current, next)) return
     mutation.mutate(next)
   }
 

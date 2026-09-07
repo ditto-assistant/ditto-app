@@ -3592,7 +3592,7 @@ async function runMobileModelsSettingsLayout(page: Page) {
   await page.waitForFunction(
     () =>
       document.querySelectorAll(
-        "[data-model-list-scroll='true'] button[aria-label^='Select ']"
+        "[data-model-list-scroll='true'] [data-testid='model-row']"
       ).length >= 3,
     undefined,
     { timeout: 30_000 }
@@ -3604,11 +3604,14 @@ async function runMobileModelsSettingsLayout(page: Page) {
     const listElement = root.querySelector<HTMLElement>(
       "[data-model-list-scroll='true']"
     )
+    // Horizontal control strips above the list: easy-mode chips and the
+    // routing / fusion / filters row. Both must stay single-line and scroll
+    // sideways on a compact phone instead of wrapping and eating list height.
     const catalogScroller = root.querySelector<HTMLElement>(
-      "[data-provider-catalog-scroll='true']"
+      "[data-easy-mode-chips='true']"
     )
     const quickFilters = root.querySelector<HTMLElement>(
-      "[data-model-quick-filters='true']"
+      "[data-model-picker-controls='true']"
     )
     if (!surfaceElement || !listElement || !catalogScroller || !quickFilters) {
       throw new Error("Settings Models layout targets are not mounted")
@@ -3618,7 +3621,7 @@ async function runMobileModelsSettingsLayout(page: Page) {
     const rootRect = root.getBoundingClientRect()
     const listRect = listElement.getBoundingClientRect()
     const rowButtons = Array.from(
-      listElement.querySelectorAll<HTMLElement>("button[aria-label^='Select ']")
+      listElement.querySelectorAll<HTMLElement>("[data-testid='model-row']")
     )
     const visibleRows = rowButtons.filter((button) => {
       const rowRect = button.getBoundingClientRect()

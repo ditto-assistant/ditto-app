@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Verifies Settings → Models shows the full OpenRouter catalog in simulator mode.
+ * Verifies Settings → Models shows the unified model picker (full catalog, no
+ * provider tabs or Ditto Picks) in simulator mode and keeps scroll on select.
  * Requires: bun run simulator (http://127.0.0.1:3000)
  */
 import { chromium } from "playwright"
@@ -89,11 +90,57 @@ async function main() {
     )
   }
 
+  // The unified picker shows one flat family list merged from every enabled
+  // catalog; the synced OpenRouter catalog alone contributes five families.
   const modelRows = await page.locator("[data-testid='model-row']").count()
-  if (modelRows !== 5) {
+  if (modelRows < 5) {
     throw new Error(
-      `Expected five models in the synced OpenRouter catalog, found ${modelRows}`
+      `Expected at least five model rows in the unified picker, found ${modelRows}`
     )
+  }
+
+  // The unified picker has no provider tabs or Ditto Picks rail.
+  const providerTabs = await page
+    .locator("[data-provider-catalog-scroll='true']")
+    .count()
+  if (providerTabs !== 0) {
+    throw new Error(
+      "Provider catalog tabs should be gone from Settings → Models"
+    )
+  }
+  if (bodyText.includes("Ditto Picks")) {
+    throw new Error("Ditto Picks should be gone from Settings → Models")
+  }
+
+  // Selecting a model must not reset the list scroll position.
+  const scrollProbe = await page.evaluate(async () => {
+    const list = document.querySelector<HTMLElement>(
+      "[data-model-list-scroll='true']"
+    )
+    const rows = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-testid='model-row']")
+    )
+    if (!list || rows.length < 3) return { error: "list not ready" }
+    list.scrollTop = Math.max(0, list.scrollHeight - list.clientHeight)
+    const before = list.scrollTop
+    const target = rows[rows.length - 1]
+    target.querySelector<HTMLButtonElement>("button[data-model-name]")?.click()
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    const after = list.scrollTop
+    const sameNodes = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-testid='model-row']")
+    ).every((row, index) => row === rows[index])
+    return { before, after, sameNodes, selected: target.dataset.selected }
+  })
+  console.log("Scroll probe:", scrollProbe)
+  if ("error" in scrollProbe) throw new Error(scrollProbe.error)
+  if (scrollProbe.before > 0 && scrollProbe.after !== scrollProbe.before) {
+    throw new Error(
+      `Selecting a model reset the list scroll (${scrollProbe.before} → ${scrollProbe.after})`
+    )
+  }
+  if (!scrollProbe.sameNodes) {
+    throw new Error("Selecting a model re-created the model rows")
   }
 
   await browser.close()

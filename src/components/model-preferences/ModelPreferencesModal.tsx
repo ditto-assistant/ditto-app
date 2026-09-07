@@ -1,347 +1,112 @@
-import {
-  CircleAlert,
-  Globe,
-  LayoutGrid,
-  List,
-  RefreshCw,
-  Search,
-} from "lucide-solid"
-import {
-  Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  Show,
-} from "solid-js"
+import { RotateCcw } from "lucide-solid"
+import { Component, createMemo, createSignal, Show } from "solid-js"
+import { MAIN_AGENT_ID } from "@/api/modelPolicy"
+import { ModelPicker } from "@/components/model-picker/ModelPicker"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
-import { useFusionModels } from "@/hooks/useFusionModels"
-import { useUserKeyStorage } from "@/hooks/useKeyStorage"
-import type { FilterValues } from "@/hooks/useAllServices"
-import { useAllServices } from "@/hooks/useAllServices"
-import { useRegionStatus } from "@/hooks/useRegionStatus"
+import { ThemedSelect } from "@/components/ui/themed-select"
+import { useChatAgents } from "@/hooks/useChatAgents"
+import { useModelPolicy } from "@/hooks/useModelPolicy"
 import { msg, T, useT } from "@/i18n"
-import type { ProviderCatalogID } from "@/lib/provider-catalogs"
-import {
-  PROVIDER_CATALOG_ORDER,
-  providerCatalogLabel,
-  userEnabledProviderCatalogs,
-} from "@/lib/provider-catalogs"
-import { cn } from "@/lib/utils"
-import { FusionModeControl } from "./FusionModeControl"
-import { ModelFilters } from "./ModelFilters"
-import { ModelList } from "./ModelList"
-import { ProviderCatalogTabs } from "./ProviderCatalogTabs"
-import { SelectedModel } from "./SelectedModel"
+import { track } from "@/lib/analytics"
 
-/** @public - Used by Settings modal Models tab */
-export const ModelPreferencesModal: Component = () => {
+/**
+ * Settings → Models: the full {@link ModelPicker} bound to the Main agent's
+ * policy (the account-wide default), with an agent switcher so any chat
+ * agent's override can be edited or reset from the same page.
+ */
+const ModelPreferencesModal: Component = () => {
   const t = useT()
-  const [viewMode, setViewMode] = createSignal<"grid" | "list">("list")
-  const region = useRegionStatus()
-  const fusion = useFusionModels()
+  const [agentId, setAgentId] = createSignal(MAIN_AGENT_ID)
+  const policy = useModelPolicy(agentId)
+  const agents = useChatAgents()
 
-  const {
-    promptModels,
-    filteredPromptModels,
-    isLoadingPromptModels,
-    isErrorPromptModels,
-    refetchPromptModels,
-    hasNextPromptModels,
-    isFetchingNextPromptModels,
-    fetchNextPromptModels,
-    filterOptions,
-    promptFilters,
-    setPromptFilters,
-  } = useAllServices({
-    openRouterOnly: true,
-    fallbackPromptCatalog: true,
-  })
-  const keyStorageQuery = useUserKeyStorage()
-
-  const allModels = promptModels
-  const filteredModels = filteredPromptModels
-  const filters = promptFilters
-  const setFilters = setPromptFilters
-
-  // Group models by family for the grid view
-  const groupedModels = createMemo(() => {
-    const models = filteredModels()
-    if (models.length === 0) return {}
-
-    return models.reduce<Record<string, (typeof models)[0][]>>((acc, model) => {
-      const key = model.modelFamilyDisplayName || model.provider
-      if (!acc[key]) {
-        acc[key] = []
+  const agentOptions = createMemo(() => {
+    const options = [{ value: MAIN_AGENT_ID, label: t(msg("Main agent")) }]
+    if (!agents.isSuccess) return options
+    for (const agent of agents.data?.agents ?? []) {
+      if (!agent.id || agent.id === MAIN_AGENT_ID || agent.kind === "main") {
+        continue
       }
-      acc[key].push(model)
-      return acc
-    }, {})
-  })
-
-  const catalogOptions = createMemo(() => {
-    const counts = new Map<ProviderCatalogID, number>()
-    for (const model of allModels()) {
-      const catalog = (model.catalogProvider || "openrouter") as
-        | ProviderCatalogID
-        | undefined
-      if (!catalog) continue
-      counts.set(catalog, (counts.get(catalog) ?? 0) + 1)
+      options.push({
+        value: agent.id,
+        label: agent.name.trim() || t(msg("Untitled agent")),
+      })
     }
-    const keys = keyStorageQuery.isPending
-      ? undefined
-      : keyStorageQuery.data?.keys
-    const enabled = new Set(
-      userEnabledProviderCatalogs(keys)
-        .filter((status) => status.enabled)
-        .map((status) => status.id)
-    )
-    return PROVIDER_CATALOG_ORDER.filter((id) => enabled.has(id)).map((id) => ({
-      id,
-      label: providerCatalogLabel(id),
-      count: counts.get(id),
-    }))
+    return options
   })
 
-  createEffect(() => {
-    const active = filters().catalogProvider || "openrouter"
-    if (catalogOptions().some((option) => option.id === active)) return
-    setFilters({ ...filters(), catalogProvider: "openrouter", vendor: null })
-  })
+  // If the selected agent disappears (deleted, graph switch) fall back to Main.
+  const selectedAgentId = () =>
+    agentOptions().some((option) => option.value === agentId())
+      ? agentId()
+      : MAIN_AGENT_ID
 
-  createEffect(() => {
-    if (!fusion.enabled()) return
-    if (viewMode() !== "list") setViewMode("list")
-    if (filters().catalogProvider === "openrouter") return
-    setFilters({ ...filters(), catalogProvider: "openrouter", vendor: null })
-  })
-
-  const selectCatalog = (catalogProvider: ProviderCatalogID) => {
-    setFilters({
-      ...filters(),
-      catalogProvider,
-      vendor: null,
-    })
-  }
+  const isMain = () => selectedAgentId() === MAIN_AGENT_ID
 
   return (
     <div
       class="flex h-full w-full flex-col overflow-hidden bg-background text-foreground"
       data-model-preferences="true"
     >
-      {/* Top Bar (Mobile Only) or Spacer/Search area could go here */}
-
-      <div class="flex-1 flex min-h-0 relative">
-        {/* Sidebar (Desktop) */}
-        <div
-          class={cn(
-            "hidden min-h-0 w-64 flex-col border-r bg-muted/10 md:flex"
-          )}
-        >
-          <ModelFilters
-            activeFilters={filters()}
-            setActiveFilters={setFilters}
-            filterType="prompt"
-            groupedModels={groupedModels()}
-            filterOptions={filterOptions()}
-            orientation="vertical"
-          />
-        </div>
-
-        {/* Main Content Area */}
-        <div class="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
-          <div class="shrink-0 border-b bg-background px-3 py-2 md:px-6 md:py-3">
-            <div class="flex flex-col gap-3">
-              <div class="flex items-center justify-between gap-2 md:gap-3">
-                <div class="relative min-w-0 flex-1 md:max-w-xl">
-                  <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    value={filters().search || ""}
-                    onInput={(event) =>
-                      setFilters({
-                        ...filters(),
-                        search: event.currentTarget.value,
-                      })
-                    }
-                    placeholder={t(msg("Search models"))}
-                    class="h-11 pl-9 md:h-9"
-                  />
-                </div>
-
-                <div
-                  class="flex h-11 shrink-0 items-center rounded-md border bg-muted/30 p-0.5 md:h-9"
-                  role="group"
-                  aria-label={t(msg("Model view"))}
-                >
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        class={cn(
-                          "h-10 w-10 rounded-[6px] text-muted-foreground md:h-8 md:w-8",
-                          viewMode() === "list" &&
-                            "bg-background text-foreground shadow-xs"
-                        )}
-                        aria-label={t(msg("List view"))}
-                        aria-pressed={viewMode() === "list"}
-                        onClick={() => setViewMode("list")}
-                      >
-                        <List class="h-4 w-4" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      <T>List</T>
-                    </TooltipContent>
-                  </Tooltip>
-
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        class={cn(
-                          "h-10 w-10 rounded-[6px] text-muted-foreground md:h-8 md:w-8",
-                          viewMode() === "grid" &&
-                            "bg-background text-foreground shadow-xs"
-                        )}
-                        aria-label={t(msg("Card view"))}
-                        aria-pressed={viewMode() === "grid"}
-                        disabled={fusion.enabled()}
-                        onClick={() => setViewMode("grid")}
-                      >
-                        <LayoutGrid class="h-4 w-4" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>
-                      {fusion.enabled() ? (
-                        <T>Cards are unavailable in Fusion</T>
-                      ) : (
-                        <T>Cards</T>
-                      )}
-                    </TooltipContent>
-                  </Tooltip>
-                </div>
-              </div>
-              <Show when={catalogOptions().length > 0}>
-                <ProviderCatalogTabs
-                  options={catalogOptions()}
-                  activeCatalog={filters().catalogProvider || "openrouter"}
-                  onSelect={selectCatalog}
-                  defaultCatalog="openrouter"
-                  mobileScrollable
-                />
-              </Show>
-              <Show
-                when={
-                  (filters().catalogProvider || "openrouter") === "openrouter"
-                }
+      <ModelPicker
+        variant="full"
+        value={policy.policy()}
+        onChange={(next) => {
+          track("settings", {
+            action: "update",
+            context: isMain() ? "model" : "agent-model-policy",
+          })
+          policy.update(next)
+        }}
+        pendingModel={policy.pendingModel()}
+        scrollGuard={false}
+        class="min-h-0 flex-1"
+        idPrefix="settings-model-picker"
+        header={
+          <Show when={agentOptions().length > 1}>
+            <div
+              class="flex flex-wrap items-center gap-2 border-b px-3 py-2"
+              data-model-policy-agent-switcher="true"
+            >
+              <label
+                for="settings-model-picker-agent"
+                class="text-xs font-medium text-muted-foreground"
               >
-                <FusionModeControl
-                  enabled={fusion.enabled()}
-                  count={fusion.count()}
-                  onToggle={() => fusion.setEnabled(!fusion.enabled())}
-                />
+                <T>Applies to</T>
+              </label>
+              <ThemedSelect
+                id="settings-model-picker-agent"
+                value={selectedAgentId()}
+                options={agentOptions()}
+                onChange={setAgentId}
+                class="h-8 w-auto min-w-[10rem] text-xs"
+                aria-label={t(msg("Agent whose models you are editing"))}
+              />
+              <Show when={!isMain()}>
+                <span class="text-[11px] text-muted-foreground">
+                  {policy.inherited()
+                    ? t(msg("Inherits the main agent setup"))
+                    : t(msg("Custom setup for this agent"))}
+                </span>
+                <Show when={!policy.inherited()}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="ml-auto h-7 gap-1 px-2 text-xs"
+                    disabled={policy.isResetting()}
+                    onClick={() => policy.reset()}
+                    data-model-policy-reset="true"
+                  >
+                    <RotateCcw class="h-3.5 w-3.5" aria-hidden="true" />
+                    <T>Use main setup</T>
+                  </Button>
+                </Show>
               </Show>
-            </div>
-          </div>
-
-          {/* Region notice (Tier 2: some providers filtered server-side) */}
-          <Show when={region.regionNotice}>
-            <div class="border-b bg-muted/30 px-4 py-2 md:px-6" role="status">
-              <p class="flex items-center gap-2 text-xs text-muted-foreground">
-                <Globe class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                {region.regionNotice}
-              </p>
             </div>
           </Show>
-
-          {/* Mobile Filters (Horizontal Scroll) */}
-          <div class="sticky top-0 z-20 shrink-0 border-b bg-background md:hidden">
-            <ModelFilters
-              activeFilters={filters()}
-              setActiveFilters={setFilters}
-              filterType="prompt"
-              groupedModels={groupedModels()}
-              filterOptions={filterOptions()}
-              orientation="horizontal"
-            />
-          </div>
-
-          {/* Scrollable Grid — filters stay interactive while catalog pages load */}
-          <div class="flex-1 min-h-0 relative">
-            <Show
-              when={!isErrorPromptModels()}
-              fallback={
-                <div
-                  class="flex flex-col items-center justify-center gap-3 h-full px-6 text-center"
-                  role="alert"
-                >
-                  <CircleAlert class="h-6 w-6 text-muted-foreground" />
-                  <p class="text-sm text-muted-foreground">
-                    <T>
-                      Couldn't load models. Check your connection and try again.
-                    </T>
-                  </p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => refetchPromptModels()}
-                  >
-                    <RefreshCw class="h-3.5 w-3.5 mr-1.5" />
-                    <T>Retry</T>
-                  </Button>
-                </div>
-              }
-            >
-              <ModelList
-                models={filteredModels()}
-                activeTab="main"
-                groupedModels={groupedModels()}
-                viewMode={viewMode()}
-                isCatalogLoading={isLoadingPromptModels()}
-                hasMore={hasNextPromptModels()}
-                isFetchingMore={isFetchingNextPromptModels()}
-                onLoadMore={fetchNextPromptModels}
-                fusionEnabled={fusion.enabled()}
-                isInFusion={(model) =>
-                  fusion.isModelInFusion(model.openrouterName || model.name)
-                }
-                onToggleFusionModel={(model) =>
-                  fusion.toggleModel(model.openrouterName || model.name)
-                }
-                onResetFilters={() =>
-                  setFilters({
-                    search: "",
-                    speed: null,
-                    pricing: null,
-                    imageSupport: false,
-                    audioSupport: false,
-                    zdrOnly: false,
-                    minContextLength: null,
-                    inputModality: null,
-                    releaseSort: "release_desc",
-                    catalogProvider: "openrouter",
-                    vendor: null,
-                    modelFamily: null,
-                    capability: null,
-                  } satisfies FilterValues)
-                }
-              />
-            </Show>
-          </div>
-        </div>
-      </div>
-
-      {/* Persistent Player Bar */}
-      <div class="flex-none bg-background z-30">
-        <SelectedModel />
-      </div>
+        }
+      />
     </div>
   )
 }

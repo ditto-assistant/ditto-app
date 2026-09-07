@@ -535,7 +535,10 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
         <Show
           when={features().routing || features().fusion || features().filters}
         >
-          <div class="flex flex-wrap items-center gap-2">
+          <div
+            class="flex items-center gap-2 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            data-model-picker-controls="true"
+          >
             <Show when={features().routing}>
               <RoutingSpectrum
                 value={props.value.routingMode}
@@ -543,7 +546,7 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
                 disabled={props.isSaving}
               />
             </Show>
-            <div class="ml-auto flex items-center gap-1.5">
+            <div class="ml-auto flex shrink-0 items-center gap-1.5">
               <Show when={features().fusion}>
                 <button
                   type="button"

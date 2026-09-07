@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest"
 import {
+  areModelPoliciesEqual,
   cheapestQuote,
   DEFAULT_MODEL_POLICY,
-  modelPoliciesEqual,
   ModelPolicySchema,
   normalizeModelPolicy,
 } from "./modelPolicy"
@@ -60,14 +60,14 @@ describe("ModelPolicySchema", () => {
   })
 })
 
-describe("modelPoliciesEqual", () => {
+describe("areModelPoliciesEqual", () => {
   it("compares every field including array order", () => {
     const a = normalizeModelPolicy({ model: "a", fusionModels: ["b", "c"] })
-    expect(modelPoliciesEqual(a, { ...a })).toBe(true)
-    expect(modelPoliciesEqual(a, { ...a, fusionModels: ["c", "b"] })).toBe(
+    expect(areModelPoliciesEqual(a, { ...a })).toBe(true)
+    expect(areModelPoliciesEqual(a, { ...a, fusionModels: ["c", "b"] })).toBe(
       false
     )
-    expect(modelPoliciesEqual(a, { ...a, routingMode: "fast" })).toBe(false)
+    expect(areModelPoliciesEqual(a, { ...a, routingMode: "fast" })).toBe(false)
   })
 })
 

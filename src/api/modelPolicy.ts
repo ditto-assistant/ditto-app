@@ -117,7 +117,7 @@ export function normalizeModelPolicy(
   }
 }
 
-export function modelPoliciesEqual(a: ModelPolicy, b: ModelPolicy): boolean {
+export function areModelPoliciesEqual(a: ModelPolicy, b: ModelPolicy): boolean {
   return (
     a.mode === b.mode &&
     a.model === b.model &&
