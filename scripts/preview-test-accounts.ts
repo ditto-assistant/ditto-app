@@ -180,20 +180,41 @@ export function normalizeServerRoster(input: unknown): Roster {
   const doc = asRecord(input, "server roster")
   if (!Array.isArray(doc.accounts))
     fail("server roster.accounts must be an array")
-  const accounts = doc.accounts.map((raw) => {
-    if (typeof raw !== "object" || raw === null || Array.isArray(raw))
-      return raw
-    const rec = { ...(raw as Record<string, unknown>) }
-    if (Array.isArray(rec.memories)) {
-      const texts = rec.memories.filter(
-        (m): m is string => typeof m === "string" && m.trim().length > 0
-      )
-      rec.memories = texts.length
-        ? { count: Math.min(texts.length, PREVIEW_MEMORIES_MAX) }
-        : undefined
-    }
-    return rec
-  })
+  const accounts = doc.accounts
+    .filter((raw) => {
+      if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+        return true
+      return (raw as Record<string, unknown>).enabled !== false
+    })
+    .map((raw) => {
+      if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+        return raw
+      const rec = { ...(raw as Record<string, unknown>) }
+      // The backend encodes the tier as an integer 0..4 (0 free … 4 legend).
+      if (typeof rec.planTier === "number") {
+        rec.planTier =
+          Number.isInteger(rec.planTier) &&
+          rec.planTier >= 0 &&
+          rec.planTier < PLAN_TIERS.length
+            ? PLAN_TIERS[rec.planTier]
+            : `tier-${String(rec.planTier)}`
+      }
+      // null balance means "use the tier's default".
+      if (rec.balanceTokens === null) delete rec.balanceTokens
+      if (Array.isArray(rec.memories)) {
+        const texts = rec.memories.filter(
+          (m): m is string => typeof m === "string" && m.trim().length > 0
+        )
+        rec.memories = texts.length
+          ? { count: Math.min(texts.length, PREVIEW_MEMORIES_MAX) }
+          : undefined
+      } else if (rec.memories === null) {
+        delete rec.memories
+      }
+      // `{seed, count}` objects pass straight through to parseRoster, which
+      // honors the explicit seed exactly like the repo roster.
+      return rec
+    })
   return parseRoster({ accounts })
 }
 
@@ -211,7 +232,8 @@ export type RosterFetch = (
 
 export async function fetchServerRoster(
   apiURL: string,
-  fetchImpl: RosterFetch = (input, init) => fetch(input, init)
+  fetchImpl: RosterFetch = (input: string, init?: RequestInit) =>
+    fetch(input, init)
 ): Promise<Roster | null> {
   try {
     const response = await fetchImpl(apiURL.replace(/\/+$/, "") + ROSTER_PATH, {
