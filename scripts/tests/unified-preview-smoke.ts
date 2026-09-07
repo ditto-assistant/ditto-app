@@ -55,6 +55,13 @@ const page = await context.newPage()
 page.setDefaultTimeout(45_000)
 let stage = "app"
 let wrongBackend = false
+const sessionHTTP: string[] = []
+context.on("response", (response) => {
+  if (response.url() === api + "/api/v5/auth/session") {
+    sessionHTTP.push(`${response.request().method()}:${response.status()}`)
+    if (sessionHTTP.length > 100) sessionHTTP.shift()
+  }
+})
 await context.route("**/*", async (route) => {
   const url = new URL(route.request().url())
   if (
@@ -73,7 +80,7 @@ try {
   await page
     .locator('input[type="password"]')
     .fill(derivePassword(secret, scope))
-  await page.getByRole("button", { name: "Sign In", exact: true }).click()
+  await page.getByRole("button", { name: /^sign in$/i }).click()
   const heading = page.getByRole("heading", {
     name: "Review before continuing",
     exact: true,
@@ -108,7 +115,10 @@ try {
     },
     { api, uid }
   )
-  if (!mirrored) throw new Error("App session mirror failed")
+  if (!mirrored) {
+    stage = "app session mirror"
+    throw new Error("App session mirror failed")
+  }
   checks.push({
     service: "app",
     status: "pass",
@@ -272,7 +282,9 @@ try {
     service: stage,
     status: "fail",
     detail:
-      "UI/session assertion failed; raw error suppressed to protect credentials",
+      "UI/session assertion failed; session HTTP " +
+      sessionHTTP.join(", ") +
+      "; raw error suppressed to protect credentials",
   })
   await page
     .screenshot({
