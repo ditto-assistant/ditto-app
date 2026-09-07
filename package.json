@@ -36,6 +36,7 @@
     "capabilities:check": "bun scripts/build-capability-manifest.ts --check",
     "test:login": "bun scripts/tests/playwright-login.ts",
     "test:preview-ws-smoke": "bun scripts/tests/preview-ws-smoke.ts",
+    "test:preview-model-picker-qa": "bun scripts/tests/preview-model-picker-qa.ts",
     "test-accounts:local": "bun scripts/manage-preview-test-accounts.ts seed --local",
     "test:simulator-scroll": "bun scripts/tests/simulator-scroll-harness.ts",
     "test:simulator-scroll:ci": "bash scripts/tests/run-simulator-scroll-ci.sh",

@@ -25,6 +25,14 @@ import { cn } from "@/lib/utils"
 const DEFAULT_DIALOG_PORTAL_MOUNT = () =>
   document.getElementById("modal-root") ?? document.body
 
+/**
+ * Mount target for floating UI (popovers, menus) that opens from inside a
+ * Dialog: rendering into the same modal root as the dialog content keeps it
+ * above the dialog overlay instead of behind it.
+ */
+export const modalPortalMount = (): HTMLElement | undefined =>
+  typeof document === "undefined" ? undefined : DEFAULT_DIALOG_PORTAL_MOUNT()
+
 const DIALOG_MODAL_Z_INDEX = 50
 
 function Dialog(props: ComponentProps<typeof DialogRoot>) {

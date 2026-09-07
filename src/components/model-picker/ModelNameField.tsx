@@ -8,6 +8,7 @@ import {
   PopoverPortal,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { modalPortalMount } from "@/components/ui/dialog"
 import { useModelCatalog } from "@/hooks/useModelCatalog"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -78,9 +79,9 @@ export const ModelNameField: Component<ModelNameFieldProps> = (props) => {
         </span>
         <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" />
       </PopoverTrigger>
-      <PopoverPortal>
+      <PopoverPortal mount={modalPortalMount()}>
         <PopoverContent
-          class="flex w-[min(92vw,26rem)] flex-col overflow-hidden p-0"
+          class="z-[60] flex w-[min(92vw,26rem)] flex-col overflow-hidden p-0"
           data-model-name-field-popover
         >
           <div class="flex h-[min(28rem,70vh)] min-h-0 flex-col">

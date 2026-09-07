@@ -11,6 +11,7 @@ import {
   PopoverPortal,
   PopoverTrigger,
 } from "@/components/ui/popover"
+import { modalPortalMount } from "@/components/ui/dialog"
 import { Switch } from "@/components/ui/switch"
 import {
   useKeyStorageProviders,
@@ -134,9 +135,9 @@ export const KeySelector: Component<KeySelectorProps> = (props) => {
             : t(msg("{{count}} keys"), { count: activeCount() })}
         </span>
       </PopoverTrigger>
-      <PopoverPortal>
+      <PopoverPortal mount={modalPortalMount()}>
         <PopoverContent
-          class="w-80 max-w-[calc(100vw-1.5rem)] p-0"
+          class="z-[60] w-80 max-w-[calc(100vw-1.5rem)] p-0"
           data-key-selector-popover="true"
         >
           <div class="flex items-center justify-between border-b px-3 py-2">

@@ -1,0 +1,644 @@
+#!/usr/bin/env bun
+/**
+ * Model picker QA against a deployed preview, in real Chromium: sign in with a
+ * preview test account and exercise the unified ModelPicker end to end —
+ * quick picker (no provider tabs / no Ditto Picks, easy-mode chips, key popover,
+ * routing spectrum, reasoning slider, select without losing scroll position,
+ * Fusion panel), persistence across reload, a chat turn in single mode and in
+ * Fusion mode, and a new agent with its own model policy.
+ *
+ * Usage:
+ *   PLAYWRIGHT_BASE_URL=https://<preview>.web.app \
+ *   VITE_TEST_EMAIL=pr<N>-hero@preview-test.heyditto.ai \
+ *   VITE_TEST_PASSWORD=<from the preview-test-accounts PR comment> \
+ *   bun run test:preview-model-picker-qa
+ *
+ * Optional: QA_HEADLESS=0 (headed Chrome), QA_SKIP_CHAT=1 (no LLM turns),
+ * QA_SCREENSHOT_DIR (default /tmp/model-picker-qa), QA_HOST_RESOLVER_RULES.
+ * Prints one JSON line per check and a final summary; exits non-zero on any
+ * failed check.
+ */
+import { mkdirSync } from "node:fs"
+import { chromium, type Locator, type Page } from "playwright"
+
+const baseURL = process.env.PLAYWRIGHT_BASE_URL
+const email = process.env.VITE_TEST_EMAIL
+const password = process.env.VITE_TEST_PASSWORD
+const headless = process.env.QA_HEADLESS !== "0"
+const skipChat = process.env.QA_SKIP_CHAT === "1"
+const shotDir = process.env.QA_SCREENSHOT_DIR ?? "/tmp/model-picker-qa"
+const resolverRules = process.env.QA_HOST_RESOLVER_RULES
+
+if (!baseURL || !email || !password) {
+  console.error(
+    "PLAYWRIGHT_BASE_URL, VITE_TEST_EMAIL and VITE_TEST_PASSWORD are required"
+  )
+  process.exit(2)
+}
+mkdirSync(shotDir, { recursive: true })
+
+type Check = { name: string; ok: boolean; detail?: string }
+const checks: Check[] = []
+function record(name: string, ok: boolean, detail?: string) {
+  checks.push({ name, ok, detail })
+  console.log(JSON.stringify({ check: name, ok, detail }))
+}
+async function step(name: string, fn: () => Promise<string | void>) {
+  try {
+    const detail = await fn()
+    record(name, true, detail ?? undefined)
+  } catch (error) {
+    record(name, false, error instanceof Error ? error.message : String(error))
+    await page
+      .screenshot({ path: `${shotDir}/fail-${slug(name)}.png` })
+      .catch(() => {})
+  }
+}
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+const expect = (cond: unknown, message: string) => {
+  if (!cond) throw new Error(message)
+}
+
+// ---------------------------------------------------------------------------
+// Login helpers (same flow as preview-ws-smoke.ts)
+// ---------------------------------------------------------------------------
+async function dismissBlockingOverlays(page: Page): Promise<void> {
+  await page
+    .locator(
+      '[data-slot="dialog-overlay"], #onboarding-combined-acknowledgement'
+    )
+    .first()
+    .waitFor({ timeout: 4_000 })
+    .catch(() => {})
+  let clearChecks = 0
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    await acceptTermsIfShown(page)
+    await completeOnboardingIfShown(page)
+    const overlays = await page.locator('[data-slot="dialog-overlay"]').count()
+    if (overlays === 0) {
+      if (++clearChecks >= 2) return
+      await page.waitForTimeout(700)
+      continue
+    }
+    clearChecks = 0
+    const close = page.getByRole("button", {
+      name: /^(Close|Dismiss|Got it|Continue|Skip|Not now|Maybe later)$/,
+    })
+    if (await close.count()) {
+      await close
+        .first()
+        .click({ force: true, timeout: 2_000 })
+        .catch(() => {})
+    } else {
+      await page.keyboard.press("Escape")
+    }
+    await page.waitForTimeout(500)
+  }
+}
+
+async function completeOnboardingIfShown(page: Page): Promise<void> {
+  const consent = page.locator("#onboarding-combined-acknowledgement")
+  if (!(await consent.count())) return
+  if (!(await consent.isChecked())) await consent.check({ force: true })
+  const agree = page.getByRole("button", { name: "Agree and Continue" })
+  await agree.waitFor({ state: "visible", timeout: 5_000 })
+  await page.waitForFunction(
+    () =>
+      !Array.from(document.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === "Agree and Continue" && b.disabled
+      ),
+    undefined,
+    { timeout: 5_000 }
+  )
+  await agree.click()
+  await page.waitForTimeout(1_000)
+}
+
+async function acceptTermsIfShown(page: Page): Promise<void> {
+  const dialog = page
+    .getByRole("alertdialog")
+    .filter({ hasText: "Terms of Service" })
+  if (!(await dialog.count())) return
+  await page.evaluate(() => {
+    const input = document.querySelector<HTMLInputElement>(
+      "#tos-age-acknowledgement"
+    )
+    if (!input) return
+    input.checked = true
+    input.dispatchEvent(new Event("input", { bubbles: true }))
+    input.dispatchEvent(new Event("change", { bubbles: true }))
+  })
+  const accept = page.getByRole("button", { name: "Accept" })
+  await accept.waitFor({ state: "visible", timeout: 5_000 })
+  await page.waitForFunction(
+    () =>
+      !Array.from(document.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === "Accept" && b.disabled
+      ),
+    undefined,
+    { timeout: 5_000 }
+  )
+  await accept.evaluate((b) => (b as HTMLButtonElement).click())
+  await page.waitForTimeout(500)
+}
+
+// ---------------------------------------------------------------------------
+// Picker helpers
+// ---------------------------------------------------------------------------
+const composer = () =>
+  page
+    .locator(
+      'textarea[placeholder*="Message"], textarea[placeholder*="typing"]'
+    )
+    .first()
+const modelChip = () =>
+  page.locator('[data-testid="model-button-slot"] button').first()
+const quickPicker = () => page.locator("[data-model-switch-modal]")
+const picker = (root: Locator) =>
+  root.locator('[data-testid="unified-model-picker"]')
+
+async function openQuickPicker(): Promise<Locator> {
+  if (!(await quickPicker().count())) {
+    await modelChip().click()
+  }
+  const root = quickPicker()
+  await root.waitFor({ state: "visible", timeout: 15_000 })
+  await root
+    .locator('[data-testid="model-row"]')
+    .first()
+    .waitFor({ timeout: 30_000 })
+  return root
+}
+
+async function closeQuickPicker() {
+  const done = quickPicker().locator("[data-model-switch-done]")
+  if (await done.count()) await done.click()
+  else await page.keyboard.press("Escape")
+  await quickPicker()
+    .waitFor({ state: "hidden", timeout: 10_000 })
+    .catch(() => {})
+}
+
+/** Accept the expensive-model / data-policy confirmations if one opened. */
+async function acceptModelConfirmations() {
+  for (let i = 0; i < 3; i += 1) {
+    const confirm = page.getByRole("button", { name: /^Use model$/i })
+    if (!(await confirm.count())) return
+    await confirm.first().click()
+    await page.waitForTimeout(400)
+  }
+}
+
+async function selectedFamilyName(root: Locator): Promise<string> {
+  const selected = root.locator(
+    '[data-testid="model-row"][data-selected="true"]'
+  )
+  if (!(await selected.count())) return ""
+  return await rowModelName(selected.first())
+}
+
+async function rowModelName(row: Locator): Promise<string> {
+  const named = row.locator("[data-model-name]").first()
+  if (!(await named.count())) return ""
+  return (await named.getAttribute("data-model-name")) ?? ""
+}
+
+/** Wait until the (eagerly paged) catalog stops adding rows. */
+async function waitForRowsToSettle(root: Locator, quietMs = 1_500) {
+  let last = -1
+  let quietSince = Date.now()
+  const deadline = Date.now() + 45_000
+  while (Date.now() < deadline) {
+    const count = await root.locator('[data-testid="model-row"]').count()
+    if (count !== last) {
+      last = count
+      quietSince = Date.now()
+    } else if (Date.now() - quietSince >= quietMs) {
+      return count
+    }
+    await page.waitForTimeout(250)
+  }
+  return last
+}
+
+async function sendAndAwaitReply(prompt: string, timeoutMs = 150_000) {
+  const pairsBefore = await page.locator(".message-pair").count()
+  const box = composer()
+  await box.click()
+  await box.pressSequentially(prompt, { delay: 5 })
+  const send = page.locator('button[aria-label="Send message"]')
+  if ((await send.count()) && (await send.first().isEnabled())) {
+    await send.first().click()
+  } else {
+    await box.press("Enter")
+  }
+  // a new pair appears immediately with the user's text; the reply is done
+  // when that pair has streamed (data-streaming cleared) and grew past the
+  // prompt itself.
+  await page.waitForFunction(
+    ({ before, promptLength }) => {
+      const pairs = document.querySelectorAll<HTMLElement>(".message-pair")
+      if (pairs.length <= before) return false
+      const last = pairs[pairs.length - 1]
+      if (last.dataset.streaming === "true") return false
+      const text = last.innerText ?? ""
+      const typing = document.body.innerText?.includes("Ditto is typing")
+      return text.trim().length > promptLength + 15 && !typing
+    },
+    { before: pairsBefore, promptLength: prompt.length },
+    { timeout: timeoutMs }
+  )
+  const last = page.locator(".message-pair").last()
+  const text = (await last.innerText()).trim()
+  const reply = text.startsWith(prompt)
+    ? text.slice(prompt.length).trim()
+    : text
+  return reply.replace(/\s+/g, " ").slice(0, 200)
+}
+
+// ---------------------------------------------------------------------------
+const browser = await chromium.launch({
+  headless,
+  channel: process.env.QA_CHROME_CHANNEL,
+  args: resolverRules ? [`--host-resolver-rules=${resolverRules}`] : [],
+})
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 } })
+const usageModels: string[] = []
+page.on("response", async (response) => {
+  // The terminal token-usage event names the model that answered.
+  if (!response.url().includes("/api/v2/prompt")) return
+  try {
+    const text = await response.text()
+    for (const m of text.matchAll(/"model"\s*:\s*"([^"]+)"/g)) {
+      usageModels.push(m[1])
+    }
+  } catch {
+    /* streamed bodies may be unavailable */
+  }
+})
+
+let newAgentThreadModel = ""
+try {
+  await step("login", async () => {
+    await page.goto(baseURL, { waitUntil: "networkidle" })
+    await page.locator("#login-email").waitFor({ timeout: 30_000 })
+    await page.fill("#login-email", email)
+    await page.fill("#login-password", password)
+    await page.locator('form button[type="submit"]').first().click()
+    await page.locator("textarea").first().waitFor({ timeout: 60_000 })
+    await dismissBlockingOverlays(page)
+    await composer().waitFor({ timeout: 30_000 })
+    return `signed in as ${email}`
+  })
+
+  await step("quick picker opens from the composer chip", async () => {
+    const root = await openQuickPicker()
+    const rows = await root.locator('[data-testid="model-row"]').count()
+    expect(rows >= 5, `expected ≥5 model rows, got ${rows}`)
+    const agent = await root.getAttribute("data-model-policy-agent")
+    await page.screenshot({ path: `${shotDir}/01-quick-picker.png` })
+    return `${rows} rows, bound to agent "${agent}"`
+  })
+
+  await step("no provider tabs and no Ditto Picks", async () => {
+    const root = quickPicker()
+    const tabs = await root.locator('[role="tablist"]').count()
+    expect(tabs === 0, `found ${tabs} tablist(s) in the picker`)
+    const text = (await root.textContent()) ?? ""
+    expect(!/Ditto Picks/i.test(text), "picker still mentions Ditto Picks")
+    expect(
+      !/Latest Models/i.test(text),
+      "picker still has a Latest Models section"
+    )
+    const controls = await root.locator("[data-model-picker-controls]").count()
+    expect(controls === 1, "picker controls row missing")
+  })
+
+  await step(
+    "easy-mode chips present (default, GPT, Claude, Gemini)",
+    async () => {
+      const root = quickPicker()
+      const chips = root.locator("[data-easy-mode-chip]")
+      const ids = await chips.evaluateAll((els) =>
+        els.map((el) => el.getAttribute("data-easy-mode-chip"))
+      )
+      expect(ids.length >= 3, `only ${ids.length} chips: ${ids.join(",")}`)
+      return ids.join(", ")
+    }
+  )
+
+  await step(
+    "key icon opens the BYOK popover with ALL + per-provider toggles",
+    async () => {
+      const root = quickPicker()
+      const trigger = root.locator("[data-key-selector-trigger]").first()
+      if (!(await trigger.isVisible())) {
+        const options = root.locator("[data-model-picker-options-toggle]")
+        if (await options.count()) await options.click()
+      }
+      await trigger.click()
+      const pop = page.locator("[data-key-selector-popover]")
+      await pop.waitFor({ state: "visible", timeout: 5_000 })
+      const all = await pop.locator("[data-key-selector-all]").count()
+      const providers = await pop
+        .locator("[data-key-selector-provider]")
+        .count()
+      expect(all === 1, "ALL toggle missing")
+      expect(providers >= 3, `only ${providers} provider toggles`)
+      await page.screenshot({ path: `${shotDir}/02-key-popover.png` })
+      await page.keyboard.press("Escape")
+      await pop.waitFor({ state: "hidden", timeout: 5_000 }).catch(() => {})
+      return `${providers} provider toggles`
+    }
+  )
+
+  await step("routing spectrum switches to Cheap", async () => {
+    const root = quickPicker()
+    const cheap = root.locator('[data-routing-mode="cheap"]').first()
+    await cheap.click()
+    await page.waitForTimeout(300)
+    const checked = await cheap.getAttribute("aria-checked")
+    expect(checked === "true", `cheap aria-checked=${checked}`)
+  })
+
+  await step("reasoning slider moves", async () => {
+    const root = quickPicker()
+    const slider = root.locator("[data-reasoning-slider]").first()
+    expect(await slider.count(), "no reasoning slider for the selected model")
+    const valueEl = slider.locator("[data-reasoning-slider-value]").first()
+    const before = await valueEl.getAttribute("data-reasoning-slider-value")
+    const input = slider.locator('input[type="range"]').first()
+    await input.focus()
+    await page.keyboard.press("ArrowRight")
+    await page.waitForTimeout(300)
+    let after = await valueEl.getAttribute("data-reasoning-slider-value")
+    if (after === before) {
+      await page.keyboard.press("ArrowLeft")
+      await page.waitForTimeout(300)
+      after = await valueEl.getAttribute("data-reasoning-slider-value")
+    }
+    expect(after !== before, `slider stuck at ${before}`)
+    return `${before} → ${after}`
+  })
+
+  await step(
+    "selecting a model keeps the scroll position and the list",
+    async () => {
+      const root = quickPicker()
+      const list = root.locator("[data-model-list-scroll]").first()
+      await list.evaluate((el) => {
+        el.scrollTop = Math.min(el.scrollHeight - el.clientHeight, 700)
+      })
+      await waitForRowsToSettle(root)
+      await list.evaluate((el) => {
+        el.scrollTop = Math.min(el.scrollHeight - el.clientHeight, 700)
+      })
+      await page.waitForTimeout(300)
+      const scrollBefore = await list.evaluate((el) => el.scrollTop)
+      expect(
+        scrollBefore > 100,
+        `list did not scroll (scrollTop=${scrollBefore})`
+      )
+      const rowsBefore = await root.locator('[data-testid="model-row"]').count()
+      const rows = root.locator(
+        '[data-testid="model-row"]:not([data-selected="true"])'
+      )
+      // pick the first non-selected row that is inside the viewport of the list
+      let picked: Locator | undefined
+      const count = await rows.count()
+      for (let i = 0; i < count; i += 1) {
+        const row = rows.nth(i)
+        const visible = await row.evaluate((el) => {
+          const list = el.closest("[data-model-list-scroll]")
+          if (!list) return false
+          const r = el.getBoundingClientRect()
+          const lr = list.getBoundingClientRect()
+          return r.top >= lr.top && r.bottom <= lr.bottom
+        })
+        if (visible) {
+          picked = row
+          break
+        }
+      }
+      picked ??= rows.first()
+      const name = await rowModelName(picked)
+      // Tag the DOM node: a re-created row would lose the tag.
+      await picked.evaluate((el) => el.setAttribute("data-qa-mark", "picked"))
+      await picked.click()
+      await acceptModelConfirmations()
+      await page.waitForTimeout(800)
+      const scrollAfter = await list.evaluate((el) => el.scrollTop)
+      const rowsAfter = await root.locator('[data-testid="model-row"]').count()
+      const marked = root.locator(
+        '[data-testid="model-row"][data-qa-mark="picked"]'
+      )
+      expect(
+        Math.abs(scrollAfter - scrollBefore) <= 4,
+        `scrollTop moved ${scrollBefore} → ${scrollAfter}`
+      )
+      expect(
+        (await marked.count()) === 1,
+        "clicked row DOM node was re-created"
+      )
+      expect(
+        (await marked.getAttribute("data-selected")) === "true",
+        "clicked row is not marked selected"
+      )
+      expect(
+        rowsAfter >= rowsBefore,
+        `rows shrank ${rowsBefore} → ${rowsAfter}`
+      )
+      const selected = await selectedFamilyName(root)
+      expect(selected === name, `selected ${selected}, clicked ${name}`)
+      await page.screenshot({ path: `${shotDir}/03-selected-keeps-scroll.png` })
+      return `picked ${name}; scrollTop ${scrollBefore} → ${scrollAfter}`
+    }
+  )
+
+  let chosenModel = ""
+  await step(
+    "Done closes the picker and the chip shows the new model",
+    async () => {
+      chosenModel = await selectedFamilyName(quickPicker())
+      await closeQuickPicker()
+      await page.waitForTimeout(500)
+      const chip = (await modelChip().textContent())?.trim() ?? ""
+      expect(chip.length > 0, "chip is empty")
+      return `chip="${chip}" model=${chosenModel}`
+    }
+  )
+
+  await step("selection and routing persist across reload", async () => {
+    await page.reload({ waitUntil: "networkidle" })
+    await composer().waitFor({ timeout: 60_000 })
+    await dismissBlockingOverlays(page)
+    const root = await openQuickPicker()
+    const selected = await selectedFamilyName(root)
+    expect(
+      selected === chosenModel,
+      `after reload selected=${selected}, expected ${chosenModel}`
+    )
+    const cheap = root.locator('[data-routing-mode="cheap"]').first()
+    const checked = await cheap.getAttribute("aria-checked")
+    expect(checked === "true", `cheap not persisted (aria-checked=${checked})`)
+    await closeQuickPicker()
+  })
+
+  if (!skipChat) {
+    await step("chat turn in single mode streams a reply", async () => {
+      const reply = await sendAndAwaitReply(
+        "Reply with one short sentence: which model are you?"
+      )
+      return reply
+    })
+  }
+
+  await step("Fusion mode: toggle on and add a panel model", async () => {
+    const root = await openQuickPicker()
+    const toggle = root.locator("[data-fusion-toggle]").first()
+    if (!(await toggle.isVisible())) {
+      const options = root.locator("[data-model-picker-options-toggle]")
+      if (await options.count()) await options.click()
+    }
+    await toggle.click()
+    await page.waitForTimeout(400)
+    const panel = root.locator("[data-fusion-panel]")
+    await panel.waitFor({ state: "visible", timeout: 5_000 })
+    const add = root
+      .locator(
+        '[data-testid="model-row"]:not([data-selected="true"]) [data-model-row-panel-toggle]'
+      )
+      .first()
+    await add.click()
+    await acceptModelConfirmations()
+    await page.waitForTimeout(500)
+    const chips = await root.locator("[data-fusion-panel-chip]").count()
+    expect(chips >= 1, `panel chips=${chips}`)
+    const synth = await root
+      .locator("[data-fusion-synthesizer]")
+      .first()
+      .getAttribute("data-fusion-synthesizer")
+    await page.screenshot({ path: `${shotDir}/04-fusion.png` })
+    await closeQuickPicker()
+    const chip = (await modelChip().textContent()) ?? ""
+    expect(/fusion/i.test(chip), `chip does not show Fusion: "${chip}"`)
+    return `synthesizer=${synth}, panel chips=${chips}`
+  })
+
+  if (!skipChat) {
+    await step("chat turn in Fusion mode streams a reply", async () => {
+      const reply = await sendAndAwaitReply(
+        "In one sentence: what is the capital of Australia?",
+        240_000
+      )
+      return reply
+    })
+  }
+
+  await step("Fusion off again (restore single mode)", async () => {
+    const root = await openQuickPicker()
+    const toggle = root.locator("[data-fusion-toggle]").first()
+    if (!(await toggle.isVisible())) {
+      const options = root.locator("[data-model-picker-options-toggle]")
+      if (await options.count()) await options.click()
+    }
+    await toggle.click()
+    await page.waitForTimeout(400)
+    await closeQuickPicker()
+    const chip = (await modelChip().textContent()) ?? ""
+    expect(!/fusion/i.test(chip), `chip still shows Fusion: "${chip}"`)
+  })
+
+  await step("new agent gets its own model policy", async () => {
+    const trigger = page
+      .getByRole("button", { name: /^New Agent$/i })
+      .or(
+        page.locator(
+          'button[aria-label="New agent"], button[title="New Agent"]'
+        )
+      )
+    await trigger.first().waitFor({ state: "visible", timeout: 15_000 })
+    await trigger.first().click()
+    const section = page.locator('[data-testid="agent-model-section"]')
+    await section.waitFor({ state: "visible", timeout: 15_000 })
+    await section.locator("button").first().click()
+    const agentPicker = picker(section)
+    await agentPicker
+      .locator('[data-testid="model-row"]')
+      .first()
+      .waitFor({ timeout: 30_000 })
+    // pick a different model than Main's
+    const row = agentPicker
+      .locator('[data-testid="model-row"]:not([data-selected="true"])')
+      .first()
+    newAgentThreadModel = (await row.getAttribute("data-model-name")) ?? ""
+    await row.click()
+    await acceptModelConfirmations()
+    await page.waitForTimeout(400)
+    const nameInput = page
+      .locator('input[placeholder*="Resume Research"]')
+      .first()
+    await nameInput.fill(`QA agent ${Date.now().toString(36)}`)
+    await page.getByRole("button", { name: /^Create Agent$/i }).click()
+    await section.waitFor({ state: "hidden", timeout: 20_000 })
+    await page.waitForTimeout(1_500)
+    await dismissBlockingOverlays(page)
+    // the new agent's thread is now active: the quick picker binds to it
+    const root = await openQuickPicker()
+    const agent = await root.getAttribute("data-model-policy-agent")
+    const selected = await selectedFamilyName(root)
+    await page.screenshot({ path: `${shotDir}/05-agent-picker.png` })
+    await closeQuickPicker()
+    expect(agent && agent !== "main", `picker still bound to "${agent}"`)
+    expect(
+      selected === newAgentThreadModel,
+      `agent policy model=${selected}, expected ${newAgentThreadModel}`
+    )
+    return `agent=${agent} model=${selected}`
+  })
+
+  if (!skipChat) {
+    await step(
+      "chat turn in the new agent thread streams a reply",
+      async () => {
+        return await sendAndAwaitReply("Say hi in exactly three words.")
+      }
+    )
+  }
+
+  await step("Settings → Models uses the same picker", async () => {
+    await page.evaluate(() =>
+      localStorage.setItem("settings:lastTab", "models")
+    )
+    const settings = page.locator('button[aria-label="Settings"]').first()
+    if (!(await settings.count())) {
+      const menu = page.locator(
+        'button[aria-label="Menu"], button[aria-label="Open menu"]'
+      )
+      if (await menu.count()) await menu.first().click()
+    }
+    await settings.waitFor({ state: "visible", timeout: 10_000 })
+    await settings.click()
+    const full = page.locator('[data-model-picker="full"]')
+    await full.waitFor({ state: "visible", timeout: 20_000 })
+    const rows = await full.locator('[data-testid="model-row"]').count()
+    expect(rows >= 5, `settings picker rows=${rows}`)
+    await page.screenshot({ path: `${shotDir}/06-settings-models.png` })
+    await page.keyboard.press("Escape")
+    return `${rows} rows`
+  })
+} finally {
+  const failed = checks.filter((c) => !c.ok)
+  console.log(
+    JSON.stringify({
+      summary: {
+        passed: checks.length - failed.length,
+        failed: failed.length,
+        usageModels: [...new Set(usageModels)],
+        screenshots: shotDir,
+      },
+    })
+  )
+  await browser.close()
+  process.exit(failed.length ? 1 : 0)
+}
