@@ -145,6 +145,7 @@ try {
     await consolePage.close()
   }
   for (const service of ["landing", "backroom"]) {
+    stage = service
     if (!services[service]) {
       checks.push({
         service,
@@ -153,16 +154,118 @@ try {
       })
       continue
     }
-    const response = await context.request.get(origin(service), {
-      maxRedirects: 0,
-    })
+    const servicePage = await context.newPage()
+    servicePage.setDefaultTimeout(45_000)
+    if (service === "landing") {
+      const session = servicePage.waitForResponse(
+        (response) =>
+          response.url() === api + "/api/v5/auth/session" &&
+          response.request().method() === "GET"
+      )
+      const document = await servicePage.goto(origin(service))
+      if (!document?.ok()) throw new Error("Landing document unavailable")
+      const response = await session
+      const body = await response.json()
+      const headers = await response.request().allHeaders()
+      if (!response.ok() || body.userID !== uid || headers.authorization)
+        throw new Error("Landing did not reuse the matching cookie session")
+      const appLink = servicePage
+        .getByRole("link", { name: "Open Ditto", exact: true })
+        .first()
+      await appLink.waitFor()
+      const href = await appLink.getAttribute("href")
+      if (
+        !href ||
+        new URL(href).origin !== origin("app") ||
+        new URL(href).pathname !== "/"
+      )
+        throw new Error("Landing signed-in app link is incorrect")
+    } else {
+      // This synthetic account is signed in but has no staff membership.
+      const access = await context.request.get(
+        api + "/api/v5/admin/backroom-access"
+      )
+      if (access.status() !== 403)
+        throw new Error("Synthetic account staff access was not denied")
+      const document = await servicePage.goto(
+        origin(service) + "/feature-flags"
+      )
+      if (!document?.ok()) throw new Error("Backroom document unavailable")
+      await servicePage
+        .getByRole("heading", { name: "Sign in to Backroom", exact: true })
+        .waitFor()
+      await servicePage
+        .getByText("Team membership is required.", { exact: false })
+        .waitFor()
+      await servicePage
+        .getByText("Shared Ditto session", { exact: true })
+        .waitFor()
+      await servicePage
+        .getByRole("button", { name: "Continue with Ditto", exact: true })
+        .waitFor()
+      if (
+        (await servicePage
+          .getByRole("link", { name: "Switch accounts in Ditto", exact: true })
+          .getAttribute("href")) !==
+        origin("app") + "/login"
+      )
+        throw new Error("Backroom account-switch link escaped preview")
+    }
+    await servicePage.screenshot({ path: `${output}/${service}.png` })
     checks.push({
       service,
-      status: response.status() < 500 ? "reachable" : "fail",
-      detail: `HTTP ${response.status()}; product/RBAC QA remains separate`,
+      status: "pass",
+      detail:
+        service === "landing"
+          ? "Shared cookie identity and signed-in canonical app link"
+          : "Signed-in synthetic account denied staff access; visible membership requirement and canonical account switch",
     })
-    if (response.status() >= 500) throw new Error(`${service} unreachable`)
+    await servicePage.close()
   }
+  stage = "share"
+  const sharePage = await context.newPage()
+  const shareDocument = await sharePage.goto(
+    origin("share") + "/auth/sign-in?redirect=%2F"
+  )
+  if (!shareDocument?.ok())
+    throw new Error("Share sign-in document unavailable")
+  const rosterEntry = sharePage.locator(
+    'form[action="/auth/switch"] input[name="uid"]'
+  )
+  if (
+    !(await rosterEntry.evaluateAll(
+      (inputs, expectedUID) =>
+        inputs.some(
+          (input) => (input as HTMLInputElement).value === expectedUID
+        ),
+      uid
+    ))
+  )
+    throw new Error("Share server did not recognize the preview account roster")
+  const shareLinks = await sharePage
+    .locator("a[href]")
+    .evaluateAll((anchors) =>
+      anchors.map((anchor) => (anchor as HTMLAnchorElement).href)
+    )
+  if (!shareLinks.some((href) => new URL(href).origin === origin("app")))
+    throw new Error("Share canonical app backlink missing")
+  const productionHosts = new Set([
+    "heyditto.ai",
+    "app.heyditto.ai",
+    "developer.heyditto.ai",
+    "admin.heyditto.ai",
+    "share.heyditto.ai",
+  ])
+  if (shareLinks.some((href) => productionHosts.has(new URL(href).hostname)))
+    throw new Error("Share links escaped preview")
+  await sharePage.screenshot({ path: `${output}/share.png` })
+  checks.push({
+    service: "share",
+    status: "pass",
+    detail:
+      "Server-rendered signed-in account roster and canonical app backlink",
+  })
+  await sharePage.close()
   if (wrongBackend) throw new Error("Cross-environment API request blocked")
 } catch {
   checks.push({
