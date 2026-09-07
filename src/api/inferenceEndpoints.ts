@@ -252,6 +252,7 @@ export type InferenceModelSeen = z.infer<typeof InferenceModelSeenSchema>
 export const InferenceTraceContentSchema = z.object({
   trace: z.unknown(),
   systemPrompt: z.string().default(""),
+  systemPromptAvailable: z.boolean().optional(),
 })
 export type InferenceTraceContent = z.infer<typeof InferenceTraceContentSchema>
 

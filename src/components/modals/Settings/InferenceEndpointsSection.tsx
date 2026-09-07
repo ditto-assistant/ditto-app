@@ -23,7 +23,7 @@ import {
 } from "solid-js"
 import { toast } from "sonner-solid"
 import {
-  getInferenceTraceDownload,
+  getInferenceTraceContent,
   INFERENCE_DEFAULT_MODEL,
   INFERENCE_KEY_EXPIRIES,
   INFERENCE_MAX_ALIASES,
@@ -465,12 +465,18 @@ const EndpointTraces: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   }
 
   const download = async (traceId: string) => {
-    const result = await getInferenceTraceDownload(traceId)
+    const result = await getInferenceTraceContent(traceId)
     if (result.err || !result.ok) {
       toast.error(t(msg("Could not get a download link")))
       return
     }
-    window.open(result.ok.url, "_blank", "noopener")
+    const { downloadBlob } = await import("@/lib/artifactDownloads")
+    downloadBlob(
+      new Blob([JSON.stringify(result.ok, null, 2)], {
+        type: "application/json",
+      }),
+      `inference-trace-${traceId}.json`
+    )
   }
 
   return (
