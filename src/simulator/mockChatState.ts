@@ -484,7 +484,11 @@ export const simulatorChatAgents = (() => {
     .filter((session) => session.metadata?.provider === "telegram")
     .map((session) => ({
       ...chatAgent(session.id, session.title, "connector"),
-      lastActivityAt: session.updatedAt,
+      // The API coerces dates, so only a parseable timestamp may go here; a
+      // couple of the Telegram sessions carry a non-ISO updatedAt.
+      lastActivityAt: Number.isNaN(Date.parse(session.updatedAt))
+        ? simulatorTimestamp
+        : session.updatedAt,
       metadata: {
         source: "telegram",
         provider: "telegram",
