@@ -9,6 +9,7 @@ import {
 } from "lucide-solid"
 import {
   Component,
+  createComputed,
   createEffect,
   createMemo,
   createSignal,
@@ -19,6 +20,7 @@ import {
   onMount,
   Show,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { toast } from "sonner-solid"
 import {
   MAX_FUSION_PANEL_MODELS,
@@ -131,6 +133,8 @@ const DEFAULT_FEATURES: ModelPickerFeatures = {
 
 interface PickerSection {
   id: "starred" | "all"
+  /** Durable identity for `reconcile` (same as `id`). */
+  key: string
   title: string
   families: ModelFamily[]
 }
@@ -138,6 +142,8 @@ interface PickerSection {
 /** One section of the line view: a family with each tier as its own row. */
 interface LineSection {
   id: string
+  /** Durable identity for `reconcile` (the family key). */
+  key: string
   familyKey: string
   title: string
   /** The family label, shown next to "Latest" on the first section. */
@@ -285,11 +291,12 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
     return groupIntoFamiliesNewestFirst(models, { search: needle() })
   })
 
-  const sections = createMemo<PickerSection[]>(() => {
+  const nextSections = createMemo<PickerSection[]>(() => {
     const result: PickerSection[] = []
     if (starredFamilies().length > 0) {
       result.push({
         id: "starred",
+        key: "starred",
         title: t(msg("Starred")),
         families: starredFamilies(),
       })
@@ -297,6 +304,7 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
     if (allFamilies().length > 0) {
       result.push({
         id: "all",
+        key: "all",
         title: needle() ? t(msg("Search results")) : t(msg("All models")),
         families: allFamilies(),
       })
@@ -305,7 +313,7 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
   })
 
   const flatFamilies = createMemo(() =>
-    sections().flatMap((section) =>
+    nextSections().flatMap((section) =>
       section.families.map((family) => ({ section: section.id, family }))
     )
   )
@@ -367,15 +375,38 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
     })
   })
 
-  const lineSections = createMemo<LineSection[]>(() =>
+  const nextLineSections = createMemo<LineSection[]>(() =>
     lineFamilies().map((family, index) => ({
       id: index === 0 ? "latest" : family.key,
+      key: family.key,
       familyKey: family.key,
       title: index === 0 ? t(msg("Latest")) : family.name,
       subtitle: index === 0 ? family.name : undefined,
       rows: family.flavors.map((flavor) => tierRow(family, flavor)),
     }))
   )
+
+  // The rendered lists live in a store reconciled by durable keys (section
+  // `key`, then `ModelFamily.key` = `index.familyKey` or `provider:name`).
+  // `<For>` keys by object reference, and every catalog refetch allocates
+  // fresh family objects, so rendering the memos directly would tear down
+  // every row — losing an open details dialog, a focused star button or the
+  // keyboard highlight — on each background refresh. Reconciling instead
+  // keeps the same row proxies and pushes changed metadata (prices, flavors,
+  // titles) through them. Models inside `flavors` have no `key` and merge
+  // positionally, which is stable because flavors are sorted by tier.
+  const [listStore, setListStore] = createStore<{
+    sections: PickerSection[]
+    lineSections: LineSection[]
+  }>({ sections: [], lineSections: [] })
+  createComputed(() =>
+    setListStore("sections", reconcile(nextSections(), { key: "key" }))
+  )
+  createComputed(() =>
+    setListStore("lineSections", reconcile(nextLineSections(), { key: "key" }))
+  )
+  const sections = () => listStore.sections
+  const lineSections = () => listStore.lineSections
 
   const selectedModel = createMemo(() =>
     findPolicyModel(promptModels(), props.value.model)
@@ -409,7 +440,7 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
         getBestAccessibleFlavor(family, accessTier(), isModelAccessible)
       )
     )
-    for (const section of lineSections()) {
+    for (const section of nextLineSections()) {
       for (const row of section.rows) slugs.push(canonicalOf(row.flavors[0]))
     }
     const selected = selectedModel()

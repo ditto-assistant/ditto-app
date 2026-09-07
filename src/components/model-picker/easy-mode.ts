@@ -4,9 +4,6 @@ import { DEFAULT_PREFERENCES } from "@/constants"
 import { msg } from "@/i18n"
 import type { ModelFamily } from "@/lib/model-families"
 
-/** Quick-pick ids: `ditto-default` plus one `line:<line>` per product line. */
-type EasyModeChipID = "ditto-default" | `line:${string}`
-
 interface EasyModeModelChip {
   kind: "model"
   id: "ditto-default"

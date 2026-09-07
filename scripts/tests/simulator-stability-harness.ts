@@ -3684,7 +3684,7 @@ async function runSettingsModelsResetPreservesScroll(page: Page) {
   await page.waitForFunction(
     () =>
       document.querySelectorAll(
-        "[data-model-list-scroll='true'] button[aria-label^='Select ']"
+        "[data-model-list-scroll='true'] [data-testid='model-row']"
       ).length >= 3
   )
   const before = await list.evaluate((element) => {
@@ -3709,7 +3709,7 @@ async function runSettingsModelsResetPreservesScroll(page: Page) {
   await page.waitForFunction(
     () =>
       document.querySelectorAll(
-        "[data-model-list-scroll='true'] button[aria-label^='Select ']"
+        "[data-model-list-scroll='true'] [data-testid='model-row']"
       ).length >= 3
   )
   const after = await list.evaluate((element) => ({

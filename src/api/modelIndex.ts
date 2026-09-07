@@ -45,10 +45,6 @@ export const ModelIndexResponseSchema = z.object({
   lines: z.array(ModelIndexLineSchema).default([]),
 })
 
-type ModelIndexProvider = z.infer<typeof ModelIndexProviderSchema>
-type ModelIndexModel = z.infer<typeof ModelIndexModelSchema>
-type ModelIndexFamily = z.infer<typeof ModelIndexFamilySchema>
-type ModelIndexLine = z.infer<typeof ModelIndexLineSchema>
 export type ModelIndexResponse = z.infer<typeof ModelIndexResponseSchema>
 
 export const EMPTY_MODEL_INDEX: ModelIndexResponse = { lines: [] }
