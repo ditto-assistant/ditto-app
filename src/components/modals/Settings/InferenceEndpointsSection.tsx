@@ -671,29 +671,34 @@ const SavingsCard: Component<{ endpointId: string }> = (props) => {
           </Show>
           <Show
             when={
-              d().sessionLongevity.estimatedTurnsAdded >= 1 ||
-              d().sessionLongevity.percentLonger >= 1
+              // sessionLongevity can be absent on a query result rehydrated from
+              // the persist cache under an older schema (the persisted value is
+              // restored as-is and never re-runs through Zod's .default()), so
+              // guard every read here rather than assuming the field exists.
+              (d().sessionLongevity?.estimatedTurnsAdded ?? 0) >= 1 ||
+              (d().sessionLongevity?.percentLonger ?? 0) >= 1
             }
           >
             {(() => {
               const sl = () => d().sessionLongevity
               const reclaimedK = () =>
-                Math.round(sl().reclaimedContextTokens / 1000)
-              const perTurnK = () => Math.round(sl().tokensPerTurn / 1000)
-              const moreTurns = () => Math.round(sl().estimatedTurnsAdded)
-              const pctLonger = () => Math.round(sl().percentLonger)
+                Math.round((sl()?.reclaimedContextTokens ?? 0) / 1000)
+              const perTurnK = () =>
+                Math.round((sl()?.tokensPerTurn ?? 0) / 1000)
+              const moreTurns = () => Math.round(sl()?.estimatedTurnsAdded ?? 0)
+              const pctLonger = () => Math.round(sl()?.percentLonger ?? 0)
               return (
                 <div
                   class="mt-1 border-t border-border/60 pt-1.5 text-xs text-muted-foreground"
                   data-testid="inference-session-longevity"
                   title={
-                    sl().usingObserved
-                      ? `Measured from your own traffic: ${reclaimedK()}k context tokens reclaimed ÷ ~${perTurnK()}k tokens/turn (your average over ${sl().tracedTurns} recorded turns), across ${sl().observedTurns} turns in ${sl().observedSessions} sessions`
+                    sl()?.usingObserved
+                      ? `Measured from your own traffic: ${reclaimedK()}k context tokens reclaimed ÷ ~${perTurnK()}k tokens/turn (your average over ${sl()?.tracedTurns ?? 0} recorded turns), across ${sl()?.observedTurns ?? 0} turns in ${sl()?.observedSessions ?? 0} sessions`
                       : `Estimated: ${reclaimedK()}k context tokens reclaimed ÷ ~${perTurnK()}k tokens/turn (heuristic — record traces to measure your own turns)`
                   }
                 >
                   <Show
-                    when={sl().percentLonger >= 1}
+                    when={(sl()?.percentLonger ?? 0) >= 1}
                     fallback={
                       <T>
                         Reclaimed context kept sessions going about{" "}
@@ -710,7 +715,7 @@ const SavingsCard: Component<{ endpointId: string }> = (props) => {
                       — roughly <Var>{moreTurns()}</Var> more turns of headroom
                     </T>
                   </Show>
-                  <Show when={sl().usingObserved}>
+                  <Show when={sl()?.usingObserved}>
                     <span class="ml-1 opacity-80">
                       <T>
                         · measured on your own turns (~<Var>{perTurnK()}</Var>k

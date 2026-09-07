@@ -5,14 +5,52 @@ import type { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import InferenceEndpointsSection from "./InferenceEndpointsSection"
 
-const mocks = vi.hoisted(() => ({
-  showConfirmationDialog: vi.fn(),
-  createEndpoint: vi.fn(),
-  deleteEndpoint: vi.fn(),
-  updateEndpoint: vi.fn(),
-  endpoints: [] as unknown[],
-  limit: -1,
-}))
+const mocks = vi.hoisted(() => {
+  const defaultSavings = {
+    windowDays: 30,
+    requests: 12,
+    tokensSaved: 52000,
+    usdSaved: 0.42,
+    usdBilled: 1.08,
+    savedShare: 0.28,
+    byStrategy: [
+      {
+        strategy: "kind_route",
+        requests: 4,
+        tokensSaved: 2000,
+        usdSaved: 0.02,
+      },
+      {
+        strategy: "tool_compression",
+        requests: 12,
+        tokensSaved: 50000,
+        usdSaved: 0.4,
+      },
+    ],
+    sessionLongevity: {
+      reclaimedContextTokens: 50000,
+      estimatedTurnsAdded: 3,
+      tokensPerTurn: 16000,
+      estTokensPerTurn: 20000,
+      observedTokensPerTurn: 16000,
+      usingObserved: true,
+      observedTurns: 20,
+      observedSessions: 4,
+      tracedTurns: 18,
+      percentLonger: 15,
+    },
+  }
+  return {
+    showConfirmationDialog: vi.fn(),
+    createEndpoint: vi.fn(),
+    deleteEndpoint: vi.fn(),
+    updateEndpoint: vi.fn(),
+    endpoints: [] as unknown[],
+    limit: -1,
+    defaultSavings,
+    savings: defaultSavings as Record<string, unknown>,
+  }
+})
 
 vi.mock("lucide-solid", () => {
   const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
@@ -113,41 +151,7 @@ vi.mock("@/lib/useDittoQuery", () => ({
       if (url.endsWith("/sessions")) return { sessions: [] }
       if (url.endsWith("/tools")) return { tools: [] }
       if (url.endsWith("/models-seen")) return { models: [] }
-      if (url.endsWith("/savings"))
-        return {
-          windowDays: 30,
-          requests: 12,
-          tokensSaved: 52000,
-          usdSaved: 0.42,
-          usdBilled: 1.08,
-          savedShare: 0.28,
-          byStrategy: [
-            {
-              strategy: "kind_route",
-              requests: 4,
-              tokensSaved: 2000,
-              usdSaved: 0.02,
-            },
-            {
-              strategy: "tool_compression",
-              requests: 12,
-              tokensSaved: 50000,
-              usdSaved: 0.4,
-            },
-          ],
-          sessionLongevity: {
-            reclaimedContextTokens: 50000,
-            estimatedTurnsAdded: 3,
-            tokensPerTurn: 16000,
-            estTokensPerTurn: 20000,
-            observedTokensPerTurn: 16000,
-            usingObserved: true,
-            observedTurns: 20,
-            observedSessions: 4,
-            tracedTurns: 18,
-            percentLonger: 15,
-          },
-        }
+      if (url.endsWith("/savings")) return mocks.savings
       if (url.includes("/traces")) return undefined
       return {
         baseUrl: "https://api.test/v1",
@@ -428,6 +432,7 @@ describe("InferenceEndpointsSection tier limits", () => {
   })
 
   it("shows what Ditto saved the endpoint", async () => {
+    mocks.savings = mocks.defaultSavings
     renderSection()
     fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
     const card = await screen.findByTestId("inference-savings")
@@ -438,5 +443,21 @@ describe("InferenceEndpointsSection tier limits", () => {
     expect(longevity.textContent).toMatch(/about\s*15\s*%\s*longer/)
     expect(longevity.textContent).toMatch(/3\s*more turns/)
     expect(longevity.textContent).toMatch(/measured on your own turns/)
+  })
+
+  // A savings result rehydrated from the persist cache under an older schema
+  // has no sessionLongevity field (the persisted value is restored as-is and
+  // never re-runs through Zod's .default()). The card must still render and
+  // simply omit the longevity line rather than throwing on an undefined read.
+  it("renders savings without the longevity line when sessionLongevity is absent", async () => {
+    const { sessionLongevity: _omit, ...withoutLongevity } =
+      mocks.defaultSavings
+    mocks.savings = withoutLongevity
+    renderSection()
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
+    const card = await screen.findByTestId("inference-savings")
+    expect(card.textContent).toMatch(/Ditto saved/)
+    expect(screen.queryByTestId("inference-session-longevity")).toBeNull()
+    mocks.savings = mocks.defaultSavings
   })
 })
