@@ -95,8 +95,9 @@ export function AgentPicker(props: AgentPickerProps) {
   const [query, setQuery] = createSignal("")
   // Manual expand / collapse per group key; unset falls back to the default.
   const [toggled, setToggled] = createSignal<Record<string, boolean>>({})
-  let listRef: HTMLDivElement | undefined
-  let searchRef: HTMLInputElement | undefined
+  // Assigned through callback refs below (a bare `ref={x}` reads as unassigned to lint).
+  let listRef: HTMLDivElement | undefined = undefined
+  let searchRef: HTMLInputElement | undefined = undefined
 
   const agentsQuery = useChatAgents({ enabled: () => !props.agents })
   const agents = (): readonly ChatAgent[] =>
@@ -447,7 +448,9 @@ export function AgentPicker(props: AgentPickerProps) {
               aria-hidden="true"
             />
             <Input
-              ref={searchRef}
+              ref={(element: HTMLInputElement) => {
+                searchRef = element
+              }}
               type="search"
               value={query()}
               onInput={(event) => setQuery(event.currentTarget.value)}
@@ -459,7 +462,9 @@ export function AgentPicker(props: AgentPickerProps) {
             />
           </div>
           <div
-            ref={listRef}
+            ref={(element: HTMLDivElement) => {
+              listRef = element
+            }}
             class="max-h-[min(60vh,22rem)] overflow-y-auto p-1"
             onKeyDown={onListKeyDown}
           >
