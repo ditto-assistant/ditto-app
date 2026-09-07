@@ -15,9 +15,11 @@ import { V2Icon } from "@/components/v2/V2Brand"
 import V2ChatContactsSidebar from "@/components/v2/V2ChatContactsSidebar"
 import V2TemporaryChatsSidebar from "@/components/v2/V2TemporaryChatsSidebar"
 
+import { useT } from "@/i18n"
 import {
   SETTINGS_SECTION_ORDER,
   type SettingsSection,
+  settingsSectionLabel,
   visibleSettingsNavItems,
 } from "@/components/modals/Settings/settingsNav"
 import { useFeatures } from "@/hooks/useFeatures"
@@ -87,6 +89,7 @@ const settingsSectionDomId = (section: SettingsSection): string =>
     .replaceAll(/(^-|-$)/g, "")}`
 
 export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
+  const t = useT()
   const features = useFeatures()
   const surfaces = useSurfaceCoordinator()
   let settingsListRef: HTMLDivElement | undefined
@@ -166,14 +169,14 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
                   <button
                     type="button"
                     class="v2-sidebar-settings-group-trigger"
-                    aria-label={section}
+                    aria-label={t(settingsSectionLabel(section))}
                     aria-expanded={expanded()}
                     aria-controls={sectionId}
                     onClick={() =>
                       setExpandedSections(section, (isOpen) => !isOpen)
                     }
                   >
-                    <span>{section}</span>
+                    <span>{t(settingsSectionLabel(section))}</span>
                     <small aria-hidden="true">{items().length}</small>
                     <V2Icon name={expanded() ? "up" : "down"} />
                   </button>
@@ -194,7 +197,7 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
                             onClick={() => selectSettingsTab(item.id)}
                           >
                             <span aria-hidden="true">{item.icon}</span>
-                            <strong>{item.label}</strong>
+                            <strong>{t(item.label)}</strong>
                           </button>
                         )}
                       </For>

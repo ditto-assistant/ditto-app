@@ -637,27 +637,32 @@ function V2DesktopSidebarBoundary(props: {
 }
 
 function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
+  const t = useT()
   const surfaces = useSurfaceCoordinator()
   const identity = useV2ProfileIdentity()
   const shellNavigation = useV2ShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
   const contextTitle = (): string => {
-    if (settingsActive()) return "Settings"
-    return {
-      chats: "Chats",
-      files: "Folders",
-      friends: "Social",
-      temporary: "Temporary",
-    }[v2DestinationForSurface(mainSurface()) ?? "chats"]
+    if (settingsActive()) return t(msg("Settings"))
+    return t(
+      {
+        chats: msg("Chats"),
+        files: msg("Folders"),
+        friends: msg("Social"),
+        temporary: msg("Temporary"),
+      }[v2DestinationForSurface(mainSurface()) ?? "chats"]
+    )
   }
   const contextDescription = (): string => {
-    if (settingsActive()) return "Account and workspace"
-    return {
-      chats: "Recents and connected agents",
-      files: "Browse by folder",
-      friends: "People and shared context",
-      temporary: "Temporary conversations",
-    }[v2DestinationForSurface(mainSurface()) ?? "chats"]
+    if (settingsActive()) return t(msg("Account and workspace"))
+    return t(
+      {
+        chats: msg("Recents and connected agents"),
+        files: msg("Browse by folder"),
+        friends: msg("People and shared context"),
+        temporary: msg("Temporary conversations"),
+      }[v2DestinationForSurface(mainSurface()) ?? "chats"]
+    )
   }
   const showNewChat = (): boolean =>
     !settingsActive() && v2DestinationForSurface(mainSurface()) === "chats"

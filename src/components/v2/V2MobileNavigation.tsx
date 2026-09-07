@@ -2,6 +2,7 @@ import { For, Show } from "solid-js"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { msg, useT } from "@/i18n"
 import {
   shouldShowV2Dock,
   V2_DOCK_DESTINATIONS,
@@ -12,12 +13,13 @@ import {
 } from "@/lib/v2Shell"
 
 export default function V2MobileNavigation() {
+  const t = useT()
   return (
     <Show when={shouldShowV2Dock(mainSurface())}>
       {/* Distinct from the sidebar's "Primary navigation": two landmarks whose
           names differ only by a word are the same problem as two identical
           ones when you are moving by landmark. */}
-      <nav class="v2-tab-bar" aria-label="Primary tabs">
+      <nav class="v2-tab-bar" aria-label={t(msg("Primary tabs"))}>
         <div class="v2-dock-cluster">
           <For each={V2_DOCK_DESTINATIONS}>
             {(destination) => (
@@ -42,6 +44,7 @@ export function V2DestinationButton(props: {
   onNavigate?: () => void
   suppressSelection?: boolean
 }) {
+  const t = useT()
   const surfaces = useSurfaceCoordinator()
   const selected = () =>
     !props.suppressSelection &&
@@ -64,9 +67,9 @@ export function V2DestinationButton(props: {
       }}
       aria-current={selected() ? "page" : undefined}
       aria-label={
-        props.compact || props.detached ? definition().label : undefined
+        props.compact || props.detached ? t(definition().label) : undefined
       }
-      title={props.compact ? definition().label : undefined}
+      title={props.compact ? t(definition().label) : undefined}
       onClick={navigate}
     >
       <V2Icon
@@ -76,9 +79,9 @@ export function V2DestinationButton(props: {
         aria-hidden="true"
       />
       <span>
-        <strong>{definition().label}</strong>
+        <strong>{t(definition().label)}</strong>
         <Show when={!props.compact}>
-          <small>{destinationDescription(props.destination)}</small>
+          <small>{t(destinationDescription(props.destination))}</small>
         </Show>
       </span>
     </button>
@@ -98,15 +101,16 @@ function destinationIcon(destination: V2PrimaryDestination): V2IconName {
   }
 }
 
+/** Returns a `msg()`-marked source string; callers translate with `t()`. */
 function destinationDescription(destination: V2PrimaryDestination): string {
   switch (destination) {
     case "chats":
-      return "Conversations and decisions"
+      return msg("Conversations and decisions")
     case "friends":
-      return "People and shared context"
+      return msg("People and shared context")
     case "files":
-      return "Files, memories, and graphs"
+      return msg("Files, memories, and graphs")
     case "temporary":
-      return "Chats that are never saved to memory"
+      return msg("Chats that are never saved to memory")
   }
 }

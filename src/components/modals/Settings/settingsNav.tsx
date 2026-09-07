@@ -129,8 +129,8 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "keyboard",
-    label: "Keyboard",
-    pageTitle: "Keyboard Shortcuts",
+    label: msg("Keyboard"),
+    pageTitle: msg("Keyboard Shortcuts"),
     icon: <Keyboard size={16} />,
     section: "Advanced",
     aliases: [
@@ -426,6 +426,30 @@ export const visibleSettingsNavItems = (
     const flags = SETTINGS_TAB_FEATURE_FLAGS[item.id]
     return !flags || flags.some(featureOn)
   })
+}
+
+/**
+ * Display label for a nav section heading. The `SettingsSection` union values
+ * double as ids, so the heading needs its own msg()-marked string rather than
+ * rendering the raw union value. Callers translate with `t()`.
+ */
+export const settingsSectionLabel = (section: SettingsSection): string => {
+  switch (section) {
+    case "Personalization":
+      return msg("Personalization")
+    case "Account":
+      return msg("Account")
+    case "Connections":
+      return msg("Connections")
+    case "Notifications":
+      return msg("Notifications")
+    case "Privacy & Data":
+      return msg("Privacy & Data")
+    case "Plans & Usage":
+      return msg("Plans & Usage")
+    case "Advanced":
+      return msg("Advanced")
+  }
 }
 
 export const settingsNavTitleForTab = (tab: SettingsSurfaceTab): string => {
