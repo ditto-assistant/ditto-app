@@ -1,4 +1,7 @@
 import { For, Show } from "solid-js"
+import { artifactMentionId } from "@/lib/contextMentions"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import type { JSX } from "solid-js"
 import AppIcon from "@/components/apps/AppIcon"
 import { SiGithub } from "@/lib/brand-icons"
 import {
@@ -38,6 +41,24 @@ export const splitSerializedContextMentions = (text: string): Segment[] => {
   }
   if (cursor < text.length) segments.push({ text: text.slice(cursor) })
   return segments.length > 0 ? segments : [{ text }]
+}
+
+function ArtifactMentionLink(props: {
+  id: string
+  label: string
+  children: JSX.Element
+}) {
+  const { viewArtifact } = useArtifactViewer()
+  return (
+    <button
+      type="button"
+      class="context-mention context-mention-solid rounded-sm bg-primary/15 text-primary underline underline-offset-2"
+      aria-label={`Open attachment: ${props.label}`}
+      onClick={() => viewArtifact(props.id)}
+    >
+      {props.children}
+    </button>
+  )
 }
 
 export function ContextMentionBadge(props: {
@@ -84,7 +105,7 @@ export function ContextMentionBadge(props: {
     </>
   )
 
-  return (
+  const badge = () => (
     <Show
       when={display().href}
       fallback={
@@ -108,6 +129,18 @@ export function ContextMentionBadge(props: {
         >
           {contents()}
         </a>
+      )}
+    </Show>
+  )
+  return (
+    <Show
+      when={props.kind === "artifact" && artifactMentionId(props.id)}
+      fallback={badge()}
+    >
+      {(id) => (
+        <ArtifactMentionLink id={id()} label={display().label}>
+          {contents()}
+        </ArtifactMentionLink>
       )}
     </Show>
   )

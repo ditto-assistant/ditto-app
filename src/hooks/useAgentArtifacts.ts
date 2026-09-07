@@ -601,6 +601,36 @@ export function useAgentArtifactExists(
   })
 }
 
+/** Bounded metadata/attachment read for inline file mentions. Never fetch a full document. */
+export function useAgentArtifactPreview(
+  agentId: Accessor<string>,
+  artifactId: Accessor<string>
+) {
+  const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+  return useQuery<AgentArtifactReadResult, Error>(() => ({
+    queryKey: [
+      ...agentArtifactDetailQueryKey(
+        normalizedAgentId(agentId()),
+        artifactId(),
+        authUser()?.uid,
+        activeKgID() ?? ""
+      ),
+      "mention-preview",
+    ],
+    queryFn: () =>
+      readAgentArtifact(normalizedAgentId(agentId()), artifactId(), {
+        kg: activeKgID(),
+        startLine: 1,
+        endLine: 1,
+        maxLines: 1,
+      }),
+    enabled: !!authUser()?.uid && activeKgID() !== undefined && !!artifactId(),
+    staleTime: 60_000,
+    retry: false,
+  }))
+}
+
 export function useAgentArtifactRead(
   agentId: Accessor<string>,
   artifactId: Accessor<string | null>,

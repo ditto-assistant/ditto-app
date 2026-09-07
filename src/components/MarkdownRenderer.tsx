@@ -3,6 +3,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  For,
   onCleanup,
   Show,
 } from "solid-js"
@@ -19,6 +20,8 @@ import {
   decorateContextMentionsForMarkdown,
   resolveContextMentionDisplay,
 } from "@/lib/contextMentionPresentation"
+import { artifactMentionId } from "@/lib/contextMentions"
+import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import "./MarkdownRenderer.css"
 
 // Reusable elements for HTML escaping/unescaping (avoids allocation on each call)
@@ -409,6 +412,14 @@ marked.use({
         const kind = contextMention[1] as ContextMentionKind
         const id = contextMention[2] ?? ""
         const display = resolveContextMentionDisplay(kind, id)
+        const fileId = kind === "artifact" ? artifactMentionId(id) : null
+        if (fileId)
+          return renderDittoLinkButton({
+            kind: "artifact",
+            id: fileId,
+            text: display.label,
+            extraAttributes: `data-context-file-id="${fileId}"`,
+          })
         const label = escapeHtml(display.label)
         const accessibleLabel = escapeHtml(display.accessibleLabel)
         const icon = `<span class="context-mention-icon" aria-hidden="true">${display.iconMarkup}</span>`
@@ -514,6 +525,22 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     )
     const parsed = marked.parse(preprocessed) as string
     return repairStyledInlineSpansInParsedMarkdown(parsed)
+  })
+
+  const fileMentionIds = createMemo(() => {
+    const html = htmlContent()
+    if (!html.includes("data-context-file-id=")) return []
+    const template = document.createElement("template")
+    template.innerHTML = html
+    return [
+      ...new Set(
+        Array.from(
+          template.content.querySelectorAll<HTMLElement>(
+            "[data-context-file-id]"
+          )
+        ).map((node) => node.dataset.contextFileId!)
+      ),
+    ]
   })
 
   // Handle copy button clicks via event delegation
@@ -643,6 +670,13 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
         innerHTML={htmlContent()}
         onClick={handleClick}
       />
+      <Show when={fileMentionIds().length > 0}>
+        <div class="flex flex-wrap gap-2" aria-label="Attached images">
+          <For each={fileMentionIds()}>
+            {(id) => <ArtifactMentionPreview id={id} />}
+          </For>
+        </div>
+      </Show>
     </Show>
   )
 }

@@ -38,6 +38,7 @@ export function ComposerMentionOverlay(props: ComposerMentionOverlayProps) {
     <Show when={props.message && props.mentions.length > 0}>
       <div
         aria-hidden="true"
+        inert
         data-composer-mention-overlay
         class="composer-mention-overlay pointer-events-none absolute inset-0 z-0 min-h-[64px] max-h-[200px] overflow-hidden whitespace-pre-wrap break-words text-base text-foreground md:text-sm"
       >

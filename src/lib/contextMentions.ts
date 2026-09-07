@@ -93,6 +93,11 @@ export const activeContextMentions = (
 export const artifactMentionToken = (name: string, id: string) =>
   `@file:${tokenSlug(name) || "file"}--${id}`
 
+export const artifactMentionId = (value: string): string | null =>
+  value.match(
+    /(?:^|--)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
+  )?.[1] ?? null
+
 /** Case-insensitive subsequence search, with contiguous matches ranked first. */
 export const fuzzyFileScore = (query: string, value: string): number => {
   const needle = query.trim().toLocaleLowerCase()
