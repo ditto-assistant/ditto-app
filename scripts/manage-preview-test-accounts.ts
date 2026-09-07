@@ -420,7 +420,16 @@ async function provision(
   if (response.status === 404) return "unsupported"
   if (!response.ok)
     throw new Error("provision failed: " + response.status + " " + text)
-  return JSON.parse(text) as ProvisionResponse
+  // A backend without this route does not reliably 404: an older build answers
+  // an unmatched authenticated path with its 200 HTML shell, which used to fail
+  // the whole mint step on `JSON Parse error: Unrecognized token '<'` instead of
+  // degrading to Firebase-only logins. Anything that is not the JSON contract
+  // means the endpoint is not there.
+  try {
+    return JSON.parse(text) as ProvisionResponse
+  } catch {
+    return "unsupported"
+  }
 }
 
 interface GitHubComment {
