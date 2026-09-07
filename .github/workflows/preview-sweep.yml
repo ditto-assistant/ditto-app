@@ -1,0 +1,73 @@
+# Daily lifecycle sweep of ephemeral preview backends on prod-2.
+#
+# previewctl on the host has no GitHub credentials, so this workflow tells it
+# which PRs are still open (ditto-app `pr-N` previews; backend `be-N` previews
+# when a token for the backend repository is available) and asks it to retire
+# previews whose PR closed or whose generation is older than the TTL. The
+# PR-close cleanup job normally does this per PR; the sweep is the backstop for
+# the runs that never fired, which is how prod-2 reached 92% disk on 2026-09-07.
+#
+# Manual runs default to a dry run. See AGENTS.md "Preview lifecycle".
+name: Preview lifecycle sweep
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Report what would be retired without touching the host
+        type: boolean
+        default: true
+      ttl_days:
+        description: Retire previews whose current generation is older than this many days (1-90)
+        type: string
+        default: "14"
+      max_destroy:
+        description: Refuse a real sweep that would retire more previews than this (1-50)
+        type: string
+        default: "10"
+
+concurrency:
+  group: preview-sweep
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  sweep:
+    runs-on: [self-hosted]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - name: Collect open pull requests
+        id: open
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BACKEND_TOKEN: ${{ secrets.BACKEND_REPO_COMMENT_TOKEN }}
+        run: |
+          set -euo pipefail
+          frontend=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json number --jq '[.[].number]')
+          echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+          if [ -n "$BACKEND_TOKEN" ]; then
+            backend=$(GH_TOKEN="$BACKEND_TOKEN" gh pr list --repo ditto-assistant/backend --state open --limit 1000 --json number --jq '[.[].number]')
+          else
+            # Unknown open set: previewctl leaves be-N previews alone (TTL still applies).
+            backend=null
+          fi
+          echo "backend=$backend" >> "$GITHUB_OUTPUT"
+          echo "open ditto-app PRs: $frontend"
+          echo "open backend PRs: $backend"
+      - name: Sweep expired previews
+        env:
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+          SWEEP_OPEN_PRS: ${{ steps.open.outputs.frontend }}
+          SWEEP_OPEN_BACKEND_PRS: ${{ steps.open.outputs.backend }}
+          # Scheduled runs sweep for real; manual runs honour the dry_run input.
+          SWEEP_DRY_RUN: ${{ github.event_name == 'schedule' && 'false' || inputs.dry_run }}
+          SWEEP_TTL_DAYS: ${{ inputs.ttl_days || '14' }}
+          SWEEP_MAX_DESTROY: ${{ inputs.max_destroy || '10' }}
+        run: bun scripts/manage-preview-backend.ts sweep

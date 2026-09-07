@@ -28,12 +28,15 @@ import {
   backendPreviewAPIURL,
   backendPreviewName,
   backendPreviewShareURL,
+  buildSweepRequest,
+  describeSweep,
   isValidBackendBranch,
   parseBackendSelection,
   previewAPIURL,
   type PreviewKind,
   probeLane,
   stagingAppLoginURL,
+  type SweepResult,
 } from "./preview-backend"
 
 const action = process.argv[2]
@@ -126,6 +129,20 @@ function callPreviewHost(request: Record<string, unknown>): Manifest {
   } finally {
     rmSync(temp, { recursive: true, force: true })
   }
+}
+
+if (action === "sweep") {
+  // Lifecycle backstop (preview-sweep.yml). The coordinator holds no GitHub
+  // credentials, so the open-PR lists travel in the request; see AGENTS.md
+  // "Preview lifecycle".
+  const request = buildSweepRequest(process.env)
+  const result = callPreviewHost(request) as unknown as SweepResult
+  if (result.status !== "swept") throw new Error("Unexpected sweep response")
+  const report = describeSweep(result)
+  summarize(report.text)
+  console.log(JSON.stringify(result))
+  if (!report.ok) process.exit(1)
+  process.exit(0)
 }
 
 /** Backend-only preview: `be-<backend PR>` with no frontend build or link. */
@@ -256,7 +273,12 @@ if (action === "deploy" && selection.kind === "alias") {
   summarize("Backend: " + label + " at " + aliasAPIURL(selection.value))
   process.exit(0)
 }
-if (action !== "deploy" && action !== "link" && action !== "destroy") {
+if (
+  action !== "deploy" &&
+  action !== "link" &&
+  action !== "destroy" &&
+  action !== "sweep"
+) {
   throw new Error("Unsupported preview action")
 }
 // Production has nothing to link, and the shared QA lane must not be relinked

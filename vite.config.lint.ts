@@ -3,6 +3,7 @@ import { defineConfig } from "vitest/config"
 export default defineConfig({
   test: {
     environment: "node",
-    include: ["scripts/lint/**/*.test.ts"],
+    // Node-only tests for repository scripts (lint rules, preview tooling).
+    include: ["scripts/**/*.test.ts"],
   },
 })

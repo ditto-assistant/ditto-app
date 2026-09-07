@@ -194,6 +194,24 @@ text). `destroy` removes the lane and the Firebase users for scope `be<N>`.
 Concurrency is per backend PR, and a redeploy at the same backend commit keeps
 its database, as with `pr-N`.
 
+### Preview lifecycle
+
+Closing a frontend PR retires its `pr-N` backend (the `cleanup_backend` job),
+but that job does not always fire, and prod-2 refuses new previews below
+35 GiB free (each preview holds a ~10 GiB database). The backstop is
+`.github/workflows/preview-sweep.yml`: daily at 03:17 UTC it collects the open
+PR numbers (ditto-app for `pr-N`; backend via `BACKEND_REPO_COMMENT_TOKEN` for
+`be-N`) and runs `bun scripts/manage-preview-backend.ts sweep`, which asks the
+coordinator to retire previews whose PR is no longer open or whose current
+generation is older than 14 days. Lanes are never swept; previews that are not
+`ready` and databases no state file references are only reported. A live sweep
+refuses to retire more than `max_destroy` (default 10) previews at once.
+
+Run it by hand with `gh workflow run preview-sweep.yml -f dry_run=true` (the
+default) to see the plan in the job summary, then `-f dry_run=false` to apply.
+The host also logs a dry-run picture daily (`ditto-preview-sweep.timer`, infra);
+read it as the logs user: `journalctl -u ditto-preview-sweep`.
+
 ## Project Structure
 
 - **src/api/**: API client code and external service integrations

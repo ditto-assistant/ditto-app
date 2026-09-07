@@ -209,3 +209,171 @@ export async function probeLane(
     }
   }
 }
+
+// ---------------------------------------------------------------------------
+// Lifecycle sweep (preview-sweep.yml → previewctl action "sweep")
+// ---------------------------------------------------------------------------
+
+export const SWEEP_DEFAULT_TTL_DAYS = 14
+export const SWEEP_DEFAULT_MAX_DESTROY = 10
+
+export interface SweepRequest {
+  action: "sweep"
+  /** Open PR numbers per preview prefix; null = unknown, leave that prefix alone. */
+  open: { pr: number[] | null; be: number[] | null }
+  dry_run: boolean
+  ttl_days: number
+  max_destroy: number
+}
+
+function parseNumberList(
+  raw: string | undefined,
+  name: string
+): number[] | null {
+  if (raw === undefined || raw === "") throw new Error(name + " is required")
+  if (raw === "null") return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error(name + " must be a JSON array of PR numbers")
+  }
+  if (
+    !Array.isArray(parsed) ||
+    parsed.some((n) => typeof n !== "number" || !Number.isInteger(n) || n <= 0)
+  )
+    throw new Error(name + " must be a JSON array of positive integers")
+  return parsed as number[]
+}
+
+function parseBoundedInt(
+  raw: string | undefined,
+  name: string,
+  fallback: number,
+  min: number,
+  max: number
+): number {
+  if (raw === undefined || raw === "") return fallback
+  const value = Number(raw)
+  if (!Number.isInteger(value) || value < min || value > max)
+    throw new Error(name + " must be an integer between " + min + " and " + max)
+  return value
+}
+
+/**
+ * Build the coordinator request from the workflow environment. The frontend
+ * open-PR list is mandatory (a sweep that does not know which pr-N previews are
+ * live must not run); the backend list may be "null" when no token can read
+ * ditto-assistant/backend, in which case be-N previews are only TTL-swept.
+ */
+export function buildSweepRequest(
+  env: Record<string, string | undefined>
+): SweepRequest {
+  const pr = parseNumberList(env.SWEEP_OPEN_PRS, "SWEEP_OPEN_PRS")
+  if (pr === null)
+    throw new Error("SWEEP_OPEN_PRS must list the open ditto-app PRs")
+  const be =
+    env.SWEEP_OPEN_BACKEND_PRS === undefined ||
+    env.SWEEP_OPEN_BACKEND_PRS === ""
+      ? null
+      : parseNumberList(env.SWEEP_OPEN_BACKEND_PRS, "SWEEP_OPEN_BACKEND_PRS")
+  const dryRaw = env.SWEEP_DRY_RUN ?? "true"
+  if (dryRaw !== "true" && dryRaw !== "false")
+    throw new Error("SWEEP_DRY_RUN (dry_run) must be true or false")
+  return {
+    action: "sweep",
+    open: { pr, be },
+    dry_run: dryRaw === "true",
+    ttl_days: parseBoundedInt(
+      env.SWEEP_TTL_DAYS,
+      "ttl_days",
+      SWEEP_DEFAULT_TTL_DAYS,
+      1,
+      90
+    ),
+    max_destroy: parseBoundedInt(
+      env.SWEEP_MAX_DESTROY,
+      "max_destroy",
+      SWEEP_DEFAULT_MAX_DESTROY,
+      1,
+      50
+    ),
+  }
+}
+
+export interface SweepEntry {
+  name: string
+  reason: string
+  age_days?: number | null
+  sha?: string
+  error?: string
+}
+
+export interface SweepResult {
+  status?: string
+  dry_run: boolean
+  planned: SweepEntry[]
+  destroyed: SweepEntry[]
+  failed: SweepEntry[]
+  attention: SweepEntry[]
+  orphan_databases: string[]
+  over_limit: boolean
+  disk_free_after?: number
+  disk_min_free?: number
+  [key: string]: unknown
+}
+
+function gib(bytes: number | undefined): string {
+  return bytes === undefined ? "?" : String(Math.floor(bytes / 1024 ** 3))
+}
+
+function line(entry: SweepEntry): string {
+  const age =
+    entry.age_days === null || entry.age_days === undefined
+      ? ""
+      : ", " + entry.age_days + "d"
+  const sha = entry.sha ? " " + entry.sha : ""
+  const error = entry.error ? " — " + entry.error : ""
+  return (
+    "- `" + entry.name + "`" + sha + " (" + entry.reason + age + ")" + error
+  )
+}
+
+/** Markdown for the job summary; ok=false when a retirement failed or the plan exceeded max_destroy. */
+export function describeSweep(result: SweepResult): {
+  ok: boolean
+  text: string
+} {
+  const mode = result.dry_run ? "dry run" : "live"
+  const parts = [
+    "### Preview lifecycle sweep (" + mode + ")",
+    result.disk_free_after !== undefined
+      ? gib(result.disk_free_after) +
+        " GiB free after the sweep (deploys refuse below " +
+        gib(result.disk_min_free) +
+        " GiB)."
+      : "",
+    result.over_limit
+      ? "**Refused:** the plan exceeds max_destroy; inspect the list and rerun with a higher limit if it is right."
+      : "",
+    "**" +
+      (result.dry_run ? "Would retire" : "Retired") +
+      ":** " +
+      (result.dry_run ? result.planned : result.destroyed).length,
+    ...(result.dry_run ? result.planned : result.destroyed).map(line),
+    result.failed.length ? "**Failed:** " + result.failed.length : "",
+    ...result.failed.map(line),
+    result.attention.length
+      ? "**Needs attention (not touched):** " + result.attention.length
+      : "",
+    ...result.attention.map(line),
+    result.orphan_databases.length
+      ? "**Databases no state references (not touched):** " +
+        result.orphan_databases.map((d) => "`" + d + "`").join(", ")
+      : "",
+  ]
+  return {
+    ok: result.failed.length === 0 && !result.over_limit,
+    text: parts.filter(Boolean).join("\n"),
+  }
+}
