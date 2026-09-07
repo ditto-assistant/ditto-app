@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
 /**
  * Verifies Settings → Models shows the unified model picker (full catalog, no
- * provider tabs or Ditto Picks) in simulator mode and keeps scroll on select.
+ * provider tabs or Ditto Picks) in simulator mode and keeps scroll on select,
+ * then opens the agent editor and checks its collapsible Model section mounts
+ * the same picker in the compact variant.
  * Requires: bun run simulator (http://127.0.0.1:3000)
  */
 import { chromium } from "playwright"
@@ -154,8 +156,139 @@ async function main() {
     throw new Error("Selecting a model re-created the model rows")
   }
 
-  await browser.close()
   console.log("✓ Settings → Models shows full OpenRouter catalog")
+
+  await checkAgentEditorModelSection(page)
+
+  await browser.close()
+}
+
+/**
+ * The agent editor (sidebar → New Agent) renders the compact ModelPicker
+ * inside a collapsed "Model" section. Reaching the sidebar depends on the
+ * simulator layout, so the step is skipped (not failed) when no New Agent
+ * trigger is visible; once the editor is open the assertions are strict.
+ */
+async function checkAgentEditorModelSection(page: import("playwright").Page) {
+  // Leave Settings so the sidebar is interactive again.
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(500)
+  const closeSettings = page.getByRole("button", { name: /^(Close|Back)$/i })
+  if (
+    await closeSettings
+      .first()
+      .isVisible({ timeout: 1000 })
+      .catch(() => false)
+  ) {
+    await closeSettings.first().click()
+    await page.waitForTimeout(500)
+  }
+
+  const newAgent = page
+    .getByRole("button", { name: /^New Agent$/i })
+    .or(page.locator("button[title='New agent'], button[title='New Agent']"))
+    .or(page.locator("[data-modal-return-focus-default='true']"))
+  if (
+    !(await newAgent
+      .first()
+      .isVisible({ timeout: 5000 })
+      .catch(() => false))
+  ) {
+    await page.screenshot({ path: "/tmp/sim-agent-editor-skip.png" })
+    console.log(
+      "· Skipping agent editor check: no New Agent trigger visible in the simulator layout"
+    )
+    return
+  }
+  await newAgent.first().click()
+
+  const section = page.locator("[data-testid='agent-model-section']")
+  await section.waitFor({ state: "visible", timeout: 10000 })
+  const toggle = section.getByRole("button", { name: /^Model/ })
+  if ((await toggle.getAttribute("aria-expanded")) !== "false") {
+    throw new Error("Agent editor Model section should start collapsed")
+  }
+  if ((await section.locator("[data-model-picker]").count()) !== 0) {
+    throw new Error("Agent editor should not mount the picker while collapsed")
+  }
+  const summary = await section
+    .locator("[data-testid='agent-model-summary']")
+    .innerText()
+  console.log("Agent editor model summary:", summary)
+  if (!summary.trim()) {
+    throw new Error("Agent editor should summarise the inherited Main model")
+  }
+
+  await toggle.click()
+  const picker = section.locator("[data-model-picker='compact']")
+  await picker.waitFor({ state: "visible", timeout: 10000 })
+  await section.getByPlaceholder("Search models").waitFor({
+    state: "visible",
+    timeout: 10000,
+  })
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(
+        "[data-testid='agent-model-section'] [data-testid='model-row']"
+      ).length >= 3,
+    undefined,
+    { timeout: 20000 }
+  )
+  const agentRows = await section.locator("[data-testid='model-row']").count()
+  const hasRouting =
+    (await section.locator("[data-routing-spectrum]").count()) > 0
+  const hasFusion = (await section.locator("[data-fusion-toggle]").count()) > 0
+  console.log("Agent editor picker:", { agentRows, hasRouting, hasFusion })
+  if (!hasRouting || !hasFusion) {
+    throw new Error(
+      "Agent editor picker should expose the full feature set (routing, fusion)"
+    )
+  }
+
+  // Picking a model is a local draft until the form is saved: the summary
+  // follows the selection (nothing is persisted yet). Some catalog entries
+  // gate selection behind a data-policy / expensive-model confirmation.
+  const targetRow = section
+    .locator("[data-testid='model-row']:not([data-selected])")
+    .first()
+  const targetButton = targetRow.locator("button[data-model-name]").first()
+  const targetName = await targetButton.getAttribute("data-model-name")
+  await targetButton.click()
+  // isVisible does not wait; the Model Data Policy / expensive-model dialog
+  // opens a frame after the click.
+  const confirm = page.getByRole("button", { name: /^Use model$/i })
+  const confirmShown = await confirm
+    .waitFor({ state: "visible", timeout: 1500 })
+    .then(() => true)
+    .catch(() => false)
+  if (confirmShown) {
+    await confirm.click()
+  }
+  const summaryLocator = section.locator("[data-testid='agent-model-summary']")
+  await page
+    .waitForFunction(
+      (expected) => {
+        const text = document
+          .querySelector("[data-testid='agent-model-summary']")
+          ?.textContent?.trim()
+        return !!text && !!expected && expected.endsWith(text)
+      },
+      targetName,
+      { timeout: 5000 }
+    )
+    .catch(() => {})
+  const summaryAfter = await summaryLocator.innerText()
+  console.log("Agent editor draft:", { targetName, summaryAfter })
+  if (targetName && !targetName.endsWith(summaryAfter.trim())) {
+    await page.screenshot({ path: "/tmp/sim-agent-editor-fail.png" })
+    throw new Error(
+      `Agent editor summary should follow the draft selection (${targetName} vs ${summaryAfter})`
+    )
+  }
+  await page.keyboard.press("Escape")
+  console.log(
+    "✓ Agent editor mounts the compact ModelPicker in its Model section"
+  )
 }
 
 main().catch((error) => {
