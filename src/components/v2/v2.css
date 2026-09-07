@@ -18507,15 +18507,82 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
    Settings as a fixed secondary destination. */
 @media (min-width: 1024px) {
   .v2-product-shell {
-    grid-template-columns: clamp(292px, 22vw, 316px) minmax(0, 1fr);
+    grid-template-columns:
+      var(--v2-desktop-sidebar-width, clamp(292px, 22vw, 316px))
+      minmax(0, 1fr);
   }
 
   .v2-product-shell.is-desktop-rail-only {
     grid-template-columns: 64px minmax(0, 1fr);
   }
 
+  /* `position: relative` is load-bearing: the resize handle below is absolutely
+     positioned against this panel. */
   .v2-desktop-sidebar {
+    position: relative;
     border-radius: 0 var(--v2-radius-panel) var(--v2-radius-panel) 0;
+  }
+
+  /* Drag handle on the panel's trailing edge. The hit area is far wider than
+     the hairline it paints so the grab target clears the pointer-accuracy
+     floor, and it stays inside the panel because `.v2-desktop-sidebar` clips
+     its overflow. The panel's z-index keeps it above the stage, which the
+     workspace edge pulls back over this seam (V2DesktopWorkspaceEdge.css). */
+  .v2-desktop-sidebar-resizer {
+    position: absolute;
+    z-index: 3;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 11px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  .v2-desktop-sidebar-resizer::after {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    bottom: 0;
+    width: 2px;
+    border-radius: 2px;
+    background: var(--v2-action);
+    content: "";
+    opacity: 0;
+    transform: translateX(-50%);
+    transition: opacity 120ms ease;
+  }
+
+  .v2-desktop-sidebar-resizer:hover::after,
+  .v2-product-shell.is-desktop-sidebar-resizing
+    .v2-desktop-sidebar-resizer::after {
+    opacity: 0.72;
+  }
+
+  /* The panel clips its overflow, so a focus outline would only paint three of
+     its four sides. The bar itself is the focus indicator instead: opaque and
+     wider than the hover state. */
+  .v2-desktop-sidebar-resizer:focus-visible {
+    outline: none;
+  }
+
+  .v2-desktop-sidebar-resizer:focus-visible::after {
+    width: 4px;
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .v2-desktop-sidebar-resizer::after {
+      transition: none;
+    }
+  }
+
+  /* A drag that crosses the stage must not select chat text or flip the
+     cursor back to the caret over the message list. */
+  .v2-product-shell.is-desktop-sidebar-resizing,
+  .v2-product-shell.is-desktop-sidebar-resizing * {
+    cursor: col-resize !important;
+    user-select: none !important;
   }
 
   .v2-desktop-sidebar-layout {

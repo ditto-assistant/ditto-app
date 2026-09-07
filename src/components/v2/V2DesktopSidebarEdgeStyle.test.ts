@@ -24,7 +24,7 @@ describe("V2 desktop sidebar edge contract", () => {
       /\.v2-desktop-sidebar \{\s*margin-block: -8px;\s*border-radius: 0 var\(--v2-radius-panel\) var\(--v2-radius-panel\) 0;/
     )
     expect(desktopNavigationStyles).toMatch(
-      /\.v2-desktop-sidebar \{\s*border-radius: 0 var\(--v2-radius-panel\) var\(--v2-radius-panel\) 0;/
+      /\.v2-desktop-sidebar \{\s*position: relative;\s*border-radius: 0 var\(--v2-radius-panel\) var\(--v2-radius-panel\) 0;/
     )
   })
 })
