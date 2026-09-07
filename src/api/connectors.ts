@@ -338,6 +338,10 @@ export const ConnectorThreadReadStateSchema = z.object({
   sessionId: z.string(),
   provider: z.string(),
   unreadCount: z.number().int().nonnegative(),
+  // When the CONVERSATION last moved: newest message, edit, or reaction change.
+  // The session row's updatedAt is row bookkeeping and drifts hours ahead of
+  // anything a person did, which is why the sidebar reads this instead.
+  lastActivityAt: z.string().optional().default(""),
 })
 export type ConnectorThreadReadState = z.infer<
   typeof ConnectorThreadReadStateSchema

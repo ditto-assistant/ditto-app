@@ -190,14 +190,18 @@
 }
 
 .v2-connector-attachment,
+/* A button now (it opens the viewer, it does not navigate), so it has to shed
+   the button chrome and keep the thumbnail's own shape. */
 .v2-connector-attachment-image-link {
   display: block;
   max-width: min(320px, 100%);
-}
-
-.v2-connector-attachment-image-link {
+  padding: 0;
+  border: none;
+  background: none;
   border-radius: 14px;
   outline-offset: 3px;
+  cursor: zoom-in;
+  appearance: none;
 }
 
 .v2-connector-attachment-video {

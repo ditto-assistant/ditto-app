@@ -21,6 +21,8 @@ import V2ConnectorChatSurface, {
 } from "./V2ConnectorChatSurface"
 
 const mocks = vi.hoisted(() => ({
+  setMediaUrl: vi.fn(),
+  openModal: vi.fn(),
   threadSend: vi.fn(),
   threadReact: vi.fn(),
   threadEdit: vi.fn(),
@@ -124,6 +126,21 @@ vi.mock("@/hooks/useConnectorDittoChat", () => ({
 
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => true,
+}))
+
+// The surface opens media in the app's viewer (a modal over the thread) rather
+// than navigating to a new tab; the providers for both live in FullApp.
+vi.mock("@/hooks/useImageViewer", () => ({
+  useMediaViewer: () => ({
+    mediaUrl: () => "",
+    setMediaUrl: mocks.setMediaUrl,
+  }),
+}))
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { imageViewer: "imageViewer" },
+  useModal: () => ({
+    createOpenHandler: (id: string) => () => mocks.openModal(id),
+  }),
 }))
 
 vi.mock("@/components/connectors/ConnectorLogo", () => ({
@@ -243,6 +260,19 @@ describe("V2ConnectorChatSurface attachments", () => {
       "/api/v5/users/u/connector-threads/t/messages/1/attachments/0",
       expect.any(AbortSignal)
     )
+
+    // Tapping a chat photo opens it in the app's viewer, over the thread —
+    // not in a new tab, which loses the reader's place in the conversation.
+    fireEvent.click(
+      screen.getByRole("button", { name: "Open image attachment" })
+    )
+    expect(mocks.setMediaUrl).toHaveBeenCalledWith("blob:telegram-photo")
+    expect(mocks.openModal).toHaveBeenCalledWith("imageViewer")
+    expect(
+      document.querySelector(
+        'a[target="_blank"].v2-connector-attachment-image-link'
+      )
+    ).toBeNull()
 
     view.unmount()
     expect(revokeObjectURL).toHaveBeenCalledWith("blob:telegram-photo")

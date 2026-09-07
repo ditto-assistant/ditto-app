@@ -344,3 +344,66 @@ describe("buildV2ChatContacts", () => {
     expect(contacts[0].conversations).toHaveLength(1)
   })
 })
+
+// "Active Sep 6" on a chat nobody had posted in for days: the row's updatedAt
+// is bookkeeping (raw-buffer counting, compaction, shell upserts all touch it),
+// so a connector conversation reads its date from real activity instead.
+describe("connector thread activity", () => {
+  const connectorSession = (id: string, updatedAt: string): Session =>
+    ({
+      id,
+      type: "external",
+      title: "Ditto Marketing/Content",
+      status: "active",
+      pinned: false,
+      metadata: {
+        source: "telegram",
+        provider: "telegram",
+        logoKey: "telegram",
+        connector: "Telegram",
+        chat: "Ditto Marketing/Content",
+      },
+      createdAt: "2026-09-01T09:00:00Z",
+      updatedAt,
+    }) as Session
+
+  it("prefers reported activity over the thread row's timestamp", () => {
+    const sessions = [
+      connectorSession("external:telegram-1", "2026-09-06T23:53:00Z"),
+    ]
+    const contacts = buildV2ChatContacts(
+      sessions,
+      [],
+      () => "2026-09-03T21:17:00Z"
+    )
+    const telegram = contacts.find((contact) => contact.provider === "telegram")
+    expect(telegram?.conversations[0].updatedAt).toBe("2026-09-03T21:17:00Z")
+  })
+
+  it("falls back to the row when the backend reports nothing", () => {
+    const sessions = [
+      connectorSession("external:telegram-1", "2026-09-06T23:53:00Z"),
+    ]
+    const contacts = buildV2ChatContacts(sessions, [], () => undefined)
+    const telegram = contacts.find((contact) => contact.provider === "telegram")
+    expect(telegram?.conversations[0].updatedAt).toBe("2026-09-06T23:53:00Z")
+  })
+
+  it("orders and dates the contact from the newest real activity", () => {
+    const activity: Record<string, string> = {
+      "external:telegram-quiet": "2026-09-01T10:00:00Z",
+      "external:telegram-busy": "2026-09-06T18:30:00Z",
+    }
+    const sessions = [
+      connectorSession("external:telegram-quiet", "2026-09-06T23:53:00Z"),
+      connectorSession("external:telegram-busy", "2026-09-06T23:53:00Z"),
+    ]
+    const contacts = buildV2ChatContacts(sessions, [], (id) => activity[id])
+    const telegram = contacts.find((contact) => contact.provider === "telegram")
+    expect(telegram?.conversations.map((c) => c.id)).toEqual([
+      "external:telegram-busy",
+      "external:telegram-quiet",
+    ])
+    expect(telegram?.updatedAt).toBe("2026-09-06T18:30:00Z")
+  })
+})
