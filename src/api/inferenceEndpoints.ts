@@ -201,6 +201,26 @@ export const InferenceSavingsLineSchema = z.object({
   tokensSaved: z.number().default(0),
   usdSaved: z.number().default(0),
 })
+// Derived read-time characterisation of how much longer coding sessions can run
+// given the context Ditto reclaimed over the window (compaction, result/tool
+// compression, memory ledger, precompaction). estimatedTurnsAdded =
+// reclaimedContextTokens / tokensPerTurn, where tokensPerTurn is the endpoint's
+// OWN observed average prompt size (observedTokensPerTurn) when it has recorded
+// turns (usingObserved), else the estTokensPerTurn heuristic. percentLonger
+// expresses the added turns as a share of the turns actually run over the window
+// (estimatedTurnsAdded / observedTurns * 100) — "your sessions run ~15% longer".
+export const SessionLongevitySchema = z.object({
+  reclaimedContextTokens: z.number().default(0),
+  estimatedTurnsAdded: z.number().default(0),
+  tokensPerTurn: z.number().default(20000),
+  estTokensPerTurn: z.number().default(20000),
+  observedTokensPerTurn: z.number().default(0),
+  usingObserved: z.boolean().default(false),
+  observedTurns: z.number().default(0),
+  observedSessions: z.number().default(0),
+  tracedTurns: z.number().default(0),
+  percentLonger: z.number().default(0),
+})
 export const InferenceSavingsSchema = z.object({
   windowDays: z.number().default(30),
   requests: z.number().default(0),
@@ -209,6 +229,18 @@ export const InferenceSavingsSchema = z.object({
   usdBilled: z.number().default(0),
   savedShare: z.number().default(0),
   byStrategy: z.array(InferenceSavingsLineSchema).default([]),
+  sessionLongevity: SessionLongevitySchema.default({
+    reclaimedContextTokens: 0,
+    estimatedTurnsAdded: 0,
+    tokensPerTurn: 20000,
+    estTokensPerTurn: 20000,
+    observedTokensPerTurn: 0,
+    usingObserved: false,
+    observedTurns: 0,
+    observedSessions: 0,
+    tracedTurns: 0,
+    percentLonger: 0,
+  }),
 })
 export type InferenceSavings = z.infer<typeof InferenceSavingsSchema>
 

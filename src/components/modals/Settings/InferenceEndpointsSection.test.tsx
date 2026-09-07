@@ -135,6 +135,18 @@ vi.mock("@/lib/useDittoQuery", () => ({
               usdSaved: 0.4,
             },
           ],
+          sessionLongevity: {
+            reclaimedContextTokens: 50000,
+            estimatedTurnsAdded: 3,
+            tokensPerTurn: 16000,
+            estTokensPerTurn: 20000,
+            observedTokensPerTurn: 16000,
+            usingObserved: true,
+            observedTurns: 20,
+            observedSessions: 4,
+            tracedTurns: 18,
+            percentLonger: 15,
+          },
         }
       if (url.includes("/traces")) return undefined
       return {
@@ -421,5 +433,10 @@ describe("InferenceEndpointsSection tier limits", () => {
     const card = await screen.findByTestId("inference-savings")
     expect(card.textContent).toMatch(/Ditto saved \$0\.420 of \$1\.50 \(28%\)/)
     expect(card.textContent).toMatch(/Compressed tool descriptions/)
+    expect(card.textContent).toMatch(/Rerouted to a cheaper model/)
+    const longevity = await screen.findByTestId("inference-session-longevity")
+    expect(longevity.textContent).toMatch(/about\s*15\s*%\s*longer/)
+    expect(longevity.textContent).toMatch(/3\s*more turns/)
+    expect(longevity.textContent).toMatch(/measured on your own turns/)
   })
 })

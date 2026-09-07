@@ -613,10 +613,11 @@ const EndpointTraces: Component<{ endpoint: InferenceEndpoint }> = (props) => {
 
 /** Editable settings for one endpoint. */
 const SAVING_LABELS: Record<string, string> = {
-  kind_route: "Cheaper model for harness prompts",
+  kind_route: "Rerouted to a cheaper model",
   provider_discount: "Provider discount vs list price",
   tool_compression: "Compressed tool descriptions",
   context_compaction: "Compacted old tool results",
+  result_compression: "Compressed tool results",
   precompaction: "Compactions served from snapshots",
   memory_ledger: "Recall skipped on tool rounds",
 }
@@ -667,6 +668,59 @@ const SavingsCard: Component<{ endpointId: string }> = (props) => {
                 )}
               </For>
             </ul>
+          </Show>
+          <Show
+            when={
+              d().sessionLongevity.estimatedTurnsAdded >= 1 ||
+              d().sessionLongevity.percentLonger >= 1
+            }
+          >
+            {(() => {
+              const sl = () => d().sessionLongevity
+              const reclaimedK = () =>
+                Math.round(sl().reclaimedContextTokens / 1000)
+              const perTurnK = () => Math.round(sl().tokensPerTurn / 1000)
+              const moreTurns = () => Math.round(sl().estimatedTurnsAdded)
+              const pctLonger = () => Math.round(sl().percentLonger)
+              return (
+                <div
+                  class="mt-1 border-t border-border/60 pt-1.5 text-xs text-muted-foreground"
+                  data-testid="inference-session-longevity"
+                  title={
+                    sl().usingObserved
+                      ? `Measured from your own traffic: ${reclaimedK()}k context tokens reclaimed ÷ ~${perTurnK()}k tokens/turn (your average over ${sl().tracedTurns} recorded turns), across ${sl().observedTurns} turns in ${sl().observedSessions} sessions`
+                      : `Estimated: ${reclaimedK()}k context tokens reclaimed ÷ ~${perTurnK()}k tokens/turn (heuristic — record traces to measure your own turns)`
+                  }
+                >
+                  <Show
+                    when={sl().percentLonger >= 1}
+                    fallback={
+                      <T>
+                        Reclaimed context kept sessions going about{" "}
+                        <Var>{moreTurns()}</Var> more turns
+                      </T>
+                    }
+                  >
+                    <span class="font-medium text-foreground">
+                      <T>
+                        Your sessions run about <Var>{pctLonger()}</Var>% longer
+                      </T>
+                    </span>{" "}
+                    <T>
+                      — roughly <Var>{moreTurns()}</Var> more turns of headroom
+                    </T>
+                  </Show>
+                  <Show when={sl().usingObserved}>
+                    <span class="ml-1 opacity-80">
+                      <T>
+                        · measured on your own turns (~<Var>{perTurnK()}</Var>k
+                        tokens each)
+                      </T>
+                    </span>
+                  </Show>
+                </div>
+              )
+            })()}
           </Show>
         </div>
       )}
@@ -752,9 +806,11 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
     const kinds = new Set<string>(Object.keys(kindRoutes()))
     for (const m of seenModels())
       for (const k of Object.keys(m.kinds)) kinds.add(k)
-    return KIND_ORDER.filter((k) => kinds.has(k)).concat(
-      [...kinds].filter((k) => !KIND_ORDER.includes(k)).sort()
-    )
+    // Only routable archetypes get a selector. Legacy/non-routable kinds
+    // (title, auto_review, …) that appear in observed traffic must not be
+    // rendered — the backend rejects a kindRoutes map with any non-routable
+    // key, so surfacing one here produced a 400 on save.
+    return KIND_ORDER.filter((k) => kinds.has(k))
   })
   const [routingMode, setRoutingMode] = createSignal<InferenceRoutingMode>(
     props.endpoint.routingMode
@@ -822,7 +878,13 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
         modelRoutes: routes(),
         modelMode: modelMode(),
         billingMode: billingMode(),
-        kindRoutes: kindRoutes(),
+        // Only send routable archetypes; a stale non-routable key from older
+        // stored state would otherwise be rejected by the backend.
+        kindRoutes: Object.fromEntries(
+          Object.entries(kindRoutes()).filter(([kind]) =>
+            KIND_ORDER.includes(kind)
+          )
+        ),
         routingMode: routingMode(),
         contextCompaction: contextCompaction(),
         precompactAtTokens: precompactAtTokens(),
