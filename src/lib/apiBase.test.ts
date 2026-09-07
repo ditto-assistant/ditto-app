@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest"
 import {
+  DEV_API_BASE_LOCAL_STORAGE_KEY,
   DEV_API_BASE_OPTIONS,
   getBuildAPIBaseURL,
   getDefaultAPIBaseURL,
+  getDevAPIBaseOptionByURL,
   getShareBaseURL,
+  hydrateDevAPIBaseURLFromQuery,
   isBuildAPIBasePinned,
   isDevAPIBaseSelectionEnabled,
   isDevSettingsTabVisible,
@@ -302,5 +305,77 @@ describe("apiBase", () => {
         "http://localhost:3400"
       )
     ).toBe("https://staging-share.heyditto.ai/s/share-789")
+  })
+})
+
+describe("backend-only preview hosts (be-N)", () => {
+  const url = "https://be-2443-api.heyditto.ai"
+
+  it("accepts be-N-api wherever pr-N-api is accepted", () => {
+    expect(normalizeDevAPIBaseURL(url)).toBe(url)
+    expect(normalizeDevAPIBaseURL("be-2443-api.heyditto.ai")).toBe(url)
+    expect(normalizeDevAPIBaseURL(url + "/")).toBe(url)
+    expect(normalizeDevAPIBaseURL("http://be-2443-api.heyditto.ai")).toBeNull()
+    expect(normalizeDevAPIBaseURL("https://be-0-api.heyditto.ai")).toBeNull()
+    expect(
+      normalizeDevAPIBaseURL("https://be-2443-api.heyditto.ai.evil.test")
+    ).toBeNull()
+    expect(
+      normalizeDevAPIBaseURL("https://be-2443-share.heyditto.ai")
+    ).toBeNull()
+  })
+
+  it("derives the be-N option and share host", () => {
+    expect(getDevAPIBaseOptionByURL(url)).toMatchObject({
+      id: "be-2443",
+      label: "Backend PR 2443",
+      host: "be-2443-api.heyditto.ai",
+      shareHost: "be-2443-share.heyditto.ai",
+      shareUrl: "https://be-2443-share.heyditto.ai",
+      queryValue: url,
+    })
+    expect(
+      getDevAPIBaseOptionByURL("https://pr-2443-api.heyditto.ai")?.id
+    ).toBe("pr-2443")
+    expect(getShareBaseURL(url)).toBe("https://be-2443-share.heyditto.ai")
+    expect(getShareBaseURL(url, "https://be-2443-share.heyditto.ai/x")).toBe(
+      "https://be-2443-share.heyditto.ai"
+    )
+  })
+
+  it("reads the staging-app login link as written in the PR comment", () => {
+    // Unencoded, as rendered by scripts/preview-backend.ts stagingAppLoginURL.
+    expect(readDevAPIBaseURLFromSearch("?apiBase=" + url)).toBe(url)
+    expect(
+      readDevAPIBaseURLFromSearch("?apiBase=" + encodeURIComponent(url))
+    ).toBe(url)
+    expect(
+      readDevAPIBaseURLFromSearch("?x=1&dittoApiBase=be-2443-api.heyditto.ai")
+    ).toBe(url)
+  })
+
+  it("is honoured by unpinned production and staging builds (staging-app)", () => {
+    // staging-app.heyditto.ai serves an unpinned build, so the override wins
+    // there; a build pinned with VITE_DITTO_BACKEND_ALIAS would ignore it.
+    expect(isDevAPIBaseSelectionEnabled("production")).toBe(true)
+    expect(isDevAPIBaseSelectionEnabled("staging")).toBe(true)
+    expect(isDevAPIBaseSelectionEnabled("staging", "staging-4")).toBe(false)
+    // A be-N host can only be reached through the override, never compiled in
+    // as a production build alias.
+    expect(getBuildAPIBaseURL("production", url)).toBeNull()
+  })
+
+  it("persists ?apiBase= from the first load into localStorage", () => {
+    window.localStorage.removeItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
+    window.history.replaceState({}, "", "/login?apiBase=" + url)
+    try {
+      hydrateDevAPIBaseURLFromQuery()
+      expect(window.localStorage.getItem(DEV_API_BASE_LOCAL_STORAGE_KEY)).toBe(
+        url
+      )
+    } finally {
+      window.localStorage.removeItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
+      window.history.replaceState({}, "", "/")
+    }
   })
 })

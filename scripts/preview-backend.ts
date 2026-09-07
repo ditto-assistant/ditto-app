@@ -45,29 +45,74 @@ export function parseBackendSelection(title: string): BackendSelection {
   if (backendAliases.has(value.toLowerCase())) {
     return { kind: "alias", value: value.toLowerCase() }
   }
-  // Deliberately narrower than git check-ref-format. The host also validates
-  // against refs/heads and resolves to an exact commit before it builds.
-  if (
-    !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(value) ||
-    value.includes("..") ||
-    value.includes("//") ||
-    value
-      .split("/")
-      .some(
-        (part) =>
-          !part ||
-          part.startsWith(".") ||
-          part.endsWith(".") ||
-          part.endsWith(".lock")
-      )
-  )
+  if (!isValidBackendBranch(value))
     throw new Error("Invalid backend branch in PR title")
   return { kind: "branch", value }
 }
 
-export function previewAPIURL(pr: number) {
+/**
+ * Deliberately narrower than git check-ref-format. The host also validates
+ * against refs/heads and resolves to an exact commit before it builds.
+ */
+export function isValidBackendBranch(value: string): boolean {
+  return (
+    /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(value) &&
+    !value.includes("..") &&
+    !value.includes("//") &&
+    value
+      .split("/")
+      .every(
+        (part) =>
+          part &&
+          !part.startsWith(".") &&
+          !part.endsWith(".") &&
+          !part.endsWith(".lock")
+      )
+  )
+}
+
+function assertPRNumber(pr: number) {
   if (!Number.isSafeInteger(pr) || pr <= 0) throw new Error("Invalid PR number")
+}
+
+export function previewAPIURL(pr: number) {
+  assertPRNumber(pr)
   return "https://pr-" + pr + "-api.heyditto.ai"
+}
+
+/**
+ * Backend-only previews. A backend PR N gets its own lane `be-N` on prod-2 —
+ * the same coordinator, snapshot restore and DNS as a frontend-driven `pr-N`
+ * preview, minus the Firebase build: QA drives it from the already-published
+ * staging frontend with `?apiBase=<api url>` on first load. Keep the hostname
+ * shapes in sync with src/lib/apiBase.ts, which must accept them as overrides.
+ */
+export type PreviewKind = "frontend" | "backend"
+
+export const STAGING_APP_URL = "https://staging-app.heyditto.ai"
+
+export function backendPreviewName(pr: number) {
+  assertPRNumber(pr)
+  return "be-" + pr
+}
+
+export function backendPreviewAPIURL(pr: number) {
+  return "https://" + backendPreviewName(pr) + "-api.heyditto.ai"
+}
+
+export function backendPreviewShareURL(pr: number) {
+  return "https://" + backendPreviewName(pr) + "-share.heyditto.ai"
+}
+
+/**
+ * The link QA opens. The query must be on the FIRST navigation: the app reads
+ * `?apiBase=` at boot, stores it in localStorage for that origin and talks to
+ * that backend until another `?apiBase=` (e.g. `prod`) replaces it. Left
+ * unencoded on purpose so the link stays readable in a PR comment; `:` and `/`
+ * are legal in a query value and URLSearchParams round-trips them.
+ */
+export function stagingAppLoginURL(apiURL: string) {
+  return STAGING_APP_URL + "/login?apiBase=" + apiURL
 }
 
 /** Compatibility lane hostnames; lane 1 keeps the historical unsuffixed name. */

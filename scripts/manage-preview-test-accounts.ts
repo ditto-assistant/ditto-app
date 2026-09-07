@@ -10,9 +10,18 @@
  * balance and seeded memories via POST /api/v2/users/{uid}/preview-test-account.
  * It then upserts a sticky PR comment with the credentials.
  *
- * Environment: PR_NUMBER, PR_BODY, API_URL, PREVIEW_URL, BACKEND_BRANCH,
- * FIREBASE_SERVICE_ACCOUNT (JSON), FIREBASE_WEB_API_KEY,
+ * Environment: PR_NUMBER, PR_BODY, API_URL (or API_BASE_URL), PREVIEW_URL,
+ * BACKEND_BRANCH, FIREBASE_SERVICE_ACCOUNT (JSON), FIREBASE_WEB_API_KEY,
  * PREVIEW_TEST_ACCOUNT_SECRET, GITHUB_TOKEN, GITHUB_REPOSITORY.
+ *
+ * Backend-only previews (`be-N` lanes, see .github/workflows/backend-preview.yml)
+ * set PREVIEW_SCOPE=be<N> so accounts become `be<N>-<handle>@...` with uid
+ * `preview-be<N>-<handle>` and a password derived from the secret + `be<N>`;
+ * LOGIN_URL (defaults to the staging frontend with `?apiBase=<API_BASE_URL>`);
+ * and COMMENT_REPO/COMMENT_PR/COMMENT_TOKEN to post the sticky comment on the
+ * backend PR. Without a token that can write there, the markdown goes to
+ * stdout, the job summary (password redacted) and PREVIEW_ACCOUNTS_COMMENT_FILE
+ * for upload as an artifact.
  *
  *   bun run test-accounts:local      # == seed --local
  *
@@ -33,13 +42,15 @@ import {
   writeFileSync,
 } from "node:fs"
 import { homedir, userInfo } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
+import { stagingAppLoginURL } from "./preview-backend"
 import {
   accountScope,
   COMMENT_MARKER,
   decodeCommentState,
   deriveAccounts,
   type DerivedAccount,
+  isBackendPreviewScope,
   type ProvisionOutcome,
   prScope,
   renderComment,
@@ -111,9 +122,61 @@ function applyLocalDefaults() {
   }
 }
 
+/**
+ * `pr<N>` for a frontend PR preview, `be<N>` for a backend-only preview
+ * (PREVIEW_SCOPE=be<N>), `local-<user>` for a developer's backend.
+ */
 function currentScope(): string {
-  if (process.env.ACCOUNT_SCOPE) return accountScope(process.env.ACCOUNT_SCOPE)
+  const explicit = process.env.PREVIEW_SCOPE ?? process.env.ACCOUNT_SCOPE
+  if (explicit) return accountScope(explicit)
   return prScope(Number(required("PR_NUMBER")))
+}
+
+/**
+ * Where the sticky comment goes. Frontend previews comment on their own PR
+ * with the workflow token; backend-only previews comment on the backend PR,
+ * which needs a token with access to that repository (COMMENT_TOKEN).
+ */
+function commentTarget(): { repo: string; pr: number; token: string } | null {
+  if (LOCAL) return null
+  if (process.env.COMMENT_REPO || process.env.COMMENT_PR) {
+    const repo = required("COMMENT_REPO")
+    const pr = Number(required("COMMENT_PR"))
+    if (!Number.isSafeInteger(pr) || pr <= 0)
+      throw new Error("COMMENT_PR must be a PR number")
+    const token = process.env.COMMENT_TOKEN ?? process.env.GITHUB_TOKEN
+    if (!token) return null
+    return { repo, pr, token }
+  }
+  if (process.env.GITHUB_TOKEN && process.env.GITHUB_REPOSITORY) {
+    return {
+      repo: process.env.GITHUB_REPOSITORY,
+      pr: Number(required("PR_NUMBER")),
+      token: process.env.GITHUB_TOKEN,
+    }
+  }
+  return null
+}
+
+/** The PR the comment (and its embedded state) is keyed to. */
+function commentPRNumber(): number {
+  return Number(process.env.COMMENT_PR ?? required("PR_NUMBER"))
+}
+
+/**
+ * When no token can reach the target PR, the same markdown still has to land
+ * somewhere a reviewer can read: the job summary (password redacted, like the
+ * frontend flow) and a file the workflow uploads as an artifact (full text).
+ */
+function writeCommentFallback(comment: string, reason: string) {
+  log("preview-accounts: not commenting on the PR (" + reason + ")")
+  process.stdout.write(comment + "\n")
+  const file = process.env.PREVIEW_ACCOUNTS_COMMENT_FILE
+  if (file) {
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, comment + "\n")
+    log("preview-accounts: wrote the comment to " + file)
+  }
 }
 
 const IDENTITY_TOOLKIT = "https://identitytoolkit.googleapis.com/v1"
@@ -365,11 +428,24 @@ interface GitHubComment {
   body?: string
 }
 
-async function github<T>(path: string, init: RequestInit = {}): Promise<T> {
+class GitHubError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string
+  ) {
+    super(message)
+  }
+}
+
+async function github<T>(
+  token: string,
+  path: string,
+  init: RequestInit = {}
+): Promise<T> {
   const response = await fetch("https://api.github.com" + path, {
     ...init,
     headers: {
-      Authorization: "Bearer " + required("GITHUB_TOKEN"),
+      Authorization: "Bearer " + token,
       Accept: "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
       "Content-Type": "application/json",
@@ -377,7 +453,8 @@ async function github<T>(path: string, init: RequestInit = {}): Promise<T> {
     },
   })
   if (!response.ok)
-    throw new Error(
+    throw new GitHubError(
+      response.status,
       "github " +
         path +
         " failed: " +
@@ -389,11 +466,13 @@ async function github<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 async function findStickyComment(
+  token: string,
   repo: string,
   pr: number
 ): Promise<GitHubComment | null> {
   for (let page = 1; page <= 10; page++) {
     const comments = await github<GitHubComment[]>(
+      token,
       "/repos/" + repo + "/issues/" + pr + "/comments?per_page=100&page=" + page
     )
     const hit = comments.find((c) => c.body?.startsWith(COMMENT_MARKER))
@@ -403,19 +482,32 @@ async function findStickyComment(
   return null
 }
 
-async function upsertStickyComment(repo: string, pr: number, body: string) {
-  const existing = await findStickyComment(repo, pr)
+async function upsertStickyComment(
+  token: string,
+  repo: string,
+  pr: number,
+  body: string
+) {
+  const existing = await findStickyComment(token, repo, pr)
   if (existing) {
-    await github("/repos/" + repo + "/issues/comments/" + existing.id, {
+    await github(token, "/repos/" + repo + "/issues/comments/" + existing.id, {
       method: "PATCH",
       body: JSON.stringify({ body }),
     })
   } else {
-    await github("/repos/" + repo + "/issues/" + pr + "/comments", {
+    await github(token, "/repos/" + repo + "/issues/" + pr + "/comments", {
       method: "POST",
       body: JSON.stringify({ body }),
     })
   }
+}
+
+/** True when the token simply cannot see or write the target, not a bug. */
+function isAccessDenied(error: unknown): boolean {
+  return (
+    error instanceof GitHubError &&
+    (error.status === 401 || error.status === 403 || error.status === 404)
+  )
 }
 
 function loadDefaultRoster(): unknown {
@@ -428,10 +520,18 @@ function loadDefaultRoster(): unknown {
 }
 
 async function seed() {
-  const pr = Number(required("PR_NUMBER"))
+  const pr = commentPRNumber()
   const scope = currentScope()
-  const apiURL = required("API_URL").replace(/\/+$/, "")
+  const apiURL = (process.env.API_BASE_URL ?? required("API_URL")).replace(
+    /\/+$/,
+    ""
+  )
   const previewURL = (process.env.PREVIEW_URL ?? "").replace(/\/+$/, "")
+  // Backend-only previews have no frontend of their own: QA signs in on the
+  // staging frontend with `?apiBase=<api url>` on the first navigation.
+  const loginURL =
+    process.env.LOGIN_URL ??
+    (isBackendPreviewScope(scope) ? stagingAppLoginURL(apiURL) : undefined)
   const backendBranch = process.env.BACKEND_BRANCH ?? "unknown"
   const roster = resolveRoster(loadDefaultRoster(), process.env.PR_BODY)
   if (roster.accounts.length === 0) {
@@ -494,18 +594,37 @@ async function seed() {
     backendBranch,
     password: accounts[0].password,
     outcomes,
+    loginURL,
   })
-  if (!LOCAL && process.env.GITHUB_TOKEN && process.env.GITHUB_REPOSITORY) {
-    await upsertStickyComment(process.env.GITHUB_REPOSITORY, pr, comment)
+  const target = commentTarget()
+  if (!target) {
+    writeCommentFallback(comment, "no token for the target PR")
   } else {
-    process.stdout.write(comment + "\n")
+    try {
+      await upsertStickyComment(target.token, target.repo, target.pr, comment)
+    } catch (error) {
+      if (!isAccessDenied(error)) throw error
+      writeCommentFallback(
+        comment,
+        "token cannot write " +
+          target.repo +
+          "#" +
+          target.pr +
+          ": " +
+          (error as Error).message
+      )
+    }
   }
   if (process.env.GITHUB_STEP_SUMMARY) {
-    // The summary is visible to anyone with Actions access; the comment already
-    // carries the password, so keep the summary to the status table.
+    // The summary is visible to anyone with Actions access; the comment (or
+    // the artifact) already carries the password, so keep the summary to the
+    // status table.
     appendFileSync(
       process.env.GITHUB_STEP_SUMMARY,
-      comment.replace(/```\n[^\n]+\n```/, "```\n(see PR comment)\n```") + "\n"
+      comment.replace(
+        /```\n[^\n]+\n```/,
+        "```\n(see PR comment or the preview-test-accounts artifact)\n```"
+      ) + "\n"
     )
   }
   const failed = outcomes.filter((o) => o.status === "failed")
@@ -519,14 +638,24 @@ async function seed() {
 }
 
 async function destroy() {
-  const pr = Number(required("PR_NUMBER"))
+  const pr = commentPRNumber()
   const scope = currentScope()
   const admin = await adminClient()
   const uids = new Set<string>()
-  if (!LOCAL && process.env.GITHUB_TOKEN && process.env.GITHUB_REPOSITORY) {
-    const comment = await findStickyComment(process.env.GITHUB_REPOSITORY, pr)
-    const state = comment?.body ? decodeCommentState(comment.body) : null
-    if (state?.pr === pr) for (const uid of state.uids) uids.add(uid)
+  const target = commentTarget()
+  if (target) {
+    try {
+      const comment = await findStickyComment(
+        target.token,
+        target.repo,
+        target.pr
+      )
+      const state = comment?.body ? decodeCommentState(comment.body) : null
+      if (state?.pr === pr) for (const uid of state.uids) uids.add(uid)
+    } catch (error) {
+      if (!isAccessDenied(error)) throw error
+      log("preview-accounts: cannot read the sticky comment; using the roster")
+    }
   }
   // Also cover the roster-derived uids in case the comment was edited or deleted.
   const secret =

@@ -20,6 +20,13 @@ export type DevAPIBaseOption = {
 // Named compatibility staging lanes on prod-2 (staging-1..N). PR previews
 // (pr-N-api.heyditto.ai) are dynamic and never enumerated here.
 export const STAGING_LANE_COUNT = 16
+// Ephemeral previews on prod-2: `pr-N` is provisioned for frontend PR N and
+// compiled into that PR's Firebase preview; `be-N` is provisioned for backend
+// PR N alone and reached from the staging frontend through `?apiBase=`. Both
+// are accepted as query/localStorage overrides wherever the selector is
+// unlocked. Keep in sync with scripts/preview-backend.ts.
+const PREVIEW_API_HOST_PATTERN = /^(pr|be)-([1-9][0-9]*)-api\.heyditto\.ai$/
+const PREVIEW_SHARE_HOST_PATTERN = /^(pr|be)-([1-9][0-9]*)-share\.heyditto\.ai$/
 // Lane reserved for frontend-preview QA: a PR with no [backend:...] marker
 // builds against it (alias `qa`) so its preview can mint test-account logins.
 // Keep in sync with QA_LANE in scripts/preview-backend.ts.
@@ -182,7 +189,7 @@ export function normalizeDevAPIBaseURL(value: string | null | undefined) {
       !candidate.port &&
       !candidate.username &&
       !candidate.password &&
-      /^pr-[1-9][0-9]*-api\.heyditto\.ai$/.test(candidate.hostname)
+      PREVIEW_API_HOST_PATTERN.test(candidate.hostname)
     )
       return origin
     return API_BASE_ALIASES.get(origin) ?? null
@@ -258,15 +265,15 @@ export function getAPIBaseURL() {
 export function getDevAPIBaseOptionByURL(url: string) {
   const normalized = normalizeDevAPIBaseURL(url)
   if (!normalized) return undefined
-  const preview = normalized.match(
-    /^https:\/\/pr-([1-9][0-9]*)-api\.heyditto\.ai$/
-  )
+  const host = new URL(normalized).hostname
+  const preview = host.match(PREVIEW_API_HOST_PATTERN)
   if (preview) {
-    const shareHost = `pr-${preview[1]}-share.heyditto.ai`
+    const [, kind, number] = preview
+    const shareHost = `${kind}-${number}-share.heyditto.ai`
     return {
-      id: `pr-${preview[1]}`,
-      label: `PR ${preview[1]}`,
-      host: new URL(normalized).hostname,
+      id: `${kind}-${number}`,
+      label: kind === "be" ? `Backend PR ${number}` : `PR ${number}`,
+      host,
       url: normalized,
       shareHost,
       shareUrl: `https://${shareHost}`,
@@ -284,7 +291,10 @@ function inferShareBaseURLFromPublicURL(publicURL: string) {
     if (hostname === "staging.heyditto.ai") {
       return "https://staging-share.heyditto.ai"
     }
-    if (DEV_API_BASE_OPTIONS.some((option) => option.shareHost === hostname)) {
+    if (
+      PREVIEW_SHARE_HOST_PATTERN.test(hostname) ||
+      DEV_API_BASE_OPTIONS.some((option) => option.shareHost === hostname)
+    ) {
       return origin
     }
   } catch {

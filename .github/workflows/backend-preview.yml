@@ -1,0 +1,122 @@
+# Backend-only ephemeral preview: provision a `be-<backend PR>` lane on prod-2
+# for a backend PR that has no frontend PR, then mint QA logins for it. QA opens
+# the already-published staging frontend with `?apiBase=https://be-N-api...`.
+# See AGENTS.md "Backend-only previews".
+#
+# Triggers:
+#   - workflow_dispatch from this repo (gh workflow run backend-preview.yml ...)
+#   - repository_dispatch type `backend-preview` with client_payload
+#     {action, backend_pr, branch, sha} sent by the backend repository.
+name: Backend-only preview
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: deploy or destroy the be-<backend_pr> lane
+        type: choice
+        options: [deploy, destroy]
+        default: deploy
+      backend_pr:
+        description: Backend PR number (ditto-assistant/backend)
+        type: string
+        required: true
+      branch:
+        description: Backend branch to build (required for deploy)
+        type: string
+        required: false
+      sha:
+        description: Backend commit to build (optional; defaults to the branch head)
+        type: string
+        required: false
+  repository_dispatch:
+    types: [backend-preview]
+
+concurrency:
+  group: backend-preview-${{ inputs.backend_pr || github.event.client_payload.backend_pr }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PREVIEW_ACTION: ${{ inputs.action || github.event.client_payload.action || 'deploy' }}
+  BACKEND_PR: ${{ inputs.backend_pr || github.event.client_payload.backend_pr }}
+  BACKEND_BRANCH: ${{ inputs.branch || github.event.client_payload.branch }}
+  BACKEND_SHA: ${{ inputs.sha || github.event.client_payload.sha }}
+
+jobs:
+  preview:
+    runs-on: [self-hosted]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Validate inputs
+        run: |
+          if ! [[ "$BACKEND_PR" =~ ^[1-9][0-9]*$ ]]; then
+            echo "backend_pr must be a positive integer (got '$BACKEND_PR')" >&2
+            exit 1
+          fi
+          if [[ "$PREVIEW_ACTION" == "deploy" && -z "$BACKEND_BRANCH" ]]; then
+            echo "branch is required for deploy" >&2
+            exit 1
+          fi
+
+      # ---- deploy -----------------------------------------------------------
+      - name: Deploy backend preview lane
+        id: backend
+        if: env.PREVIEW_ACTION == 'deploy'
+        env:
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts deploy --kind backend
+      - name: Seed preview test accounts
+        if: env.PREVIEW_ACTION == 'deploy'
+        env:
+          PR_NUMBER: ${{ env.BACKEND_PR }}
+          PREVIEW_SCOPE: ${{ steps.backend.outputs.scope }}
+          API_BASE_URL: ${{ steps.backend.outputs.api_url }}
+          LOGIN_URL: ${{ steps.backend.outputs.login_url }}
+          BACKEND_BRANCH: ${{ steps.backend.outputs.backend_branch }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
+          # Sticky comment on the *backend* PR. BACKEND_REPO_COMMENT_TOKEN is a
+          # fine-grained PAT (or GitHub App token) on ditto-assistant/backend with
+          # "Pull requests: write". Without it the same markdown goes to the job
+          # summary (password redacted) and the preview-test-accounts artifact.
+          COMMENT_REPO: ditto-assistant/backend
+          COMMENT_PR: ${{ env.BACKEND_PR }}
+          COMMENT_TOKEN: ${{ secrets.BACKEND_REPO_COMMENT_TOKEN }}
+          PREVIEW_ACCOUNTS_COMMENT_FILE: ${{ runner.temp }}/preview-test-accounts.md
+        run: bun scripts/manage-preview-test-accounts.ts seed
+      - name: Upload test-account comment artifact
+        if: env.PREVIEW_ACTION == 'deploy' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-test-accounts-be-${{ env.BACKEND_PR }}
+          path: ${{ runner.temp }}/preview-test-accounts.md
+          if-no-files-found: ignore
+          retention-days: 7
+
+      # ---- destroy ----------------------------------------------------------
+      - name: Destroy preview test accounts
+        if: env.PREVIEW_ACTION == 'destroy'
+        env:
+          PR_NUMBER: ${{ env.BACKEND_PR }}
+          PREVIEW_SCOPE: be${{ env.BACKEND_PR }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
+          COMMENT_REPO: ditto-assistant/backend
+          COMMENT_PR: ${{ env.BACKEND_PR }}
+          COMMENT_TOKEN: ${{ secrets.BACKEND_REPO_COMMENT_TOKEN }}
+        run: bun scripts/manage-preview-test-accounts.ts destroy
+      - name: Destroy backend preview lane
+        if: env.PREVIEW_ACTION == 'destroy' && !cancelled()
+        env:
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts destroy --kind backend
