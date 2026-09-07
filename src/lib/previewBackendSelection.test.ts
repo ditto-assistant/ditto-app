@@ -2,12 +2,17 @@ import { describe, expect, it } from "vitest"
 import {
   aliasAPIURL,
   aliasLane,
+  backendPreviewAPIURL,
+  backendPreviewName,
+  backendPreviewShareURL,
+  isValidBackendBranch,
   laneHost,
   mintsTestAccounts,
   parseBackendSelection,
   previewAPIURL,
   probeLane,
   QA_LANE,
+  stagingAppLoginURL,
 } from "../../scripts/preview-backend"
 
 describe("PR backend selection", () => {
@@ -166,5 +171,36 @@ describe("compatibility lane probe", () => {
     const health = await probeLane(9, (() =>
       Promise.reject(new Error("dns failure"))) as unknown as typeof fetch)
     expect(health).toEqual({ ready: false, detail: "dns failure" })
+  })
+})
+
+describe("backend-only previews", () => {
+  it("names the be-N lane and its hosts", () => {
+    expect(backendPreviewName(2443)).toBe("be-2443")
+    expect(backendPreviewAPIURL(2443)).toBe("https://be-2443-api.heyditto.ai")
+    expect(backendPreviewShareURL(2443)).toBe(
+      "https://be-2443-share.heyditto.ai"
+    )
+    expect(() => backendPreviewName(0)).toThrow()
+    expect(() => backendPreviewName(Number.NaN)).toThrow()
+  })
+  it("links QA to the staging frontend with the override on first load", () => {
+    expect(stagingAppLoginURL(backendPreviewAPIURL(2443))).toBe(
+      "https://staging-app.heyditto.ai/login?apiBase=https://be-2443-api.heyditto.ai"
+    )
+    // The unencoded value must survive a URLSearchParams round trip, which is
+    // what src/lib/apiBase.ts does at boot.
+    expect(
+      new URL(stagingAppLoginURL(backendPreviewAPIURL(2443))).searchParams.get(
+        "apiBase"
+      )
+    ).toBe("https://be-2443-api.heyditto.ai")
+  })
+  it("validates backend branch names the same way as PR title markers", () => {
+    expect(isValidBackendBranch("codex/My-Feature")).toBe(true)
+    expect(isValidBackendBranch("")).toBe(false)
+    expect(isValidBackendBranch("a..b")).toBe(false)
+    expect(isValidBackendBranch("x/.hidden")).toBe(false)
+    expect(isValidBackendBranch("feat/x.lock")).toBe(false)
   })
 })

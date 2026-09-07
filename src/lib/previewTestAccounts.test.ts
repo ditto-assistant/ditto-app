@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest"
 import defaultRoster from "../../scripts/preview-test-accounts.json"
 import {
   accountScope,
+  backendPreviewScope,
   decodeCommentState,
   deriveAccounts,
   derivePassword,
+  isBackendPreviewScope,
   parseRoster,
   prScope,
   renderComment,
@@ -173,5 +175,59 @@ describe("sticky comment", () => {
     expect(body).toContain("shared compatibility lane")
     expect(body).toContain("retrigger the preview")
     expect(body).toContain("staging-16 @ 11e52eb")
+  })
+})
+
+describe("backend-only preview scope", () => {
+  it("namespaces be<N> accounts apart from frontend pr<N>", () => {
+    expect(backendPreviewScope(2443)).toBe("be2443")
+    expect(isBackendPreviewScope("be2443")).toBe(true)
+    expect(isBackendPreviewScope("pr2443")).toBe(false)
+    expect(() => backendPreviewScope(0)).toThrow()
+    const roster = parseRoster({
+      accounts: [{ handle: "free", planTier: "free" }],
+    })
+    const [be] = deriveAccounts(roster, backendPreviewScope(2443), secret)
+    const [pr] = deriveAccounts(roster, prScope(2443), secret)
+    expect(be.email).toBe("be2443-free@preview-test.heyditto.ai")
+    expect(be.uid).toBe("preview-be2443-free")
+    expect(be.lastName).toBe("Backend 2443")
+    expect(be.password).toBe(derivePassword(secret, "be2443"))
+    expect(be.password).not.toBe(pr.password)
+  })
+
+  it("points the comment at staging-app with the ?apiBase= first-load note", () => {
+    const body = renderComment({
+      pr: 2443,
+      scope: "be2443",
+      apiURL: "https://be-2443-api.heyditto.ai",
+      previewURL: "",
+      backendBranch: "feat/backend-only-previews",
+      password: "pw",
+      outcomes: [
+        {
+          handle: "free",
+          email: "be2443-free@preview-test.heyditto.ai",
+          uid: "preview-be2443-free",
+          planTier: "free",
+          status: "ready",
+          balance: 0,
+          memoriesInserted: 0,
+          memoriesSkipped: 0,
+        },
+      ],
+      loginURL:
+        "https://staging-app.heyditto.ai/login?apiBase=https://be-2443-api.heyditto.ai",
+    })
+    expect(body).toContain(
+      "Sign in at https://staging-app.heyditto.ai/login?apiBase=https://be-2443-api.heyditto.ai"
+    )
+    expect(body).toContain("must be present on the first load")
+    expect(body).not.toContain("shared compatibility lane")
+    expect(decodeCommentState(body)).toEqual({
+      pr: 2443,
+      scope: "be2443",
+      uids: ["preview-be2443-free"],
+    })
   })
 })

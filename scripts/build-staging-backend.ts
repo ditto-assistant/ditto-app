@@ -9,7 +9,7 @@ const normalizedAlias = alias.trim().toLowerCase()
 
 if (
   !supportedAliases.includes(normalizedAlias) &&
-  !/^https:\/\/pr-[1-9][0-9]*-api\.heyditto\.ai$/.test(normalizedAlias)
+  !/^https:\/\/(pr|be)-[1-9][0-9]*-api\.heyditto\.ai$/.test(normalizedAlias)
 ) {
   console.error(`Unsupported Ditto backend alias: ${alias}`)
   console.error(`Supported aliases: ${supportedAliases.join(", ")}`)

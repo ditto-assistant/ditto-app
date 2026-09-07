@@ -146,6 +146,54 @@ login and the dev Firebase key from `.env.development.local`, and prints the
 password; `bun scripts/manage-preview-test-accounts.ts destroy --local`
 removes them.
 
+### Backend-only previews
+
+A backend PR with no frontend PR of its own gets a `be-<backend PR>` lane on
+prod-2 — the same coordinator, snapshot-restored database and Terraform DNS as
+a `pr-N` preview, minus the Firebase build. Hosts are
+`https://be-N-api.heyditto.ai` and `https://be-N-share.heyditto.ai`; nothing is
+linked, because there is no frontend to link.
+
+QA drives it from the staging frontend. `staging-app.heyditto.ai` is a
+Cloudflare-proxied CNAME to Firebase (`ditto-app-dev.web.app`, see infra
+`terraform/envs/gcp-frontend`) serving an **unpinned** build, so
+`src/lib/apiBase.ts` reads `?apiBase=` at boot and accepts `pr-N-api` and
+`be-N-api` hosts as overrides. Open
+
+    https://staging-app.heyditto.ai/login?apiBase=https://be-N-api.heyditto.ai
+
+**with the query on the first load**: the app stores the choice in that
+origin's localStorage and keeps talking to `be-N` until you open the staging
+frontend with `?apiBase=prod` (or another backend). `app.heyditto.ai` is a
+separate origin, so a preview override never leaks into it.
+
+Provision from this repository (self-hosted runner, same `DITTOBOX_*` SSH
+secrets as the PR preview flow):
+
+    gh workflow run backend-preview.yml -R ditto-assistant/ditto-app \
+      -f action=deploy -f backend_pr=<N> -f branch=<backend branch> [-f sha=<commit>]
+    gh workflow run backend-preview.yml -R ditto-assistant/ditto-app \
+      -f action=destroy -f backend_pr=<N>
+
+or send `repository_dispatch` type `backend-preview` with
+`client_payload: {action, backend_pr, branch, sha}`. The workflow runs
+`scripts/manage-preview-backend.ts deploy --kind backend` (request
+`{action, kind: "backend", pr, branch, sha}` to previewctl), then
+`scripts/manage-preview-test-accounts.ts seed` with `PREVIEW_SCOPE=be<N>`:
+accounts are `be<N>-<handle>@preview-test.heyditto.ai` with uid
+`preview-be<N>-<handle>` and a password derived from
+`PREVIEW_TEST_ACCOUNT_SECRET` + `be<N>`, so they never collide with frontend PR
+`N`. The default roster is used (there is no frontend PR body to override it).
+
+The sticky `<!-- preview-test-accounts -->` comment is posted on the **backend**
+PR using `BACKEND_REPO_COMMENT_TOKEN` — a fine-grained PAT (or GitHub App
+token) on `ditto-assistant/backend` with _Pull requests: write_. If that secret
+is missing or cannot write the PR, the same markdown lands in the job summary
+(password redacted) and in the `preview-test-accounts-be-N` artifact (full
+text). `destroy` removes the lane and the Firebase users for scope `be<N>`.
+Concurrency is per backend PR, and a redeploy at the same backend commit keeps
+its database, as with `pr-N`.
+
 ## Project Structure
 
 - **src/api/**: API client code and external service integrations
