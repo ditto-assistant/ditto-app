@@ -522,5 +522,3 @@ export function AgentPicker(props: AgentPickerProps) {
     </Popover>
   )
 }
-
-export default AgentPicker

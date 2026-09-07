@@ -9,7 +9,7 @@ import { MAIN_AGENT_ID } from "@/components/threads/agentFolders"
  * that can be selected as a whole or expanded to pick specific chats.
  */
 
-export type AgentPickerGroupKind = "main" | "endpoints" | "ditto" | "app"
+type AgentPickerGroupKind = "main" | "endpoints" | "ditto" | "app"
 
 export interface AgentPickerItem {
   id: string

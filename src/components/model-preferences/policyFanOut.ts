@@ -1,7 +1,7 @@
 import type { ModelPolicy } from "@/api/modelPolicy"
 
 /** Outcome of one fan-out run: which agents saved and which failed. */
-export interface PolicyFanOutResult {
+interface PolicyFanOutResult {
   policy: ModelPolicy
   ok: string[]
   failed: string[]
