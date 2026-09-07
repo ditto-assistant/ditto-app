@@ -69,6 +69,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           clean: true
+          ref: ${{ github.event.pull_request.head.sha }}
       - run: bun install --frozen-lockfile
       - name: Provision selected backend
         id: backend_alias
@@ -77,6 +78,29 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
         run: bun scripts/manage-preview-backend.ts deploy
+
+      - name: Mint read-only token for unified preview sources
+        if: steps.backend_alias.outputs.kind == 'branch'
+        id: preview_sources_token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.PREVIEW_SOURCES_APP_ID }}
+          private-key: ${{ secrets.PREVIEW_SOURCES_APP_PRIVATE_KEY }}
+          owner: ditto-assistant
+          repositories: |
+            console
+            landing-astro
+            backroom
+          permission-contents: read
+          permission-checks: read
+
+      - name: Resolve exact service preview builds
+        if: steps.backend_alias.outputs.kind == 'branch'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PREVIEW_SERVICES_GITHUB_TOKEN: ${{ steps.preview_sources_token.outputs.token }}
+          PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
+        run: bun scripts/resolve-preview-services.ts
 
       - run: bun run build:staging:backend "${{ steps.backend_alias.outputs.backend_alias }}"
         env:
@@ -102,6 +126,8 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
+          PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
+          PREVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
         run: bun scripts/manage-preview-backend.ts link
 
@@ -117,13 +143,34 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           API_URL: ${{ steps.backend_alias.outputs.api_url }}
           BACKEND_BRANCH: ${{ steps.backend_alias.outputs.backend_label }}
-          PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
+          PREVIEW_URL: ${{ steps.backend_alias.outputs.kind == 'branch' && format('https://pr-{0}-app.heyditto.ai', github.event.pull_request.number) || steps.firebase_deploy.outputs.details_url }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: bun scripts/manage-preview-test-accounts.ts seed
+
+      - name: Install browser for unified preview QA
+        if: steps.backend_alias.outputs.kind == 'branch'
+        run: bunx playwright install chromium
+
+      - name: QA shared session across app and consoles
+        if: steps.backend_alias.outputs.kind == 'branch'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
+        run: bun scripts/tests/unified-preview-smoke.ts
+
+      - name: Upload unified preview QA evidence
+        if: always() && steps.backend_alias.outputs.kind == 'branch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unified-preview-qa-${{ github.event.pull_request.number }}
+          path: test-results/unified-preview
+          if-no-files-found: ignore
 
       - name: Link compatibility staging backend on prod-2
         if: steps.backend_alias.outputs.kind == 'alias'
