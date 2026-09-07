@@ -1,9 +1,11 @@
 import { Show } from "solid-js"
 import { MAIN_AGENT_ID } from "@/api/modelPolicy"
 import { ModelPicker } from "@/components/model-picker/ModelPicker"
+import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
@@ -110,6 +112,27 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
           autoFocusSearch
           class="min-h-0 flex-1"
         />
+        {/* Selecting a model keeps the dialog open so the reasoning slider,
+            routing and fusion can be adjusted in place; Done (or Escape / the
+            close button) dismisses it. */}
+        <DialogFooter class="shrink-0 flex-row items-center justify-between gap-2 border-t bg-background px-4 py-2">
+          <span class="truncate text-xs text-muted-foreground">
+            <Show
+              when={policy.isSaving()}
+              fallback={<T>Changes are saved as you go</T>}
+            >
+              <T>Saving…</T>
+            </Show>
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            onClick={props.onClose}
+            data-model-switch-done="true"
+          >
+            <T>Done</T>
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

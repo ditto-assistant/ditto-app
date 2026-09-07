@@ -41,7 +41,7 @@ import {
 import { useModelDataPolicyWarning } from "@/hooks/useModelDataPolicyWarning"
 import { useModelProviderQuotes } from "@/hooks/useModelProviderQuotes"
 import { useUser } from "@/hooks/useUser"
-import { msg, useT } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
@@ -143,9 +143,41 @@ function isOpenRouterCatalogModel(model: LLMModel) {
  * dependent read happens inside `ModelRow` through accessor props, so picking
  * a model re-renders the affected rows in place instead of rebuilding the list.
  */
+const NARROW_VIEWPORT_QUERY = "(max-width: 640px)"
+
+/** matchMedia-backed narrow-viewport flag; false where matchMedia is absent (jsdom). */
+function useNarrowViewport() {
+  const media =
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia(NARROW_VIEWPORT_QUERY)
+      : null
+  const [narrow, setNarrow] = createSignal(media?.matches ?? false)
+  if (media) {
+    const listener = () => setNarrow(media.matches)
+    media.addEventListener("change", listener)
+    onCleanup(() => media.removeEventListener("change", listener))
+  }
+  return narrow
+}
+
 export const ModelPicker: Component<ModelPickerProps> = (props) => {
   const t = useT()
   const { isMobile } = getPlatformInfo()
+  // On a phone the compact header (keys, routing, fusion, reasoning) would
+  // push the list below the fold, so those controls collapse into a single
+  // "Options" row until asked for. Viewport-driven so desktop browsers
+  // narrowed to phone width behave the same as the native app.
+  const narrowViewport = useNarrowViewport()
+  const [optionsOpen, setOptionsOpen] = createSignal(false)
+  const collapseOptions = () =>
+    variant() === "compact" && (isMobile || narrowViewport())
+  const hasOptions = () =>
+    features().keys ||
+    features().routing ||
+    features().fusion ||
+    features().filters ||
+    features().reasoning
+  const optionsVisible = () => !collapseOptions() || optionsOpen()
   const variant = () => props.variant ?? "compact"
   const features = (): ModelPickerFeatures => ({
     ...DEFAULT_FEATURES,
@@ -521,7 +553,7 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
               data-model-picker-search="true"
             />
           </div>
-          <Show when={features().keys}>
+          <Show when={features().keys && !collapseOptions()}>
             <KeySelector
               value={{
                 keyMode: props.value.keyMode,
@@ -530,6 +562,25 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
               onChange={(next) => emit(next)}
               disabled={props.isSaving}
             />
+          </Show>
+          <Show when={collapseOptions() && hasOptions()}>
+            <button
+              type="button"
+              aria-expanded={optionsOpen()}
+              aria-controls={`${idPrefix()}-options`}
+              data-model-picker-options-toggle="true"
+              class={cn(
+                "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                optionsOpen()
+                  ? "border-primary/50 bg-primary/10 text-primary"
+                  : "border-border text-muted-foreground hover:bg-accent hover:text-foreground"
+              )}
+              onClick={() => setOptionsOpen((open) => !open)}
+            >
+              <SlidersHorizontal class="h-3.5 w-3.5" aria-hidden="true" />
+              {t(msg("Options"))}
+            </button>
           </Show>
         </div>
 
@@ -540,79 +591,101 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
           disabled={props.isSaving}
         />
 
-        <Show
-          when={features().routing || features().fusion || features().filters}
+        <div
+          id={`${idPrefix()}-options`}
+          class="contents"
+          hidden={!optionsVisible()}
         >
-          <div
-            class="flex items-center gap-2 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            data-model-picker-controls="true"
-          >
-            <Show when={features().routing}>
-              <RoutingSpectrum
-                value={props.value.routingMode}
-                onChange={(routingMode: RoutingMode) => emit({ routingMode })}
+          <Show when={features().keys && collapseOptions()}>
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs text-muted-foreground">
+                <T>Provider keys</T>
+              </span>
+              <KeySelector
+                value={{
+                  keyMode: props.value.keyMode,
+                  keyProviders: props.value.keyProviders,
+                }}
+                onChange={(next) => emit(next)}
                 disabled={props.isSaving}
               />
-            </Show>
-            <div class="ml-auto flex shrink-0 items-center gap-1.5">
-              <Show when={features().fusion}>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={fusionMode()}
-                  aria-label={t(msg("Fusion mode"))}
-                  title={t(
-                    msg(
-                      "Ask several models at once and synthesize their answers"
-                    )
-                  )}
-                  data-fusion-toggle="true"
-                  disabled={props.isSaving}
-                  class={cn(
-                    "inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
-                    fusionMode()
-                      ? "border-primary/60 bg-primary/10 text-foreground"
-                      : "border-border text-muted-foreground hover:bg-accent hover:text-foreground"
-                  )}
-                  onClick={toggleFusionMode}
-                >
-                  <Layers class="h-3.5 w-3.5" aria-hidden="true" />
-                  {t(msg("Fusion"))}
-                </button>
-              </Show>
-              <Show when={features().filters}>
-                <button
-                  type="button"
-                  aria-pressed={filtersOpen()}
-                  aria-controls={`${idPrefix()}-filters`}
-                  aria-label={t(msg("Filters"))}
-                  data-model-filters-toggle="true"
-                  class={cn(
-                    "inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    filtersOpen()
-                      ? "border-primary/60 bg-primary/10 text-foreground"
-                      : "border-border text-muted-foreground hover:bg-accent hover:text-foreground"
-                  )}
-                  onClick={() => setFiltersOpen((open) => !open)}
-                >
-                  <SlidersHorizontal class="h-3.5 w-3.5" aria-hidden="true" />
-                  {t(msg("Filters"))}
-                </button>
-              </Show>
             </div>
-          </div>
-        </Show>
+          </Show>
 
-        <Show when={features().reasoning}>
-          <ReasoningSlider
-            model={selectedModel()}
-            value={props.value.reasoningEffort}
-            onChange={(reasoningEffort) => emit({ reasoningEffort })}
-            disabled={props.isSaving}
-          />
-        </Show>
+          <Show
+            when={features().routing || features().fusion || features().filters}
+          >
+            <div
+              class="flex items-center gap-2 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              data-model-picker-controls="true"
+            >
+              <Show when={features().routing}>
+                <RoutingSpectrum
+                  value={props.value.routingMode}
+                  onChange={(routingMode: RoutingMode) => emit({ routingMode })}
+                  disabled={props.isSaving}
+                />
+              </Show>
+              <div class="ml-auto flex shrink-0 items-center gap-1.5">
+                <Show when={features().fusion}>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={fusionMode()}
+                    aria-label={t(msg("Fusion mode"))}
+                    title={t(
+                      msg(
+                        "Ask several models at once and synthesize their answers"
+                      )
+                    )}
+                    data-fusion-toggle="true"
+                    disabled={props.isSaving}
+                    class={cn(
+                      "inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
+                      fusionMode()
+                        ? "border-primary/60 bg-primary/10 text-foreground"
+                        : "border-border text-muted-foreground hover:bg-accent hover:text-foreground"
+                    )}
+                    onClick={toggleFusionMode}
+                  >
+                    <Layers class="h-3.5 w-3.5" aria-hidden="true" />
+                    {t(msg("Fusion"))}
+                  </button>
+                </Show>
+                <Show when={features().filters}>
+                  <button
+                    type="button"
+                    aria-pressed={filtersOpen()}
+                    aria-controls={`${idPrefix()}-filters`}
+                    aria-label={t(msg("Filters"))}
+                    data-model-filters-toggle="true"
+                    class={cn(
+                      "inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      filtersOpen()
+                        ? "border-primary/60 bg-primary/10 text-foreground"
+                        : "border-border text-muted-foreground hover:bg-accent hover:text-foreground"
+                    )}
+                    onClick={() => setFiltersOpen((open) => !open)}
+                  >
+                    <SlidersHorizontal class="h-3.5 w-3.5" aria-hidden="true" />
+                    {t(msg("Filters"))}
+                  </button>
+                </Show>
+              </div>
+            </div>
+          </Show>
+
+          <Show when={features().reasoning}>
+            <ReasoningSlider
+              model={selectedModel()}
+              value={props.value.reasoningEffort}
+              onChange={(reasoningEffort) => emit({ reasoningEffort })}
+              disabled={props.isSaving}
+            />
+          </Show>
+        </div>
 
         <Show when={features().fusion && fusionMode()}>
           <FusionPanel

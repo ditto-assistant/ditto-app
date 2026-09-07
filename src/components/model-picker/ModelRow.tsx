@@ -204,6 +204,9 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
           class={cn(
             "flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left",
             "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring rounded-l-lg",
+            // Touch feedback: pressed rows tint immediately and never show the
+            // iOS text-selection callout during the long-press peek.
+            "touch-manipulation select-none transition-colors active:bg-accent/70",
             !accessible() && "opacity-70"
           )}
           aria-pressed={isActiveFamily()}

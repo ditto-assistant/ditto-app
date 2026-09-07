@@ -55,6 +55,9 @@ vi.mock("@/components/ui/dialog", () => ({
   DialogHeader: (props: { children: JSX.Element; class?: string }) => (
     <div class={props.class}>{props.children}</div>
   ),
+  DialogFooter: (props: { children: JSX.Element; class?: string }) => (
+    <div class={props.class}>{props.children}</div>
+  ),
   DialogTitle: (props: { children: JSX.Element; class?: string }) => (
     <h2 class={props.class}>{props.children}</h2>
   ),
@@ -159,6 +162,17 @@ describe("ModelSwitchModal", () => {
     mocks.sessions = [{ id: "thread-1" }]
     render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
     expect(mocks.lastAgentId).toBe("main")
+  })
+
+  it("stays open after a selection and closes from the Done button", () => {
+    const onClose = vi.fn()
+    render(() => <ModelSwitchModal isOpen onClose={onClose} />)
+    screen.getByTestId("pick-claude").click()
+    expect(onClose).not.toHaveBeenCalled()
+    // The picker is never asked to close the dialog on select.
+    expect(mocks.pickerProps[0]?.onSelectModel).toBeUndefined()
+    screen.getByRole("button", { name: "Done" }).click()
+    expect(onClose).toHaveBeenCalledOnce()
   })
 
   it("forwards picker changes to the policy hook and tracks them", () => {

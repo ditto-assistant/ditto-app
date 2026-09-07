@@ -503,6 +503,52 @@ describe("ModelPicker", () => {
     ).toEqual(["openai:GPT-5.5", "openai:GPT-5.6 Luna"])
   })
 
+  it("collapses the compact header controls into an Options row on mobile", () => {
+    Object.assign(mocks.platformInfo, { isMobile: true })
+    const { container } = render(() => <Harness variant="compact" />)
+    const toggle = container.querySelector<HTMLElement>(
+      "[data-model-picker-options-toggle]"
+    )!
+    expect(toggle).toBeInTheDocument()
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    // Routing, fusion, keys and the reasoning slider stay out of the way of
+    // the list until asked for; the search box and easy-mode chips remain.
+    const options = container.querySelector<HTMLElement>(
+      `#${toggle.getAttribute("aria-controls")}`
+    )!
+    expect(options.hidden).toBe(true)
+    expect(screen.getByPlaceholderText("Search models")).toBeInTheDocument()
+    expect(rows(container).length).toBeGreaterThan(0)
+
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(options.hidden).toBe(false)
+    expect(container.querySelector("[data-routing-spectrum]")).not.toBeNull()
+    expect(container.querySelector("[data-fusion-toggle]")).not.toBeNull()
+    expect(
+      container.querySelector("[data-key-selector-trigger]")
+    ).not.toBeNull()
+  })
+
+  it("keeps the header controls inline on desktop and in the full variant", () => {
+    const compact = render(() => <Harness variant="compact" />)
+    expect(
+      compact.container.querySelector("[data-model-picker-options-toggle]")
+    ).toBeNull()
+    expect(
+      compact.container.querySelector("[data-routing-spectrum]")
+    ).not.toBeNull()
+    cleanup()
+    Object.assign(mocks.platformInfo, { isMobile: true })
+    const full = render(() => <Harness variant="full" />)
+    expect(
+      full.container.querySelector("[data-model-picker-options-toggle]")
+    ).toBeNull()
+    expect(
+      full.container.querySelector("[data-routing-spectrum]")
+    ).not.toBeNull()
+  })
+
   it("shows a Filters button only in the full variant", () => {
     const compact = render(() => <Harness variant="compact" />)
     expect(
