@@ -274,7 +274,10 @@ const serviceArtifacts =
   action === "link" && process.env.PREVIEW_SERVICES_FILE
     ? JSON.parse(readFileSync(process.env.PREVIEW_SERVICES_FILE, "utf8"))
     : undefined
-if (serviceArtifacts && !/^[a-f0-9]{40}$/.test(process.env.PREVIEW_HEAD_SHA ?? ""))
+if (
+  serviceArtifacts &&
+  !/^[a-f0-9]{40}$/.test(process.env.PREVIEW_HEAD_SHA ?? "")
+)
   throw new Error("Exact app head SHA required for unified service linking")
 const request = {
   action,
@@ -283,9 +286,17 @@ const request = {
     : { pr }),
   ...(action === "deploy" ? { branch: selection.value } : {}),
   ...(action === "link" ? { url: process.env.PREVIEW_URL } : {}),
-  ...(serviceArtifacts ? { services: { ...serviceArtifacts, app: {
-    url: process.env.PREVIEW_URL, sha: process.env.PREVIEW_HEAD_SHA,
-  } } } : {}),
+  ...(serviceArtifacts
+    ? {
+        services: {
+          ...serviceArtifacts,
+          app: {
+            url: process.env.PREVIEW_URL,
+            sha: process.env.PREVIEW_HEAD_SHA,
+          },
+        },
+      }
+    : {}),
 }
 const manifest = callPreviewHost(request)
 if (action === "link" && request.services)
@@ -316,5 +327,4 @@ if (action === "deploy") {
         "\n"
     )
   }
-
 }
