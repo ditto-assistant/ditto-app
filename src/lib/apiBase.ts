@@ -1,3 +1,4 @@
+import { previewServiceURL } from "./previewEnvironment"
 import { isNativePlatform } from "@/lib/platform"
 
 export const DEV_API_BASE_LOCAL_STORAGE_KEY = "ditto:dev-api-base-url"
@@ -258,6 +259,11 @@ export function clearConfiguredDevAPIBaseURL() {
 }
 
 export function getAPIBaseURL() {
+  const canonical =
+    typeof window === "undefined"
+      ? null
+      : previewServiceURL("api", window.location.hostname)
+  if (canonical) return canonical
   const configured = getConfiguredDevAPIBaseURL()
   return configured ?? getDefaultAPIBaseURL()
 }
