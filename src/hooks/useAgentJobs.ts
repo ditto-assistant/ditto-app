@@ -5,6 +5,7 @@ import {
   AgentJobArtifactsResponseSchema,
   type AgentJobEvent,
   type AgentJobEventsResponse,
+  type AgentJobListResponse,
   AgentJobListResponseSchema,
   AgentJobSchema,
   AgentJobScopeSchema,
@@ -201,11 +202,35 @@ export function useRunningJobCount() {
   // `running`, and the sidebar badge should reflect it immediately.
   const running = useAgentJobsList(() => "running" as AgentJobStatus)
   const pending = useAgentJobsList(() => "pending" as AgentJobStatus)
-  const count = createMemo(() => {
-    const r = running.isPending ? 0 : (running.data?.total ?? 0)
-    const p = pending.isPending ? 0 : (pending.data?.total ?? 0)
-    return r + p
-  })
+  const { user } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+  const cachedTotal = (status: AgentJobStatus, query: typeof running) => {
+    // Query cache reads are deliberately used here instead of `query.data`.
+    // These shell-level badges live above the route's local Suspense boundaries;
+    // registering their resources with the app-root boundary would let a later
+    // cache reset replace the entire layout. dataUpdatedAt keeps this cache
+    // snapshot reactive through ordinary success-to-success refreshes.
+    void query.dataUpdatedAt
+    return queryClient.getQueryData<AgentJobListResponse>([
+      "agent-jobs",
+      status,
+      activeKgID(),
+      user()?.uid,
+    ])?.total
+  }
+  const countSnapshot = createMemo(
+    (previous: { scope: string; count: number }) => {
+      const scope = `${user()?.uid ?? ""}\0${activeKgID() ?? ""}`
+      const r = cachedTotal("running", running)
+      const p = cachedTotal("pending", pending)
+      if (running.isPending || pending.isPending) {
+        return previous.scope === scope ? previous : { scope, count: 0 }
+      }
+      return { scope, count: (r ?? 0) + (p ?? 0) }
+    },
+    { scope: "", count: 0 }
+  )
+  const count = () => countSnapshot().count
   const hasAnyJobs = createMemo(() => count() > 0)
   return {
     count,

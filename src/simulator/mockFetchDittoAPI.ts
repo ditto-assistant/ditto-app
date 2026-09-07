@@ -920,6 +920,25 @@ const simulatorOpenRouterModels = [
     recommended: false,
     zeroDataRetentionSupported: false,
   },
+  // Keep Settings -> Models vertically scrollable in the simulator. The
+  // stability harness needs a real catalog-sized list to detect reset-induced
+  // loss of the nested list position.
+  ...Array.from({ length: 32 }, (_, index) => ({
+    id: `simulator/catalog-${index + 1}`,
+    canonicalSlug: `simulator/catalog-${index + 1}`,
+    name: `Simulator Catalog ${index + 1}`,
+    created: 1760000000 - index,
+    description: "Catalog-sized simulator entry for scroll stability coverage.",
+    contextLength: 128000,
+    maxCompletionTokens: 16000,
+    inputModalities: ["text"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools"],
+    pricing: { prompt: "0.000001", completion: "0.000003", request: "0" },
+    free: false,
+    recommended: false,
+    zeroDataRetentionSupported: false,
+  })),
 ]
 
 const simulatorGMModels = [

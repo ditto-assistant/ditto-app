@@ -274,6 +274,12 @@ async function waitForSimulator(page: Page) {
 
 async function openLongThread(page: Page) {
   trace("openLongThread: opening sim-history-long")
+  // A dev-server reload can land after the scenario-level readiness check.
+  // Wait for the simulator controller again at the point where we use it so
+  // setup does not race module evaluation under a loaded validation run.
+  await page.waitForFunction(() => !!window.__dittoSimulator, undefined, {
+    timeout: WAIT_FOR_SIMULATOR_ATTEMPT_TIMEOUT_MS,
+  })
   await page.evaluate(() => {
     window.__dittoSimulatorStreamConfig = { paragraphs: 4, chunkMs: 25 }
     window.__dittoSimulator!.openThread("sim-history-long")
@@ -661,13 +667,13 @@ async function main() {
           await page.evaluate(() => {
             window.__dittoSimulator!.openAgentTasks()
           })
-          await page.getByRole("button", { name: "New Agent Task" }).click()
-          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+          await page.getByRole("button", { name: "New Task" }).click()
+          await page.getByRole("dialog", { name: "New Task" }).waitFor({
             state: "visible",
             timeout: 45_000,
           })
           await page.getByRole("button", { name: "Close" }).last().click()
-          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+          await page.getByRole("dialog", { name: "New Task" }).waitFor({
             state: "detached",
             timeout: 45_000,
           })
@@ -694,15 +700,15 @@ async function main() {
           })
           await page
             .locator(".widescreen-sidebar-view-header")
-            .getByRole("button", { name: /^Agent Tasks/ })
+            .getByRole("button", { name: /^Tasks/ })
             .click()
-          await page.getByRole("button", { name: "New Agent Task" }).click()
-          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+          await page.getByRole("button", { name: "New Task" }).click()
+          await page.getByRole("dialog", { name: "New Task" }).waitFor({
             state: "visible",
             timeout: 45_000,
           })
           await page.getByRole("button", { name: "Cancel" }).click()
-          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+          await page.getByRole("dialog", { name: "New Task" }).waitFor({
             state: "detached",
             timeout: 45_000,
           })
@@ -1090,7 +1096,9 @@ async function main() {
             { timeout: 45_000 }
           )
           await page.locator('button[aria-label="Open menu"]').last().click()
-          await page.getByRole("button", { name: "Launch" }).click()
+          await page
+            .getByRole("button", { name: "Launch", exact: true })
+            .click()
           await page.locator('[data-message-id="sim-long-40"]').waitFor({
             state: "attached",
             timeout: 45_000,

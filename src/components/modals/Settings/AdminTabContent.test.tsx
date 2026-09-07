@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mockPutTryoutLink = vi.fn()
 const mockSubmitPublish = vi.fn()
 const mockUploadIcon = vi.fn()
+const authState = vi.hoisted(() => ({ uid: "test-uid" }))
 // Routes the strict queryFns (fetchTryoutLinkOrNone / fetchPublishRequestOrNone)
 // per URL so each test controls pending / 404 / 500 / success independently.
 const fetchMock = vi.fn<(url: string) => Promise<unknown>>()
@@ -47,7 +48,7 @@ vi.mock("@solidjs/router", () => ({
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "test-uid" }) }),
+  useAuth: () => ({ user: () => ({ uid: authState.uid }) }),
 }))
 
 // The strict per-app queries call fetchDittoAPIOrThrow; @/api/appStore (real,
@@ -128,9 +129,15 @@ vi.mock("@/components/modals/Settings/AppOAuthConfig", () => ({
   AppOAuthConfig: () => null,
 }))
 
+vi.mock("@/components/modals/Settings/InferenceEndpointsSection", () => ({
+  default: () => <input aria-label="Endpoint editor name" value="endpoint" />,
+}))
+
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import type { JSX as SolidJSX } from "solid-js"
-import {
+import { createSignal } from "solid-js"
+import { useCompanies } from "@/hooks/useCompanies"
+import AdminTabContent, {
   PublishSection,
   TryoutLinkSection,
 } from "@/components/modals/Settings/AdminTabContent"
@@ -191,6 +198,7 @@ beforeEach(() => {
   mockPutTryoutLink.mockClear()
   mockSubmitPublish.mockClear()
   mockUploadIcon.mockClear()
+  authState.uid = "test-uid"
 })
 
 describe("TryoutLinkSection", () => {
@@ -347,5 +355,84 @@ describe("PublishSection", () => {
       description: "Existing description",
       iconURL: "https://cdn.test/icon.png",
     })
+  })
+})
+
+describe("AdminTabContent refresh retention", () => {
+  it("keeps a mounted endpoint editor through a background companies refetch", () => {
+    let setPending!: (pending: boolean) => void
+    render(() => {
+      const [pending, set] = createSignal(false)
+      setPending = set
+      vi.mocked(useCompanies).mockReturnValue({
+        get isSuccess() {
+          return !pending()
+        },
+        get isLoading() {
+          return pending()
+        },
+        get isPending() {
+          return pending()
+        },
+        get data() {
+          return { companies: [] }
+        },
+      } as unknown as ReturnType<typeof useCompanies>)
+      return <AdminTabContent />
+    })
+
+    const editor = screen.getByLabelText("Endpoint editor name")
+    editor.focus()
+    setPending(true)
+
+    expect(screen.getByLabelText("Endpoint editor name")).toBe(editor)
+    expect(document.activeElement).toBe(editor)
+    expect(screen.queryByText("Loading…")).toBeNull()
+  })
+
+  it("keeps endpoint tools available after an initial companies error", () => {
+    vi.mocked(useCompanies).mockReturnValue({
+      isSuccess: false,
+      isLoading: false,
+      isPending: false,
+      isError: true,
+      data: undefined,
+    } as unknown as ReturnType<typeof useCompanies>)
+
+    render(() => <AdminTabContent />)
+
+    expect(screen.getByLabelText("Endpoint editor name")).toBeInTheDocument()
+    expect(screen.getByText("Choose a company first")).toBeInTheDocument()
+    expect(screen.queryByText("Loading…")).toBeNull()
+  })
+
+  it("does not retain developer content across an account-scope pending transition", () => {
+    let setPending!: (pending: boolean) => void
+    render(() => {
+      const [pending, set] = createSignal(false)
+      setPending = set
+      vi.mocked(useCompanies).mockReturnValue({
+        get isSuccess() {
+          return !pending()
+        },
+        get isLoading() {
+          return pending()
+        },
+        get isPending() {
+          return pending()
+        },
+        get data() {
+          return { companies: [] }
+        },
+      } as unknown as ReturnType<typeof useCompanies>)
+      return <AdminTabContent />
+    })
+
+    expect(screen.getByLabelText("Endpoint editor name")).toBeInTheDocument()
+    authState.uid = "other-user"
+    setPending(true)
+
+    expect(screen.queryByLabelText("Endpoint editor name")).toBeNull()
+    expect(screen.getByText("Loading…")).toBeInTheDocument()
   })
 })

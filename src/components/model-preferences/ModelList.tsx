@@ -1,5 +1,6 @@
 import { CircleAlert, Loader2, SearchX } from "lucide-solid"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { ImageModel, LLMModel } from "@/api/services"
@@ -18,7 +19,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
-import { groupIntoFamilies } from "@/lib/model-families"
+import { groupIntoFamilies, type ModelFamily } from "@/lib/model-families"
 import { normalizeReasoningEffortForModel } from "@/lib/model-reasoning"
 import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 import { FamilyCard } from "./FamilyCard"
@@ -44,6 +45,13 @@ interface ModelListProps {
   onResetFilters?: () => void
 }
 
+// Solid's <For> keys object rows by reference. Catalog responses allocate fresh
+// family objects, so keep a store keyed by the durable provider/family pair.
+// `reconcile` updates metadata through the same proxy instead of replacing the
+// row/card owner that may currently hold a menu or focus.
+const modelFamilyKey = (family: ModelFamily) =>
+  `${family.provider}\u0000${family.name}`
+
 export const ModelList = (props: ModelListProps) => {
   const t = useT()
   const userQuery = useUser()
@@ -53,8 +61,8 @@ export const ModelList = (props: ModelListProps) => {
   const unstarModel = useUnstarModel()
   const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   const { showConfirmationDialog } = useConfirmationDialog()
-  const [selectedModelDetails, setSelectedModelDetails] = createSignal<
-    LLMModel | ImageModel | null
+  const [selectedModelDetailsId, setSelectedModelDetailsId] = createSignal<
+    string | null
   >(null)
   const [justSelected, setJustSelected] = createSignal<string | null>(null)
 
@@ -63,22 +71,55 @@ export const ModelList = (props: ModelListProps) => {
   const isLLMGroup = () =>
     props.models.length > 0 && "costPerMillionInputTokens" in props.models[0]
 
-  // Group models into families for the grid view
-  const sortedFamilies = createMemo(() => {
-    if (!isLLMGroup()) return []
-
-    return groupIntoFamilies(props.models as LLMModel[])
+  const [familyRecords, setFamilyRecords] = createStore<
+    Record<string, ModelFamily>
+  >({})
+  const [familyKeys, setFamilyKeys] = createSignal<string[]>([])
+  createEffect(() => {
+    const families = isLLMGroup()
+      ? groupIntoFamilies(props.models as LLMModel[])
+      : []
+    setFamilyKeys(families.map(modelFamilyKey))
+    setFamilyRecords(
+      reconcile(
+        Object.fromEntries(
+          families.map((family) => [modelFamilyKey(family), family] as const)
+        ),
+        { key: "name" }
+      )
+    )
   })
+  const sortedFamilies = createMemo(() =>
+    familyKeys()
+      .map((key) => familyRecords[key])
+      .filter((family): family is ModelFamily => !!family)
+  )
 
   const modelById = createMemo(() => {
-    const byId = new Map<string, LLMModel>()
-    if (!isLLMGroup()) return byId
-    for (const model of props.models as LLMModel[]) {
+    const byId = new Map<string, LLMModel | ImageModel>()
+    for (const model of props.models) {
       byId.set(model.name, model)
-      if (model.openrouterName) byId.set(model.openrouterName, model)
+      if ("openrouterName" in model && model.openrouterName)
+        byId.set(model.openrouterName, model)
     }
     return byId
   })
+
+  // Keep an open dialog through a temporary empty loading result. Its durable
+  // id still selects fresh metadata as soon as the catalog recovers.
+  const [selectedModelDetailsSnapshot, setSelectedModelDetailsSnapshot] =
+    createSignal<LLMModel | ImageModel | null>(null)
+  createEffect(() => {
+    const selectedId = selectedModelDetailsId()
+    if (!selectedId) {
+      setSelectedModelDetailsSnapshot(null)
+      return
+    }
+    const current = modelById().get(selectedId)
+    if (current) setSelectedModelDetailsSnapshot(current)
+    else if (!props.isCatalogLoading) setSelectedModelDetailsSnapshot(null)
+  })
+  const selectedModelDetails = selectedModelDetailsSnapshot
 
   const recommendedModelName = createMemo(() => {
     if (modelCuration.isPending) return undefined
@@ -221,63 +262,64 @@ export const ModelList = (props: ModelListProps) => {
 
   return (
     <Show when={modelPrefs.preferences} fallback={null}>
-      <Show
-        when={props.models.length > 0}
-        fallback={
-          <Show
-            when={props.isCatalogLoading}
-            fallback={
-              <div class="flex flex-col justify-center items-center h-64 text-center gap-3">
-                <div class="flex items-center justify-center h-12 w-12 rounded-full bg-muted">
-                  <SearchX class="h-6 w-6 text-muted-foreground opacity-60" />
-                </div>
-                <div>
-                  <p class="text-sm font-medium text-foreground">
-                    <T>No models found</T>
-                  </p>
-                  <p class="text-xs text-muted-foreground mt-1">
-                    <T>Try adjusting your filters or search.</T>
-                  </p>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={
-                    props.onResetFilters || (() => window.location.reload())
-                  }
-                >
-                  <T>Reset filters</T>
-                </Button>
-              </div>
-            }
-          >
-            <div
-              class="flex flex-col justify-center items-center h-64 text-center gap-3"
-              role="status"
-            >
-              <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
-              <p class="text-sm text-muted-foreground">
-                <T>Loading models…</T>
-              </p>
-            </div>
-          </Show>
-        }
-      >
-        <div class="flex h-full min-h-0 w-full flex-col">
-          <div class="sticky top-0 z-10 hidden items-center justify-between bg-background/95 px-6 py-4 backdrop-blur supports-[backdrop-filter]:bg-background/60 md:flex">
-            <h2 class="text-lg font-semibold tracking-tight">
-              <T>Models</T>
-            </h2>
-          </div>
+      <div class="flex h-full min-h-0 w-full flex-col">
+        <div class="sticky top-0 z-10 hidden items-center justify-between bg-background/95 px-6 py-4 backdrop-blur supports-[backdrop-filter]:bg-background/60 md:flex">
+          <h2 class="text-lg font-semibold tracking-tight">
+            <T>Models</T>
+          </h2>
+        </div>
 
-          {/* Grid Content */}
-          <div
-            ref={(el) => (scrollRef = el)}
-            onScroll={handleScroll}
-            class="min-h-0 flex-1 overflow-y-auto px-3 pb-24 md:px-6"
-            data-model-list-scroll="true"
-            data-scroll-reset-guard
-            style={{ "-webkit-overflow-scrolling": "touch" }}
+        {/* Keep the nested scroller mounted while a cold catalog resets. */}
+        <div
+          ref={(el) => (scrollRef = el)}
+          onScroll={handleScroll}
+          class="min-h-0 flex-1 overflow-y-auto px-3 pb-24 md:px-6"
+          data-model-list-scroll="true"
+          data-scroll-reset-guard
+          data-scroll-reset-key="model-list"
+          style={{ "-webkit-overflow-scrolling": "touch" }}
+        >
+          <Show
+            when={props.models.length > 0}
+            fallback={
+              <Show
+                when={props.isCatalogLoading}
+                fallback={
+                  <div class="flex flex-col justify-center items-center h-64 text-center gap-3">
+                    <div class="flex items-center justify-center h-12 w-12 rounded-full bg-muted">
+                      <SearchX class="h-6 w-6 text-muted-foreground opacity-60" />
+                    </div>
+                    <div>
+                      <p class="text-sm font-medium text-foreground">
+                        <T>No models found</T>
+                      </p>
+                      <p class="text-xs text-muted-foreground mt-1">
+                        <T>Try adjusting your filters or search.</T>
+                      </p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={
+                        props.onResetFilters || (() => window.location.reload())
+                      }
+                    >
+                      <T>Reset filters</T>
+                    </Button>
+                  </div>
+                }
+              >
+                <div
+                  class="flex flex-col justify-center items-center h-64 text-center gap-3"
+                  role="status"
+                >
+                  <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
+                  <p class="text-sm text-muted-foreground">
+                    <T>Loading models…</T>
+                  </p>
+                </div>
+              </Show>
+            }
           >
             <Show
               when={viewMode() === "grid"}
@@ -337,13 +379,19 @@ export const ModelList = (props: ModelListProps) => {
                           }
                           requestLLMModelSelection(best)
                         }}
-                        onLongPress={(model) => setSelectedModelDetails(model)}
+                        onLongPress={(model) =>
+                          setSelectedModelDetailsId(
+                            model.openrouterName || model.name
+                          )
+                        }
                         onShowDetails={(model) => {
                           track("model_preferences", {
                             action: "view_details",
                             context: model.name,
                           })
-                          setSelectedModelDetails(model)
+                          setSelectedModelDetailsId(
+                            model.openrouterName || model.name
+                          )
                         }}
                       />
                     )}
@@ -401,7 +449,9 @@ export const ModelList = (props: ModelListProps) => {
                             action: "view_details",
                             context: model.name,
                           })
-                          setSelectedModelDetails(model)
+                          setSelectedModelDetailsId(
+                            model.openrouterName || model.name
+                          )
                         }}
                         isStarred={isModelStarred}
                         onToggleStar={toggleStar}
@@ -412,15 +462,15 @@ export const ModelList = (props: ModelListProps) => {
                 <ModelListFooter isFetchingMore={props.isFetchingMore} />
               </div>
             </Show>
-          </div>
-
-          <ModelDetails
-            model={selectedModelDetails()}
-            isOpen={!!selectedModelDetails()}
-            onClose={() => setSelectedModelDetails(null)}
-          />
+          </Show>
         </div>
-      </Show>
+
+        <ModelDetails
+          model={selectedModelDetails()}
+          isOpen={!!selectedModelDetails()}
+          onClose={() => setSelectedModelDetailsId(null)}
+        />
+      </div>
     </Show>
   )
 }

@@ -11,6 +11,7 @@ import {
   Trash2,
 } from "lucide-solid"
 import {
+  type Accessor,
   type Component,
   createEffect,
   createMemo,
@@ -18,9 +19,12 @@ import {
   For,
   Match,
   onMount,
+  type Setter,
   Show,
   Switch as SolidSwitch,
+  untrack,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { toast } from "sonner-solid"
 import {
   getInferenceTraceContent,
@@ -853,6 +857,136 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
     ...props.endpoint.tools,
   ])
   const [showTools, setShowTools] = createSignal(false)
+
+  // Reconcile each field independently. A refetch must refresh fields the
+  // editor has not touched, while a local draft remains authoritative only for
+  // the fields the user actually changed. This also prevents saving a renamed
+  // endpoint from silently restoring an older tools or billing configuration.
+  const editorField = <T,>(
+    field: string,
+    getLocal: Accessor<T>,
+    setLocal: Setter<T>,
+    getRemote: () => T
+  ) => ({
+    field,
+    getLocal: getLocal as () => unknown,
+    setLocal: (value: unknown) => {
+      setLocal(value as Exclude<T, Function>)
+    },
+    getRemote: getRemote as () => unknown,
+  })
+  const editorFields = () => [
+    editorField("name", name, setName, () => props.endpoint.name),
+    editorField("model", model, setModel, () => props.endpoint.model),
+    editorField("aliases", aliases, setAliases, () =>
+      Object.entries(props.endpoint.aliases)
+    ),
+    editorField(
+      "modelMode",
+      modelMode,
+      setModelMode,
+      () => props.endpoint.modelMode
+    ),
+    editorField(
+      "billingMode",
+      billingMode,
+      setBillingMode,
+      () => props.endpoint.billingMode
+    ),
+    editorField("kindRoutes", kindRoutes, setKindRoutes, () => ({
+      ...(props.endpoint.kindRoutes ?? {}),
+    })),
+    editorField(
+      "routingMode",
+      routingMode,
+      setRoutingMode,
+      () => props.endpoint.routingMode
+    ),
+    editorField(
+      "contextCompaction",
+      contextCompaction,
+      setContextCompaction,
+      () => props.endpoint.contextCompaction
+    ),
+    editorField(
+      "precompactAtTokens",
+      precompactAtTokens,
+      setPrecompactAtTokens,
+      () => props.endpoint.precompactAtTokens
+    ),
+    editorField(
+      "traceRetentionDays",
+      traceRetentionDays,
+      setTraceRetentionDays,
+      () => props.endpoint.traceRetentionDays
+    ),
+    editorField(
+      "resultCompression",
+      resultCompression,
+      setResultCompression,
+      () => props.endpoint.resultCompression
+    ),
+    editorField("modelRoutes", routes, setRoutes, () => ({
+      ...(props.endpoint.modelRoutes ?? {}),
+    })),
+    editorField(
+      "memoryDepth",
+      depth,
+      setDepth,
+      () => props.endpoint.memoryDepth
+    ),
+    editorField(
+      "maxToolRounds",
+      rounds,
+      setRounds,
+      () => props.endpoint.maxToolRounds
+    ),
+    editorField(
+      "systemPrompt",
+      systemPrompt,
+      setSystemPrompt,
+      () => props.endpoint.systemPrompt
+    ),
+    editorField(
+      "streamGranularity",
+      granularity,
+      setGranularity,
+      () => props.endpoint.streamGranularity
+    ),
+    editorField(
+      "spendLimitTokens",
+      limit,
+      setLimit,
+      () => props.endpoint.spendLimitTokens ?? 0
+    ),
+    editorField(
+      "spendPeriod",
+      period,
+      setPeriod,
+      () => props.endpoint.spendPeriod
+    ),
+    editorField("tools", selectedTools, setSelectedTools, () => [
+      ...props.endpoint.tools,
+    ]),
+  ]
+  const snapshotField = (value: unknown) => JSON.stringify(value)
+  const previousRemoteFields = new Map<string, string>()
+  createEffect(() => {
+    for (const { field, getLocal, setLocal, getRemote } of editorFields()) {
+      const remote = getRemote()
+      const remoteSnapshot = snapshotField(remote)
+      const previousRemote = previousRemoteFields.get(field)
+      // Before a field has been edited, its value agrees with its previous
+      // remote value and can safely track a fresh server response.
+      if (
+        previousRemote === undefined ||
+        snapshotField(untrack(getLocal)) === previousRemote
+      ) {
+        setLocal(remote)
+      }
+      previousRemoteFields.set(field, remoteSnapshot)
+    }
+  })
 
   const toggleTool = (name: string) =>
     setSelectedTools((s) =>
@@ -1889,6 +2023,25 @@ const InferenceEndpointsSection: Component = () => {
   const list = createMemo(() =>
     endpoints.isSuccess ? (endpoints.data?.endpoints ?? []) : []
   )
+  // Endpoint editors have local drafts. The endpoint query returns fresh object
+  // instances on every refetch, and Solid's <For> would remount every card when
+  // keyed by those instances. Reconcile by durable endpoint id so unchanged
+  // cards retain their editor/menu state while live metadata still updates.
+  const [endpointRecords, setEndpointRecords] = createStore<
+    Record<string, InferenceEndpoint>
+  >({})
+  const [endpointIds, setEndpointIds] = createSignal<string[]>([])
+  createEffect(() => {
+    const incoming = list()
+    setEndpointIds(incoming.map((endpoint) => endpoint.id))
+    setEndpointRecords(
+      reconcile(
+        Object.fromEntries(
+          incoming.map((endpoint) => [endpoint.id, endpoint] as const)
+        )
+      )
+    )
+  })
   const limit = createMemo(() =>
     endpoints.isSuccess
       ? (endpoints.data?.limit ?? INFERENCE_UNLIMITED)
@@ -2001,28 +2154,32 @@ const InferenceEndpointsSection: Component = () => {
           </Match>
           <Match when={list().length > 0}>
             <div class="space-y-2">
-              <For each={list()}>
-                {(endpoint) => (
-                  <EndpointCard
-                    endpoint={endpoint}
-                    baseUrl={baseUrl()}
-                    initiallyOpen={justCreated() === endpoint.id}
-                    highlighted={
-                      highlightSlug() !== "" &&
-                      highlightSlug() === endpoint.slug
-                    }
-                    agents={agents()}
-                    currentKgID={activeKgID() ?? ""}
-                    currentUid={user()?.uid ?? ""}
-                    onDelete={() => confirmDelete(endpoint)}
-                    onToggle={(field, value) =>
-                      updateEndpoint.mutate({
-                        id: endpoint.id,
-                        input: { [field]: value },
-                      })
-                    }
-                  />
-                )}
+              <For each={endpointIds()}>
+                {(endpointId) => {
+                  const endpoint = endpointRecords[endpointId]
+                  if (!endpoint) return null
+                  return (
+                    <EndpointCard
+                      endpoint={endpoint}
+                      baseUrl={baseUrl()}
+                      initiallyOpen={justCreated() === endpoint.id}
+                      highlighted={
+                        highlightSlug() !== "" &&
+                        highlightSlug() === endpoint.slug
+                      }
+                      agents={agents()}
+                      currentKgID={activeKgID() ?? ""}
+                      currentUid={user()?.uid ?? ""}
+                      onDelete={() => confirmDelete(endpoint)}
+                      onToggle={(field, value) =>
+                        updateEndpoint.mutate({
+                          id: endpoint.id,
+                          input: { [field]: value },
+                        })
+                      }
+                    />
+                  )
+                }}
               </For>
             </div>
           </Match>
