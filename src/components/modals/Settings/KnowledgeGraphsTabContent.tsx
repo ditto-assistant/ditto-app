@@ -21,10 +21,12 @@ import {
   Switch as MatchSwitch,
   Show,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { AppResponse, GraphShare } from "@/api/appStore"
+import type { Company } from "@/api/companies"
 import {
   friendShareDisplayName,
   knowledgeGraphDisplayName,
@@ -79,6 +81,34 @@ import {
   useUpdateKnowledgeGraphSharingSettings,
 } from "@/hooks/useKnowledgeGraphs"
 import { cn } from "@/lib/utils"
+import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
+
+function createRetainedQueryList<T, D>(
+  query: { isSuccess: boolean; data?: D; error?: unknown },
+  scope: Accessor<string>,
+  select: (data: D) => readonly T[],
+  key: keyof T & string
+) {
+  const { user } = useAuth()
+  const [items, setItems] = createStore<T[]>([])
+  let retainedScope = `${user()?.uid ?? ""}:${scope()}`
+  createEffect(() => {
+    const nextScope = `${user()?.uid ?? ""}:${scope()}`
+    if (nextScope !== retainedScope || !user()?.uid) {
+      retainedScope = nextScope
+      setItems(reconcile([], { key }))
+    }
+  })
+  createEffect(() => {
+    if (hasErrorStatus(query.error, 401) || hasErrorStatus(query.error, 403)) {
+      setItems(reconcile([], { key }))
+    } else if (query.isSuccess && query.data !== undefined) {
+      setItems(reconcile([...select(query.data)], { key }))
+    }
+  })
+  return items
+}
 
 function GraphIdentity(props: { graph: KnowledgeGraphSubscription }) {
   return (
@@ -309,12 +339,14 @@ const PeopleAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
   const [principal, setPrincipal] = createSignal("")
   const [role, setRole] = createSignal("viewer")
   const [pendingGuest, setPendingGuest] = createSignal<string | null>(null)
+  const retainedShares = createRetainedQueryList(
+    sharesQuery,
+    props.appId,
+    (data) => data.shares,
+    "id"
+  )
   const guests = createMemo(() =>
-    sharesQuery.isLoading || sharesQuery.isPending
-      ? []
-      : (sharesQuery.data?.shares ?? []).filter(
-          (entry) => entry.subjectType === "user"
-        )
+    retainedShares.filter((entry) => entry.subjectType === "user")
   )
   const normalized = () => principal().trim()
 
@@ -480,17 +512,23 @@ const CompanyAccessManager: Component<{
   // disables — the rest stay interactive.
   const [pendingCompany, setPendingCompany] = createSignal<string | null>(null)
 
+  const retainedCompanies = createRetainedQueryList(
+    companies,
+    () => "companies",
+    (data) => data.companies,
+    "id"
+  )
+  const retainedShares = createRetainedQueryList(
+    sharesQuery,
+    props.appId,
+    (data) => data.shares,
+    "id"
+  )
   const myCompanies = createMemo(() =>
-    companies.isLoading || companies.isPending
-      ? []
-      : (companies.data?.companies ?? []).filter((c) => c.kind === "company")
+    retainedCompanies.filter((c) => c.kind === "company")
   )
   const companyShares = createMemo(() =>
-    sharesQuery.isLoading || sharesQuery.isPending
-      ? []
-      : (sharesQuery.data?.shares ?? []).filter(
-          (s) => s.subjectType === "company"
-        )
+    retainedShares.filter((s) => s.subjectType === "company")
   )
   const shareFor = (companyId: string) =>
     companyShares().find((s) => s.subjectId === companyId)
@@ -652,23 +690,29 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
   const revoke = useRevokeGraphShare(props.appId)
   const [pendingGroup, setPendingGroup] = createSignal<string | null>(null)
 
+  const retainedGroups = createRetainedQueryList(
+    groupsQuery,
+    () => "accessible",
+    (data) => data.knowledgeGraphs,
+    "kgID"
+  )
+  const retainedShares = createRetainedQueryList(
+    sharesQuery,
+    props.appId,
+    (data) => data.shares,
+    "id"
+  )
   const groups = createMemo(() =>
-    groupsQuery.isLoading || groupsQuery.isPending
-      ? []
-      : (groupsQuery.data?.knowledgeGraphs ?? []).filter(
-          (group) =>
-            !group.isMain &&
-            group.appID &&
-            group.appID !== props.appId() &&
-            group.canWrite
-        )
+    retainedGroups.filter(
+      (group) =>
+        !group.isMain &&
+        group.appID &&
+        group.appID !== props.appId() &&
+        group.canWrite
+    )
   )
   const groupShares = createMemo(() =>
-    sharesQuery.isLoading || sharesQuery.isPending
-      ? []
-      : (sharesQuery.data?.shares ?? []).filter(
-          (entry) => entry.subjectType === "graph"
-        )
+    retainedShares.filter((entry) => entry.subjectType === "graph")
   )
   const shareFor = (kgID: string) =>
     groupShares().find((entry) => entry.subjectId === kgID)
@@ -780,16 +824,40 @@ export function GraphSharingPanel(props: {
   const revoke = useRevokeKnowledgeGraphFriendShare(props.kg)
   const { showConfirmationDialog } = useConfirmationDialog()
 
-  const shares = createMemo<KnowledgeGraphFriendShare[]>(() =>
-    sharesQuery.isLoading || sharesQuery.isPending
-      ? []
-      : (sharesQuery.data ?? [])
-  )
-  const isPublic = createMemo(() =>
-    settingsQuery.isLoading || settingsQuery.isPending
-      ? false
-      : (settingsQuery.data?.publicSubscriptionsEnabled ?? false)
-  )
+  const { user } = useAuth()
+  const [retainedShares, setRetainedShares] = createStore<
+    KnowledgeGraphFriendShare[]
+  >([])
+  const [retainedPublic, setRetainedPublic] = createSignal(false)
+  let retainedScope = `${user()?.uid ?? ""}:${props.kg()}`
+  createEffect(() => {
+    const scope = `${user()?.uid ?? ""}:${props.kg()}`
+    if (scope !== retainedScope || !user()?.uid) {
+      retainedScope = scope
+      setRetainedShares(reconcile([], { key: "id" }))
+      setRetainedPublic(false)
+    }
+  })
+  createEffect(() => {
+    if (
+      hasErrorStatus(sharesQuery.error, 401) ||
+      hasErrorStatus(sharesQuery.error, 403)
+    )
+      setRetainedShares(reconcile([], { key: "id" }))
+    else if (sharesQuery.isSuccess && sharesQuery.data)
+      setRetainedShares(reconcile(sharesQuery.data, { key: "id" }))
+  })
+  createEffect(() => {
+    if (
+      hasErrorStatus(settingsQuery.error, 401) ||
+      hasErrorStatus(settingsQuery.error, 403)
+    )
+      setRetainedPublic(false)
+    else if (settingsQuery.isSuccess && settingsQuery.data)
+      setRetainedPublic(settingsQuery.data.publicSubscriptionsEnabled)
+  })
+  const shares = () => retainedShares
+  const isPublic = retainedPublic
 
   // Mode is derived from server state by default, but an explicit user selection
   // wins. Without that override, choosing "Specific friends" (which saves
@@ -989,14 +1057,18 @@ function SharedWithYouPanel() {
   const sharesQuery = useKnowledgeGraphSharesToMe()
   const subscribe = useSubscribeKnowledgeGraph()
   const dismiss = useDismissKnowledgeGraphShare()
-  const shares = createMemo<KnowledgeGraphShareToMe[]>(() =>
-    sharesQuery.isLoading || sharesQuery.isPending
-      ? []
-      : (sharesQuery.data ?? [])
+  const shares = createRetainedQueryList<
+    KnowledgeGraphShareToMe,
+    KnowledgeGraphShareToMe[]
+  >(
+    sharesQuery,
+    () => "incoming",
+    (data) => data,
+    "id"
   )
 
   return (
-    <Show when={shares().length > 0}>
+    <Show when={shares.length > 0}>
       <section aria-labelledby="kg-shared-with-me-heading" class="space-y-3">
         <div>
           <h3 id="kg-shared-with-me-heading" class="text-sm font-semibold">
@@ -1010,7 +1082,7 @@ function SharedWithYouPanel() {
           </p>
         </div>
         <ul class="space-y-2" aria-label={t(msg("Workspaces shared with you"))}>
-          <For each={shares()}>
+          <For each={shares}>
             {(s) => (
               <li class="flex items-center justify-between gap-3 rounded-lg border bg-card p-3">
                 <div class="min-w-0 flex-1">
@@ -1108,13 +1180,32 @@ function SubscribePanel() {
 
 function SubscriptionsList() {
   const t = useT()
+  const { user } = useAuth()
   const subscriptionsQuery = useKnowledgeGraphSubscriptions()
   const unsubscribe = useUnsubscribeKnowledgeGraph()
-  const subscriptions = createMemo<KnowledgeGraphSubscription[]>(() =>
-    subscriptionsQuery.isLoading || subscriptionsQuery.isPending
-      ? []
-      : (subscriptionsQuery.data ?? [])
-  )
+  const [subscriptions, setSubscriptions] = createStore<
+    KnowledgeGraphSubscription[]
+  >([])
+  let retainedUserID = user()?.uid
+  createEffect(() => {
+    const userID = user()?.uid
+    if (retainedUserID !== userID || !userID) {
+      retainedUserID = userID
+      setSubscriptions(reconcile([], { key: "id" }))
+    }
+  })
+  createEffect(() => {
+    if (
+      hasErrorStatus(subscriptionsQuery.error, 401) ||
+      hasErrorStatus(subscriptionsQuery.error, 403)
+    ) {
+      setSubscriptions(reconcile([], { key: "id" }))
+      return
+    }
+    if (subscriptionsQuery.isSuccess && subscriptionsQuery.data) {
+      setSubscriptions(reconcile(subscriptionsQuery.data, { key: "id" }))
+    }
+  })
 
   return (
     <section aria-labelledby="kg-subscriptions-heading" class="space-y-3">
@@ -1122,22 +1213,23 @@ function SubscriptionsList() {
         <T>Subscribed workspaces</T>
       </h3>
       <MatchSwitch>
-        <Match
-          when={subscriptionsQuery.isError && subscriptions().length === 0}
-        >
+        <Match when={subscriptionsQuery.isError && subscriptions.length === 0}>
           <p class="text-sm text-destructive">
             <T>Could not load workspace subscriptions.</T>
           </p>
         </Match>
         <Match
-          when={subscriptionsQuery.isLoading || subscriptionsQuery.isPending}
+          when={
+            (subscriptionsQuery.isLoading || subscriptionsQuery.isPending) &&
+            subscriptions.length === 0
+          }
         >
           <div class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
             <T>Loading workspaces...</T>
           </div>
         </Match>
-        <Match when={subscriptions().length === 0}>
+        <Match when={subscriptions.length === 0}>
           <div class="flex flex-col items-center gap-2 rounded-lg border border-dashed p-6 text-center">
             <Network class="h-6 w-6 text-muted-foreground" />
             <p class="text-sm text-muted-foreground">
@@ -1145,9 +1237,9 @@ function SubscriptionsList() {
             </p>
           </div>
         </Match>
-        <Match when={subscriptions().length > 0}>
+        <Match when={subscriptions.length > 0}>
           <ul class="space-y-2" aria-label={t(msg("Subscribed workspaces"))}>
-            <For each={subscriptions()}>
+            <For each={subscriptions}>
               {(graph) => (
                 <li class="flex items-center gap-3 rounded-lg border bg-card p-3">
                   <GraphIdentity graph={graph} />
@@ -1172,12 +1264,31 @@ function SubscriptionsList() {
 
 function SubscribersList(props: { kg: Accessor<string> }) {
   const t = useT()
+  const { user } = useAuth()
   const subscribersQuery = useKnowledgeGraphSubscribers(props.kg)
-  const subscribers = createMemo<KnowledgeGraphSubscriber[]>(() =>
-    subscribersQuery.isLoading || subscribersQuery.isPending
-      ? []
-      : (subscribersQuery.data ?? [])
+  const [subscribers, setSubscribers] = createStore<KnowledgeGraphSubscriber[]>(
+    []
   )
+  let retainedScope = `${user()?.uid ?? ""}:${props.kg()}`
+  createEffect(() => {
+    const scope = `${user()?.uid ?? ""}:${props.kg()}`
+    if (retainedScope !== scope || !user()?.uid) {
+      retainedScope = scope
+      setSubscribers(reconcile([], { key: "id" }))
+    }
+  })
+  createEffect(() => {
+    if (
+      hasErrorStatus(subscribersQuery.error, 401) ||
+      hasErrorStatus(subscribersQuery.error, 403)
+    ) {
+      setSubscribers(reconcile([], { key: "id" }))
+      return
+    }
+    if (subscribersQuery.isSuccess && subscribersQuery.data) {
+      setSubscribers(reconcile(subscribersQuery.data, { key: "id" }))
+    }
+  })
 
   return (
     <section aria-labelledby="kg-subscribers-heading" class="space-y-3">
@@ -1185,25 +1296,30 @@ function SubscribersList(props: { kg: Accessor<string> }) {
         <T>Subscribers</T>
       </h3>
       <MatchSwitch>
-        <Match when={subscribersQuery.isError && subscribers().length === 0}>
+        <Match when={subscribersQuery.isError && subscribers.length === 0}>
           <p class="text-sm text-destructive">
             <T>Could not load subscribers.</T>
           </p>
         </Match>
-        <Match when={subscribersQuery.isLoading || subscribersQuery.isPending}>
+        <Match
+          when={
+            (subscribersQuery.isLoading || subscribersQuery.isPending) &&
+            subscribers.length === 0
+          }
+        >
           <div class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
             <T>Loading subscribers...</T>
           </div>
         </Match>
-        <Match when={subscribers().length === 0}>
+        <Match when={subscribers.length === 0}>
           <p class="text-sm text-muted-foreground">
             <T>No one is subscribed to your workspace.</T>
           </p>
         </Match>
-        <Match when={subscribers().length > 0}>
+        <Match when={subscribers.length > 0}>
           <ul class="space-y-2" aria-label={t(msg("Workspace subscribers"))}>
-            <For each={subscribers()}>
+            <For each={subscribers}>
               {(subscriber) => (
                 <li class="flex items-center gap-3 rounded-lg border bg-card p-3">
                   <SubscriberIdentity subscriber={subscriber} />
@@ -1292,10 +1408,14 @@ function AppGraphsPanel() {
 
   // Only third-party-provisioned app graphs: has an appID, not main, not owned
   // (owned dedicated graphs are deleted from the Developer tab, app and all).
+  const retainedGraphs = createRetainedQueryList(
+    graphsQuery,
+    () => "accessible",
+    (data) => data.knowledgeGraphs,
+    "kgID"
+  )
   const appGraphs = createMemo<AccessibleKnowledgeGraph[]>(() =>
-    graphsQuery.isLoading || graphsQuery.isPending
-      ? []
-      : (graphsQuery.data?.knowledgeGraphs ?? []).filter(isProvisionedAppGraph)
+    retainedGraphs.filter(isProvisionedAppGraph)
   )
 
   const confirmDelete = (g: AccessibleKnowledgeGraph) => {
@@ -1364,28 +1484,52 @@ function AppGraphsPanel() {
 
 export default function KnowledgeGraphsTabContent() {
   const t = useT()
+  const { user } = useAuth()
   const accessibleQuery = useAccessibleKnowledgeGraphs()
   const companiesQuery = useCompanies()
+  const [retainedAccess, setRetainedAccess] = createStore<
+    AccessibleKnowledgeGraph[]
+  >([])
+  const [retainedCompanies, setRetainedCompanies] = createStore<Company[]>([])
+  let retainedUserID = user()?.uid
+  createEffect(() => {
+    const userID = user()?.uid
+    if (retainedUserID !== userID || !userID) {
+      retainedUserID = userID
+      setRetainedAccess(reconcile([], { key: "kgID" }))
+      setRetainedCompanies(reconcile([], { key: "id" }))
+    }
+  })
+  createEffect(() => {
+    const revoked =
+      hasErrorStatus(accessibleQuery.error, 401) ||
+      hasErrorStatus(accessibleQuery.error, 403) ||
+      hasErrorStatus(companiesQuery.error, 401) ||
+      hasErrorStatus(companiesQuery.error, 403)
+    if (revoked) {
+      setRetainedAccess(reconcile([], { key: "kgID" }))
+      setRetainedCompanies(reconcile([], { key: "id" }))
+      return
+    }
+    if (accessibleQuery.isSuccess && accessibleQuery.data)
+      setRetainedAccess(
+        reconcile([...accessibleQuery.data.knowledgeGraphs], { key: "kgID" })
+      )
+    if (companiesQuery.isSuccess && companiesQuery.data)
+      setRetainedCompanies(
+        reconcile(companiesQuery.data.companies, { key: "id" })
+      )
+  })
   const activeAccessGraph = createMemo(() => {
-    if (accessibleQuery.isLoading || accessibleQuery.isPending) return undefined
-    return findKnowledgeGraphByAlias(
-      accessibleQuery.data?.knowledgeGraphs ?? [],
-      activeGraphAlias()
-    )
+    return findKnowledgeGraphByAlias(retainedAccess, activeGraphAlias())
   })
   const manageableCompanies = createMemo(() =>
-    companiesQuery.isLoading || companiesQuery.isPending
-      ? []
-      : (companiesQuery.data?.companies ?? []).map((company) => ({
-          id: company.id,
-          role: company.role,
-        }))
+    retainedCompanies.map((company) => ({ id: company.id, role: company.role }))
   )
   const managedCompany = createMemo(() => {
-    if (companiesQuery.isLoading || companiesQuery.isPending) return undefined
     const companyID = activeAccessGraph()?.companyID
     if (!companyID) return undefined
-    return (companiesQuery.data?.companies ?? []).find(
+    return retainedCompanies.find(
       (company) =>
         company.id === companyID &&
         (company.role === "owner" || company.role === "admin")
@@ -1412,10 +1556,9 @@ export default function KnowledgeGraphsTabContent() {
   // member/editor/viewer is a stable non-manager state, not a loading state.
   const isConfigLoading = createMemo(
     () =>
-      accessibleQuery.isLoading ||
-      accessibleQuery.isPending ||
-      (activeAccessGraph()?.mode === "company" &&
-        (companiesQuery.isLoading || companiesQuery.isPending))
+      !isMainSelected() &&
+      (!activeAccessGraph() ||
+        (activeAccessGraph()?.mode === "company" && !managedCompany()))
   )
   // A non-main alias that doesn't resolve to a graph the user owns/manages (e.g.
   // a subscribed/foreign graph) — once the owned list AND the companies list have

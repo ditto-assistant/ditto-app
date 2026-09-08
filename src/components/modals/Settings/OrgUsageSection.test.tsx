@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import type { JSX } from "solid-js"
+import { createSignal, type JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import OrgUsageSection from "./OrgUsageSection"
 
@@ -47,6 +47,9 @@ const mocks = vi.hoisted(() => ({
   },
 }))
 
+let authUserAccessor = () => ({ uid: "me" })
+let companiesAccessor = () => mocks.companies
+
 vi.mock("lucide-solid", () => {
   const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
     <svg {...props} />
@@ -59,7 +62,7 @@ vi.mock("sonner-solid", () => ({
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "me" }), isLoading: () => false }),
+  useAuth: () => ({ user: authUserAccessor, isLoading: () => false }),
 }))
 
 vi.mock("@/api/orgInference", async (importOriginal) => {
@@ -71,7 +74,9 @@ vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: (opts: { url: string | (() => string) }) => ({
     get data() {
       const url = typeof opts.url === "function" ? opts.url() : opts.url
-      if (url === "/api/v5/companies") return { companies: mocks.companies }
+      if (url === "/api/v5/companies") {
+        return { companies: companiesAccessor() }
+      }
       if (url.endsWith("/credits")) return mocks.credits
       if (url.includes("/usage")) return mocks.usage
       return undefined
@@ -110,6 +115,8 @@ describe("OrgUsageSection", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.companies = []
+    authUserAccessor = () => ({ uid: "me" })
+    companiesAccessor = () => mocks.companies
   })
 
   it("renders nothing for users without organizations", () => {
@@ -157,5 +164,28 @@ describe("OrgUsageSection", () => {
     expect(
       screen.queryByRole("button", { name: /Transfer credits to org/ })
     ).toBeNull()
+  })
+
+  it("does not carry a transfer draft across users when the same org reappears", async () => {
+    const [authUser, setAuthUser] = createSignal({ uid: "user-a" })
+    const [companies, setCompanies] = createSignal([acme])
+    authUserAccessor = authUser
+    companiesAccessor = companies
+    renderSection()
+
+    const input = screen.getByLabelText(/Tokens to transfer to Acme/)
+    fireEvent.input(input, { target: { value: "1,000,000" } })
+    expect(input).toHaveValue("1,000,000")
+
+    setAuthUser({ uid: "user-b" })
+    // The user-scoped companies query has reloaded and still contains Acme.
+    setCompanies([])
+    setCompanies([acme])
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Tokens to transfer to Acme/)).toHaveValue(
+        ""
+      )
+    })
   })
 })

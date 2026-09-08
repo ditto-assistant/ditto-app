@@ -1,4 +1,5 @@
 import { toast } from "sonner-solid"
+import { useQueryClient } from "@tanstack/solid-query"
 import { useNavigate } from "@solidjs/router"
 import {
   createEffect,
@@ -146,7 +147,7 @@ function useSettingsContent() {
   }
 
   // Create the account tab content.
-  const generalTabContent = (
+  const generalTabContent = () => (
     <div class="h-full">
       <AccountTabContent
         onLogout={handleLogout}
@@ -155,7 +156,7 @@ function useSettingsContent() {
     </div>
   )
 
-  const mcpTabContent = (
+  const mcpTabContent = () => (
     <div class="min-h-full">
       <MCPKeysTabContent />
       <div class="mx-4 border-t" />
@@ -189,7 +190,7 @@ function useSettingsContent() {
   const tabContent = (tabId: string) => {
     switch (tabId) {
       case "general":
-        return generalTabContent
+        return generalTabContent()
       case "preferences":
         return <PreferencesTabContent />
       case "keyboard":
@@ -219,7 +220,7 @@ function useSettingsContent() {
       case "storage":
         return <StorageTabContent />
       case "mcp":
-        return mcpTabContent
+        return mcpTabContent()
       case "developer":
         return <AdminTabContent />
       case "companies":
@@ -237,7 +238,7 @@ function useSettingsContent() {
       case "danger":
         return dangerTabContent
       default:
-        return generalTabContent
+        return generalTabContent()
     }
   }
 
@@ -260,6 +261,8 @@ export function SettingsSurfaceContent(props: {
   // user (the backend also 403s the create actions). Staff bypass is built into
   // useFeature (the backend grants all flags to verified @omniaura.ai).
   const features = useFeatures()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
   const flagFor = (id: string): string | undefined =>
     id === "companies"
       ? FLAG_COMPANIES
@@ -270,10 +273,19 @@ export function SettingsSurfaceContent(props: {
           : id === "connections"
             ? FLAG_CHAT_CONNECTORS
             : undefined
-  const featureOn = (flag: string): boolean =>
-    features.isLoading || features.isPending
-      ? false
-      : features.data?.features?.[flag] === true
+  const featureOn = (flag: string): boolean => {
+    const uid = user()?.uid
+    // Query-cache projection keeps Settings nav outside the app-root Suspense
+    // path during a features reset. Missing scope/cache fails closed.
+    void features.dataUpdatedAt
+    if (!uid) return false
+    return (
+      queryClient.getQueryData<{ features: Record<string, boolean> }>([
+        "features",
+        uid,
+      ])?.features[flag] === true
+    )
+  }
   const visibleNavItems = createMemo(() =>
     settingsNavItems().filter((item) => {
       const flag = flagFor(item.id)

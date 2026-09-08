@@ -71,6 +71,10 @@ vi.mock("@/hooks/useThreads", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "test-user" }) }),
+}))
+
 vi.mock("@/hooks/useAgentAccounts", () => ({
   getAgentDisplayName: (agent: { agentCaller?: string }) =>
     agent.agentCaller ?? "Agent",

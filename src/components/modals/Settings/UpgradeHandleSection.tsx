@@ -1,5 +1,5 @@
 import { Building2, Lock } from "lucide-solid"
-import { createMemo, createSignal, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -10,9 +10,10 @@ import { msg, T, useT, Var } from "@/i18n"
 import { useUser } from "@/hooks/useUser"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { COMPANY_TIER, useCompanyTierName } from "@/hooks/usePlanTierName"
-import { getErrorMessage } from "@/types/errors"
+import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 import { FLAG_COMPANY_CREATION_WHITELIST } from "@/api/features"
-import { useFeature } from "@/hooks/useFeatures"
+import { useFeatures } from "@/hooks/useFeatures"
+import { useAuth } from "@/hooks/useAuth"
 
 // UpgradeHandleSection lets a user turn their personal handle (@minos) into a
 // company (@minos the company). Normally Hero-gated, with a temporary per-user
@@ -25,27 +26,70 @@ export default function UpgradeHandleSection() {
   const companies = useCompanies()
   const upgrade = useUpgradeHandleToCompany()
   const tierName = useCompanyTierName()
-  const hasCompanyCreationWhitelist = useFeature(
-    FLAG_COMPANY_CREATION_WHITELIST
-  )
+  const features = useFeatures()
+  const { user: authUser } = useAuth()
+  // Resource reads belong to an effect here, not a render memo: a background
+  // reset must not suspend the surrounding Settings surface. Retain the last
+  // resolved pitch inputs during that reset so an open conversion draft stays.
+  function retained<D>(query: {
+    isSuccess: boolean
+    data?: D
+    error?: unknown
+  }) {
+    const [value, setValue] = createSignal<D>()
+    let uid = authUser()?.uid
+    let lastData: D | undefined
+    let dataUID = uid
+    createEffect(() => {
+      const nextUID = authUser()?.uid
+      const error = query.error
+      const data = query.isSuccess && nextUID ? query.data : undefined
+      if (!nextUID || nextUID !== uid) {
+        uid = nextUID
+        setValue(undefined)
+      }
+      if (!nextUID) return
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setValue(undefined)
+        return
+      }
+      if (data === undefined || (data === lastData && nextUID !== dataUID))
+        return
+      lastData = data
+      dataUID = nextUID
+      setValue(() => data)
+    })
+    return value
+  }
+  const profile = retained(user)
+  const companyData = retained(companies)
+  // Feature access stays fail-closed during a reset; only its read is moved
+  // outside render ownership. This does not retain an old grant.
+  const [hasCompanyCreationWhitelist, setCompanyCreationWhitelist] =
+    createSignal(false)
+  createEffect(() => {
+    setCompanyCreationWhitelist(
+      !!authUser()?.uid &&
+        features.isSuccess &&
+        features.data?.features[FLAG_COMPANY_CREATION_WHITELIST] === true
+    )
+  })
 
   const oldHandle = createMemo(() => {
-    if (user.isPending) return ""
-    const u = user.data
+    const u = profile()
     return (u?.handle?.trim() || u?.username?.trim() || "").replace(/^@/, "")
   })
   // Don't pitch "turn @x into a company" when @x is ALREADY a company you own
   // (e.g. a backfilled dev org whose slug equals your handle) — that's redundant.
   const handleAlreadyCompany = createMemo(() => {
-    if (companies.isPending) return false
     const h = oldHandle().toLowerCase()
-    return (companies.data?.companies ?? []).some(
+    return (companyData()?.companies ?? []).some(
       (c) => c.slug.toLowerCase() === h
     )
   })
   // Only wait-then-decide once company data has resolved (avoids a flash of the
   // pitch before we know whether the user already owns a company).
-  const companiesReady = createMemo(() => !companies.isPending)
+  const companiesReady = createMemo(() => companyData() !== undefined)
   // The pitch is only for users who DON'T already manage a company. Once you own
   // or admin one — including the auto 'personal' dev-org shell (e.g. @omniaura) —
   // the in-place "Upgrade to invite teammates" path on that company's panel is the
@@ -53,19 +97,17 @@ export default function UpgradeHandleSection() {
   // redundant noise. (A backfilled personal company whose slug ≠ your handle would
   // otherwise slip past the old kind==='company'-only check.)
   const hasCompany = createMemo(() => {
-    if (companies.isPending) return false
-    return (companies.data?.companies ?? []).some(
+    return (companyData()?.companies ?? []).some(
       (c) => c.role === "owner" || c.role === "admin"
     )
   })
   const hasCompanyCreationAccess = createMemo(
     () =>
       hasCompanyCreationWhitelist() ||
-      (!user.isPending && effectivePlanTier(user.data) >= COMPANY_TIER)
+      effectivePlanTier(profile()) >= COMPANY_TIER
   )
   const suggestedHandle = createMemo(() => {
-    if (user.isPending) return ""
-    const first = (user.data?.firstName || "")
+    const first = (profile()?.firstName || "")
       .toLowerCase()
       .replace(/[^a-z0-9_]/g, "")
     const base = oldHandle().replace(/-/g, "_")
