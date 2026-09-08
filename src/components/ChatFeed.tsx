@@ -14,6 +14,7 @@ import {
   Suspense,
   Switch,
 } from "solid-js"
+import { Portal } from "solid-js/web"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import "./ChatFeed.css"
@@ -55,6 +56,7 @@ import {
 import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
+  browserOpen,
   mainSurface,
   requestedFilesWorkspaceId,
   returnFromSettings,
@@ -67,6 +69,7 @@ import {
 import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
+import BrowserSurface from "@/components/BrowserSurface"
 import ErrorState from "@/components/ui/ErrorState"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { LazyShow } from "@/lib/LazyShow"
@@ -636,6 +639,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     () => isNewChatSurface() && !isLoading() && failedPrompts().length === 0
   )
   const showFiles = createMemo(() => mainSurface() === "files")
+  const showBrowser = browserOpen
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
@@ -898,6 +902,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </CustomScrollToBottom>
         </Match>
       </Switch>
+      <Show when={showBrowser()}>
+        <Portal>
+          <BrowserSurface />
+        </Portal>
+      </Show>
     </div>
   )
 }
