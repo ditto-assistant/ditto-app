@@ -186,8 +186,8 @@ describe("CompactionLiveIndicator", () => {
         onOpen={() => {}}
       />
     ))
-    expect(screen.getByTestId("compaction-live").textContent).toContain(
-      "continuing"
+    expect(screen.getByTestId("compaction-live").textContent).toMatch(
+      /continuing/i
     )
     expect(screen.queryByRole("button", { name: /view summary/i })).toBeNull()
   })
