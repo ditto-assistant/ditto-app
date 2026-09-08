@@ -1849,6 +1849,26 @@ async function openSettingsDeveloper(page: Page) {
   })
 }
 
+// InferenceEndpointsSection (the endpoint list, editor, savings card, and
+// traces) moved out of the Developer tab into its own top-level "Endpoints"
+// tab. The expanded-endpoint retention scenarios below open it here; the shell
+// invariant is identical — a background reset of a query the always-mounted
+// Settings shell observes must not reset scroll, steal focus, drop the draft,
+// or remount #main-content.
+async function openSettingsEndpoints(page: Page) {
+  await page.evaluate(() =>
+    window.__dittoSimulator!.openSettingsTab("endpoints")
+  )
+  await page.getByText("Inference endpoints").first().waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await page.locator(".settings-surface-scroll").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+}
+
 async function runSettingsDeveloperStability(page: Page) {
   await openSettingsDeveloper(page)
 
@@ -1905,7 +1925,7 @@ async function runSettingsDeveloperStability(page: Page) {
 // the card; savings, observed models and keys are descendants that must not
 // disturb an open editor either.
 async function runExpandedEndpointResetStability(page: Page) {
-  await openSettingsDeveloper(page)
+  await openSettingsEndpoints(page)
 
   const panel = page.locator(".settings-surface-scroll")
   const card = panel.locator("[data-endpoint-slug='coding']")
@@ -2331,24 +2351,25 @@ async function runExpandedEndpointTracesResetStability(page: Page) {
             lastSeenAt: "2026-09-02T00:00:00Z",
             traceBytes: 2048,
           },
-          traces: [
-            {
-              id: "trace-1",
-              sessionId: "trace-session-1",
-              model: "qa-trace-model",
-              turnIndex: 1,
-              promptTokens: 10,
-              completionTokens: 20,
-              toolCalls: 1,
-              bytes: 100,
-              createdAt: "2026-09-02T00:00:00Z",
-            },
-          ],
+          // Seed a long trace list so the standalone Endpoints tab's scroller
+          // overflows (the old Developer tab added Admin UI above the section
+          // for height; the Endpoints-only panel has to earn it from content).
+          traces: Array.from({ length: 40 }, (_, index) => ({
+            id: `trace-${index + 1}`,
+            sessionId: "trace-session-1",
+            model: "qa-trace-model",
+            turnIndex: index + 1,
+            promptTokens: 10,
+            completionTokens: 20,
+            toolCalls: 1,
+            bytes: 100,
+            createdAt: "2026-09-02T00:00:00Z",
+          })),
         },
       }
     )
   })
-  await openSettingsDeveloper(page)
+  await openSettingsEndpoints(page)
   const panel = page.locator("#settings-surface-panel")
   await panel
     .locator("[data-endpoint-slug='coding']")
@@ -2361,9 +2382,9 @@ async function runExpandedEndpointTracesResetStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.clearEndpointOverrides())
   await trace.focus()
   const before = await panel.evaluate((element) => {
-    element.scrollTop = Math.min(
-      900,
-      element.scrollHeight - element.clientHeight
+    element.scrollTop = Math.max(
+      120,
+      Math.floor((element.scrollHeight - element.clientHeight) * 0.62)
     )
     const session = element.querySelector<HTMLButtonElement>(
       "[aria-expanded='true']"
@@ -5772,11 +5793,11 @@ async function main() {
       run: () => runSettingsDeveloperStability(page),
     },
     {
-      id: "settings-developer-expanded-endpoint-reset-preserves-scroll-draft-picker",
+      id: "settings-endpoints-expanded-endpoint-reset-preserves-scroll-draft-picker",
       run: () => runExpandedEndpointResetStability(page),
     },
     {
-      id: "settings-developer-expanded-traces-reset-preserves-session-detail",
+      id: "settings-endpoints-expanded-traces-reset-preserves-session-detail",
       run: () => runExpandedEndpointTracesResetStability(page),
     },
     {

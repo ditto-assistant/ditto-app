@@ -32,6 +32,7 @@ import KeyboardShortcutsTabContent from "@/components/modals/Settings/KeyboardSh
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
+import InferenceEndpointsSection from "@/components/modals/Settings/InferenceEndpointsSection"
 import CompaniesTabContent from "@/components/modals/Settings/CompaniesTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
@@ -221,6 +222,8 @@ function useSettingsContent() {
         return <StorageTabContent />
       case "mcp":
         return mcpTabContent()
+      case "endpoints":
+        return <InferenceEndpointsSection />
       case "developer":
         return <AdminTabContent />
       case "companies":
@@ -268,7 +271,7 @@ export function SettingsSurfaceContent(props: {
       ? FLAG_COMPANIES
       : id === "groups"
         ? FLAG_DEDICATED_GRAPHS
-        : id === "apps" || id === "developer"
+        : id === "apps" || id === "developer" || id === "endpoints"
           ? FLAG_APPS
           : id === "connections"
             ? FLAG_CHAT_CONNECTORS
@@ -490,6 +493,9 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "mcp"}>
               {content.tabContent("mcp")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "endpoints"}>
+              {content.tabContent("endpoints")}
             </Match>
             <Match when={settingsSurfaceTab() === "developer"}>
               {content.tabContent("developer")}
