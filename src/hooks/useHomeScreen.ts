@@ -149,6 +149,13 @@ export const normalizeSettingsSurfaceTab = (
     case "automations":
     case "recipes":
       return "workflows"
+    // The inference-endpoints tab is branded "Router". Its canonical URL is
+    // /settings/router (see buildViewPath), while the internal tab id stays
+    // "endpoints". Resolve the new segment, and keep the legacy
+    // /settings/endpoints deep links/bookmarks working by canonicalizing them
+    // to the same tab.
+    case "router":
+      return "endpoints"
     // The Graphs settings tab was renamed to Groups. Keep old deep links and
     // stored tab values working while canonicalizing them to the new URL.
     case "graphs":

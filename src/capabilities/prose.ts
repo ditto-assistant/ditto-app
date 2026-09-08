@@ -327,18 +327,20 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "endpoints",
     category: "integrations",
     summary:
-      "Inference endpoints — configure the OpenAI/Anthropic-compatible API endpoints your coding tools use, and see how much Ditto saved on inference.",
+      "Ditto Router: configure the OpenAI/Anthropic-compatible API endpoints your coding tools use, and see how much Ditto saved on inference.",
     exampleQueries: [
       "create an inference endpoint",
       "how much has Ditto saved me on inference",
       "what's my endpoint base URL",
     ],
     howTo: [
-      "Open Settings → Endpoints",
+      "Open Settings → Router",
       "Create or pick an endpoint, then copy its base URL and key into your tool",
       "Open an endpoint's settings to see the cost-savings breakdown",
     ],
     keywords: [
+      "router",
+      "ditto router",
       "endpoint",
       "inference",
       "base url",
