@@ -440,7 +440,7 @@ export const CompactionLiveIndicator: Component<
             <Match when={turnScope() && status() === "completed"}>
               <Check class="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
               <span>
-                <T>Working context compacted — continuing.</T>
+                <T>Working context compacted. Continuing.</T>
               </span>
             </Match>
             <Match when={turnScope() && status() === "failed"}>
