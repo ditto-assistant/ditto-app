@@ -34,6 +34,7 @@ export default function BrowserSurface() {
   let disposed = false
   const [generation, setGeneration] = createSignal(1)
   const [disconnected, setDisconnected] = createSignal(false)
+  const [connectionError, setConnectionError] = createSignal(false)
   const [viewSession, setViewSession] = createSignal<BrowserSession>()
   const [tabs, setTabs] = createSignal<BrowserTab[]>([])
   const [selectedTabID, setSelectedTabID] = createSignal("")
@@ -43,13 +44,23 @@ export default function BrowserSurface() {
   const [maximized, setMaximized] = createSignal(false)
   const [position, setPosition] = createSignal<{ x: number; y: number }>()
   const [session] = createResource(generation, async () => {
-    setDisconnected(false)
-    return createBrowserSession()
+    setConnectionError(false)
+    try {
+      return await createBrowserSession()
+    } catch {
+      // A rejected resource read throws into the enclosing chat boundary.
+      // Keep transport failures local and preserve any previously loaded view.
+      if (!disposed) setConnectionError(true)
+      return undefined
+    }
   })
 
   createEffect(() => {
     const value = session()
-    if (value) setViewSession(value)
+    if (value && !disposed) {
+      setViewSession(value)
+      setDisconnected(false)
+    }
   })
 
   const switchToTab = async (tabID: string) => {
@@ -57,9 +68,13 @@ export default function BrowserSurface() {
     setSwitchingTab(true)
     try {
       const value = await activateBrowserTab(tabID)
+      if (disposed) return
       setSelectedTabID(tabID)
       setViewSession(value)
       setDisconnected(false)
+      setConnectionError(false)
+    } catch {
+      if (!disposed) setConnectionError(true)
     } finally {
       setSwitchingTab(false)
     }
@@ -299,7 +314,7 @@ export default function BrowserSurface() {
         </div>
       </Show>
 
-      <Show when={!minimized() && session.error}>
+      <Show when={!minimized() && connectionError()}>
         <div class="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
           <Monitor size={28} class="text-muted-foreground" />
           <div>
