@@ -227,6 +227,13 @@ function renderSection() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
+  for (const endpoint of mocks.endpoints as Array<{ id?: string }>) {
+    if (endpoint.id)
+      client.setQueryData(
+        ["inferenceSavings", endpoint.id, mocks.authUidSource()],
+        mocks.savings
+      )
+  }
   return render(() => (
     <QueryClientProvider client={client}>
       <InferenceEndpointsSection />

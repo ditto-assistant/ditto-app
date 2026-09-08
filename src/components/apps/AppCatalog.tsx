@@ -47,7 +47,9 @@ import {
   onCleanup,
   onMount,
   Show,
+  untrack,
 } from "solid-js"
+import { createMutable, modifyMutable, reconcile } from "solid-js/store"
 import { toast } from "sonner-solid"
 import type {
   ComposioApp,
@@ -62,8 +64,10 @@ import {
   useUpdateComposioConnectionAlias,
 } from "@/hooks/useComposioApps"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
+import { hasErrorStatus } from "@/types/errors"
 import AppIcon from "./AppIcon"
 import ConnectorLogo from "../connectors/ConnectorLogo"
 import {
@@ -323,6 +327,36 @@ export const AppCatalog: Component<{
     sort: sort(),
     limit: PAGE_SIZE,
   }))
+  const { user: authUser } = useAuth()
+  const [catalogData, setCatalogData] = createSignal<typeof catalog.data>()
+  let catalogUID = authUser()?.uid
+  let lastCatalogData: typeof catalog.data | undefined
+  let catalogDataUID = catalogUID
+  createEffect(() => {
+    const nextUID = authUser()?.uid
+    const error = catalog.error
+    const data =
+      catalog.isSuccess && !catalog.isPlaceholderData && nextUID
+        ? catalog.data
+        : undefined
+    if (!nextUID || nextUID !== catalogUID) {
+      catalogUID = nextUID
+      setCatalogData(undefined)
+    }
+    if (!nextUID) return
+    if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+      setCatalogData(undefined)
+      return
+    }
+    if (
+      data === undefined ||
+      (data === lastCatalogData && nextUID !== catalogDataUID)
+    )
+      return
+    lastCatalogData = data
+    catalogDataUID = nextUID
+    setCatalogData(() => data)
+  })
   const connect = useConnectComposioApp()
   const disconnect = useDisconnectComposioApp()
   const updateAlias = useUpdateComposioConnectionAlias()
@@ -380,14 +414,37 @@ export const AppCatalog: Component<{
     void catalog.refetch()
   })
 
-  const pages = createMemo(() => catalog.data?.pages ?? [])
+  const pages = createMemo(() =>
+    authUser()?.uid === catalogDataUID ? (catalogData()?.pages ?? []) : []
+  )
+  const appCache = new Map<string, ReturnType<typeof presentComposioApp>>()
+  let appCacheUID = authUser()?.uid
   const apps = createMemo(() => {
+    const nextUID = authUser()?.uid
+    if (nextUID !== appCacheUID) {
+      appCache.clear()
+      appCacheUID = nextUID
+    }
     const presented = pages()
       .flatMap((page) => page.apps)
       // The backend omits these. Keep this guard so a stale client cache can
       // never surface a Ditto-internal setup queue to customers.
       .filter((app) => app.connectionStatus !== "setup_required")
       .map(presentComposioApp)
+      .map((app) => {
+        const cached = appCache.get(app.slug)
+        if (cached) {
+          untrack(() => modifyMutable(cached, reconcile(app)))
+          return cached
+        }
+        const stableApp = createMutable(app)
+        appCache.set(app.slug, stableApp)
+        return stableApp
+      })
+
+    const live = new Set(presented.map((app) => app.slug))
+    for (const slug of appCache.keys())
+      if (!live.has(slug)) appCache.delete(slug)
 
     return query()
       ? presented.toSorted((left, right) =>
@@ -432,6 +489,8 @@ export const AppCatalog: Component<{
     ]
   })
   const visibleCount = createMemo(() => total() + nativeApps().length)
+  const catalogPending = () => catalogData() === undefined && catalog.isPending
+  const catalogError = () => catalogData() === undefined && catalog.isError
 
   const setView = (next: CatalogView) => {
     setViewSignal(next)
@@ -644,10 +703,7 @@ export const AppCatalog: Component<{
 
       <div class="text-xs text-muted-foreground">
         <p aria-live="polite" aria-atomic="true">
-          <Show
-            when={!catalog.isPending}
-            fallback={<T>Loading app catalog…</T>}
-          >
+          <Show when={!catalogPending()} fallback={<T>Loading app catalog…</T>}>
             <T>
               <Var>{visibleCount()}</Var> apps
             </T>
@@ -656,11 +712,11 @@ export const AppCatalog: Component<{
       </div>
 
       <Show
-        when={!catalog.isPending}
+        when={!catalogPending()}
         fallback={<CatalogSkeleton view={view()} />}
       >
         <Show
-          when={!catalog.isError}
+          when={!catalogError()}
           fallback={
             <div
               class="rounded-lg border border-destructive/30 bg-destructive/5 p-4"

@@ -8,13 +8,14 @@ import {
 } from "lucide-solid"
 import {
   Component,
-  createMemo,
+  createEffect,
   createSignal,
   For,
   Match,
   Show,
   Switch,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import type { AppGrant } from "@/api/appGrants"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -29,6 +30,8 @@ import {
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
+import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
 
 function groupByApp(grants: AppGrant[]): Map<string, AppGrant[]> {
   const m = new Map<string, AppGrant[]>()
@@ -53,6 +56,13 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
   const [selected, setSelected] = createSignal<Set<string>>(
     new Set(props.scopes.filter((g) => !g.isMain).map((g) => g.scope))
   )
+  createEffect(() => {
+    const available = new Set(props.scopes.map((grant) => grant.scope))
+    setSelected((current) => {
+      const next = new Set([...current].filter((scope) => available.has(scope)))
+      return next.size === current.size ? current : next
+    })
+  })
 
   const toggle = (scope: string) => {
     const next = new Set(selected())
@@ -286,28 +296,68 @@ const ConnectedAppCard: Component<{
 const AppDataSharing: Component = () => {
   const t = useT()
   const grantsQuery = useAppGrants()
-
-  const pendingByApp = createMemo(() =>
-    grantsQuery.isLoading || grantsQuery.isPending
-      ? []
-      : Array.from(groupByApp(grantsQuery.data?.pending ?? []).entries())
-  )
-  const activeByApp = createMemo(() =>
-    grantsQuery.isLoading || grantsQuery.isPending
-      ? []
-      : Array.from(
+  const { user } = useAuth()
+  const [data, setData] = createSignal<typeof grantsQuery.data>()
+  const [pendingRows, setPendingRows] = createStore<
+    { appID: string; scopes: AppGrant[] }[]
+  >([])
+  const [activeRows, setActiveRows] = createStore<
+    { appID: string; scopes: AppGrant[] }[]
+  >([])
+  let uid = user()?.uid
+  let lastData: typeof grantsQuery.data
+  let dataUID = uid
+  createEffect(() => {
+    const nextUID = user()?.uid
+    const settled =
+      grantsQuery.isSuccess && nextUID ? grantsQuery.data : undefined
+    if (
+      !nextUID ||
+      nextUID !== uid ||
+      hasErrorStatus(grantsQuery.error, 401) ||
+      hasErrorStatus(grantsQuery.error, 403)
+    ) {
+      setData(undefined)
+      setPendingRows(reconcile([], { key: "appID" }))
+      setActiveRows(reconcile([], { key: "appID" }))
+    }
+    uid = nextUID
+    if (
+      !nextUID ||
+      hasErrorStatus(grantsQuery.error, 401) ||
+      hasErrorStatus(grantsQuery.error, 403)
+    )
+      return
+    if (settled === undefined || (settled === lastData && nextUID !== dataUID))
+      return
+    lastData = settled
+    dataUID = nextUID
+    if (!settled) return
+    setData(() => settled)
+    setPendingRows(
+      reconcile(
+        Array.from(groupByApp(settled.pending ?? []).entries()).map(
+          ([appID, scopes]) => ({ appID, scopes })
+        ),
+        { key: "appID" }
+      )
+    )
+    setActiveRows(
+      reconcile(
+        Array.from(
           groupByApp(
-            (grantsQuery.data?.grants ?? []).filter(
-              (g) => g.status === "active"
-            )
+            (settled.grants ?? []).filter((g) => g.status === "active")
           ).entries()
-        )
-  )
+        ).map(([appID, scopes]) => ({ appID, scopes })),
+        { key: "appID" }
+      )
+    )
+  })
+
+  const pendingByApp = () => pendingRows
+  const activeByApp = () => activeRows
   // app_id -> { name, launchURL } for labeling + the "Open" affordance.
-  const appMeta = (appID: string) =>
-    grantsQuery.isLoading || grantsQuery.isPending
-      ? undefined
-      : grantsQuery.data?.apps.find((a) => a.appID === appID)
+  const appMeta = (appID: string) => data()?.apps.find((a) => a.appID === appID)
 
   return (
     <div class="space-y-4">
@@ -327,7 +377,7 @@ const AppDataSharing: Component = () => {
         {/* Error — gated on nothing-to-show so a failed background refetch
             never clears an already-rendered list. isError is false while
             pending, so the .data read here cannot suspend. */}
-        <Match when={grantsQuery.isError && !grantsQuery.data}>
+        <Match when={grantsQuery.isError && !data()}>
           <ErrorState
             title={t(msg("Couldn't load app access"))}
             message={t(
@@ -339,7 +389,7 @@ const AppDataSharing: Component = () => {
             class="p-4"
           />
         </Match>
-        <Match when={grantsQuery.isPending}>
+        <Match when={data() === undefined && grantsQuery.isPending}>
           <p class="text-sm text-muted-foreground">
             <T>Loading…</T>
           </p>
@@ -352,8 +402,8 @@ const AppDataSharing: Component = () => {
                 <T>Requests</T>
               </h4>
               <For each={pendingByApp()}>
-                {([appID, scopes]) => (
-                  <PendingRequestCard appID={appID} scopes={scopes} />
+                {(row) => (
+                  <PendingRequestCard appID={row.appID} scopes={row.scopes} />
                 )}
               </For>
             </div>
@@ -373,12 +423,12 @@ const AppDataSharing: Component = () => {
               }
             >
               <For each={activeByApp()}>
-                {([appID, scopes]) => (
+                {(row) => (
                   <ConnectedAppCard
-                    appID={appID}
-                    scopes={scopes}
-                    name={appMeta(appID)?.name}
-                    launchURL={appMeta(appID)?.launchURL}
+                    appID={row.appID}
+                    scopes={row.scopes}
+                    name={appMeta(row.appID)?.name}
+                    launchURL={appMeta(row.appID)?.launchURL}
                   />
                 )}
               </For>

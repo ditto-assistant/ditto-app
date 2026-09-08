@@ -1,5 +1,6 @@
 import { KeyRound, Link2, Pencil, Trash2 } from "lucide-solid"
-import { type Component, createMemo, createSignal, For, Show } from "solid-js"
+import { type Component, createEffect, createSignal, For, Show } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { MCPAPIKeyListItem } from "@/api/mcpKeys"
 import type { OAuthGrant } from "@/api/oauth"
@@ -28,6 +29,32 @@ import {
 } from "@/hooks/useMCPKeys"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
+
+function retainedRows<T, D>(
+  query: { isSuccess: boolean; data?: D; error?: unknown },
+  select: (data: D) => readonly T[],
+  key: keyof T & string
+) {
+  const { user } = useAuth()
+  const [items, setItems] = createStore<T[]>([])
+  let retainedUserID = user()?.uid
+  createEffect(() => {
+    const userID = user()?.uid
+    if (retainedUserID !== userID || !userID) {
+      retainedUserID = userID
+      setItems(reconcile([], { key }))
+    }
+  })
+  createEffect(() => {
+    if (hasErrorStatus(query.error, 401) || hasErrorStatus(query.error, 403))
+      setItems(reconcile([], { key }))
+    else if (query.isSuccess && query.data !== undefined)
+      setItems(reconcile([...select(query.data)], { key }))
+  })
+  return items
+}
 
 /** One row of the connections list, whichever credential backs it. */
 interface ConnectionRow {
@@ -72,6 +99,7 @@ export function agentLabelFor(
  */
 const AgentConnectionsCard: Component = () => {
   const t = useT()
+  const { user } = useAuth()
   const keysQuery = useMCPKeysList()
   const grantsQuery = useOAuthGrants()
   const agentsQuery = useChatAgents()
@@ -81,18 +109,22 @@ const AgentConnectionsCard: Component = () => {
   const createAgent = useCreateChatAgent()
   const { showConfirmationDialog } = useConfirmationDialog()
 
-  const agents = () =>
-    agentsQuery.isSuccess ? agentsQuery.data?.agents : undefined
+  const retainedKeys = retainedRows(keysQuery, (data) => data.keys, "id")
+  const retainedGrants = retainedRows(grantsQuery, (data) => data.grants, "id")
+  const retainedAgents = retainedRows(agentsQuery, (data) => data.agents, "id")
+
+  const agents = () => retainedAgents
   const labels = () => ({
     main: t(msg("Main Agent")),
     legacy: t(msg("By source (legacy)")),
     untitled: t(msg("Untitled agent")),
   })
 
-  const rows = createMemo<ConnectionRow[]>(() => {
+  const [rows, setRows] = createStore<ConnectionRow[]>([])
+  createEffect(() => {
     const out: ConnectionRow[] = []
-    if (grantsQuery.isSuccess) {
-      for (const grant of grantsQuery.data?.grants ?? []) {
+    {
+      for (const grant of retainedGrants) {
         if (grant.revokedAt) continue
         out.push({
           id: `grant:${grant.id}`,
@@ -107,8 +139,8 @@ const AgentConnectionsCard: Component = () => {
         })
       }
     }
-    if (keysQuery.isSuccess) {
-      for (const key of keysQuery.data?.keys ?? []) {
+    {
+      for (const key of retainedKeys) {
         if (key.revokedAt) continue
         out.push({
           id: `key:${key.id}`,
@@ -123,20 +155,36 @@ const AgentConnectionsCard: Component = () => {
         })
       }
     }
-    return out.sort(
-      (a, b) =>
-        (b.lastUsedAt?.getTime() ?? b.createdAt.getTime()) -
-        (a.lastUsedAt?.getTime() ?? a.createdAt.getTime())
+    setRows(
+      reconcile(
+        out.sort(
+          (a, b) =>
+            (b.lastUsedAt?.getTime() ?? b.createdAt.getTime()) -
+            (a.lastUsedAt?.getTime() ?? a.createdAt.getTime())
+        ),
+        { key: "id" }
+      )
     )
   })
 
-  const loading = () => keysQuery.isPending && grantsQuery.isPending
+  const loading = () =>
+    (keysQuery.isPending || grantsQuery.isPending) && rows.length === 0
 
   // Inline editor for one OAuth grant: name + agent.
   const [editing, setEditing] = createSignal<string | null>(null)
   const [editName, setEditName] = createSignal("")
   const [editAgent, setEditAgent] = createSignal<string>(MAIN_AGENT_ID)
   const [editNewAgentName, setEditNewAgentName] = createSignal("")
+  let editorUserID = user()?.uid
+  createEffect(() => {
+    const userID = user()?.uid
+    if (editorUserID === userID) return
+    editorUserID = userID
+    setEditing(null)
+    setEditName("")
+    setEditAgent(MAIN_AGENT_ID)
+    setEditNewAgentName("")
+  })
 
   const startEdit = (row: ConnectionRow) => {
     setEditing(row.id)
@@ -204,7 +252,7 @@ const AgentConnectionsCard: Component = () => {
             <Skeleton class="h-10 w-full" />
           </div>
         </Show>
-        <Show when={!loading() && rows().length === 0}>
+        <Show when={!loading() && rows.length === 0}>
           <p class="text-sm text-muted-foreground">
             <T>
               No connections yet. Create an MCP API key or authorize an MCP
@@ -212,7 +260,7 @@ const AgentConnectionsCard: Component = () => {
             </T>
           </p>
         </Show>
-        <For each={rows()}>
+        <For each={rows}>
           {(row) => (
             <div
               class="rounded-lg border border-border/60 p-3"

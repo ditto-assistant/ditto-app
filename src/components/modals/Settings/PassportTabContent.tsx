@@ -8,7 +8,15 @@ import {
   Luggage,
   ShieldCheck,
 } from "lucide-solid"
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+  untrack,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import {
   downloadPassportExport,
@@ -23,6 +31,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import GraphSwitcher from "@/components/GraphSwitcher"
 import type { ActiveGraphTarget } from "@/hooks/useActiveGraph"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { formatBytes } from "./passport/formatters"
@@ -131,6 +140,7 @@ export function ExportPassportCard() {
   // The passport API needs the full kgID. Keep the active target tri-state so a
   // loading or stale non-main alias can never collapse to the main-memory "".
   const activeGraph = useActiveGraphState()
+  const { user } = useAuth()
   const exportBlockedReason = () => {
     const graph = activeGraph()
     if (graph.status === "loading") {
@@ -150,13 +160,26 @@ export function ExportPassportCard() {
     return null
   }
 
+  const estimateScope = createMemo(() => {
+    const graph = activeGraph()
+    return JSON.stringify([
+      user()?.uid ?? "",
+      graph.ready,
+      graph.alias,
+      graph.kgID,
+    ])
+  })
+
   createEffect(() => {
+    estimateScope()
     // Read the full state synchronously so slow responses from the previous
     // workspace are cancelled when the alias changes.
-    const graph = activeGraph()
+    const graph = untrack(activeGraph)
+    const uid = untrack(() => user()?.uid)
     let cancelled = false
     setEstimateTarget(null)
-    if (!graph.ready) {
+    setEstimate(null)
+    if (!uid || !graph.ready) {
       setEstimate(null)
       setExportError(null)
       setLoadingEstimate(false)

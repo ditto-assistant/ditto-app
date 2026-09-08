@@ -30,6 +30,9 @@ vi.mock("@/hooks/useChatAgents", () => ({
   }),
   useRevokeOAuthGrant: () => ({ isPending: false, mutate: mocks.revoke }),
 }))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "spending-user" }) }),
+}))
 afterEach(cleanup)
 describe("App spending settings", () => {
   it("shows spending usage and revokes the exact active grant", () => {

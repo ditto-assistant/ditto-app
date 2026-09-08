@@ -91,7 +91,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies } from "@/hooks/useCompanies"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
-import { useUser } from "@/hooks/useUser"
+import { useUserAvatarSource } from "@/hooks/useUser"
 import {
   type StreamingAssistant,
   useConversationHistory,
@@ -209,7 +209,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { isLoading: isAuthLoading, user: authUser } = useAuth()
   const queryClient = useQueryClient()
   const chatSocket = useChatSocket()
-  const userQuery = useUser()
+  const userAvatarSource = useUserAvatarSource()
   const { activeThreadId, sessions } = useThreads()
   // "" for main, else the active graph's kgID. Folded into the scroll-arming
   // keys so switching ?graph= re-pins the feed to newest instead of opening at
@@ -352,17 +352,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     return company?.role === "owner" || company?.role === "admin"
   })
   const liveMode = useLiveMode()
-  // Guard the .data read: reading userQuery.data while the query is pending
-  // suspends the nearest boundary (the app-wide AppSkeleton), and optional
-  // chaining does NOT prevent it — the suspense fires on the .data getter. On a
-  // cold/refetching user query during a surface transition this remounted the
-  // whole shell (incl. the composer). Fall back to the auth photo while pending
-  // (the same value the `|| authUser()?.photoURL` branch would yield anyway).
-  const userAvatarSource = createMemo(() =>
-    userQuery.isLoading || userQuery.isPending
-      ? authUser()?.photoURL
-      : userQuery.data?.avatarURL || authUser()?.photoURL
-  )
+  // Cache projection avoids registering ChatFeed under app-root Suspense during
+  // a profile-query reset, while preserving the auth-photo fallback.
   const userAvatarSrc = usePersistentAvatarSrc(userAvatarSource)
   // Group-chat sender attribution (shared/company graph feeds). Resolved ONCE
   // here — internally guarded against pending queries — and passed down as a

@@ -23,6 +23,10 @@ import {
   Switch as SolidSwitch,
 } from "solid-js"
 import { toast } from "sonner-solid"
+import { useQueryClient } from "@tanstack/solid-query"
+import { createStore, reconcile } from "solid-js/store"
+import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
 import {
   HIPPIUS_STORAGE_DEFAULT_ENDPOINT,
   HIPPIUS_STORAGE_DEFAULT_REGION,
@@ -37,6 +41,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
+  hippiusStorageQueryKey,
   useDeleteHippiusStorage,
   useHippiusStorage,
   useSaveHippiusStorage,
@@ -284,12 +289,60 @@ const StorageTabContent: Component = () => {
   let addBucketButtonRef: HTMLButtonElement | undefined
   let lastFormTriggerElement: HTMLElement | undefined
 
-  const status = createMemo(() =>
-    statusQuery.isLoading || statusQuery.isPending
-      ? null
-      : (statusQuery.data ?? null)
-  )
-  const storageBuckets = createMemo(() => status()?.buckets ?? [])
+  const { user } = useAuth()
+  const client = useQueryClient()
+  const [status, setStatus] = createSignal<HippiusStorageStatus | null>(null)
+  const [bucketRecords, setBucketRecords] = createStore<{
+    items: HippiusStorageBucket[]
+  }>({ items: [] })
+  const storageBuckets = () => bucketRecords.items
+  let statusUID = user()?.uid
+
+  // Read the exact account's cache outside rendering. Warm resets must keep
+  // the editor mounted; settled responses still update and remove buckets.
+  createEffect(() => {
+    const uid = user()?.uid
+    void statusQuery.dataUpdatedAt
+    const error = statusQuery.error
+    if (
+      !uid ||
+      uid !== statusUID ||
+      hasErrorStatus(error, 401) ||
+      hasErrorStatus(error, 403)
+    ) {
+      statusUID = uid
+      setStatus(null)
+      setBucketRecords("items", [])
+      setIsAdding(false)
+      setEditingBucketID("")
+      setSelectedBucketID("")
+      setIsDirty(false)
+      setEnabled(true)
+      setMakeDefault(true)
+      setAccessKeyID("")
+      setSecretAccessKey("")
+      setBucket("")
+      setEndpoint(HIPPIUS_STORAGE_DEFAULT_ENDPOINT)
+      setRegion(HIPPIUS_STORAGE_DEFAULT_REGION)
+      setFieldErrors({})
+      if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+        return
+    }
+    const next = client.getQueryData<HippiusStorageStatus>(
+      hippiusStorageQueryKey(uid)
+    )
+    if (next !== undefined) {
+      setStatus(next)
+      setBucketRecords("items", reconcile(next.buckets, { key: "id" }))
+      const editingID = editingBucketID()
+      if (editingID && !next.buckets.some((item) => item.id === editingID)) {
+        setEditingBucketID("")
+        setIsDirty(false)
+        setAccessKeyID("")
+        setSecretAccessKey("")
+      }
+    }
+  })
   const defaultBucket = createMemo(
     () => storageBuckets().find((bucket) => bucket.default) ?? null
   )
@@ -788,13 +841,15 @@ const StorageTabContent: Component = () => {
       </div>
 
       <SolidSwitch>
-        <Match when={statusQuery.isLoading || statusQuery.isPending}>
+        <Match
+          when={!status() && (statusQuery.isLoading || statusQuery.isPending)}
+        >
           <div class="grid gap-4 md:grid-cols-[320px_1fr]">
             <Skeleton class="h-64 rounded-lg" />
             <Skeleton class="h-[520px] rounded-lg" />
           </div>
         </Match>
-        <Match when={statusQuery.isError}>
+        <Match when={!status() && statusQuery.isError}>
           <div
             role="alert"
             class="rounded-lg border bg-card/80 p-6 text-sm text-muted-foreground"

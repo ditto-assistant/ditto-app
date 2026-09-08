@@ -1,19 +1,59 @@
-import { For, Show } from "solid-js"
+import { createEffect, createSignal, For, Show } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useOAuthGrants, useRevokeOAuthGrant } from "@/hooks/useChatAgents"
 import { msg, T, useT } from "@/i18n"
 import { formatSpendingUSD, requestsSpending } from "@/lib/oauthSpendingConsent"
+import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
 
 /** Spending grants share the existing OAuth revocation and query cache. */
 export default function AppSpendingGrants() {
   const t = useT()
   const grantsQuery = useOAuthGrants()
   const revoke = useRevokeOAuthGrant()
+  const { user } = useAuth()
+  const [data, setData] = createSignal<typeof grantsQuery.data>()
+  const [rows, setRows] = createStore<
+    NonNullable<typeof grantsQuery.data>["grants"]
+  >([])
+  let uid = user()?.uid
+  let lastData: typeof grantsQuery.data
+  let dataUID = uid
+  createEffect(() => {
+    const nextUID = user()?.uid
+    const settled =
+      grantsQuery.isSuccess && nextUID ? grantsQuery.data : undefined
+    if (
+      !nextUID ||
+      nextUID !== uid ||
+      hasErrorStatus(grantsQuery.error, 401) ||
+      hasErrorStatus(grantsQuery.error, 403)
+    ) {
+      setData(undefined)
+      setRows(reconcile([], { key: "id" }))
+    }
+    uid = nextUID
+    if (
+      !nextUID ||
+      hasErrorStatus(grantsQuery.error, 401) ||
+      hasErrorStatus(grantsQuery.error, 403)
+    )
+      return
+    if (settled === undefined || (settled === lastData && nextUID !== dataUID))
+      return
+    lastData = settled
+    dataUID = nextUID
+    if (settled !== undefined) {
+      setData(() => settled)
+      setRows(reconcile(settled.grants ?? [], { key: "id" }))
+    }
+  })
   const grants = () =>
-    grantsQuery.isSuccess
-      ? (grantsQuery.data?.grants ?? []).filter(
+    data()
+      ? rows.filter(
           (grant) => !grant.revokedAt && requestsSpending(grant.scope)
         )
       : []
@@ -31,7 +71,7 @@ export default function AppSpendingGrants() {
         </p>
       </CardHeader>
       <CardContent class="space-y-3">
-        <Show when={grantsQuery.isPending}>
+        <Show when={data() === undefined && grantsQuery.isPending}>
           <Skeleton class="h-16 w-full" />
         </Show>
         <Show when={grantsQuery.isError}>
@@ -42,7 +82,7 @@ export default function AppSpendingGrants() {
             <T>Retry</T>
           </Button>
         </Show>
-        <Show when={grantsQuery.isSuccess && grants().length === 0}>
+        <Show when={data() !== undefined && grants().length === 0}>
           <p class="text-sm text-muted-foreground">
             <T>No apps have permission to spend your credits.</T>
           </p>

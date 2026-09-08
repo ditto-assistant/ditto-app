@@ -25,6 +25,7 @@ import {
 } from "solid-js"
 import { useSearchParams } from "@solidjs/router"
 import { toast } from "sonner-solid"
+import { createStore, reconcile } from "solid-js/store"
 import {
   commitPassportImport,
   getPassportJob,
@@ -192,7 +193,6 @@ export default function ImportTabContent() {
   // Track in-flight poll requests so we don't pile up requests when the
   // server is slow — the previous setInterval implementation could stack
   // 3+ concurrent /jobs/:id reads if the backend ever took >1.2s.
-  let pollInFlight = false
 
   // The id of the job we should actively poll: null when there is no job or it
   // has reached a terminal state. Keying the polling effect on THIS (not the
@@ -234,6 +234,8 @@ export default function ImportTabContent() {
   createEffect(
     on(activePollId, (id) => {
       if (!id) return
+      let cancelled = false
+      let pollInFlight = false
       let consecutiveFailures = 0
       const handle = window.setInterval(async () => {
         if (pollInFlight) return
@@ -253,12 +255,15 @@ export default function ImportTabContent() {
             return
           }
           consecutiveFailures = 0
-          setJob(result.ok)
+          if (!cancelled && activePollId() === id) setJob(result.ok)
         } finally {
           pollInFlight = false
         }
       }, POLL_INTERVAL_MS)
-      onCleanup(() => window.clearInterval(handle))
+      onCleanup(() => {
+        cancelled = true
+        window.clearInterval(handle)
+      })
     })
   )
 
@@ -1331,8 +1336,14 @@ function Stat(props: { label: string; value: string | number }) {
  * any checkbox. Phase 2 will reintroduce session filtering once the
  * backend exposes either a full session list or `excludeSessions` semantics.
  */
-function SessionSampleList(props: { samples: PassportSample[] }) {
+export function SessionSampleList(props: { samples: PassportSample[] }) {
   const t = useT()
+  const [sampleStore, setSampleStore] = createStore<{
+    items: PassportSample[]
+  }>({ items: [] })
+  createEffect(() => {
+    setSampleStore("items", reconcile(props.samples, { key: "session_id" }))
+  })
   return (
     <div class="space-y-2">
       <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -1344,9 +1355,10 @@ function SessionSampleList(props: { samples: PassportSample[] }) {
           </T>
         )}
       </p>
-      <For each={props.samples}>
+      <For each={sampleStore.items}>
         {(sample) => (
           <div
+            data-session-id={sample.session_id}
             class={cn(
               "flex items-start gap-3 rounded-md border bg-card px-3 py-2 text-sm"
             )}
