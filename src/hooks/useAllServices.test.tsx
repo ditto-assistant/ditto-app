@@ -47,6 +47,10 @@ const mocks = vi.hoisted(() => {
   }
 })
 
+vi.mock("./useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "services-user" }) }),
+}))
+
 vi.mock("./useKeyStorage", () => ({
   useUserKeyStorage: () => mocks.keyStorageQuery,
 }))

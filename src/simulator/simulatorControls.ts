@@ -45,7 +45,7 @@ type ExpandedEndpointQuery =
   | "modelsSeen"
   | "keys"
 
-type AccountQuery = "user" | "aiConsent"
+type AccountQuery = "user" | "aiConsent" | "features"
 type FriendsQuery = "friends" | "requests"
 type UsageQuery =
   | "providers"
@@ -173,6 +173,8 @@ declare global {
         query: WorkflowsQuery,
         delayMs?: number
       ) => Promise<void>
+      /** Clear and replay the active Settings -> Apps Composio catalog page. */
+      resetAppsCatalog: (delayMs?: number) => Promise<void>
       /**
        * Refetch the two query-backed Settings -> MCP sections together. This
        * mirrors the cache invalidations triggered by MCP key/server writes and
@@ -327,11 +329,17 @@ export function installSimulatorControls(
     },
     resetAccountQuery: async (source, delayMs = 0) => {
       const targetKey =
-        source === "user" ? ["user", SIMULATOR_USER_ID] : ["aiDataConsent"]
+        source === "user"
+          ? ["user", SIMULATOR_USER_ID]
+          : source === "features"
+            ? ["features", SIMULATOR_USER_ID]
+            : ["aiDataConsent"]
       const path =
         source === "user"
           ? `/api/v2/users/${encodeURIComponent(SIMULATOR_USER_ID)}`
-          : "/api/v5/user-acknowledgements"
+          : source === "features"
+            ? "/api/v5/features"
+            : "/api/v5/user-acknowledgements"
       const query = queryClient
         .getQueryCache()
         .getAll()
@@ -349,7 +357,7 @@ export function installSimulatorControls(
         throw new Error(`Cannot reset cold Account query: ${source}`)
       }
       const wireBody =
-        source === "user"
+        source !== "aiConsent"
           ? body
           : {
               acknowledgements: (
@@ -906,6 +914,37 @@ export function installSimulatorControls(
       const matcher = new RegExp(
         `^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`
       )
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body,
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({
+          queryKey: query.queryKey,
+          exact: true,
+        })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+    },
+    resetAppsCatalog: async (delayMs = 0) => {
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find(
+          (candidate) =>
+            candidate.queryKey[0] === "composio-apps" &&
+            candidate.getObserversCount() > 0
+        )
+      const data = query?.state.data as
+        | { pages?: unknown[]; pageParams?: unknown[] }
+        | undefined
+      const body = data?.pages?.[0] && structuredClone(data.pages[0])
+      if (!query || body === undefined)
+        throw new Error("Cannot reset cold Apps catalog query")
+      const matcher = /^\/api\/v2\/users\/[^/]+\/composio\/apps(?:\?.*)?$/
       setSimulatorOverride(matcher, {
         method: "GET",
         status: 200,

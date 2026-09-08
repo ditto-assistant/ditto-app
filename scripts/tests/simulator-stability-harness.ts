@@ -853,6 +853,165 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
   }
 }
 
+async function runSettingsAppsCatalogResetStability(page: Page) {
+  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("apps"))
+  const panel = page.locator(".settings-surface-scroll")
+  const content = page.locator(".settings-apps-content")
+  await content.waitFor({ state: "visible", timeout: 30_000 })
+  const search = content.getByRole("searchbox")
+  await search.fill("Gmail")
+  const gmail = content.locator("article").filter({ hasText: "Gmail" })
+  await gmail.waitFor()
+  await gmail.getByRole("button", { name: "Manage" }).click()
+  const dialog = page.getByRole("dialog", { name: "Manage Gmail accounts" })
+  await dialog.waitFor()
+  await dialog.getByRole("button", { name: "Edit label" }).click()
+  const alias = dialog.getByRole("textbox", {
+    name: "Label for Gmail account",
+  })
+  await alias.fill("QA unsaved label")
+  await page.waitForTimeout(650)
+
+  const before = await panel.evaluate(async (element) => {
+    await document.fonts.ready
+    const apps = document.querySelector(".settings-apps-content")!
+    const search = apps.querySelector<HTMLInputElement>('input[type="search"]')!
+    const gmail = [...apps.querySelectorAll("article")].find((article) =>
+      article.textContent?.includes("Gmail")
+    )!
+    const dialog = [
+      ...document.querySelectorAll<HTMLElement>('[role="dialog"]'),
+    ].find((candidate) =>
+      candidate.textContent?.includes("Manage Gmail accounts")
+    )!
+    const alias = dialog.querySelector<HTMLInputElement>(
+      'input[placeholder="Optional label, e.g. Work"]'
+    )!
+    gmail.setAttribute("data-apps-catalog-probe", "gmail")
+    alias.focus({ preventScroll: true })
+    element.scrollTop = Math.min(
+      400,
+      element.scrollHeight - element.clientHeight
+    )
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    )
+    const targets = [
+      document.querySelector("#main-content")!,
+      element,
+      apps,
+      gmail,
+      dialog,
+      alias,
+    ]
+    const removals: number[] = []
+    const scrolls = [element.scrollTop]
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations)
+        for (const node of mutation.removedNodes)
+          targets.forEach((target, index) => {
+            if (node === target || node.contains(target)) removals.push(index)
+          })
+    })
+    const onScroll = () => scrolls.push(element.scrollTop)
+    observer.observe(document.body, { childList: true, subtree: true })
+    element.addEventListener("scroll", onScroll)
+    const snapshot = () => {
+      const rect = dialog.getBoundingClientRect()
+      const query = window
+        .__dittoSimulator!.queryStates()
+        .find((candidate) => candidate.queryKey[0] === "composio-apps")
+      return {
+        top: element.scrollTop,
+        connected: targets.every((target) => target.isConnected),
+        focused: document.activeElement === alias,
+        search: search.value,
+        alias: alias.value,
+        dialogTop: rect.top,
+        dialogHeight: rect.height,
+        removals: [...removals],
+        scrolls: [...scrolls],
+        query: query
+          ? { status: query.status, fetchStatus: query.fetchStatus }
+          : null,
+      }
+    }
+    ;(window as Window & { __appsCatalogProbe?: unknown }).__appsCatalogProbe =
+      {
+        snapshot,
+        dispose: () => {
+          observer.disconnect()
+          element.removeEventListener("scroll", onScroll)
+        },
+      }
+    return snapshot()
+  })
+  if (before.top < 100)
+    throw new Error(
+      `Apps catalog was not scrollable: ${JSON.stringify(before)}`
+    )
+
+  const reset = page
+    .evaluate(() => window.__dittoSimulator!.resetAppsCatalog(600))
+    .then(
+      () => null,
+      (error: unknown) => error
+    )
+  const checks: Record<string, unknown>[] = []
+  for (const phase of ["pending", "settled"] as const) {
+    if (phase === "pending") await page.waitForTimeout(100)
+    else {
+      const error = await reset
+      if (error) throw error
+    }
+    const snapshot = await page.evaluate(() =>
+      (
+        window as Window & {
+          __appsCatalogProbe: {
+            snapshot: () => {
+              top: number
+              connected: boolean
+              focused: boolean
+              search: string
+              alias: string
+              dialogTop: number
+              dialogHeight: number
+              removals: number[]
+              scrolls: number[]
+              query: { status: string; fetchStatus: string } | null
+            }
+          }
+        }
+      ).__appsCatalogProbe.snapshot()
+    )
+    if (
+      !snapshot.connected ||
+      !snapshot.focused ||
+      snapshot.search !== "Gmail" ||
+      snapshot.alias !== "QA unsaved label" ||
+      snapshot.removals.length ||
+      Math.abs(snapshot.top - before.top) > 2 ||
+      snapshot.scrolls.some((top) => Math.abs(top - before.top) > 2) ||
+      Math.abs(snapshot.dialogTop - before.dialogTop) > 2 ||
+      Math.abs(snapshot.dialogHeight - before.dialogHeight) > 2 ||
+      (phase === "pending" && snapshot.query?.fetchStatus !== "fetching") ||
+      (phase === "settled" &&
+        (snapshot.query?.status !== "success" ||
+          snapshot.query.fetchStatus !== "idle"))
+    )
+      throw new Error(
+        `Apps catalog changed during ${phase}: ${JSON.stringify({ before, snapshot })}`
+      )
+    checks.push({ phase, ...snapshot })
+  }
+  await page.evaluate(() =>
+    (
+      window as Window & { __appsCatalogProbe: { dispose: () => void } }
+    ).__appsCatalogProbe.dispose()
+  )
+  return { before, checks }
+}
+
 async function runSettingsAccountQueryStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("general"))
   const panel = page.locator(".settings-surface-scroll")
@@ -2098,7 +2257,12 @@ async function runExpandedEndpointResetStability(page: Page) {
     )
   }
 
-  return { beforeTop: before.top, minimumObservedScrollTop, ...probe, subcases }
+  return {
+    beforeTop: before.top,
+    minimumObservedScrollTop,
+    ...probe,
+    subcases,
+  }
 }
 
 async function runSettingsMCPInteractionStability(page: Page) {
@@ -2945,7 +3109,10 @@ async function runSettingsVoiceResetPreservesSelection(page: Page) {
     observer.observe(document.body, { childList: true, subtree: true })
     ;(
       window as Window & {
-        __voiceProbe?: { observer: MutationObserver; removals: typeof removals }
+        __voiceProbe?: {
+          observer: MutationObserver
+          removals: typeof removals
+        }
       }
     ).__voiceProbe = { observer, removals }
     ;(button as HTMLElement).focus({ preventScroll: true })
@@ -4166,6 +4333,142 @@ async function runSettingsWorkflowsResetPreservesRows(page: Page) {
   return { before, checks }
 }
 
+type DittoCodeSnapshot = {
+  top: number
+  nestedTop: number
+  focused: boolean
+  connected: boolean
+  draft: string
+  removals: number[]
+  scrolls: number[]
+  nestedScrolls: number[]
+}
+type DittoCodeProbe = { snapshot: () => DittoCodeSnapshot; dispose: () => void }
+async function runSettingsDittoCodeReset(page: Page) {
+  await page.setViewportSize({ width: 1280, height: 600 })
+  await page.evaluate(() =>
+    window.__dittoSimulator!.openSettingsTab("ditto-code")
+  )
+  const panel = page.locator("#settings-surface-panel")
+  const input = panel.getByPlaceholder(/Always write tests/)
+  await input.waitFor()
+  await panel.locator(".max-h-80 button").first().waitFor()
+  await input.fill("QA unsaved instructions")
+  await page.waitForTimeout(500)
+  const before = await panel.evaluate(async (element) => {
+    await document.fonts.ready
+    const input = element.querySelector("textarea")!
+    const nested = element.querySelector<HTMLElement>(".max-h-80")!
+    input.focus({ preventScroll: true })
+    element.scrollTop = Math.min(
+      350,
+      element.scrollHeight - element.clientHeight
+    )
+    nested.scrollTop = Math.min(500, nested.scrollHeight - nested.clientHeight)
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    )
+    const roots = [
+      document.querySelector("#main-content")!,
+      element,
+      input,
+      nested,
+      nested.querySelector("button")!,
+    ]
+    const removals: number[] = []
+    const scrolls = [element.scrollTop],
+      nestedScrolls = [nested.scrollTop]
+    const observer = new MutationObserver((ms) => {
+      for (const m of ms)
+        for (const n of m.removedNodes)
+          roots.forEach((r, i) => {
+            if (n === r || n.contains(r)) removals.push(i)
+          })
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    const onScroll = () => scrolls.push(element.scrollTop),
+      onNested = () => nestedScrolls.push(nested.scrollTop)
+    element.addEventListener("scroll", onScroll)
+    nested.addEventListener("scroll", onNested)
+    const snapshot = () => ({
+      top: element.scrollTop,
+      nestedTop: nested.scrollTop,
+      focused: document.activeElement === input,
+      connected: roots.every((r) => r.isConnected),
+      draft: input.value,
+      removals: [...removals],
+      scrolls: [...scrolls],
+      nestedScrolls: [...nestedScrolls],
+    })
+    ;(
+      window as Window & { __dittoCodeProbe?: DittoCodeProbe }
+    ).__dittoCodeProbe = {
+      snapshot,
+      dispose: () => {
+        observer.disconnect()
+        element.removeEventListener("scroll", onScroll)
+        nested.removeEventListener("scroll", onNested)
+      },
+    }
+    return snapshot()
+  })
+  if (before.top < 100 || before.nestedTop < 100)
+    throw new Error("Ditto Code fixture must populate both scroll areas")
+  const checks: unknown[] = []
+  for (const source of ["user", "keys", "features"] as const) {
+    const prefix = source === "keys" ? "keyStorage" : source
+    const pending = page.evaluate(
+      (source) =>
+        source === "keys"
+          ? window.__dittoSimulator!.resetUsageQuery("keys", "", 700)
+          : window.__dittoSimulator!.resetAccountQuery(source, 700),
+      source
+    )
+    for (const phase of ["pending", "settled"]) {
+      if (phase === "pending") await page.waitForTimeout(120)
+      else await pending
+      const state = await page.evaluate(
+        (prefix) => ({
+          snapshot: (
+            window as Window & { __dittoCodeProbe: DittoCodeProbe }
+          ).__dittoCodeProbe.snapshot(),
+          query: window
+            .__dittoSimulator!.queryStates()
+            .find((q) => q.queryKey[0] === prefix && q.observerCount > 0),
+        }),
+        prefix
+      )
+      const s = state.snapshot
+      if (
+        !s.connected ||
+        !s.focused ||
+        s.draft !== "QA unsaved instructions" ||
+        s.removals.length ||
+        Math.abs(s.top - before.top) > 2 ||
+        Math.abs(s.nestedTop - before.nestedTop) > 2 ||
+        s.scrolls.some((v) => Math.abs(v - before.top) > 2) ||
+        s.nestedScrolls.some((v) => Math.abs(v - before.nestedTop) > 2) ||
+        (phase === "pending" &&
+          (state.query?.status !== "pending" ||
+            state.query.fetchStatus !== "fetching")) ||
+        (phase === "settled" &&
+          (state.query?.status !== "success" ||
+            state.query.fetchStatus !== "idle"))
+      )
+        throw new Error(
+          `Ditto Code ${source}/${phase}: ${JSON.stringify({ before, state })}`
+        )
+      checks.push({ source, phase, ...state })
+    }
+  }
+  await page.evaluate(() =>
+    (
+      window as Window & { __dittoCodeProbe: DittoCodeProbe }
+    ).__dittoCodeProbe.dispose()
+  )
+  return { before, checks }
+}
+
 async function runSettingsCodeModeResetPreservesCatalog(page: Page) {
   await page.evaluate(() =>
     window.__dittoSimulator!.openSettingsTab("code-mode")
@@ -4349,7 +4652,9 @@ async function runScenario(
 
 async function main() {
   const browser = await chromium.launch({ headless: true })
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
   const accountPage = await browser.newPage({
     viewport: { width: 1440, height: 560 },
   })
@@ -4411,6 +4716,10 @@ async function main() {
     {
       id: "settings-apps-google-toggle-keeps-panel-shell",
       run: () => runSettingsAppsGoogleToggleStability(page),
+    },
+    {
+      id: "settings-apps-catalog-reset-preserves-dialog-focus-scroll",
+      run: () => runSettingsAppsCatalogResetStability(page),
     },
     {
       id: "settings-account-reset-refetch-preserves-panel-scroll-focus-draft",
@@ -4482,6 +4791,11 @@ async function main() {
       id: "settings-workflows-reset-preserves-rows-focus-scroll",
       page: friendsPage,
       run: () => runSettingsWorkflowsResetPreservesRows(friendsPage),
+    },
+    {
+      id: "settings-ditto-code-reset-preserves-draft-focus-scroll",
+      page: friendsPage,
+      run: () => runSettingsDittoCodeReset(friendsPage),
     },
     {
       id: "settings-code-mode-reset-preserves-catalog-focus-scroll",
