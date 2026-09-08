@@ -73,6 +73,9 @@ declare global {
       dispose: () => void
       scrollEvents: number[]
       removals: Record<string, number>
+      panelRemovalPendingQueries: unknown[]
+      panelRemovalEvents: Array<Record<string, unknown>>
+      settingsSkeletonEvents: Array<Record<string, unknown>>
     }
   }
 }
@@ -979,7 +982,25 @@ async function runExpandedEndpointResetStability(page: Page) {
       throw new Error("expanded endpoint probe targets are not mounted")
     }
     const scrollEvents = [element.scrollTop]
-    const removals: Record<string, number> = { card: 0, name: 0, picker: 0 }
+    const removals: Record<string, number> = {
+      panel: 0,
+      card: 0,
+      name: 0,
+      picker: 0,
+    }
+    let panelRemovalPendingQueries: unknown[] = []
+    const panelRemovalEvents: Array<Record<string, unknown>> = []
+    const settingsSkeletonEvents: Array<Record<string, unknown>> = []
+    const queryStateSnapshot = () =>
+      window.__dittoSimulator
+        ?.queryStates()
+        .filter((query) => query.observerCount > 0)
+        .map((query) => ({
+          queryKey: query.queryKey,
+          status: query.status,
+          fetchStatus: query.fetchStatus,
+          hasData: query.hasData,
+        }))
     const targets = { card, name, picker }
     const removedTarget = (node: Node, target: Element) =>
       node === target ||
@@ -988,18 +1009,77 @@ async function runExpandedEndpointResetStability(page: Page) {
     const onScroll = () => scrollEvents.push(element.scrollTop)
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
+        for (const node of mutation.addedNodes) {
+          if (
+            node instanceof Element &&
+            (node.matches('[role="status"][aria-label="Loading settings"]') ||
+              !!node.querySelector(
+                '[role="status"][aria-label="Loading settings"]'
+              ))
+          ) {
+            settingsSkeletonEvents.push({
+              queryStates: queryStateSnapshot(),
+            })
+          }
+        }
         for (const node of mutation.removedNodes) {
+          if (removedTarget(node, element)) {
+            removals.panel += 1
+            panelRemovalPendingQueries =
+              window.__dittoSimulator
+                ?.queryStates()
+                .filter(
+                  (query) =>
+                    query.status === "pending" &&
+                    !query.hasData &&
+                    query.observerCount > 0
+                )
+                .map((query) => query.queryKey) ?? []
+            panelRemovalEvents.push({
+              removedNode:
+                node instanceof HTMLElement
+                  ? {
+                      tag: node.tagName,
+                      id: node.id,
+                      className: node.className,
+                    }
+                  : { nodeType: node.nodeType },
+              parent:
+                mutation.target instanceof HTMLElement
+                  ? {
+                      tag: mutation.target.tagName,
+                      id: mutation.target.id,
+                      className: mutation.target.className,
+                    }
+                  : { nodeType: mutation.target.nodeType },
+              queryStates: window.__dittoSimulator
+                ?.queryStates()
+                .filter(
+                  (query) =>
+                    query.observerCount > 0 &&
+                    (query.status === "pending" || query.status === "error")
+                )
+                .map((query) => ({
+                  queryKey: query.queryKey,
+                  status: query.status,
+                  hasData: query.hasData,
+                })),
+            })
+          }
           for (const [targetName, target] of Object.entries(targets)) {
             if (removedTarget(node, target)) removals[targetName] += 1
           }
         }
       }
     })
-    observer.observe(element, { childList: true, subtree: true })
+    observer.observe(document.body, { childList: true, subtree: true })
     element.addEventListener("scroll", onScroll)
     window.__dittoEndpointStabilityProbe = {
       scrollEvents,
       removals,
+      panelRemovalPendingQueries,
+      panelRemovalEvents,
+      settingsSkeletonEvents,
       dispose: () => {
         observer.disconnect()
         element.removeEventListener("scroll", onScroll)
@@ -1030,6 +1110,10 @@ async function runExpandedEndpointResetStability(page: Page) {
   const subcases: Array<Record<string, unknown>> = []
 
   for (const source of sources) {
+    // Each source is an independent browser lifecycle. Keep the draft focused
+    // without scrolling it back into view, so a prior source's asynchronous
+    // browser focus bookkeeping cannot become this source's baseline.
+    await name.evaluate((element) => element.focus({ preventScroll: true }))
     await page.evaluate(
       ({ query, endpointId }) => {
         // The targeted simulator control reuses its cached success payload and
@@ -1059,11 +1143,31 @@ async function runExpandedEndpointResetStability(page: Page) {
       focusedDraft:
         document.activeElement ===
         element.querySelector("#name-sim-endpoint-coding"),
+      activeElement:
+        document.activeElement instanceof HTMLElement
+          ? {
+              tag: document.activeElement.tagName,
+              id: document.activeElement.id,
+              placeholder: document.activeElement.getAttribute("placeholder"),
+            }
+          : null,
       draft: (
         element.querySelector(
           "#name-sim-endpoint-coding"
         ) as HTMLInputElement | null
       )?.value,
+      nameDisabled: (
+        element.querySelector(
+          "#name-sim-endpoint-coding"
+        ) as HTMLInputElement | null
+      )?.disabled,
+      removals: window.__dittoEndpointStabilityProbe?.removals,
+      panelRemovalPendingQueries:
+        window.__dittoEndpointStabilityProbe?.panelRemovalPendingQueries,
+      panelRemovalEvents:
+        window.__dittoEndpointStabilityProbe?.panelRemovalEvents,
+      settingsSkeletonEvents:
+        window.__dittoEndpointStabilityProbe?.settingsSkeletonEvents,
     }))
     if (
       pending.top < 100 ||
@@ -1121,11 +1225,31 @@ async function runExpandedEndpointResetStability(page: Page) {
       focusedDraft:
         document.activeElement ===
         element.querySelector("#name-sim-endpoint-coding"),
+      activeElement:
+        document.activeElement instanceof HTMLElement
+          ? {
+              tag: document.activeElement.tagName,
+              id: document.activeElement.id,
+              placeholder: document.activeElement.getAttribute("placeholder"),
+            }
+          : null,
       draft: (
         element.querySelector(
           "#name-sim-endpoint-coding"
         ) as HTMLInputElement | null
       )?.value,
+      nameDisabled: (
+        element.querySelector(
+          "#name-sim-endpoint-coding"
+        ) as HTMLInputElement | null
+      )?.disabled,
+      removals: window.__dittoEndpointStabilityProbe?.removals,
+      panelRemovalPendingQueries:
+        window.__dittoEndpointStabilityProbe?.panelRemovalPendingQueries,
+      panelRemovalEvents:
+        window.__dittoEndpointStabilityProbe?.panelRemovalEvents,
+      settingsSkeletonEvents:
+        window.__dittoEndpointStabilityProbe?.settingsSkeletonEvents,
     }))
     if (
       settled.top < 100 ||
@@ -1147,6 +1271,12 @@ async function runExpandedEndpointResetStability(page: Page) {
   const probe = await page.evaluate(() => ({
     scrollEvents: window.__dittoEndpointStabilityProbe!.scrollEvents,
     removals: window.__dittoEndpointStabilityProbe!.removals,
+    panelRemovalPendingQueries:
+      window.__dittoEndpointStabilityProbe!.panelRemovalPendingQueries,
+    panelRemovalEvents:
+      window.__dittoEndpointStabilityProbe!.panelRemovalEvents,
+    settingsSkeletonEvents:
+      window.__dittoEndpointStabilityProbe!.settingsSkeletonEvents,
   }))
   await page.evaluate(() => window.__dittoEndpointStabilityProbe!.dispose())
   const minimumObservedScrollTop = Math.min(...probe.scrollEvents)
@@ -2029,8 +2159,18 @@ async function main() {
     viewport: { width: 1275, height: 567 },
   })
   for (const target of [page, mobilePage, compactIOSPage, compactPage]) {
-    target.on("console", (message) => {
-      if (message.type() === "error") console.error(message.text())
+    target.on("console", async (message) => {
+      if (message.type() !== "error") return
+      const args = await Promise.all(
+        message.args().map(async (arg) => {
+          try {
+            return await arg.jsonValue()
+          } catch {
+            return "[unserializable console argument]"
+          }
+        })
+      )
+      console.error(message.text(), JSON.stringify(args))
     })
     trackPageIssues(target)
   }

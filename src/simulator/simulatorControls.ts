@@ -254,10 +254,38 @@ export function installSimulatorControls(
             : [candidate.queryKey]
           return targetKey.every((part, index) => key[index] === part)
         })
-      const body = query?.state.data
+      // resetQueries clears/mutates query state synchronously. Preserve a
+      // detached success payload for the delayed wire response.
+      const body =
+        query?.state.data === undefined
+          ? undefined
+          : structuredClone(query.state.data)
       if (!query || body === undefined) {
         throw new Error(`Cannot reset cold expanded endpoint query: ${source}`)
       }
+      const wireBody =
+        source === "endpoints"
+          ? {
+              ...(body as { endpoints: Array<Record<string, unknown>> }),
+              endpoints: (
+                body as { endpoints: Array<Record<string, unknown>> }
+              ).endpoints.map((endpoint) => ({
+                ...endpoint,
+                aliases:
+                  endpoint.aliases instanceof Map
+                    ? Object.fromEntries(endpoint.aliases)
+                    : endpoint.aliases,
+                modelRoutes:
+                  endpoint.modelRoutes instanceof Map
+                    ? Object.fromEntries(endpoint.modelRoutes)
+                    : endpoint.modelRoutes,
+                kindRoutes:
+                  endpoint.kindRoutes instanceof Map
+                    ? Object.fromEntries(endpoint.kindRoutes)
+                    : endpoint.kindRoutes,
+              })),
+            }
+          : body
       // The endpoint-list prefix also contains each endpoint's child routes.
       // Match this exact wire path so replaying the list cannot corrupt a
       // concurrent keys/savings/models request with the wrong response shape.
@@ -267,7 +295,7 @@ export function installSimulatorControls(
       setSimulatorOverride(matcher, {
         method: "GET",
         status: 200,
-        body,
+        body: wireBody,
         delayMs,
       })
       try {
