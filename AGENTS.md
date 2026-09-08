@@ -292,6 +292,17 @@ enabled: !!authUser()?.uid && !isLocalStreamActive()
 
 ## Solid Query
 
+### Background refresh stability
+
+Follow [the UI stability CI contracts](docs/ui-stability-ci.md) when changing
+query-backed UI. A pending guard alone does not prove reset stability: a
+successful render-time resource read can register an ancestor Suspense owner
+before a later reset. Preserve same-scope settled DOM/drafts through refreshes,
+but clear retained state on identity/access changes and adopt authoritative
+empty results. Test the real pending and settled transitions. CI also runs
+mutation checks against these contracts; refactors must update their exact
+source anchors and detectors rather than skipping them.
+
 - **Suspense by default**: Unlike React Query, Solid Query suspends automatically when `.data` is read while the query is pending, inside any reactive render-tracking scope (component body, `createMemo`, JSX expression, or a derived accessor called from one). The throw propagates to the **nearest enclosing `<Suspense>`** and replaces that whole subtree with its fallback. Our nearest boundary for almost every surface (TopBar, sidebar, ChatFeed, SendMessage, modals, settings) is the high-level `FullApp` `AppSkeleton` — so one unguarded read blanks the entire app. Always guard:
 
   ```typescript

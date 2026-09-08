@@ -45,6 +45,20 @@ tester.run(
       "const items = createMemo(() => query.isPending ? [] : (query.data?.items ?? []))",
       "const items = createMemo(() => query.isSuccess ? (query.data?.items ?? []) : [])",
       "const items = () => query.status === 'success' ? (query.data?.items ?? []) : []",
+      "const alias = query; const items = createMemo(() => alias.isPending ? [] : (query.data?.items ?? []))",
+      `const items = createMemo(() => {
+        const one = 1; const two = 2; const three = 3; const four = 4
+        const five = 5; const six = 6; const seven = 7; const eight = 8
+        const nine = 9; const ten = 10; const eleven = 11; const twelve = 12
+        if (query.isPending) return []
+        return query.data?.items ?? []
+      })`,
+      `const query = useQuery(() => options)
+       const items = createMemo(() => {
+         const pending = query.isPending
+         if (otherCondition) { const pending = false; useValue(pending) }
+         return pending ? [] : (query.data?.items ?? [])
+       })`,
       "const view = () => (<Show when={query.isSuccess}><List items={query.data} /></Show>)",
       "const Todos = () => (<ErrorBoundary fallback={<ErrorPanel />}><Suspense fallback={<TodosSkeleton />}><List items={query.data} /></Suspense></ErrorBoundary>)",
       "const count = () => workflowCount()",
@@ -61,6 +75,34 @@ tester.run(
         errors: [{ messageId: "missingGuard" }],
       },
       {
+        code: "const query = useQuery(() => options); const alias = query; const items = createMemo(() => alias.data?.items ?? [])",
+        errors: [{ messageId: "missingGuard" }],
+      },
+      {
+        code: "const query = useQuery(() => options); const otherQuery = useQuery(() => other); const items = createMemo(() => otherQuery.isPending ? [] : (query.data?.items ?? []))",
+        errors: [{ messageId: "missingGuard" }],
+      },
+      {
+        code: "const query = useQuery(() => options); const items = createMemo(() => query.isPending ? (query.data?.stale ?? []) : [])",
+        errors: [{ messageId: "missingGuard" }],
+      },
+      {
+        code: "const query = useQuery(() => options); const items = createMemo(() => { let pending = query.isPending; pending = false; return pending ? [] : query.data })",
+        errors: [{ messageId: "missingGuard" }],
+      },
+      {
+        code: "const query = useQuery(() => options); const items = createMemo(() => { if (otherCondition) { const pending = query.isPending } return pending ? [] : query.data })",
+        errors: [{ messageId: "missingGuard" }],
+      },
+      {
+        code: "function one() { const query = useQuery(() => oneOptions); const alias = query; return createMemo(() => alias.isPending ? [] : alias.data) } function two() { const alias = plainValue; const query = useQuery(() => twoOptions); return createMemo(() => alias.isPending ? [] : query.data) }",
+        errors: [{ messageId: "missingGuard" }],
+      },
+      {
+        code: "const query = useQuery(() => options); const loadCount = () => query.data?.count ?? 0",
+        errors: [{ messageId: "missingGuard" }],
+      },
+      {
         code: "const connected = () => !status.isLoading && !!status.data?.connected",
         errors: [{ messageId: "missingGuard" }],
       },
@@ -71,6 +113,26 @@ tester.run(
     ],
   }
 )
+
+tester.run("no-unstable-keyed-show", plugin.rules["no-unstable-keyed-show"], {
+  valid: [
+    "const view = <Show keyed when={selectedId()}>{(id) => <Editor id={id} />}</Show>",
+    "const view = <Show when={query.data}>{() => <Panel />}</Show>",
+    "const view = <Show keyed when={query.data?.id}>{(id) => <Panel id={id} />}</Show>",
+    "const view = <Show keyed when={plain.data}>{(value) => <Panel value={value} />}</Show>",
+    "const view = <Show keyed={false} when={selectedId()}>{() => <Editor />}</Show>",
+  ],
+  invalid: [
+    {
+      code: "const view = <Show keyed when={selectedId()}>{() => <Editor />}</Show>",
+      errors: [{ messageId: "zeroArityChild" }],
+    },
+    {
+      code: "const query = useQuery(() => options); const view = <Show keyed when={query.data}>{(data) => <Panel data={data} />}</Show>",
+      errors: [{ messageId: "queryDataIdentity" }],
+    },
+  ],
+})
 
 tester.run(
   "require-guarded-jsx-query-data",
