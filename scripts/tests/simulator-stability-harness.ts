@@ -2056,6 +2056,7 @@ async function runExpandedEndpointResetStability(page: Page) {
       id: "models-seen",
       query: "modelsSeen",
     },
+    { id: "tools", query: "tools" },
     {
       id: "keys",
       query: "keys",
@@ -2079,6 +2080,7 @@ async function runExpandedEndpointResetStability(page: Page) {
             | "companies"
             | "savings"
             | "modelsSeen"
+            | "tools"
             | "keys",
           900
         )
@@ -2161,7 +2163,9 @@ async function runExpandedEndpointResetStability(page: Page) {
                 ? "inferenceSavings"
                 : query === "modelsSeen"
                   ? "inferenceModelsSeen"
-                  : "inferenceEndpointKeys"
+                  : query === "tools"
+                    ? "inferenceTools"
+                    : "inferenceEndpointKeys"
         return window
           .__dittoSimulator!.queryStates()
           .some(
@@ -2171,6 +2175,7 @@ async function runExpandedEndpointResetStability(page: Page) {
                 : [state.queryKey])[0] === target &&
               (target === "inferenceEndpoints" ||
                 target === "companies" ||
+                target === "inferenceTools" ||
                 (Array.isArray(state.queryKey)
                   ? state.queryKey
                   : [state.queryKey])[1] === endpointId) &&
@@ -2263,6 +2268,605 @@ async function runExpandedEndpointResetStability(page: Page) {
     ...probe,
     subcases,
   }
+}
+
+async function runExpandedEndpointTracesResetStability(page: Page) {
+  await page.evaluate(() => {
+    window.__dittoSimulator!.setEndpointOverride(
+      "/api/v5/inference/endpoints/sim-endpoint-coding/sessions",
+      {
+        method: "GET",
+        status: 200,
+        body: {
+          sessions: [
+            {
+              id: "trace-session-1",
+              endpointId: "sim-endpoint-coding",
+              sessionKey: "QA session",
+              model: "qa",
+              turnCount: 4,
+              firstSeenAt: "2026-09-01T00:00:00Z",
+              lastSeenAt: "2026-09-02T00:00:00Z",
+              traceBytes: 2048,
+            },
+          ],
+        },
+      }
+    )
+    window.__dittoSimulator!.setEndpointOverride(
+      "/api/v5/inference/sessions/trace-session-1/traces",
+      {
+        method: "GET",
+        status: 200,
+        body: {
+          session: {
+            id: "trace-session-1",
+            endpointId: "sim-endpoint-coding",
+            sessionKey: "QA session",
+            model: "qa",
+            turnCount: 4,
+            firstSeenAt: "2026-09-01T00:00:00Z",
+            lastSeenAt: "2026-09-02T00:00:00Z",
+            traceBytes: 2048,
+          },
+          traces: [
+            {
+              id: "trace-1",
+              sessionId: "trace-session-1",
+              model: "qa-trace-model",
+              turnIndex: 1,
+              promptTokens: 10,
+              completionTokens: 20,
+              toolCalls: 1,
+              bytes: 100,
+              createdAt: "2026-09-02T00:00:00Z",
+            },
+          ],
+        },
+      }
+    )
+  })
+  await openSettingsDeveloper(page)
+  const panel = page.locator("#settings-surface-panel")
+  await panel
+    .locator("[data-endpoint-slug='coding']")
+    .getByRole("button", { name: "Traces" })
+    .click()
+  const session = panel.getByRole("button", { name: /session/i }).first()
+  await session.click()
+  const trace = panel.getByRole("button", { name: "Download trace" }).first()
+  await trace.waitFor()
+  await page.evaluate(() => window.__dittoSimulator!.clearEndpointOverrides())
+  await trace.focus()
+  const before = await panel.evaluate((element) => {
+    element.scrollTop = Math.min(
+      900,
+      element.scrollHeight - element.clientHeight
+    )
+    const session = element.querySelector<HTMLButtonElement>(
+      "[aria-expanded='true']"
+    )!
+    const trace = Array.from(
+      element.querySelectorAll<HTMLButtonElement>("button")
+    ).find((button) => button.getAttribute("aria-label") === "Download trace")!
+    const roots = [element, session, trace]
+    const removals: number[] = [],
+      scrolls = [element.scrollTop]
+    const observer = new MutationObserver((mutations) =>
+      mutations.forEach((mutation) =>
+        mutation.removedNodes.forEach((node) =>
+          roots.forEach((root, index) => {
+            if (node === root || node.contains(root)) removals.push(index)
+          })
+        )
+      )
+    )
+    observer.observe(document.body, { childList: true, subtree: true })
+    element.addEventListener("scroll", () => scrolls.push(element.scrollTop))
+    ;(
+      window as Window & { __endpointTraceProbe?: unknown }
+    ).__endpointTraceProbe = {
+      snapshot: () => ({
+        top: element.scrollTop,
+        focus: document.activeElement === trace,
+        connected: roots.every((root) => root.isConnected),
+        removals: [...removals],
+        scrolls: [...scrolls],
+      }),
+      dispose: () => observer.disconnect(),
+    }
+    return (
+      window as Window & {
+        __endpointTraceProbe: { snapshot: () => { top: number } }
+      }
+    ).__endpointTraceProbe.snapshot()
+  })
+  if (before.top < 100)
+    throw new Error(`trace fixture did not scroll: ${before.top}`)
+  const sessionId = await page.evaluate(() => {
+    const query = window
+      .__dittoSimulator!.queryStates()
+      .find(
+        (state) =>
+          state.queryKey[0] === "inferenceTraces" &&
+          !!state.queryKey[1] &&
+          state.hasData
+      )
+    return String(query?.queryKey[1] ?? "")
+  })
+  await page.waitForFunction(
+    (sessionId) =>
+      window
+        .__dittoSimulator!.queryStates()
+        .some(
+          (state) =>
+            state.queryKey[0] === "inferenceTraces" &&
+            state.queryKey[1] === sessionId &&
+            state.status === "success" &&
+            state.hasData
+        ),
+    sessionId
+  )
+  const checks: Array<Record<string, unknown>> = []
+  for (const query of ["sessions", "traces"] as const) {
+    const reset = page.evaluate(
+      ({ query, sessionId }) =>
+        query === "sessions"
+          ? window.__dittoSimulator!.resetExpandedEndpointQuery(
+              "sim-endpoint-coding",
+              "sessions",
+              700
+            )
+          : window.__dittoSimulator!.resetEndpointTraces(sessionId, 700),
+      { query, sessionId }
+    )
+    void reset.catch(() => undefined)
+    for (const phase of ["pending", "settled"] as const) {
+      if (phase === "pending") await page.waitForTimeout(120)
+      else await reset
+      const state = await panel.evaluate(
+        (_element, { query, sessionId }) => ({
+          ...(
+            window as Window & {
+              __endpointTraceProbe: {
+                snapshot: () => {
+                  top: number
+                  focus: boolean
+                  connected: boolean
+                  removals: number[]
+                  scrolls: number[]
+                }
+              }
+            }
+          ).__endpointTraceProbe.snapshot(),
+          query: window
+            .__dittoSimulator!.queryStates()
+            .find(
+              (state) =>
+                state.queryKey[0] ===
+                  (query === "sessions"
+                    ? "inferenceSessions"
+                    : "inferenceTraces") &&
+                state.queryKey[1] ===
+                  (query === "sessions" ? "sim-endpoint-coding" : sessionId)
+            ),
+        }),
+        { query, sessionId }
+      )
+      if (
+        !state.connected ||
+        !state.focus ||
+        state.removals.length ||
+        Math.abs(state.top - before.top) > 2 ||
+        state.scrolls.some((top) => Math.abs(top - before.top) > 2) ||
+        state.query?.status !== (phase === "pending" ? "pending" : "success") ||
+        state.query?.fetchStatus !== (phase === "pending" ? "fetching" : "idle")
+      ) {
+        throw new Error(
+          `trace ${query} ${phase} lost state: ${JSON.stringify(state)}`
+        )
+      }
+      checks.push({ query, phase, ...state })
+    }
+  }
+  await page.evaluate(() =>
+    (
+      window as Window & { __endpointTraceProbe: { dispose: () => void } }
+    ).__endpointTraceProbe.dispose()
+  )
+  return { before, checks }
+}
+
+async function runSettingsImportPasteStability(page: Page) {
+  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("import"))
+  const panel = page.locator("#settings-surface-panel")
+  const textarea = panel.locator("#passport-paste-json")
+  await textarea.waitFor()
+  await textarea.fill('{"vendor":"paste","memories":[]}')
+  await textarea.focus()
+  await page.waitForTimeout(500)
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    )
+  })
+  const before = await panel.evaluate((element) => {
+    const input = element.querySelector<HTMLTextAreaElement>(
+      "#passport-paste-json"
+    )!
+    element.scrollTop = Math.min(
+      900,
+      element.scrollHeight - element.clientHeight
+    )
+    const roots = [element, input],
+      removals: number[] = [],
+      scrolls = [element.scrollTop]
+    const observer = new MutationObserver((mutations) =>
+      mutations.forEach((mutation) =>
+        mutation.removedNodes.forEach((node) =>
+          roots.forEach((root, index) => {
+            if (node === root || node.contains(root)) removals.push(index)
+          })
+        )
+      )
+    )
+    observer.observe(document.body, { childList: true, subtree: true })
+    element.addEventListener("scroll", () => scrolls.push(element.scrollTop))
+    ;(window as Window & { __importProbe?: unknown }).__importProbe = {
+      snapshot: () => ({
+        top: element.scrollTop,
+        connected: roots.every((root) => root.isConnected),
+        focused: document.activeElement === input,
+        value: input.value,
+        removals: [...removals],
+        scrolls: [...scrolls],
+      }),
+      dispose: () => observer.disconnect(),
+    }
+    return (
+      window as Window & { __importProbe: { snapshot: () => { top: number } } }
+    ).__importProbe.snapshot()
+  })
+  if (before.top < 100)
+    throw new Error(`Import fixture did not scroll: ${before.top}`)
+  const refetch = page.evaluate(() =>
+    window.__dittoSimulator!.resetAccountQuery("user", 700)
+  )
+  for (const phase of ["pending", "settled"] as const) {
+    if (phase === "pending")
+      await page.waitForFunction(() =>
+        window
+          .__dittoSimulator!.queryStates()
+          .some(
+            (query) =>
+              query.queryKey[0] === "user" &&
+              query.status === "pending" &&
+              query.fetchStatus === "fetching"
+          )
+      )
+    else await refetch
+    const state = await panel.evaluate(() =>
+      (
+        window as Window & {
+          __importProbe: { snapshot: () => Record<string, unknown> }
+        }
+      ).__importProbe.snapshot()
+    )
+    const query = await page.evaluate(() =>
+      window
+        .__dittoSimulator!.queryStates()
+        .find((item) => item.queryKey[0] === "user")
+    )
+    if (
+      !state.connected ||
+      !state.focused ||
+      state.value !== '{"vendor":"paste","memories":[]}' ||
+      state.removals.length ||
+      state.scrolls.some((top) => Math.abs(top - before.top) > 2) ||
+      (phase === "settled" &&
+        (query?.status !== "success" || query.fetchStatus !== "idle"))
+    )
+      throw new Error(
+        `Import ${phase} lost paste draft: ${JSON.stringify(state)}`
+      )
+  }
+  await page.evaluate(() =>
+    (
+      window as Window & { __importProbe: { dispose: () => void } }
+    ).__importProbe.dispose()
+  )
+  return { before }
+}
+
+async function runSettingsPassportResetStability(page: Page) {
+  await page.evaluate(() =>
+    window.__dittoSimulator!.setEndpointOverride(
+      "/api/v5/passport/export/estimate",
+      {
+        method: "GET",
+        status: 200,
+        body: {
+          memories: 24,
+          subjects: 8,
+          subject_links: 16,
+          approx_bytes: 4096,
+        },
+      }
+    )
+  )
+  await page.evaluate(() =>
+    window.__dittoSimulator!.openSettingsTab("passport")
+  )
+  const panel = page.locator("#settings-surface-panel")
+  const verify = panel.getByRole("link", {
+    name: "Verify a passport without signing in",
+  })
+  await verify.waitFor()
+  await panel.getByText("Memories", { exact: true }).waitFor()
+  await verify.focus()
+  await page.waitForTimeout(500)
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    )
+  })
+  const before = await panel.evaluate((element) => {
+    const link = Array.from(
+      element.querySelectorAll<HTMLAnchorElement>("a")
+    ).find((item) =>
+      item.textContent?.includes("Verify a passport without signing in")
+    )!
+    const estimate = Array.from(
+      element.querySelectorAll<HTMLElement>("div")
+    ).find(
+      (item) =>
+        item.textContent?.includes("Memories") &&
+        item.textContent?.includes("Approx. size")
+    )!
+    element.scrollTop = Math.min(
+      900,
+      element.scrollHeight - element.clientHeight
+    )
+    const roots = [element, link, estimate],
+      removals: number[] = [],
+      scrolls = [element.scrollTop]
+    const observer = new MutationObserver((mutations) =>
+      mutations.forEach((mutation) =>
+        mutation.removedNodes.forEach((node) =>
+          roots.forEach((root, index) => {
+            if (node === root || node.contains(root)) removals.push(index)
+          })
+        )
+      )
+    )
+    observer.observe(document.body, { childList: true, subtree: true })
+    element.addEventListener("scroll", () => scrolls.push(element.scrollTop))
+    ;(window as Window & { __passportProbe?: unknown }).__passportProbe = {
+      snapshot: () => ({
+        top: element.scrollTop,
+        connected: roots.every((root) => root.isConnected),
+        focused: document.activeElement === link,
+        removals: [...removals],
+        scrolls: [...scrolls],
+      }),
+      dispose: () => observer.disconnect(),
+    }
+    return (
+      window as Window & {
+        __passportProbe: { snapshot: () => { top: number } }
+      }
+    ).__passportProbe.snapshot()
+  })
+  if (before.top < 100)
+    throw new Error(`Passport fixture did not scroll: ${before.top}`)
+  const reset = page.evaluate(() =>
+    window.__dittoSimulator!.resetAccountQuery("user", 700)
+  )
+  await page.waitForFunction(() =>
+    window
+      .__dittoSimulator!.queryStates()
+      .some(
+        (query) =>
+          query.queryKey[0] === "user" &&
+          query.status === "pending" &&
+          query.fetchStatus === "fetching"
+      )
+  )
+  for (const phase of ["pending", "settled"] as const) {
+    if (phase === "settled") await reset
+    const state = await panel.evaluate(() =>
+      (
+        window as Window & {
+          __passportProbe: { snapshot: () => Record<string, unknown> }
+        }
+      ).__passportProbe.snapshot()
+    )
+    const query = await page.evaluate(() =>
+      window
+        .__dittoSimulator!.queryStates()
+        .find((item) => item.queryKey[0] === "user")
+    )
+    if (
+      !state.connected ||
+      !state.focused ||
+      state.removals.length ||
+      state.scrolls.some((top) => Math.abs(top - before.top) > 2) ||
+      (phase === "settled" &&
+        (query?.status !== "success" || query.fetchStatus !== "idle"))
+    )
+      throw new Error(
+        `Passport ${phase} lost stable DOM: ${JSON.stringify(state)}`
+      )
+  }
+  await page.evaluate(() =>
+    (
+      window as Window & { __passportProbe: { dispose: () => void } }
+    ).__passportProbe.dispose()
+  )
+  await page.evaluate(() => window.__dittoSimulator!.clearEndpointOverrides())
+  return { before }
+}
+
+async function runSettingsConnectionsProjectionStability(page: Page) {
+  await page.evaluate(async () => {
+    window.__dittoSimulator!.setEndpointOverride("/api/v5/features", {
+      method: "GET",
+      status: 200,
+      body: { features: { chat_connectors: true } },
+    })
+    await window.__dittoSimulator!.refetchFeatures()
+    const base = "/api/v5/users/sim-user-001"
+    window.__dittoSimulator!.setEndpointOverride(`${base}/connectors`, {
+      method: "GET",
+      status: 200,
+      body: {
+        connectors: [
+          {
+            id: "telegram",
+            name: "Telegram",
+            authKind: "phone",
+            enabled: true,
+          },
+          { id: "slack", name: "Slack", authKind: "oauth", enabled: true },
+        ],
+      },
+    })
+    window.__dittoSimulator!.setEndpointOverride(`${base}/connections`, {
+      method: "GET",
+      status: 200,
+      body: {
+        connections: Array.from({ length: 10 }, (_, index) => ({
+          id: `other-${index}`,
+          provider: "slack",
+          name: index === 0 ? "QA Other" : `QA Other ${index}`,
+          status: "active",
+          messageCount: 4,
+        })),
+      },
+      delayMs: 700,
+    })
+    window.__dittoSimulator!.openSettingsTab("connections")
+  })
+  const panel = page.locator("#settings-surface-panel")
+  await panel.getByText("QA Other", { exact: true }).waitFor()
+  await panel.getByRole("button", { name: "Connect", exact: true }).click()
+  const input = panel.locator("input[type='tel']")
+  await input.fill("+15551234567")
+  await input.focus()
+  await page.waitForTimeout(500)
+  const before = await panel.evaluate((element) => {
+    const input = element.querySelector<HTMLInputElement>("input[type='tel']")!,
+      row = Array.from(element.querySelectorAll<HTMLElement>("div")).find(
+        (item) =>
+          item.textContent?.includes("QA Other") &&
+          item.textContent!.length < 300
+      )!
+    element.scrollTop = Math.min(
+      900,
+      element.scrollHeight - element.clientHeight
+    )
+    const roots = [element, input, row],
+      removals: number[] = [],
+      scrolls = [element.scrollTop]
+    const observer = new MutationObserver((ms) =>
+      ms.forEach((m) =>
+        m.removedNodes.forEach((n) =>
+          roots.forEach((r, i) => {
+            if (n === r || n.contains(r)) removals.push(i)
+          })
+        )
+      )
+    )
+    observer.observe(document.body, { childList: true, subtree: true })
+    element.addEventListener("scroll", () => scrolls.push(element.scrollTop))
+    ;(window as Window & { __connectionsProbe?: unknown }).__connectionsProbe =
+      {
+        snapshot: () => ({
+          top: element.scrollTop,
+          connected: roots.every((r) => r.isConnected),
+          focused: document.activeElement === input,
+          value: input.value,
+          removals: [...removals],
+          scrolls: [...scrolls],
+        }),
+        dispose: () => observer.disconnect(),
+      }
+    return (
+      window as Window & {
+        __connectionsProbe: { snapshot: () => { top: number; value: string } }
+      }
+    ).__connectionsProbe.snapshot()
+  })
+  if (before.top < 100)
+    throw new Error(`Connections fixture did not scroll: ${before.top}`)
+  await page.evaluate(() => {
+    window.__dittoSimulator!.setEndpointOverride(
+      "/api/v5/users/sim-user-001/connections",
+      {
+        method: "GET",
+        status: 200,
+        delayMs: 700,
+        body: {
+          connections: Array.from({ length: 10 }, (_, index) => ({
+            id: `other-${index}`,
+            provider: "slack",
+            name: index === 0 ? "QA Other refreshed" : `QA Other ${index}`,
+            status: "active",
+            messageCount: 5,
+          })),
+        },
+      }
+    )
+    window.__dittoSimulator!.refreshConnectorProjection()
+  })
+  await page.waitForTimeout(120)
+  const checks = []
+  for (const phase of ["pending", "settled"]) {
+    if (phase === "settled") {
+      await panel.getByText("QA Other refreshed", { exact: true }).waitFor()
+      await page.waitForTimeout(50)
+    } else if (
+      await panel.getByText("QA Other refreshed", { exact: true }).count()
+    )
+      throw new Error("Connections delay did not remain pending")
+    const state = await panel.evaluate(() =>
+      (
+        window as Window & {
+          __connectionsProbe: {
+            snapshot: () => {
+              top: number
+              connected: boolean
+              focused: boolean
+              value: string
+              removals: number[]
+              scrolls: number[]
+            }
+          }
+        }
+      ).__connectionsProbe.snapshot()
+    )
+    if (
+      !state.connected ||
+      !state.focused ||
+      state.value !== before.value ||
+      state.removals.length ||
+      state.scrolls.some((top) => Math.abs(top - before.top) > 2)
+    )
+      throw new Error(
+        `Connections refresh lost draft: ${JSON.stringify(state)}`
+      )
+    checks.push({ phase, ...state })
+  }
+  await page.evaluate(async () => {
+    ;(
+      window as Window & { __connectionsProbe: { dispose: () => void } }
+    ).__connectionsProbe.dispose()
+    window.__dittoSimulator!.clearEndpointOverrides()
+    await window.__dittoSimulator!.refetchFeatures()
+  })
+  return { before, checks }
 }
 
 async function runSettingsMCPInteractionStability(page: Page) {
@@ -4614,6 +5218,342 @@ async function runSettingsCodeModeResetPreservesCatalog(page: Page) {
   return { before, checks }
 }
 
+type SettingsResetSnapshot = {
+  top: number
+  focused: boolean
+  draft: string
+  connected: boolean
+  removals: number[]
+  scrolls: number[]
+}
+type SettingsResetProbe = {
+  snapshot: () => SettingsResetSnapshot
+  dispose: () => void
+}
+
+async function runSettingsMCPPopulatedReset(page: Page) {
+  await page.setViewportSize({ width: 1280, height: 600 })
+  const date = "2026-09-01T12:00:00Z"
+  const keys = {
+    keys: Array.from({ length: 12 }, (_, i) => ({
+      id: 900 + i,
+      name: `QA MCP key ${i}`,
+      createdAt: date,
+    })),
+  }
+  const servers = {
+    servers: Array.from({ length: 8 }, (_, i) => ({
+      id: `qa-server-${i}`,
+      user_id: "sim-user",
+      name: `QA MCP server ${i}`,
+      transport: "sse",
+      enabled: true,
+      config: { url: "https://example.invalid/mcp" },
+      created_at: date,
+      updated_at: date,
+    })),
+  }
+  const tools = {
+    tools: Array.from({ length: 30 }, (_, i) => ({
+      name: `qa_tool_${i}`,
+      description: `QA tool description ${i}`,
+      inputSchema: {},
+    })),
+  }
+  await page.evaluate(
+    ({ keys, servers, tools }) => {
+      window.__dittoSimulator!.setEndpointOverride("/api/v2/mcp/keys", {
+        method: "GET",
+        status: 200,
+        body: keys,
+      })
+      window.__dittoSimulator!.setEndpointOverride("/api/v2/mcp/servers", {
+        method: "GET",
+        status: 200,
+        body: servers,
+      })
+      window.__dittoSimulator!.setEndpointOverride(
+        "/api/v2/mcp/servers/qa-server-0/tools",
+        { method: "GET", status: 200, body: tools }
+      )
+      window.__dittoSimulator!.openSettingsTab("mcp")
+    },
+    { keys, servers, tools }
+  )
+  const panel = page.locator("#settings-surface-panel")
+  await panel.getByText("Manage API Keys", { exact: true }).click()
+  await panel.getByText("QA MCP key 0", { exact: true }).waitFor()
+  await panel.getByRole("button", { name: /QA MCP server 0/ }).click()
+  await panel.getByText("qa_tool_0", { exact: true }).waitFor()
+  await panel
+    .getByRole("button", { name: "Edit server", exact: true })
+    .last()
+    .click()
+  const input = panel.locator("#server-description")
+  await input.fill("QA unsaved MCP draft")
+  await page.evaluate(() => window.__dittoSimulator!.clearEndpointOverrides())
+  const before = await panel.evaluate(async (element) => {
+    await document.fonts.ready
+    const input = element.querySelector<HTMLTextAreaElement>(
+      "#server-description"
+    )!
+    input.focus({ preventScroll: true })
+    element.scrollTop = 900
+    await new Promise<void>((r) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => r()))
+    )
+    const key = Array.from(element.querySelectorAll("*")).find(
+      (n) => n.childElementCount === 0 && n.textContent === "QA MCP key 0"
+    )!
+    const tool = Array.from(element.querySelectorAll("*")).find(
+      (n) => n.childElementCount === 0 && n.textContent === "qa_tool_0"
+    )!
+    const roots = [
+      document.querySelector("#main-content")!,
+      element,
+      input,
+      key,
+      tool,
+    ]
+    const removals: number[] = [],
+      scrolls = [element.scrollTop]
+    const observer = new MutationObserver((ms) => {
+      for (const m of ms)
+        for (const n of m.removedNodes)
+          roots.forEach((r, i) => {
+            if (n === r || n.contains(r)) removals.push(i)
+          })
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    const onScroll = () => scrolls.push(element.scrollTop)
+    element.addEventListener("scroll", onScroll)
+    const probe: SettingsResetProbe = {
+      snapshot: () => ({
+        top: element.scrollTop,
+        focused: document.activeElement === input,
+        draft: input.value,
+        connected: roots.every((r) => r.isConnected),
+        removals: [...removals],
+        scrolls: [...scrolls],
+      }),
+      dispose: () => {
+        observer.disconnect()
+        element.removeEventListener("scroll", onScroll)
+      },
+    }
+    ;(
+      window as Window & { __mcpResetProbe: SettingsResetProbe }
+    ).__mcpResetProbe = probe
+    return probe.snapshot()
+  })
+  if (before.top < 100) throw new Error("MCP fixture must scroll")
+  const checks: unknown[] = []
+  for (const source of ["keys", "servers", "tools"] as const) {
+    const pending = page.evaluate(
+      (source) => window.__dittoSimulator!.resetMCPQuery(source, 750),
+      source
+    )
+    for (const phase of ["pending", "settled"]) {
+      if (phase === "pending") await page.waitForTimeout(120)
+      else await pending
+      const state = await page.evaluate(
+        (source) => ({
+          snapshot: (
+            window as Window & { __mcpResetProbe: SettingsResetProbe }
+          ).__mcpResetProbe.snapshot(),
+          query: window
+            .__dittoSimulator!.queryStates()
+            .find(
+              (q) =>
+                q.observerCount > 0 &&
+                q.queryKey[0] ===
+                  (source === "keys"
+                    ? "mcpKeys"
+                    : source === "servers"
+                      ? "mcpServers"
+                      : "mcpServerTools")
+            ),
+        }),
+        source
+      )
+      const v = state.snapshot
+      if (
+        !v.connected ||
+        !v.focused ||
+        v.draft !== "QA unsaved MCP draft" ||
+        v.removals.length ||
+        Math.abs(v.top - before.top) > 2 ||
+        v.scrolls.some((n) => Math.abs(n - before.top) > 2) ||
+        (phase === "pending" &&
+          (state.query?.status !== "pending" ||
+            state.query.fetchStatus !== "fetching")) ||
+        (phase === "settled" &&
+          (state.query?.status !== "success" ||
+            state.query.fetchStatus !== "idle"))
+      )
+        throw new Error(
+          `MCP ${source}/${phase}: ${JSON.stringify({ before, state })}`
+        )
+      checks.push({ source, phase, ...state })
+    }
+  }
+  await page.evaluate(() =>
+    (
+      window as Window & { __mcpResetProbe: SettingsResetProbe }
+    ).__mcpResetProbe.dispose()
+  )
+  return { before, checks }
+}
+
+async function runSettingsStorageReset(page: Page) {
+  await page.setViewportSize({ width: 1280, height: 500 })
+  const matcher = "/storage/hippius"
+  const body = {
+    configured: true,
+    enabled: true,
+    defaultBucketID: "storage-bucket-0",
+    buckets: Array.from({ length: 10 }, (_, index) => ({
+      id: `storage-bucket-${index}`,
+      name: `Storage bucket ${index + 1}`,
+      bucket: `simulator-storage-bucket-${index + 1}`,
+      endpoint: "https://s3.hippius.com",
+      region: "decentralized",
+      enabled: true,
+      default: index === 0,
+      updatedAt: `2026-09-${String(index + 1).padStart(2, "0")}T12:00:00.000Z`,
+    })),
+  }
+  await page.evaluate(
+    ({ matcher, body }) =>
+      window.__dittoSimulator!.setEndpointOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body,
+      }),
+    { matcher, body }
+  )
+  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("storage"))
+  const panel = page.locator("#settings-surface-panel")
+  const edit = panel.getByRole("button", { name: "Edit" }).last()
+  await edit.waitFor()
+  await edit.click()
+  await page.evaluate(
+    (matcher) => window.__dittoSimulator!.clearEndpointOverride(matcher),
+    matcher
+  )
+  const input = panel.locator("#hippius-storage-bucket")
+  await input.fill("storage-draft-survives-reset")
+  // Let intentional navigation/editor layout settle before measuring idle resets.
+  await page.waitForTimeout(500)
+  const before = await panel.evaluate(async (element) => {
+    await document.fonts.ready
+    const input = element.querySelector<HTMLInputElement>(
+      "#hippius-storage-bucket"
+    )!
+    input.focus({ preventScroll: true })
+    element.scrollTop = Math.min(
+      500,
+      element.scrollHeight - element.clientHeight
+    )
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    )
+    const row = element.querySelector<HTMLElement>(
+      "[aria-label^='Edit Hippius bucket']"
+    )!
+    const roots = [
+      document.querySelector("#main-content")!,
+      element,
+      input,
+      row,
+    ]
+    const removals: number[] = [],
+      scrolls = [element.scrollTop]
+    const observer = new MutationObserver((ms) =>
+      ms.forEach((m) =>
+        m.removedNodes.forEach((n) =>
+          roots.forEach((r, i) => {
+            if (n === r || n.contains(r)) removals.push(i)
+          })
+        )
+      )
+    )
+    observer.observe(document.body, { childList: true, subtree: true })
+    const onScroll = () => scrolls.push(element.scrollTop)
+    element.addEventListener("scroll", onScroll)
+    ;(window as Window & { __storageProbe?: unknown }).__storageProbe = {
+      snapshot: () => ({
+        top: element.scrollTop,
+        focused: document.activeElement === input,
+        draft: input.value,
+        connected: roots.every((r) => r.isConnected),
+        removals: [...removals],
+        scrolls: [...scrolls],
+      }),
+      dispose: () => {
+        observer.disconnect()
+        element.removeEventListener("scroll", onScroll)
+      },
+    }
+    return (
+      window as Window & {
+        __storageProbe: { snapshot: () => SettingsResetSnapshot }
+      }
+    ).__storageProbe.snapshot()
+  })
+  if (before.top < 100)
+    throw new Error(
+      `Storage fixture must scroll at least 100px before reset; got ${before.top}`
+    )
+  const reset = page.evaluate(() =>
+    window.__dittoSimulator!.resetHippiusStorage(650)
+  )
+  // Keep a failed phase assertion from hiding its result behind teardown rejection.
+  void reset.catch(() => undefined)
+  const checks: Array<Record<string, unknown>> = []
+  for (const phase of ["pending", "settled"] as const) {
+    if (phase === "pending") await page.waitForTimeout(120)
+    else await reset
+    const state = await panel.evaluate(() => {
+      const query = window
+        .__dittoSimulator!.queryStates()
+        .find((q) => q.queryKey[0] === "hippiusStorage")
+      return {
+        ...(
+          window as Window & {
+            __storageProbe: { snapshot: () => SettingsResetSnapshot }
+          }
+        ).__storageProbe.snapshot(),
+        query,
+      }
+    })
+    if (
+      !state.connected ||
+      !state.focused ||
+      state.draft !== "storage-draft-survives-reset" ||
+      state.removals.length ||
+      state.scrolls.some((top) => Math.abs(top - before.top) > 2) ||
+      Math.abs(state.top - before.top) > 2 ||
+      (phase === "pending" &&
+        (state.query?.status !== "pending" ||
+          state.query.fetchStatus !== "fetching")) ||
+      (phase === "settled" &&
+        (state.query?.status !== "success" ||
+          state.query.fetchStatus !== "idle"))
+    )
+      throw new Error(
+        `Storage reset lost editor stability: ${JSON.stringify({ before, phase, state })}`
+      )
+    checks.push({ phase, ...state })
+  }
+  await page.evaluate(() =>
+    (
+      window as Window & { __storageProbe: { dispose: () => void } }
+    ).__storageProbe.dispose()
+  )
+  return { before, checks }
+}
+
 async function runScenario(
   page: Page,
   id: string,
@@ -4755,6 +5695,22 @@ async function main() {
       run: () => runExpandedEndpointResetStability(page),
     },
     {
+      id: "settings-developer-expanded-traces-reset-preserves-session-detail",
+      run: () => runExpandedEndpointTracesResetStability(page),
+    },
+    {
+      id: "settings-import-paste-refetch-preserves-focus-scroll",
+      run: () => runSettingsImportPasteStability(page),
+    },
+    {
+      id: "settings-export-backup-reset-preserves-verify-focus-scroll",
+      run: () => runSettingsPassportResetStability(page),
+    },
+    {
+      id: "settings-connections-projection-preserves-phone-draft-scroll",
+      run: () => runSettingsConnectionsProjectionStability(page),
+    },
+    {
       id: "settings-mcp-interactions-preserve-scroll-and-draft",
       run: () => runSettingsMCPInteractionStability(page),
     },
@@ -4801,6 +5757,16 @@ async function main() {
       id: "settings-code-mode-reset-preserves-catalog-focus-scroll",
       page: friendsPage,
       run: () => runSettingsCodeModeResetPreservesCatalog(friendsPage),
+    },
+    {
+      id: "settings-mcp-populated-reset-preserves-editor-focus-scroll",
+      page: friendsPage,
+      run: () => runSettingsMCPPopulatedReset(friendsPage),
+    },
+    {
+      id: "settings-storage-reset-preserves-editor-focus-scroll",
+      page: friendsPage,
+      run: () => runSettingsStorageReset(friendsPage),
     },
     {
       id: "composer-window-focus-does-not-double-refocus",

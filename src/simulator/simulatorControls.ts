@@ -14,7 +14,10 @@ import {
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
-import { emitSimulatorChatFrame } from "@/api/chatSocket"
+import {
+  emitSimulatorChatFrame,
+  publishConnectorProjectionUpdated,
+} from "@/api/chatSocket"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { simulatorConversationsBySession } from "./mockChatState"
 import {
@@ -43,6 +46,8 @@ type ExpandedEndpointQuery =
   | "companies"
   | "savings"
   | "modelsSeen"
+  | "tools"
+  | "sessions"
   | "keys"
 
 type AccountQuery = "user" | "aiConsent" | "features"
@@ -108,6 +113,7 @@ declare global {
        * scroll, focus, and input drafts across a refetch of its own query.
        */
       refetchDeveloperApps: () => Promise<void>
+      refreshConnectorProjection: () => void
       /** Refetch both query-backed Settings -> Account data sources. */
       refetchAccount: () => Promise<void>
       /**
@@ -145,12 +151,17 @@ declare global {
         query: ExpandedEndpointQuery,
         delayMs?: number
       ) => Promise<void>
+      resetEndpointTraces: (
+        sessionId: string,
+        delayMs?: number
+      ) => Promise<void>
       /** Clear both Settings -> Models catalog sources while it is mounted. */
       resetModels: () => Promise<void>
       /** Refetch the current Models catalog without clearing retained rows. */
       refetchModels: () => Promise<void>
       /** Clear and replay the Voice catalog after a bounded delay. */
       resetVoices: (delayMs?: number) => Promise<void>
+      resetHippiusStorage: (delayMs?: number) => Promise<void>
       /** Refetch the Voice catalog without clearing its cached result. */
       refetchVoices: () => Promise<void>
       /** Clear and replay one mounted Settings -> Dittos source. */
@@ -185,6 +196,10 @@ declare global {
       resetMCPKeys: () => Promise<void>
       /** Clear the MCP server query so the server controls exercise a cold load. */
       resetMCPServers: () => Promise<void>
+      resetMCPQuery: (
+        source: "keys" | "servers" | "tools",
+        delayMs?: number
+      ) => Promise<void>
       refetchAppReview: () => Promise<void>
       refetchFeatures: () => Promise<void>
       /**
@@ -321,6 +336,7 @@ export function installSimulatorControls(
     refetchDeveloperApps: async () => {
       await queryClient.refetchQueries({ queryKey: ["adminApps"] })
     },
+    refreshConnectorProjection: () => publishConnectorProjectionUpdated(),
     refetchAccount: async () => {
       await Promise.all([
         queryClient.refetchQueries({ queryKey: ["user", SIMULATOR_USER_ID] }),
@@ -554,10 +570,17 @@ export function installSimulatorControls(
                     ["inferenceModelsSeen", endpointId],
                     `/api/v5/inference/endpoints/${encodeURIComponent(endpointId)}/models-seen`,
                   ]
-                : [
-                    ["inferenceEndpointKeys", endpointId],
-                    `/api/v5/inference/endpoints/${encodeURIComponent(endpointId)}/keys`,
-                  ]
+                : source === "tools"
+                  ? [["inferenceTools"], "/api/v5/inference/tools"]
+                  : source === "sessions"
+                    ? [
+                        ["inferenceSessions", endpointId],
+                        `/api/v5/inference/endpoints/${encodeURIComponent(endpointId)}/sessions`,
+                      ]
+                    : [
+                        ["inferenceEndpointKeys", endpointId],
+                        `/api/v5/inference/endpoints/${encodeURIComponent(endpointId)}/keys`,
+                      ]
       const query = queryClient
         .getQueryCache()
         .getAll()
@@ -617,6 +640,37 @@ export function installSimulatorControls(
         clearSimulatorOverride(matcher)
       }
     },
+    resetEndpointTraces: async (sessionId, delayMs = 0) => {
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find(
+          (candidate) =>
+            Array.isArray(candidate.queryKey) &&
+            candidate.queryKey[0] === "inferenceTraces" &&
+            candidate.queryKey[1] === sessionId
+        )
+      const body =
+        query?.state.data === undefined
+          ? undefined
+          : structuredClone(query.state.data)
+      if (!query || body === undefined)
+        throw new Error("Cannot reset cold inference traces")
+      const matcher = new RegExp(
+        `^/api/v5/inference/sessions/${sessionId}/traces$`
+      )
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body,
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({ queryKey: query.queryKey })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+    },
     resetModels: async () => {
       await Promise.all([
         // Settings paints the fast prompt catalog as a fallback while the
@@ -647,6 +701,32 @@ export function installSimulatorControls(
         await queryClient.resetQueries({ queryKey: ["voices"], exact: true })
       } finally {
         clearSimulatorOverride(/^\/api\/v3\/voices$/)
+      }
+    },
+    resetHippiusStorage: async (delayMs = 0) => {
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find((candidate) => String(candidate.queryKey[0]) === "hippiusStorage")
+      const body =
+        query?.state.data === undefined
+          ? undefined
+          : structuredClone(query.state.data)
+      if (!query || body === undefined)
+        throw new Error("Cannot reset cold Hippius Storage query")
+      const matcher = new RegExp(
+        `^/api/v2/users/${SIMULATOR_USER_ID}/storage/hippius$`
+      )
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body,
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({ queryKey: query.queryKey })
+      } finally {
+        clearSimulatorOverride(matcher)
       }
     },
     refetchVoices: async () => {
@@ -965,6 +1045,41 @@ export function installSimulatorControls(
         queryClient.refetchQueries({ queryKey: ["mcpKeys"] }),
         queryClient.refetchQueries({ queryKey: ["mcpServers"] }),
       ])
+    },
+    resetMCPQuery: async (source, delayMs = 0) => {
+      const prefix =
+        source === "keys"
+          ? "mcpKeys"
+          : source === "servers"
+            ? "mcpServers"
+            : "mcpServerTools"
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find((q) => q.queryKey[0] === prefix && q.getObserversCount() > 0)
+      if (!query || query.state.data === undefined)
+        throw new Error(`Cannot reset cold ${prefix}`)
+      const path =
+        source === "keys"
+          ? "/api/v2/mcp/keys"
+          : source === "servers"
+            ? "/api/v2/mcp/servers"
+            : `/api/v2/mcp/servers/${query.queryKey[1]}/tools`
+      const matcher = new RegExp(`^${path}$`)
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body: structuredClone(query.state.data),
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({
+          queryKey: query.queryKey,
+          exact: true,
+        })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
     },
     resetMCPKeys: async () => {
       await queryClient.resetQueries({ queryKey: ["mcpKeys"] })
