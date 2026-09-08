@@ -73,12 +73,24 @@ function computeLines(
   index: ModelIndexResponse | undefined
 ): LineDescriptor[] {
   if (index && index.lines.length > 0) {
-    return index.lines.map((line) => ({
-      line: line.line,
-      vendor: line.vendor,
-      openWeights: line.openWeights,
-      latestRelease: line.latestRelease ?? 0,
-    }))
+    // Pinned lines keep the backend order; the (long) open-weights tail is
+    // sorted by recency so the freshest lines sit nearest the pinned ones.
+    return index.lines
+      .map((line, position) => ({
+        line: line.line,
+        vendor: line.vendor,
+        openWeights: line.openWeights,
+        latestRelease: line.latestRelease ?? 0,
+        position,
+      }))
+      .sort((a, b) => {
+        const aPin = pinRank(a.line)
+        const bPin = pinRank(b.line)
+        if (aPin !== bPin) return aPin - bPin
+        if (aPin < PINNED_LINES.length) return a.position - b.position
+        return b.latestRelease - a.latestRelease || a.position - b.position
+      })
+      .map(({ position: _position, ...line }) => line)
   }
   const byLine = new Map<string, LineDescriptor>()
   for (const family of families) {

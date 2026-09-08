@@ -985,6 +985,43 @@ describe("ModelPicker", () => {
     expect(toggle).not.toHaveTextContent("· 2")
   })
 
+  it("keeps the list as the scrolling flex child of the picker (no percentage heights)", () => {
+    // Regression guard: a percentage height on the list resolved to `auto`
+    // inside a max-height-only dialog, so rows overflowed onto the footer.
+    // jsdom has no layout, so assert the class chain that makes it scroll.
+    const { container } = render(() => <Harness />)
+    const root = container.querySelector<HTMLElement>("[data-model-picker]")!
+    for (const cls of ["flex", "flex-col", "min-h-0"]) {
+      expect(root.classList.contains(cls), `root lacks ${cls}`).toBe(true)
+    }
+    const list = container.querySelector<HTMLElement>(
+      "[data-model-list-scroll='true']"
+    )!
+    for (const cls of ["flex-1", "min-h-0", "overflow-y-auto"]) {
+      expect(list.classList.contains(cls), `list lacks ${cls}`).toBe(true)
+    }
+    expect(list.className).not.toMatch(/\bh-full\b/)
+    const frame = list.parentElement!
+    expect(frame).toHaveAttribute("data-model-list-frame", "true")
+    for (const cls of ["flex", "flex-col", "flex-1", "min-h-0"]) {
+      expect(frame.classList.contains(cls), `frame lacks ${cls}`).toBe(true)
+    }
+    expect(frame.parentElement).toBe(root)
+    // Every row lives inside the scrolling list.
+    const all = rows(container)
+    expect(all.length).toBeGreaterThan(0)
+    for (const row of all) expect(list.contains(row)).toBe(true)
+    // The line view overlays the same frame and scrolls on its own.
+    fireEvent.click(
+      container.querySelector("[data-easy-mode-chip='line:GPT']")!
+    )
+    const view = container.querySelector<HTMLElement>("[data-line-view]")!
+    expect(view.parentElement).toBe(frame)
+    for (const cls of ["absolute", "inset-0", "overflow-y-auto"]) {
+      expect(view.classList.contains(cls), `line view lacks ${cls}`).toBe(true)
+    }
+  })
+
   it("shows a Filters button only in the full variant", () => {
     const compact = render(() => <Harness variant="compact" />)
     expect(

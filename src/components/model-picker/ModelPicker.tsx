@@ -849,7 +849,14 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
 
       {/* Lists: the main list stays mounted (and keeps its scroll) under the
           line view, which overlays it while a line chip is active. */}
-      <div class="relative mt-2 min-h-0 flex-1">
+      {/* The wrapper is itself a flex column and the list is its flex-1 /
+          min-h-0 child: a percentage height here would resolve to `auto`
+          whenever the dialog only has a max-height (desktop), and the list
+          would grow past the footer instead of scrolling. */}
+      <div
+        class="relative mt-2 flex min-h-0 flex-1 flex-col"
+        data-model-list-frame="true"
+      >
         <div
           ref={(el) => (listScrollRef = el)}
           id={`${idPrefix()}-results`}
@@ -858,7 +865,7 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
           aria-hidden={activeLine() ? "true" : undefined}
           onScroll={handleListScroll}
           class={cn(
-            "h-full min-h-0 overflow-y-auto px-2 pb-3",
+            "min-h-0 flex-1 overflow-y-auto px-2 pb-3",
             activeLine() && "invisible"
           )}
           style={{ "-webkit-overflow-scrolling": "touch" }}

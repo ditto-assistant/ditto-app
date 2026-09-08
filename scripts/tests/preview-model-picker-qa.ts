@@ -364,8 +364,15 @@ try {
         !ids.some((id) => id?.startsWith("latest-")),
         `old "Latest X" chips still present: ${ids.join(",")}`
       )
+      // Read the visible label span: textContent would also include the
+      // vendor icon's accessible name ("OpenAIGPT").
       const labels = await chips.evaluateAll((els) =>
-        els.map((el) => el.textContent?.trim() ?? "")
+        els.map(
+          (el) =>
+            el
+              .querySelector("[data-easy-mode-chip-label]")
+              ?.textContent?.trim() ?? ""
+        )
       )
       expect(
         labels.some((label) => label === "GPT"),
@@ -385,42 +392,73 @@ try {
     const scrollBefore = await list.evaluate((el) => el.scrollTop)
     await root.locator('[data-easy-mode-chip="line:GPT"]').click()
     const view = root.locator('[data-line-view="GPT"]')
-    await view.waitFor({ state: "visible", timeout: 10_000 })
-    await view.locator('[data-testid="model-row"]').first().waitFor({
-      timeout: 15_000,
-    })
-    const sections = await view
-      .locator("[data-line-section]")
-      .evaluateAll((els) =>
-        els.map((el) => ({
-          id: el.getAttribute("data-line-section"),
-          family: el.getAttribute("data-family-key") ?? "",
-          title: el.querySelector("h4")?.textContent?.trim() ?? "",
-          rows: el.querySelectorAll('[data-testid="model-row"]').length,
-        }))
-      )
-    expect(sections.length >= 2, `only ${sections.length} GPT sections`)
-    expect(sections[0].id === "latest", `first section is ${sections[0].id}`)
-    expect(/^Latest/.test(sections[0].title), `title "${sections[0].title}"`)
-    expect(sections[0].rows >= 1, "Latest section has no rows")
-    // Families run newest-first: generation numbers must not increase.
-    const generation = (key: string) =>
-      Number.parseFloat(/(\d+(?:\.\d+)?)$/.exec(key)?.[1] ?? "0")
-    for (let i = 1; i < sections.length; i += 1) {
+    try {
+      await view.waitFor({ state: "visible", timeout: 10_000 })
+      await view.locator('[data-testid="model-row"]').first().waitFor({
+        timeout: 15_000,
+      })
+      const sections = await view
+        .locator("[data-line-section]")
+        .evaluateAll((els) =>
+          els.map((el) => ({
+            id: el.getAttribute("data-line-section"),
+            family: el.getAttribute("data-family-key") ?? "",
+            title: el.querySelector("h4")?.textContent?.trim() ?? "",
+            rows: el.querySelectorAll('[data-testid="model-row"]').length,
+          }))
+        )
+      expect(sections.length >= 2, `only ${sections.length} GPT sections`)
+      expect(sections[0].id === "latest", `first section is ${sections[0].id}`)
+      expect(/^Latest/.test(sections[0].title), `title "${sections[0].title}"`)
+      expect(sections[0].rows >= 1, "Latest section has no rows")
+      // Backend-independent check: the first section is the highest
+      // generation and generations never increase down the view. The
+      // generation is the trailing key segment ("6", "5.6", "4o" -> 4, a bare
+      // "gpt" -> 0).
+      const generation = (key: string) => {
+        const tail = key.split("/").pop()?.split("-").pop() ?? ""
+        const value = Number.parseFloat(tail)
+        return Number.isFinite(value) ? value : 0
+      }
+      const generations = sections.map((s) => generation(s.family))
+      const order = sections.map((s) => s.family).join(" > ")
       expect(
-        generation(sections[i - 1].family) >= generation(sections[i].family),
-        `families out of order: ${sections.map((s) => s.family).join(" > ")}`
+        generations[0] === Math.max(...generations),
+        `Latest is not the highest generation: ${order}`
       )
+      for (let i = 1; i < generations.length; i += 1) {
+        expect(
+          generations[i - 1] >= generations[i],
+          `families out of order: ${order}`
+        )
+      }
+      // The line view scrolls on its own when it overflows.
+      const lineScroll = await view.evaluate((el) => {
+        el.scrollTop = 200
+        return {
+          top: el.scrollTop,
+          overflows: el.scrollHeight > el.clientHeight,
+        }
+      })
+      expect(
+        !lineScroll.overflows || lineScroll.top > 0,
+        "line view overflows but does not scroll"
+      )
+      await page.screenshot({ path: `${shotDir}/02b-line-view.png` })
+      return sections.map((s) => `${s.title} (${s.rows})`).join(", ")
+    } finally {
+      // Always return to the main list so later steps operate on it.
+      const back = root.locator("[data-line-back]")
+      if (await back.count()) {
+        await back.click()
+        await view.waitFor({ state: "hidden", timeout: 5_000 }).catch(() => {})
+        const scrollAfter = await list.evaluate((el) => el.scrollTop)
+        expect(
+          scrollAfter === scrollBefore,
+          `main list scroll changed ${scrollBefore} -> ${scrollAfter}`
+        )
+      }
     }
-    await page.screenshot({ path: `${shotDir}/02b-line-view.png` })
-    await root.locator("[data-line-back]").click()
-    await view.waitFor({ state: "hidden", timeout: 5_000 })
-    const scrollAfter = await list.evaluate((el) => el.scrollTop)
-    expect(
-      scrollAfter === scrollBefore,
-      `main list scroll changed ${scrollBefore} -> ${scrollAfter}`
-    )
-    return sections.map((s) => `${s.title} (${s.rows})`).join(", ")
   })
 
   await step(
@@ -524,7 +562,16 @@ try {
         el.scrollTop = Math.min(el.scrollHeight - el.clientHeight, 700)
       })
       await page.waitForTimeout(300)
-      const scrollBefore = await list.evaluate((el) => el.scrollTop)
+      const geometry = await list.evaluate((el) => ({
+        scrollTop: el.scrollTop,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      }))
+      expect(
+        geometry.scrollHeight > geometry.clientHeight,
+        `list cannot scroll: scrollHeight ${geometry.scrollHeight} <= clientHeight ${geometry.clientHeight} (the list must be the flex-1/min-h-0/overflow-y-auto child of the picker)`
+      )
+      const scrollBefore = geometry.scrollTop
       expect(
         scrollBefore > 100,
         `list did not scroll (scrollTop=${scrollBefore})`
