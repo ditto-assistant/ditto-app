@@ -1,5 +1,6 @@
 import { Check, ChevronDown } from "lucide-solid"
 import { Component, createMemo, createSignal, Show } from "solid-js"
+import { findModelIndexEntry } from "@/api/modelIndex"
 import { DEFAULT_MODEL_POLICY } from "@/api/modelPolicy"
 import type { LLMModel } from "@/api/services"
 import {
@@ -9,7 +10,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover"
 import { modalPortalMount } from "@/components/ui/dialog"
-import { useModelCatalog } from "@/hooks/useModelCatalog"
+import { useModelIndex } from "@/hooks/useModelIndex"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { ModelPicker } from "./ModelPicker"
@@ -34,13 +35,25 @@ export interface ModelNameFieldProps {
  * the trigger shows the pinned model's display name (or the placeholder), and
  * opening it reveals a compact picker with fusion/keys/routing/reasoning
  * hidden so only the model list remains.
+ *
+ * The trigger label comes from the backend model index — one shared, warm
+ * query that already covers every catalog. It deliberately does not mount a
+ * `useAllServices()` catalog per field: a table of fields (endpoint routes)
+ * would otherwise spin up nine query observers each and eagerly page the
+ * catalog, and the resulting refetch of the shared infinite query flipped the
+ * nearest Suspense boundary (the Settings surface) on every page success.
  */
 export const ModelNameField: Component<ModelNameFieldProps> = (props) => {
   const t = useT()
-  const catalog = useModelCatalog()
+  const modelIndex = useModelIndex()
   const [open, setOpen] = createSignal(false)
 
-  const selected = createMemo(() => catalog.findByName(props.value))
+  const selected = createMemo(() =>
+    findModelIndexEntry(
+      modelIndex.isSuccess ? modelIndex.data : undefined,
+      props.value
+    )
+  )
   const placeholder = () => props.placeholder ?? t(msg("Backend default"))
   const policy = createMemo(() => ({
     ...DEFAULT_MODEL_POLICY,

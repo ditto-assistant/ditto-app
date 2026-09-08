@@ -41,6 +41,12 @@ type SimulatorQueryState = {
   observerCount: number
 }
 
+type SimulatorQueryEvent = SimulatorQueryState & {
+  t: number
+  type: string
+  action?: string
+}
+
 type ExpandedEndpointQuery =
   | "endpoints"
   | "companies"
@@ -260,6 +266,13 @@ declare global {
       /** Snapshot query cache state for simulator stability diagnostics. */
       queryStates: () => SimulatorQueryState[]
       /**
+       * Query-cache event log (added / updated / removed / observer changes)
+       * with `performance.now()` timestamps, newest last. Probes correlate a
+       * transient pending window with a Suspense fallback the point-in-time
+       * `queryStates()` snapshot is too coarse to catch.
+       */
+      queryEvents: () => SimulatorQueryEvent[]
+      /**
        * Inject a server frame into the stub chat socket (e.g. a
        * `compaction.status` with status pending/running/completed) so the
        * realtime handlers run without a backend. Returns false when no stub
@@ -277,6 +290,22 @@ export function installSimulatorControls(
   queryClient: QueryClient
 ) {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
+
+  const queryEvents: SimulatorQueryEvent[] = []
+  queryClient.getQueryCache().subscribe((event) => {
+    const query = event.query
+    queryEvents.push({
+      t: performance.now(),
+      type: event.type,
+      action: event.type === "updated" ? event.action.type : undefined,
+      queryKey: query.queryKey,
+      status: query.state.status,
+      fetchStatus: query.state.fetchStatus,
+      hasData: query.state.data !== undefined,
+      observerCount: query.getObserversCount(),
+    })
+    if (queryEvents.length > 5000) queryEvents.splice(0, 1000)
+  })
 
   window.__dittoSimulator = {
     openThread: (threadId) => {
@@ -1162,5 +1191,6 @@ export function installSimulatorControls(
           hasData: query.state.data !== undefined,
           observerCount: query.getObserversCount(),
         })),
+    queryEvents: () => queryEvents.slice(),
   }
 }

@@ -48,3 +48,28 @@ export const ModelIndexResponseSchema = z.object({
 export type ModelIndexResponse = z.infer<typeof ModelIndexResponseSchema>
 
 export const EMPTY_MODEL_INDEX: ModelIndexResponse = { lines: [] }
+
+export type ModelIndexModel = z.infer<typeof ModelIndexModelSchema>
+
+/**
+ * Resolve a pinned model name (`policy.model` / an endpoint route target) to
+ * its index entry: the canonical id or any provider-specific catalog id.
+ * One pass over the tree; the index is small (hundreds of models) and cached.
+ */
+export function findModelIndexEntry(
+  index: ModelIndexResponse | undefined,
+  name: string
+): ModelIndexModel | undefined {
+  if (!index || !name) return undefined
+  for (const line of index.lines) {
+    for (const family of line.families) {
+      for (const model of family.models) {
+        if (model.canonicalId === name) return model
+        if (model.providers.some((provider) => provider.id === name)) {
+          return model
+        }
+      }
+    }
+  }
+  return undefined
+}

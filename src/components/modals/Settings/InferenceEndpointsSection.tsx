@@ -24,6 +24,7 @@ import {
   type Setter,
   Show,
   Switch as SolidSwitch,
+  Suspense,
   untrack,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
@@ -1640,35 +1641,78 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
             </p>
           }
         >
+          {/* The route tables own their Suspense boundary (AGENTS.md): any
+              resource churn from the per-row model fields must never reach
+              the Settings surface boundary and detach the expanded editor. */}
           <div class="space-y-1.5">
-            <For each={seenModels()}>
-              {(m) => (
+            <Suspense fallback={null}>
+              <For each={seenModels()}>
+                {(m) => (
+                  <div class="space-y-1 rounded-md border border-border/60 p-2">
+                    <div class="flex flex-wrap items-center gap-2 text-xs">
+                      <code class="font-mono">{m.requested}</code>
+                      <span class="text-muted-foreground">→</span>
+                      <ModelNameField
+                        class="flex-1 basis-40"
+                        value={routes()[m.requested] ?? ""}
+                        onChange={(n) => setRoute(m.requested, n)}
+                        placeholder={`${m.resolvedModel || DEFAULT_MODEL} (${t(msg("auto"))})`}
+                        allowDefault
+                      />
+                      <Badge variant="secondary">{m.count}×</Badge>
+                      <For each={Object.entries(m.kinds)}>
+                        {([kind, n]) => (
+                          <Badge variant="outline">
+                            {kind} {n}
+                          </Badge>
+                        )}
+                      </For>
+                      <Show when={routes()[m.requested]}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          class="h-7 px-2 text-xs"
+                          onClick={() => setRoute(m.requested, "")}
+                        >
+                          <T>Reset</T>
+                        </Button>
+                      </Show>
+                    </div>
+                  </div>
+                )}
+              </For>
+            </Suspense>
+          </div>
+        </Show>
+        <div class="space-y-1.5">
+          <p class="text-xs font-medium">
+            <T>Route by request archetype</T>
+          </p>
+          <Suspense fallback={null}>
+            <For each={seenKinds()}>
+              {(kind) => (
                 <div class="space-y-1 rounded-md border border-border/60 p-2">
                   <div class="flex flex-wrap items-center gap-2 text-xs">
-                    <code class="font-mono">{m.requested}</code>
+                    <Badge variant="outline">{kind}</Badge>
+                    <span class="text-muted-foreground">
+                      {kindDescription(kind, t)}
+                    </span>
                     <span class="text-muted-foreground">→</span>
                     <ModelNameField
                       class="flex-1 basis-40"
-                      value={routes()[m.requested] ?? ""}
-                      onChange={(n) => setRoute(m.requested, n)}
-                      placeholder={`${m.resolvedModel || DEFAULT_MODEL} (${t(msg("auto"))})`}
+                      value={kindRoutes()[kind] ?? ""}
+                      onChange={(n) => setKindRoute(kind, n)}
+                      placeholder={`${t(msg("requested model"))} (${t(msg("auto"))})`}
                       allowDefault
                     />
-                    <Badge variant="secondary">{m.count}×</Badge>
-                    <For each={Object.entries(m.kinds)}>
-                      {([kind, n]) => (
-                        <Badge variant="outline">
-                          {kind} {n}
-                        </Badge>
-                      )}
-                    </For>
-                    <Show when={routes()[m.requested]}>
+                    <Show when={kindRoutes()[kind]}>
                       <Button
                         type="button"
                         size="sm"
                         variant="ghost"
                         class="h-7 px-2 text-xs"
-                        onClick={() => setRoute(m.requested, "")}
+                        onClick={() => setKindRoute(kind, "")}
                       >
                         <T>Reset</T>
                       </Button>
@@ -1677,43 +1721,7 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
                 </div>
               )}
             </For>
-          </div>
-        </Show>
-        <div class="space-y-1.5">
-          <p class="text-xs font-medium">
-            <T>Route by request archetype</T>
-          </p>
-          <For each={seenKinds()}>
-            {(kind) => (
-              <div class="space-y-1 rounded-md border border-border/60 p-2">
-                <div class="flex flex-wrap items-center gap-2 text-xs">
-                  <Badge variant="outline">{kind}</Badge>
-                  <span class="text-muted-foreground">
-                    {kindDescription(kind, t)}
-                  </span>
-                  <span class="text-muted-foreground">→</span>
-                  <ModelNameField
-                    class="flex-1 basis-40"
-                    value={kindRoutes()[kind] ?? ""}
-                    onChange={(n) => setKindRoute(kind, n)}
-                    placeholder={`${t(msg("requested model"))} (${t(msg("auto"))})`}
-                    allowDefault
-                  />
-                  <Show when={kindRoutes()[kind]}>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      class="h-7 px-2 text-xs"
-                      onClick={() => setKindRoute(kind, "")}
-                    >
-                      <T>Reset</T>
-                    </Button>
-                  </Show>
-                </div>
-              </div>
-            )}
-          </For>
+          </Suspense>
         </div>
       </div>
       <div class="space-y-2">

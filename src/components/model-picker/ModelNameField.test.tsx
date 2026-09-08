@@ -27,11 +27,40 @@ const picker = vi.hoisted(() => ({
   lastProps: null as unknown,
 }))
 
-vi.mock("@/hooks/useModelCatalog", () => ({
-  useModelCatalog: () => ({
-    models: () => models,
-    isLoading: () => false,
-    findByName: (name: string) => models.find((m) => m.name === name),
+vi.mock("@/hooks/useModelIndex", () => ({
+  useModelIndex: () => ({
+    isSuccess: true,
+    isPending: false,
+    data: {
+      lines: [
+        {
+          line: "test",
+          vendor: "test",
+          openWeights: false,
+          latestRelease: null,
+          families: [
+            {
+              familyKey: "test",
+              familyLabel: "Test",
+              generation: "",
+              latestRelease: null,
+              models: models.map((m) => ({
+                canonicalId: m.name,
+                displayName: m.displayName,
+                tier: "",
+                tierLabel: "",
+                tierRank: 0,
+                variants: [],
+                size: "",
+                confidential: false,
+                releaseTimestamp: null,
+                providers: [{ provider: "openrouter", id: m.name }],
+              })),
+            },
+          ],
+        },
+      ],
+    },
   }),
 }))
 
