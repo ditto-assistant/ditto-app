@@ -3704,6 +3704,26 @@ async function runSettingsVoiceResetPreservesSelection(page: Page) {
   await selected.waitFor({ state: "visible", timeout: 30_000 })
   await selected.evaluate((element) => element.focus({ preventScroll: true }))
 
+  // Establish the reset baseline after the page's initial fonts and query-driven
+  // layout have settled; the production/dev idle probes cover idle movement.
+  await page.waitForFunction(
+    () =>
+      !window
+        .__dittoSimulator!.queryStates()
+        .some(
+          (query) =>
+            query.observerCount > 0 &&
+            !query.hasData &&
+            query.fetchStatus === "fetching"
+        )
+  )
+  await page.waitForTimeout(650)
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    )
+  })
   const before = await panel.evaluate((element) => {
     const button = element.querySelector('button[aria-pressed="true"]')
     if (!button) throw new Error("Selected Voice button is not mounted")
@@ -4389,6 +4409,26 @@ async function runSettingsArchivedResetPreservesRows(page: Page) {
   await lastRow.evaluate((element) =>
     element.setAttribute("data-archived-probe", "last")
   )
+  // Establish the reset baseline after the page's initial fonts and query-driven
+  // layout have settled; the production/dev idle probes cover idle movement.
+  await page.waitForFunction(
+    () =>
+      !window
+        .__dittoSimulator!.queryStates()
+        .some(
+          (query) =>
+            query.observerCount > 0 &&
+            !query.hasData &&
+            query.fetchStatus === "fetching"
+        )
+  )
+  await page.waitForTimeout(650)
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    )
+  })
   const before = await panel.evaluate(async (element) => {
     const input = element.querySelector(
       'input[aria-label="Search archived agents"]'
