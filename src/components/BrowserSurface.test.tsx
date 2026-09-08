@@ -24,6 +24,23 @@ afterEach(() => {
 })
 
 describe("BrowserSurface connection failures", () => {
+  it("preserves the single-use-ticket iframe across minimize and restore", async () => {
+    vi.mocked(createBrowserSession).mockResolvedValueOnce({
+      id: "qa",
+      viewUrl: "/view?ticket=single-use",
+      page: { url: "about:blank", title: "" },
+    })
+    render(() => <BrowserSurface />)
+    const iframe = await screen.findByTitle("Remote browser control")
+    fireEvent.click(screen.getByRole("button", { name: "Minimize browser" }))
+    expect(screen.getByTitle("Remote browser control")).toBe(iframe)
+    expect(iframe.parentElement).toHaveStyle({ display: "none" })
+    fireEvent.click(screen.getByRole("button", { name: "Restore browser" }))
+    expect(screen.getByTitle("Remote browser control")).toBe(iframe)
+    expect(iframe.parentElement).not.toHaveStyle({ display: "none" })
+    expect(createBrowserSession).toHaveBeenCalledTimes(1)
+  })
+
   it("contains request errors and permits reconnect without crashing chat", async () => {
     vi.mocked(createBrowserSession)
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))

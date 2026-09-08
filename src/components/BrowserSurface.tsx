@@ -327,11 +327,12 @@ export default function BrowserSurface() {
         </div>
       </Show>
 
-      <Show when={!minimized() && viewSession()} keyed>
+      <Show when={viewSession()} keyed>
         {(value) => (
           <div
             id="remote-browser-panel"
             class="min-h-0 flex-1"
+            style={{ display: minimized() ? "none" : undefined }}
             role="tabpanel"
             aria-labelledby={
               selectedTabID() ? `browser-tab-${selectedTabID()}` : undefined
