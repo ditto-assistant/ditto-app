@@ -111,7 +111,11 @@ async function completeOnboardingIfShown(page: Page): Promise<void> {
   if (!(await consent.count())) return
   if (!(await consent.isChecked())) await consent.check({ force: true })
   const agree = page.getByRole("button", { name: "Agree and Continue" })
-  await agree.waitFor({ state: "visible", timeout: 5_000 })
+  const visible = await agree
+    .waitFor({ state: "visible", timeout: 5_000 })
+    .then(() => true)
+    .catch(() => false)
+  if (!visible) return
   await page.waitForFunction(
     () =>
       !Array.from(document.querySelectorAll("button")).find(
@@ -189,11 +193,18 @@ async function closeQuickPicker() {
 
 /** Accept the expensive-model / data-policy confirmations if one opened. */
 async function acceptModelConfirmations() {
+  // The data-policy / expensive-model confirmations open a beat after the
+  // click (they wait on the acknowledgements query), so poll briefly.
   for (let i = 0; i < 3; i += 1) {
     const confirm = page.getByRole("button", { name: /^Use model$/i })
-    if (!(await confirm.count())) return
+    const appeared = await confirm
+      .first()
+      .waitFor({ state: "visible", timeout: i === 0 ? 2_500 : 800 })
+      .then(() => true)
+      .catch(() => false)
+    if (!appeared) return
     await confirm.first().click()
-    await page.waitForTimeout(400)
+    await page.waitForTimeout(500)
   }
 }
 
@@ -288,7 +299,7 @@ page.on("response", async (response) => {
 let newAgentThreadModel = ""
 try {
   await step("login", async () => {
-    await page.goto(baseURL, { waitUntil: "networkidle" })
+    await page.goto(baseURL, { waitUntil: "domcontentloaded" })
     await page.locator("#login-email").waitFor({ timeout: 30_000 })
     await page.fill("#login-email", email)
     await page.fill("#login-password", password)
@@ -646,7 +657,7 @@ try {
   )
 
   await step("selection and routing persist across reload", async () => {
-    await page.reload({ waitUntil: "networkidle" })
+    await page.reload({ waitUntil: "domcontentloaded" })
     await composer().waitFor({ timeout: 60_000 })
     await dismissBlockingOverlays(page)
     const root = await openQuickPicker()
@@ -673,7 +684,10 @@ try {
   await step("Fusion mode: toggle on and add a panel model", async () => {
     const root = await openQuickPicker()
     const toggle = root.locator("[data-fusion-toggle]").first()
-    await toggle.click()
+    // Policy state persists across runs: only tap when Fusion is still off.
+    if ((await toggle.getAttribute("aria-checked")) !== "true") {
+      await toggle.click()
+    }
     const panel = root.locator("[data-fusion-panel]")
     await panel.waitFor({ state: "visible", timeout: 5_000 })
     await page.waitForTimeout(1_500)
@@ -727,7 +741,9 @@ try {
   await step("Fusion off again (restore single mode)", async () => {
     const root = await openQuickPicker()
     const toggle = root.locator("[data-fusion-toggle]").first()
-    await toggle.click()
+    if ((await toggle.getAttribute("aria-checked")) === "true") {
+      await toggle.click()
+    }
     await page.waitForTimeout(400)
     await closeQuickPicker()
     const chip = (await modelChip().textContent()) ?? ""
