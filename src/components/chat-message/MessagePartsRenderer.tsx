@@ -1064,12 +1064,26 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       case "tool_result_image": {
         // Tool result with image URL in Content field (e.g., create_image tool)
         if (!part.toolCallResponse) return null
-        const imageOriginToolName = part.toolCallResponse.id
-          ? toolCallNames().get(part.toolCallResponse.id)
-          : undefined
-        if (isBrowserToolName(imageOriginToolName)) {
-          const session = parseBrowserToolResult(part.toolCallResponse.output)
-          if (session) return <BrowserSessionCard session={session} />
+        // Code Mode emits attachments with synthetic call IDs, so there may
+        // be no matching browser tool call. Use the validated result metadata.
+        const browserSession = parseBrowserToolResult(
+          part.toolCallResponse.output
+        )
+        if (browserSession) {
+          return (
+            <div class="space-y-3">
+              <BrowserSessionCard session={browserSession} />
+              <Show when={part.content}>
+                <img
+                  src={part.content!}
+                  alt="Browser screenshot"
+                  loading="lazy"
+                  class="max-w-full rounded-lg border border-border"
+                  onClick={() => handleImageClick(part.content!)}
+                />
+              </Show>
+            </div>
+          )
         }
         const imageToolResultKey = `${key}-tool-result-image`
         // Reactive getters so SolidJS re-evaluates when content changes

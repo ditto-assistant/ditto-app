@@ -967,6 +967,34 @@ describe("MessagePartsRenderer artifact tool labels", () => {
     expect(screen.queryByText("Updated artifacts")).not.toBeInTheDocument()
   })
 
+  it("preserves the browser entry point for Code Mode screenshot attachments", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="browser-code-image"
+        parts={[
+          {
+            type: "tool_result_image",
+            content: "https://images.example/browser.png",
+            toolCallResponse: {
+              id: "synthetic-browser-observe",
+              output: JSON.stringify({
+                id: "browser-session",
+                viewUrl: "/api/v5/browser/sessions/browser-session/view/",
+                page: { title: "Example Domain", url: "https://example.com" },
+              }),
+            },
+          },
+        ]}
+      />
+    ))
+    expect(screen.getByText("Open browser")).toBeInTheDocument()
+    expect(screen.getByAltText("Browser screenshot")).toHaveAttribute(
+      "src",
+      "https://images.example/browser.png"
+    )
+    expect(screen.queryByText("Image Generated")).not.toBeInTheDocument()
+  })
+
   it("opens artifact results that only return artifact_id", () => {
     const parts: ContentV2[] = [
       {
