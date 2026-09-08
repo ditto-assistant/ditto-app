@@ -1937,7 +1937,7 @@ async function runExpandedEndpointResetStability(page: Page) {
   await card.getByRole("button", { name: "Settings", exact: true }).click()
 
   const name = card.locator("#name-sim-endpoint-coding")
-  const pickerSearch = card.locator("input[placeholder='Search models…']")
+  const pickerSearch = card.locator("input[data-model-picker-search]")
   await name.waitFor({ state: "visible", timeout: 15_000 })
   await card.getByRole("button", { name: "Change", exact: true }).click()
   await pickerSearch.waitFor({ state: "visible", timeout: 15_000 })
@@ -1977,7 +1977,7 @@ async function runExpandedEndpointResetStability(page: Page) {
   await panel.evaluate((element) => {
     const card = element.querySelector("[data-endpoint-slug='coding']")
     const name = element.querySelector("#name-sim-endpoint-coding")
-    const picker = element.querySelector("input[placeholder='Search models…']")
+    const picker = element.querySelector("input[data-model-picker-search]")
     if (!card || !name || !picker) {
       throw new Error("expanded endpoint probe targets are not mounted")
     }
@@ -2141,7 +2141,7 @@ async function runExpandedEndpointResetStability(page: Page) {
       sameCard: element.querySelector("[data-endpoint-slug='coding']") !== null,
       sameName: element.querySelector("#name-sim-endpoint-coding") !== null,
       samePicker:
-        element.querySelector("input[placeholder='Search models…']") !== null,
+        element.querySelector("input[data-model-picker-search]") !== null,
       focusedDraft:
         document.activeElement ===
         element.querySelector("#name-sim-endpoint-coding"),
@@ -2238,7 +2238,7 @@ async function runExpandedEndpointResetStability(page: Page) {
       sameCard: element.querySelector("[data-endpoint-slug='coding']") !== null,
       sameName: element.querySelector("#name-sim-endpoint-coding") !== null,
       samePicker:
-        element.querySelector("input[placeholder='Search models…']") !== null,
+        element.querySelector("input[data-model-picker-search]") !== null,
       focusedDraft:
         document.activeElement ===
         element.querySelector("#name-sim-endpoint-coding"),
