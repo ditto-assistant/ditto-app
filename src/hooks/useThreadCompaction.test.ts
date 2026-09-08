@@ -69,6 +69,55 @@ describe("handleCompactionStatusEvent", () => {
     expect(liveCompactionByThread().main.status).toBe("running")
   })
 
+  it("keeps a turn-scope pass on the live indicator and out of the history cache", () => {
+    queryClient.setQueryData<ThreadCompactions>(cacheKey, {
+      threadID: "main",
+      items: [],
+    })
+    handleCompactionStatusEvent(
+      frame({
+        status: "running",
+        agentID: "main",
+        data: {
+          sessionID: "main",
+          status: "running",
+          scope: "turn",
+          stage: "fold",
+          foldedPairs: 4,
+        },
+      })
+    )
+    expect(liveCompactionByThread().main).toMatchObject({
+      status: "running",
+      scope: "turn",
+      pairs: 4,
+    })
+    handleCompactionStatusEvent(
+      frame({
+        status: "completed",
+        agentID: "main",
+        data: {
+          sessionID: "main",
+          status: "completed",
+          scope: "turn",
+          stage: "fold",
+          foldedPairs: 4,
+          compactedState: state,
+        },
+      })
+    )
+    expect(liveCompactionByThread().main).toMatchObject({
+      status: "completed",
+      scope: "turn",
+    })
+    // Nothing durable changed: no entry, and the cache is untouched.
+    expect(
+      queryClient.getQueryData<ThreadCompactions>(cacheKey)?.items
+    ).toEqual([])
+    vi.advanceTimersByTime(COMPACTION_LIVE_TERMINAL_TTL_MS + 1)
+    expect(liveCompactionByThread().main).toBeUndefined()
+  })
+
   it("falls back to the envelope thread id and status when data is absent", () => {
     handleCompactionStatusEvent(
       frame({ status: "pending", threadID: "thread-9", agentID: "thread-9" })
