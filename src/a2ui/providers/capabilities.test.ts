@@ -13,7 +13,9 @@ describe("capability matching", () => {
   it("covers Settings tabs the enumerable registry never reached", () => {
     for (const [prompt, expected] of [
       ["show me model settings", "Models"],
-      ["open memory settings", "Memory"],
+      // The Memory settings tab is gone (#2573); memory questions now land
+      // on the elastic short-term memory explainer.
+      ["open memory settings", "How Ditto processes memory in the background"],
       ["where is my usage", "Usage"],
       ["show me workflows", "Workflows"],
     ] as const) {

@@ -45,6 +45,13 @@ const status = (buckets = [bucket()]) => ({
   updatedAt: new Date("2026-06-29T18:00:00Z"),
 })
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "storage-test" }) }),
+}))
+vi.mock("@tanstack/solid-query", () => ({
+  useQueryClient: () => ({ getQueryData: () => mocks.status }),
+}))
+
 vi.mock("lucide-solid", () => {
   const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
     <svg {...props} />
@@ -96,6 +103,7 @@ vi.mock("@/components/ui/switch", () => ({
 }))
 
 vi.mock("@/hooks/useHippiusStorage", () => ({
+  hippiusStorageQueryKey: (uid: string) => ["hippiusStorage", uid],
   useHippiusStorage: () => ({
     isLoading: false,
     isPending: false,

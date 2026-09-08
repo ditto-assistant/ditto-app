@@ -423,14 +423,14 @@ describe("V2SidebarContext", () => {
       screen.getByRole("button", { name: "Private storage" })
     ).not.toHaveAttribute("aria-current")
     expect(screen.getByRole("button", { name: "Apps" })).toBeVisible()
-    expect(screen.queryByRole("button", { name: "Memory" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Import" })).toBeNull()
 
     await fireEvent.click(
       screen.getByRole("button", { name: "Privacy & Data" })
     )
-    await fireEvent.click(screen.getByRole("button", { name: "Memory" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Import" }))
 
-    expect(mocks.selectInlineSettingsTab).toHaveBeenCalledWith("memory")
+    expect(mocks.selectInlineSettingsTab).toHaveBeenCalledWith("import")
     expect(mocks.requestSettings).not.toHaveBeenCalled()
     expect(mocks.onNavigate).not.toHaveBeenCalled()
     expect(mocks.surface).toBe("new-chat")
@@ -499,7 +499,7 @@ describe("V2SidebarContext", () => {
       "Account6",
       "Connections6",
       "Notifications1",
-      "Privacy & Data3",
+      "Privacy & Data2",
       "Plans & Usage1",
       "Advanced6",
     ])
@@ -536,7 +536,7 @@ describe("V2SidebarContext", () => {
       "Account6",
       "Connections6",
       "Notifications1",
-      "Privacy & Data3",
+      "Privacy & Data2",
       "Plans & Usage1",
       "Advanced6",
     ])
@@ -569,7 +569,7 @@ describe("V2SidebarContext", () => {
     expect(connections).toHaveAttribute("aria-expanded", "false")
     expect(privacy).toHaveAttribute("aria-expanded", "false")
 
-    setSettingsTab("memory")
+    setSettingsTab("import")
     await Promise.resolve()
 
     expect(connections).toHaveAttribute("aria-expanded", "false")

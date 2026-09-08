@@ -3,9 +3,22 @@
 // Vite-only imports because CI runs it directly with bun).
 export const STAGING_LANE_COUNT = 16
 
+/**
+ * Compatibility lane reserved for frontend-preview QA, addressed by the `qa`
+ * alias. A frontend PR with no `[backend:...]` marker builds against this lane
+ * instead of production so the workflow can mint test-account logins on it:
+ * previewctl deploys every lane in preview mode, which is what makes the
+ * backend's preview-test-account endpoint available. Keep in sync with QA_LANE
+ * in src/lib/apiBase.ts, and do not pin unrelated backend branches to it.
+ */
+export const QA_LANE = 16
+/** `[backend:staging]` has always meant this lane; keep the two in agreement. */
+export const DEFAULT_STAGING_LANE = 4
+
 export const backendAliases = new Set([
   "prod",
   "production",
+  "qa",
   "staging",
   ...Array.from(
     { length: STAGING_LANE_COUNT },
@@ -13,9 +26,12 @@ export const backendAliases = new Set([
   ),
 ])
 
-export type BackendSelection =
-  | { kind: "alias"; value: string }
-  | { kind: "branch"; value: string }
+export type BackendSelection = {
+  kind: "alias" | "branch"
+  value: string
+  /** True only for the no-marker default, which may fall back to production. */
+  implicit?: true
+}
 
 /** One unambiguous title marker; preserve case in Git branch names. */
 export function parseBackendSelection(title: string): BackendSelection {
@@ -23,33 +39,173 @@ export function parseBackendSelection(title: string): BackendSelection {
   if (markers.length > 1) throw new Error("Use only one [backend:...] marker")
   if (!markers.length) {
     if (/\[backend[=:]/i.test(title)) throw new Error("Unclosed backend marker")
-    return { kind: "alias", value: "prod" }
+    return { kind: "alias", value: "qa", implicit: true }
   }
   const value = markers[0][1].trim()
   if (backendAliases.has(value.toLowerCase())) {
     return { kind: "alias", value: value.toLowerCase() }
   }
-  // Deliberately narrower than git check-ref-format. The host also validates
-  // against refs/heads and resolves to an exact commit before it builds.
-  if (
-    !/^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(value) ||
-    value.includes("..") ||
-    value.includes("//") ||
-    value
-      .split("/")
-      .some(
-        (part) =>
-          !part ||
-          part.startsWith(".") ||
-          part.endsWith(".") ||
-          part.endsWith(".lock")
-      )
-  )
+  if (!isValidBackendBranch(value))
     throw new Error("Invalid backend branch in PR title")
   return { kind: "branch", value }
 }
 
-export function previewAPIURL(pr: number) {
+/**
+ * Deliberately narrower than git check-ref-format. The host also validates
+ * against refs/heads and resolves to an exact commit before it builds.
+ */
+export function isValidBackendBranch(value: string): boolean {
+  return (
+    /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(value) &&
+    !value.includes("..") &&
+    !value.includes("//") &&
+    value
+      .split("/")
+      .every(
+        (part) =>
+          part &&
+          !part.startsWith(".") &&
+          !part.endsWith(".") &&
+          !part.endsWith(".lock")
+      )
+  )
+}
+
+function assertPRNumber(pr: number) {
   if (!Number.isSafeInteger(pr) || pr <= 0) throw new Error("Invalid PR number")
+}
+
+export function previewAPIURL(pr: number) {
+  assertPRNumber(pr)
   return "https://pr-" + pr + "-api.heyditto.ai"
+}
+
+/**
+ * Backend-only previews. A backend PR N gets its own lane `be-N` on prod-2 —
+ * the same coordinator, snapshot restore and DNS as a frontend-driven `pr-N`
+ * preview, minus the Firebase build: QA drives it from the already-published
+ * staging frontend with `?apiBase=<api url>` on first load. Keep the hostname
+ * shapes in sync with src/lib/apiBase.ts, which must accept them as overrides.
+ */
+export type PreviewKind = "frontend" | "backend"
+
+export const STAGING_APP_URL = "https://staging-app.heyditto.ai"
+
+export function backendPreviewName(pr: number) {
+  assertPRNumber(pr)
+  return "be-" + pr
+}
+
+export function backendPreviewAPIURL(pr: number) {
+  return "https://" + backendPreviewName(pr) + "-api.heyditto.ai"
+}
+
+export function backendPreviewShareURL(pr: number) {
+  return "https://" + backendPreviewName(pr) + "-share.heyditto.ai"
+}
+
+/**
+ * The link QA opens. The query must be on the FIRST navigation: the app reads
+ * `?apiBase=` at boot, stores it in localStorage for that origin and talks to
+ * that backend until another `?apiBase=` (e.g. `prod`) replaces it. Left
+ * unencoded on purpose so the link stays readable in a PR comment; `:` and `/`
+ * are legal in a query value and URLSearchParams round-trips them.
+ */
+export function stagingAppLoginURL(apiURL: string) {
+  return STAGING_APP_URL + "/login?apiBase=" + apiURL
+}
+
+/** Compatibility lane hostnames; lane 1 keeps the historical unsuffixed name. */
+export function laneHost(lane: number, service: "api" | "share") {
+  if (!Number.isInteger(lane) || lane < 1 || lane > STAGING_LANE_COUNT) {
+    throw new Error("Invalid compatibility staging lane")
+  }
+  const suffix = lane === 1 ? "" : "-" + lane
+  return "staging-" + service + suffix + ".heyditto.ai"
+}
+
+/** The compatibility lane an alias resolves to, or null for production. */
+export function aliasLane(alias: string): number | null {
+  const value = alias.trim().toLowerCase()
+  if (value === "prod" || value === "production") return null
+  if (value === "qa") return QA_LANE
+  if (value === "staging") return DEFAULT_STAGING_LANE
+  const lane = /^staging-([0-9]+)$/.exec(value)
+  if (!lane) throw new Error("Unknown backend alias " + alias)
+  return Number(lane[1])
+}
+
+export function aliasAPIURL(alias: string): string {
+  const lane = aliasLane(alias)
+  return lane === null
+    ? "https://api.heyditto.ai"
+    : "https://" + laneHost(lane, "api")
+}
+
+/**
+ * Whether this backend can mint preview test accounts. Every previewctl-managed
+ * runtime (PR previews and compatibility lanes alike) runs in preview mode and
+ * exposes the provisioning endpoint; production refuses the reserved email
+ * domain outright, so a production preview never gets logins.
+ */
+export function mintsTestAccounts(selection: BackendSelection): boolean {
+  return selection.kind === "branch" || aliasLane(selection.value) !== null
+}
+
+export interface LaneHealth {
+  ready: boolean
+  /** Backend commit the lane is serving, when its share service reports one. */
+  commit?: string
+  detail: string
+}
+
+interface HealthPayload {
+  serving?: boolean
+  status?: string
+  build?: { commit?: string }
+}
+
+async function laneHealthPayload(
+  host: string,
+  fetchImpl: typeof fetch
+): Promise<HealthPayload> {
+  const response = await fetchImpl("https://" + host + "/health", {
+    signal: AbortSignal.timeout(15_000),
+  })
+  if (!response.ok) throw new Error(host + " returned " + response.status)
+  // An undeployed lane still resolves: DNS and TLS exist, and the edge answers
+  // 200 with an empty body. Only a parsed, serving payload counts as ready.
+  const body = await response.text()
+  if (!body.trim()) throw new Error(host + " is not serving a backend")
+  return JSON.parse(body) as HealthPayload
+}
+
+/** Probe a compatibility lane over HTTPS; no host SSH access required. */
+export async function probeLane(
+  lane: number,
+  fetchImpl: typeof fetch = fetch
+): Promise<LaneHealth> {
+  try {
+    const api = await laneHealthPayload(laneHost(lane, "api"), fetchImpl)
+    if (api.serving !== true) {
+      return { ready: false, detail: laneHost(lane, "api") + " is not serving" }
+    }
+    let commit: string | undefined
+    try {
+      const share = await laneHealthPayload(laneHost(lane, "share"), fetchImpl)
+      commit = share.build?.commit
+    } catch {
+      // Provenance is a nicety; a healthy API is what QA actually needs.
+    }
+    return {
+      ready: true,
+      commit,
+      detail: "staging-" + lane + " serving" + (commit ? " " + commit : ""),
+    }
+  } catch (error) {
+    return {
+      ready: false,
+      detail: error instanceof Error ? error.message : String(error),
+    }
+  }
 }

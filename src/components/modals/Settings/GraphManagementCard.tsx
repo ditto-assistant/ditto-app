@@ -18,12 +18,14 @@ import {
   For,
   Show,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import type { GraphKeyResponse } from "@/api/appStore"
 import type { MCPTool } from "@/api/mcpTools"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useCompanies } from "@/hooks/useCompanies"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useAuth } from "@/hooks/useAuth"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
   useCancelGraphTransfer,
@@ -39,6 +41,7 @@ import {
 import { msg, T, useT, Var } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
+import { hasErrorStatus } from "@/types/errors"
 import CIInstructions from "./CIInstructions"
 import GraphKeysList from "./GraphKeysList"
 import { UsernameAutocomplete } from "@/components/UsernameAutocomplete"
@@ -63,6 +66,48 @@ export interface GraphManagementCardProps {
   canCreateChildGraph?: boolean
 }
 
+type RetainedQuery<D> = { isSuccess: boolean; data?: D; error?: unknown }
+
+function createRetainedScopedList<T, D>(
+  query: RetainedQuery<D>,
+  select: (data: D) => readonly T[],
+  key: keyof T & string
+) {
+  const { user } = useAuth()
+  const [items, setItems] = createStore<T[]>([])
+  let retainedUserID = user()?.uid
+  let lastData: D | undefined
+  let lastDataUserID = retainedUserID
+
+  createEffect(() => {
+    const userID = user()?.uid
+    const error = query.error
+    // Read data only from a settled success. This avoids suspending the
+    // Settings boundary during a reset while the retained store keeps the
+    // current select options and tool picker rows mounted.
+    const data = query.isSuccess && userID ? query.data : undefined
+
+    if (!userID || userID !== retainedUserID) {
+      retainedUserID = userID
+      setItems(reconcile([], { key }))
+    }
+    if (!userID) return
+    if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+      setItems(reconcile([], { key }))
+      return
+    }
+    if (data === undefined) return
+    // A query observer may briefly expose its previous success after an
+    // account switch. Never adopt that object into the new account's list.
+    if (data === lastData && userID !== lastDataUserID) return
+    lastData = data
+    lastDataUserID = userID
+    setItems(reconcile([...select(data)], { key }))
+  })
+
+  return () => items
+}
+
 // GraphManagementCard — the per-graph management card (Tools / Generate key /
 // keys list + revoke / Threads / Transfer / Archive / Delete / Promote), shared
 // by DedicatedGraphsSection (owner view) and the Companies tab Graphs
@@ -81,15 +126,18 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
   const companies = useCompanies()
   const { showConfirmationDialog } = useConfirmationDialog()
 
+  const companyList = createRetainedScopedList(
+    companies,
+    (data) => data.companies,
+    "id"
+  )
   const developerCompanies = createMemo(() =>
-    companies.isLoading || companies.isPending
-      ? []
-      : (companies.data?.companies ?? []).filter(
-          (company) =>
-            company.kind === "personal" ||
-            company.role === "owner" ||
-            company.role === "admin"
-        )
+    companyList().filter(
+      (company) =>
+        company.kind === "personal" ||
+        company.role === "owner" ||
+        company.role === "admin"
+    )
   )
   const [promoteCompanyId, setPromoteCompanyId] = createSignal("")
   createEffect(() => {
@@ -142,8 +190,10 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
   const [pickerOpen, setPickerOpen] = createSignal(false)
   const [toolSel, setToolSel] = createSignal<string[] | null>(null)
 
-  const allTools = createMemo<MCPTool[]>(() =>
-    mcpTools.isLoading || mcpTools.isPending ? [] : (mcpTools.data?.tools ?? [])
+  const allTools = createRetainedScopedList<MCPTool, { tools: MCPTool[] }>(
+    mcpTools,
+    (data) => data.tools,
+    "name"
   )
   const allToolNames = createMemo(() => allTools().map((t) => t.name))
 

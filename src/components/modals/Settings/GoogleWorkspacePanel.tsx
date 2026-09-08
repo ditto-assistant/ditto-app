@@ -24,7 +24,9 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
+import { createStore, reconcile } from "solid-js/store"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useRetainedQueryData } from "@/hooks/useRetainedQueryData"
 import {
   useDisconnectGoogleAccount,
   useGoogleStatus,
@@ -200,9 +202,13 @@ export const GoogleWorkspacePanel: Component = () => {
   const { connect, isConnecting } = useGoogleOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
 
-  const status = createMemo(() => {
-    if (googleStatus.isPending) return null
-    return googleStatus.data
+  // Retained + keyed rows: a background status refresh must not blank the
+  // account list or remount the open nickname editor (#2628).
+  const googleStatusData = useRetainedQueryData(googleStatus)
+  const status = () => googleStatusData() ?? null
+  const [accounts, setAccounts] = createStore<GoogleAccount[]>([])
+  createEffect(() => {
+    setAccounts(reconcile(status()?.accounts ?? [], { key: "id" }))
   })
 
   const handleToggle = (app: AppInfo, enabled: boolean) => {
@@ -284,7 +290,7 @@ export const GoogleWorkspacePanel: Component = () => {
         </div>
 
         <Show
-          when={!googleStatus.isPending}
+          when={status() !== null || googleStatus.isError}
           fallback={
             <div class="space-y-2">
               <Skeleton class="h-8 w-full" />
@@ -293,10 +299,10 @@ export const GoogleWorkspacePanel: Component = () => {
           }
         >
           <Show
-            when={status()?.accounts && status()!.accounts.length > 0}
+            when={accounts.length > 0}
             fallback={
               <Show
-                when={!(googleStatus.isError && !googleStatus.data)}
+                when={!(googleStatus.isError && !status())}
                 fallback={
                   <div class="space-y-2" role="alert">
                     <p class="text-sm text-destructive">
@@ -322,7 +328,7 @@ export const GoogleWorkspacePanel: Component = () => {
             }
           >
             <div class="divide-y divide-border">
-              <For each={status()!.accounts}>
+              <For each={accounts}>
                 {(account) => (
                   <ConnectedAccountRow
                     account={account}
@@ -362,7 +368,7 @@ export const GoogleWorkspacePanel: Component = () => {
         }
       >
         <Show
-          when={!googleStatus.isPending}
+          when={status() !== null || googleStatus.isError}
           fallback={
             <div class="space-y-3">
               <For each={[1, 2, 3, 4, 5]}>

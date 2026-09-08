@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { AlertDialog } from "@kobalte/core"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -105,5 +106,34 @@ describe("DialogContent", () => {
     expect(document.body).not.toHaveAttribute("data-modal-root-lock-count")
     expect(appRoot).not.toHaveAttribute("aria-hidden")
     expect((appRoot as HTMLElement & { inert?: boolean }).inert).toBe(false)
+  })
+
+  it("keeps an ordinary dialog after the root AlertDialog namespace loads", async () => {
+    // Kobalte 0.13 mutates a shared compound namespace while building
+    // AlertDialog. Importing from the root barrel above reproduces that order.
+    expect(AlertDialog.Content).toBeDefined()
+
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    document.body.appendChild(appRoot)
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.appendChild(modalRoot)
+
+    render(() => <TestDialog />, { container: appRoot })
+    const trigger = screen.getByRole("button", { name: "Open dialog" })
+    setVisibleRect(trigger)
+    fireEvent.click(trigger)
+
+    await Promise.resolve()
+    expect(screen.getByRole("dialog")).toHaveAttribute(
+      "data-slot",
+      "dialog-content"
+    )
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Close dialog" }))
+    await Promise.resolve()
+    vi.runAllTimers()
   })
 })

@@ -10,6 +10,7 @@ import {
   type InferenceEndpointInput,
   InferenceEndpointsResponseSchema,
   InferenceModelsSeenResponseSchema,
+  InferenceSavingsSchema,
   InferenceSessionsResponseSchema,
   InferenceToolsResponseSchema,
   InferenceTracesResponseSchema,
@@ -71,6 +72,16 @@ export function useInferenceModelsSeen(endpointId: Accessor<string>) {
       `/api/v5/inference/endpoints/${encodeURIComponent(endpointId())}/models-seen`,
     schema: InferenceModelsSeenResponseSchema,
     staleTime: 15 * 1000,
+  })
+}
+
+export function useInferenceSavings(endpointId: Accessor<string>) {
+  return useDittoQuery({
+    queryKey: () => ["inferenceSavings", endpointId()],
+    url: () =>
+      `/api/v5/inference/endpoints/${encodeURIComponent(endpointId())}/savings`,
+    schema: InferenceSavingsSchema,
+    staleTime: 30 * 1000,
   })
 }
 

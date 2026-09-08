@@ -141,7 +141,11 @@ jobs:
           git push -f origin "$branch"
           body="Automated translation update generated from the current source strings on main (run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}). Regenerate locally with \`bun run i18n:translate\` if you want to fold this into another PR instead."
           if gh pr view "$branch" --json state -q .state 2>/dev/null | grep -q OPEN; then
-            gh pr edit "$branch" --body "$body"
+            # `gh pr edit` fails on this repo with a "Projects (classic) is being
+            # deprecated" GraphQL error even when the update would succeed, so
+            # refresh the body through the REST API instead.
+            number=$(gh pr view "$branch" --json number -q .number)
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/pulls/${number}" -f body="$body" >/dev/null
           else
             gh pr create \
               --head "$branch" \

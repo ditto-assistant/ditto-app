@@ -1,6 +1,5 @@
 export type ModelPreferences = {
   mainModel: Model
-  memory: MemoryPreferences
   reasoningEffort: ReasoningEffort
 }
 
@@ -34,7 +33,3 @@ export type Vendor =
   | "chutes"
   | "engy"
   | "openrouter"
-
-export type MemoryPreferences = {
-  shortTermMemoryCount: number
-}

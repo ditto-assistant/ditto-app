@@ -41,7 +41,6 @@ const SETTINGS_TAB_BY_TARGET: Record<string, SettingsSurfaceTab> = {
   "models.main": "models",
   "voice.read-aloud": "voice",
   "ditto-code.model": "ditto-code",
-  "memory.controls": "memory",
   "usage.billing": "usage",
   "mcp.keys": "mcp",
   "developer.graph-transfers": "developer",

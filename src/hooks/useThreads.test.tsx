@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
-import { cleanup, render, waitFor } from "@solidjs/testing-library"
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal, type Setter } from "solid-js"
+import { createSignal, type Setter, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   CONNECTOR_MESSAGE_EVENTS_CAPABILITY,
@@ -171,6 +171,55 @@ describe("ThreadProvider", () => {
     await waitFor(() =>
       expect(refetchInterval()).toBe(CONNECTOR_SESSIONS_RECOVERY_POLL_MS)
     )
+  })
+
+  it("projects session titles from the scoped query cache", async () => {
+    const first = makeSession("thread-1")
+    queryClient.setQueryData(["sessions", "", "user-1"], {
+      pages: [{ items: [first], nextCursor: "" }],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider()
+
+    await waitFor(() => expect(threads().sessions()[0]?.title).toBe("Work"))
+
+    queryClient.setQueryData(["sessions", "", "user-1"], {
+      pages: [{ items: [{ ...first, title: "Growth" }], nextCursor: "" }],
+      pageParams: [""],
+    })
+    await waitFor(() => expect(threads().sessions()[0]?.title).toBe("Growth"))
+  })
+
+  it("does not suspend a parent when the successful sessions query resets", async () => {
+    const session = makeSession("thread-1")
+    queryClient.setQueryData(["sessions", "", "user-1"], {
+      pages: [{ items: [session], nextCursor: "" }],
+      pageParams: [""],
+    })
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      () => new Promise(() => {})
+    )
+    const Harness = () => {
+      const threads = useThreads()
+      return <p>{threads.sessions()[0]?.title ?? "No session"}</p>
+    }
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Suspense fallback={<p>Suspended</p>}>
+          <ThreadProvider>
+            <Harness />
+          </ThreadProvider>
+        </Suspense>
+      </QueryClientProvider>
+    ))
+
+    expect(screen.getByText("Work")).toBeInTheDocument()
+    void queryClient.resetQueries({ queryKey: ["sessions", "", "user-1"] })
+
+    await waitFor(() => {
+      expect(screen.queryByText("Suspended")).toBeNull()
+      expect(screen.getByText("No session")).toBeInTheDocument()
+    })
   })
 
   it("clears selected and edited thread state when account-scoped state resets", async () => {

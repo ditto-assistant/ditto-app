@@ -18,6 +18,7 @@ import {
  *   /chat                chat surface, main thread
  *   /chat/:threadId      chat surface, specific thread
  *   /friends             friends
+ *   /browser             persistent remote browser
  *   /files               files
  *   /files/memories      Memories folder and graph files
  *   /files/graph         memory graph
@@ -89,6 +90,13 @@ export function parsePathToView(pathname: string): ParsedView {
     case "friends":
       return {
         surface: "friends",
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+      }
+    case "browser":
+      return {
+        surface: "browser",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
@@ -168,6 +176,8 @@ export function buildViewPath(args: {
       return "/files"
     case "friends":
       return "/friends"
+    case "browser":
+      return "/browser"
     case "temporary":
       return "/temporary"
     case "settings":

@@ -1005,6 +1005,7 @@ function V2ShellHeader(props: {
     if (surface !== "chat") {
       return {
         "agent-tasks": "Tasks",
+        browser: "Browser",
         files: "Folders",
         friends: "Social",
         memories: "Memories",

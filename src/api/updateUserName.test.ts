@@ -37,9 +37,6 @@ function makeUserResponse() {
         googleSearch: true,
         readLinks: true,
       },
-      memory: {
-        shortTermMemoryCount: 10,
-      },
     },
   }
 }

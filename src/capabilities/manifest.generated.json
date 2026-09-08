@@ -2297,37 +2297,6 @@
       "source": "settingsNav"
     },
     {
-      "id": "settings.memory",
-      "title": "Memory",
-      "summary": "Control how Ditto remembers you — memory settings and what it learns from your conversations.",
-      "category": "memory",
-      "kind": "settings-tab",
-      "deepLink": "/settings/memory",
-      "exampleQueries": [
-        "manage what Ditto remembers",
-        "turn off memory",
-        "memory settings"
-      ],
-      "howTo": [
-        "Open Settings → Memory",
-        "Adjust memory controls"
-      ],
-      "keywords": [
-        "memory",
-        "memories",
-        "remember",
-        "recall",
-        "context"
-      ],
-      "requires": [],
-      "platforms": [
-        "web",
-        "ios",
-        "android"
-      ],
-      "source": "settingsNav"
-    },
-    {
       "id": "settings.models",
       "title": "Models",
       "summary": "Choose which LLMs Ditto uses for chat, coding, and image generation across 100+ models and many vendors.",

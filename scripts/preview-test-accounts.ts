@@ -182,6 +182,20 @@ export function prScope(pr: number): string {
   return "pr" + pr
 }
 
+/**
+ * Backend-only previews (`be-N` lanes for backend PR N) get their own scope so
+ * a backend PR and a frontend PR with the same number never share logins, and
+ * so the derived password differs between the two.
+ */
+export function backendPreviewScope(pr: number): string {
+  if (!Number.isSafeInteger(pr) || pr <= 0) fail("invalid PR number")
+  return "be" + pr
+}
+
+export function isBackendPreviewScope(scope: string): boolean {
+  return /^be\d+$/.test(scope)
+}
+
 export function previewTestUID(scope: string, handle: string): string {
   return "preview-" + scope + "-" + handle
 }
@@ -222,7 +236,9 @@ export function deriveAccounts(
   const password = derivePassword(secret, scope)
   const defaultLastName = /^pr\d+$/.test(scope)
     ? "Preview " + scope.slice(2)
-    : titleCase(scope)
+    : isBackendPreviewScope(scope)
+      ? "Backend " + scope.slice(2)
+      : titleCase(scope)
   return roster.accounts.map((spec) => {
     const firstName = spec.firstName ?? titleCase(spec.handle)
     const lastName = spec.lastName ?? defaultLastName
@@ -303,6 +319,33 @@ export interface CommentInput {
   backendBranch: string
   password: string
   outcomes: ProvisionOutcome[]
+  /**
+   * Exact sign-in link when it is not simply `<previewURL>/login`: backend-only
+   * previews have no frontend of their own and are opened through the staging
+   * frontend with `?apiBase=<api url>`, which must be on the first navigation.
+   */
+  loginURL?: string
+}
+
+/**
+ * Compatibility lanes are shared by every frontend preview that did not pin its
+ * own backend, and each lane redeploy restores a fresh database from the
+ * production snapshot. The Firebase logins survive that, but the plan tier,
+ * balance and seeded memories do not, so QA needs to know how to get them back.
+ */
+function sharedLaneNote(apiURL: string): string | null {
+  let host: string
+  try {
+    host = new URL(apiURL).host
+  } catch {
+    return null
+  }
+  if (!/^staging-api(-[0-9]+)?\.heyditto\.ai$/.test(host)) return null
+  return (
+    "This is a shared compatibility lane, not a per-PR backend. If the lane is " +
+    "redeployed these accounts fall back to plain free users — edit the PR " +
+    "title to retrigger the preview and they are provisioned again."
+  )
 }
 
 /** Sticky PR comment body listing every credential the agent needs to log in. */
@@ -338,6 +381,7 @@ export function renderComment(input: CommentInput): string {
     )
   })
   const ready = input.outcomes.filter((o) => o.status === "ready").length
+  const laneNote = sharedLaneNote(input.apiURL)
   const lines = [
     COMMENT_MARKER,
     encodeCommentState({
@@ -357,9 +401,18 @@ export function renderComment(input: CommentInput): string {
       ".",
     "",
     "Sign in at " +
-      (input.previewURL || "the frontend") +
-      "/login with any email below and this password:",
+      (input.loginURL ?? (input.previewURL || "the frontend") + "/login") +
+      " with any email below and this password:",
     "",
+    ...(input.loginURL && /[?&]apiBase=/.test(input.loginURL)
+      ? [
+          "Open that exact link: the `?apiBase=` query must be present on the " +
+            "first load. The app then remembers this backend in that browser's " +
+            "localStorage for the staging frontend until you open it with " +
+            "`?apiBase=prod` (or another backend) again.",
+          "",
+        ]
+      : []),
     "```",
     input.password,
     "```",
@@ -368,6 +421,7 @@ export function renderComment(input: CommentInput): string {
     "| --- | --- | --- | --- | --- | --- |",
     ...rows,
     "",
+    ...(laneNote ? [laneNote, ""] : []),
     "These accounts only work on ephemeral previews; production rejects the `@" +
       PREVIEW_TEST_EMAIL_DOMAIN +
       "` domain. " +

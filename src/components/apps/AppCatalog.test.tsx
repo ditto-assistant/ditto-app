@@ -101,7 +101,10 @@ vi.mock("@/hooks/useComposioApps", () => ({
         ],
       },
       isPending: false,
+      isSuccess: true,
+      isPlaceholderData: false,
       isError: false,
+      error: null,
       hasNextPage: true,
       isFetchingNextPage: false,
       refetch: mocks.refetch,
@@ -123,6 +126,10 @@ vi.mock("@/hooks/useComposioApps", () => ({
     variables: undefined,
     mutate: mocks.updateAlias,
   }),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "app-catalog-user" }) }),
 }))
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({

@@ -25,10 +25,6 @@
         "imageGeneration": true,
         "googleSearch": true,
         "readLinks": true
-      },
-      "memory": {
-        "shortTermMemoryCount": 15,
-        "longTermMemoryChain": []
       }
     }
   },

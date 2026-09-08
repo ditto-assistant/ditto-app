@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/solid-query"
 import {
   Globe,
   Network,
@@ -7,6 +8,7 @@ import {
 } from "@/components/v2/V2AppIcons"
 import {
   Component,
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -14,6 +16,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import type { CrossAppGrant } from "@/api/crossAppGrants"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -26,6 +29,8 @@ import {
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
 import { useStoreApps } from "@/hooks/useAppStore"
+import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
 
 // Sentinel value for the granter <select> meaning "all of my third-party app
 // graphs" (allow-all). Empty string is the API contract for allow-all, but a
@@ -44,26 +49,78 @@ const CrossAppInterop: Component = () => {
   const grant = useGrantCrossApp()
   const revoke = useRevokeCrossApp()
   const { showConfirmationDialog } = useConfirmationDialog()
-
+  const { user } = useAuth()
+  const client = useQueryClient()
   const [granteeAppID, setGranteeAppID] = createSignal("")
   const [granterAppID, setGranterAppID] = createSignal("")
+  const [appsData, setAppsData] = createSignal<typeof storeApps.data>()
+  const [grantsData, setGrantsData] = createSignal<typeof grantsQuery.data>()
+  const [approvedRows, setApprovedRows] = createStore<
+    NonNullable<typeof storeApps.data>["apps"]
+  >([])
+  const [activeRows, setActiveRows] = createStore<
+    (CrossAppGrant & { key: string })[]
+  >([])
+  let uid = user()?.uid
+  createEffect(() => {
+    const nextUID = user()?.uid
+    void storeApps.dataUpdatedAt
+    void grantsQuery.dataUpdatedAt
+    const apps = nextUID
+      ? client.getQueryData<NonNullable<typeof storeApps.data>>([
+          "storeApps",
+          nextUID,
+        ])
+      : undefined
+    const grants = nextUID
+      ? client.getQueryData<NonNullable<typeof grantsQuery.data>>([
+          "crossAppGrants",
+          nextUID,
+        ])
+      : undefined
+    const denied =
+      hasErrorStatus(storeApps.error, 401) ||
+      hasErrorStatus(storeApps.error, 403) ||
+      hasErrorStatus(grantsQuery.error, 401) ||
+      hasErrorStatus(grantsQuery.error, 403)
+    if (!nextUID || nextUID !== uid || denied) {
+      setAppsData(undefined)
+      setGrantsData(undefined)
+      setApprovedRows(reconcile([], { key: "appId" }))
+      setActiveRows(reconcile([], { key: "key" }))
+      setGranteeAppID("")
+      setGranterAppID("")
+    }
+    uid = nextUID
+    if (!nextUID || denied) return
+    if (apps) {
+      setAppsData(() => apps)
+      setApprovedRows(reconcile(apps.apps ?? [], { key: "appId" }))
+    }
+    if (grants) {
+      setGrantsData(() => grants)
+      setActiveRows(
+        reconcile(
+          (grants.grants ?? [])
+            .filter((g) => g.status === "active")
+            .map((g) => ({
+              ...g,
+              key: JSON.stringify([g.granteeAppID, g.granterAppID, g.scope]),
+            })),
+          { key: "key" }
+        )
+      )
+    }
+  })
 
   // Approved, listed apps — the only apps eligible for cross-app interop on
   // either end. Used both as the picker options and to resolve display names.
-  const approvedApps = createMemo(() =>
-    storeApps.isLoading || storeApps.isPending
-      ? []
-      : (storeApps.data?.apps ?? [])
-  )
+  const approvedApps = () => approvedRows
 
   const appName = (appID: string): string =>
     approvedApps().find((a) => a.appId === appID)?.name || appID
 
-  const activeGrants = createMemo(() =>
-    grantsQuery.isLoading || grantsQuery.isPending
-      ? []
-      : (grantsQuery.data?.grants ?? []).filter((g) => g.status === "active")
-  )
+  const activeGrants = () => activeRows
 
   // Granter options exclude the chosen grantee — an app can't be granted access
   // to its own graph (that's the own-app boundary, not interop).
@@ -71,6 +128,15 @@ const CrossAppInterop: Component = () => {
     approvedApps().filter((a) => a.appId && a.appId !== granteeAppID())
   )
 
+  createEffect(() => {
+    const ids = new Set(approvedApps().map((app) => app.appId))
+    if (!ids.has(granteeAppID())) setGranteeAppID("")
+    if (
+      granterAppID() === granteeAppID() ||
+      (granterAppID() !== ALLOW_ALL && !ids.has(granterAppID()))
+    )
+      setGranterAppID("")
+  })
   const canGrant = createMemo(
     () => !!granteeAppID() && !!granterAppID() && !grant.isPending
   )
@@ -78,7 +144,7 @@ const CrossAppInterop: Component = () => {
   const submitGrant = () => {
     const grantee = granteeAppID()
     const granterSel = granterAppID()
-    if (!grantee || !granterSel) return
+    if (!canGrant()) return
     const isAllowAll = granterSel === ALLOW_ALL
 
     const doGrant = () => {
@@ -181,7 +247,12 @@ const CrossAppInterop: Component = () => {
               onRetry={() => grantsQuery.refetch()}
             />
           </Match>
-          <Match when={grantsQuery.isLoading || grantsQuery.isPending}>
+          <Match
+            when={
+              grantsData() === undefined &&
+              (grantsQuery.isLoading || grantsQuery.isPending)
+            }
+          >
             <p class="text-sm text-muted-foreground">
               <T>Loading…</T>
             </p>
@@ -254,7 +325,12 @@ const CrossAppInterop: Component = () => {
               onRetry={() => storeApps.refetch()}
             />
           </Match>
-          <Match when={storeApps.isLoading || storeApps.isPending}>
+          <Match
+            when={
+              appsData() === undefined &&
+              (storeApps.isLoading || storeApps.isPending)
+            }
+          >
             <p class="text-sm text-muted-foreground">
               <T>Loading apps…</T>
             </p>

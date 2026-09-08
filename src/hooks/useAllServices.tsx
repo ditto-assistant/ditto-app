@@ -1,4 +1,13 @@
-import { Accessor, createMemo, createSignal } from "solid-js"
+import {
+  Accessor,
+  createEffect,
+  createMemo,
+  createSignal,
+  untrack,
+} from "solid-js"
+import { createMutable, modifyMutable, reconcile } from "solid-js/store"
+import { useAuth } from "./useAuth"
+import { hasErrorStatus } from "@/types/errors"
 import type { OpenRouterModelFilterOption } from "@/api/openRouterModels"
 import { LLMModel } from "@/api/services"
 import { gmModelToLLMModel } from "@/lib/gm-models"
@@ -99,13 +108,44 @@ const CAPABILITY_ORDER = [
 interface QueryDataGuard<TData> {
   readonly data: TData | undefined
   readonly isPending: boolean
+  readonly isError?: boolean
+  readonly isPlaceholderData?: boolean
+  readonly error?: unknown
 }
 
-function settledQueryData<TData>(
-  query: QueryDataGuard<TData>
-): TData | undefined {
-  if (query.isPending) return undefined
-  return query.data
+// Read resources only in effects, which do not subscribe the render Suspense
+// boundary. A guard in a render memo still registers that boundary on a warm
+// read and allows a later reset to detach the whole Settings surface.
+function retainQueryData<TData>(
+  query: QueryDataGuard<TData>,
+  uid: Accessor<string | undefined>
+) {
+  const [value, setValue] = createSignal<TData>()
+  let currentUID = uid()
+  let dataUID = currentUID
+  let lastData: TData | undefined
+  createEffect(() => {
+    const nextUID = uid()
+    const error = query.error
+    const data =
+      nextUID && !query.isPending && !query.isError && !query.isPlaceholderData
+        ? query.data
+        : undefined
+    if (!nextUID || nextUID !== currentUID) {
+      currentUID = nextUID
+      setValue(undefined)
+    }
+    if (!nextUID) return
+    if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+      setValue(undefined)
+      return
+    }
+    if (data === undefined || (data === lastData && nextUID !== dataUID)) return
+    lastData = data
+    dataUID = nextUID
+    setValue(() => data)
+  })
+  return () => (uid() === dataUID ? value() : undefined)
 }
 
 function hasPageItems(
@@ -147,7 +187,13 @@ export interface UseAllServicesOptions {
 export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   const onlyOpenRouter = opts?.openRouterOnly === true
   const useFallbackPromptCatalog = opts?.fallbackPromptCatalog === true
+  const { user } = useAuth()
+  const uid = () => user()?.uid
+  const retained = new Map<object, Accessor<unknown>>()
+  const settledQueryData = <D,>(query: QueryDataGuard<D>) =>
+    retained.get(query)?.() as D | undefined
   const keyStorageQuery = useUserKeyStorage()
+  retained.set(keyStorageQuery, retainQueryData(keyStorageQuery, uid))
   const keys = () => settledQueryData(keyStorageQuery)?.keys
   const isCatalogEnabled = (id: ProviderCatalogID) =>
     providerCatalogEnabled(keys(), id)
@@ -221,6 +267,18 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     promptFilters,
     () => shouldLoadCatalog("google-ai")
   )
+  for (const query of [
+    modelsQuery,
+    openRouterModelsQuery,
+    gmModelsQuery,
+    openAIModelsQuery,
+    anthropicModelsQuery,
+    chutesModelsQuery,
+    engyModelsQuery,
+    googleAIModelsQuery,
+  ]) {
+    retained.set(query, retainQueryData<unknown>(query, uid))
+  }
   const activeCatalogQuery = () => {
     switch (activeCatalog()) {
       case "gm":
@@ -390,7 +448,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   }
 
   // Flatten all families into a flat model list
-  const allPromptModels = createMemo(() => {
+  const rawPromptModels = createMemo(() => {
     const openRouterData = settledQueryData(openRouterModelsQuery)
     const gmData = isCatalogEnabled("gm")
       ? settledQueryData(gmModelsQuery)
@@ -451,6 +509,31 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       providerCatalogModels,
       promptFilters().releaseSort
     ).map(normalizeLLMModelDisplay)
+  })
+
+  const stableModels = new Map<string, LLMModel>()
+  let modelsUID = uid()
+  const allPromptModels = createMemo(() => {
+    if (uid() !== modelsUID) {
+      stableModels.clear()
+      modelsUID = uid()
+    }
+    const live = new Set<string>()
+    const models = rawPromptModels().map((model) => {
+      const key = JSON.stringify([model.catalogProvider, model.name])
+      live.add(key)
+      const cached = stableModels.get(key)
+      if (cached) {
+        untrack(() => modifyMutable(cached, reconcile(model)))
+        return cached
+      }
+      const row = createMutable({ ...model })
+      stableModels.set(key, row)
+      return row
+    })
+    for (const key of stableModels.keys())
+      if (!live.has(key)) stableModels.delete(key)
+    return models
   })
 
   // Group prompt models by family — derived from API's pre-grouped response

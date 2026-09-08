@@ -130,7 +130,7 @@ describe("settingsNavItems", () => {
         "developer",
       ],
       Notifications: ["notifications"],
-      "Privacy & Data": ["memory", "import", "passport"],
+      "Privacy & Data": ["import", "passport"],
       "Plans & Usage": ["usage"],
       Advanced: [
         "keyboard",
@@ -159,8 +159,8 @@ describe("settingsNavItems", () => {
       "Advanced",
     ])
     expect(actual).toEqual(expected)
-    expect(items.map((item) => item.id)).toHaveLength(26)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 26)
+    expect(items.map((item) => item.id)).toHaveLength(25)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 25)
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {
@@ -235,19 +235,6 @@ describe("settingsNavItems", () => {
     expect(icon).toHaveAttribute(
       "data-v2-provided-icon",
       "voice-settings-wave-sparkle"
-    )
-    expect(icon).not.toHaveAttribute("data-hugeicon-icon")
-  })
-
-  it("uses the supplied Memory Settings glyph only for the Memory destination", () => {
-    const memoryItem = settingsNavItems().find((item) => item.id === "memory")
-    const { container } = render(() => <>{memoryItem?.icon}</>)
-
-    const icon = container.querySelector('[data-v2-icon="memory-settings"]')
-    expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
-    expect(icon).toHaveAttribute(
-      "data-v2-provided-icon",
-      "memory-settings-brain-circuit"
     )
     expect(icon).not.toHaveAttribute("data-hugeicon-icon")
   })

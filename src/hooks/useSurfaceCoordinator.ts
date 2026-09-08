@@ -9,6 +9,7 @@ import {
   memoriesTab,
   type MemoriesTab,
   requestAgentTasks,
+  requestBrowser,
   requestFiles,
   type RequestFilesOptions,
   requestFriends,
@@ -73,6 +74,7 @@ export interface SurfaceCoordinator {
   openSettings: (tab?: SettingsSurfaceTab) => void
   openMemories: (tab?: MemoriesTab) => void
   openAgentTasks: () => void
+  openBrowser: () => void
   applyView: (view: ParsedView) => void
 }
 
@@ -162,6 +164,12 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     requestAgentTasks()
   }
 
+  // The remote browser floats above whatever surface is up, so it must not
+  // leave the card surface or touch the active thread.
+  const openBrowser = (): void => {
+    requestBrowser()
+  }
+
   const openPrimary = (destination: PrimarySurfaceDestination): void => {
     if (destination !== "temporary") leaveCardSurface()
     switch (destination) {
@@ -208,6 +216,11 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "agent-tasks":
         openAgentTasks()
         break
+      case "browser":
+        // The remote browser is a portal overlay, not a main surface: opening
+        // it leaves whatever was underneath mounted (#2434).
+        openBrowser()
+        break
     }
   }
 
@@ -235,6 +248,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     openSettings,
     openMemories,
     openAgentTasks,
+    openBrowser,
     applyView,
   }
 }

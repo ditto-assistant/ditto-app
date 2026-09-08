@@ -25,6 +25,7 @@ import {
   type JSX,
   Show,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { GOOGLE_APP_ICONS, GOOGLE_APPS } from "@/components/apps/GoogleIcons"
 import AppIcon from "@/components/apps/AppIcon"
 import AppCatalog from "@/components/apps/AppCatalog"
@@ -42,6 +43,7 @@ import {
   V2SettingsPage,
   V2SettingsRow,
 } from "@/components/v2/V2SettingsPrimitives"
+import AppSpendingGrants from "@/components/modals/Settings/AppSpendingGrants"
 import AppDataSharing from "@/components/modals/Settings/AppDataSharing"
 import CrossAppInterop from "@/components/modals/Settings/CrossAppInterop"
 import { GitHubLinkedAccounts } from "@/components/modals/Settings/GitHubLinkedAccounts"
@@ -86,18 +88,24 @@ import {
 import { useChatApps } from "./useChatApps"
 import { track } from "@/lib/analytics"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useRetainedQueryData } from "@/hooks/useRetainedQueryData"
 import { knowledgeGraphLabel } from "@/api/accessibleKnowledgeGraphs"
 import { ToolAccessMatrix } from "@/components/automations/ToolAccessMatrix"
 import { useAutomationTools } from "@/hooks/useAutomations"
+import type { GitHubRepo } from "@/api/github"
 import type { SlackInstall, SlackInstallSettings } from "@/api/slack"
 import type { DiscordInstall } from "@/api/discord"
 
-// ===== invitee section: tryout invites addressed to me =====
 const MyInvites: Component = () => {
   const invites = useMyAppInvites()
   const accept = useAcceptAppInvite()
-  const list = createMemo(() =>
-    invites.isPending ? [] : (invites.data?.invites ?? [])
+  const invitesData = useRetainedQueryData(invites)
+  const [retainedList, setList] = createStore<
+    NonNullable<typeof invites.data>["invites"]
+  >([])
+  const list = () => retainedList
+  createEffect(() =>
+    setList(reconcile(invitesData()?.invites ?? [], { key: "token" }))
   )
   return (
     <Show
@@ -172,7 +180,14 @@ const MyInvites: Component = () => {
 // ===== discover: public store catalog =====
 const DiscoverApps: Component = () => {
   const apps = useStoreApps()
-  const list = createMemo(() => (apps.isPending ? [] : (apps.data?.apps ?? [])))
+  const appsData = useRetainedQueryData(apps)
+  const [retainedList, setList] = createStore<
+    NonNullable<typeof apps.data>["apps"]
+  >([])
+  const list = () => retainedList
+  createEffect(() =>
+    setList(reconcile(appsData()?.apps ?? [], { key: "appId" }))
+  )
   return (
     <section class="space-y-3">
       <div>
@@ -283,9 +298,18 @@ const AppsTabContent: Component = () => {
     return t(msg("Let Ditto Code clone and work on your repositories."))
   }
 
-  const googleAccounts = createMemo<GoogleAccount[]>(() =>
-    googleStatus.isPending ? [] : (googleStatus.data?.accounts ?? [])
-  )
+  // Retained + keyed: a background Google-status refresh must not blank the
+  // account rows or remount them (#2623/#2628).
+  const googleStatusData = useRetainedQueryData(googleStatus)
+  const [retainedGoogleAccounts, setRetainedGoogleAccounts] = createStore<
+    GoogleAccount[]
+  >([])
+  createEffect(() => {
+    setRetainedGoogleAccounts(
+      reconcile(googleStatusData()?.accounts ?? [], { key: "id" })
+    )
+  })
+  const googleAccounts = (): GoogleAccount[] => retainedGoogleAccounts
   const workspace = useGoogleWorkspaceBundle()
   const workspaceConnectedCount = () =>
     workspace.summary().connectedSlugs.length
@@ -515,6 +539,7 @@ const AppsTabContent: Component = () => {
       >
         <MyInvites />
         <DiscoverApps />
+        <AppSpendingGrants />
         <AppDataSharing />
         <CrossAppInterop />
       </V2SettingsGroup>
@@ -683,6 +708,13 @@ export const GitHubPanel: Component = () => {
   } = useGitHubOAuth()
   const ghTools = useGitHubToolPreferences()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const statusData = useRetainedQueryData(status)
+  const reposData = useRetainedQueryData(repos)
+  const [retainedRepos, setRetainedRepos] = createStore<GitHubRepo[]>([])
+  createEffect(() => {
+    const next = reposData()
+    setRetainedRepos(reconcile(next ?? [], { key: "id" }))
+  })
   const [search, setSearch] = createSignal("")
   const [langFilter, setLangFilter] = createSignal<string | null>(null)
   const [sortBy, setSortBy] = createSignal<"name" | "updated">("updated")
@@ -704,7 +736,7 @@ export const GitHubPanel: Component = () => {
     })
   }
 
-  const allRepos = createMemo(() => (repos.isPending ? [] : (repos.data ?? [])))
+  const allRepos = () => retainedRepos
 
   // Group repos by owner
   const groupedRepos = createMemo(() => {
@@ -750,7 +782,7 @@ export const GitHubPanel: Component = () => {
   return (
     <div class="space-y-4">
       <Show
-        when={!status.isPending}
+        when={statusData() !== undefined || status.isError}
         fallback={
           <div
             class="flex items-center gap-2 text-sm text-muted-foreground"
@@ -762,11 +794,12 @@ export const GitHubPanel: Component = () => {
         }
       >
         <Show
-          when={status.data?.connected && status.data?.connection}
+          when={statusData()?.connected && statusData()?.connection}
           fallback={
             <Show
               when={
-                status.data?.reauthorizationRequired && status.data?.connection
+                statusData()?.reauthorizationRequired &&
+                statusData()?.connection
               }
               fallback={
                 <Show
@@ -819,8 +852,8 @@ export const GitHubPanel: Component = () => {
                     </p>
                     <p class="text-xs text-muted-foreground">
                       <T>
-                        @<Var>{status.data?.connection?.githubLogin}</Var> needs
-                        to reconnect before Ditto can access repositories.
+                        @<Var>{statusData()?.connection?.githubLogin}</Var>{" "}
+                        needs to reconnect before Ditto can access repositories.
                       </T>
                     </p>
                   </div>
@@ -849,8 +882,7 @@ export const GitHubPanel: Component = () => {
           }
         >
           {(_) => {
-            const conn = () =>
-              status.isPending ? undefined : status.data?.connection
+            const conn = () => statusData()?.connection
             return (
               <div class="space-y-4">
                 <div class="flex items-center justify-between gap-3 rounded-lg border border-border bg-foreground/5 p-3">
@@ -904,7 +936,7 @@ export const GitHubPanel: Component = () => {
                 </div>
 
                 <GitHubLinkedAccounts
-                  accounts={status.data?.dittoAccounts ?? []}
+                  accounts={statusData()?.dittoAccounts ?? []}
                 />
 
                 {/* Main-agent GitHub tools (official GitHub MCP server) */}

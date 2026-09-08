@@ -34,6 +34,72 @@ export interface ConnectorFolder {
 
 export type SidebarFolder = AgentFolder | ConnectorFolder
 
+/**
+ * Reconcile a server-ranked ID list without moving rows the user can already
+ * see. Background session/agent refreshes update row data frequently (stream
+ * progress alone changes updatedAt); treating every new rank as UI intent made
+ * the sidebar constantly jump. Existing IDs keep their relative order, removed
+ * IDs disappear, and genuinely new IDs are appended in the server's
+ * deterministic order.
+ */
+export function reconcileStableOrder(
+  previousIds: string[],
+  incomingIds: readonly string[]
+): string[] {
+  const incoming = new Set(incomingIds)
+  const next = previousIds.filter((id) => incoming.has(id))
+  const retained = new Set(next)
+  for (const id of incomingIds) {
+    if (!retained.has(id)) {
+      retained.add(id)
+      next.push(id)
+    }
+  }
+  return next.length === previousIds.length &&
+    next.every((id, index) => id === previousIds[index])
+    ? previousIds
+    : next
+}
+
+/** Keep stable relative order inside the pinned and unpinned groups. */
+export function reconcileStablePinnedOrder(
+  previousIds: string[],
+  incomingIds: readonly string[],
+  isPinned: (id: string) => boolean
+): string[] {
+  const stable = reconcileStableOrder(previousIds, incomingIds)
+  const next = [
+    ...stable.filter(isPinned),
+    ...stable.filter((id) => !isPinned(id)),
+  ]
+  return next.length === previousIds.length &&
+    next.every((id, index) => id === previousIds[index])
+    ? previousIds
+    : next
+}
+
+/** Move one row after an explicit user action, leaving every sibling stable. */
+export function promoteStableId(ids: string[], id: string): string[] {
+  if (ids[0] === id || !ids.includes(id)) return ids
+  return [id, ...ids.filter((candidate) => candidate !== id)]
+}
+
+/** Promote within the row's pin group without crossing the pinned boundary. */
+export function promoteStablePinnedId(
+  ids: string[],
+  id: string,
+  isPinned: (id: string) => boolean
+): string[] {
+  if (!ids.includes(id)) return ids
+  const peers = ids.filter((candidate) => candidate !== id)
+  const pinned = peers.filter(isPinned)
+  const unpinned = peers.filter((candidate) => !isPinned(candidate))
+  const next = isPinned(id)
+    ? [id, ...pinned, ...unpinned]
+    : [...pinned, id, ...unpinned]
+  return next.every((candidate, index) => candidate === ids[index]) ? ids : next
+}
+
 export interface AgentSidebarModel {
   /** Normal threads under the Main Agent (its main thread is the fixed row). */
   mainThreads: Session[]

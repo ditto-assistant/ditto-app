@@ -15,6 +15,7 @@ import {
   Suspense,
   Switch,
 } from "solid-js"
+import { Portal } from "solid-js/web"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import "./ChatFeed.css"
@@ -36,8 +37,20 @@ import {
   FLAG_GEN_UI,
   FLAG_NOTIFICATIONS,
 } from "@/api/features"
+import {
+  CompactionLiveIndicator,
+  CompactionMarker,
+  CompactionScrollPill,
+  CompactionSummaryDialog,
+} from "@/components/chat/ThreadCompactionGhost"
+import {
+  type LiveCompaction,
+  useThreadCompactions,
+} from "@/hooks/useThreadCompaction"
+import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
+  browserOpen,
   consumeRequestedThreadForScope,
   mainSurface,
   returnFromSettings,
@@ -46,6 +59,7 @@ import {
 import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
+import BrowserSurface from "@/components/BrowserSurface"
 import ErrorState from "@/components/ui/ErrorState"
 import { LazyShow } from "@/lib/LazyShow"
 import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
@@ -61,7 +75,7 @@ import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies } from "@/hooks/useCompanies"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
-import { useUser } from "@/hooks/useUser"
+import { useUser, useUserAvatarSource } from "@/hooks/useUser"
 import {
   type StreamingAssistant,
   useConversationHistory,
@@ -213,6 +227,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { isLoading: isAuthLoading, user: authUser } = useAuth()
   const userQuery = useUser()
+  const userAvatarSource = useUserAvatarSource()
   const featuresQuery = useFeatures()
   const genUIEnabled = useFeature(FLAG_GEN_UI)
   const cardCollectorMountedAt = Date.now()
@@ -298,6 +313,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const queryClient = useQueryClient()
   const chatSocket = useChatSocket()
   const activeAgentID = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+  // Thread compaction: the history (markers in the timeline where each pass
+  // folded the conversation) and the live pass progress (indicator at the
+  // bottom of the feed).
+  const threadCompaction = useThreadCompactions(activeAgentID)
   // Queue rows are the durable source for failed prompts. Fetch them for every
   // visible thread (not only while a response is streaming), then share the
   // exact cache key the composer/socket reducers already maintain.
@@ -537,17 +556,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     return company?.role === "owner" || company?.role === "admin"
   })
   const liveMode = useLiveMode()
-  // Guard the .data read: reading userQuery.data while the query is pending
-  // suspends the nearest boundary (the app-wide AppSkeleton), and optional
-  // chaining does NOT prevent it — the suspense fires on the .data getter. On a
-  // cold/refetching user query during a surface transition this remounted the
-  // whole shell (incl. the composer). Fall back to the auth photo while pending
-  // (the same value the `|| authUser()?.photoURL` branch would yield anyway).
-  const userAvatarSource = createMemo(() =>
-    userQuery.isLoading || userQuery.isPending
-      ? authUser()?.photoURL
-      : userQuery.data?.avatarURL || authUser()?.photoURL
-  )
+  // Cache projection avoids registering ChatFeed under app-root Suspense during
+  // a profile-query reset, while preserving the auth-photo fallback.
   const userAvatarSrc = usePersistentAvatarSrc(userAvatarSource)
   // Display name for the reading user, used to right-align their own messages
   // inside an ingested Slack/Telegram transcript. Guarded read: never touch
@@ -1172,6 +1182,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showFiles = createMemo(() => mainSurface() === "files")
   const showFriends = createMemo(() => mainSurface() === "friends")
   const showTemporary = createMemo(() => mainSurface() === "temporary")
+  const showBrowser = browserOpen
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
@@ -1528,6 +1539,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           genUIEnabled={genUIEnabled()}
                           isStreaming={!!streamingAssistant()}
                           isSummarizing={liveMode.isSummarizing()}
+                          compactions={threadCompaction.entries()}
+                          liveCompaction={threadCompaction.live()}
                           retryAvailable={chatSocket.supports(
                             CHAT_FAILED_TURN_RETRY_CAPABILITY
                           )}
@@ -1595,6 +1608,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </Show>
           <V2MobileNavigation />
         </footer>
+      </Show>
+      <Show when={showBrowser()}>
+        <Portal>
+          <BrowserSurface />
+        </Portal>
       </Show>
     </div>
   )
@@ -1686,6 +1704,8 @@ interface MessagesListProps {
   genUIEnabled: boolean
   isStreaming: boolean
   isSummarizing: boolean
+  compactions?: ThreadCompactionEntry[]
+  liveCompaction?: LiveCompaction | null
   retryAvailable: boolean
   onRetryFailed: (message: ChatSocketEvent) => Promise<void>
   onDismissFailed: (message: ChatSocketEvent) => Promise<void>
@@ -1697,6 +1717,10 @@ interface MessagesListProps {
 const MessagesList: Component<MessagesListProps> = (props) => {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef!: HTMLDivElement
+  // Which compaction summary is open (key from compactionEntryKey), if any.
+  const [openCompactionKey, setOpenCompactionKey] = createSignal<string | null>(
+    null
+  )
   let collapseTimer: ReturnType<typeof setTimeout> | undefined
   let streamGuardResetTimer: ReturnType<typeof setTimeout> | undefined
   let collapseCleanup: (() => void) | undefined
@@ -1979,6 +2003,8 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     <div ref={containerRef} class="messages-list">
       <ServerMessages
         messages={props.messages}
+        compactions={props.compactions ?? []}
+        onOpenCompaction={setOpenCompactionKey}
         streamingAssistant={props.streamingAssistant}
         userAvatarSrc={props.userAvatarSrc}
         ownerName={props.ownerName}
@@ -1996,6 +2022,25 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       <Show when={props.isSummarizing}>
         <SummarizingIndicator />
       </Show>
+      <CompactionLiveIndicator
+        live={props.liveCompaction ?? null}
+        latest={props.compactions?.[0] ?? null}
+        onOpen={setOpenCompactionKey}
+      />
+      <CompactionScrollPill
+        entries={props.compactions ?? []}
+        list={() => containerRef}
+        onOpen={setOpenCompactionKey}
+      />
+      <CompactionSummaryDialog
+        open={openCompactionKey() !== null}
+        onOpenChange={(open) => {
+          if (!open) setOpenCompactionKey(null)
+        }}
+        entries={props.compactions ?? []}
+        activeKey={openCompactionKey()}
+        onActiveKeyChange={setOpenCompactionKey}
+      />
     </div>
   )
 }
@@ -2044,6 +2089,9 @@ const SummarizingIndicator: Component = () => {
 interface ServerMessagesProps {
   messages: Memory[]
   failedPrompts: ChatSocketEvent[]
+  /** Compaction history (newest first); rendered as markers in the timeline. */
+  compactions?: ThreadCompactionEntry[]
+  onOpenCompaction?: (key: string) => void
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   ownerName?: string
@@ -2299,7 +2347,11 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
   // Solid's <For> keys by item identity, so using those objects here would
   // remount every row and could clamp scrollTop while the timeline is replaced.
   const timeline = createMemo(() =>
-    buildChatTimeline(props.messages, props.failedPrompts)
+    buildChatTimeline(
+      props.messages,
+      props.failedPrompts,
+      props.compactions ?? []
+    )
   )
   const timelineKeys = createMemo(() => timeline().map((entry) => entry.key))
   const inferencePresentation = createMemo(() =>
@@ -2325,8 +2377,20 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
           const current = entry()
           return current?.kind === "failed" ? current.message : undefined
         }
+        const compaction = () => {
+          const current = entry()
+          return current?.kind === "compaction" ? current.entry : undefined
+        }
         return (
           <>
+            <Show when={compaction()}>
+              {(item) => (
+                <CompactionMarker
+                  entry={item()}
+                  onOpen={(key) => props.onOpenCompaction?.(key)}
+                />
+              )}
+            </Show>
             <Show when={memory()}>
               {(message) => (
                 <MessageRow

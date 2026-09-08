@@ -15,7 +15,9 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { Dynamic } from "solid-js/web"
+import { useQueryClient } from "@tanstack/solid-query"
 import { createChatAgent } from "@/api/chatAgents"
 import { MCPAPIKeyListItem } from "@/api/mcpKeys"
 import {
@@ -37,7 +39,8 @@ import {
   V2SettingsRow,
 } from "@/components/v2/V2SettingsPrimitives"
 import { useAuth } from "@/hooks/useAuth"
-import { useChatAgents } from "@/hooks/useChatAgents"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { CHAT_AGENTS_QUERY_KEY, useChatAgents } from "@/hooks/useChatAgents"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
 import {
@@ -58,6 +61,7 @@ import {
 } from "@/lib/brand-icons"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
 import { cn } from "@/lib/utils"
+import { hasErrorStatus } from "@/types/errors"
 
 function formatDate(date: Date): string {
   // Wrap in new Date() to unwrap SolidJS store proxies —
@@ -1263,6 +1267,8 @@ opencode mcp list`
 const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const t = useT()
   const auth = useAuth()
+  const queryClient = useQueryClient()
+  const activeKgID = useActiveGraphKgID()
   const keysQuery = useMCPKeysList()
   const createKeyMutation = useCreateMCPKey()
   const revokeKeyMutation = useRevokeMCPKey()
@@ -1281,8 +1287,11 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   // once that form is open: a cold query on the always-mounted tab would put
   // the settings panel through a pending state (and a scroll reset) on load.
   const agentsQuery = useChatAgents({ enabled: showCreateForm })
-  const agents = () =>
-    agentsQuery.isSuccess ? agentsQuery.data?.agents : undefined
+  const [agentRecords, setAgentRecords] = createStore<{
+    items: NonNullable<typeof agentsQuery.data>["agents"]
+  }>({ items: [] })
+  const [agentsResolved, setAgentsResolved] = createSignal(false)
+  const agents = () => (agentsResolved() ? agentRecords.items : undefined)
   const [newlyCreatedKey, setNewlyCreatedKey] = createSignal<string | null>(
     null
   )
@@ -1293,6 +1302,78 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
     "manual" | "inline" | null
   >(null)
   const [keysExpanded, setKeysExpanded] = createSignal(!!props.autoOpenCreate)
+  const [keyRecords, setKeyRecords] = createStore<{
+    items: MCPAPIKeyListItem[]
+  }>({ items: [] })
+  const [keysResolved, setKeysResolved] = createSignal(false)
+  let dataUID = auth.user()?.uid
+  let dataKgID = activeKgID()
+
+  createEffect(() => {
+    const uid = auth.user()?.uid
+    const kgID = activeKgID()
+    void keysQuery.dataUpdatedAt
+    void agentsQuery.dataUpdatedAt
+    const keysError = keysQuery.error
+    const agentsError = agentsQuery.error
+    if (kgID !== dataKgID) {
+      dataKgID = kgID
+      setAgentRecords("items", [])
+      setAgentsResolved(false)
+      setConnection(defaultAgentConnectionValue({ duration: "never" }))
+    }
+    if (
+      !uid ||
+      uid !== dataUID ||
+      hasErrorStatus(keysError, 401) ||
+      hasErrorStatus(keysError, 403) ||
+      hasErrorStatus(agentsError, 401) ||
+      hasErrorStatus(agentsError, 403)
+    ) {
+      dataUID = uid
+      setKeyRecords("items", [])
+      setAgentRecords("items", [])
+      setKeysResolved(false)
+      setAgentsResolved(false)
+      setNewKeyName("")
+      setConnection(defaultAgentConnectionValue({ duration: "never" }))
+      setShowCreateForm(false)
+      setNewlyCreatedKey(null)
+      setKeyCreationSource(null)
+      if (
+        !uid ||
+        hasErrorStatus(keysError, 401) ||
+        hasErrorStatus(keysError, 403) ||
+        hasErrorStatus(agentsError, 401) ||
+        hasErrorStatus(agentsError, 403)
+      )
+        return
+    }
+    const keysData = uid
+      ? queryClient.getQueryData<NonNullable<typeof keysQuery.data>>([
+          "mcpKeys",
+          uid,
+        ])
+      : undefined
+    const agentsData = uid
+      ? queryClient.getQueryData<NonNullable<typeof agentsQuery.data>>([
+          CHAT_AGENTS_QUERY_KEY,
+          activeKgID() ?? "",
+          uid,
+        ])
+      : undefined
+    if (keysQuery.isSuccess && !keysQuery.isPlaceholderData && keysData) {
+      setKeyRecords("items", reconcile(keysData.keys ?? [], { key: "id" }))
+      setKeysResolved(true)
+    }
+    if (agentsQuery.isSuccess && !agentsQuery.isPlaceholderData && agentsData) {
+      setAgentRecords(
+        "items",
+        reconcile(agentsData.agents ?? [], { key: "id" })
+      )
+      setAgentsResolved(true)
+    }
+  })
 
   const dismissNewKey = () => {
     setNewlyCreatedKey(null)
@@ -1318,8 +1399,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   })
 
   const activeKeys = () => {
-    if (keysQuery.isLoading || keysQuery.isPending) return []
-    return (keysQuery.data?.keys ?? []).filter((k) => !k.revokedAt)
+    return keyRecords.items.filter((k) => !k.revokedAt)
   }
 
   const handleCreateKey = async () => {
@@ -1523,7 +1603,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                 </Show>
               }
             >
-              <Match when={keysQuery.isPending}>
+              <Match when={!keysResolved() && keysQuery.isPending}>
                 <div class="space-y-2">
                   <Skeleton class="h-12 w-full" />
                   <Skeleton class="h-12 w-full" />

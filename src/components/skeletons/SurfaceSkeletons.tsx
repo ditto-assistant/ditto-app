@@ -25,6 +25,22 @@ const ListRowSkeleton: Component = () => (
   </div>
 )
 
+export const BrowserSkeleton: Component = () => (
+  <section
+    class="main-surface-shell"
+    data-main-surface="browser"
+    aria-label="Loading browser"
+    aria-busy="true"
+  >
+    <div class="main-surface-header flex items-center gap-3">
+      <Block class="h-5 w-5 rounded" />
+      <Block class="h-4 w-28" />
+      <Block class="ml-auto h-7 w-20 rounded-md" />
+    </div>
+    <div class="main-surface-body min-h-0 flex-1 bg-black" />
+  </section>
+)
+
 /** Files & Tasks: tabbed header + search/filter row, then doc list + preview. */
 export const FilesSkeleton: Component = () => {
   const t = useT()

@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ -n "${SCROLL_HARNESS_SCENARIOS:-}" || -n "${SCROLL_HARNESS_VIEWPORTS:-}" ]]; then
+  echo "Simulator scroll filters are local-only; CI must run the full suite" >&2
+  exit 2
+fi
+
 SIMULATOR_HOST="${SIMULATOR_HOST:-127.0.0.1}"
 SIMULATOR_PORT="${SIMULATOR_PORT:-0}"
 TEMP_DIR="${TMPDIR:-/tmp}"
@@ -65,10 +70,12 @@ if [[ -z "${SIMULATOR_URL:-}" ]] || ! curl -fsS "$SIMULATOR_URL" >/dev/null; the
   exit 1
 fi
 
+mkdir -p artifacts
+SCROLL_REPORT="artifacts/simulator-scroll-report.txt"
 if ! SIMULATOR_URL="$SIMULATOR_URL" \
-  SCROLL_HARNESS_VIEWPORTS="$SCROLL_HARNESS_VIEWPORTS" \
-  SCROLL_HARNESS_SCENARIOS="$SCROLL_HARNESS_SCENARIOS" \
-  bun run test:simulator-scroll; then
+  bun run test:simulator-scroll 2>&1 | tee "$SCROLL_REPORT"; then
   dump_log
   exit 1
 fi
+
+grep -Eq '^Result: [1-9][0-9]*/[1-9][0-9]* passed' "$SCROLL_REPORT"

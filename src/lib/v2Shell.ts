@@ -97,6 +97,9 @@ export function shouldShowV2Composer(
     case "friends":
     case "memories":
     case "agent-tasks":
+    // The remote browser is a portal overlay; it never becomes the main
+    // surface, but MainSurface carries it for the /browser deep link.
+    case "browser":
       return false
   }
 }

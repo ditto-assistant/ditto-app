@@ -294,18 +294,6 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     keywords: ["llm", "claude", "openai", "gpt", "gemini", "anthropic"],
   },
   {
-    tab: "memory",
-    category: "memory",
-    summary:
-      "Control how Ditto remembers you — memory settings and what it learns from your conversations.",
-    exampleQueries: [
-      "manage what Ditto remembers",
-      "turn off memory",
-      "memory settings",
-    ],
-    howTo: ["Open Settings → Memory", "Adjust memory controls"],
-  },
-  {
     tab: "voice",
     category: "voice",
     summary:

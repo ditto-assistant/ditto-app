@@ -7,6 +7,7 @@ import {
   Accessor,
   createContext,
   createEffect,
+  createMemo,
   createSignal,
   JSX,
   on,
@@ -311,26 +312,42 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     markThreadRead(sessionId, touchedAt)
   }
 
-  const flattenedSessions = () => {
-    if (sessionsQuery.isPending) return []
+  // `sessions()` is consumed by always-mounted chrome such as TopBar. Do not
+  // read the Solid Query resource there: a successful read registers the
+  // app-root Suspense boundary, then a later sessions reset can remount the
+  // whole Settings shell. `dataUpdatedAt` keeps this cache projection reactive
+  // without touching the resource accessor. The cache's normal query lifecycle
+  // owns retention, and the exact uid + graph key prevents scope bleed.
+  const sortedSessions = createMemo(() => {
+    const uid = user()?.uid
+    const kgID = activeKgID()
+    void sessionsQuery.dataUpdatedAt
+
+    if (!uid || kgID === undefined) return []
+
+    const cached = queryClient.getQueryData<InfiniteData<SessionList>>([
+      "sessions",
+      kgID,
+      uid,
+    ])
+    if (!cached) return []
+
     const seen = new Set<string>()
-    const items: Session[] = []
-    for (const page of sessionsQuery.data?.pages ?? []) {
+    const sessions: Session[] = []
+    for (const page of cached.pages) {
       for (const session of page.items) {
         if (seen.has(session.id)) continue
         seen.add(session.id)
-        items.push(session)
+        sessions.push(session)
       }
     }
-    return items
-  }
-
-  const sortedSessions = () =>
-    [...flattenedSessions()].sort(
+    sessions.sort(
       (a, b) =>
         Number(b.pinned) - Number(a.pinned) ||
         new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
     )
+    return sessions
+  })
 
   let loadedReadScope = ""
   createEffect(() => {
@@ -357,12 +374,12 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     }
     const current = threadReadState()
     if (current === null) {
-      const initial = initialThreadReadState(flattenedSessions())
+      const initial = initialThreadReadState(sortedSessions())
       setThreadReadState(initial)
       persistThreadReadState(uid, kgID, initial)
       return
     }
-    const repaired = repairBulkReadFrontiers(current, flattenedSessions())
+    const repaired = repairBulkReadFrontiers(current, sortedSessions())
     if (repaired === current) return
     setThreadReadState(repaired)
     persistThreadReadState(uid, kgID, repaired)
@@ -372,7 +389,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const uid = user()?.uid ?? ""
     const kgID = activeKgID()
     if (!uid || kgID === undefined) return
-    const session = flattenedSessions().find((item) => item.id === sessionId)
+    const session = sortedSessions().find((item) => item.id === sessionId)
     if (session?.metadata?.provider) {
       if (connectorReadOverrides().has(sessionId)) return
       if (
@@ -469,7 +486,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   createEffect(() => {
     if (!pageIsActive() || mainSurface() !== "chat") return
     const sessionID = activeThreadId() ?? "main"
-    const session = flattenedSessions().find((item) => item.id === sessionID)
+    const session = sortedSessions().find((item) => item.id === sessionID)
     if (session) markThreadRead(sessionID, session.updatedAt)
   })
 

@@ -25,6 +25,11 @@ vi.mock("sonner-solid", () => ({
   },
 }))
 
+// The provider/key retention effects scope their stores by uid (#2628).
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "test-user" }) }),
+}))
+
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({
     showConfirmationDialog: mocks.showConfirmationDialog,

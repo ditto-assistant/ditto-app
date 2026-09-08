@@ -74,6 +74,78 @@ interface SubjectViewData {
   files: SubjectFilePreview[]
 }
 
+export const SubjectRows: Component<{
+  subjects: Subject[]
+  selectedId?: string
+  onSelect: (subject: ActiveSubjectData) => void
+}> = (props) => {
+  const t = useT()
+  const keys = createMemo(() => props.subjects.map((subject) => subject.id))
+  const subjectsByKey = createMemo(
+    () => new Map(props.subjects.map((subject) => [subject.id, subject]))
+  )
+
+  return (
+    <ul class="space-y-1" role="list">
+      <For each={keys()}>
+        {(subjectId) => {
+          const subject = () => subjectsByKey().get(subjectId)!
+          const isSelected = () => props.selectedId === subjectId
+          return (
+            <li>
+              <button
+                type="button"
+                onClick={() =>
+                  props.onSelect({
+                    id: subject().id,
+                    name: subject().subjectText,
+                    description: subject().description,
+                    pairCount: subject().pairCount,
+                  })
+                }
+                class={cn(
+                  "group flex w-full items-center gap-2.5 rounded-lg px-3 py-2",
+                  "text-left text-sm transition-all",
+                  isSelected()
+                    ? "bg-muted text-foreground ring-1 ring-primary/50"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                )}
+                aria-current={isSelected() ? "page" : undefined}
+                aria-label={t(msg("View subject: {{name}}"), {
+                  name: subject().subjectText,
+                })}
+              >
+                <Hash class="h-3.5 w-3.5 shrink-0 text-primary/70" />
+                <span class="flex-1 min-w-0 truncate">
+                  {subject().subjectText}
+                </span>
+                <Show when={subject().pending}>
+                  <span
+                    class="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-medium text-amber-600 dark:text-amber-400"
+                    title={t(
+                      msg(
+                        "Waiting to connect into your atlas — finishes on your next message"
+                      )
+                    )}
+                  >
+                    <span class="h-1 w-1 animate-pulse rounded-full bg-amber-500" />
+                    <T>Ingesting</T>
+                  </span>
+                </Show>
+                <Show when={subject().pairCount != null}>
+                  <span class="shrink-0 text-[10px] text-muted-foreground/70">
+                    {subject().pairCount}
+                  </span>
+                </Show>
+              </button>
+            </li>
+          )
+        }}
+      </For>
+    </ul>
+  )
+}
+
 function truncate(text: string, max = HEADLINE_MAX_LEN): string {
   const trimmed = text.trim()
   return trimmed.length > max ? trimmed.slice(0, max) + "…" : trimmed
@@ -271,6 +343,13 @@ const SubjectList: Component<{
     if (!term) return base
     return base.filter((s) => s.subjectText.toLowerCase().includes(term))
   })
+  // Same durable-id keying SubjectRows uses, for the V2 list below.
+  const v2SubjectKeys = createMemo(() =>
+    filteredSubjects().map((subject) => subject.id)
+  )
+  const v2SubjectsByKey = createMemo(
+    () => new Map(filteredSubjects().map((subject) => [subject.id, subject]))
+  )
 
   // In "all" mode the initial top-subjects fetch gates the loader; in
   // "ingesting" mode the (fast) status poll does. Use isPending (not
@@ -430,66 +509,11 @@ const SubjectList: Component<{
               when={props.v2}
               fallback={
                 <>
-                  <ul class="space-y-1" role="list">
-                    <For each={filteredSubjects()}>
-                      {(subject) => {
-                        const isSelected = () => selected()?.id === subject.id
-
-                        return (
-                          <li>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setActiveSubject({
-                                  id: subject.id,
-                                  name: subject.subjectText,
-                                  description: subject.description,
-                                  pairCount: subject.pairCount,
-                                })
-                              }
-                              class={cn(
-                                "group flex w-full items-center gap-2.5 rounded-lg px-3 py-2",
-                                "text-left text-sm transition-all",
-                                isSelected()
-                                  ? "bg-muted text-foreground ring-1 ring-primary/50"
-                                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                              )}
-                              aria-current={isSelected() ? "page" : undefined}
-                              aria-label={t(msg("View subject: {{name}}"), {
-                                name: subject.subjectText,
-                              })}
-                            >
-                              <Hash class="h-3.5 w-3.5 shrink-0 text-primary/70" />
-                              <span class="flex-1 min-w-0 truncate">
-                                {subject.subjectText}
-                              </span>
-                              <Show when={subject.pending}>
-                                <span
-                                  class="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-medium text-amber-600 dark:text-amber-400"
-                                  title={t(
-                                    msg(
-                                      "Waiting to connect into your atlas — finishes on your next message"
-                                    )
-                                  )}
-                                >
-                                  <span
-                                    class="h-1 w-1 animate-pulse rounded-full bg-amber-500"
-                                    aria-hidden="true"
-                                  />
-                                  <T>Ingesting</T>
-                                </span>
-                              </Show>
-                              <Show when={subject.pairCount != null}>
-                                <span class="shrink-0 text-[10px] text-muted-foreground/70">
-                                  {subject.pairCount}
-                                </span>
-                              </Show>
-                            </button>
-                          </li>
-                        )
-                      }}
-                    </For>
-                  </ul>
+                  <SubjectRows
+                    subjects={filteredSubjects()}
+                    selectedId={selected()?.id}
+                    onSelect={setActiveSubject}
+                  />
 
                   <Show when={!isIngesting() && topSubjects.hasNextPage()}>
                     <div class="flex justify-center pt-3">
@@ -524,19 +548,22 @@ const SubjectList: Component<{
                 )}
                 role="list"
               >
-                <For each={filteredSubjects()}>
-                  {(subject) => {
-                    const isSelected = () => selected()?.id === subject.id
+                {/* Keyed by durable subject id so a refetch reconciles rows in
+                    place instead of remounting them (#2623). */}
+                <For each={v2SubjectKeys()}>
+                  {(subjectId) => {
+                    const subject = () => v2SubjectsByKey().get(subjectId)!
+                    const isSelected = () => selected()?.id === subjectId
                     const detail = () => {
-                      const count = subject.pairCount
+                      const count = subject().pairCount
                       const countLabel =
                         count == null
                           ? "Memory subject"
                           : `${count} ${count === 1 ? "memory" : "memories"}`
-                      if (subject.pending) {
+                      if (subject().pending) {
                         return `Ingesting · ${countLabel}`
                       }
-                      const description = subject.description?.trim()
+                      const description = subject().description?.trim()
                       return description
                         ? `${countLabel} · ${description}`
                         : countLabel
@@ -552,24 +579,24 @@ const SubjectList: Component<{
                           )}
                           classList={{
                             "is-selected": isSelected(),
-                            "is-pending": !!subject.pending,
+                            "is-pending": !!subject().pending,
                           }}
                           onClick={() =>
                             setActiveSubject({
-                              id: subject.id,
-                              name: subject.subjectText,
-                              description: subject.description,
-                              pairCount: subject.pairCount,
+                              id: subject().id,
+                              name: subject().subjectText,
+                              description: subject().description,
+                              pairCount: subject().pairCount,
                             })
                           }
                           aria-current={isSelected() ? "page" : undefined}
-                          aria-label={`View memory subject: ${subject.subjectText}`}
+                          aria-label={`View memory subject: ${subject().subjectText}`}
                         >
                           <span class="v2-subject-kind">
                             <V2Icon name="subject" size={32} />
                           </span>
                           <span class="v2-person-copy">
-                            <strong>{subject.subjectText}</strong>
+                            <strong>{subject().subjectText}</strong>
                             <small>{detail()}</small>
                           </span>
                           <V2Icon name="forward" />
@@ -731,6 +758,16 @@ const SubjectDetail: Component<{
     if (memoriesQuery.isPending) return []
     return memoriesQuery.data?.files ?? []
   })
+  const memoryKeys = createMemo(() => memories().map((memory) => memory.pairId))
+  const memoriesByKey = createMemo(
+    () => new Map(memories().map((memory) => [memory.pairId, memory]))
+  )
+  const fileKey = (file: SubjectFilePreview) =>
+    `${file.agentId || "main"}:${file.artifactId}`
+  const fileKeys = createMemo(() => files().map(fileKey))
+  const filesByKey = createMemo(
+    () => new Map(files().map((file) => [fileKey(file), file]))
+  )
 
   return (
     <div class={cn("px-6 py-5", props.v2 && "v2-memory-detail")}>
@@ -944,58 +981,61 @@ const SubjectDetail: Component<{
           }
         >
           <ul class="space-y-2" role="list">
-            <For each={memories()}>
-              {(memory) => (
-                <li>
-                  <button
-                    type="button"
-                    disabled={isMemoryLoading(memory.pairId)}
-                    onClick={() => viewMemory(memory.pairId)}
-                    class={cn(
-                      "group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-4 py-3",
-                      "text-left transition-all hover:border-primary/30 hover:bg-muted",
-                      "disabled:cursor-wait disabled:opacity-60",
-                      props.v2 && "v2-memory-detail-row"
-                    )}
-                    aria-label={t(msg("View memory: {{headline}}"), {
-                      headline: memory.headline,
-                    })}
-                  >
-                    <div class="flex items-start gap-2">
-                      <Show
-                        when={isMemoryLoading(memory.pairId)}
-                        fallback={
-                          <Show
-                            when={props.v2}
-                            fallback={
-                              <MessageSquare class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary/70 group-hover:text-primary" />
-                            }
-                          >
-                            <V2Icon name="chat" />
-                          </Show>
-                        }
-                      >
-                        <Loader2 class="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
-                      </Show>
-                      <span class="line-clamp-2 text-sm font-medium text-foreground">
-                        {memory.headline}
-                      </span>
-                    </div>
-                    <Show when={memory.description}>
-                      <div class="line-clamp-2 pl-5.5 text-xs text-muted-foreground">
-                        <MarkdownRenderer>
-                          {memory.description}
-                        </MarkdownRenderer>
+            <For each={memoryKeys()}>
+              {(pairId) => {
+                const memory = () => memoriesByKey().get(pairId)!
+                return (
+                  <li>
+                    <button
+                      type="button"
+                      disabled={isMemoryLoading(memory().pairId)}
+                      onClick={() => viewMemory(memory().pairId)}
+                      class={cn(
+                        "group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-4 py-3",
+                        "text-left transition-all hover:border-primary/30 hover:bg-muted",
+                        "disabled:cursor-wait disabled:opacity-60",
+                        props.v2 && "v2-memory-detail-row"
+                      )}
+                      aria-label={t(msg("View memory: {{headline}}"), {
+                        headline: memory().headline,
+                      })}
+                    >
+                      <div class="flex items-start gap-2">
+                        <Show
+                          when={isMemoryLoading(memory().pairId)}
+                          fallback={
+                            <Show
+                              when={props.v2}
+                              fallback={
+                                <MessageSquare class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary/70 group-hover:text-primary" />
+                              }
+                            >
+                              <V2Icon name="chat" />
+                            </Show>
+                          }
+                        >
+                          <Loader2 class="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
+                        </Show>
+                        <span class="line-clamp-2 text-sm font-medium text-foreground">
+                          {memory().headline}
+                        </span>
                       </div>
-                    </Show>
-                    <Show when={memory.timestampFormatted}>
-                      <span class="pl-5.5 text-[10px] text-muted-foreground/80">
-                        {memory.timestampFormatted}
-                      </span>
-                    </Show>
-                  </button>
-                </li>
-              )}
+                      <Show when={memory().description}>
+                        <div class="line-clamp-2 pl-5.5 text-xs text-muted-foreground">
+                          <MarkdownRenderer>
+                            {memory().description}
+                          </MarkdownRenderer>
+                        </div>
+                      </Show>
+                      <Show when={memory().timestampFormatted}>
+                        <span class="pl-5.5 text-[10px] text-muted-foreground/80">
+                          {memory().timestampFormatted}
+                        </span>
+                      </Show>
+                    </button>
+                  </li>
+                )
+              }}
             </For>
           </ul>
         </Show>
@@ -1009,32 +1049,37 @@ const SubjectDetail: Component<{
           Files ({files().length})
         </div>
         <ul class="space-y-2" role="list">
-          <For each={files()}>
-            {(file) => (
-              <li>
-                <button
-                  type="button"
-                  onClick={() => viewArtifact(file.artifactId, file.agentId)}
-                  class={cn(
-                    "group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-4 py-3",
-                    "text-left transition-all hover:border-primary/30 hover:bg-muted"
-                  )}
-                  aria-label={`Open file: ${file.title || file.path}`}
-                >
-                  <div class="flex items-start gap-2">
-                    <FileText class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary/70 group-hover:text-primary" />
-                    <span class="line-clamp-2 text-sm font-medium text-foreground">
-                      {file.title || file.path}
-                    </span>
-                  </div>
-                  <Show when={file.title && file.path !== file.title}>
-                    <span class="line-clamp-1 pl-5.5 font-mono text-[10px] text-muted-foreground">
-                      {file.path}
-                    </span>
-                  </Show>
-                </button>
-              </li>
-            )}
+          <For each={fileKeys()}>
+            {(key) => {
+              const file = () => filesByKey().get(key)!
+              return (
+                <li>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      viewArtifact(file().artifactId, file().agentId)
+                    }
+                    class={cn(
+                      "group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-4 py-3",
+                      "text-left transition-all hover:border-primary/30 hover:bg-muted"
+                    )}
+                    aria-label={`Open file: ${file().title || file().path}`}
+                  >
+                    <div class="flex items-start gap-2">
+                      <FileText class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary/70 group-hover:text-primary" />
+                      <span class="line-clamp-2 text-sm font-medium text-foreground">
+                        {file().title || file().path}
+                      </span>
+                    </div>
+                    <Show when={file().title && file().path !== file().title}>
+                      <span class="line-clamp-1 pl-5.5 font-mono text-[10px] text-muted-foreground">
+                        {file().path}
+                      </span>
+                    </Show>
+                  </button>
+                </li>
+              )
+            }}
           </For>
         </ul>
       </Show>

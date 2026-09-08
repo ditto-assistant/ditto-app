@@ -9,6 +9,14 @@ export const BrowserSessionSchema = z.object({
 })
 export type BrowserSession = z.infer<typeof BrowserSessionSchema>
 
+export const BrowserTabSchema = z.object({
+  id: z.string(),
+  url: z.string(),
+  title: z.string(),
+  active: z.boolean(),
+})
+export type BrowserTab = z.infer<typeof BrowserTabSchema>
+
 export async function createBrowserSession(url?: string) {
   return fetchDittoAPIOrThrow(
     "/api/v5/browser/sessions",
@@ -18,6 +26,22 @@ export async function createBrowserSession(url?: string) {
 }
 
 export const browserViewURL = (path: string) => `${getAPIBaseURL()}${path}`
+
+export async function listBrowserTabs() {
+  const response = await fetchDittoAPIOrThrow(
+    "/api/v5/browser/sessions/current/tabs",
+    z.object({ tabs: z.array(BrowserTabSchema) })
+  )
+  return response.tabs
+}
+
+export async function activateBrowserTab(tabID: string) {
+  return fetchDittoAPIOrThrow(
+    `/api/v5/browser/sessions/current/tabs/${encodeURIComponent(tabID)}/activate`,
+    BrowserSessionSchema,
+    { method: "POST" }
+  )
+}
 
 export const BrowserActionConfirmationSchema = z.object({
   success: z.boolean(),

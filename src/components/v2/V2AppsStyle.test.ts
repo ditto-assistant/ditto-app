@@ -131,8 +131,10 @@ describe("Apps tab consolidation", () => {
     expect(invitations).toContain("<V2SettingsRow")
     expect(invitations).not.toContain("<Card")
     expect(invitations).not.toContain("<CardContent")
-    expect(invitations).toContain("invites.isPending ? []")
-    expect(invitations).toContain("invites.data?.invites ?? []")
+    // Rows are retained + keyed rather than re-derived per render, so a
+    // background refresh cannot blank or remount the list (#2628).
+    expect(invitations).toContain("useRetainedQueryData(invites)")
+    expect(invitations).toContain("reconcile(invitesData()?.invites ?? [], {")
     expect(invitations).toContain("disabled={accept.isPending}")
     expect(invitations).toContain("accept.mutate(inv.token)")
   })

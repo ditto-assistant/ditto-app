@@ -271,6 +271,19 @@ const slowImage = (name: string, variant: string) =>
   `/assets/simulator/${name}.svg?variant=${variant}`
 
 export const simulatorSessions: Session[] = [
+  ...Array.from(
+    { length: 12 },
+    (_, index): Session => ({
+      id: `sim-archived-${index + 1}`,
+      type: "chat",
+      title: `Archive Audit ${String(index + 1).padStart(2, "0")}`,
+      status: "archived",
+      pinned: false,
+      metadata: null,
+      createdAt: `2026-04-${String(index + 1).padStart(2, "0")}T12:00:00.000Z`,
+      updatedAt: `2026-04-${String(index + 1).padStart(2, "0")}T12:00:00.000Z`,
+    })
+  ),
   {
     id: "main",
     type: "chat",

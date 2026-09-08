@@ -70,6 +70,7 @@ import { MemoryResultCard } from "./MemoryResultCard"
 import { SubjectResultCard } from "./SubjectResultCard"
 import {
   BrowserSessionCard,
+  isBrowserToolName,
   parseBrowserToolResult,
 } from "./BrowserSessionCard"
 import {
@@ -1192,6 +1193,27 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       case "tool_result_image": {
         // Tool result with image URL in Content field (e.g., create_image tool)
         if (!part.toolCallResponse) return null
+        // Code Mode emits attachments with synthetic call IDs, so there may
+        // be no matching browser tool call. Use the validated result metadata.
+        const browserSession = parseBrowserToolResult(
+          part.toolCallResponse.output
+        )
+        if (browserSession) {
+          return (
+            <div class="space-y-3">
+              <BrowserSessionCard session={browserSession} />
+              <Show when={part.content}>
+                <img
+                  src={part.content!}
+                  alt="Browser screenshot"
+                  loading="lazy"
+                  class="max-w-full rounded-lg border border-border"
+                  onClick={() => handleImageClick(part.content!)}
+                />
+              </Show>
+            </div>
+          )
+        }
         const imageToolResultKey = `${key}-tool-result-image`
         // Reactive getters so SolidJS re-evaluates when content changes
         // (empty → data URL partial → final presigned URL)
@@ -1470,10 +1492,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
-        if (
-          originToolName === "browser_navigate" ||
-          originToolName === "browser_inspect"
-        ) {
+        if (isBrowserToolName(originToolName)) {
           const session = parseBrowserToolResult(parsedOutput)
           if (session) return <BrowserSessionCard session={session} />
         }

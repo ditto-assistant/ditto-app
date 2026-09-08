@@ -18425,6 +18425,334 @@
     "your turns": {
       "hash": "5a81ab87efe3fc68",
       "source": "your turns"
+    },
+    "{{n}} artifacts": {
+      "hash": "716a6273dacdfedd",
+      "source": "{{n}} artifacts"
+    },
+    "{{n}} endpoints": {
+      "hash": "e104997d50eb61b8",
+      "source": "{{n}} endpoints"
+    },
+    "{{n}} jobs": {
+      "hash": "da55b858c002add6",
+      "source": "{{n}} jobs"
+    },
+    "{{n}} keys": {
+      "hash": "ceaf71dd5e283a67",
+      "source": "{{n}} keys"
+    },
+    "{{n}} memories": {
+      "hash": "85502a2bae9b45dc",
+      "source": "{{n}} memories"
+    },
+    "{{n}} threads": {
+      "hash": "f789683f9af47fd0",
+      "source": "{{n}} threads"
+    },
+    "{{name}} is now your agent": {
+      "hash": "5d74be2c1a258afb",
+      "source": "{{name}} is now your agent"
+    },
+    "Accept agent transfer": {
+      "hash": "76221cd7fdb05797",
+      "source": "Accept agent transfer"
+    },
+    "Accepting…": {
+      "hash": "a168fd64e986568e",
+      "source": "Accepting…"
+    },
+    "Agent actions": {
+      "hash": "a21eef047f65f596",
+      "source": "Agent actions"
+    },
+    "Agent moved": {
+      "hash": "ced538e626b4319a",
+      "source": "Agent moved"
+    },
+    "Agent moved: {{detail}}": {
+      "hash": "f893ef503aa046af",
+      "source": "Agent moved: {{detail}}"
+    },
+    "Agent transfers for you": {
+      "hash": "b15ea373c6db6101",
+      "source": "Agent transfers for you"
+    },
+    "Agents merged": {
+      "hash": "e2ab9ac149aba0f8",
+      "source": "Agents merged"
+    },
+    "Agents merged: {{detail}}": {
+      "hash": "92aef52f94000e22",
+      "source": "Agents merged: {{detail}}"
+    },
+    "Aggressive · results over 800 chars": {
+      "hash": "0b6c669b34f2b127",
+      "source": "Aggressive · results over 800 chars"
+    },
+    "Balanced · results over 2k chars": {
+      "hash": "f7bf53569c03346d",
+      "source": "Balanced · results over 2k chars"
+    },
+    "Better reasoning, precision, and visual understanding": {
+      "hash": "9d2364df43249ca5",
+      "source": "Better reasoning, precision, and visual understanding"
+    },
+    "Both agents are inference endpoints: the {0} endpoint keeps working and absorbs the {1} endpoint's keys (they keep working), sessions, traces, model sightings, tools, aliases and routes. The {2} endpoint is deleted.": {
+      "hash": "965aedab03e3065d",
+      "source": "Both agents are inference endpoints: the {0} endpoint keeps working and absorbs the {1} endpoint's keys (they keep working), sessions, traces, model sightings, tools, aliases and routes. The {2} endpoint is deleted."
+    },
+    "Both models have the same audio rate. Smart uses more tokens for text and reasoning.": {
+      "hash": "ac2dcf10560dc24a",
+      "source": "Both models have the same audio rate. Smart uses more tokens for text and reasoning."
+    },
+    "Cancel transfer": {
+      "hash": "f48e8dc778dc625b",
+      "source": "Cancel transfer"
+    },
+    "Cancelling…": {
+      "hash": "91b104db05da1b2d",
+      "source": "Cancelling…"
+    },
+    "Choose how Ditto sounds and responds in Live mode.": {
+      "hash": "2df1c626aac7d855",
+      "source": "Choose how Ditto sounds and responds in Live mode."
+    },
+    "Choose the agent that keeps everything. Nothing is lost; {0} is removed once the merge completes.": {
+      "hash": "4ff8f9f4be18b005",
+      "source": "Choose the agent that keeps everything. Nothing is lost; {0} is removed once the merge completes."
+    },
+    "Compress tool descriptions": {
+      "hash": "c7616cd55a147f76",
+      "source": "Compress tool descriptions"
+    },
+    "Compress tool descriptions for {{slug}}": {
+      "hash": "6841f00c5a91543f",
+      "source": "Compress tool descriptions for {{slug}}"
+    },
+    "Context compaction": {
+      "hash": "3820cab0b2463a99",
+      "source": "Context compaction"
+    },
+    "Couldn't check for incoming agent transfers.": {
+      "hash": "a6644abb19f1f155",
+      "source": "Couldn't check for incoming agent transfers."
+    },
+    "Couldn't save live model preference": {
+      "hash": "5dd4c8eb1686b4b8",
+      "source": "Couldn't save live model preference"
+    },
+    "Decline agent transfer": {
+      "hash": "e2ff4ba12dd5a30e",
+      "source": "Decline agent transfer"
+    },
+    "Earlier tool results compacted: {0}": {
+      "hash": "a696bf668e3e4e08",
+      "source": "Earlier tool results compacted: {0}"
+    },
+    "expires {0}": {
+      "hash": "13b6c057c8a9d29e",
+      "source": "expires {0}"
+    },
+    "Expires {0}": {
+      "hash": "e0813d6584682aba",
+      "source": "Expires {0}"
+    },
+    "Failed to merge agents": {
+      "hash": "3bedb424fa520466",
+      "source": "Failed to merge agents"
+    },
+    "Failed to move agent": {
+      "hash": "095075dd0aac7d6e",
+      "source": "Failed to move agent"
+    },
+    "Fast": {
+      "hash": "6c582b62e0e5aa05",
+      "source": "Fast"
+    },
+    "Its threads, memories, sessions and connections move with it. Endpoint and MCP keys keep working and become managed from the destination Ditto; the agent loses access to this Ditto.": {
+      "hash": "47113fa3cc844375",
+      "source": "Its threads, memories, sessions and connections move with it. Endpoint and MCP keys keep working and become managed from the destination Ditto; the agent loses access to this Ditto."
+    },
+    "Light · results over 6k chars": {
+      "hash": "d8c7bb3e738a14fb",
+      "source": "Light · results over 6k chars"
+    },
+    "Live mode model": {
+      "hash": "ad5b97a6e148cb0f",
+      "source": "Live mode model"
+    },
+    "Loading your Dittos…": {
+      "hash": "26b2df85df75f389",
+      "source": "Loading your Dittos…"
+    },
+    "Merge {0} into another agent": {
+      "hash": "758442850cb8e991",
+      "source": "Merge {0} into another agent"
+    },
+    "Merge agents": {
+      "hash": "f9443b68b51432d4",
+      "source": "Merge agents"
+    },
+    "Merge into": {
+      "hash": "6e699598661a8932",
+      "source": "Merge into"
+    },
+    "Merge into another agent…": {
+      "hash": "2aa43c5df510dfd1",
+      "source": "Merge into another agent…"
+    },
+    "Move {0} to another Ditto": {
+      "hash": "918cc5d251f345cc",
+      "source": "Move {0} to another Ditto"
+    },
+    "Move agent": {
+      "hash": "a5adaad16a8a6f47",
+      "source": "Move agent"
+    },
+    "Move to another Ditto…": {
+      "hash": "781574edbb862053",
+      "source": "Move to another Ditto…"
+    },
+    "Moving…": {
+      "hash": "d6b618622216993e",
+      "source": "Moving…"
+    },
+    "Once a turn is over, its large tool results are replaced by a short head-and-tail digest on every later request of the session. Lower cost per round on long sessions; the model can re-run a tool if it needs the full output again.": {
+      "hash": "3a0300bd5699a923",
+      "source": "Once a turn is over, its large tool results are replaced by a short head-and-tail digest on every later request of the session. Lower cost per round on long sessions; the model can re-run a tool if it needs the full output again."
+    },
+    "Owner: another account": {
+      "hash": "86b930ba05bc2df2",
+      "source": "Owner: another account"
+    },
+    "Owner: company member": {
+      "hash": "1f2bcc0d40648641",
+      "source": "Owner: company member"
+    },
+    "Quick, natural conversation with proactive audio": {
+      "hash": "cfb36b258ad14266",
+      "source": "Quick, natural conversation with proactive audio"
+    },
+    "Read aloud voice": {
+      "hash": "f732a1c9f6c72c9b",
+      "source": "Read aloud voice"
+    },
+    "Recipient": {
+      "hash": "51fac985e95345d9",
+      "source": "Recipient"
+    },
+    "Search by @handle": {
+      "hash": "50cc1162c2e187c8",
+      "source": "Search by @handle"
+    },
+    "Searched Facebook": {
+      "hash": "7d1e629aaa9ac9af",
+      "source": "Searched Facebook"
+    },
+    "Searched Instagram": {
+      "hash": "3c5e2564e00ebf59",
+      "source": "Searched Instagram"
+    },
+    "Searched TikTok": {
+      "hash": "515729011ccbbb8f",
+      "source": "Searched TikTok"
+    },
+    "Searched X": {
+      "hash": "d3015aa6eadf3385",
+      "source": "Searched X"
+    },
+    "Searching Facebook...": {
+      "hash": "dccae6724a045441",
+      "source": "Searching Facebook..."
+    },
+    "Searching Instagram...": {
+      "hash": "99c8df3645d12648",
+      "source": "Searching Instagram..."
+    },
+    "Searching TikTok...": {
+      "hash": "7de3dbaaf499288b",
+      "source": "Searching TikTok..."
+    },
+    "Searching X...": {
+      "hash": "b236ffdbad5b1af0",
+      "source": "Searching X..."
+    },
+    "Send one request through this endpoint first": {
+      "hash": "8e8f4076c6d2ba81",
+      "source": "Send one request through this endpoint first"
+    },
+    "Send transfer": {
+      "hash": "9002b7d6d4d224d0",
+      "source": "Send transfer"
+    },
+    "Shared with me": {
+      "hash": "0fd8abc26061bac7",
+      "source": "Shared with me"
+    },
+    "Smart": {
+      "hash": "9e6ad6db21dbc4cc",
+      "source": "Smart"
+    },
+    "Subscribed": {
+      "hash": "25c4797cdc7f6c54",
+      "source": "Subscribed"
+    },
+    "Switch to the Ditto this endpoint records into to manage it": {
+      "hash": "f1f58715ee2a10e3",
+      "source": "Switch to the Ditto this endpoint records into to manage it"
+    },
+    "Take over \"{{name}}\" from @{{sender}}? The agent, its threads, memories, sessions and connections move into your Main memory. Its endpoint and MCP keys keep working and become yours to manage.": {
+      "hash": "f0c7fcfbe55bdccc",
+      "source": "Take over \"{{name}}\" from @{{sender}}? The agent, its threads, memories, sessions and connections move into your Main memory. Its endpoint and MCP keys keep working and become yours to manage."
+    },
+    "The Ditto this endpoint records into follows its agent: use the agent menu's \"Move to another Ditto\" to change it.": {
+      "hash": "8388b05bc49fe4c5",
+      "source": "The Ditto this endpoint records into follows its agent: use the agent menu's \"Move to another Ditto\" to change it."
+    },
+    "the recipient": {
+      "hash": "a476a1a547010fa1",
+      "source": "the recipient"
+    },
+    "The recipient approves the transfer in their own Ditto; nothing changes until they do. On approval the agent, its threads, memories, sessions and connections move into their Main memory and you lose access to it.": {
+      "hash": "5f3a5c8838e787ed",
+      "source": "The recipient approves the transfer in their own Ditto; nothing changes until they do. On approval the agent, its threads, memories, sessions and connections move into their Main memory and you lose access to it."
+    },
+    "There is no other agent in this Ditto to merge into.": {
+      "hash": "4d95a0dbe5bef3cb",
+      "source": "There is no other agent in this Ditto to merge into."
+    },
+    "There is no other Ditto you can write to. Create one or ask for Editor access first.": {
+      "hash": "50f3d1298b10101b",
+      "source": "There is no other Ditto you can write to. Create one or ask for Editor access first."
+    },
+    "Threads, sessions, connections, artifacts and jobs join {0}. Agent settings and tool allowlists are combined.": {
+      "hash": "941da256e2f110ea",
+      "source": "Threads, sessions, connections, artifacts and jobs join {0}. Agent settings and tool allowlists are combined."
+    },
+    "Transfer {0} to another account": {
+      "hash": "7a1984cea6c667a0",
+      "source": "Transfer {0} to another account"
+    },
+    "Transfer to another account…": {
+      "hash": "a204bea3d1566fac",
+      "source": "Transfer to another account…"
+    },
+    "Waiting for @{0} to accept": {
+      "hash": "3a3fb587ad030bfd",
+      "source": "Waiting for @{0} to accept"
+    },
+    "Your choice applies when you start the next call.": {
+      "hash": "059aa93717cc25e2",
+      "source": "Your choice applies when you start the next call."
+    },
+    "Your Dittos": {
+      "hash": "216b9d3174098a37",
+      "source": "Your Dittos"
+    },
+    "Your other accounts": {
+      "hash": "540ff39c65c4d2c4",
+      "source": "Your other accounts"
     }
   }
 }

@@ -611,7 +611,6 @@ function V2AccountLanding(props: {
   }> = [
     { label: msg("Personalization"), tab: "preferences" },
     { label: msg("Workflows"), tab: "workflows" },
-    { label: msg("Privacy rules"), tab: "memory" },
     { label: msg("Connectors"), tab: "apps" },
   ]
 

@@ -56,6 +56,7 @@ import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { handleNotificationEvent } from "@/hooks/useNotifications"
+import { handleCompactionStatusEvent } from "@/hooks/useThreadCompaction"
 import { useThreads } from "@/hooks/useThreads"
 import {
   captureChatScrollState,
@@ -319,6 +320,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // file" chat bubble arrives separately as a normal message frame below.
       if (event.type === "notification") {
         handleNotificationEvent(event)
+        return
+      }
+      // Background thread compaction progress (pending → running → completed |
+      // skipped | failed) rides the user topic; the hook owns the live
+      // indicator store and, on completion, the summary cache write.
+      if (event.type === "compaction.status") {
+        handleCompactionStatusEvent(event)
         return
       }
 

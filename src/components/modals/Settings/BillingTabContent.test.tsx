@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import BillingTabContent from "./BillingTabContent"
 
 const mocks = vi.hoisted(() => ({
+  monthlyAmount: 10,
   additionalTiers: [] as Array<{
     description: string
     mostPopular: boolean
@@ -96,7 +97,7 @@ vi.mock("@tanstack/solid-query", () => ({
           planTier: 1,
           prices: [
             {
-              amount: 1000,
+              amount: mocks.monthlyAmount,
               currency: "usd",
               interval: "month",
               lookupKey: "pro_monthly",
@@ -117,6 +118,7 @@ describe("BillingTabContent", () => {
     vi.unstubAllEnvs()
     mocks.isNative = false
     mocks.isNativeIOS = false
+    mocks.monthlyAmount = 10
     mocks.additionalTiers = []
     mocks.userData = {
       balance: 0,
@@ -136,6 +138,16 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("Credit top-up")).toBeInTheDocument()
     expect(screen.queryByText("RevenueCat billing")).toBeNull()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
+  })
+
+  it("preserves major currency units for $100 monthly plans", () => {
+    mocks.monthlyAmount = 100
+    render(() => <BillingTabContent />)
+    expect(screen.getByText("$100/mo")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Set up Ditto billing for $100/mo" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("$1/mo")).toBeNull()
   })
 
   it("uses one flat V2 group with pressed plan rows", () => {
@@ -171,7 +183,8 @@ describe("BillingTabContent", () => {
         planTier: 2,
         prices: [
           {
-            amount: 2000,
+            // Major currency units — see the $100 case above.
+            amount: 20,
             currency: "usd",
             interval: "month",
             lookupKey: "plus_monthly",

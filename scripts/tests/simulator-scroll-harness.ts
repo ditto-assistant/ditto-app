@@ -275,6 +275,12 @@ async function waitForSimulator(page: Page) {
 
 async function openLongThread(page: Page) {
   trace("openLongThread: opening sim-history-long")
+  // A dev-server reload can land after the scenario-level readiness check.
+  // Wait for the simulator controller again at the point where we use it so
+  // setup does not race module evaluation under a loaded validation run.
+  await page.waitForFunction(() => !!window.__dittoSimulator, undefined, {
+    timeout: WAIT_FOR_SIMULATOR_ATTEMPT_TIMEOUT_MS,
+  })
   await page.evaluate(() => {
     window.__dittoSimulatorStreamConfig = { paragraphs: 4, chunkMs: 25 }
     window.__dittoSimulator!.openThread("sim-history-long")
@@ -4422,6 +4428,66 @@ async function main() {
             secondFrame: samples[1],
             fractionFromTop: after.fractionFromTop,
             wasAtBottom: after.wasAtBottom,
+          }
+        },
+      },
+      {
+        // Home/End belong to the caret, not the feed. On Apple platforms the
+        // native binding scrolls the document instead of moving the caret, so
+        // the composer claims the keys; everywhere else the browser already
+        // moves the caret. Either way the reader's position must not move.
+        id: "composer-line-boundary-keys-keep-chat-scroll",
+        run: async () => {
+          await openLongThread(page)
+          await setScrollFraction(page, 0.45)
+
+          const composer = page.getByTestId("chat-composer-textarea")
+          await composer.waitFor({ state: "visible", timeout: 15_000 })
+          await composer.click()
+          const draft = "first line of the draft\nsecond line of the draft"
+          const lineStart = draft.indexOf("\n") + 1
+          await composer.fill(draft)
+          await composer.evaluate(
+            (node, caret) =>
+              (node as HTMLTextAreaElement).setSelectionRange(caret, caret),
+            lineStart + 7
+          )
+          // Baseline after the composer has grown, so only the keystrokes are
+          // under test.
+          const before = await readScroll(page)
+
+          const readCaret = () =>
+            composer.evaluate((node) => ({
+              start: (node as HTMLTextAreaElement).selectionStart,
+              end: (node as HTMLTextAreaElement).selectionEnd,
+            }))
+
+          await page.keyboard.press("Home")
+          const home = await readCaret()
+          if (home.start !== lineStart || home.end !== lineStart) {
+            throw new Error(
+              `Home left the caret at ${home.start}-${home.end}, expected ${lineStart}`
+            )
+          }
+
+          await page.keyboard.press("End")
+          const end = await readCaret()
+          if (end.start !== draft.length || end.end !== draft.length) {
+            throw new Error(
+              `End left the caret at ${end.start}-${end.end}, expected ${draft.length}`
+            )
+          }
+
+          const after = await readScroll(page)
+          assertNotTopReset(before, after)
+          assertScrollTopStable(before, after, 8)
+          await composer.fill("")
+
+          return {
+            caretAfterHome: home.start,
+            caretAfterEnd: end.start,
+            scrollTopBefore: before.scrollTop,
+            scrollTopAfter: after.scrollTop,
           }
         },
       },

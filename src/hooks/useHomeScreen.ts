@@ -5,6 +5,7 @@ export type MainSurface =
   | "new-chat"
   | "chat"
   | "friends"
+  | "browser"
   | "files"
   | "temporary"
   | "settings"
@@ -22,6 +23,7 @@ export type FilesMemoryView = "closed" | "list" | "graph"
 
 const [mainSurface, setMainSurfaceSignal] =
   createSignal<MainSurface>("new-chat")
+const [browserOpen, setBrowserOpen] = createSignal(false)
 
 /**
  * Every surface change funnels through here, which makes it the one place that
@@ -53,6 +55,8 @@ const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
 const requestFriends = () => setMainSurface("friends")
 const requestTemporaryChats = () => setMainSurface("temporary")
+const requestBrowser = () => setBrowserOpen(true)
+const closeBrowser = () => setBrowserOpen(false)
 const requestFiles = (options: RequestFilesOptions = {}) => {
   const currentSurface = mainSurface()
   if (currentSurface !== "files") {
@@ -170,7 +174,6 @@ export type SettingsSurfaceTab =
   | "archived"
   | "ditto-code"
   | "models"
-  | "memory"
   | "voice"
   | "storage"
   | "mcp"
@@ -201,7 +204,6 @@ export const normalizeSettingsSurfaceTab = (
     case "archived":
     case "ditto-code":
     case "models":
-    case "memory":
     case "voice":
     case "storage":
     case "mcp":
@@ -234,10 +236,13 @@ export const normalizeSettingsSurfaceTab = (
       return "code-mode"
     case "account":
       return "general"
-    // Personality moved out of Settings into the Memories → Insights tab; send
-    // any lingering deep-link to the closest surviving Settings tab.
+    // Personality moved out of Settings into the Memories → Insights tab, and the
+    // Memory tab (the short-term memory slider) was removed once the short-term
+    // window became elastic and auto-adjusting. Send lingering deep links and
+    // stored tab values to the default Settings tab.
     case "personality":
-      return "memory"
+    case "memory":
+      return "general"
     case "api-keys":
     case "billing":
       return "usage"
@@ -339,6 +344,9 @@ export {
   requestedFilesWorkspaceId,
   requestAgentTasks,
   requestAutomations,
+  requestBrowser,
+  browserOpen,
+  closeBrowser,
   requestFiles,
   requestFriends,
   requestHome,

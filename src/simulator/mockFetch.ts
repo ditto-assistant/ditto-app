@@ -53,10 +53,6 @@ const simulatorProfileUploadResponse = () => ({
       googleSearch: true,
       readLinks: true,
     },
-    memory: {
-      shortTermMemoryCount: 20,
-      longTermMemoryChain: [],
-    },
     enterKeyBehavior: "send",
     voice: {
       readAloudVoice: "en-US-Chirp3-HD-Charon",

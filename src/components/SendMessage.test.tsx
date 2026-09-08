@@ -248,6 +248,7 @@ const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
 const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockQueryClient = {
   invalidateQueries: vi.fn(),
+  getQueryData: vi.fn(),
   setQueryData: vi.fn(),
 }
 
@@ -873,6 +874,7 @@ const mockUseGoogleStatus = vi.hoisted(() =>
 const mockUseMCPServersList = vi.hoisted(() =>
   vi.fn((_enabled?: () => boolean) => ({
     data: { servers: [] },
+    dataUpdatedAt: 0,
     isPending: false,
     status: "success" as const,
   }))
@@ -1208,7 +1210,7 @@ vi.mock("@/components/ui/textarea", () => ({
     return (
       <textarea
         ref={setRef}
-        data-testid="message-textarea"
+        data-testid="chat-composer-textarea"
         onKeyDown={props.onKeyDown}
         value={props.value}
         onInput={props.onInput}
@@ -1498,6 +1500,7 @@ beforeEach(() => {
   })
   mockUseMCPServersList.mockReturnValue({
     data: { servers: [] },
+    dataUpdatedAt: 0,
     isPending: false,
     status: "success",
   })
@@ -1605,7 +1608,7 @@ describe("SendMessage", () => {
   describe("rendering", () => {
     it("renders the textarea with correct placeholder", () => {
       renderSendMessage()
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       expect(textarea).toBeInTheDocument()
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
@@ -1683,7 +1686,7 @@ describe("SendMessage", () => {
       const sendSlot = document.querySelector(".v2-composer-send-slot")
       expect(sendSlot).toHaveAttribute("data-composer-mode", "idle")
 
-      fireEvent.input(screen.getByTestId("message-textarea"), {
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
         target: { value: "Plan my week" },
       })
 
@@ -1724,7 +1727,7 @@ describe("SendMessage", () => {
       expect(mcpEnabled!()).toBe(false)
       expect((composioOptions!() as { enabled: boolean }).enabled).toBe(false)
 
-      fireEvent.input(screen.getByTestId("message-textarea"), {
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
         target: { value: "please check @ditto" },
       })
 
@@ -1732,6 +1735,97 @@ describe("SendMessage", () => {
       expect(googleOptions?.enabled!()).toBe(true)
       expect(mcpEnabled!()).toBe(true)
       expect((composioOptions!() as { enabled: boolean }).enabled).toBe(true)
+    })
+
+    it("uses fresh cached MCP metadata without owning its Suspense resource", async () => {
+      const [revision, setRevision] = createSignal(1)
+      const readResourceData = vi.fn(() => ({ servers: [] }))
+      let cached = {
+        servers: [
+          {
+            id: "server-1",
+            name: "Linear",
+            description: "Project context v1",
+            enabled: true,
+          },
+        ],
+      }
+      mockUseMCPServersList.mockReturnValue({
+        get data() {
+          return readResourceData()
+        },
+        get dataUpdatedAt() {
+          return revision()
+        },
+        isPending: false,
+        status: "success" as const,
+      })
+      mockQueryClient.getQueryData.mockImplementation(() => cached)
+
+      renderSendMessage()
+      expect(readResourceData).not.toHaveBeenCalled()
+
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      fireEvent.input(textarea, { target: { value: "Use @lin" } })
+      expect(
+        mockRepoMentionPopover.mock.calls
+          .at(-1)?.[0]
+          .items.find((item) => item.key === "mcp:server-1")
+      ).toMatchObject({ detail: "Project context v1" })
+
+      cached = {
+        servers: [{ ...cached.servers[0], description: "Project context v2" }],
+      }
+      setRevision(2)
+      expect(
+        mockRepoMentionPopover.mock.calls
+          .at(-1)?.[0]
+          .items.find((item) => item.key === "mcp:server-1")
+      ).toMatchObject({ detail: "Project context v2" })
+      expect(readResourceData).not.toHaveBeenCalled()
+
+      fireEvent.input(textarea, {
+        target: { value: "Use @mcp:linear-server1 after closing " },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        contextMentions: [
+          {
+            type: "mcp_server",
+            id: "server-1",
+            token: "@mcp:linear-server1",
+          },
+        ],
+      })
+    })
+
+    it("clears the retained mention catalog after closing and changing threads", async () => {
+      mockQueryClient.getQueryData.mockReturnValue({
+        servers: [
+          {
+            id: "server-1",
+            name: "Linear",
+            description: "Project context",
+            enabled: true,
+          },
+        ],
+      })
+      renderSendMessage()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      fireEvent.input(textarea, { target: { value: "Use @lin" } })
+      fireEvent.input(textarea, { target: { value: "Use Linear " } })
+      mockActiveThreadId[1]("another-thread")
+      mockQueryClient.getQueryData.mockReturnValue(undefined)
+      fireEvent.input(textarea, {
+        target: { value: "Use @mcp:linear-server1 after switching " },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        contextMentions: [],
+      })
     })
 
     it("opens a touch-first source sheet from the mobile composer", async () => {
@@ -1749,7 +1843,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const textarea = screen.getByTestId(
-        "message-textarea"
+        "chat-composer-textarea"
       ) as HTMLTextAreaElement
       fireEvent.input(textarea, { target: { value: "Check " } })
       textarea.setSelectionRange(6, 6)
@@ -1797,7 +1891,7 @@ describe("SendMessage", () => {
     it("restores textarea focus when the repo picker blurs after opening", async () => {
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       textarea.focus()
       expect(document.activeElement).toBe(textarea)
 
@@ -1817,7 +1911,7 @@ describe("SendMessage", () => {
 
     it("restores focus after an active desktop composer remount", async () => {
       const firstRender = renderSendMessage()
-      const firstTextarea = screen.getByTestId("message-textarea")
+      const firstTextarea = screen.getByTestId("chat-composer-textarea")
       firstTextarea.focus()
       fireEvent.input(firstTextarea, {
         target: { value: "still typing" },
@@ -1825,7 +1919,7 @@ describe("SendMessage", () => {
 
       firstRender.unmount()
       renderSendMessage()
-      const remountedTextarea = screen.getByTestId("message-textarea")
+      const remountedTextarea = screen.getByTestId("chat-composer-textarea")
 
       await waitFor(() => {
         expect(document.activeElement).toBe(remountedTextarea)
@@ -1834,7 +1928,7 @@ describe("SendMessage", () => {
 
     it("does not restore focus after an intentional pointer interaction", async () => {
       renderSendMessage()
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       const otherButton = document.createElement("button")
       document.body.appendChild(otherButton)
 
@@ -1875,7 +1969,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const textarea = screen.getByTestId(
-        "message-textarea"
+        "chat-composer-textarea"
       ) as HTMLTextAreaElement
       textarea.focus()
       fireEvent.input(textarea, {
@@ -1916,7 +2010,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const textarea = screen.getByTestId(
-        "message-textarea"
+        "chat-composer-textarea"
       ) as HTMLTextAreaElement
       fireEvent.input(textarea, { target: { value: "Use @git" } })
       const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
@@ -1949,7 +2043,7 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      fireEvent.input(screen.getByTestId("message-textarea"), {
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
         target: { value: "Use @google" },
       })
       const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
@@ -1978,7 +2072,7 @@ describe("SendMessage", () => {
       ]
       renderSendMessage()
       const textarea = screen.getByTestId(
-        "message-textarea"
+        "chat-composer-textarea"
       ) as HTMLTextAreaElement
       fireEvent.input(textarea, { target: { value: "Read @OMNRPT" } })
       const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
@@ -2040,7 +2134,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const textarea = screen.getByTestId(
-        "message-textarea"
+        "chat-composer-textarea"
       ) as HTMLTextAreaElement
       fireEvent.input(textarea, { target: { value: "Use @not" } })
       const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
@@ -2089,7 +2183,7 @@ describe("SendMessage", () => {
 
       renderSendMessage()
 
-      expect(screen.getByTestId("message-textarea")).not.toHaveAttribute(
+      expect(screen.getByTestId("chat-composer-textarea")).not.toHaveAttribute(
         "autofocus"
       )
     })
@@ -2105,7 +2199,7 @@ describe("SendMessage", () => {
 
       renderSendMessage()
 
-      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+      expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
         "autofocus"
       )
     })
@@ -2120,7 +2214,7 @@ describe("SendMessage", () => {
 
       renderSendMessage()
 
-      expect(screen.getByTestId("message-textarea")).not.toHaveAttribute(
+      expect(screen.getByTestId("chat-composer-textarea")).not.toHaveAttribute(
         "autofocus"
       )
     })
@@ -2136,7 +2230,7 @@ describe("SendMessage", () => {
 
       renderSendMessage()
 
-      expect(screen.getByTestId("message-textarea")).not.toHaveAttribute(
+      expect(screen.getByTestId("chat-composer-textarea")).not.toHaveAttribute(
         "autofocus"
       )
     })
@@ -2162,7 +2256,7 @@ describe("SendMessage", () => {
       try {
         renderSendMessage()
 
-        fireEvent.focus(screen.getByTestId("message-textarea"))
+        fireEvent.focus(screen.getByTestId("chat-composer-textarea"))
         await new Promise((resolve) => requestAnimationFrame(resolve))
 
         expect(scrollSpy).not.toHaveBeenCalled()
@@ -2409,7 +2503,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const addControl = screen.getByLabelText("Add context or action")
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       const mediaIcon = addControl.querySelector("svg")
       const sendIcon = screen
         .getByLabelText("Send message")
@@ -2446,7 +2540,7 @@ describe("SendMessage", () => {
     it("opens the V2 composer directly into live context", () => {
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       const deck = document.querySelector(".v2-composer-context-deck")
       expect(deck).toHaveAttribute("data-layout", "idle")
 
@@ -2470,7 +2564,7 @@ describe("SendMessage", () => {
     it("keeps the V2 context shelf open while its model menu owns focus", () => {
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       const deck = document.querySelector(".v2-composer-context-deck")
 
       fireEvent.focus(textarea)
@@ -2488,7 +2582,7 @@ describe("SendMessage", () => {
     it("keeps the V2 context shelf open while its Recall menu owns focus", () => {
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       const deck = document.querySelector(
         ".v2-composer-context-deck"
       ) as HTMLElement
@@ -2542,7 +2636,7 @@ describe("SendMessage", () => {
         }
         renderSendMessage()
 
-        const textarea = screen.getByTestId("message-textarea")
+        const textarea = screen.getByTestId("chat-composer-textarea")
         const deck = document.querySelector(
           ".v2-composer-context-deck"
         ) as HTMLElement
@@ -2593,7 +2687,7 @@ describe("SendMessage", () => {
         activate,
       })
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       const deck = document.querySelector(".v2-composer-context-deck")
       expect(deck).toHaveAttribute("data-layout", "scroll")
 
@@ -2909,20 +3003,20 @@ describe("SendMessage", () => {
     it("shows 'Ditto is typing...' when waiting for response", () => {
       mockIsWaitingForResponse[1](true)
       renderSendMessage()
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       expect(textarea).toHaveAttribute("placeholder", "Ditto is typing...")
     })
 
     it("keeps the composer prompt visible when auth is loading", () => {
       mockIsAuthLoading[1](true)
       renderSendMessage()
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
 
     it("shows 'Message Ditto' in normal state", () => {
       renderSendMessage()
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
   })
@@ -3046,7 +3140,7 @@ describe("SendMessage", () => {
 
     it("opens model switch with Alt+M while the composer is focused", () => {
       renderSendMessage()
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       textarea.focus()
 
       const shortcutCall = mockCreateHotkey.mock.calls.find((call) =>
@@ -3584,7 +3678,7 @@ describe("SendMessage", () => {
       try {
         renderSendMessage()
 
-        const textarea = screen.getByTestId("message-textarea")
+        const textarea = screen.getByTestId("chat-composer-textarea")
         textarea.focus()
         const sendBtn = screen.getByLabelText("Send message")
         fireEvent.click(sendBtn)
@@ -3686,7 +3780,7 @@ describe("SendMessage", () => {
 
       // Just verify the component renders correctly with empty message
       const textarea = screen.getByTestId(
-        "message-textarea"
+        "chat-composer-textarea"
       ) as HTMLTextAreaElement
       expect(textarea.value).toBe("")
     })
@@ -3952,7 +4046,7 @@ describe("SendMessage", () => {
           })
         ).toBeInTheDocument()
       })
-      expect(screen.getByTestId("message-textarea")).toHaveValue("hello")
+      expect(screen.getByTestId("chat-composer-textarea")).toHaveValue("hello")
       expect(toast.error).not.toHaveBeenCalled()
     })
 
@@ -3988,7 +4082,9 @@ describe("SendMessage", () => {
         expect(
           screen.getByRole("dialog", { name: "You’re out of usage" })
         ).toBeInTheDocument()
-        expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
+        expect(
+          screen.queryByTestId("chat-composer-textarea")
+        ).not.toBeInTheDocument()
       })
 
       Object.assign(mockUserData, { balance: 5_000_000_000 })
@@ -3999,7 +4095,7 @@ describe("SendMessage", () => {
         expect(
           screen.queryByText("You’re out of usage")
         ).not.toBeInTheDocument()
-        expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
+        expect(screen.getByTestId("chat-composer-textarea")).toBeInTheDocument()
       })
     })
 
@@ -4350,7 +4446,7 @@ describe("SendMessage", () => {
 
       expect(screen.getByLabelText("Queue message")).toBeInTheDocument()
       expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
-      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+      expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
         "placeholder",
         "Queue a follow-up..."
       )
@@ -4589,7 +4685,7 @@ describe("SendMessage", () => {
       mockMessage[1]("visible agent message")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
 
@@ -4886,7 +4982,7 @@ describe("SendMessage", () => {
       mockMessage[1]("enter follow-up")
       renderSendMessage()
 
-      fireEvent.keyDown(screen.getByTestId("message-textarea"), {
+      fireEvent.keyDown(screen.getByTestId("chat-composer-textarea"), {
         key: "Enter",
       })
 
@@ -4901,7 +4997,7 @@ describe("SendMessage", () => {
       mockMessage[1]("append after response")
       renderSendMessage()
 
-      fireEvent.keyDown(screen.getByTestId("message-textarea"), {
+      fireEvent.keyDown(screen.getByTestId("chat-composer-textarea"), {
         key: "Enter",
       })
 
@@ -5134,7 +5230,7 @@ describe("SendMessage", () => {
       )
       renderSendMessage()
 
-      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+      expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
         "placeholder",
         "1 queued"
       )
@@ -5150,7 +5246,7 @@ describe("SendMessage", () => {
         )
       })
       expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
-      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+      expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
         "placeholder",
         "Ditto is typing..."
       )
@@ -6186,9 +6282,9 @@ describe("SendMessage", () => {
         shortcutCall?.[1]()
 
         expect(document.activeElement).toBe(
-          screen.getByTestId("message-textarea")
+          screen.getByTestId("chat-composer-textarea")
         )
-        expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+        expect(screen.getByTestId("chat-composer-textarea")).toHaveAttribute(
           "aria-keyshortcuts",
           "Alt+C"
         )
@@ -6240,7 +6336,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello!")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter" })
 
       await vi.waitFor(() => {
@@ -6252,7 +6348,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true })
 
       expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
@@ -6263,7 +6359,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
 
       expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
@@ -6274,7 +6370,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true })
 
       // Should not submit or append — browser handles Shift+Enter natively
@@ -6286,7 +6382,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "ArrowUp", shiftKey: true })
 
       expect(mockOpenComposeModal).toHaveBeenCalled()
@@ -6298,7 +6394,7 @@ describe("SendMessage", () => {
       mockUserData.preferences.enterKeyBehavior = "newline"
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter" })
 
       expect(mockPrompt).not.toHaveBeenCalled()
@@ -6310,7 +6406,7 @@ describe("SendMessage", () => {
       mockUserData.preferences.enterKeyBehavior = "newline"
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true })
 
       await vi.waitFor(() => {
@@ -6324,13 +6420,51 @@ describe("SendMessage", () => {
       mockUserData.preferences.enterKeyBehavior = "newline"
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
 
       await vi.waitFor(() => {
         expect(mockPrompt).toHaveBeenCalled()
       })
       expect(mockAppendToMessage).not.toHaveBeenCalled()
+    })
+
+    it("moves the caret to the line boundaries on Home/End on Mac", () => {
+      Object.assign(mockPlatformInfo, { isMac: true })
+      mockMessage[1]("first\nsecond line")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      textarea.setSelectionRange(10, 10)
+
+      // false === the native document scroll was prevented, so the chat feed
+      // stays where the reader left it.
+      expect(fireEvent.keyDown(textarea, { key: "Home" })).toBe(false)
+      expect(textarea.selectionStart).toBe(6)
+      expect(textarea.selectionEnd).toBe(6)
+
+      expect(fireEvent.keyDown(textarea, { key: "End" })).toBe(false)
+      expect(textarea.selectionStart).toBe(17)
+
+      expect(fireEvent.keyDown(textarea, { key: "Home", metaKey: true })).toBe(
+        false
+      )
+      expect(textarea.selectionStart).toBe(0)
+    })
+
+    it("leaves Home/End to the browser off Mac", () => {
+      mockMessage[1]("first\nsecond line")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "chat-composer-textarea"
+      ) as HTMLTextAreaElement
+      textarea.setSelectionRange(10, 10)
+
+      expect(fireEvent.keyDown(textarea, { key: "Home" })).toBe(true)
+      expect(textarea.selectionStart).toBe(10)
     })
   })
 
@@ -6349,7 +6483,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello from phone")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter" })
 
       expect(mockPrompt).not.toHaveBeenCalled()
@@ -6360,7 +6494,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello from phone")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
 
       await vi.waitFor(() => {
@@ -6374,7 +6508,7 @@ describe("SendMessage", () => {
       mockUserData.preferences.enterKeyBehavior = "newline"
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter" })
 
       expect(mockPrompt).not.toHaveBeenCalled()
@@ -6386,7 +6520,7 @@ describe("SendMessage", () => {
       mockUserData.preferences.enterKeyBehavior = "newline"
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
 
       await vi.waitFor(() => {
@@ -6411,7 +6545,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello from iPad")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter" })
 
       await vi.waitFor(() => {
@@ -6424,7 +6558,7 @@ describe("SendMessage", () => {
       mockMessage[1]("Hello from iPad")
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
 
       expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
@@ -6436,7 +6570,7 @@ describe("SendMessage", () => {
       mockUserData.preferences.enterKeyBehavior = "newline"
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
 
       await vi.waitFor(() => {
@@ -6460,7 +6594,7 @@ describe("SendMessage", () => {
       // and we set isWaitingForResponse to true, drops should be blocked.
       // The actual drop handling would show a toast.
       // This test verifies the rendering state prevents interaction.
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       expect(textarea).toBeInTheDocument()
     })
 
@@ -6499,7 +6633,9 @@ describe("SendMessage", () => {
     it("handles pasted image from clipboard", () => {
       renderSendMessage()
 
-      const container = screen.getByTestId("message-textarea").closest(".px-3")
+      const container = screen
+        .getByTestId("chat-composer-textarea")
+        .closest(".px-3")
       if (!container) throw new Error("Could not find paste zone")
 
       // Create clipboard event with image item
@@ -6530,7 +6666,7 @@ describe("SendMessage", () => {
     it("turns long pasted text into a Markdown attachment", async () => {
       renderSendMessage()
 
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
       const pastedText = `# Long Notes\n\n${"Detailed note. ".repeat(700)}`
       const pasteEvent = new Event("paste", {
         bubbles: true,
@@ -7228,7 +7364,7 @@ describe("SendMessage", () => {
       fireEvent.click(dismissButton)
 
       expect(screen.queryByText("You’re out of usage")).not.toBeInTheDocument()
-      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
+      expect(screen.getByTestId("chat-composer-textarea")).toBeInTheDocument()
       expect(screen.getByLabelText("Send message")).toBeDisabled()
     })
 
@@ -7243,7 +7379,9 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       expect(screen.getByText("You’re out of usage")).toBeInTheDocument()
-      expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
+      expect(
+        screen.queryByTestId("chat-composer-textarea")
+      ).not.toBeInTheDocument()
     })
 
     it("offers buy credits, BYOK, and plan-management CTAs for users without BYOK", () => {
@@ -7279,7 +7417,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       expect(screen.queryByText("You’re out of usage")).not.toBeInTheDocument()
-      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
+      expect(screen.getByTestId("chat-composer-textarea")).toBeInTheDocument()
     })
 
     it("does not block composer when Google AI Studio BYOK is enabled", () => {
@@ -7300,7 +7438,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       expect(screen.queryByText("You’re out of usage")).not.toBeInTheDocument()
-      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
+      expect(screen.getByTestId("chat-composer-textarea")).toBeInTheDocument()
     })
 
     it("does not let another provider key bypass billing for the selected model", () => {
@@ -7321,7 +7459,9 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       expect(screen.getByText("You’re out of usage")).toBeInTheDocument()
-      expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
+      expect(
+        screen.queryByTestId("chat-composer-textarea")
+      ).not.toBeInTheDocument()
     })
 
     it("hides the message input when the out-of-tokens card is shown", () => {
@@ -7329,7 +7469,9 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       // The textarea should not be rendered when showSalesPitch is true
-      expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
+      expect(
+        screen.queryByTestId("chat-composer-textarea")
+      ).not.toBeInTheDocument()
     })
   })
 
@@ -7356,7 +7498,7 @@ describe("SendMessage", () => {
   describe("textarea input", () => {
     it("calls setMessage when textarea value changes", () => {
       renderSendMessage()
-      const textarea = screen.getByTestId("message-textarea")
+      const textarea = screen.getByTestId("chat-composer-textarea")
 
       fireEvent.input(textarea, {
         target: { value: "new message text" },
@@ -7843,7 +7985,7 @@ describe("Temporary Chats composer text lifecycle", () => {
     mockMessage[1]("private chat draft")
     renderSendMessage()
     const textarea = screen.getByTestId(
-      "message-textarea"
+      "chat-composer-textarea"
     ) as HTMLTextAreaElement
 
     expect(textarea.value).toBe("private chat draft")
@@ -7866,7 +8008,7 @@ describe("Temporary Chats composer text lifecycle", () => {
     openTemporarySurface()
     renderSendMessage()
     const textarea = screen.getByTestId(
-      "message-textarea"
+      "chat-composer-textarea"
     ) as HTMLTextAreaElement
     expect(textarea).toHaveAttribute("placeholder", "Temporary message")
 
@@ -7887,7 +8029,7 @@ describe("Temporary Chats composer text lifecycle", () => {
     const surfaces = openTemporarySurface()
     renderSendMessage()
     const textarea = screen.getByTestId(
-      "message-textarea"
+      "chat-composer-textarea"
     ) as HTMLTextAreaElement
 
     // Let the mount-time autofocus burst (0/120/320ms) finish first, or it

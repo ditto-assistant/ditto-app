@@ -1,4 +1,5 @@
 import { toast } from "sonner-solid"
+import { useQueryClient } from "@tanstack/solid-query"
 import { useNavigate } from "@solidjs/router"
 import {
   type Accessor,
@@ -32,7 +33,6 @@ import NotificationsTabContent from "@/components/modals/Settings/NotificationsT
 import SecretsTabContent from "@/components/modals/Settings/SecretsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
-import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
 import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
 import CompaniesTabContent from "@/components/modals/Settings/CompaniesTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
@@ -213,8 +213,6 @@ function useSettingsContent(onTabChange: (tab: SettingsSurfaceTab) => void) {
         return <DittoCodeTabContent />
       case "models":
         return <ModelPreferencesModal />
-      case "memory":
-        return <MemoryControlsModal />
       case "voice":
         return <VoiceSettingsContent />
       case "storage":
@@ -270,7 +268,24 @@ export function SettingsSurfaceContent(props: {
   // user (the backend also 403s the create actions). Staff bypass is built into
   // useFeature (the backend grants all flags to verified @omniaura.ai).
   const features = useFeatures()
-  const visibleNavItems = createMemo(() => visibleSettingsNavItems(features))
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  // Query-cache projection keeps the Settings nav outside the app-root
+  // Suspense path during a features reset. Missing scope/cache fails closed.
+  const featureOn = (flag: string): boolean => {
+    const uid = user()?.uid
+    void features.dataUpdatedAt
+    if (!uid) return false
+    return (
+      queryClient.getQueryData<{ features: Record<string, boolean> }>([
+        "features",
+        uid,
+      ])?.features[flag] === true
+    )
+  }
+  const visibleNavItems = createMemo(() =>
+    visibleSettingsNavItems(features, featureOn)
+  )
   const activeTabIsVisible = (): boolean =>
     visibleNavItems().some((item) => item.id === activeTab())
   let settingsScrollRef: HTMLDivElement | undefined
@@ -284,7 +299,11 @@ export function SettingsSurfaceContent(props: {
   const settingsScrollPositions = createPersistedScrollPositions(
     "settings:scrollTop:"
   )
+  const nestedSettingsScrollPositions = createPersistedScrollPositions(
+    "settings:nestedScrollTop:"
+  )
   onCleanup(() => settingsScrollPositions.dispose())
+  onCleanup(() => nestedSettingsScrollPositions.dispose())
 
   createEffect(() => {
     const element = settingsScrollRef
@@ -294,6 +313,13 @@ export function SettingsSurfaceContent(props: {
       // programmatic resets it reverts), so this feed is safe to persist as-is.
       onRootMemoryChange: (scrollTop) =>
         settingsScrollPositions.set(untrack(activeTab), scrollTop),
+      onNestedMemoryChange: (key, scrollTop) =>
+        nestedSettingsScrollPositions.set(
+          `${untrack(activeTab)}:${key}`,
+          scrollTop
+        ),
+      getNestedScrollTop: (key) =>
+        nestedSettingsScrollPositions.get(`${untrack(activeTab)}:${key}`),
     })
     settingsScrollGuards = guards
     guards.restoreRootScroll(settingsScrollPositions.get(untrack(activeTab)))
@@ -471,9 +497,6 @@ export function SettingsSurfaceContent(props: {
                 <Match when={activeTab() === "models"}>
                   {content.tabContent("models")}
                 </Match>
-                <Match when={activeTab() === "memory"}>
-                  {content.tabContent("memory")}
-                </Match>
                 <Match when={activeTab() === "voice"}>
                   {content.tabContent("voice")}
                 </Match>
@@ -524,7 +547,11 @@ const SETTINGS_SCROLL_GUARD_SELECTOR = "[data-scroll-reset-guard]"
 
 function installSettingsScrollResetGuards(
   root: HTMLElement,
-  options: { onRootMemoryChange?: (scrollTop: number) => void } = {}
+  options: {
+    onRootMemoryChange?: (scrollTop: number) => void
+    onNestedMemoryChange?: (key: string, scrollTop: number) => void
+    getNestedScrollTop?: (key: string) => number
+  } = {}
 ) {
   const guards = new Map<
     HTMLElement,
@@ -545,15 +572,28 @@ function installSettingsScrollResetGuards(
 
     for (const element of nextElements) {
       if (!guards.has(element)) {
+        const key = element.dataset.scrollResetKey
         guards.set(
           element,
           installScrollResetGuard(
             element,
             element === root
               ? { onMemoryChange: options.onRootMemoryChange }
-              : undefined
+              : key
+                ? {
+                    onMemoryChange: (scrollTop) =>
+                      options.onNestedMemoryChange?.(key, scrollTop),
+                  }
+                : undefined
           )
         )
+        if (key) {
+          const savedScrollTop = options.getNestedScrollTop?.(key) ?? 0
+          if (savedScrollTop > 0) {
+            element.scrollTop = savedScrollTop
+            guards.get(element)?.remember(savedScrollTop)
+          }
+        }
       }
     }
   }
@@ -574,9 +614,12 @@ function installSettingsScrollResetGuards(
      * the tab content mounts and grows tall enough to scroll.
      */
     restoreRootScroll: (savedScrollTop: number) => {
-      for (const guard of guards.values()) {
-        guard.reset(0)
-      }
+      // Tab changes replace nested panel contents. Resetting every nested
+      // guard here calls its persistence callback with 0 before the outgoing
+      // element is removed, which erases the Models catalog position that we
+      // need when its keyed scroller mounts again. Only the root panel belongs
+      // to the incoming tab's scroll lifecycle.
+      guards.get(root)?.reset(0)
       const rootGuard = guards.get(root)
       if (savedScrollTop > 0 && rootGuard) {
         root.scrollTop = savedScrollTop

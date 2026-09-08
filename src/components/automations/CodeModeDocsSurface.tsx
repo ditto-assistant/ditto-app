@@ -1,10 +1,12 @@
 import { Code2 } from "lucide-solid"
-import { Component, createMemo } from "solid-js"
+import { Component, createEffect, createMemo, createSignal } from "solid-js"
 import type { AutomationTool } from "@/api/automations"
 import { Switch } from "@/components/ui/switch"
 import { useAutomationTools } from "@/hooks/useAutomations"
+import { useAuth } from "@/hooks/useAuth"
 import { useCodeModePreference } from "@/hooks/useCodeModePreference"
 import { msg, T, useT, Var } from "@/i18n"
+import { hasErrorStatus } from "@/types/errors"
 import { CodeModeReference } from "./CodeModeReference"
 
 // Number of connected tools above which the backend auto-enables Code Mode.
@@ -67,9 +69,33 @@ const CodeModeToggle: Component = () => {
 export const CodeModeDocsSurface: Component = () => {
   const t = useT()
   const toolsQuery = useAutomationTools()
-  const catalog = createMemo<AutomationTool[]>(() =>
-    toolsQuery.isPending ? [] : (toolsQuery.data?.tools ?? [])
+  const { user: authUser } = useAuth()
+  const [catalog, setCatalog] = createSignal<AutomationTool[]>()
+  let uid = authUser()?.uid
+  let lastData: typeof toolsQuery.data | undefined
+  let dataUID = uid
+  createEffect(() => {
+    const nextUID = authUser()?.uid
+    const error = toolsQuery.error
+    const data = toolsQuery.isSuccess && nextUID ? toolsQuery.data : undefined
+    if (!nextUID || nextUID !== uid) {
+      uid = nextUID
+      setCatalog(undefined)
+    }
+    if (!nextUID) return
+    if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+      setCatalog(undefined)
+      return
+    }
+    if (data === undefined || (data === lastData && nextUID !== dataUID)) return
+    lastData = data
+    dataUID = nextUID
+    setCatalog(() => data.tools)
+  })
+  const loading = createMemo(
+    () => catalog() === undefined && toolsQuery.isLoading
   )
+  const error = createMemo(() => catalog() === undefined && toolsQuery.isError)
 
   return (
     <section
@@ -98,9 +124,9 @@ export const CodeModeDocsSurface: Component = () => {
           </p>
           <CodeModeToggle />
           <CodeModeReference
-            catalog={catalog()}
-            loading={toolsQuery.isLoading}
-            error={toolsQuery.isError}
+            catalog={catalog() ?? []}
+            loading={loading()}
+            error={error()}
           />
         </div>
       </div>

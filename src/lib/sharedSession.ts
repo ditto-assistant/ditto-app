@@ -39,7 +39,7 @@ const RECENT_SIGN_IN_WINDOW_MS = 4 * 60_000
 const FIRST_PARTY_HOSTS = ["heyditto.ai", "localhost", "127.0.0.1"]
 
 /**
- * The cookie is scoped to `.heyditto.ai`, so only first-party web origins can
+ * Production cookies and environment-specific preview cookies support first-party origins. Only those origins can
  * carry it. Native shells keep their own Firebase sessions and preview hosts
  * on other domains cannot receive the cookie at all.
  */

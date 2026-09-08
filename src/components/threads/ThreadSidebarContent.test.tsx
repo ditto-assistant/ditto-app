@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+import { createSignal, type JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mockCreateOpenHandler = vi.fn(() => mockOpenNewThread)
@@ -10,6 +10,8 @@ const mockSetActiveThreadId = vi.fn()
 const mockUpdateThread = vi.fn()
 const mockRefetchThreads = vi.fn()
 const mockTrack = vi.fn()
+let readSidebarStateVersion: () => number = () => 0
+let refreshSidebarState: () => void = () => undefined
 
 const threadState = {
   activeThreadId: null as string | null,
@@ -141,7 +143,10 @@ vi.mock("@/hooks/useThreads", () => ({
     activeThreadId: () => threadState.activeThreadId,
     setActiveThreadId: mockSetActiveThreadId,
     setEditingSession: mockSetEditingSession,
-    sessions: () => threadState.sessions,
+    sessions: () => {
+      readSidebarStateVersion()
+      return threadState.sessions
+    },
     isPending: () => threadState.isPending,
     isLoading: () => threadState.isLoading,
     isFetching: () => threadState.isFetching,
@@ -184,6 +189,7 @@ vi.mock("@/hooks/useChatAgents", () => ({
       return false
     },
     get data() {
+      readSidebarStateVersion()
       return agentsState.agents ? { agents: agentsState.agents } : undefined
     },
   }),
@@ -245,6 +251,9 @@ const renderSidebar = (ui: () => SolidJSX.Element) => {
 
 describe("ThreadSidebarContent", () => {
   beforeEach(() => {
+    const [version, setVersion] = createSignal(0)
+    readSidebarStateVersion = version
+    refreshSidebarState = () => setVersion((current) => current + 1)
     // Folder open/closed choices persist in localStorage; start each case clean.
     try {
       localStorage.clear()
@@ -803,5 +812,211 @@ describe("ThreadSidebarContent", () => {
       agentId: "main",
       agentName: "Main Agent",
     })
+  })
+
+  it("preserves row nodes and visible order across background inference refreshes", async () => {
+    threadState.sessions = [
+      {
+        id: "external:a",
+        title: "Endpoint A",
+        type: "external",
+        updatedAt: "2026-09-04T12:00:00.000Z",
+      },
+      {
+        id: "external:b",
+        title: "Endpoint B",
+        type: "external",
+        updatedAt: "2026-09-04T11:00:00.000Z",
+      },
+    ]
+    renderSidebar(() => <ThreadSidebarContent />)
+
+    const endpointA = screen.getByRole("button", { name: "Endpoint A" })
+    const endpointB = screen.getByRole("button", { name: "Endpoint B" })
+    const endpointAMenu = screen.getAllByRole("button", {
+      name: "Agent actions",
+    })[0]
+    endpointAMenu.focus()
+
+    // A poll returns entirely new objects and newer activity for B. Metadata
+    // must refresh, but already-visible rows must neither move nor remount.
+    threadState.sessions = [
+      {
+        id: "external:b",
+        title: "Endpoint B refreshed",
+        type: "external",
+        updatedAt: "2026-09-04T14:00:00.000Z",
+      },
+      {
+        id: "external:a",
+        title: "Endpoint A refreshed",
+        type: "external",
+        updatedAt: "2026-09-04T13:00:00.000Z",
+      },
+      {
+        id: "external:c",
+        title: "Endpoint C",
+        type: "external",
+        updatedAt: "2026-09-04T15:00:00.000Z",
+      },
+    ]
+    refreshSidebarState()
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Endpoint A refreshed" })).toBe(
+        endpointA
+      )
+    )
+    const refreshedB = screen.getByRole("button", {
+      name: "Endpoint B refreshed",
+    })
+    const endpointC = screen.getByRole("button", { name: "Endpoint C" })
+    expect(refreshedB).toBe(endpointB)
+    expect(
+      endpointA.compareDocumentPosition(refreshedB) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      refreshedB.compareDocumentPosition(endpointC) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(screen.getAllByRole("button", { name: "Agent actions" })[0]).toBe(
+      endpointAMenu
+    )
+    expect(document.activeElement).toBe(endpointAMenu)
+
+    // Clicking is explicit user intent, so B may promote without remounting.
+    fireEvent.click(refreshedB)
+    await waitFor(() =>
+      expect(
+        refreshedB.compareDocumentPosition(endpointA) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+    )
+    expect(screen.getByRole("button", { name: "Endpoint B refreshed" })).toBe(
+      endpointB
+    )
+
+    // Removal cannot leave an effect-window where a retained ID resolves to an
+    // undefined session; the surviving rows keep their owners.
+    threadState.sessions = threadState.sessions.filter(
+      (session) => session.id !== "external:a"
+    )
+    refreshSidebarState()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Endpoint A refreshed" })
+      ).not.toBeInTheDocument()
+    )
+    expect(screen.getByRole("button", { name: "Endpoint B refreshed" })).toBe(
+      endpointB
+    )
+  })
+
+  it("does not rewrite canonical order when search temporarily hides rows", async () => {
+    threadState.sessions = [
+      {
+        id: "external:a",
+        title: "Endpoint A",
+        type: "external",
+        updatedAt: "2026-09-04T13:00:00.000Z",
+      },
+      {
+        id: "external:b",
+        title: "Endpoint B",
+        type: "external",
+        updatedAt: "2026-09-04T12:00:00.000Z",
+      },
+      {
+        id: "external:c",
+        title: "Endpoint C",
+        type: "external",
+        updatedAt: "2026-09-04T11:00:00.000Z",
+      },
+    ]
+    const [search, setSearch] = createSignal("")
+    renderSidebar(() => <ThreadSidebarContent searchFilter={search()} />)
+
+    const endpointB = screen.getByRole("button", { name: "Endpoint B" })
+    setSearch("Endpoint B")
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Endpoint A" })
+      ).not.toBeInTheDocument()
+    )
+    expect(screen.getByRole("button", { name: "Endpoint B" })).toBe(endpointB)
+
+    setSearch("")
+    const endpointA = await screen.findByRole("button", { name: "Endpoint A" })
+    const restoredB = screen.getByRole("button", { name: "Endpoint B" })
+    const endpointC = screen.getByRole("button", { name: "Endpoint C" })
+    expect(restoredB).toBe(endpointB)
+    expect(
+      endpointA.compareDocumentPosition(restoredB) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(
+      restoredB.compareDocumentPosition(endpointC) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+  })
+
+  it("moves rows across the pinned boundary while preserving their nodes", async () => {
+    threadState.sessions = [
+      {
+        id: "external:a",
+        title: "Endpoint A",
+        type: "external",
+        pinned: true,
+        updatedAt: "2026-09-04T13:00:00.000Z",
+      },
+      {
+        id: "external:b",
+        title: "Endpoint B",
+        type: "external",
+        pinned: true,
+        updatedAt: "2026-09-04T12:00:00.000Z",
+      },
+      {
+        id: "external:c",
+        title: "Endpoint C",
+        type: "external",
+        pinned: false,
+        updatedAt: "2026-09-04T11:00:00.000Z",
+      },
+    ]
+    renderSidebar(() => <ThreadSidebarContent />)
+
+    const endpointA = screen.getByRole("button", { name: "Endpoint A" })
+    const endpointB = screen.getByRole("button", { name: "Endpoint B" })
+    const endpointC = screen.getByRole("button", { name: "Endpoint C" })
+
+    threadState.sessions = threadState.sessions.map((session) =>
+      session.id === "external:a" ? { ...session, pinned: false } : session
+    )
+    refreshSidebarState()
+    await waitFor(() =>
+      expect(
+        endpointB.compareDocumentPosition(endpointA) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+    )
+    expect(screen.getByRole("button", { name: "Endpoint A" })).toBe(endpointA)
+
+    threadState.sessions = threadState.sessions.map((session) =>
+      session.id === "external:c" ? { ...session, pinned: true } : session
+    )
+    refreshSidebarState()
+    await waitFor(() =>
+      expect(
+        endpointC.compareDocumentPosition(endpointA) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+    )
+    expect(screen.getByRole("button", { name: "Endpoint C" })).toBe(endpointC)
+    expect(
+      endpointB.compareDocumentPosition(endpointC) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
   })
 })

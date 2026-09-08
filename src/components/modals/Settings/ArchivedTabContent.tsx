@@ -6,6 +6,7 @@ import {
 } from "@/components/v2/V2AppIcons"
 import {
   Component,
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -13,6 +14,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { toast } from "sonner-solid"
 import type { Session } from "@/api/sessions"
 import { SessionListSchema } from "@/api/sessions"
@@ -25,19 +27,24 @@ import {
   V2SettingsPage,
 } from "@/components/v2/V2SettingsPrimitives"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { hasErrorStatus } from "@/types/errors"
 
 const ArchivedTabContent: Component = () => {
   const t = useT()
   const [search, setSearch] = createSignal("")
   const { updateThread, deleteThread } = useThreads()
   const { showConfirmationDialog } = useConfirmationDialog()
-  const activeKgID = useActiveGraphKgID()
+  const activeGraph = useActiveGraphState()
+  const activeKgID = () =>
+    activeGraph().ready ? activeGraph().kgID : undefined
+  const { user } = useAuth()
   // Write actions (unarchive / delete-forever) must only show on a graph the
   // caller can write to. The list itself stays browsable on a read-only /
   // subscribed graph; only the mutating controls hide.
@@ -55,19 +62,42 @@ const ArchivedTabContent: Component = () => {
     enabled: () => activeKgID() !== undefined,
     staleTime: 60 * 1000,
     // No `fallback` here: it would resolve failures as an empty list and mask
-    // errors (isError would never fire). The archivedSessions memo guards
-    // isPending before reading .data, so no suspense risk.
+    // errors (isError would never fire). Retained rows avoid reading data while
+    // pending and keep the settled list mounted during a same-scope reload.
   })
 
-  const archivedSessions = createMemo(() => {
-    if (archivedQuery.isLoading || archivedQuery.isPending) return []
-    return archivedQuery.data?.items ?? []
+  const [archivedSessions, setArchivedSessions] = createStore<Session[]>([])
+  let retainedScope: string | undefined
+
+  createEffect(() => {
+    const userID = user()?.uid
+    const graph = activeGraph()
+    const scope =
+      userID === undefined ? undefined : `${userID}:${graph.alias || "main"}`
+
+    if (scope !== retainedScope) {
+      retainedScope = scope
+      setArchivedSessions(reconcile([], { key: "id" }))
+    }
+
+    if (
+      !scope ||
+      graph.status === "missing" ||
+      hasErrorStatus(archivedQuery.error, 401) ||
+      hasErrorStatus(archivedQuery.error, 403)
+    ) {
+      setArchivedSessions(reconcile([], { key: "id" }))
+    } else if (archivedQuery.isSuccess && archivedQuery.data) {
+      setArchivedSessions(
+        reconcile([...archivedQuery.data.items], { key: "id" })
+      )
+    }
   })
 
   const filteredSessions = createMemo(() => {
     const term = search().trim().toLowerCase()
-    if (!term) return archivedSessions()
-    return archivedSessions().filter((session) =>
+    if (!term) return archivedSessions
+    return archivedSessions.filter((session) =>
       session.title.toLowerCase().includes(term)
     )
   })
@@ -140,9 +170,7 @@ const ArchivedTabContent: Component = () => {
         <Switch>
           {/* Error state — gated on "nothing to show" so a failed background
                 refetch keeps the last-known list on screen. */}
-          <Match
-            when={archivedQuery.isError && archivedSessions().length === 0}
-          >
+          <Match when={archivedQuery.isError && archivedSessions.length === 0}>
             <ErrorState
               title={t(msg("Couldn't load archived agents"))}
               message={t(
@@ -153,13 +181,20 @@ const ArchivedTabContent: Component = () => {
               onRetry={() => archivedQuery.refetch()}
             />
           </Match>
-          <Match when={archivedQuery.isLoading || archivedQuery.isPending}>
+          {/* Skeleton only while nothing is on screen yet — a background
+              refetch must not blank the settled list (#2623). */}
+          <Match
+            when={
+              archivedSessions.length === 0 &&
+              (archivedQuery.isLoading || archivedQuery.isPending)
+            }
+          >
             <V2SettingsEmpty
               icon={<LoaderCircle class="h-5 w-5 animate-spin" />}
               title={<T>Loading archived agents</T>}
             />
           </Match>
-          <Match when={archivedSessions().length === 0}>
+          <Match when={archivedSessions.length === 0}>
             <V2SettingsEmpty
               icon={<ArchiveRestore class="h-5 w-5" />}
               title={<T>No archived agents</T>}

@@ -19,7 +19,6 @@ import {
   LayoutGrid,
   Lock,
   McpSettings,
-  MemorySettings,
   Models,
   UsageSettings,
   Users,
@@ -292,13 +291,6 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     aliases: ["ai", "llm", "claude", "openai", "gpt", "gemini"],
   },
   {
-    id: "memory",
-    label: msg("Memory"),
-    icon: <MemorySettings size={16} />,
-    section: "Privacy & Data",
-    aliases: ["memories", "remember", "recall", "context"],
-  },
-  {
     id: "voice",
     label: msg("Voice"),
     icon: <VoiceSettings size={16} />,
@@ -414,19 +406,24 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
 ]
 
+/**
+ * `featureOn` is injectable because Settings itself reads the flags off the
+ * query CACHE rather than `features.data`: a tracked `.data` read during a
+ * features reset registers the nav with the app-root Suspense owner and
+ * remounts the shell (#2628). Callers that are already inside a surface-level
+ * boundary can rely on the default guarded read.
+ */
 export const visibleSettingsNavItems = (
-  features: SettingsNavFeatureState
-): SettingsNavItem[] => {
-  const featureOn = (flag: string): boolean =>
+  features: SettingsNavFeatureState,
+  featureOn: (flag: string) => boolean = (flag) =>
     features.isLoading || features.isPending
       ? false
       : features.data?.features?.[flag] === true
-
-  return settingsNavItems().filter((item) => {
+): SettingsNavItem[] =>
+  settingsNavItems().filter((item) => {
     const flags = SETTINGS_TAB_FEATURE_FLAGS[item.id]
     return !flags || flags.some(featureOn)
   })
-}
 
 /**
  * Display label for a nav section heading. The `SettingsSection` union values

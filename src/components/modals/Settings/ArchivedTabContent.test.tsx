@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+import { createSignal, type JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import ArchivedTabContent from "./ArchivedTabContent"
 
@@ -10,6 +10,37 @@ const mocks = vi.hoisted(() => ({
   deleteThread: vi.fn(),
   showConfirmationDialog: vi.fn(),
   state: {
+    revision: (() => 0) as () => number,
+    userID: "user-a" as string | undefined,
+    graph: {
+      alias: "main",
+      kgID: "",
+      status: "main" as "main" | "resolved" | "loading" | "missing",
+      ready: true,
+    },
+    query: {
+      data: undefined as
+        | {
+            items: Array<{
+              id: string
+              title: string
+              type: "chat" | "external"
+              status: string
+              pinned: boolean
+              metadata: null
+              createdAt: string
+              updatedAt: string
+            }>
+            nextCursor: string
+          }
+        | undefined,
+      isSuccess: true,
+      isPending: false,
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: undefined as unknown,
+    },
     archivedItems: [] as Array<{
       id: string
       title: string
@@ -53,7 +84,19 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
+  useActiveGraphState: () => () => {
+    mocks.state.revision()
+    return mocks.state.graph
+  },
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => {
+      mocks.state.revision()
+      return mocks.state.userID ? { uid: mocks.state.userID } : undefined
+    },
+  }),
 }))
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -68,11 +111,30 @@ vi.mock("@/lib/analytics", () => ({
 
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
-    data: { items: mocks.state.archivedItems, nextCursor: "" },
-    isFetching: mocks.state.isFetching,
-    isLoading: mocks.state.isLoading,
-    isPending: mocks.state.isPending,
-    isError: mocks.state.isError,
+    get data() {
+      mocks.state.revision()
+      return mocks.state.query.data
+        ? { ...mocks.state.query.data, items: mocks.state.archivedItems }
+        : undefined
+    },
+    get isSuccess() {
+      return mocks.state.query.isSuccess
+    },
+    get isPending() {
+      return mocks.state.query.isPending
+    },
+    get isLoading() {
+      return mocks.state.query.isLoading
+    },
+    get isFetching() {
+      return mocks.state.query.isFetching
+    },
+    get isError() {
+      return mocks.state.query.isError
+    },
+    get error() {
+      return mocks.state.query.error
+    },
     refetch: vi.fn(),
   }),
 }))
@@ -90,10 +152,97 @@ describe("ArchivedTabContent", () => {
     mocks.updateThread.mockResolvedValue(undefined)
     mocks.deleteThread.mockResolvedValue(undefined)
     mocks.state.archivedItems = []
-    mocks.state.isFetching = false
-    mocks.state.isLoading = false
-    mocks.state.isPending = false
-    mocks.state.isError = false
+    const [revision, setRevision] = createSignal(0)
+    mocks.state.revision = revision
+    ;(mocks.state as typeof mocks.state & { refresh?: () => void }).refresh =
+      () => setRevision((value) => value + 1)
+    mocks.state.userID = "user-a"
+    Object.assign(mocks.state.graph, {
+      alias: "main",
+      kgID: "",
+      status: "main",
+      ready: true,
+    })
+    Object.assign(mocks.state.query, {
+      data: { items: mocks.state.archivedItems, nextCursor: "" },
+      isSuccess: true,
+      isPending: false,
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+      error: undefined,
+    })
+  })
+
+  it("retains keyed rows during same-scope pending and clears authoritative access loss", async () => {
+    mocks.state.archivedItems = [
+      {
+        id: "agent-1",
+        title: "Archive Audit",
+        type: "chat",
+        status: "archived",
+        pinned: false,
+        metadata: null,
+        createdAt: "2026-05-12T12:00:00.000Z",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+    const { refresh } = mocks.state as typeof mocks.state & {
+      refresh: () => void
+    }
+    render(() => <ArchivedTabContent />)
+    const original = screen.getByText("Archive Audit")
+
+    Object.assign(mocks.state.query, {
+      isSuccess: false,
+      isPending: true,
+      isLoading: true,
+      isFetching: true,
+      data: undefined,
+    })
+    refresh()
+    await waitFor(() =>
+      expect(screen.getByText("Archive Audit")).toBe(original)
+    )
+
+    mocks.state.archivedItems = [
+      { ...mocks.state.archivedItems[0]!, title: "Archive Audit renamed" },
+    ]
+    Object.assign(mocks.state.query, {
+      isSuccess: true,
+      isPending: false,
+      isLoading: false,
+      isFetching: false,
+      data: { items: mocks.state.archivedItems, nextCursor: "" },
+    })
+    refresh()
+    await waitFor(() =>
+      expect(screen.getByText("Archive Audit renamed")).toBe(original)
+    )
+
+    mocks.state.archivedItems = []
+    refresh()
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Archive Audit renamed")
+      ).not.toBeInTheDocument()
+    )
+
+    mocks.state.archivedItems = [
+      { ...mocks.state.query.data!.items[0]!, title: "Revoked Archive" },
+    ]
+    refresh()
+    await screen.findByText("Revoked Archive")
+
+    Object.assign(mocks.state.query, {
+      isSuccess: false,
+      isError: true,
+      error: new Error("HTTP 403 Forbidden"),
+    })
+    refresh()
+    await waitFor(() =>
+      expect(screen.queryByText("Revoked Archive")).not.toBeInTheDocument()
+    )
   })
 
   it("keeps search available alongside the instructional empty state", () => {
@@ -115,8 +264,13 @@ describe("ArchivedTabContent", () => {
   })
 
   it("does not announce an empty archive while archived agents are loading", () => {
-    mocks.state.isLoading = true
-    mocks.state.isPending = true
+    Object.assign(mocks.state.query, {
+      isSuccess: false,
+      isPending: true,
+      isLoading: true,
+      isFetching: true,
+      data: undefined,
+    })
 
     render(() => <ArchivedTabContent />)
 

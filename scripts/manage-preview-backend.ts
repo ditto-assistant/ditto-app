@@ -1,3 +1,17 @@
+/**
+ * Drive the ephemeral-preview coordinator on prod-2 from CI.
+ *
+ *   bun scripts/manage-preview-backend.ts deploy|link|destroy
+ *       Frontend PR preview (`pr-N`): PR_NUMBER, PR_TITLE ([backend:...]),
+ *       PREVIEW_URL for link.
+ *
+ *   bun scripts/manage-preview-backend.ts deploy|status|destroy --kind backend
+ *       Backend-only preview (`be-N`) for backend PR N: BACKEND_PR,
+ *       BACKEND_BRANCH (deploy), optional BACKEND_SHA. `PREVIEW_KIND=backend`
+ *       is equivalent to `--kind backend`. There is no frontend to link.
+ *
+ * Both need DITTOBOX_SSH_KEY. Outputs go to GITHUB_OUTPUT when set.
+ */
 import { spawnSync } from "node:child_process"
 import {
   appendFileSync,
@@ -8,110 +22,309 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { parseBackendSelection, previewAPIURL } from "./preview-backend"
+import {
+  aliasAPIURL,
+  aliasLane,
+  backendPreviewAPIURL,
+  backendPreviewName,
+  backendPreviewShareURL,
+  isValidBackendBranch,
+  parseBackendSelection,
+  previewAPIURL,
+  type PreviewKind,
+  probeLane,
+  stagingAppLoginURL,
+} from "./preview-backend"
+
+import { verifyUnifiedLink } from "./preview-services"
 
 const action = process.argv[2]
-const pr = Number(process.env.PR_NUMBER)
-previewAPIURL(pr)
-const selection = parseBackendSelection(process.env.PR_TITLE ?? "")
-if (action === "deploy" && selection.kind === "alias") {
+
+function resolvePreviewKind(): PreviewKind {
+  const flag = process.argv.indexOf("--kind")
+  const kind =
+    (flag >= 0 ? process.argv[flag + 1] : process.env.PREVIEW_KIND) ??
+    "frontend"
+  if (kind !== "frontend" && kind !== "backend")
+    throw new Error("Unsupported preview kind: " + kind)
+  return kind
+}
+
+/**
+ * The contract the workflow reads: which backend the frontend is built against,
+ * where it lives, and whether that backend can mint QA logins.
+ */
+function emitSelection(outputs: Record<string, string>) {
   if (!process.env.GITHUB_OUTPUT) throw new Error("Missing GITHUB_OUTPUT")
   appendFileSync(
     process.env.GITHUB_OUTPUT,
-    "backend_alias=" + selection.value + "\nkind=alias\n"
+    Object.entries(outputs)
+      .map(([key, value]) => key + "=" + value + "\n")
+      .join("")
   )
+}
+
+function summarize(text: string) {
+  process.stderr.write(text + "\n")
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, text + "\n\n")
+  }
+}
+
+interface Manifest {
+  status?: string
+  api_url?: string
+  share_url?: string
+  sha?: string
+  branch?: string
+  snapshot?: unknown
+  [key: string]: unknown
+}
+
+/**
+ * One round trip to the coordinator. The request is JSON on stdin, never
+ * interpolated into a remote shell command, because PR titles and branch
+ * names are attacker-controlled text.
+ */
+function callPreviewHost(request: Record<string, unknown>): Manifest {
+  if (!process.env.DITTOBOX_SSH_KEY)
+    throw new Error("DITTOBOX_SSH_KEY is required")
+  const temp = mkdtempSync(join(tmpdir(), "ditto-preview-"))
+  try {
+    const key = join(temp, "key")
+    const knownHosts = join(temp, "known_hosts")
+    writeFileSync(key, process.env.DITTOBOX_SSH_KEY + "\n", { mode: 0o600 })
+    writeFileSync(
+      knownHosts,
+      readFileSync(new URL("./preview-known-hosts", import.meta.url)),
+      { mode: 0o600 }
+    )
+    const result = spawnSync(
+      "ssh",
+      [
+        "-i",
+        key,
+        "-o",
+        "IdentitiesOnly=yes",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "StrictHostKeyChecking=yes",
+        "-o",
+        "UserKnownHostsFile=" + knownHosts,
+        "deploy@88.99.56.60",
+        "sudo -n /usr/bin/python3 /opt/ditto/preview/previewctl.py",
+      ],
+      {
+        input: JSON.stringify(request),
+        encoding: "utf8",
+        timeout: 3_600_000,
+        maxBuffer: 16 * 1024 * 1024,
+      }
+    )
+    if (result.stderr) process.stderr.write(result.stderr)
+    if (result.status !== 0) throw new Error("Preview host operation failed")
+    return JSON.parse(result.stdout) as Manifest
+  } finally {
+    rmSync(temp, { recursive: true, force: true })
+  }
+}
+
+/** Backend-only preview: `be-<backend PR>` with no frontend build or link. */
+function runBackendPreview() {
+  if (action !== "deploy" && action !== "status" && action !== "destroy")
+    throw new Error(
+      "Unsupported backend preview action (deploy|status|destroy)"
+    )
+  const pr = Number(process.env.BACKEND_PR)
+  const name = backendPreviewName(pr)
+  const expected = backendPreviewAPIURL(pr)
+  const branch = process.env.BACKEND_BRANCH ?? ""
+  const sha = process.env.BACKEND_SHA ?? ""
+  if (action === "deploy") {
+    if (!isValidBackendBranch(branch))
+      throw new Error(
+        "BACKEND_BRANCH is required for deploy and must be a branch name"
+      )
+    if (sha && !/^[0-9a-f]{7,40}$/.test(sha))
+      throw new Error("BACKEND_SHA must be a hex commit id")
+  }
+  const manifest = callPreviewHost({
+    action,
+    kind: "backend",
+    pr,
+    ...(action === "deploy" ? { branch, ...(sha ? { sha } : {}) } : {}),
+  })
+  if (action === "deploy") {
+    if (manifest.status !== "ready" || manifest.api_url !== expected)
+      throw new Error("Preview host did not return the expected healthy API")
+  }
+  const outputs = {
+    kind: "backend",
+    preview: name,
+    backend_pr: String(pr),
+    backend_branch: String(manifest.branch ?? branch),
+    backend_sha: String(manifest.sha ?? sha),
+    api_url: expected,
+    share_url: String(manifest.share_url ?? backendPreviewShareURL(pr)),
+    login_url: stagingAppLoginURL(expected),
+    scope: "be" + pr,
+    status: String(
+      manifest.status ?? (action === "destroy" ? "destroyed" : "")
+    ),
+    mint: action === "deploy" ? "true" : "false",
+  }
+  if (process.env.GITHUB_OUTPUT) emitSelection(outputs)
+  if (action === "status") process.stdout.write(JSON.stringify(manifest) + "\n")
+  if (action === "deploy") {
+    summarize(
+      "Backend preview " +
+        name +
+        ": " +
+        expected +
+        "\n\nBackend branch: " +
+        outputs.backend_branch +
+        "\n\nBackend commit: " +
+        outputs.backend_sha +
+        "\n\nShare: " +
+        outputs.share_url +
+        "\n\nOpen: " +
+        outputs.login_url +
+        "\n\nSnapshot: " +
+        JSON.stringify(manifest.snapshot)
+    )
+  } else {
+    summarize("Backend preview " + name + " " + action + ": " + outputs.status)
+  }
+}
+
+if (resolvePreviewKind() === "backend") {
+  runBackendPreview()
+  process.exit(0)
+}
+
+const pr = Number(process.env.PR_NUMBER)
+previewAPIURL(pr)
+const selection = parseBackendSelection(process.env.PR_TITLE ?? "")
+
+const PRODUCTION_OUTPUTS = {
+  backend_alias: "prod",
+  kind: "alias",
+  api_url: aliasAPIURL("prod"),
+  backend_label: "production",
+  backend_sha: "",
+  mint: "false",
+}
+
+if (action === "deploy" && selection.kind === "alias") {
+  const lane = aliasLane(selection.value)
+  if (lane === null) {
+    emitSelection(PRODUCTION_OUTPUTS)
+    process.exit(0)
+  }
+  const health = await probeLane(lane)
+  if (!health.ready) {
+    // An explicitly pinned lane must never be silently swapped for production.
+    if (!selection.implicit) {
+      throw new Error(
+        "Backend " + selection.value + " is not serving: " + health.detail
+      )
+    }
+    summarize(
+      "QA lane staging-" +
+        lane +
+        " is unavailable (" +
+        health.detail +
+        "); building against production without test accounts. " +
+        "Deploy the lane from backend main, or pin a backend with a [backend:...] title marker."
+    )
+    emitSelection(PRODUCTION_OUTPUTS)
+    process.exit(0)
+  }
+  const laneName = "staging-" + lane
+  const label =
+    (selection.value === laneName
+      ? laneName
+      : selection.value + " (" + laneName + ")") +
+    (health.commit ? " @ " + health.commit.slice(0, 7) : "")
+  emitSelection({
+    backend_alias: selection.value,
+    kind: "alias",
+    api_url: aliasAPIURL(selection.value),
+    backend_label: label,
+    backend_sha: health.commit ?? "",
+    mint: "true",
+  })
+  summarize("Backend: " + label + " at " + aliasAPIURL(selection.value))
   process.exit(0)
 }
 if (action !== "deploy" && action !== "link" && action !== "destroy") {
   throw new Error("Unsupported preview action")
 }
+// Production has nothing to link, and the shared QA lane must not be relinked
+// per PR: link rewrites APP_BASE_URL and restarts the lane every frontend
+// preview would fight over it.
 if (
   action === "link" &&
   selection.kind === "alias" &&
-  (selection.value === "prod" || selection.value === "production")
+  (aliasLane(selection.value) === null || selection.value === "qa")
 )
   process.exit(0)
-if (!process.env.DITTOBOX_SSH_KEY)
-  throw new Error("DITTOBOX_SSH_KEY is required")
-const temp = mkdtempSync(join(tmpdir(), "ditto-preview-"))
-try {
-  const key = join(temp, "key")
-  const knownHosts = join(temp, "known_hosts")
-  writeFileSync(key, process.env.DITTOBOX_SSH_KEY + "\n", { mode: 0o600 })
-  writeFileSync(
-    knownHosts,
-    readFileSync(new URL("./preview-known-hosts", import.meta.url)),
-    { mode: 0o600 }
-  )
-  const request = {
-    action,
-    ...(action === "link" && selection.kind === "alias"
-      ? {
-          lane:
-            selection.value === "staging"
-              ? 4
-              : Number(selection.value.replace("staging-", "")),
-        }
-      : { pr }),
-    ...(action === "deploy" ? { branch: selection.value } : {}),
-    ...(action === "link" ? { url: process.env.PREVIEW_URL } : {}),
+const serviceArtifacts =
+  action === "link" && process.env.PREVIEW_SERVICES_FILE
+    ? JSON.parse(readFileSync(process.env.PREVIEW_SERVICES_FILE, "utf8"))
+    : undefined
+if (
+  serviceArtifacts &&
+  !/^[a-f0-9]{40}$/.test(process.env.PREVIEW_HEAD_SHA ?? "")
+)
+  throw new Error("Exact app head SHA required for unified service linking")
+const request = {
+  action,
+  ...(action === "link" && selection.kind === "alias"
+    ? { lane: aliasLane(selection.value) }
+    : { pr }),
+  ...(action === "deploy" ? { branch: selection.value } : {}),
+  ...(action === "link" ? { url: process.env.PREVIEW_URL } : {}),
+  ...(serviceArtifacts
+    ? {
+        services: {
+          ...serviceArtifacts,
+          app: {
+            url: process.env.PREVIEW_URL,
+            sha: process.env.PREVIEW_HEAD_SHA,
+          },
+        },
+      }
+    : {}),
+}
+const manifest = callPreviewHost(request)
+if (action === "link" && request.services)
+  verifyUnifiedLink(pr, request.services, manifest)
+if (action === "deploy") {
+  const expected = previewAPIURL(pr)
+  if (manifest.status !== "ready" || manifest.api_url !== expected) {
+    throw new Error("Preview host did not return the expected healthy API")
   }
-  // PR text is JSON on stdin, never interpolated into a remote shell command.
-  const result = spawnSync(
-    "ssh",
-    [
-      "-i",
-      key,
-      "-o",
-      "IdentitiesOnly=yes",
-      "-o",
-      "BatchMode=yes",
-      "-o",
-      "StrictHostKeyChecking=yes",
-      "-o",
-      "UserKnownHostsFile=" + knownHosts,
-      "deploy@88.99.56.60",
-      "sudo -n /usr/bin/python3 /opt/ditto/preview/previewctl.py",
-    ],
-    {
-      input: JSON.stringify(request),
-      encoding: "utf8",
-      timeout: 3_600_000,
-      maxBuffer: 16 * 1024 * 1024,
-    }
-  )
-  if (result.stderr) process.stderr.write(result.stderr)
-  if (result.status !== 0) throw new Error("Preview host operation failed")
-  const manifest = JSON.parse(result.stdout)
-  if (action === "deploy") {
-    const expected = previewAPIURL(pr)
-    if (manifest.status !== "ready" || manifest.api_url !== expected) {
-      throw new Error("Preview host did not return the expected healthy API")
-    }
-    if (!process.env.GITHUB_OUTPUT) throw new Error("Missing GITHUB_OUTPUT")
+  emitSelection({
+    backend_alias: expected,
+    kind: "branch",
+    backend_branch: selection.value,
+    backend_sha: String(manifest.sha ?? ""),
+    api_url: expected,
+    backend_label: selection.value,
+    mint: "true",
+  })
+  if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(
-      process.env.GITHUB_OUTPUT,
-      "backend_alias=" +
+      process.env.GITHUB_STEP_SUMMARY,
+      "Backend preview: " +
         expected +
-        "\nkind=branch\nbackend_branch=" +
-        selection.value +
-        "\nbackend_sha=" +
-        String(manifest.sha ?? "") +
+        "\n\nBackend commit: " +
+        manifest.sha +
+        "\n\nSnapshot: " +
+        JSON.stringify(manifest.snapshot) +
         "\n"
     )
-    if (process.env.GITHUB_STEP_SUMMARY) {
-      appendFileSync(
-        process.env.GITHUB_STEP_SUMMARY,
-        "Backend preview: " +
-          expected +
-          "\n\nBackend commit: " +
-          manifest.sha +
-          "\n\nSnapshot: " +
-          JSON.stringify(manifest.snapshot) +
-          "\n"
-      )
-    }
   }
-} finally {
-  rmSync(temp, { recursive: true, force: true })
 }

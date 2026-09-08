@@ -73,6 +73,7 @@ import { getSubscriptionTiers } from "@/api/subscriptions"
 import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
+import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { ContextMentionText } from "@/components/ContextMentionText"
@@ -187,6 +188,7 @@ import {
 import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import {
   chatAppProviderIsSelected,
@@ -242,6 +244,7 @@ import { useComposioApps } from "@/hooks/useComposioApps"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
 import { useMCPServersList } from "@/hooks/useMCPServers"
+import type { MCPServer } from "@/api/mcpServers"
 import {
   activeComposerContextMentions,
   activeContextMentions,
@@ -1396,7 +1399,20 @@ export default function SendMessage(props: SendMessageProps) {
   // every New Chat mount, so an isLoading-only guard let the idle-pending
   // `.data` read suspend the app-root <Suspense> and remount the shell. Guard
   // with isPending. (#1845)
+  let retainedMentionScope = ""
+  let retainedMentionItems: MentionOption[] = []
   const mentionItems = createMemo<MentionOption[]>(() => {
+    const scope = `${authUser()?.uid ?? ""}\0${activeGraph().kgID}\0${
+      activeThreadId() ?? MAIN_SESSION_ID
+    }`
+    if (!mentionActive()) {
+      if (retainedMentionScope !== scope) {
+        retainedMentionScope = scope
+        retainedMentionItems = []
+      }
+      return retainedMentionItems
+    }
+
     const nativeGitHubConnected =
       githubStatus.status === "success" && !!githubStatus.data?.connected
     const connectedApps =
@@ -1463,26 +1479,33 @@ export default function SendMessage(props: SendMessageProps) {
         ]
       : []
     const apps = [...githubApp, ...googleWorkspaceApp, ...connectedApps]
-    const servers =
+    // React to successful cache revisions without reading Solid Query's data
+    // resource under the app-root Suspense owner.
+    void mcpServers.dataUpdatedAt
+    const cachedMCPServers =
       mcpServers.status !== "success"
         ? []
-        : mcpServers.data.servers
-            .filter((server) => server.enabled)
-            .map((server) => {
-              const token = mcpServerMentionToken(server.name, server.id)
-              return {
-                key: `mcp:${server.id}`,
-                kind: "mcp_server" as const,
-                label: server.name,
-                detail: server.description?.trim() || "Connected MCP server",
-                token,
-                contextMention: {
-                  type: "mcp_server" as const,
-                  id: server.id,
-                  token,
-                },
-              }
-            })
+        : (queryClient.getQueryData<{ servers: MCPServer[] }>([
+            "mcpServers",
+            authUser()?.uid,
+          ])?.servers ?? [])
+    const servers = cachedMCPServers
+      .filter((server) => server.enabled)
+      .map((server) => {
+        const token = mcpServerMentionToken(server.name, server.id)
+        return {
+          key: `mcp:${server.id}`,
+          kind: "mcp_server" as const,
+          label: server.name,
+          detail: server.description?.trim() || "Connected MCP server",
+          token,
+          contextMention: {
+            type: "mcp_server" as const,
+            id: server.id,
+            token,
+          },
+        }
+      })
     const repos =
       githubRepos.isPending || githubRepos.status !== "success"
         ? []
@@ -1532,7 +1555,9 @@ export default function SendMessage(props: SendMessageProps) {
                 contextMention: { type: "artifact", id: file.id, token },
               }
             })
-    return [...files, ...apps, ...servers, ...repos]
+    retainedMentionScope = scope
+    retainedMentionItems = [...files, ...apps, ...servers, ...repos]
+    return retainedMentionItems
   })
 
   const mentionFiltered = createMemo(() => {
@@ -4930,6 +4955,11 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
+    // Home/End must edit text, not scroll: on Apple platforms the native
+    // binding scrolls to the top/bottom of the document, which chains out of
+    // the composer and pages the chat feed instead of moving the caret.
+    if (handleLineBoundaryKeyDown(e)) return
+
     if (
       e.key === "Backspace" &&
       e.currentTarget instanceof HTMLTextAreaElement &&
@@ -6154,6 +6184,22 @@ export default function SendMessage(props: SendMessageProps) {
                   </Show>
                 </div>
               </Show>
+              <div class="flex flex-wrap gap-2" aria-label="Attached files">
+                <For
+                  each={activeComposerContextMentions(
+                    message(),
+                    composerMentions()
+                  ).filter(({ mention }) => mention.type === "artifact")}
+                >
+                  {(item) => (
+                    <ArtifactMentionPreview
+                      id={item.mention.id}
+                      label={item.displayToken.slice(1)}
+                      showFile
+                    />
+                  )}
+                </For>
+              </div>
               <div class="composer-message-box-row relative w-full mb-2">
                 <Suspense fallback={null}>
                   <RepoMentionPopover

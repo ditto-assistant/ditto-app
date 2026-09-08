@@ -1,5 +1,12 @@
 import {
-  Dialog as DialogPrimitive,
+  CloseButton as DialogCloseButtonPrimitive,
+  Content as DialogContentPrimitive,
+  Description as DialogDescriptionPrimitive,
+  Overlay as DialogOverlayPrimitive,
+  Portal as DialogPortalPrimitive,
+  Root as DialogRoot,
+  Title as DialogTitlePrimitive,
+  Trigger as DialogTriggerPrimitive,
   useDialogContext,
 } from "@kobalte/core/dialog"
 import { XIcon } from "lucide-solid"
@@ -20,22 +27,25 @@ const DEFAULT_DIALOG_PORTAL_MOUNT = () =>
 
 const DIALOG_MODAL_Z_INDEX = 50
 
-function Dialog(props: ComponentProps<typeof DialogPrimitive>) {
-  // Pass all props directly to DialogPrimitive - it handles children internally
-  return <DialogPrimitive data-slot="dialog" {...props} />
+function Dialog(props: ComponentProps<typeof DialogRoot>) {
+  // Use stable subpath exports rather than Kobalte's mutable compound namespace.
+  // Loading AlertDialog from the root barrel assigns AlertDialog.Content onto the
+  // shared root function in Kobalte 0.13, which otherwise turns ordinary dialogs
+  // into alert dialogs depending on module evaluation order.
+  return <DialogRoot data-slot="dialog" {...props} />
 }
 
 function DialogTrigger({
   ...props
-}: ComponentProps<typeof DialogPrimitive.Trigger>) {
-  return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />
+}: ComponentProps<typeof DialogTriggerPrimitive>) {
+  return <DialogTriggerPrimitive data-slot="dialog-trigger" {...props} />
 }
 
 function DialogPortal({
   ...props
-}: ComponentProps<typeof DialogPrimitive.Portal>) {
+}: ComponentProps<typeof DialogPortalPrimitive>) {
   return (
-    <DialogPrimitive.Portal
+    <DialogPortalPrimitive
       data-slot="dialog-portal"
       mount={DEFAULT_DIALOG_PORTAL_MOUNT()}
       {...props}
@@ -45,14 +55,14 @@ function DialogPortal({
 
 function DialogClose({
   ...props
-}: ComponentProps<typeof DialogPrimitive.CloseButton>) {
-  return <DialogPrimitive.CloseButton data-slot="dialog-close" {...props} />
+}: ComponentProps<typeof DialogCloseButtonPrimitive>) {
+  return <DialogCloseButtonPrimitive data-slot="dialog-close" {...props} />
 }
 
-function DialogOverlay(props: ComponentProps<typeof DialogPrimitive.Overlay>) {
+function DialogOverlay(props: ComponentProps<typeof DialogOverlayPrimitive>) {
   const [local, rest] = splitProps(props, ["class"])
   return (
-    <DialogPrimitive.Overlay
+    <DialogOverlayPrimitive
       data-slot="dialog-overlay"
       class={cn(
         "data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 fixed inset-0 z-50 bg-background/80",
@@ -64,7 +74,7 @@ function DialogOverlay(props: ComponentProps<typeof DialogPrimitive.Overlay>) {
 }
 
 function DialogContent(
-  props: ComponentProps<typeof DialogPrimitive.Content> & {
+  props: ComponentProps<typeof DialogContentPrimitive> & {
     children?: JSX.Element
     class?: string
     forceMount?: boolean
@@ -90,15 +100,15 @@ function DialogContent(
   })
 
   return (
-    <DialogPrimitive.Portal
+    <DialogPortalPrimitive
       data-slot="dialog-portal"
       mount={DEFAULT_DIALOG_PORTAL_MOUNT()}
     >
-      <DialogPrimitive.Overlay
+      <DialogOverlayPrimitive
         data-slot="dialog-overlay"
         class="data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 fixed inset-0 z-50 bg-background/80"
       />
-      <DialogPrimitive.Content
+      <DialogContentPrimitive
         ref={(element) => {
           if (typeof local.ref === "function") {
             local.ref(element)
@@ -116,7 +126,7 @@ function DialogContent(
       >
         {local.children}
         {!local.hideCloseButton && (
-          <DialogPrimitive.CloseButton
+          <DialogCloseButtonPrimitive
             class="ring-offset-background focus:ring-ring data-[expanded]:bg-accent data-[expanded]:text-muted-foreground absolute right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 z-30"
             style={{ top: "calc(1rem + env(safe-area-inset-top, 0px))" }}
           >
@@ -124,10 +134,10 @@ function DialogContent(
             <span class="sr-only">
               <T>Close</T>
             </span>
-          </DialogPrimitive.CloseButton>
+          </DialogCloseButtonPrimitive>
         )}
-      </DialogPrimitive.Content>
-    </DialogPrimitive.Portal>
+      </DialogContentPrimitive>
+    </DialogPortalPrimitive>
   )
 }
 
@@ -156,10 +166,10 @@ function DialogFooter(props: ComponentProps<"div">) {
   )
 }
 
-function DialogTitle(props: ComponentProps<typeof DialogPrimitive.Title>) {
+function DialogTitle(props: ComponentProps<typeof DialogTitlePrimitive>) {
   const [local, rest] = splitProps(props, ["class"])
   return (
-    <DialogPrimitive.Title
+    <DialogTitlePrimitive
       data-slot="dialog-title"
       class={cn("text-lg leading-none font-semibold", local.class)}
       {...rest}
@@ -168,11 +178,11 @@ function DialogTitle(props: ComponentProps<typeof DialogPrimitive.Title>) {
 }
 
 function DialogDescription(
-  props: ComponentProps<typeof DialogPrimitive.Description>
+  props: ComponentProps<typeof DialogDescriptionPrimitive>
 ) {
   const [local, rest] = splitProps(props, ["class"])
   return (
-    <DialogPrimitive.Description
+    <DialogDescriptionPrimitive
       data-slot="dialog-description"
       class={cn("text-muted-foreground text-sm", local.class)}
       {...rest}

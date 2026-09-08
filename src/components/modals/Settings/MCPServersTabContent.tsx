@@ -12,7 +12,7 @@ import {
 } from "@/components/v2/V2AppIcons"
 import {
   Component,
-  createMemo,
+  createEffect,
   createSignal,
   For,
   Match,
@@ -21,6 +21,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { CreateMCPServerRequest, MCPServer } from "@/api/mcpServers"
 import { Button } from "@/components/ui/button"
@@ -48,6 +49,7 @@ import {
 import { track } from "@/lib/analytics"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { cn } from "@/lib/utils"
+import { hasErrorStatus } from "@/types/errors"
 
 function formatDate(date: Date): string {
   // Wrap in new Date() to unwrap SolidJS store proxies —
@@ -71,11 +73,44 @@ const ServerRow: Component<{
   isExpanded: boolean
 }> = (props) => {
   const t = useT()
-  const toolsQuery = createMemo(() => {
-    if (props.isExpanded && props.server.enabled) {
-      return useMCPServerTools(props.server.id)
+  const auth = useAuth()
+  const queryClient = useQueryClient()
+  const toolsQuery = useMCPServerTools(
+    props.server.id,
+    () => props.isExpanded && props.server.enabled
+  )
+  const [toolRecords, setToolRecords] = createStore<{
+    items: Array<{ name: string; description?: string }>
+  }>({ items: [] })
+  const [toolsResolved, setToolsResolved] = createSignal(false)
+  const tools = () => toolRecords.items
+  let toolsUID = auth.user()?.uid
+
+  // Query resets clear TanStack's data while refetching. Keep this row's
+  // resolved tool records until the same account receives a settled result.
+  createEffect(() => {
+    const uid = auth.user()?.uid
+    void toolsQuery.dataUpdatedAt
+    const error = toolsQuery.error
+    if (
+      !uid ||
+      uid !== toolsUID ||
+      hasErrorStatus(error, 401) ||
+      hasErrorStatus(error, 403)
+    ) {
+      toolsUID = uid
+      setToolRecords("items", [])
+      setToolsResolved(false)
+      if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+        return
     }
-    return null
+    const next = queryClient.getQueryData<{
+      tools: Array<{ name: string; description?: string }>
+    }>(["mcpServerTools", props.server.id, uid])
+    if (next !== undefined) {
+      setToolRecords("items", reconcile(next.tools, { key: "name" }))
+      setToolsResolved(true)
+    }
   })
 
   const configSummary = () => {
@@ -248,57 +283,52 @@ const ServerRow: Component<{
         </div>
       </Show>
 
-      <Show when={props.server.enabled && toolsQuery()}>
-        {(query) => (
-          <div class="mt-3">
-            <div class="text-xs font-medium mb-1">
-              <T>Available Tools:</T>
-            </div>
-            <Switch>
-              <Match when={query().isLoading || query().isPending}>
-                <Skeleton class="h-8 w-full" />
-              </Match>
-              <Match when={query().error}>
-                <div class="text-xs text-destructive">
-                  <T>Failed to load tools</T>
-                </div>
-              </Match>
-              <Match
-                when={
-                  !query().isLoading &&
-                  !query().isPending &&
-                  query().data?.tools
+      <Show when={props.server.enabled}>
+        <div class="mt-3">
+          <div class="text-xs font-medium mb-1">
+            <T>Available Tools:</T>
+          </div>
+          <Switch>
+            <Match
+              when={
+                (toolsQuery.isLoading || toolsQuery.isPending) &&
+                !toolsResolved()
+              }
+            >
+              <Skeleton class="h-8 w-full" />
+            </Match>
+            <Match when={toolsQuery.error && !toolsResolved()}>
+              <div class="text-xs text-destructive">
+                <T>Failed to load tools</T>
+              </div>
+            </Match>
+            <Match when={toolsResolved()}>
+              <Show
+                when={tools().length > 0}
+                fallback={
+                  <div class="text-xs text-muted-foreground">
+                    <T>No tools available</T>
+                  </div>
                 }
               >
-                {(tools) => (
-                  <Show
-                    when={tools().length > 0}
-                    fallback={
-                      <div class="text-xs text-muted-foreground">
-                        <T>No tools available</T>
-                      </div>
-                    }
-                  >
-                    <div class="space-y-1">
-                      <For each={tools()}>
-                        {(tool) => (
-                          <div class="text-xs bg-background rounded px-2 py-1">
-                            <div class="font-mono">{tool.name}</div>
-                            <Show when={tool.description}>
-                              <div class="text-muted-foreground mt-0.5">
-                                {tool.description}
-                              </div>
-                            </Show>
+                <div class="space-y-1">
+                  <For each={tools()}>
+                    {(tool) => (
+                      <div class="text-xs bg-background rounded px-2 py-1">
+                        <div class="font-mono">{tool.name}</div>
+                        <Show when={tool.description}>
+                          <div class="text-muted-foreground mt-0.5">
+                            {tool.description}
                           </div>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-                )}
-              </Match>
-            </Switch>
-          </div>
-        )}
+                        </Show>
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </Show>
+            </Match>
+          </Switch>
+        </div>
       </Show>
     </V2SettingsDisclosure>
   )
@@ -617,15 +647,55 @@ const MCPServersTabContent: Component = () => {
   const [expandedServerId, setExpandedServerId] = createSignal<string | null>(
     null
   )
+  const [serverRecords, setServerRecords] = createStore<{
+    items: MCPServer[]
+  }>({ items: [] })
+  const [serversResolved, setServersResolved] = createSignal(false)
+  const servers = () => serverRecords.items
+  let serversUID = auth.user()?.uid
+
+  // Keep the mounted rows and their expanded editor stable through warm query
+  // resets. Read the exact authenticated cache in an effect, never from a
+  // render-time projection that turns pending data into an empty list.
+  createEffect(() => {
+    const uid = auth.user()?.uid
+    void serversQuery.dataUpdatedAt
+    const error = serversQuery.error
+    if (
+      !uid ||
+      uid !== serversUID ||
+      hasErrorStatus(error, 401) ||
+      hasErrorStatus(error, 403)
+    ) {
+      serversUID = uid
+      setServerRecords("items", [])
+      setServersResolved(false)
+      setExpandedServerId(null)
+      setEditingServer(null)
+      setShowCreateForm(false)
+      if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+        return
+    }
+    const next = queryClient.getQueryData<{ servers: MCPServer[] }>([
+      "mcpServers",
+      uid,
+    ])
+    if (next === undefined) return
+    setServerRecords("items", reconcile(next.servers, { key: "id" }))
+    setServersResolved(true)
+    if (
+      expandedServerId() &&
+      !next.servers.some((server) => server.id === expandedServerId())
+    )
+      setExpandedServerId(null)
+    const editingID = editingServer()?.id
+    if (editingID && !next.servers.some((server) => server.id === editingID))
+      setEditingServer(null)
+  })
   const oauthPopups = new Map<
     Window,
     ReturnType<typeof setInterval> | undefined
   >()
-
-  const servers = () =>
-    serversQuery.isLoading || serversQuery.isPending
-      ? []
-      : serversQuery.data?.servers || []
 
   const refetchServers = () => {
     queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
@@ -838,13 +908,13 @@ const MCPServersTabContent: Component = () => {
             }
           >
             <Switch>
-              <Match when={serversQuery.isPending}>
+              <Match when={serversQuery.isPending && !serversResolved()}>
                 <div class="space-y-2">
                   <Skeleton class="h-12 w-full" />
                   <Skeleton class="h-12 w-full" />
                 </div>
               </Match>
-              <Match when={serversQuery.isError && servers().length === 0}>
+              <Match when={serversQuery.isError && !serversResolved()}>
                 <ErrorState
                   title={t(msg("Couldn't load MCP servers"))}
                   message={

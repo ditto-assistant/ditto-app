@@ -97,6 +97,12 @@ const makeServer = (overrides: Partial<MCPServer> = {}): MCPServer => ({
 
 const renderTab = () => {
   const queryClient = new QueryClient()
+  // The tab keeps its rows in an effect-owned store fed from the authenticated
+  // cache entry, so a background refresh cannot blank them (#2628). Seed the
+  // same key the component reads.
+  queryClient.setQueryData(["mcpServers", "test-user"], {
+    servers: mocks.servers,
+  })
   return render(() => (
     <QueryClientProvider client={queryClient}>
       <MCPServersTabContent />

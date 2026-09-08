@@ -1,0 +1,169 @@
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal, Show } from "solid-js"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { LLMModel } from "@/api/services"
+import { ModelList } from "./ModelList"
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({ isPending: false, data: { planTier: 4 } }),
+}))
+vi.mock("@/hooks/useModelPreferences", () => ({
+  useModelPreferences: () => ({
+    preferences: { mainModel: "", reasoningEffort: "medium" },
+    isPending: false,
+    pendingModel: null,
+    updatePreferences: vi.fn(),
+  }),
+}))
+vi.mock("@/hooks/useModelCuration", () => ({
+  useModelCuration: () => ({
+    isPending: false,
+    isLoading: false,
+    data: { dittoPicks: [], starredModelIds: [] },
+  }),
+  useStarModel: () => ({ mutate: vi.fn() }),
+  useUnstarModel: () => ({ mutate: vi.fn() }),
+}))
+vi.mock("@/hooks/useModelDataPolicyWarning", () => ({
+  useModelDataPolicyWarning: () => ({
+    maybeWarnBeforeModelSelect: (_model: unknown, select: () => void) =>
+      select(),
+  }),
+}))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
+}))
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+vi.mock("@/lib/haptics", () => ({
+  triggerHaptic: vi.fn(),
+  VibrationPatterns: { Success: [], Warning: [] },
+}))
+vi.mock("./ModelFamilyRow", () => ({
+  getBestAccessibleFlavor: (family: { flavors: LLMModel[] }) =>
+    family.flavors[0],
+  isExpensiveModel: () => false,
+  ModelFamilyRow: () => null,
+}))
+vi.mock("./FamilyCard", () => ({
+  FamilyCard: (props: {
+    family: { name: string; provider: string; flavors: LLMModel[] }
+    onShowDetails: (model: LLMModel) => void
+  }) => (
+    <article
+      data-testid={`family-${props.family.provider}-${props.family.name}`}
+    >
+      <span>
+        {props.family.flavors.map((model) => model.displayName).join("|")}
+      </span>
+      <button
+        type="button"
+        onClick={() => props.onShowDetails(props.family.flavors[0])}
+      >
+        Details
+      </button>
+    </article>
+  ),
+}))
+vi.mock("./ModelDetails", () => ({
+  ModelDetails: (props: {
+    model: LLMModel | null
+    isOpen: boolean
+    onClose: () => void
+  }) => (
+    <Show when={props.isOpen}>
+      <div role="dialog" aria-label="Model details">
+        {props.model?.displayName}:{props.model?.description}
+      </div>
+    </Show>
+  ),
+}))
+
+afterEach(cleanup)
+
+const model = (
+  name: string,
+  displayName: string,
+  description: string
+): LLMModel => ({
+  name: name as LLMModel["name"],
+  openrouterName: `openai/${name}`,
+  displayName,
+  description,
+  version: "OpenRouter",
+  provider: "openai",
+  modelFamily: "openai",
+  modelFamilyDisplayName: "GPT-5.6",
+  modelFlavor: displayName.replace("GPT-5.6 ", ""),
+  speedLevel: 3,
+  intelligenceLevel: 3,
+  creativityLevel: 3,
+  staminaLevel: 3,
+  characterClass: "openrouter",
+  personality: "Test",
+  specialAbility: "Test",
+  strengths: "Test",
+  weaknesses: "Test",
+  avatarStyle: "default",
+  minimumTier: 0,
+  catalogProvider: "openrouter",
+  supportsTools: true,
+  isDateTagged: false,
+  isDisabled: false,
+  attachableImageCount: 0,
+  attachableFileCount: 0,
+  attachableAudioFiles: 0,
+  costPerMillionInputTokens: 1,
+  costPerMillionOutputTokens: 6,
+  maxReasoningLevel: 3,
+})
+
+const baseProps = {
+  activeTab: "main" as const,
+  groupedModels: {},
+  fusionEnabled: false,
+  isInFusion: () => false,
+  onToggleFusionModel: () => true,
+}
+
+describe("ModelList identity", () => {
+  it("retains open details through a cold catalog and adopts fresh metadata", async () => {
+    const initial = model("gpt-5.6-luna", "GPT-5.6 Luna", "Initial")
+    const [models, setModels] = createSignal<LLMModel[]>([initial])
+    const [loading, setLoading] = createSignal(false)
+    render(() => (
+      <ModelList
+        {...baseProps}
+        models={models()}
+        isCatalogLoading={loading()}
+      />
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Details" }))
+    const dialog = screen.getByRole("dialog", { name: "Model details" })
+    expect(dialog).toHaveTextContent("GPT-5.6 Luna:Initial")
+
+    setLoading(true)
+    setModels([])
+    expect(screen.getByRole("dialog", { name: "Model details" })).toBe(dialog)
+    expect(dialog).toHaveTextContent("GPT-5.6 Luna:Initial")
+
+    setModels([model("gpt-5.6-luna", "GPT-5.6 Luna refreshed", "Fresh")])
+    setLoading(false)
+    expect(screen.getByRole("dialog", { name: "Model details" })).toBe(dialog)
+    expect(dialog).toHaveTextContent("GPT-5.6 Luna refreshed:Fresh")
+  })
+
+  it("retains a family owner when fresh data removes one flavor", () => {
+    const luna = model("gpt-5.6-luna", "GPT-5.6 Luna", "Luna")
+    const terra = model("gpt-5.6-terra", "GPT-5.6 Terra", "Terra")
+    const [models, setModels] = createSignal<LLMModel[]>([luna, terra])
+    render(() => <ModelList {...baseProps} models={models()} />)
+
+    const family = screen.getByTestId("family-openai-GPT-5.6")
+    expect(family).toHaveTextContent("GPT-5.6 Luna|GPT-5.6 Terra")
+
+    setModels([model("gpt-5.6-terra", "GPT-5.6 Terra refreshed", "Fresh")])
+    expect(screen.getByTestId("family-openai-GPT-5.6")).toBe(family)
+    expect(family).toHaveTextContent("GPT-5.6 Terra refreshed")
+  })
+})

@@ -1,4 +1,9 @@
 import type { ChatSocketEvent } from "@/api/chatSocket"
+import {
+  compactionEntryKey,
+  compactionEntryTimestamp,
+  type ThreadCompactionEntry,
+} from "@/api/threadCompaction"
 import type { Memory } from "@/types/memory"
 
 export type ChatTimelineEntry =
@@ -11,6 +16,11 @@ export type ChatTimelineEntry =
       key: string
       kind: "failed"
       message: ChatSocketEvent
+    }
+  | {
+      key: string
+      kind: "compaction"
+      entry: ThreadCompactionEntry
     }
 
 const FAILED_MESSAGE_TOAST_MAX_AGE_MS = 2 * 60 * 1000
@@ -33,14 +43,18 @@ const failedMessageKey = (message: ChatSocketEvent, index: number) =>
   }`
 
 /**
- * Merge completed conversation pairs and durable failures into one oldest-first
- * timeline. Failed rows use createdAt deliberately: updatedAt changes when a
- * row is retried or otherwise touched and must never make an old prompt look
- * newly sent.
+ * Merge completed conversation pairs, durable failures and compaction markers
+ * into one oldest-first timeline. Failed rows use createdAt deliberately:
+ * updatedAt changes when a row is retried or otherwise touched and must never
+ * make an old prompt look newly sent. A compaction marker sorts just after the
+ * newest pair it folded (its anchor); when that pair is older than the loaded
+ * window the marker lands at the top, which is still correct — everything
+ * above it is summarized.
  */
 export function buildChatTimeline(
   messages: Memory[],
-  failedMessages: ChatSocketEvent[]
+  failedMessages: ChatSocketEvent[],
+  compactions: ThreadCompactionEntry[] = []
 ): ChatTimelineEntry[] {
   const entries = [
     ...messages.map((message, index) => ({
@@ -62,6 +76,16 @@ export function buildChatTimeline(
       timestamp: failedMessageTimestamp(message),
       kindOrder: 1,
       stableOrder: message.sequence || index,
+    })),
+    ...compactions.map((entry, index) => ({
+      entry: {
+        key: compactionEntryKey(entry),
+        kind: "compaction" as const,
+        entry,
+      },
+      timestamp: compactionEntryTimestamp(entry),
+      kindOrder: 2,
+      stableOrder: entry.id || index,
     })),
   ]
 

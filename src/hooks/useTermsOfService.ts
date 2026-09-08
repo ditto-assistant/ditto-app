@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { z } from "zod"
 import { useAuth } from "@/hooks/useAuth"
+import { friendRequestsQueryKey } from "@/hooks/useFriends"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { Result } from "@/types/common"
@@ -170,6 +171,9 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
           accepted_at: new Date().toISOString(),
         })
       )
+      // Verified onboarding attaches email-addressed invitations to this
+      // account. Refresh a Friends screen that loaded before acceptance.
+      queryClient.invalidateQueries({ queryKey: friendRequestsQueryKey })
     },
   }))
 
