@@ -3,6 +3,7 @@ import { createSignal } from "solid-js"
 export type MainSurface =
   | "new-chat"
   | "chat"
+  | "browser"
   | "files"
   | "settings"
   | "agent-tasks"
@@ -15,6 +16,7 @@ export interface RequestFilesOptions {
 }
 
 const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
+const [browserOpen, setBrowserOpen] = createSignal(false)
 const [settingsReturnSurface, setSettingsReturnSurface] =
   createSignal<SettingsReturnSurface>("new-chat")
 const [filesReturnSurface, setFilesReturnSurface] =
@@ -26,6 +28,8 @@ const isHomeVisible = () => mainSurface() === "new-chat"
 
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
+const requestBrowser = () => setBrowserOpen(true)
+const closeBrowser = () => setBrowserOpen(false)
 const requestFiles = (options: RequestFilesOptions = {}) => {
   const currentSurface = mainSurface()
   if (currentSurface !== "files") {
@@ -258,6 +262,9 @@ export {
   requestedFilesWorkspaceId,
   requestAgentTasks,
   requestAutomations,
+  requestBrowser,
+  browserOpen,
+  closeBrowser,
   requestFiles,
   requestHome,
   requestMainAgent,

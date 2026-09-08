@@ -20,3 +20,17 @@ describe("settings view routes", () => {
     })
   })
 })
+
+describe("browser view routes", () => {
+  it("round trips the persistent browser surface", () => {
+    expect(parsePathToView("/browser")).toMatchObject({ surface: "browser" })
+    expect(
+      buildViewPath({
+        surface: "browser",
+        threadId: null,
+        settingsTab: "general",
+        memoriesTab: "map",
+      })
+    ).toBe("/browser")
+  })
+})
