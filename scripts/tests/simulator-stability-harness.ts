@@ -69,6 +69,14 @@ declare global {
       scrollEvents: number[]
       serverFormRemovals: number
     }
+    __dittoEndpointStabilityProbe?: {
+      dispose: () => void
+      scrollEvents: number[]
+      removals: Record<string, number>
+      panelRemovalPendingQueries: unknown[]
+      panelRemovalEvents: Array<Record<string, unknown>>
+      settingsSkeletonEvents: Array<Record<string, unknown>>
+    }
   }
 }
 
@@ -913,6 +921,377 @@ async function runSettingsDeveloperStability(page: Page) {
     scrollDelta: delta,
     mainContentRemovals: snapshot.mainContentRemovals,
   }
+}
+
+// A transient reset of any query observed by an expanded endpoint used to
+// replace the Developer card, sending the settings scroller to its top. Keep
+// these sources separate: endpoint metadata and organization permissions own
+// the card; savings, observed models and keys are descendants that must not
+// disturb an open editor either.
+async function runExpandedEndpointResetStability(page: Page) {
+  await openSettingsDeveloper(page)
+
+  const panel = page.locator(".settings-surface-scroll")
+  const card = panel.locator("[data-endpoint-slug='coding']")
+  await card.waitFor({ state: "visible", timeout: 30_000 })
+  await card.getByRole("button", { name: "Settings", exact: true }).click()
+
+  const name = card.locator("#name-sim-endpoint-coding")
+  const pickerSearch = card.locator("input[placeholder='Search models…']")
+  await name.waitFor({ state: "visible", timeout: 15_000 })
+  await card.getByRole("button", { name: "Change", exact: true }).click()
+  await pickerSearch.waitFor({ state: "visible", timeout: 15_000 })
+  // The picker is mounted before its catalog settles. Wait for its normal
+  // simulator response to paint so that initial catalog growth cannot be
+  // mistaken for a reset-induced scroll movement.
+  await page.waitForTimeout(1_000)
+  await card.getByTestId("inference-savings").waitFor({
+    state: "visible",
+    timeout: 15_000,
+  })
+  await card.getByText("Activity on this endpoint", { exact: true }).waitFor({
+    state: "visible",
+    timeout: 15_000,
+  })
+  await name.fill("Company endpoint draft survives reset")
+  await name.focus()
+  const before = await panel.evaluate((element) => {
+    element.dataset.endpointStabilityProbe = "true"
+    element.scrollTop = Math.max(
+      120,
+      Math.floor((element.scrollHeight - element.clientHeight) * 0.62)
+    )
+    element.dispatchEvent(new Event("scroll", { bubbles: true }))
+    return {
+      top: element.scrollTop,
+      samePanel: element.dataset.endpointStabilityProbe === "true",
+      max: element.scrollHeight - element.clientHeight,
+    }
+  })
+  if (before.top < 100 || before.max < 200) {
+    throw new Error(
+      `expanded endpoint did not establish a meaningful scroll position: ${JSON.stringify(before)}`
+    )
+  }
+
+  await panel.evaluate((element) => {
+    const card = element.querySelector("[data-endpoint-slug='coding']")
+    const name = element.querySelector("#name-sim-endpoint-coding")
+    const picker = element.querySelector("input[placeholder='Search models…']")
+    if (!card || !name || !picker) {
+      throw new Error("expanded endpoint probe targets are not mounted")
+    }
+    const scrollEvents = [element.scrollTop]
+    const removals: Record<string, number> = {
+      panel: 0,
+      card: 0,
+      name: 0,
+      picker: 0,
+    }
+    let panelRemovalPendingQueries: unknown[] = []
+    const panelRemovalEvents: Array<Record<string, unknown>> = []
+    const settingsSkeletonEvents: Array<Record<string, unknown>> = []
+    const queryStateSnapshot = () =>
+      window.__dittoSimulator
+        ?.queryStates()
+        .filter((query) => query.observerCount > 0)
+        .map((query) => ({
+          queryKey: query.queryKey,
+          status: query.status,
+          fetchStatus: query.fetchStatus,
+          hasData: query.hasData,
+        }))
+    const targets = { card, name, picker }
+    const removedTarget = (node: Node, target: Element) =>
+      node === target ||
+      (node.nodeType === Node.ELEMENT_NODE &&
+        (node as Element).contains(target))
+    const onScroll = () => scrollEvents.push(element.scrollTop)
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        for (const node of mutation.addedNodes) {
+          if (
+            node instanceof Element &&
+            (node.matches('[role="status"][aria-label="Loading settings"]') ||
+              !!node.querySelector(
+                '[role="status"][aria-label="Loading settings"]'
+              ))
+          ) {
+            settingsSkeletonEvents.push({
+              queryStates: queryStateSnapshot(),
+            })
+          }
+        }
+        for (const node of mutation.removedNodes) {
+          if (removedTarget(node, element)) {
+            removals.panel += 1
+            panelRemovalPendingQueries =
+              window.__dittoSimulator
+                ?.queryStates()
+                .filter(
+                  (query) =>
+                    query.status === "pending" &&
+                    !query.hasData &&
+                    query.observerCount > 0
+                )
+                .map((query) => query.queryKey) ?? []
+            panelRemovalEvents.push({
+              removedNode:
+                node instanceof HTMLElement
+                  ? {
+                      tag: node.tagName,
+                      id: node.id,
+                      className: node.className,
+                    }
+                  : { nodeType: node.nodeType },
+              parent:
+                mutation.target instanceof HTMLElement
+                  ? {
+                      tag: mutation.target.tagName,
+                      id: mutation.target.id,
+                      className: mutation.target.className,
+                    }
+                  : { nodeType: mutation.target.nodeType },
+              queryStates: window.__dittoSimulator
+                ?.queryStates()
+                .filter(
+                  (query) =>
+                    query.observerCount > 0 &&
+                    (query.status === "pending" || query.status === "error")
+                )
+                .map((query) => ({
+                  queryKey: query.queryKey,
+                  status: query.status,
+                  hasData: query.hasData,
+                })),
+            })
+          }
+          for (const [targetName, target] of Object.entries(targets)) {
+            if (removedTarget(node, target)) removals[targetName] += 1
+          }
+        }
+      }
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    element.addEventListener("scroll", onScroll)
+    window.__dittoEndpointStabilityProbe = {
+      scrollEvents,
+      removals,
+      panelRemovalPendingQueries,
+      panelRemovalEvents,
+      settingsSkeletonEvents,
+      dispose: () => {
+        observer.disconnect()
+        element.removeEventListener("scroll", onScroll)
+      },
+    }
+  })
+
+  const endpointId = "sim-endpoint-coding"
+  const sources = [
+    {
+      id: "endpoints",
+      query: "endpoints",
+    },
+    { id: "companies", query: "companies" },
+    {
+      id: "savings",
+      query: "savings",
+    },
+    {
+      id: "models-seen",
+      query: "modelsSeen",
+    },
+    {
+      id: "keys",
+      query: "keys",
+    },
+  ] as const
+  const subcases: Array<Record<string, unknown>> = []
+
+  for (const source of sources) {
+    // Each source is an independent browser lifecycle. Keep the draft focused
+    // without scrolling it back into view, so a prior source's asynchronous
+    // browser focus bookkeeping cannot become this source's baseline.
+    await name.evaluate((element) => element.focus({ preventScroll: true }))
+    await page.evaluate(
+      ({ query, endpointId }) => {
+        // The targeted simulator control reuses its cached success payload and
+        // delays only the next request, giving reset → pending → success.
+        void window.__dittoSimulator!.resetExpandedEndpointQuery(
+          endpointId,
+          query as
+            | "endpoints"
+            | "companies"
+            | "savings"
+            | "modelsSeen"
+            | "keys",
+          900
+        )
+      },
+      { ...source, endpointId }
+    )
+    await page.waitForTimeout(120)
+
+    const pending = await panel.evaluate((element) => ({
+      top: element.scrollTop,
+      samePanel: element.dataset.endpointStabilityProbe === "true",
+      sameCard: element.querySelector("[data-endpoint-slug='coding']") !== null,
+      sameName: element.querySelector("#name-sim-endpoint-coding") !== null,
+      samePicker:
+        element.querySelector("input[placeholder='Search models…']") !== null,
+      focusedDraft:
+        document.activeElement ===
+        element.querySelector("#name-sim-endpoint-coding"),
+      activeElement:
+        document.activeElement instanceof HTMLElement
+          ? {
+              tag: document.activeElement.tagName,
+              id: document.activeElement.id,
+              placeholder: document.activeElement.getAttribute("placeholder"),
+            }
+          : null,
+      draft: (
+        element.querySelector(
+          "#name-sim-endpoint-coding"
+        ) as HTMLInputElement | null
+      )?.value,
+      nameDisabled: (
+        element.querySelector(
+          "#name-sim-endpoint-coding"
+        ) as HTMLInputElement | null
+      )?.disabled,
+      removals: window.__dittoEndpointStabilityProbe?.removals,
+      panelRemovalPendingQueries:
+        window.__dittoEndpointStabilityProbe?.panelRemovalPendingQueries,
+      panelRemovalEvents:
+        window.__dittoEndpointStabilityProbe?.panelRemovalEvents,
+      settingsSkeletonEvents:
+        window.__dittoEndpointStabilityProbe?.settingsSkeletonEvents,
+    }))
+    if (
+      pending.top < 100 ||
+      Math.abs(pending.top - before.top) > 2 ||
+      !pending.samePanel ||
+      !pending.sameCard ||
+      !pending.sameName ||
+      !pending.samePicker ||
+      !pending.focusedDraft ||
+      pending.draft !== "Company endpoint draft survives reset"
+    ) {
+      throw new Error(
+        `expanded endpoint lost state while ${source.id} was pending: ${JSON.stringify(pending)}`
+      )
+    }
+
+    await page.waitForFunction(
+      ({ query, endpointId }) => {
+        const target =
+          query === "endpoints"
+            ? "inferenceEndpoints"
+            : query === "companies"
+              ? "companies"
+              : query === "savings"
+                ? "inferenceSavings"
+                : query === "modelsSeen"
+                  ? "inferenceModelsSeen"
+                  : "inferenceEndpointKeys"
+        return window
+          .__dittoSimulator!.queryStates()
+          .some(
+            (state) =>
+              (Array.isArray(state.queryKey)
+                ? state.queryKey
+                : [state.queryKey])[0] === target &&
+              (target === "inferenceEndpoints" ||
+                target === "companies" ||
+                (Array.isArray(state.queryKey)
+                  ? state.queryKey
+                  : [state.queryKey])[1] === endpointId) &&
+              state.status === "success" &&
+              state.hasData
+          )
+      },
+      { query: source.query, endpointId },
+      { timeout: 10_000 }
+    )
+    const settled = await panel.evaluate((element) => ({
+      top: element.scrollTop,
+      samePanel: element.dataset.endpointStabilityProbe === "true",
+      sameCard: element.querySelector("[data-endpoint-slug='coding']") !== null,
+      sameName: element.querySelector("#name-sim-endpoint-coding") !== null,
+      samePicker:
+        element.querySelector("input[placeholder='Search models…']") !== null,
+      focusedDraft:
+        document.activeElement ===
+        element.querySelector("#name-sim-endpoint-coding"),
+      activeElement:
+        document.activeElement instanceof HTMLElement
+          ? {
+              tag: document.activeElement.tagName,
+              id: document.activeElement.id,
+              placeholder: document.activeElement.getAttribute("placeholder"),
+            }
+          : null,
+      draft: (
+        element.querySelector(
+          "#name-sim-endpoint-coding"
+        ) as HTMLInputElement | null
+      )?.value,
+      nameDisabled: (
+        element.querySelector(
+          "#name-sim-endpoint-coding"
+        ) as HTMLInputElement | null
+      )?.disabled,
+      removals: window.__dittoEndpointStabilityProbe?.removals,
+      panelRemovalPendingQueries:
+        window.__dittoEndpointStabilityProbe?.panelRemovalPendingQueries,
+      panelRemovalEvents:
+        window.__dittoEndpointStabilityProbe?.panelRemovalEvents,
+      settingsSkeletonEvents:
+        window.__dittoEndpointStabilityProbe?.settingsSkeletonEvents,
+    }))
+    if (
+      settled.top < 100 ||
+      Math.abs(settled.top - before.top) > 2 ||
+      !settled.samePanel ||
+      !settled.sameCard ||
+      !settled.sameName ||
+      !settled.samePicker ||
+      !settled.focusedDraft ||
+      settled.draft !== "Company endpoint draft survives reset"
+    ) {
+      throw new Error(
+        `expanded endpoint lost state after ${source.id} succeeded: ${JSON.stringify(settled)}`
+      )
+    }
+    subcases.push({ source: source.id, pending, settled })
+  }
+
+  const probe = await page.evaluate(() => ({
+    scrollEvents: window.__dittoEndpointStabilityProbe!.scrollEvents,
+    removals: window.__dittoEndpointStabilityProbe!.removals,
+    panelRemovalPendingQueries:
+      window.__dittoEndpointStabilityProbe!.panelRemovalPendingQueries,
+    panelRemovalEvents:
+      window.__dittoEndpointStabilityProbe!.panelRemovalEvents,
+    settingsSkeletonEvents:
+      window.__dittoEndpointStabilityProbe!.settingsSkeletonEvents,
+  }))
+  await page.evaluate(() => window.__dittoEndpointStabilityProbe!.dispose())
+  const minimumObservedScrollTop = Math.min(...probe.scrollEvents)
+  if (minimumObservedScrollTop < 100) {
+    throw new Error(
+      `expanded endpoint visibly hit the top: min=${minimumObservedScrollTop}; events=${probe.scrollEvents.join(",")}`
+    )
+  }
+  if (Object.values(probe.removals).some((count) => count > 0)) {
+    throw new Error(
+      `expanded endpoint DOM was replaced: ${JSON.stringify(probe.removals)}`
+    )
+  }
+
+  return { beforeTop: before.top, minimumObservedScrollTop, ...probe, subcases }
 }
 
 async function runSettingsMCPInteractionStability(page: Page) {
@@ -1780,8 +2159,18 @@ async function main() {
     viewport: { width: 1275, height: 567 },
   })
   for (const target of [page, mobilePage, compactIOSPage, compactPage]) {
-    target.on("console", (message) => {
-      if (message.type() === "error") console.error(message.text())
+    target.on("console", async (message) => {
+      if (message.type() !== "error") return
+      const args = await Promise.all(
+        message.args().map(async (arg) => {
+          try {
+            return await arg.jsonValue()
+          } catch {
+            return "[unserializable console argument]"
+          }
+        })
+      )
+      console.error(message.text(), JSON.stringify(args))
     })
     trackPageIssues(target)
   }
@@ -1801,6 +2190,10 @@ async function main() {
     {
       id: "settings-developer-refetch-preserves-shell-scroll-focus",
       run: () => runSettingsDeveloperStability(page),
+    },
+    {
+      id: "settings-developer-expanded-endpoint-reset-preserves-scroll-draft-picker",
+      run: () => runExpandedEndpointResetStability(page),
     },
     {
       id: "settings-mcp-interactions-preserve-scroll-and-draft",

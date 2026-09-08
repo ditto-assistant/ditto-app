@@ -314,7 +314,9 @@ const simInferenceEndpoint = {
   modelMode: "default",
   billingMode: "both",
   routingMode: "cheap",
-  companyId: "",
+  // Keep this company-owned so the expanded Developer settings scenario
+  // exercises the permission query that formerly collapsed the editor.
+  companyId: "sim-company",
   createdByUid: SIMULATOR_USER_ID,
   accessPolicy: null,
   kindRoutes: {},
@@ -3017,7 +3019,28 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/models-seen$/.test(path)) {
-    return { handled: true, status: 200, body: { models: [] } }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        models: [
+          {
+            requested: "anthropic/claude-sonnet-5",
+            resolvedModel: "anthropic/claude-sonnet-5",
+            count: 84,
+            lastSeenAt: simulatorTimestamp,
+            kinds: { chat: 48, tool_round: 29, compaction: 7 },
+          },
+          {
+            requested: "openai/gpt-5.5",
+            resolvedModel: "openai/gpt-5.4-mini",
+            count: 31,
+            lastSeenAt: simulatorTimestamp,
+            kinds: { aside: 19, structured_output: 12 },
+          },
+        ],
+      },
+    }
   }
 
   if (/^\/api\/v5\/inference\/endpoints\/[^/]+\/savings$/.test(path)) {

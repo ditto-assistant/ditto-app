@@ -1273,7 +1273,11 @@ export const PublishSection: Component<{ appId: string; appName: string }> = (
 // ===== my apps: list + create + per-app expand into publish + keys =====
 const MyAppsSection: Component<{ companyId: string }> = (props) => {
   const t = useT()
-  const apps = useApps(() => props.companyId)
+  // The parent company query returns fresh objects. Memoize the primitive ID
+  // so an unchanged company does not rebuild this query observer/resource and
+  // wake the Settings Suspense boundary after an unrelated company refresh.
+  const companyId = createMemo(() => props.companyId)
+  const apps = useApps(companyId)
   const createApp = useCreateApp()
   const updateApp = useUpdateApp()
   const deleteApp = useDeleteApp()
