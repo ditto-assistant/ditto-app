@@ -920,7 +920,11 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
       const rect = dialog.getBoundingClientRect()
       const query = window
         .__dittoSimulator!.queryStates()
-        .find((candidate) => candidate.queryKey[0] === "composio-apps")
+        .find(
+          (candidate) =>
+            candidate.queryKey[0] === "composio-apps" &&
+            candidate.observerCount > 0
+        )
       return {
         top: element.scrollTop,
         connected: targets.every((target) => target.isConnected),
@@ -1435,6 +1439,24 @@ async function runSettingsUsageQueryStability(page: Page) {
     name: "Tokens to transfer to Omni Aura",
   })
   await orgInput.fill("123456")
+  await page.waitForFunction(
+    () =>
+      !window
+        .__dittoSimulator!.queryStates()
+        .some(
+          (query) =>
+            query.observerCount > 0 &&
+            !query.hasData &&
+            query.fetchStatus === "fetching"
+        )
+  )
+  await page.waitForTimeout(650)
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    )
+  })
   const before = await panel.evaluate((element) => {
     const root = element.firstElementChild
     const keyInput = element.querySelector<HTMLInputElement>(
@@ -3868,6 +3890,24 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
   )
   await draft.fill("Unsaved Ditto name")
   await draft.focus()
+  await page.waitForFunction(
+    () =>
+      !window
+        .__dittoSimulator!.queryStates()
+        .some(
+          (query) =>
+            query.observerCount > 0 &&
+            !query.hasData &&
+            query.fetchStatus === "fetching"
+        )
+  )
+  await page.waitForTimeout(650)
+  await page.evaluate(async () => {
+    await document.fonts.ready
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    )
+  })
   const before = await panel.evaluate((element) => {
     const targets = {
       input: element.querySelector(
@@ -5282,6 +5322,7 @@ async function runSettingsMCPPopulatedReset(page: Page) {
   )
   const panel = page.locator("#settings-surface-panel")
   await panel.getByText("Manage API Keys", { exact: true }).click()
+  await page.evaluate(() => window.__dittoSimulator!.refetchMCPSettings())
   await panel.getByText("QA MCP key 0", { exact: true }).waitFor()
   await panel.getByRole("button", { name: /QA MCP server 0/ }).click()
   await panel.getByText("qa_tool_0", { exact: true }).waitFor()
