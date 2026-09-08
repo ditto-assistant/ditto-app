@@ -614,7 +614,15 @@ try {
       await picked.evaluate((el) => el.setAttribute("data-qa-mark", "picked"))
       await picked.click()
       await acceptModelConfirmations()
-      await page.waitForTimeout(800)
+      // The policy save is optimistic, but give the row up to a few seconds
+      // to reflect the selection so a slow confirm dialog is not a failure.
+      await root
+        .locator(
+          '[data-testid="model-row"][data-qa-mark="picked"][data-selected="true"]'
+        )
+        .waitFor({ timeout: 6_000 })
+        .catch(() => {})
+      await page.waitForTimeout(300)
       const scrollAfter = await list.evaluate((el) => el.scrollTop)
       const rowsAfter = await root.locator('[data-testid="model-row"]').count()
       const marked = root.locator(
