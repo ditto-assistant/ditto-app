@@ -4,16 +4,23 @@
 export const STAGING_LANE_COUNT = 16
 
 /**
- * Compatibility lane reserved for frontend-preview QA, addressed by the `qa`
- * alias. A frontend PR with no `[backend:...]` marker builds against this lane
- * instead of production so the workflow can mint test-account logins on it:
- * previewctl deploys every lane in preview mode, which is what makes the
- * backend's preview-test-account endpoint available. Keep in sync with QA_LANE
- * in src/lib/apiBase.ts, and do not pin unrelated backend branches to it.
+ * Compatibility lane used for frontend-preview QA, addressed by the `qa` alias.
+ * A frontend PR with no `[backend:...]` marker builds against this lane instead
+ * of production so the workflow can mint test-account logins on it: previewctl
+ * deploys every lane in preview mode, which is what makes the backend's
+ * preview-test-account endpoint available. This is lane 1, the canonical
+ * `staging-api.heyditto.ai` the backend's own staging deploys default to. Keep
+ * in sync with QA_LANE in src/lib/apiBase.ts.
  */
-export const QA_LANE = 16
-/** `[backend:staging]` has always meant this lane; keep the two in agreement. */
-export const DEFAULT_STAGING_LANE = 4
+export const QA_LANE = 1
+/**
+ * `[backend:staging]` resolves to the same lane as `qa`. It used to mean lane 4,
+ * so a bare `staging` marker quietly built against `staging-api-4` while the
+ * backend's own staging deploys, and every unpinned preview, were on
+ * `staging-api` — a name trap with no upside. Pin `[backend:staging-4]` to
+ * address lane 4 deliberately.
+ */
+export const DEFAULT_STAGING_LANE = QA_LANE
 
 export const backendAliases = new Set([
   "prod",

@@ -33,6 +33,7 @@ import {
   previewAPIURL,
   type PreviewKind,
   probeLane,
+  QA_LANE,
   stagingAppLoginURL,
 } from "./preview-backend"
 
@@ -263,11 +264,13 @@ if (action !== "deploy" && action !== "link" && action !== "destroy") {
 }
 // Production has nothing to link, and the shared QA lane must not be relinked
 // per PR: link rewrites APP_BASE_URL and restarts the lane every frontend
-// preview would fight over it.
+// preview would fight over it. Match on the lane, not the alias, so an explicit
+// `[backend:staging-1]` pin cannot relink the lane behind `qa` either.
 if (
   action === "link" &&
   selection.kind === "alias" &&
-  (aliasLane(selection.value) === null || selection.value === "qa")
+  (aliasLane(selection.value) === null ||
+    aliasLane(selection.value) === QA_LANE)
 )
   process.exit(0)
 const serviceArtifacts =

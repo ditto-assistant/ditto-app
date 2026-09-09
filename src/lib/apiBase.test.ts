@@ -196,7 +196,17 @@ describe("apiBase", () => {
     expect(getBuildAPIBaseURL("staging", "staging-2")).toBe(
       "https://staging-api-2.heyditto.ai"
     )
+    // `staging` and `qa` are the same lane: the alias now names the host the
+    // backend's own staging deploys target, not lane 4.
     expect(getBuildAPIBaseURL("staging", "staging")).toBe(
+      "https://staging-api.heyditto.ai"
+    )
+    // The no-marker preview default; must match QA_LANE in
+    // scripts/preview-backend.ts, which is what the workflow builds against.
+    expect(getBuildAPIBaseURL("staging", "qa")).toBe(
+      "https://staging-api.heyditto.ai"
+    )
+    expect(getBuildAPIBaseURL("staging", "staging-4")).toBe(
       "https://staging-api-4.heyditto.ai"
     )
     expect(getBuildAPIBaseURL("staging", "prod")).toBe(
