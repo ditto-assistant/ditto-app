@@ -89,11 +89,28 @@ const newestFirst = (
   right: V2ChatContactConversation
 ): number => timestamp(right.updatedAt) - timestamp(left.updatedAt)
 
-const toConversation = (session: Session): V2ChatContactConversation => ({
+/**
+ * When a conversation last moved.
+ *
+ * `session.updatedAt` is the thread ROW's timestamp, and a Postgres trigger
+ * (`update_chat_threads_timestamp`) stamps it with NOW() on every UPDATE of
+ * that row whatever column was written — so raw-buffer counting, compaction,
+ * a read-cursor reconcile and every shell upsert all push it forward. On a
+ * connector thread it runs hours, often days, ahead of the newest message and
+ * every chat in the sidebar ends up claiming it was active today. When the
+ * backend can tell us the real activity (newest message, edit, or reaction
+ * change) prefer it.
+ */
+export type ThreadActivityLookup = (sessionID: string) => string | undefined
+
+const toConversation = (
+  session: Session,
+  activityAt?: ThreadActivityLookup
+): V2ChatContactConversation => ({
   id: session.id,
   title: session.title || "Untitled chat",
   status: session.status,
-  updatedAt: session.updatedAt,
+  updatedAt: activityAt?.(session.id) || session.updatedAt,
 })
 
 const connectionForSession = (
@@ -277,7 +294,9 @@ function buildExternalAgentsContact(
     multi.push({
       key,
       label: agentName(latest),
-      conversations: group.map(toConversation).sort(newestFirst),
+      conversations: group
+        .map((session) => toConversation(session))
+        .sort(newestFirst),
     })
   }
   const sections: V2ChatContactSection[] = [
@@ -323,6 +342,9 @@ function buildExternalAgentsContact(
 export function buildV2ChatContacts(
   sessions: readonly Session[],
   connections: readonly Connection[] = [],
+  // Connector threads only: their row timestamp is bookkeeping, so the caller
+  // supplies the conversation's real activity when the backend reports it.
+  activityAt?: ThreadActivityLookup,
   chatAgents?: readonly ChatAgent[]
 ): V2ChatContact[] {
   const visibleSessions = sessions.filter(
@@ -350,7 +372,9 @@ export function buildV2ChatContacts(
       .filter((folder) => !realAgentIds.has(folder.agentId))
       .flatMap(folderSessions),
   ]
-  const ordinary = mainSessions.map(toConversation).sort(newestFirst)
+  const ordinary = mainSessions
+    .map((session) => toConversation(session, activityAt))
+    .sort(newestFirst)
   const now = ordinary[0]?.updatedAt ?? ""
   const contacts: V2ChatContact[] = [
     {
@@ -377,8 +401,10 @@ export function buildV2ChatContacts(
   ]
 
   for (const folder of namedFolders) {
-    const threads = folder.threads.map(toConversation).sort(newestFirst)
-    const mainThread = toConversation(folder.mainThread)
+    const threads = folder.threads
+      .map((session) => toConversation(session, activityAt))
+      .sort(newestFirst)
+    const mainThread = toConversation(folder.mainThread, activityAt)
     contacts.push({
       id: `agent:${folder.agentId}`,
       kind: "agent",
@@ -422,7 +448,9 @@ export function buildV2ChatContacts(
   }
 
   for (const [provider, groupedSessions] of providerGroups) {
-    const conversations = groupedSessions.map(toConversation).sort(newestFirst)
+    const conversations = groupedSessions
+      .map((session) => toConversation(session, activityAt))
+      .sort(newestFirst)
     const latest = groupedSessions.reduce((current, session) =>
       timestamp(session.updatedAt) > timestamp(current.updatedAt)
         ? session

@@ -104,6 +104,8 @@ interface ThreadContextType {
   markThreadRead: (sessionId: string, readThrough?: string) => void
   /** Number of active sessions with unseen message activity. */
   unreadCount: Accessor<number>
+  /** Connector threads: when the conversation itself last moved. */
+  threadActivityAt: (sessionID: string) => string | undefined
 }
 
 const ThreadContext = createContext<ThreadContextType>()
@@ -456,6 +458,25 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     )
   }
 
+  /**
+   * When a connector conversation last MOVED — newest message, edit, or
+   * reaction change — as reported by the backend.
+   *
+   * Deliberately not session.updatedAt: that is the thread ROW's timestamp,
+   * which raw-buffer counting, compaction and shell upserts all touch, so it
+   * ran hours ahead of anything a person did and made every chat in the
+   * sidebar claim it was active today. Undefined when the backend has not
+   * reported one (older backend, or a thread with no stored messages), so
+   * callers keep their existing fallback.
+   */
+  const threadActivityAt = (sessionID: string): string | undefined => {
+    if (!connectorReadStatesQuery.isSuccess) return undefined
+    const state = connectorReadStatesQuery.data?.threads.find(
+      (thread) => thread.sessionId === sessionID
+    )
+    return state?.lastActivityAt || undefined
+  }
+
   const unreadCount = (): number =>
     sortedSessions().filter(
       (session) => !isSearchCardSession(session) && isThreadUnread(session)
@@ -528,6 +549,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         deleteThread,
         touchSession,
         isThreadUnread,
+        threadActivityAt,
         markThreadRead,
         unreadCount,
       }}

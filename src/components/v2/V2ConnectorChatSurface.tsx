@@ -67,6 +67,8 @@ import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useFeature } from "@/hooks/useFeatures"
+import { useMediaViewer } from "@/hooks/useImageViewer"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { useConnectorDittoChat } from "@/hooks/useConnectorDittoChat"
 import {
   useConnectorAutoSync,
@@ -108,6 +110,7 @@ import {
   stripDittoPrefix,
 } from "@/lib/connectorChat"
 import { speakerAccent, speakerInitials } from "@/lib/connectorTranscript"
+import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   discordBotInviteURL,
@@ -249,18 +252,35 @@ const ComposerFilePreview: Component<{ file: File }> = (props) => {
 type AttachmentLoadState = "idle" | "loading" | "ready" | "error"
 
 /**
- * Provider media with a direct public URL can render normally. Telegram media
- * uses a relative Ditto URL, so it is fetched with Firebase auth and converted
- * to a short-lived local blob URL. Images/video/audio load near the viewport;
- * files wait for a click so opening a long thread never downloads every file.
+ * Provider media with a direct public URL can render normally. Media behind a
+ * relative Ditto URL is fetched with Firebase auth and converted to a
+ * short-lived local blob URL. Images/video/audio load near the viewport; files
+ * wait for a click so opening a long thread never downloads every file.
+ *
+ * A URL that resolves but does not decode is handled too. A chat app can hand
+ * out a link only a browser carrying that app's own session can open, and the
+ * default rendering of that is the browser's broken-image icon with the
+ * filename beside it — which is what Slack attachments looked like in a Ditto
+ * thread. Whatever the cause, media that fails to load becomes the same
+ * retryable "unavailable" chip as a failed fetch.
  */
 const ConnectorAttachmentView: Component<{
   attachment: ConnectorAttachment
 }> = (props) => {
   const t = useT()
+  const modal = useModal()
+  const { setMediaUrl } = useMediaViewer()
   const [state, setState] = createSignal<AttachmentLoadState>("idle")
   const [localURL, setLocalURL] = createSignal("")
   const [error, setError] = createSignal("")
+
+  /** Opens media in the app's viewer instead of navigating away. */
+  const openMedia = (url: string): void => {
+    if (!url) return
+    setMediaUrl(url)
+    track("media", { action: "view", context: "connector_attachment" })
+    modal.createOpenHandler(ModalId.imageViewer)()
+  }
   let root: HTMLDivElement | undefined
   let objectURL = ""
   let controller: AbortController | undefined
@@ -299,6 +319,30 @@ const ConnectorAttachmentView: Component<{
     setLocalURL(objectURL)
     setState("ready")
     return objectURL
+  }
+
+  /**
+   * Marks the attachment unloadable. Guarded on the URL that failed so a stale
+   * element erroring after a successful retry cannot put the view back. The
+   * event carries the element's resolved src, so compare resolved forms —
+   * a provider URL is not always already absolute.
+   */
+  const failed = (url: string): void => {
+    const current = localURL()
+    if (!current || url !== new URL(current, window.location.href).href) return
+    setError(t(msg("Attachment unavailable")))
+    setState("error")
+  }
+
+  /** Retry really re-fetches: the cached blob URL is what load() short-circuits on. */
+  const retry = (): void => {
+    if (objectURL) {
+      URL.revokeObjectURL(objectURL)
+      objectURL = ""
+    }
+    setLocalURL("")
+    setState("idle")
+    void load()
   }
 
   const download = async () => {
@@ -350,11 +394,13 @@ const ConnectorAttachmentView: Component<{
     >
       <Switch>
         <Match when={state() === "ready" && props.attachment.type === "image"}>
-          <a
+          {/* The viewer, not a new tab: a chat photo opens over the thread the
+              same way a Ditto-thread image does, so you can look at it and
+              keep your place in the conversation. */}
+          <button
+            type="button"
             class="v2-connector-attachment-image-link"
-            href={localURL()}
-            target="_blank"
-            rel="noopener noreferrer"
+            onClick={() => openMedia(localURL())}
             aria-label={t(msg("Open image attachment"))}
           >
             <img
@@ -362,8 +408,9 @@ const ConnectorAttachmentView: Component<{
               src={localURL()}
               alt={props.attachment.name || t(msg("Image attachment"))}
               loading="lazy"
+              onError={(event) => failed(event.currentTarget.src)}
             />
-          </a>
+          </button>
         </Match>
         <Match when={state() === "ready" && props.attachment.type === "video"}>
           <video
@@ -372,6 +419,7 @@ const ConnectorAttachmentView: Component<{
             controls
             preload="metadata"
             aria-label={props.attachment.name || t(msg("Video attachment"))}
+            onError={(event) => failed(event.currentTarget.src)}
           />
         </Match>
         <Match when={state() === "ready" && props.attachment.type === "audio"}>
@@ -381,6 +429,7 @@ const ConnectorAttachmentView: Component<{
             controls
             preload="metadata"
             aria-label={props.attachment.name || t(msg("Audio attachment"))}
+            onError={(event) => failed(event.currentTarget.src)}
           />
         </Match>
         <Match when={props.attachment.type === "file"}>
@@ -406,7 +455,7 @@ const ConnectorAttachmentView: Component<{
           <button
             type="button"
             class="v2-connector-attachment-state is-error"
-            onClick={() => void load()}
+            onClick={retry}
             title={error()}
           >
             <AttachmentIcon type={props.attachment.type} />
