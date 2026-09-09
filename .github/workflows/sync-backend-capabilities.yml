@@ -65,6 +65,12 @@ jobs:
           cp frontend/src/capabilities/manifest.generated.json backend/pkg/capabilities/manifest.json
           cmp frontend/src/capabilities/manifest.generated.json backend/pkg/capabilities/manifest.json
 
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: backend/go.mod
+          cache: false
+
       - name: Validate backend capability catalog
         working-directory: backend/pkg/capabilities
         # This package uses only the Go standard library. Isolate it from the
