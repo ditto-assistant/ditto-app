@@ -50,11 +50,15 @@ import {
   decodeCommentState,
   deriveAccounts,
   type DerivedAccount,
+  fetchServerRoster,
   isBackendPreviewScope,
+  parseRoster,
   type ProvisionOutcome,
   prScope,
   renderComment,
-  resolveRoster,
+  type Roster,
+  rosterFromPRBody,
+  type RosterSource,
 } from "./preview-test-accounts"
 
 const LOCAL = process.argv.includes("--local")
@@ -420,7 +424,16 @@ async function provision(
   if (response.status === 404) return "unsupported"
   if (!response.ok)
     throw new Error("provision failed: " + response.status + " " + text)
-  return JSON.parse(text) as ProvisionResponse
+  // A backend without this route does not reliably 404: an older build answers
+  // an unmatched authenticated path with its 200 HTML shell, which used to fail
+  // the whole mint step on `JSON Parse error: Unrecognized token '<'` instead of
+  // degrading to Firebase-only logins. Anything that is not the JSON contract
+  // means the endpoint is not there.
+  try {
+    return JSON.parse(text) as ProvisionResponse
+  } catch {
+    return "unsupported"
+  }
 }
 
 interface GitHubComment {
@@ -519,6 +532,20 @@ function loadDefaultRoster(): unknown {
   )
 }
 
+/**
+ * Roster precedence: a PR-body override wins; otherwise the roster the preview
+ * backend serves (maintained in Backroom); otherwise the checked-in file.
+ */
+async function loadRoster(
+  apiURL: string
+): Promise<{ roster: Roster; source: RosterSource }> {
+  const override = rosterFromPRBody(process.env.PR_BODY)
+  if (override) return { roster: override, source: "pr-body" }
+  const served = await fetchServerRoster(apiURL)
+  if (served) return { roster: served, source: "backroom" }
+  return { roster: parseRoster(loadDefaultRoster()), source: "repo" }
+}
+
 async function seed() {
   const pr = commentPRNumber()
   const scope = currentScope()
@@ -533,7 +560,9 @@ async function seed() {
     process.env.LOGIN_URL ??
     (isBackendPreviewScope(scope) ? stagingAppLoginURL(apiURL) : undefined)
   const backendBranch = process.env.BACKEND_BRANCH ?? "unknown"
-  const roster = resolveRoster(loadDefaultRoster(), process.env.PR_BODY)
+  const databaseMode = process.env.DATABASE_MODE || undefined
+  const { roster, source: rosterSource } = await loadRoster(apiURL)
+  log("preview-accounts: roster source " + rosterSource)
   if (roster.accounts.length === 0) {
     log("preview-accounts: roster is empty; nothing to mint")
     return
@@ -595,6 +624,8 @@ async function seed() {
     password: accounts[0].password,
     outcomes,
     loginURL,
+    rosterSource,
+    databaseMode,
   })
   const target = commentTarget()
   if (!target) {

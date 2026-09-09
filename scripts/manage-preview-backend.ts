@@ -28,11 +28,15 @@ import {
   backendPreviewAPIURL,
   backendPreviewName,
   backendPreviewShareURL,
+  type DatabaseMode,
+  describeDatabaseMode,
   isValidBackendBranch,
   parseBackendSelection,
+  parseDatabaseSelection,
   previewAPIURL,
   type PreviewKind,
   probeLane,
+  QA_LANE,
   stagingAppLoginURL,
 } from "./preview-backend"
 
@@ -78,7 +82,26 @@ interface Manifest {
   sha?: string
   branch?: string
   snapshot?: unknown
+  /** Reported by coordinators that support trimmed templates. */
+  database_mode?: string
   [key: string]: unknown
+}
+
+/**
+ * The database the coordinator should clone for a branch preview. The
+ * request only carries `full_database: true` when a full clone was asked for,
+ * so older coordinators (which ignore unknown keys) keep working unchanged.
+ */
+function databaseRequest(mode: DatabaseMode): Record<string, unknown> {
+  return mode === "full" ? { full_database: true } : {}
+}
+
+function reportedDatabaseMode(
+  manifest: Manifest,
+  requested: DatabaseMode
+): string {
+  const reported = manifest.database_mode
+  return typeof reported === "string" && reported ? reported : requested
 }
 
 /**
@@ -141,6 +164,12 @@ function runBackendPreview() {
   const expected = backendPreviewAPIURL(pr)
   const branch = process.env.BACKEND_BRANCH ?? ""
   const sha = process.env.BACKEND_SHA ?? ""
+  // Backend-only previews have no PR title to carry a marker; the dispatching
+  // workflow passes DATABASE_MODE=full (e.g. from a `preview-full-db` label).
+  const databaseMode: DatabaseMode =
+    (process.env.DATABASE_MODE ?? "trimmed").toLowerCase() === "full"
+      ? "full"
+      : "trimmed"
   if (action === "deploy") {
     if (!isValidBackendBranch(branch))
       throw new Error(
@@ -153,7 +182,9 @@ function runBackendPreview() {
     action,
     kind: "backend",
     pr,
-    ...(action === "deploy" ? { branch, ...(sha ? { sha } : {}) } : {}),
+    ...(action === "deploy"
+      ? { branch, ...(sha ? { sha } : {}), ...databaseRequest(databaseMode) }
+      : {}),
   })
   if (action === "deploy") {
     if (manifest.status !== "ready" || manifest.api_url !== expected)
@@ -173,6 +204,8 @@ function runBackendPreview() {
       manifest.status ?? (action === "destroy" ? "destroyed" : "")
     ),
     mint: action === "deploy" ? "true" : "false",
+    database_mode:
+      action === "deploy" ? reportedDatabaseMode(manifest, databaseMode) : "",
   }
   if (process.env.GITHUB_OUTPUT) emitSelection(outputs)
   if (action === "status") process.stdout.write(JSON.stringify(manifest) + "\n")
@@ -190,6 +223,8 @@ function runBackendPreview() {
         outputs.share_url +
         "\n\nOpen: " +
         outputs.login_url +
+        "\n\nDatabase: " +
+        describeDatabaseMode(outputs.database_mode as DatabaseMode) +
         "\n\nSnapshot: " +
         JSON.stringify(manifest.snapshot)
     )
@@ -206,6 +241,7 @@ if (resolvePreviewKind() === "backend") {
 const pr = Number(process.env.PR_NUMBER)
 previewAPIURL(pr)
 const selection = parseBackendSelection(process.env.PR_TITLE ?? "")
+const databaseMode = parseDatabaseSelection(process.env.PR_TITLE ?? "")
 
 const PRODUCTION_OUTPUTS = {
   backend_alias: "prod",
@@ -254,8 +290,18 @@ if (action === "deploy" && selection.kind === "alias") {
     backend_label: label,
     backend_sha: health.commit ?? "",
     mint: "true",
+    // Compatibility lanes always carry the full production clone.
+    database_mode: "full",
   })
-  summarize("Backend: " + label + " at " + aliasAPIURL(selection.value))
+  summarize(
+    "Backend: " +
+      label +
+      " at " +
+      aliasAPIURL(selection.value) +
+      (databaseMode === "full"
+        ? ""
+        : " (compatibility lanes always use the full production clone; [db:full] is implied)")
+  )
   process.exit(0)
 }
 if (action !== "deploy" && action !== "link" && action !== "destroy") {
@@ -263,11 +309,13 @@ if (action !== "deploy" && action !== "link" && action !== "destroy") {
 }
 // Production has nothing to link, and the shared QA lane must not be relinked
 // per PR: link rewrites APP_BASE_URL and restarts the lane every frontend
-// preview would fight over it.
+// preview would fight over it. Match on the lane, not the alias, so an explicit
+// `[backend:staging-1]` pin cannot relink the lane behind `qa` either.
 if (
   action === "link" &&
   selection.kind === "alias" &&
-  (aliasLane(selection.value) === null || selection.value === "qa")
+  (aliasLane(selection.value) === null ||
+    aliasLane(selection.value) === QA_LANE)
 )
   process.exit(0)
 const serviceArtifacts =
@@ -284,7 +332,9 @@ const request = {
   ...(action === "link" && selection.kind === "alias"
     ? { lane: aliasLane(selection.value) }
     : { pr }),
-  ...(action === "deploy" ? { branch: selection.value } : {}),
+  ...(action === "deploy"
+    ? { branch: selection.value, ...databaseRequest(databaseMode) }
+    : {}),
   ...(action === "link" ? { url: process.env.PREVIEW_URL } : {}),
   ...(serviceArtifacts
     ? {
@@ -306,6 +356,7 @@ if (action === "deploy") {
   if (manifest.status !== "ready" || manifest.api_url !== expected) {
     throw new Error("Preview host did not return the expected healthy API")
   }
+  const reportedMode = reportedDatabaseMode(manifest, databaseMode)
   emitSelection({
     backend_alias: expected,
     kind: "branch",
@@ -314,6 +365,7 @@ if (action === "deploy") {
     api_url: expected,
     backend_label: selection.value,
     mint: "true",
+    database_mode: reportedMode,
   })
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(
@@ -322,6 +374,8 @@ if (action === "deploy") {
         expected +
         "\n\nBackend commit: " +
         manifest.sha +
+        "\n\nDatabase: " +
+        describeDatabaseMode(reportedMode as DatabaseMode) +
         "\n\nSnapshot: " +
         JSON.stringify(manifest.snapshot) +
         "\n"

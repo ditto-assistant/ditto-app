@@ -28,10 +28,11 @@ export const STAGING_LANE_COUNT = 16
 // unlocked. Keep in sync with scripts/preview-backend.ts.
 const PREVIEW_API_HOST_PATTERN = /^(pr|be)-([1-9][0-9]*)-api\.heyditto\.ai$/
 const PREVIEW_SHARE_HOST_PATTERN = /^(pr|be)-([1-9][0-9]*)-share\.heyditto\.ai$/
-// Lane reserved for frontend-preview QA: a PR with no [backend:...] marker
-// builds against it (alias `qa`) so its preview can mint test-account logins.
+// Lane used for frontend-preview QA: a PR with no [backend:...] marker builds
+// against it (alias `qa`) so its preview can mint test-account logins. Lane 1
+// is the canonical staging-api.heyditto.ai.
 // Keep in sync with QA_LANE in scripts/preview-backend.ts.
-const QA_LANE = 16
+const QA_LANE = 1
 
 function stagingLaneOption(lane: number): DevAPIBaseOption {
   // staging-1 keeps the historical unsuffixed hostnames.
@@ -71,9 +72,12 @@ export const STAGING_API_BASE_OPTIONS = DEV_API_BASE_OPTIONS.filter((option) =>
 const MODE = import.meta.env.MODE
 const IS_VITE_DEV_SERVER = import.meta.env.DEV
 const BUILD_BACKEND_ALIAS = import.meta.env.VITE_DITTO_BACKEND_ALIAS
+// `staging` and `default` name the QA lane, the same host the backend's own
+// staging deploys target. Keep in sync with DEFAULT_STAGING_LANE in
+// scripts/preview-backend.ts.
 const DEFAULT_STAGING_API_BASE_URL =
-  DEV_API_BASE_OPTIONS.find((option) => option.id === "staging-4")?.url ??
-  DEV_API_BASE_OPTIONS[0].url
+  DEV_API_BASE_OPTIONS.find((option) => option.id === `staging-${QA_LANE}`)
+    ?.url ?? DEV_API_BASE_OPTIONS[0].url
 let queryConfiguredDevAPIBaseURL: string | null = null
 
 const API_BASE_ALIASES = new Map<string, string>(

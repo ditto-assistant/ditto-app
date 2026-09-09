@@ -54,12 +54,13 @@ bracketed marker to choose the backend compiled into the staging build:
 
 - `[backend:qa]` or `[backend=qa]` — the QA lane, same as no marker
 - `[backend:prod]`
-- `[backend:staging]`
+- `[backend:staging]` — also the QA lane (lane 1). It used to mean lane 4; pin
+  `[backend:staging-4]` if you actually want that lane.
 - `[backend:staging-1]` through `[backend:staging-16]`
 - `[backend:feature/my-branch]` for an existing branch in the backend repository
 
-**A PR with no marker builds against the QA lane (`qa` = compatibility lane 16,
-`https://staging-api-16.heyditto.ai`), not production**, so that every preview
+**A PR with no marker builds against the QA lane (`qa` = compatibility lane 1,
+`https://staging-api.heyditto.ai`), not production**, so that every preview
 can mint test-account logins: previewctl runs each compatibility lane in preview
 mode, which is what exposes the backend's preview-test-account endpoint.
 Production refuses the reserved email domain, so `[backend:prod]` previews still
@@ -74,14 +75,16 @@ not serving, an unpinned preview falls back to production with minting off and
 says so in the job summary; an explicitly pinned lane fails the build instead of
 silently switching to production.
 
-**Why a reserved lane instead of `staging` (lane 1).** Lane 1 is the default
-`backend_hostname` for both backend staging workflows _and_ a normal
-`[backend:staging-1]` pin target, so it serves whatever someone last deployed —
-on 2026-09-06 that was a branch 64 commits behind `main`, and lanes 2–8 were on
-another branch 69 behind. An unpinned preview must not silently inherit that, so
-lane 16 is reserved: keep it on backend `main` with the `Deploy to Staging`
-workflow (`backend_hostname=staging-api-16.heyditto.ai`) and do not pin
-unrelated branches to it.
+**The QA lane is canonical staging, so treat it as shared property.** Lane 1 is
+the default `backend_hostname` for both backend staging workflows, which is why
+it is the QA lane: whoever deploys staging by default keeps unpinned previews
+current. It follows that it serves whatever was last deployed there — check the
+commit printed in the sticky test-accounts comment before trusting a QA result,
+and redeploy it from backend `main` (`Deploy to Staging` with the default
+`backend_hostname=staging-api.heyditto.ai`) rather than parking an unrelated
+branch on it. `[backend:staging-1]` names the same host as `[backend:qa]`; the
+workflow therefore skips `link` for both spellings so no single PR can
+repoint the lane's `APP_BASE_URL`.
 
 **Refresh it by hand, not on a schedule or per merge.** `previewctl` only
 preserves a lane's database when the _same_ commit is redeployed
@@ -103,13 +106,29 @@ Invalid markers fail the preview build. Pinned builds make the Dev settings tab
 read-only; unpinned local/staging builds keep the Dev tab backend selector
 unlocked.
 
+### Preview database contents
+
+A branch preview's database is by default **trimmed**: the production snapshot
+reduced to the allowlisted tester accounts (every `@omniaura.ai` user plus the
+addresses staff list in Backroom) and all of their data. Ordinary users' data
+never reaches a preview host, and the smaller template provisions faster. Add
+`[db:full]` (or `[database:full]`) to the PR title when a test genuinely needs
+the complete production clone — rehearsing a migration against real data is the
+canonical case. Compatibility lanes (`staging-api*.heyditto.ai`, including the
+default QA lane) always carry the full clone. The job summary and the sticky
+test-account comment state which database the preview received.
+
 ### Preview test accounts
 
 Every preview on a non-production backend — the default QA lane, an explicit
 staging lane, or a branch preview — mints deterministic QA logins so an agent
-can sign in with email + password and test the PR itself. The default roster lives in
-`scripts/preview-test-accounts.json` (free, spark, strong and hero accounts,
-some with a zero or large balance, some pre-seeded with fake memories). The
+can sign in with email + password and test the PR itself. The roster is maintained in
+Backroom (Preview accounts) and served by every preview-mode backend at
+`GET /api/v2/preview-test-accounts/roster`; the workflow mints whatever that
+returns. When the backend serves no roster (an older branch, or a lane outside
+preview mode) it falls back to the checked-in `scripts/preview-test-accounts.json`
+(free, spark, strong and hero accounts, some with a zero or large balance, some
+pre-seeded with fake memories). The sticky comment names which source was used. The
 workflow creates one Firebase user per entry as `pr<N>-<handle>@preview-test.heyditto.ai`
 with uid `preview-pr<N>-<handle>`, then signs in as each user and calls the
 backend's preview-only `POST /api/v2/users/{uid}/preview-test-account` to set

@@ -4,16 +4,23 @@
 export const STAGING_LANE_COUNT = 16
 
 /**
- * Compatibility lane reserved for frontend-preview QA, addressed by the `qa`
- * alias. A frontend PR with no `[backend:...]` marker builds against this lane
- * instead of production so the workflow can mint test-account logins on it:
- * previewctl deploys every lane in preview mode, which is what makes the
- * backend's preview-test-account endpoint available. Keep in sync with QA_LANE
- * in src/lib/apiBase.ts, and do not pin unrelated backend branches to it.
+ * Compatibility lane used for frontend-preview QA, addressed by the `qa` alias.
+ * A frontend PR with no `[backend:...]` marker builds against this lane instead
+ * of production so the workflow can mint test-account logins on it: previewctl
+ * deploys every lane in preview mode, which is what makes the backend's
+ * preview-test-account endpoint available. This is lane 1, the canonical
+ * `staging-api.heyditto.ai` the backend's own staging deploys default to. Keep
+ * in sync with QA_LANE in src/lib/apiBase.ts.
  */
-export const QA_LANE = 16
-/** `[backend:staging]` has always meant this lane; keep the two in agreement. */
-export const DEFAULT_STAGING_LANE = 4
+export const QA_LANE = 1
+/**
+ * `[backend:staging]` resolves to the same lane as `qa`. It used to mean lane 4,
+ * so a bare `staging` marker quietly built against `staging-api-4` while the
+ * backend's own staging deploys, and every unpinned preview, were on
+ * `staging-api` — a name trap with no upside. Pin `[backend:staging-4]` to
+ * address lane 4 deliberately.
+ */
+export const DEFAULT_STAGING_LANE = QA_LANE
 
 export const backendAliases = new Set([
   "prod",
@@ -48,6 +55,43 @@ export function parseBackendSelection(title: string): BackendSelection {
   if (!isValidBackendBranch(value))
     throw new Error("Invalid backend branch in PR title")
   return { kind: "branch", value }
+}
+
+/**
+ * Which production data a branch preview's database starts from. Previews
+ * default to `trimmed`: a clone of the production snapshot reduced to the
+ * allowlisted tester accounts (every @omniaura.ai user plus the addresses
+ * listed in Backroom) and all of their data, which keeps ordinary users' data
+ * off staging hosts and makes provisioning faster. `[db:full]` (or
+ * `[database:full]`) in the PR title opts into the complete production clone
+ * — legitimate for rehearsing migrations against real data, so it stays
+ * available. Compatibility lanes (`staging-api*.heyditto.ai`) always keep the
+ * full clone regardless of this marker.
+ */
+export type DatabaseMode = "trimmed" | "full"
+
+const DATABASE_MARKER = /\[(?:db|database)[=:]\s*([^\]]*)\]/gi
+
+export function parseDatabaseSelection(title: string): DatabaseMode {
+  const markers = [...title.matchAll(DATABASE_MARKER)]
+  if (markers.length > 1) throw new Error("Use only one [db:...] marker")
+  if (!markers.length) {
+    if (/\[(?:db|database)[=:]/i.test(title))
+      throw new Error("Unclosed database marker")
+    return "trimmed"
+  }
+  const value = markers[0][1].trim().toLowerCase()
+  if (value === "full") return "full"
+  if (value === "trimmed" || value === "testers" || value === "allowlist")
+    return "trimmed"
+  throw new Error("Invalid database marker in PR title (use [db:full])")
+}
+
+/** Human wording for summaries and the sticky test-account comment. */
+export function describeDatabaseMode(mode: DatabaseMode): string {
+  return mode === "full"
+    ? "full production clone"
+    : "trimmed to allowlisted testers (add [db:full] to the PR title for a full clone)"
 }
 
 /**
