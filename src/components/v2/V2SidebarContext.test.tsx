@@ -90,6 +90,22 @@ vi.mock("@/components/memories/AtlasPipeline", () => ({
   default: () => <div role="status">Atlas synced</div>,
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "test-user" }) }),
+}))
+
+// The Settings nav reads the flags off the query CACHE, not features.data, so
+// a features reset cannot suspend the app-root boundary (#2628).
+vi.mock("@tanstack/solid-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
+  useQueryClient: () => ({
+    getQueryData: (key: unknown) =>
+      Array.isArray(key) && key[0] === "features"
+        ? { features: mocks.featureFlags }
+        : undefined,
+  }),
+}))
+
 vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => ({
     get data() {
@@ -97,6 +113,7 @@ vi.mock("@/hooks/useFeatures", () => ({
     },
     isLoading: false,
     isPending: false,
+    dataUpdatedAt: 1,
   }),
   // The Search rail gates on gen_ui through this. Without the export the mock
   // throws on render, before any assertion in this file gets to run.

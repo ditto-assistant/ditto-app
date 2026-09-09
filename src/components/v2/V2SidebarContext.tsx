@@ -9,6 +9,8 @@ import {
   Switch,
 } from "solid-js"
 import { createStore } from "solid-js/store"
+import { useQueryClient } from "@tanstack/solid-query"
+import { useAuth } from "@/hooks/useAuth"
 import { V2FriendsSidebarDirectory } from "@/components/v2/V2FriendsSurface"
 import { V2FilesSidebarDirectory } from "@/components/v2/V2FilesSurface"
 import { V2Icon } from "@/components/v2/V2Brand"
@@ -91,9 +93,29 @@ const settingsSectionDomId = (section: SettingsSection): string =>
 export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
   const t = useT()
   const features = useFeatures()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
   const surfaces = useSurfaceCoordinator()
   let settingsListRef: HTMLDivElement | undefined
-  const visibleItems = createMemo(() => visibleSettingsNavItems(features))
+  // Project the flags off the query CACHE, never `features.data`. This nav is
+  // always-mounted shell chrome, so a tracked `.data` read registers the
+  // app-root Suspense owner and a later features reset then remounts
+  // #main-content, losing scroll and focus everywhere (#2628). Missing
+  // scope/cache fails closed.
+  const featureOn = (flag: string): boolean => {
+    const uid = user()?.uid
+    void features.dataUpdatedAt
+    if (!uid) return false
+    return (
+      queryClient.getQueryData<{ features: Record<string, boolean> }>([
+        "features",
+        uid,
+      ])?.features[flag] === true
+    )
+  }
+  const visibleItems = createMemo(() =>
+    visibleSettingsNavItems(features, featureOn)
+  )
   const activeSection = createMemo<SettingsSection>(() => {
     const active = visibleItems().find(
       (item) => item.id === settingsSurfaceTab()
