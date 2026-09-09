@@ -58,7 +58,10 @@ export function presentForegroundNotification(
     isNativeIOSPlatform() &&
     liquidActivityIslandAlertsEnabled()
   ) {
-    enqueueActivityIslandNotification(notification)
+    enqueueActivityIslandNotification({
+      ...notification,
+      eyebrow: notification.eyebrow ?? "Ditto",
+    })
     return true
   }
 
