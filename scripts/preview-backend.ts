@@ -58,6 +58,43 @@ export function parseBackendSelection(title: string): BackendSelection {
 }
 
 /**
+ * Which production data a branch preview's database starts from. Previews
+ * default to `trimmed`: a clone of the production snapshot reduced to the
+ * allowlisted tester accounts (every @omniaura.ai user plus the addresses
+ * listed in Backroom) and all of their data, which keeps ordinary users' data
+ * off staging hosts and makes provisioning faster. `[db:full]` (or
+ * `[database:full]`) in the PR title opts into the complete production clone
+ * — legitimate for rehearsing migrations against real data, so it stays
+ * available. Compatibility lanes (`staging-api*.heyditto.ai`) always keep the
+ * full clone regardless of this marker.
+ */
+export type DatabaseMode = "trimmed" | "full"
+
+const DATABASE_MARKER = /\[(?:db|database)[=:]\s*([^\]]*)\]/gi
+
+export function parseDatabaseSelection(title: string): DatabaseMode {
+  const markers = [...title.matchAll(DATABASE_MARKER)]
+  if (markers.length > 1) throw new Error("Use only one [db:...] marker")
+  if (!markers.length) {
+    if (/\[(?:db|database)[=:]/i.test(title))
+      throw new Error("Unclosed database marker")
+    return "trimmed"
+  }
+  const value = markers[0][1].trim().toLowerCase()
+  if (value === "full") return "full"
+  if (value === "trimmed" || value === "testers" || value === "allowlist")
+    return "trimmed"
+  throw new Error("Invalid database marker in PR title (use [db:full])")
+}
+
+/** Human wording for summaries and the sticky test-account comment. */
+export function describeDatabaseMode(mode: DatabaseMode): string {
+  return mode === "full"
+    ? "full production clone"
+    : "trimmed to allowlisted testers (add [db:full] to the PR title for a full clone)"
+}
+
+/**
  * Deliberately narrower than git check-ref-format. The host also validates
  * against refs/heads and resolves to an exact commit before it builds.
  */

@@ -4,7 +4,7 @@ import { createHmac } from "node:crypto"
 export const PREVIEW_TEST_EMAIL_DOMAIN = "preview-test.heyditto.ai"
 export const PREVIEW_ACCOUNTS_MAX = 12
 export const PREVIEW_MEMORIES_MAX = 200
-export const PLAN_TIERS = ["free", "spark", "strong", "hero"] as const
+export const PLAN_TIERS = ["free", "spark", "strong", "hero", "legend"] as const
 export type PlanTier = (typeof PLAN_TIERS)[number]
 
 export interface MemoriesSpec {
@@ -161,6 +161,90 @@ export function resolveRoster(
   prBody: string | undefined | null
 ): Roster {
   return rosterFromPRBody(prBody) ?? parseRoster(defaultRoster)
+}
+
+/** Where the roster that was minted came from, for the sticky comment. */
+export type RosterSource = "backroom" | "repo" | "pr-body"
+
+/** Preview-mode backends serve the roster staff maintain in Backroom here. */
+export const ROSTER_PATH = "/api/v2/preview-test-accounts/roster"
+
+/**
+ * The roster served by the preview backend is edited in Backroom and may spell
+ * seeded memories as an array of strings rather than the `{seed, count}` spec
+ * the provisioning endpoint takes; keep the count so the persona is the same
+ * size, and derive the seed from the handle as `memories: true` does. Anything
+ * else is validated exactly like the repo file.
+ */
+export function normalizeServerRoster(input: unknown): Roster {
+  const doc = asRecord(input, "server roster")
+  if (!Array.isArray(doc.accounts))
+    fail("server roster.accounts must be an array")
+  const accounts = doc.accounts
+    .filter((raw) => {
+      if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+        return true
+      return (raw as Record<string, unknown>).enabled !== false
+    })
+    .map((raw) => {
+      if (typeof raw !== "object" || raw === null || Array.isArray(raw))
+        return raw
+      const rec = { ...(raw as Record<string, unknown>) }
+      // The backend encodes the tier as an integer 0..4 (0 free … 4 legend).
+      if (typeof rec.planTier === "number") {
+        rec.planTier =
+          Number.isInteger(rec.planTier) &&
+          rec.planTier >= 0 &&
+          rec.planTier < PLAN_TIERS.length
+            ? PLAN_TIERS[rec.planTier]
+            : `tier-${String(rec.planTier)}`
+      }
+      // null balance means "use the tier's default".
+      if (rec.balanceTokens === null) delete rec.balanceTokens
+      if (Array.isArray(rec.memories)) {
+        const texts = rec.memories.filter(
+          (m): m is string => typeof m === "string" && m.trim().length > 0
+        )
+        rec.memories = texts.length
+          ? { count: Math.min(texts.length, PREVIEW_MEMORIES_MAX) }
+          : undefined
+      } else if (rec.memories === null) {
+        delete rec.memories
+      }
+      // `{seed, count}` objects pass straight through to parseRoster, which
+      // honors the explicit seed exactly like the repo roster.
+      return rec
+    })
+  return parseRoster({ accounts })
+}
+
+/**
+ * Fetch the Backroom-managed roster from the preview backend. Only preview-mode
+ * runtimes serve it; a 404 (older backend, or a lane not in preview mode), any
+ * other non-2xx status, a network error or a malformed body all return null so
+ * the caller falls back to the checked-in file.
+ */
+/** Minimal fetch shape so tests can inject a stub without matching `typeof fetch`. */
+export type RosterFetch = (
+  input: string,
+  init?: RequestInit
+) => Promise<Response>
+
+export async function fetchServerRoster(
+  apiURL: string,
+  fetchImpl: RosterFetch = (input: string, init?: RequestInit) =>
+    fetch(input, init)
+): Promise<Roster | null> {
+  try {
+    const response = await fetchImpl(apiURL.replace(/\/+$/, "") + ROSTER_PATH, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(15_000),
+    })
+    if (!response.ok) return null
+    return normalizeServerRoster(await response.json())
+  } catch {
+    return null
+  }
 }
 
 const SCOPE_PATTERN = /^[a-z0-9][a-z0-9-]{0,40}$/
@@ -325,6 +409,34 @@ export interface CommentInput {
    * frontend with `?apiBase=<api url>`, which must be on the first navigation.
    */
   loginURL?: string
+  /** Which roster was minted; omitted when the caller does not know. */
+  rosterSource?: RosterSource
+  /** `trimmed` or `full`, when the workflow knows which database the preview got. */
+  databaseMode?: string
+}
+
+function rosterSourceNote(source: RosterSource | undefined): string | null {
+  switch (source) {
+    case "backroom":
+      return "Roster: the preview backend's roster, edited in Backroom → Preview accounts."
+    case "repo":
+      return "Roster: the repository default `scripts/preview-test-accounts.json` (the backend served no roster)."
+    case "pr-body":
+      return "Roster: this PR's `<!-- preview-accounts -->` body block."
+    default:
+      return null
+  }
+}
+
+function databaseModeNote(mode: string | undefined): string | null {
+  if (!mode) return null
+  if (mode === "full")
+    return "Database: full production clone (`[db:full]` or a compatibility lane)."
+  return (
+    "Database: trimmed to allowlisted testers — only @omniaura.ai and the " +
+    "Backroom-listed accounts keep their data. Add `[db:full]` to the PR title " +
+    "when a test needs the complete production clone."
+  )
 }
 
 /**
@@ -382,6 +494,10 @@ export function renderComment(input: CommentInput): string {
   })
   const ready = input.outcomes.filter((o) => o.status === "ready").length
   const laneNote = sharedLaneNote(input.apiURL)
+  const provenance = [
+    databaseModeNote(input.databaseMode),
+    rosterSourceNote(input.rosterSource),
+  ].filter((line): line is string => line !== null)
   const lines = [
     COMMENT_MARKER,
     encodeCommentState({
@@ -422,10 +538,11 @@ export function renderComment(input: CommentInput): string {
     ...rows,
     "",
     ...(laneNote ? [laneNote, ""] : []),
+    ...provenance.flatMap((line) => [line, ""]),
     "These accounts only work on ephemeral previews; production rejects the `@" +
       PREVIEW_TEST_EMAIL_DOMAIN +
       "` domain. " +
-      'Change the roster with a `<!-- preview-accounts {"accounts":[...]} -->` block in this PR body (or `<!-- preview-accounts none -->`), then retrigger the preview by editing the PR title.',
+      'Edit the default roster in Backroom, or override it for this PR with a `<!-- preview-accounts {"accounts":[...]} -->` block in the PR body (or `<!-- preview-accounts none -->`), then retrigger the preview by editing the PR title.',
   ]
   return lines.join("\n")
 }

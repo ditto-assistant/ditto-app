@@ -106,13 +106,29 @@ Invalid markers fail the preview build. Pinned builds make the Dev settings tab
 read-only; unpinned local/staging builds keep the Dev tab backend selector
 unlocked.
 
+### Preview database contents
+
+A branch preview's database is by default **trimmed**: the production snapshot
+reduced to the allowlisted tester accounts (every `@omniaura.ai` user plus the
+addresses staff list in Backroom) and all of their data. Ordinary users' data
+never reaches a preview host, and the smaller template provisions faster. Add
+`[db:full]` (or `[database:full]`) to the PR title when a test genuinely needs
+the complete production clone — rehearsing a migration against real data is the
+canonical case. Compatibility lanes (`staging-api*.heyditto.ai`, including the
+default QA lane) always carry the full clone. The job summary and the sticky
+test-account comment state which database the preview received.
+
 ### Preview test accounts
 
 Every preview on a non-production backend — the default QA lane, an explicit
 staging lane, or a branch preview — mints deterministic QA logins so an agent
-can sign in with email + password and test the PR itself. The default roster lives in
-`scripts/preview-test-accounts.json` (free, spark, strong and hero accounts,
-some with a zero or large balance, some pre-seeded with fake memories). The
+can sign in with email + password and test the PR itself. The roster is maintained in
+Backroom (Preview accounts) and served by every preview-mode backend at
+`GET /api/v2/preview-test-accounts/roster`; the workflow mints whatever that
+returns. When the backend serves no roster (an older branch, or a lane outside
+preview mode) it falls back to the checked-in `scripts/preview-test-accounts.json`
+(free, spark, strong and hero accounts, some with a zero or large balance, some
+pre-seeded with fake memories). The sticky comment names which source was used. The
 workflow creates one Firebase user per entry as `pr<N>-<handle>@preview-test.heyditto.ai`
 with uid `preview-pr<N>-<handle>`, then signs in as each user and calls the
 backend's preview-only `POST /api/v2/users/{uid}/preview-test-account` to set
