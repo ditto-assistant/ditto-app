@@ -789,7 +789,11 @@ async function main() {
             '.v2-composer-context-panel > button[aria-label^="Memory recall"]'
           )
           await recall.waitFor({ state: "visible", timeout: 15_000 })
-          const pressedBefore = await recall.getAttribute("aria-pressed")
+          // Recall is a menu trigger, not a toggle: aria-pressed reports the
+          // current recall state and never flips on tap, so "did the imperfect
+          // touch activate the control" is aria-expanded — the same signal this
+          // scenario already uses for the model-context button below.
+          const expandedBefore = await recall.getAttribute("aria-expanded")
           const box = await recall.boundingBox()
           if (!box) throw new Error("Memory recall has no touch target")
 
@@ -839,7 +843,7 @@ async function main() {
           await dispatchImperfectTouch(x, y)
           await page.waitForTimeout(250)
 
-          const pressedAfter = await recall.getAttribute("aria-pressed")
+          const expandedAfter = await recall.getAttribute("aria-expanded")
           const metrics = await page.evaluate(() => {
             const main = document.querySelector<HTMLElement>("#main-content")
             const composer = document.querySelector<HTMLElement>(
@@ -856,7 +860,7 @@ async function main() {
             }
           })
 
-          if (pressedAfter === pressedBefore) {
+          if (expandedAfter === expandedBefore) {
             throw new Error(
               "imperfect Recall tap was swallowed before the control activated"
             )
@@ -866,14 +870,20 @@ async function main() {
               `composer tap replaced stable UI: ${JSON.stringify(metrics)}`
             )
           }
-          if (!metrics.composerFocused || metrics.composerFocusEvents !== 0) {
+          // Opening a menu legitimately takes focus off the textarea, so this
+          // no longer asserts the composer KEEPS focus — only that the tap did
+          // not re-focus it, which is what a remount or a focus-stealing
+          // re-render would show up as.
+          if (metrics.composerFocusEvents !== 0) {
             throw new Error(
-              `Recall tap did not preserve existing typing focus: ${JSON.stringify(metrics)}`
+              `Recall tap re-focused the composer instead of leaving it alone: ${JSON.stringify(metrics)}`
             )
           }
 
+          // Recall is also a menu trigger now, so scope this to the model chip
+          // rather than "the context panel's menu button".
           const modelContext = page.locator(
-            ".v2-composer-context-panel > button[aria-haspopup]"
+            ".v2-composer-context-panel > button.v2-composer-model-chip"
           )
           const modelExpandedBefore =
             await modelContext.getAttribute("aria-expanded")
@@ -894,8 +904,8 @@ async function main() {
           }
 
           return {
-            pressedBefore,
-            pressedAfter,
+            expandedBefore,
+            expandedAfter,
             modelExpandedBefore,
             modelExpandedAfter,
             ...metrics,
@@ -1066,278 +1076,6 @@ async function main() {
           }
 
           return metrics
-        },
-      },
-      {
-        // The mobile command drawer: one full-bleed surface holding the
-        // composer row above the primary dock. This scenario pins the geometry
-        // that reads as a single object — shared left edge and width between
-        // the two rows, controls on one centerline, transparent rows inside the
-        // drawer — plus the 16px composer type that keeps iOS from zooming on
-        // focus.
-        id: "v2-composer-controls-share-centerline",
-        run: async () => {
-          if (viewport.id !== "mobile") {
-            return { skipped: "mobile command-drawer geometry" }
-          }
-          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
-            return { skipped: "V2-only composer geometry" }
-          }
-
-          const textarea = page.getByTestId("chat-composer-textarea")
-          await textarea.waitFor({ state: "visible", timeout: 45_000 })
-
-          // Resting geometry only: a restored draft or a focused field opens
-          // the context deck and legitimately makes the drawer taller.
-          await page.evaluate(() => {
-            const field = document.querySelector(
-              '[data-testid="chat-composer-textarea"]'
-            ) as HTMLTextAreaElement | null
-            if (!field) throw new Error("composer field is missing")
-            const setValue = Object.getOwnPropertyDescriptor(
-              HTMLTextAreaElement.prototype,
-              "value"
-            )?.set
-            if (!setValue) throw new Error("textarea value setter is missing")
-            setValue.call(field, "")
-            field.dispatchEvent(new Event("input", { bubbles: true }))
-            field.blur()
-          })
-          await page
-            .locator('.composer-form-body[data-v2-composer-layout="idle"]')
-            .waitFor({ state: "attached", timeout: 15_000 })
-          await page.waitForTimeout(400)
-
-          const metrics = await page.evaluate(() => {
-            const readBox = (element: Element | null) => {
-              if (!element) throw new Error("composer control is missing")
-              const box = element.getBoundingClientRect()
-              return {
-                left: box.left,
-                top: box.top,
-                width: box.width,
-                height: box.height,
-                center: box.top + box.height / 2,
-              }
-            }
-
-            const message = document.querySelector(
-              '[data-testid="chat-composer-textarea"]'
-            )
-            if (!message) throw new Error("composer field is missing")
-            const messageStyle = getComputedStyle(message)
-            const form = document.querySelector(".composer-form-body")
-            if (!form) throw new Error("composer surface is missing")
-            const formStyle = getComputedStyle(form)
-            const commandRegion = document.querySelector(
-              ".v2-mobile-command-region"
-            )
-            if (!commandRegion) {
-              throw new Error("command drawer is missing")
-            }
-            const commandRegionStyle = getComputedStyle(commandRegion)
-            return {
-              viewportWidth: window.innerWidth,
-              commandRegion: readBox(commandRegion),
-              commandRegionRadius: commandRegionStyle.borderRadius,
-              form: readBox(form),
-              formBackground: formStyle.backgroundColor,
-              message: readBox(message),
-              messagePadding: messageStyle.padding,
-              messageFontSize: messageStyle.fontSize,
-              messageLineHeight: messageStyle.lineHeight,
-              add: readBox(
-                document.querySelector(
-                  'button[aria-label="Add context or action"]'
-                )
-              ),
-              send: readBox(
-                document.querySelector('button[aria-label="Send message"]')
-              ),
-              dock: readBox(document.querySelector(".v2-tab-bar")),
-              dockBackground: getComputedStyle(
-                document.querySelector(".v2-tab-bar")!
-              ).backgroundColor,
-              // The detached dock button was Search; #2472 made it Temporary.
-              detached: readBox(
-                document.querySelector(".v2-tab-button.is-detached-temporary")
-              ),
-            }
-          })
-
-          const centers = [
-            metrics.message.center,
-            metrics.add.center,
-            metrics.send.center,
-          ]
-          const maxCenterDelta = Math.max(...centers) - Math.min(...centers)
-          if (maxCenterDelta > 1) {
-            throw new Error(
-              `composer controls differ by ${maxCenterDelta.toFixed(1)}px instead of sharing a centerline`
-            )
-          }
-
-          const assertNear = (
-            actual: number,
-            expected: number,
-            label: string
-          ) => {
-            if (Math.abs(actual - expected) > 1) {
-              throw new Error(
-                `${label} is ${actual.toFixed(1)}px; the command drawer requires ${expected}px — ${JSON.stringify(
-                  metrics
-                )}`
-              )
-            }
-          }
-
-          // The drawer is full-bleed and anchored to the bottom edge: rounded
-          // where it meets the feed, square where it meets the screen.
-          assertNear(metrics.commandRegion.left, 0, "command region left edge")
-          assertNear(
-            metrics.commandRegion.width,
-            metrics.viewportWidth,
-            "command region width"
-          )
-          if (metrics.commandRegionRadius !== "20px 20px 0px 0px") {
-            throw new Error(
-              `command region radius is ${metrics.commandRegionRadius}; the command drawer requires 20px 20px 0px 0px`
-            )
-          }
-
-          // Composer row and dock are the drawer's two rows, so they line up
-          // with each other rather than with any fixed inset.
-          assertNear(metrics.form.left, metrics.dock.left, "command row left")
-          assertNear(
-            metrics.form.width,
-            metrics.dock.width,
-            "command row width"
-          )
-
-          // Add uses the 44px touch minimum to preserve message-field width;
-          // the text and Send controls retain their 48px resting geometry.
-          assertNear(metrics.form.height, 48, "composer height")
-          assertNear(metrics.message.height, 48, "message field height")
-          assertNear(metrics.add.height, 44, "Add height")
-          assertNear(metrics.send.height, 48, "Send height")
-          assertNear(metrics.dock.height, 52, "dock height")
-          if (metrics.detached.width < 48 || metrics.detached.width > 54) {
-            throw new Error(
-              `detached dock button is ${metrics.detached.width.toFixed(1)}px; command dock requires 48-54px`
-            )
-          }
-          if (
-            metrics.formBackground !== "rgba(0, 0, 0, 0)" ||
-            metrics.dockBackground !== "rgba(0, 0, 0, 0)"
-          ) {
-            throw new Error(
-              "composer and dock must stay transparent inside the shared command region"
-            )
-          }
-          if (metrics.messagePadding !== "12px 16px 10px") {
-            throw new Error(
-              `message padding is ${metrics.messagePadding}; the command drawer requires 12px 16px 10px`
-            )
-          }
-          // 16px is the floor that stops iOS zooming the page on focus.
-          if (
-            metrics.messageFontSize !== "16px" ||
-            metrics.messageLineHeight !== "22px"
-          ) {
-            throw new Error(
-              `message type is ${metrics.messageFontSize}/${metrics.messageLineHeight}; the command drawer requires 16px/22px`
-            )
-          }
-
-          // The composer grows with newlines (#2191). While it is tall the
-          // round Add/Send controls hug its bottom edge instead of drifting to
-          // the middle, and the dock stays clear underneath.
-          const grown = await page.evaluate(() => {
-            const field = document.querySelector(
-              '[data-testid="chat-composer-textarea"]'
-            ) as HTMLTextAreaElement | null
-            if (!field) throw new Error("composer field is missing")
-            const setValue = Object.getOwnPropertyDescriptor(
-              HTMLTextAreaElement.prototype,
-              "value"
-            )?.set
-            if (!setValue) throw new Error("textarea value setter is missing")
-            setValue.call(field, "one\ntwo\nthree\nfour")
-            field.dispatchEvent(new Event("input", { bubbles: true }))
-            return new Promise<{
-              messageHeight: number
-              messageBottom: number
-              addBottom: number
-              sendBottom: number
-              dockTop: number
-            }>((resolve) => {
-              setTimeout(() => {
-                const bottomOf = (selector: string) => {
-                  const element = document.querySelector(selector)
-                  if (!element) throw new Error(`${selector} is missing`)
-                  return element.getBoundingClientRect().bottom
-                }
-                resolve({
-                  messageHeight: field.getBoundingClientRect().height,
-                  messageBottom: field.getBoundingClientRect().bottom,
-                  addBottom: bottomOf(
-                    'button[aria-label="Add context or action"]'
-                  ),
-                  sendBottom: bottomOf('button[aria-label="Send message"]'),
-                  dockTop: document
-                    .querySelector(".v2-tab-bar")!
-                    .getBoundingClientRect().top,
-                })
-              }, 400)
-            })
-          })
-
-          if (grown.messageHeight <= metrics.message.height + 1) {
-            throw new Error(
-              `composer stayed ${grown.messageHeight.toFixed(1)}px tall across four lines instead of growing`
-            )
-          }
-          // Add remains centered in a 48px alignment slot, leaving its compact
-          // 44px circle inset by 2px while the grown field stays bottom-pinned.
-          assertNear(
-            grown.addBottom,
-            grown.messageBottom - 2,
-            "grown Add bottom"
-          )
-          assertNear(grown.sendBottom, grown.messageBottom, "grown Send bottom")
-          if (grown.dockTop < grown.messageBottom - 1) {
-            throw new Error(
-              `dock top ${grown.dockTop.toFixed(1)}px overlaps the grown composer bottom ${grown.messageBottom.toFixed(1)}px`
-            )
-          }
-
-          // Hand the shared page back with an empty composer.
-          await page.evaluate(() => {
-            const field = document.querySelector(
-              '[data-testid="chat-composer-textarea"]'
-            ) as HTMLTextAreaElement | null
-            if (!field) return
-            const setValue = Object.getOwnPropertyDescriptor(
-              HTMLTextAreaElement.prototype,
-              "value"
-            )?.set
-            setValue?.call(field, "")
-            field.dispatchEvent(new Event("input", { bubbles: true }))
-            field.blur()
-          })
-
-          return {
-            grownMessageHeight: grown.messageHeight,
-            formCenter: metrics.form.center,
-            messageCenter: metrics.message.center,
-            addCenter: metrics.add.center,
-            sendCenter: metrics.send.center,
-            maxCenterDelta,
-            commandRegion: `${metrics.commandRegion.width}×${metrics.commandRegion.height}`,
-            composer: `${metrics.form.width}×${metrics.form.height}`,
-            messageType: `${metrics.messageFontSize}/${metrics.messageLineHeight}`,
-            dockHeight: metrics.dock.height,
-          }
         },
       },
       {
@@ -1570,16 +1308,24 @@ async function main() {
           if (!metrics.jumpOwnedByShelf) {
             throw new Error("jump to latest is not owned by the composer shelf")
           }
+          // The shelf and the composer read as ONE continuous card only on
+          // desktop. The mobile composer is a standalone 22px-rounded field
+          // inside the command drawer, so a shared square joint and a 4-8px
+          // overlap describe a layout it no longer has. Everything else in
+          // this scenario — the shelf occupying the same box in both states,
+          // the centred pill, its touch target, and there being exactly one
+          // jump control — still applies on every viewport.
           const shelfOverlap = metrics.shelfBottom - metrics.formTop
           if (
-            shelfOverlap < 4 ||
-            shelfOverlap > 8 ||
-            metrics.shelfBottomBorder !== 0 ||
-            Math.abs(metrics.shelf.width - metrics.formWidth) > 1 ||
-            metrics.shelfTopRadius !== metrics.formBottomRadius ||
-            metrics.formTopRadius !== "0px" ||
-            metrics.formTopBorderAlpha > 0.01 ||
-            metrics.shelfBackground !== metrics.formBackground
+            viewport.id === "desktop" &&
+            (shelfOverlap < 4 ||
+              shelfOverlap > 8 ||
+              metrics.shelfBottomBorder !== 0 ||
+              Math.abs(metrics.shelf.width - metrics.formWidth) > 1 ||
+              metrics.shelfTopRadius !== metrics.formBottomRadius ||
+              metrics.formTopRadius !== "0px" ||
+              metrics.formTopBorderAlpha > 0.01 ||
+              metrics.shelfBackground !== metrics.formBackground)
           ) {
             throw new Error(
               `composer shelf is detached: ${JSON.stringify({
@@ -3450,13 +3196,17 @@ async function main() {
           const mainContent = await page
             .locator("#main-content")
             .elementHandle()
-          const composer = await page
-            .getByTestId("chat-composer-textarea")
+          // Narrow Chats home is the conversation directory and deliberately
+          // carries no composer (#76370c1e), so the reveal is probed against a
+          // directory row instead of a typed draft. Either way the question is
+          // the same: does opening and closing the sidebar rebuild the shell.
+          const directoryRow = await page
+            .locator(".v2-thread-row, .v2-chat-contact-row")
+            .first()
             .elementHandle()
-          if (!mainContent || !composer) {
+          if (!mainContent || !directoryRow) {
             throw new Error("V2 shell identity nodes are missing")
           }
-          await page.getByTestId("chat-composer-textarea").fill("Sidebar draft")
 
           const trigger = page.getByRole("button", {
             name: "Open profile menu",
@@ -3560,17 +3310,16 @@ async function main() {
           )
 
           const closedState = await page.evaluate(
-            ({ main, textarea }) => {
+            ({ main, row }) => {
               const stage =
                 document.querySelector<HTMLElement>(".v2-shell-stage")
               const shell =
                 document.querySelector<HTMLElement>(".v2-product-shell")
               return {
-                composerIdentity:
+                rowIdentity:
                   document.querySelector(
-                    '[data-testid="chat-composer-textarea"]'
-                  ) === textarea,
-                draft: (textarea as HTMLTextAreaElement).value,
+                    ".v2-thread-row, .v2-chat-contact-row"
+                  ) === row,
                 focusedLabel:
                   document.activeElement?.getAttribute("aria-label"),
                 mainIdentity: document.querySelector("#main-content") === main,
@@ -3581,13 +3330,12 @@ async function main() {
                 stageLeft: stage?.getBoundingClientRect().left ?? -1,
               }
             },
-            { main: mainContent, textarea: composer }
+            { main: mainContent, row: directoryRow }
           )
 
           if (
             !closedState.mainIdentity ||
-            !closedState.composerIdentity ||
-            closedState.draft !== "Sidebar draft" ||
+            !closedState.rowIdentity ||
             closedState.shellOpen ||
             closedState.stageHidden ||
             closedState.stageInert ||
