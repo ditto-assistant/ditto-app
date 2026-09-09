@@ -1859,7 +1859,7 @@ async function openSettingsEndpoints(page: Page) {
   await page.evaluate(() =>
     window.__dittoSimulator!.openSettingsTab("endpoints")
   )
-  await page.getByText("Inference endpoints").first().waitFor({
+  await page.getByText("Router", { exact: true }).first().waitFor({
     state: "visible",
     timeout: 30_000,
   })

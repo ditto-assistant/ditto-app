@@ -2429,16 +2429,16 @@ const InferenceEndpointsSection: Component = () => {
         <section class="space-y-4 rounded-lg border border-border/60 p-4">
           <div>
             <h3 class="flex items-center gap-2 text-sm font-medium">
-              <Server class="h-4 w-4" /> <T>Inference endpoints</T>
+              <Server class="h-4 w-4" /> <T>Router</T>
             </h3>
             <p class="mt-1 max-w-prose text-sm text-muted-foreground">
               <T>
-                Your Ditto account is an OpenAI- and Anthropic-compatible
-                endpoint. Point Cursor, Claude Code, Cline, or any SDK at it
-                with an endpoint key: Ditto injects your memories, runs the
-                endpoint's server-side tools, and records each session.
-                Endpoints are what you customize; keys are unlimited per
-                endpoint.
+                Ditto Router makes your Ditto account an OpenAI- and
+                Anthropic-compatible endpoint. Point Cursor, Claude Code, Cline,
+                or any SDK at it with an endpoint key: Ditto injects your
+                memories, runs the endpoint's server-side tools, and records
+                each session. Endpoints are what you customize; keys are
+                unlimited per endpoint.
               </T>
             </p>
           </div>

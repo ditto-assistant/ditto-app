@@ -2104,8 +2104,8 @@
     },
     {
       "id": "settings.endpoints",
-      "title": "Endpoints",
-      "summary": "Inference endpoints — configure the OpenAI/Anthropic-compatible API endpoints your coding tools use, and see how much Ditto saved on inference.",
+      "title": "Router",
+      "summary": "Ditto Router: configure the OpenAI/Anthropic-compatible API endpoints your coding tools use, and see how much Ditto saved on inference.",
       "category": "integrations",
       "kind": "settings-tab",
       "deepLink": "/settings/endpoints",
@@ -2115,12 +2115,14 @@
         "what's my endpoint base URL"
       ],
       "howTo": [
-        "Open Settings → Endpoints",
+        "Open Settings → Router",
         "Create or pick an endpoint, then copy its base URL and key into your tool",
         "Open an endpoint's settings to see the cost-savings breakdown"
       ],
       "keywords": [
+        "router",
         "endpoints",
+        "ditto router",
         "inference",
         "inference endpoints",
         "api endpoints",

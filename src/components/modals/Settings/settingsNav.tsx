@@ -263,11 +263,13 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "endpoints",
-    label: msg("Endpoints"),
-    pageTitle: msg("Endpoints"),
+    label: msg("Router"),
+    pageTitle: msg("Router"),
     icon: <Server size={16} />,
     section: "Integrations & Developer",
     aliases: [
+      "router",
+      "ditto router",
       "endpoints",
       "inference",
       "inference endpoints",
