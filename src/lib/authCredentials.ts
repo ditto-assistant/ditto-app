@@ -17,9 +17,11 @@ import {
 } from "@/lib/authAccess"
 import { withActionCodeSettingsFallback } from "@/lib/authActionCodeSettings"
 import {
+  acquireNativeOAuthCredential,
   type FederatedProviderID,
   isFederatedProviderID,
   providerLabel,
+  resetNativeAuthBridge,
   webProviderFor,
 } from "@/lib/authProviders"
 import { getActiveAccountID, getActiveAuth } from "@/lib/firebase"
@@ -39,17 +41,6 @@ export class ReauthCancelledError extends Error {
   constructor() {
     super("Re-authentication cancelled")
     this.name = "ReauthCancelledError"
-  }
-}
-
-/**
- * Thrown when provider re-authentication is attempted on native, which needs
- * the Capacitor plugin rather than a popup.
- */
-export class NativeReauthUnsupportedError extends Error {
-  constructor() {
-    super("Provider re-authentication is not available on this platform")
-    this.name = "NativeReauthUnsupportedError"
   }
 }
 
@@ -104,14 +95,21 @@ async function reauthenticate(user: User, input: ReauthInput): Promise<void> {
     return
   }
 
-  // Popups do not exist on native, where the flow has to go through the
-  // Capacitor plugin instead. That is added separately, so until then the
-  // UI keeps provider re-authentication off native rather than attempting a
-  // popup that cannot work.
-  if (Capacitor.isNativePlatform()) {
-    throw new NativeReauthUnsupportedError()
+  if (!Capacitor.isNativePlatform()) {
+    await reauthenticateWithPopup(user, webProviderFor(input.providerID))
+    return
   }
-  await reauthenticateWithPopup(user, webProviderFor(input.providerID))
+
+  // The native plugin's session is a singleton shared across account slots, so
+  // clear it on both sides of the flow rather than leaving another account's
+  // session behind.
+  await resetNativeAuthBridge()
+  try {
+    const credential = await acquireNativeOAuthCredential(input.providerID)
+    await reauthenticateWithCredential(user, credential)
+  } finally {
+    await resetNativeAuthBridge()
+  }
 }
 
 /**

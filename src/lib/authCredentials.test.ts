@@ -27,6 +27,16 @@ const mocks = vi.hoisted(() => {
       email,
       password,
     })),
+    googleCredential: vi.fn((idToken?: string) => ({
+      kind: "google",
+      idToken,
+    })),
+    signInWithGoogle: vi.fn(
+      async (): Promise<{ credential?: { idToken?: string } }> => ({
+        credential: { idToken: "native-id-token" },
+      })
+    ),
+    nativeSignOut: vi.fn(async () => {}),
   }
 })
 
@@ -37,9 +47,18 @@ vi.mock("@capacitor/core", () => ({
   },
 }))
 
+vi.mock("@capacitor-firebase/authentication", () => ({
+  FirebaseAuthentication: {
+    signInWithGoogle: mocks.signInWithGoogle,
+    signOut: mocks.nativeSignOut,
+  },
+}))
+
 vi.mock("firebase/auth", () => ({
   EmailAuthProvider: { credential: mocks.emailCredential },
-  GoogleAuthProvider: class {},
+  GoogleAuthProvider: class {
+    static credential = mocks.googleCredential
+  },
   GithubAuthProvider: class {},
   TwitterAuthProvider: class {},
   OAuthProvider: class {
@@ -79,7 +98,6 @@ import {
   describeProviders,
   isCancelledCredentialError,
   mapCredentialError,
-  NativeReauthUnsupportedError,
   ReauthCancelledError,
   sendPasswordResetToSelf,
   withReauth,
@@ -135,6 +153,9 @@ beforeEach(() => {
   mocks.state.platform = "web"
   mocks.state.accountID = "default"
   mocks.state.currentUser = null
+  mocks.signInWithGoogle.mockResolvedValue({
+    credential: { idToken: "native-id-token" },
+  })
 })
 
 describe("describeProviders", () => {
@@ -293,20 +314,40 @@ describe("withReauth", () => {
     expect(mocks.reauthenticateWithPopup).toHaveBeenCalledOnce()
     expect(mocks.reauthenticateWithPopup.mock.calls[0]?.[0]).toBe(user)
     expect(mocks.reauthenticateWithCredential).not.toHaveBeenCalled()
+    expect(mocks.nativeSignOut).not.toHaveBeenCalled()
   })
 
-  it("refuses provider re-authentication on native, where popups do not exist", async () => {
+  it("bridges a native credential and resets the shared plugin session", async () => {
+    mocks.state.isNativePlatform = true
+    mocks.state.platform = "ios"
+    const user = signIn({ providers: ["google.com"] })
+    const op = vi
+      .fn()
+      .mockRejectedValueOnce(codedError("auth/requires-recent-login"))
+      .mockResolvedValueOnce("done")
+
+    await expect(withReauth(op, withGoogle)).resolves.toBe("done")
+    expect(mocks.reauthenticateWithPopup).not.toHaveBeenCalled()
+    expect(mocks.signInWithGoogle).toHaveBeenCalledOnce()
+    expect(mocks.reauthenticateWithCredential).toHaveBeenCalledExactlyOnceWith(
+      user,
+      { kind: "google", idToken: "native-id-token" }
+    )
+    // Once before acquiring the credential and once after, so no other
+    // account's native session is left behind.
+    expect(mocks.nativeSignOut).toHaveBeenCalledTimes(2)
+  })
+
+  it("resets the native session even when the provider flow fails", async () => {
     mocks.state.isNativePlatform = true
     signIn({ providers: ["google.com"] })
+    mocks.signInWithGoogle.mockResolvedValue({ credential: {} })
     const op = vi
       .fn()
       .mockRejectedValue(codedError("auth/requires-recent-login"))
 
-    await expect(withReauth(op, withGoogle)).rejects.toBeInstanceOf(
-      NativeReauthUnsupportedError
-    )
-    expect(mocks.reauthenticateWithPopup).not.toHaveBeenCalled()
-    expect(op).toHaveBeenCalledOnce()
+    await expect(withReauth(op, withGoogle)).rejects.toThrow(/credential/i)
+    expect(mocks.nativeSignOut).toHaveBeenCalledTimes(2)
   })
 
   it("aborts without retrying when the signed-in user changed", async () => {
