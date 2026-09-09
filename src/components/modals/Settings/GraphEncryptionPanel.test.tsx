@@ -141,3 +141,33 @@ describe("GraphEncryptionPanel", () => {
     expect(screen.getByText(/10,000 memories/i)).toBeTruthy()
   })
 })
+
+describe("GraphEncryptionPanel — the sealed tier offer", () => {
+  // An empty list is the server saying the tier is not on offer for this
+  // account. Rendering a permanently disabled section with no explanation would
+  // be worse than rendering nothing.
+  it("hides the sealed tier when the server offers no consequences", () => {
+    mocks.state = graph({ sealedTierConsequences: [] })
+    render(() => <GraphEncryptionPanel kg={() => "user_memories_u1"} />)
+
+    expect(screen.queryByText(/Seal this graph/i)).toBeNull()
+    // The other opt-ins are unaffected — they are not gated. Matched on the
+    // heading specifically: the button carries the same words.
+    expect(
+      screen.getByRole("heading", { name: /Encrypt concept names/i })
+    ).toBeTruthy()
+  })
+
+  // A graph someone already sealed must keep showing its state even if the
+  // offer is later withdrawn, or its owner cannot tell it is sealed — and
+  // cannot unseal it.
+  it("still shows an already-sealed graph when the offer is withdrawn", () => {
+    mocks.state = graph({ tier: "sealed", sealedTierConsequences: [] })
+    render(() => <GraphEncryptionPanel kg={() => "user_memories_u1"} />)
+
+    expect(screen.getByText(/This graph is sealed/i)).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: /Unseal this graph/i })
+    ).toBeTruthy()
+  })
+})
