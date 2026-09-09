@@ -36,7 +36,7 @@ import {
 import { SiGoogleColor } from "@/lib/brand-icons"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
-import { isNativeIOSPlatform } from "@/lib/platform"
+import { isNativePlatform } from "@/lib/platform"
 import {
   isV2OnboardingCardResolved,
   resolveV2OnboardingCard,
@@ -293,9 +293,7 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
     if (cardID === "connect-chats") return hasConnectedChat()
     if (cardID === "connect-agents") return hasConnectedAgent()
     if (cardID === "enable-notifications") {
-      return (
-        !isNativeIOSPlatform() || nativeNotificationPermission() === "granted"
-      )
+      return !isNativePlatform() || nativeNotificationPermission() === "granted"
     }
     if (cardID === "claim-handle") return Boolean(currentHandle())
     return false

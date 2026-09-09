@@ -7,7 +7,7 @@ const NativeNotificationWriteResponseSchema = z
 
 export interface NativeNotificationDeviceRegistration {
   token: string
-  platform: "ios"
+  platform: "ios" | "android"
   appVersion: string
 }
 
