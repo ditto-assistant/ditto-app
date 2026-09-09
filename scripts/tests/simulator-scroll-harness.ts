@@ -600,6 +600,116 @@ async function main() {
       run: () => Promise<Record<string, unknown> | void>
     }> = [
       {
+        // Threads belong to agents, so the rail is two layers: an agent row
+        // that opens its detail, and a chevron beside it that expands that
+        // agent's threads in place. A busy agent stays collapsed so it cannot
+        // bury the rest of the rail.
+        id: "v2-desktop-chats-agent-hierarchy",
+        run: async () => {
+          if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }
+          const research = page.getByRole("button", {
+            name: "Research agent threads",
+            exact: true,
+          })
+          await research.waitFor({ state: "visible", timeout: 45_000 })
+          if ((await research.getAttribute("aria-expanded")) !== "true") {
+            throw new Error("a 3-thread agent should start expanded")
+          }
+          const researchList = page.locator(
+            `[id="${(await research.getAttribute("aria-controls"))!}"]`
+          )
+          await researchList
+            .getByText("Literature pass 1", { exact: true })
+            .waitFor({ state: "visible", timeout: 15_000 })
+
+          const ops = page.getByRole("button", {
+            name: "Ops agent threads",
+            exact: true,
+          })
+          if ((await ops.getAttribute("aria-expanded")) !== "false") {
+            throw new Error("an 11-thread agent should start collapsed")
+          }
+          await ops.click()
+          await page
+            .getByText("Incident 01", { exact: true })
+            .waitFor({ state: "visible", timeout: 15_000 })
+          await ops.click()
+          await page
+            .getByText("Incident 01", { exact: true })
+            .waitFor({ state: "detached", timeout: 15_000 })
+
+          // An agent with no other thread IS its row — no chevron at all.
+          await page
+            .getByRole("button", { name: "Open Scratch agent details" })
+            .waitFor({ state: "visible", timeout: 15_000 })
+          if (
+            (await page
+              .getByRole("button", { name: "Scratch agent threads" })
+              .count()) !== 0
+          ) {
+            throw new Error("a thread-less agent must not render an expander")
+          }
+          return {
+            researchExpanded: true,
+            opsCollapsedByDefault: true,
+          }
+        },
+      },
+      {
+        // The Codex-style header menu: organize by agent or flatten, and pick
+        // the sort. Both choices must survive a reload.
+        id: "v2-desktop-chats-sidebar-menu",
+        run: async () => {
+          if (viewport.id !== "desktop") return { skipped: "desktop header" }
+          const openMenu = async () => {
+            await page
+              .getByRole("button", { name: "Chats sidebar options" })
+              .click()
+            await page
+              .getByRole("menu")
+              .first()
+              .waitFor({ state: "visible", timeout: 15_000 })
+          }
+          const choose = async (group: string, option: string) => {
+            await openMenu()
+            await page.getByRole("menuitem", { name: group }).click()
+            await page
+              .getByRole("menuitemradio", { name: option, exact: true })
+              .click()
+            await page.keyboard.press("Escape")
+          }
+
+          await choose("Sort chats by", "Priority")
+          await choose("Organize sidebar", "In one list")
+          await page
+            .getByRole("button", { name: "Research agent threads" })
+            .waitFor({ state: "detached", timeout: 15_000 })
+          const flatRows = await page
+            .locator(".v2-chat-contacts__directory .v2-chat-contact-row")
+            .count()
+          if (flatRows === 0) throw new Error("one-list mode emptied the rail")
+
+          await page.reload({ waitUntil: "domcontentloaded" })
+          await waitForSimulator(page)
+          await page
+            .getByRole("button", { name: "Chats sidebar options" })
+            .waitFor({ state: "visible", timeout: 45_000 })
+          if (
+            (await page
+              .getByRole("button", { name: "Research agent threads" })
+              .count()) !== 0
+          ) {
+            throw new Error("one-list choice did not survive a reload")
+          }
+
+          await choose("Organize sidebar", "By agent")
+          await page
+            .getByRole("button", { name: "Research agent threads" })
+            .waitFor({ state: "visible", timeout: 15_000 })
+          return { flatRows }
+        },
+      },
+      {
         id: "v2-desktop-dm-sidebar-scroll",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }

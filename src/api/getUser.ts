@@ -98,6 +98,17 @@ export const ProfileLinkSchema = z.object({
   url: z.string().url(),
 })
 
+// Chats-sidebar layout: how the rail groups rows and how it sorts them.
+// Everything optional with `.catch()` so an older backend that omits the field
+// parses fine, and a value from a newer build degrades to "no opinion" instead
+// of failing the whole UserSchema (which would blank the account surface).
+const SidebarPreferencesSchema = z.object({
+  organize: z.enum(["by-agent", "one-list"]).catch("by-agent").optional(),
+  sort: z.enum(["priority", "updated", "manual"]).catch("updated").optional(),
+})
+
+export type SidebarPreferences = z.infer<typeof SidebarPreferencesSchema>
+
 // Define the preferences schema
 const UserPreferencesSchema = z.object({
   preferredModels: PreferredModelsSchema,
@@ -109,6 +120,7 @@ const UserPreferencesSchema = z.object({
   enterKeyBehavior: EnterKeyBehaviorSchema.optional(),
   voice: VoicePreferencesSchema.optional(),
   dittoCode: DittoCodePreferencesSchema.optional(),
+  sidebar: SidebarPreferencesSchema.optional(),
   reasoningEffort: z
     .enum(["", "minimal", "low", "medium", "high", "xhigh"])
     .optional()

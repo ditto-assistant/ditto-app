@@ -13403,6 +13403,16 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   text-transform: uppercase;
 }
 
+/* A sentence of explanation under a menu group, not a selectable item. */
+.v2-composer-context-menu-note {
+  margin: 4px 0 2px;
+  padding: 0 9px;
+  max-width: 15rem;
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  line-height: 1.35;
+}
+
 .v2-composer-context-menu-item:is(
   :hover,
   :focus-visible,
@@ -18791,6 +18801,27 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   .v2-desktop-context-action .v2-icon {
     width: 20px;
     height: 20px;
+  }
+
+  /* The overflow menu shares the action geometry but stays quiet: three
+     inverted-ink squares would crowd the 66px header, and the context column
+     is only ~200px wide at V2_DESKTOP_SIDEBAR_MIN_WIDTH. */
+  .v2-desktop-context-action.is-quiet {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--v2-muted);
+  }
+
+  .v2-desktop-context-action.is-quiet .v2-icon {
+    width: 17px;
+    height: 17px;
+  }
+
+  .v2-desktop-context-action.is-quiet:is(:hover, :focus-visible) {
+    background: var(--v2-control-hover);
+    color: var(--v2-ink);
   }
 
   .v2-desktop-context-action:is(:hover, :focus-visible) {

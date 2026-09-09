@@ -324,3 +324,143 @@
 .v2-chat-contacts__state {
   font-size: 11px;
 }
+
+/* Agent groups: a chevron that toggles the agent's threads, next to the row
+   that still opens the agent's detail. The nested list is indented with a rule
+   so the threads read as belonging to the agent above them rather than as more
+   top-level identities (same treatment as the V1 sidebar). */
+.v2-chat-contact-group {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+}
+
+.v2-chat-contact-group__head {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px;
+}
+
+.v2-chat-contact-group__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+}
+
+.v2-chat-contact-group__toggle svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 150ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-chat-contact-group__toggle svg {
+    transition: none;
+  }
+}
+
+.v2-chat-contact-group__toggle.is-open svg {
+  transform: rotate(90deg);
+}
+
+.v2-chat-contact-group__toggle:hover,
+.v2-chat-contact-group__toggle:focus-visible {
+  background: var(--v2-control-hover);
+}
+
+.v2-chat-contact-group__toggle:focus-visible {
+  box-shadow: var(--v2-focus-ring);
+  outline: none;
+}
+
+.v2-chat-contact-group__threads {
+  margin-left: 13px;
+  padding-left: 5px;
+  border-left: 1px solid var(--v2-line);
+}
+
+.v2-chat-contact-group__list {
+  display: grid;
+  align-content: start;
+  gap: 2px;
+}
+
+.v2-chat-contact-group__list > button {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  text-align: left;
+}
+
+.v2-chat-contact-group__list > button:hover,
+.v2-chat-contact-group__list > button:focus-visible,
+.v2-chat-contact-group__list > button.is-active {
+  background: var(--v2-control-hover);
+}
+
+.v2-chat-contact-group__list > button:focus-visible {
+  box-shadow: var(--v2-focus-ring);
+  outline: none;
+}
+
+.v2-chat-contact-group__list > button svg {
+  width: 15px;
+  height: 15px;
+  color: var(--v2-muted);
+}
+
+.v2-chat-contact-group__list > button span {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.v2-chat-contact-group__list > button strong,
+.v2-chat-contact-group__list > button small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-chat-contact-group__list > button strong {
+  font-size: 12.5px;
+  font-weight: 550;
+}
+
+.v2-chat-contact-group__list > button small {
+  color: var(--v2-muted);
+  font-size: 10.5px;
+}
+
+/* Manual order: the row is draggable, the drop target is ruled. Only shown
+   while "Sort chats by → Manual order" is active — in every other mode the
+   order is derived and offering a grab handle would be a lie. */
+.v2-chat-contact-row.is-reorderable {
+  cursor: grab;
+}
+
+.v2-chat-contact-row.is-dragging {
+  cursor: grabbing;
+  opacity: 0.55;
+}
+
+.v2-chat-contact-row.is-drop-target {
+  box-shadow: inset 0 2px 0 0 var(--v2-ink);
+}

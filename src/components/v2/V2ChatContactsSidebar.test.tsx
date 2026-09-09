@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
 
@@ -40,6 +41,13 @@ const mocks = vi.hoisted(() => ({
   fetchNextPage: vi.fn(),
   hasNextPage: false,
   streamingSessionIDs: [] as string[],
+  unreadSessionIDs: [] as string[],
+  agents: undefined as ChatAgent[] | undefined,
+  organize: "by-agent" as "by-agent" | "one-list",
+  sort: "updated" as "priority" | "updated" | "manual",
+  manualOrders: {} as Record<string, string[]>,
+  moveInManualOrder: vi.fn(),
+  folderPrefs: {} as Record<string, boolean>,
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -47,8 +55,47 @@ vi.mock("@/hooks/useThreads", () => ({
     activeThreadId: () => mocks.activeThreadId,
     isError: () => false,
     isPending: () => false,
+    isThreadUnread: (session: Session) =>
+      mocks.unreadSessionIDs.includes(session.id),
     sessions: () => sessions,
   }),
+}))
+
+vi.mock("@/hooks/useChatAgents", () => ({
+  useChatAgents: () => ({
+    isSuccess: mocks.agents !== undefined,
+    data: mocks.agents ? { agents: mocks.agents } : undefined,
+  }),
+}))
+
+vi.mock("@/hooks/useV2ChatsSidebarPrefs", () => ({
+  useV2ChatsSidebarPrefs: () => ({
+    organize: () => mocks.organize,
+    sort: () => mocks.sort,
+    deviceOnly: () => false,
+    setOrganize: vi.fn(),
+    setSort: vi.fn(),
+    setDeviceOnly: vi.fn(),
+    manualOrder: (list: string) => mocks.manualOrders[list] ?? [],
+    seedManualOrder: (list: string, ids: readonly string[]) => {
+      if (!mocks.manualOrders[list]?.length) {
+        mocks.manualOrders[list] = [...ids]
+      }
+    },
+    moveInManualOrder: mocks.moveInManualOrder,
+  }),
+}))
+
+vi.mock("@/lib/connectorFolders", () => ({
+  loadConnectorFolderPrefs: () => mocks.folderPrefs,
+  persistConnectorFolderPrefs: (next: Record<string, boolean>) => {
+    mocks.folderPrefs = next
+  },
+  isConnectorFolderOpen: (
+    prefs: Record<string, boolean>,
+    key: string,
+    size: number
+  ) => prefs[key] ?? size <= 8,
 }))
 
 vi.mock("@/hooks/useThreadStreaming", () => ({
@@ -125,6 +172,13 @@ describe("V2ChatContactsSidebar", () => {
     mocks.fetchNextPage.mockReset()
     mocks.hasNextPage = false
     mocks.streamingSessionIDs = []
+    mocks.unreadSessionIDs = []
+    mocks.agents = undefined
+    mocks.organize = "by-agent"
+    mocks.sort = "updated"
+    mocks.manualOrders = {}
+    mocks.moveInManualOrder.mockReset()
+    mocks.folderPrefs = {}
   })
 
   it("marks the contact and the chat whose reply is streaming", async () => {
@@ -159,7 +213,7 @@ describe("V2ChatContactsSidebar", () => {
     ).toHaveClass("is-streaming")
   })
 
-  it("shows only chat identities at the sidebar root", () => {
+  it("shows identities at the root and their own threads one level down", () => {
     render(() => <V2ChatContactsSidebar />)
 
     expect(
@@ -168,8 +222,95 @@ describe("V2ChatContactsSidebar", () => {
     expect(
       screen.getByRole("button", { name: "Open Telegram details" })
     ).toBeInTheDocument()
-    expect(screen.queryByText("Roadmap")).not.toBeInTheDocument()
+    // Main Ditto's own thread nests under it; a connector's chats stay folded
+    // in that contact's detail.
+    const threads = screen.getByRole("button", { name: "Main Ditto threads" })
+    expect(threads).toHaveAttribute("aria-expanded", "true")
+    const list = document.getElementById(threads.getAttribute("aria-controls")!)
+    expect(list).toContainElement(screen.getByText("Roadmap"))
     expect(screen.queryByText("Mom")).not.toBeInTheDocument()
+  })
+
+  it("collapses a group and remembers the choice", async () => {
+    render(() => <V2ChatContactsSidebar />)
+
+    const toggle = screen.getByRole("button", { name: "Main Ditto threads" })
+    await fireEvent.click(toggle)
+
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByText("Roadmap")).not.toBeInTheDocument()
+    expect(mocks.folderPrefs["agent:main"]).toBe(false)
+  })
+
+  it("gives an API-known agent its own root row holding its threads", () => {
+    sessions.push(
+      {
+        id: "subnet-main",
+        type: "chat",
+        title: "subnet",
+        status: "active",
+        pinned: false,
+        metadata: null,
+        agentId: "subnet",
+        threadKind: "main",
+        createdAt: "2026-08-28T12:00:00.000Z",
+        updatedAt: "2026-08-28T12:00:00.000Z",
+      },
+      {
+        id: "subnet-two",
+        type: "chat",
+        title: "Second pass",
+        status: "active",
+        pinned: false,
+        metadata: null,
+        agentId: "subnet",
+        threadKind: "normal",
+        createdAt: "2026-08-28T12:00:00.000Z",
+        updatedAt: "2026-08-28T14:00:00.000Z",
+      }
+    )
+    mocks.agents = [
+      {
+        id: "subnet",
+        kind: "chat",
+        name: "subnet",
+        mainThreadId: "subnet-main",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 2,
+        lastActivityAt: null,
+        metadata: {},
+        connections: [],
+      },
+    ]
+
+    render(() => <V2ChatContactsSidebar />)
+
+    expect(
+      screen.getByRole("button", { name: "Open subnet details" })
+    ).toBeInTheDocument()
+    const list = document.getElementById(
+      screen
+        .getByRole("button", { name: "subnet threads" })
+        .getAttribute("aria-controls")!
+    )
+    expect(list).toContainElement(screen.getByText("Second pass"))
+    // The agent's main thread IS the row, so it is not repeated underneath.
+    expect(list).not.toContainElement(screen.getByText("subnet"))
+
+    sessions.splice(-2, 2)
+  })
+
+  it("drops every expander in one-list mode", () => {
+    mocks.organize = "one-list"
+
+    render(() => <V2ChatContactsSidebar />)
+
+    expect(
+      screen.queryByRole("button", { name: "Main Ditto threads" })
+    ).toBeNull()
+    expect(screen.queryByText("Roadmap")).not.toBeInTheDocument()
   })
 
   it("opens every thread from one provider-named connector row", async () => {

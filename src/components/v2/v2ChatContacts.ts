@@ -1,3 +1,4 @@
+import type { ChatAgent } from "@/api/chatAgents"
 import type { Connection } from "@/api/connectors"
 import {
   inferenceHarnessLabel,
@@ -5,15 +6,26 @@ import {
   isSearchCardSession,
   type Session,
 } from "@/api/sessions"
+import {
+  buildAgentSidebarModel,
+  folderSessions,
+  MAIN_AGENT_ID,
+} from "@/components/threads/agentFolders"
 
 /**
- * `ditto`: Main Ditto. `app`: one chat provider (Telegram, Slack, …), containing
- * every account's conversations. `inference`: every inference endpoint and the
- * coding-agent sessions under them, as ONE contact. `agents`: every external
- * agent (an MCP client such as claude.ai or Cursor, one thread per source), as
- * ONE contact.
+ * `ditto`: Main Ditto — the Main Agent, holding its own threads. `agent`: one
+ * other chat agent, holding that agent's threads. `app`: one chat provider
+ * (Telegram, Slack, …), containing every account's conversations. `inference`:
+ * every inference endpoint and the coding-agent sessions under them, as ONE
+ * contact. `agents`: every external agent (an MCP client such as claude.ai or
+ * Cursor, one thread per source), as ONE contact.
  */
-export type V2ChatContactKind = "ditto" | "app" | "inference" | "agents"
+export type V2ChatContactKind =
+  | "ditto"
+  | "agent"
+  | "app"
+  | "inference"
+  | "agents"
 
 export interface V2ChatContactConversation {
   id: string | null
@@ -49,6 +61,25 @@ export interface V2ChatContact {
   conversations: V2ChatContactConversation[]
   /** Set on consolidated contacts; the detail panel renders these instead. */
   sections?: V2ChatContactSection[]
+  /**
+   * The chat agent this row IS, when it is one ("main" for Main Ditto). Drives
+   * the artifact scope and the agent actions menu.
+   */
+  agentId?: string
+  /**
+   * Persisted expansion key, SHARED with the V1 sidebar (`agent:<agentId>`), so
+   * collapsing an agent in one shell collapses it in the other.
+   */
+  folderKey?: string
+  /**
+   * The agent's threads, rendered as a second layer under the row itself.
+   * Absent or empty means "no chevron, plain row" — the same rule V1 uses.
+   * `conversations` still holds the full list (main thread first) for the
+   * detail panel and for streaming.
+   */
+  threads?: V2ChatContactConversation[]
+  /** Pin state of the agent's main thread; false for every other kind. */
+  pinned?: boolean
 }
 
 const timestamp = (value: string): number => Date.parse(value) || 0
@@ -277,20 +308,49 @@ function buildExternalAgentsContact(
 
 /**
  * Projects a mixed session feed into the identities that own those chats.
- * Individual conversations intentionally stay one level down in contact
- * detail, so the sidebar never mixes people/apps with threads.
+ *
+ * Threads belong to AGENTS, and every agent owns a main thread. A chat agent
+ * therefore becomes its own root row holding its own threads — two layers —
+ * while apps, endpoints and MCP clients stay consolidated one level down.
+ *
+ * `chatAgents` is what makes an agent real. Without it (older backend, query
+ * still pending, query failed) `sessionAgentId()` falls back to the thread's
+ * own id, which would turn EVERY chat into its own "agent" row: a hundred
+ * one-thread groups instead of a chat list. So only an agent the API actually
+ * returned earns a group; every other thread folds back under Main Ditto,
+ * exactly as it did before agents existed.
  */
 export function buildV2ChatContacts(
   sessions: readonly Session[],
-  connections: readonly Connection[] = []
+  connections: readonly Connection[] = [],
+  chatAgents?: readonly ChatAgent[]
 ): V2ChatContact[] {
   const visibleSessions = sessions.filter(
     (session) => session.id !== "main" && !isSearchCardSession(session)
   )
-  const ordinary = visibleSessions
-    .filter((session) => session.type !== "external")
-    .map(toConversation)
-    .sort(newestFirst)
+  // Only genuine chat agents group threads. A connector or endpoint agent id
+  // would otherwise synthesize a phantom chat folder for a conversation that
+  // already belongs to its provider/endpoint contact below.
+  const groupingAgents = (chatAgents ?? []).filter(
+    (agent) => agent.kind === "chat" || agent.kind === MAIN_AGENT_ID
+  )
+  const realAgentIds = new Set(groupingAgents.map((agent) => agent.id))
+  const model = buildAgentSidebarModel(
+    visibleSessions.filter((session) => session.type !== "external"),
+    groupingAgents.length > 0 ? [...groupingAgents] : undefined
+  )
+  const namedFolders = model.chatFolders.filter((folder) =>
+    realAgentIds.has(folder.agentId)
+  )
+  // A folder whose agent the API never returned is a bare thread that
+  // synthesized itself into one. Fold it back under Main Ditto.
+  const mainSessions = [
+    ...model.mainThreads,
+    ...model.chatFolders
+      .filter((folder) => !realAgentIds.has(folder.agentId))
+      .flatMap(folderSessions),
+  ]
+  const ordinary = mainSessions.map(toConversation).sort(newestFirst)
   const now = ordinary[0]?.updatedAt ?? ""
   const contacts: V2ChatContact[] = [
     {
@@ -298,9 +358,12 @@ export function buildV2ChatContacts(
       kind: "ditto",
       name: "Main Ditto",
       subtitle: countLabel(ordinary.length),
-      resourceAgentId: "main",
+      resourceAgentId: MAIN_AGENT_ID,
+      agentId: MAIN_AGENT_ID,
+      folderKey: `agent:${MAIN_AGENT_ID}`,
       status: "Available",
       updatedAt: now,
+      threads: ordinary,
       conversations: [
         {
           id: null,
@@ -312,6 +375,25 @@ export function buildV2ChatContacts(
       ],
     },
   ]
+
+  for (const folder of namedFolders) {
+    const threads = folder.threads.map(toConversation).sort(newestFirst)
+    const mainThread = toConversation(folder.mainThread)
+    contacts.push({
+      id: `agent:${folder.agentId}`,
+      kind: "agent",
+      name: folder.label,
+      subtitle: countLabel(threads.length + 1),
+      resourceAgentId: folder.agentId,
+      agentId: folder.agentId,
+      folderKey: folder.key,
+      pinned: !!folder.mainThread.pinned,
+      status: folder.mainThread.status || "Available",
+      updatedAt: latestValue([mainThread, ...threads]),
+      threads,
+      conversations: [mainThread, ...threads],
+    })
+  }
 
   const providerGroups = new Map<string, Session[]>()
   const agentGroups = new Map<string, Session[]>()

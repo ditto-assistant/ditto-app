@@ -1,4 +1,5 @@
 import {
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -6,6 +7,7 @@ import {
   Match,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import {
   FileText,
@@ -18,12 +20,15 @@ import {
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ConnectionListSchema } from "@/api/connectors"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import type { ChatAgent } from "@/api/chatAgents"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { useChatAgents } from "@/hooks/useChatAgents"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
+import { useV2ChatsSidebarPrefs } from "@/hooks/useV2ChatsSidebarPrefs"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import {
   buildV2ChatContacts,
@@ -31,6 +36,15 @@ import {
   type V2ChatContactConversation,
   type V2ChatContactSection,
 } from "@/components/v2/v2ChatContacts"
+import {
+  compareV2Chats,
+  type V2ChatsSort,
+} from "@/components/v2/v2ChatsSidebarPrefs"
+import {
+  isConnectorFolderOpen,
+  loadConnectorFolderPrefs,
+  persistConnectorFolderPrefs,
+} from "@/lib/connectorFolders"
 import { isImageArtifact } from "@/lib/artifactTypes"
 import "./V2ChatContactsSidebar.css"
 
@@ -85,7 +99,8 @@ const isBookmarkArtifact = (artifact: AgentArtifact): boolean =>
 export default function V2ChatContactsSidebar(props: {
   onNavigate?: () => void
 }) {
-  const { activeThreadId, isError, isPending, sessions } = useThreads()
+  const { activeThreadId, isError, isPending, isThreadUnread, sessions } =
+    useThreads()
   const { isThreadStreaming } = useThreadStreaming()
   // A contact's "Start a new chat" row has no session of its own: it IS Main
   // Ditto, whose stream key is "main".
@@ -104,9 +119,190 @@ export default function V2ChatContactsSidebar(props: {
   const connections = createMemo(() =>
     connectionsQuery.isPending ? [] : (connectionsQuery.data?.connections ?? [])
   )
-  const contacts = createMemo(() =>
-    buildV2ChatContacts(sessions(), connections())
+  // GUARDED: this rail sits under the app-shell Suspense boundary, so a
+  // pending/failed agents query must yield undefined rather than suspend. With
+  // no agents the model falls back to the flat list it always produced, so an
+  // older backend loses nothing.
+  const agentsQuery = useChatAgents()
+  const chatAgents = (): ChatAgent[] | undefined =>
+    agentsQuery.isSuccess ? agentsQuery.data?.agents : undefined
+  const prefs = useV2ChatsSidebarPrefs()
+  const grouped = () => prefs.organize() === "by-agent"
+  const modelContacts = createMemo(() =>
+    buildV2ChatContacts(
+      sessions(),
+      connections(),
+      grouped() ? chatAgents() : undefined
+    )
   )
+  const sessionById = createMemo(
+    () => new Map(sessions().map((session) => [session.id, session]))
+  )
+  const isRowUnread = (id: string | null): boolean => {
+    if (!id) return false
+    const session = sessionById().get(id)
+    return session ? isThreadUnread(session) : false
+  }
+  const isContactUnread = (contact: V2ChatContact): boolean =>
+    contact.conversations.some((conversation) => isRowUnread(conversation.id))
+  /**
+   * Main Ditto stays first under priority/last-updated: it is the identity
+   * anchor, not a chat that competes on recency. Manual order is the one mode
+   * that may move it, because the user put it there on purpose.
+   */
+  const anchoredOrder = (sort: V2ChatsSort): V2ChatContact[] => {
+    const all = modelContacts()
+    if (all.length === 0) return []
+    const compare = compareV2Chats(sort, {
+      isUnread: (id) => {
+        const contact = all.find((candidate) => candidate.id === id)
+        return contact ? isContactUnread(contact) : isRowUnread(id)
+      },
+      manualOrder: prefs.manualOrder("root"),
+    })
+    if (sort === "manual") return [...all].sort(compare)
+    const [main, ...rest] = all
+    return [main, ...rest.sort(compare)]
+  }
+  const contacts = createMemo(() => anchoredOrder(prefs.sort()))
+  const threadsFor = (contact: V2ChatContact): V2ChatContactConversation[] => {
+    const threads = contact.threads ?? []
+    if (!grouped() || threads.length === 0) return []
+    return [...threads].sort(
+      compareV2Chats(prefs.sort(), {
+        isUnread: isRowUnread,
+        manualOrder: prefs.manualOrder(contact.folderKey ?? contact.id),
+      })
+    )
+  }
+  const [folderPrefs, setFolderPrefs] = createSignal(loadConnectorFolderPrefs())
+  // Shares the V1 sidebar's `agent:<id>` keys and its >8 auto-collapse, so a
+  // hundred folded threads under Main Ditto do not bury every other identity,
+  // and collapsing an agent in one shell collapses it in the other.
+  const isGroupOpen = (contact: V2ChatContact, size: number): boolean =>
+    isConnectorFolderOpen(folderPrefs(), contact.folderKey ?? contact.id, size)
+  const toggleGroup = (contact: V2ChatContact, size: number): void => {
+    const key = contact.folderKey ?? contact.id
+    const next = { ...folderPrefs(), [key]: !isGroupOpen(contact, size) }
+    setFolderPrefs(next)
+    persistConnectorFolderPrefs(next)
+  }
+  // Manual order starts as whatever is on screen. Seeding it from the settled
+  // recency order is what makes "Manual order" feel like a freeze rather than
+  // a reshuffle.
+  createEffect(() => {
+    if (prefs.sort() !== "manual") return
+    // untrack: the seed writes the same stored order anchoredOrder reads, so a
+    // tracked read would re-enter this effect for no reason.
+    untrack(() =>
+      prefs.seedManualOrder(
+        "root",
+        anchoredOrder("updated").map((contact) => contact.id)
+      )
+    )
+  })
+  const [reorderStatus, setReorderStatus] = createSignal("")
+  const [dragId, setDragId] = createSignal<string | null>(null)
+  const [dropIndex, setDropIndex] = createSignal<number | null>(null)
+  /**
+   * Pointer Events, not HTML5 drag-and-drop: `draggable` does not work in the
+   * iOS WebView, and this same rail is the mobile Chats drawer. Mouse arms on a
+   * 5px move; touch needs a long press first so a drag cannot steal the
+   * directory's scroll gesture.
+   */
+  const MOUSE_DRAG_THRESHOLD_PX = 5
+  const TOUCH_ARM_MS = 350
+  const TOUCH_ARM_SLOP_PX = 8
+
+  const rowIdAt = (clientX: number, clientY: number): string | null => {
+    const element = document
+      .elementFromPoint(clientX, clientY)
+      ?.closest<HTMLElement>("[data-chat-row-id]")
+    return element?.dataset.chatRowId ?? null
+  }
+
+  const beginDrag = (contact: V2ChatContact, event: PointerEvent): void => {
+    if (prefs.sort() !== "manual") return
+    const startX = event.clientX
+    const startY = event.clientY
+    let armed = false
+    let armTimer: ReturnType<typeof setTimeout> | undefined
+    const target = event.currentTarget as HTMLElement
+    try {
+      target.setPointerCapture(event.pointerId)
+    } catch {
+      /* capture is best-effort; the window listeners below still work */
+    }
+
+    const arm = (): void => {
+      armed = true
+      setDragId(contact.id)
+      setDropIndex(contacts().findIndex((row) => row.id === contact.id))
+    }
+    if (event.pointerType !== "mouse") armTimer = setTimeout(arm, TOUCH_ARM_MS)
+
+    let frame = 0
+    const onMove = (move: PointerEvent): void => {
+      const dx = Math.abs(move.clientX - startX)
+      const dy = Math.abs(move.clientY - startY)
+      if (!armed) {
+        if (move.pointerType === "mouse") {
+          if (Math.max(dx, dy) < MOUSE_DRAG_THRESHOLD_PX) return
+          arm()
+        } else {
+          // Moved before the long press landed: that was a scroll, not a drag.
+          if (Math.max(dx, dy) > TOUCH_ARM_SLOP_PX && armTimer) {
+            clearTimeout(armTimer)
+            armTimer = undefined
+          }
+          return
+        }
+      }
+      move.preventDefault()
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        const overId = rowIdAt(move.clientX, move.clientY)
+        if (!overId) return
+        const index = contacts().findIndex((row) => row.id === overId)
+        if (index !== -1) setDropIndex(index)
+      })
+    }
+
+    const finish = (): void => {
+      if (armTimer) clearTimeout(armTimer)
+      if (frame) cancelAnimationFrame(frame)
+      window.removeEventListener("pointermove", onMove)
+      window.removeEventListener("pointerup", finish)
+      window.removeEventListener("pointercancel", finish)
+      const id = dragId()
+      const to = dropIndex()
+      setDragId(null)
+      setDropIndex(null)
+      if (!armed || !id || to === null) return
+      const ids = contacts().map((row) => row.id)
+      if (ids[to] === id) return
+      prefs.moveInManualOrder("root", ids, id, to)
+      setReorderStatus(`${contact.name}, position ${to + 1} of ${ids.length}`)
+    }
+
+    window.addEventListener("pointermove", onMove, { passive: false })
+    window.addEventListener("pointerup", finish)
+    window.addEventListener("pointercancel", finish)
+  }
+  /**
+   * Keyboard reordering for manual mode. Drag alone would be a WCAG 2.5.7
+   * failure, and Alt+Arrow is cheaper and more reliable than making a pointer
+   * drag accessible.
+   */
+  const nudgeContact = (contact: V2ChatContact, delta: number): void => {
+    const ids = contacts().map((candidate) => candidate.id)
+    const from = ids.indexOf(contact.id)
+    const to = from + delta
+    if (from === -1 || to < 0 || to >= ids.length) return
+    prefs.moveInManualOrder("root", ids, contact.id, to)
+    setReorderStatus(`${contact.name}, position ${to + 1} of ${ids.length}`)
+  }
   const [selectedContactId, setSelectedContactId] = createSignal<string | null>(
     null
   )
@@ -160,11 +356,20 @@ export default function V2ChatContactsSidebar(props: {
             </Show>
             <For each={contacts()}>
               {(contact) => {
+                const threads = () => threadsFor(contact)
                 const isActive = () =>
                   contact.conversations.some(
                     (conversation) => conversation.id === activeThreadId()
                   )
-                return (
+                // Folder keys carry colons ("agent:main"), which are legal in
+                // an HTML id but need escaping in a CSS selector — so keep the
+                // id itself selector-safe.
+                const listId = () =>
+                  `v2-chat-agent-threads-${(
+                    contact.folderKey ?? contact.id
+                  ).replace(/[^a-zA-Z0-9_-]/g, "-")}`
+                const open = () => isGroupOpen(contact, threads().length)
+                const row = (
                   <button
                     ref={(element) => rowRefs.set(contact.id, element)}
                     type="button"
@@ -172,11 +377,36 @@ export default function V2ChatContactsSidebar(props: {
                     classList={{
                       "is-active": isActive(),
                       "is-streaming": isContactStreaming(contact),
+                      "is-dragging": dragId() === contact.id,
+                      "is-drop-target":
+                        dragId() !== null &&
+                        dragId() !== contact.id &&
+                        dropIndex() ===
+                          contacts().findIndex((row) => row.id === contact.id),
+                      "is-reorderable": prefs.sort() === "manual",
                     }}
                     aria-label={`Open ${contact.name} details`}
                     aria-current={isActive() ? "page" : undefined}
                     data-chat-contact-kind={contact.kind}
-                    onClick={() => openContact(contact)}
+                    data-chat-row-id={contact.id}
+                    onClick={() => {
+                      // A drag ends on pointerup; don't also open the contact.
+                      if (dragId() === contact.id) return
+                      openContact(contact)
+                    }}
+                    onPointerDown={(event) => beginDrag(contact, event)}
+                    onKeyDown={(event) => {
+                      // Manual mode only: elsewhere the order is derived and
+                      // nudging it would be a lie.
+                      if (prefs.sort() !== "manual" || !event.altKey) return
+                      if (event.key === "ArrowUp") {
+                        event.preventDefault()
+                        nudgeContact(contact, -1)
+                      } else if (event.key === "ArrowDown") {
+                        event.preventDefault()
+                        nudgeContact(contact, 1)
+                      }
+                    }}
                   >
                     <ContactMark contact={contact} />
                     <span class="v2-chat-contact-row__copy">
@@ -189,8 +419,54 @@ export default function V2ChatContactsSidebar(props: {
                     <V2Icon name="forward" />
                   </button>
                 )
+                return (
+                  <Show when={threads().length > 0} fallback={row}>
+                    <div
+                      class="v2-chat-contact-group"
+                      data-chat-contact-kind={contact.kind}
+                    >
+                      <div class="v2-chat-contact-group__head">
+                        {/* The chevron toggles; the row still navigates. Same
+                            split as the V1 sidebar, and it keeps the row's
+                            "Open <name> details" name unique. */}
+                        <button
+                          type="button"
+                          class="v2-chat-contact-group__toggle"
+                          classList={{ "is-open": open() }}
+                          aria-expanded={open()}
+                          aria-controls={listId()}
+                          aria-label={`${contact.name} threads`}
+                          onClick={() => toggleGroup(contact, threads().length)}
+                        >
+                          <V2Icon name="forward" />
+                          <Show when={!open()}>
+                            <span class="sr-only">{threads().length}</span>
+                          </Show>
+                        </button>
+                        {row}
+                      </div>
+                      <Show when={open()}>
+                        <div
+                          id={listId()}
+                          class="v2-chat-contact-group__threads"
+                        >
+                          <ConversationList
+                            containerClass="v2-chat-contact-group__list"
+                            conversations={threads()}
+                            activeThreadId={activeThreadId()}
+                            isStreaming={isConversationStreaming}
+                            onOpen={openConversation}
+                          />
+                        </div>
+                      </Show>
+                    </div>
+                  </Show>
+                )
               }}
             </For>
+            <p class="sr-only" role="status" aria-live="polite">
+              {reorderStatus()}
+            </p>
           </nav>
         }
       >
@@ -388,9 +664,15 @@ function ConversationList(props: {
   activeThreadId: string | null
   isStreaming: (conversation: { id: string | null }) => boolean
   onOpen: (id: string | null) => void
+  /**
+   * Defaults to the detail panel's class. The inline agent lists pass their
+   * own so `.v2-chat-contact-conversations > button` keeps meaning "a row in
+   * the open contact", which is what the simulator harness counts.
+   */
+  containerClass?: string
 }) {
   return (
-    <div class="v2-chat-contact-conversations">
+    <div class={props.containerClass ?? "v2-chat-contact-conversations"}>
       <For each={props.conversations}>
         {(conversation) => (
           <button

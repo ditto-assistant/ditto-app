@@ -4508,6 +4508,14 @@ const handleSimulatorRequest = (
         },
       }
     }
+    // Three chat agents, each covering one shape of the Chats rail's two-level
+    // grouping: a small expanded group, a large auto-collapsed pinned one, and
+    // an agent with no loaded threads (which the sidebar renders chevron-less
+    // from a synthesized main thread).
+    //
+    // `mainThreadId` must NOT be "main": that is the synthetic Main Ditto
+    // session, and pointing an agent at it made a phantom agent row whose
+    // click target was Main Ditto's own thread.
     return {
       handled: true,
       status: 200,
@@ -4517,7 +4525,37 @@ const handleSimulatorRequest = (
             id: "sim-chat-agent",
             kind: "chat",
             name: "Research agent",
-            mainThreadId: "main",
+            mainThreadId: "sim-agent-research-main",
+            kgId: "",
+            status: "active",
+            pinned: false,
+            threadCount: 4,
+            lastActivityAt: simulatorTimestamp,
+            createdAt: simulatorTimestamp,
+            updatedAt: simulatorTimestamp,
+            metadata: {},
+            connections: [],
+          },
+          {
+            id: "sim-chat-agent-ops",
+            kind: "chat",
+            name: "Ops agent",
+            mainThreadId: "sim-agent-ops-main",
+            kgId: "",
+            status: "active",
+            pinned: true,
+            threadCount: 12,
+            lastActivityAt: simulatorTimestamp,
+            createdAt: simulatorTimestamp,
+            updatedAt: simulatorTimestamp,
+            metadata: {},
+            connections: [],
+          },
+          {
+            id: "sim-chat-agent-empty",
+            kind: "chat",
+            name: "Scratch agent",
+            mainThreadId: "sim-agent-empty-main",
             kgId: "",
             status: "active",
             pinned: false,

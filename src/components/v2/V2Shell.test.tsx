@@ -56,6 +56,13 @@ const setMainSurface = (value: string): void => {
 // solid-store, whose dist ships raw .jsx that vitest externalises and Node
 // cannot load — so every test whose subject imports it mocks the module, the
 // same way GraphSwitcher, SendMessage, QuickSearch, and ComposeModal do.
+// The menu reaches useAuth/useUser through its preference hook; the shell
+// tests only care that the header renders it.
+vi.mock("@/components/v2/V2ChatsSidebarMenu", () => ({
+  V2ChatsSidebarMenu: () => null,
+  default: () => null,
+}))
+
 vi.mock("@tanstack/solid-hotkeys", () => ({
   createHotkey: mocks.createHotkey,
 }))

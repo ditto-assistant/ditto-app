@@ -301,6 +301,8 @@ export const simulatorSessions: Session[] = [
     status: "active",
     pinned: false,
     metadata: null,
+    agentId: "main",
+    threadKind: "normal",
     createdAt: "2026-04-29T19:00:00.000Z",
     updatedAt: "2026-04-30T01:10:00.000Z",
   },
@@ -311,6 +313,8 @@ export const simulatorSessions: Session[] = [
     status: "active",
     pinned: false,
     metadata: null,
+    agentId: "main",
+    threadKind: "normal",
     createdAt: "2026-04-29T18:00:00.000Z",
     updatedAt: "2026-04-30T01:00:00.000Z",
   },
@@ -660,6 +664,71 @@ export const simulatorSessions: Session[] = [
       updatedAt: `2026-04-30T${time}:00.000Z`,
     })
   ),
+  // --- Agent hierarchy fixtures --------------------------------------------
+  // Threads belong to agents, and the Chats rail renders that as two layers.
+  // These carry the real `agentId` / `threadKind` the backend sends, matched to
+  // the three agents the /api/v5/chat-agents mock returns.
+  //
+  // Two of the ordinary chats below also claim `agentId: "main"`, so Main
+  // Ditto's own thread list is genuinely non-empty rather than made up entirely
+  // of threads that folded back into it for lack of an agent.
+  {
+    id: "sim-agent-research-main",
+    type: "chat",
+    title: "Research agent",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "sim-chat-agent",
+    threadKind: "main",
+    createdAt: "2026-04-26T09:00:00.000Z",
+    updatedAt: "2026-04-30T16:10:00.000Z",
+  },
+  ...Array.from({ length: 3 }, (_, index): Session => {
+    const n = index + 1
+    return {
+      id: `sim-agent-research-t${n}`,
+      type: "chat",
+      title: `Literature pass ${n}`,
+      status: "active",
+      pinned: false,
+      metadata: null,
+      agentId: "sim-chat-agent",
+      threadKind: "normal",
+      createdAt: "2026-04-26T09:00:00.000Z",
+      updatedAt: `2026-04-30T1${5 - index}:00:00.000Z`,
+    }
+  }),
+  {
+    id: "sim-agent-ops-main",
+    type: "chat",
+    title: "Ops agent",
+    status: "active",
+    pinned: true,
+    metadata: null,
+    agentId: "sim-chat-agent-ops",
+    threadKind: "main",
+    createdAt: "2026-04-24T09:00:00.000Z",
+    updatedAt: "2026-04-30T17:00:00.000Z",
+  },
+  // 11 threads puts this group over CONNECTOR_FOLDER_AUTO_COLLAPSE_ABOVE, so
+  // it defaults collapsed — the case that keeps a busy agent from burying the
+  // rest of the rail.
+  ...Array.from({ length: 11 }, (_, index): Session => {
+    const n = index + 1
+    return {
+      id: `sim-agent-ops-t${n}`,
+      type: "chat",
+      title: `Incident ${String(n).padStart(2, "0")}`,
+      status: "active",
+      pinned: false,
+      metadata: null,
+      agentId: "sim-chat-agent-ops",
+      threadKind: "normal",
+      createdAt: "2026-04-24T09:00:00.000Z",
+      updatedAt: `2026-04-29T${String(8 + index).padStart(2, "0")}:00:00.000Z`,
+    }
+  }),
   ...Array.from(
     { length: 96 },
     (_, index): Session => ({
@@ -669,6 +738,9 @@ export const simulatorSessions: Session[] = [
       status: "active",
       pinned: false,
       metadata: null,
+      // Deliberately agent-less: these are the regression fixture proving that
+      // a thread whose agent the API never returned folds back under Main
+      // Ditto instead of minting 96 root "agent" rows.
       createdAt: `2026-04-${String(28 - Math.floor(index / 12)).padStart(2, "0")}T12:00:00.000Z`,
       updatedAt: `2026-04-${String(28 - Math.floor(index / 12)).padStart(2, "0")}T12:${String(index % 60).padStart(2, "0")}:00.000Z`,
     })

@@ -5,6 +5,7 @@ import {
   DittoCodePreferences,
   EnterKeyBehavior,
   PreferredModels,
+  SidebarPreferences,
   ToolPreferences,
   UserSchema,
   VoicePreferences,
@@ -77,6 +78,12 @@ export const UserPreferencesUpdateSchema = z
         harness: z.string().optional(),
       })
       .optional(),
+    sidebar: z
+      .object({
+        organize: z.enum(["by-agent", "one-list"]).optional(),
+        sort: z.enum(["priority", "updated", "manual"]).optional(),
+      })
+      .optional(),
     tools: z
       .object({
         imageGeneration: z.boolean().optional(),
@@ -100,6 +107,7 @@ export type UserPreferencesUpdate = {
   enterKeyBehavior?: EnterKeyBehavior
   voice?: Partial<VoicePreferences>
   dittoCode?: DittoCodePreferences
+  sidebar?: SidebarPreferences
   reasoningEffort?: ReasoningEffort
   /** IANA timezone name. Omit to leave the stored zone unchanged. */
   timezone?: string

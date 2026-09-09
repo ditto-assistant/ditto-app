@@ -222,15 +222,21 @@ function DropdownMenuSubContent(
 ) {
   const [local, rest] = splitProps(props, ["class", "children"])
   return (
-    <DropdownMenuPrimitive.SubContent
-      class={cn(
-        "bg-popover text-foreground data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 min-w-[12rem] origin-(--kb-menu-content-transform-origin) overflow-hidden rounded-xl border-none shadow-surface ring-1 ring-border p-1.5",
-        local.class
-      )}
-      {...rest}
-    >
-      {local.children}
-    </DropdownMenuPrimitive.SubContent>
+    // Same portal as DropdownMenuContent, and for a second reason: the parent
+    // content is `overflow-x-hidden overflow-y-auto`, so a submenu rendered in
+    // place is clipped by it and positioned against that scroll box instead of
+    // the viewport. Left unportalled it lands off-screen next to a sidebar.
+    <DropdownMenuPrimitive.Portal mount={getInteractiveOverlayRoot()}>
+      <DropdownMenuPrimitive.SubContent
+        class={cn(
+          "bg-popover text-foreground data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 z-50 min-w-[12rem] origin-(--kb-menu-content-transform-origin) overflow-hidden rounded-xl border-none shadow-surface ring-1 ring-border p-1.5",
+          local.class
+        )}
+        {...rest}
+      >
+        {local.children}
+      </DropdownMenuPrimitive.SubContent>
+    </DropdownMenuPrimitive.Portal>
   )
 }
 

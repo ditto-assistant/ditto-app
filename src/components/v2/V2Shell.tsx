@@ -20,6 +20,7 @@ import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
 import { V2AppMark, V2Glyph, V2Icon } from "@/components/v2/V2Brand"
+import { V2ChatsSidebarMenu } from "@/components/v2/V2ChatsSidebarMenu"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import V2ProfileMenu, {
@@ -918,6 +919,7 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
               <small>{contextDescription()}</small>
             </span>
             <Show when={showNewChat()}>
+              <V2ChatsSidebarMenu />
               <V2CreateControl variant="compact" />
               <button
                 type="button"
@@ -1364,6 +1366,9 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
           >
             <V2Icon name="search" />
           </button>
+        </Show>
+        <Show when={section() === "menu"}>
+          <V2ChatsSidebarMenu variant="mobile" />
         </Show>
         <Show when={section() === "menu"}>
           <button
