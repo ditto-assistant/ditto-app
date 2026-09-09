@@ -213,6 +213,45 @@ text). `destroy` removes the lane and the Firebase users for scope `be<N>`.
 Concurrency is per backend PR, and a redeploy at the same backend commit keeps
 its database, as with `pr-N`.
 
+### Backroom-only previews
+
+A `ditto-assistant/backroom` PR gets a `br-<Backroom PR>` lane on prod-2 and
+its own first-party hostname without any ditto-app PR: the coordinator builds
+the backend (`main` unless the Backroom PR title pins `[backend:<branch>]`),
+restores a trimmed snapshot, and `link` routes that PR's immutable Cloudflare
+Worker version at `https://br-N-backroom.heyditto.ai` (cookie `__session_br_N`,
+API `https://br-N-api.heyditto.ai`). No app is linked; `APP_BASE_URL` stays the
+staging app, exactly as for `be-N`.
+
+Sign-in happens on the Backroom login page itself with `br<N>-*` test accounts.
+The default roster is `scripts/preview-test-accounts.backroom.json`: accounts
+may carry `backroomRole: "viewer" | "admin"`, which the preview backend turns
+into an active `@omniaura` company membership (read-only / write Backroom). A
+requested role the backend does not echo back fails the mint — a Backroom
+preview nobody can sign in to is worse than a red step. The `member` account
+proves the denial path. `scripts/tests/backroom-preview-smoke.ts` then signs
+in as `staff-admin` through the real form and expects the Feature access page.
+
+The backroom repository's preview workflow dispatches
+`.github/workflows/backroom-preview.yml` here (needs its own
+`DITTO_APP_DISPATCH_PAT`); by hand:
+
+    gh workflow run backroom-preview.yml -R ditto-assistant/ditto-app \
+      -f action=deploy -f backroom_pr=<N> -f backroom_sha=<sha> -f backend_branch=main
+    gh workflow run backroom-preview.yml -R ditto-assistant/ditto-app \
+      -f action=destroy -f backroom_pr=<N>
+
+`backroom_sha` must already have a successful `Workers Builds: backroom` check;
+the workflow resolves that exact immutable version through the read-only
+`PREVIEW_SOURCES_*` GitHub App (`PREVIEW_SERVICE_SELECTION={"backroom":"<sha>"}`
+in `resolve-preview-services.ts`). The sticky account comment lands on the
+**Backroom** PR via `BACKROOM_REPO_COMMENT_TOKEN` (fine-grained PAT, _Pull
+requests: write_ on `ditto-assistant/backroom`); without it the markdown goes
+to the job summary (password redacted) and the `preview-test-accounts-br-N`
+artifact. `scripts/manage-preview-backend.ts --kind backroom` drives the
+coordinator with `{action, kind: "backroom", pr, branch, sha}` and
+`{action: "link", kind: "backroom", pr, services: {backroom: {url, sha}}}`.
+
 ## Project Structure
 
 - **src/api/**: API client code and external service integrations

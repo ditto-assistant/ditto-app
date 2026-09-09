@@ -5,6 +5,11 @@ import {
   backendPreviewAPIURL,
   backendPreviewName,
   backendPreviewShareURL,
+  backroomPreviewAPIURL,
+  backroomPreviewLoginURL,
+  backroomPreviewName,
+  backroomPreviewOrigin,
+  backroomPreviewShareURL,
   isValidBackendBranch,
   laneHost,
   mintsTestAccounts,
@@ -210,5 +215,22 @@ describe("backend-only previews", () => {
     expect(isValidBackendBranch("a..b")).toBe(false)
     expect(isValidBackendBranch("x/.hidden")).toBe(false)
     expect(isValidBackendBranch("feat/x.lock")).toBe(false)
+  })
+})
+
+describe("backroom-only preview names (br-N)", () => {
+  it("derives every br-N host from the Backroom PR number", () => {
+    expect(backroomPreviewName(146)).toBe("br-146")
+    expect(backroomPreviewAPIURL(146)).toBe("https://br-146-api.heyditto.ai")
+    expect(backroomPreviewShareURL(146)).toBe(
+      "https://br-146-share.heyditto.ai"
+    )
+    expect(backroomPreviewOrigin(146)).toBe(
+      "https://br-146-backroom.heyditto.ai"
+    )
+    expect(backroomPreviewLoginURL(146)).toBe(
+      "https://br-146-backroom.heyditto.ai/login"
+    )
+    expect(() => backroomPreviewName(0)).toThrow(/PR number/)
   })
 })
