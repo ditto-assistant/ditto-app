@@ -279,6 +279,74 @@ describe("V2ConnectorChatSurface attachments", () => {
     createObjectURL.mockRestore()
     revokeObjectURL.mockRestore()
   })
+
+  /**
+   * What the Slack bug looked like: a chat app handed out an image URL that
+   * only a browser carrying that app's own session can open, so the thread
+   * showed the browser's broken-image icon with "image.png" beside it. The
+   * backend now proxies those files, but no attachment should ever be able to
+   * leave a broken image in the transcript — an image that will not decode
+   * becomes the retryable "unavailable" chip.
+   */
+  it("replaces media that will not load with a retryable chip", async () => {
+    mocks.messages = [
+      {
+        ...platformMessage,
+        text: "",
+        attachments: [
+          {
+            type: "image",
+            name: "image.png",
+            url: "https://files.slack.com/files-pri/T1-F1/image.png",
+          },
+        ],
+      },
+    ]
+
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const image = await screen.findByRole("img", { name: "image.png" })
+    // A direct provider URL is used as-is, so nothing was fetched through the
+    // authenticated route and the failure can only surface as a load error.
+    expect(mocks.attachmentFetch).not.toHaveBeenCalled()
+    fireEvent.error(image)
+
+    const chip = await screen.findByRole("button", {
+      name: "Attachment unavailable · Try again",
+    })
+    expect(chip.getAttribute("title")).toBe("Attachment unavailable")
+    expect(screen.queryByRole("img", { name: "image.png" })).toBeNull()
+
+    // Try again re-runs the load rather than sitting on the cached URL.
+    fireEvent.click(chip)
+    expect(await screen.findByRole("img", { name: "image.png" })).toBeTruthy()
+  })
+
+  /**
+   * The error event carries the element's *resolved* src, which is absolute
+   * even when the attachment URL was not. Comparing the raw strings would make
+   * a relative provider URL fail silently and leave the broken image up.
+   */
+  it("surfaces a load failure for an attachment URL that was not absolute", async () => {
+    mocks.messages = [
+      {
+        ...platformMessage,
+        text: "",
+        attachments: [
+          { type: "image", name: "shared.png", url: "/media/shared.png" },
+        ],
+      },
+    ]
+
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const image = await screen.findByRole("img", { name: "shared.png" })
+    fireEvent.error(image)
+
+    expect(
+      await screen.findByRole("button", {
+        name: "Attachment unavailable \u00b7 Try again",
+      })
+    ).toBeTruthy()
+  })
 })
 
 /**
