@@ -1158,8 +1158,9 @@ async function main() {
               dockBackground: getComputedStyle(
                 document.querySelector(".v2-tab-bar")!
               ).backgroundColor,
-              search: readBox(
-                document.querySelector(".v2-tab-button.is-detached-search")
+              // The detached dock button was Search; #2472 made it Temporary.
+              detached: readBox(
+                document.querySelector(".v2-tab-button.is-detached-temporary")
               ),
             }
           })
@@ -1183,7 +1184,9 @@ async function main() {
           ) => {
             if (Math.abs(actual - expected) > 1) {
               throw new Error(
-                `${label} is ${actual.toFixed(1)}px; the command drawer requires ${expected}px`
+                `${label} is ${actual.toFixed(1)}px; the command drawer requires ${expected}px — ${JSON.stringify(
+                  metrics
+                )}`
               )
             }
           }
@@ -1218,9 +1221,9 @@ async function main() {
           assertNear(metrics.add.height, 44, "Add height")
           assertNear(metrics.send.height, 48, "Send height")
           assertNear(metrics.dock.height, 52, "dock height")
-          if (metrics.search.width < 48 || metrics.search.width > 54) {
+          if (metrics.detached.width < 48 || metrics.detached.width > 54) {
             throw new Error(
-              `search width is ${metrics.search.width.toFixed(1)}px; command dock requires 48-54px`
+              `detached dock button is ${metrics.detached.width.toFixed(1)}px; command dock requires 48-54px`
             )
           }
           if (
@@ -1338,7 +1341,13 @@ async function main() {
         },
       },
       {
-        id: "v2-desktop-composer-card-search",
+        // Search used to live in the composer beside Send; #2472 repurposed it
+        // into Temporary Chats, so the composer no longer owns a search
+        // control and there is no "search" surface to land on. What still
+        // matters — and what regressed before — is that the composer card and
+        // the header card read as one surface: same width, same background,
+        // matching corner radii.
+        id: "v2-desktop-composer-card-matches-header",
         run: async () => {
           if (viewport.id !== "desktop") {
             return { skipped: "desktop composer ownership" }
@@ -1348,26 +1357,19 @@ async function main() {
           }
 
           const textarea = page.getByTestId("chat-composer-textarea")
-          const search = page.getByTestId("composer-search")
           await textarea.waitFor({ state: "visible", timeout: 45_000 })
-          await search.waitFor({ state: "visible", timeout: 15_000 })
 
           const metrics = await page.evaluate(() => {
             const form = document.querySelector(".composer-form-body")
             const header = document.querySelector(".v2-shell-header")
-            const searchButton = document.querySelector(
-              '[data-testid="composer-search"]'
-            )
-            const searchSlot = searchButton?.closest(".v2-composer-search-slot")
             const sendSlot = document.querySelector(".v2-composer-send-slot")
             const sidebar = document.querySelector(".v2-desktop-sidebar")
-            if (!form || !header || !searchButton || !searchSlot || !sendSlot) {
+            if (!form || !header || !sendSlot) {
               throw new Error("desktop composer card is incomplete")
             }
 
             const formBox = form.getBoundingClientRect()
             const headerBox = header.getBoundingClientRect()
-            const searchBox = searchButton.getBoundingClientRect()
             const sendBox = sendSlot.getBoundingClientRect()
             const formStyle = getComputedStyle(form)
             const headerStyle = getComputedStyle(header)
@@ -1382,16 +1384,15 @@ async function main() {
               headerBottomRightRadius: headerStyle.borderBottomRightRadius,
               formBackground: formStyle.backgroundColor,
               headerBackground: headerStyle.backgroundColor,
-              searchHeight: searchBox.height,
-              searchBeforeSend:
-                searchSlot.nextElementSibling === sendSlot &&
-                searchBox.right <= sendBox.left,
+              sendHeight: sendBox.height,
+              // Search now belongs to the rail, and only there.
               composerSearchCount: form.querySelectorAll(
-                '[data-testid="composer-search"]'
+                'button[aria-label="Search everything"]'
               ).length,
               sidebarSearchCount:
-                sidebar?.querySelectorAll('button[aria-label="Search"]')
-                  .length ?? 0,
+                sidebar?.querySelectorAll(
+                  'button[aria-label="Search everything"]'
+                ).length ?? 0,
             }
           })
 
@@ -1408,18 +1409,14 @@ async function main() {
             )
           }
           if (
-            !metrics.searchBeforeSend ||
-            metrics.searchHeight < 44 ||
-            metrics.composerSearchCount !== 1 ||
+            metrics.sendHeight < 44 ||
+            metrics.composerSearchCount !== 0 ||
             metrics.sidebarSearchCount !== 1
           ) {
-            throw new Error("desktop Search ownership or geometry is wrong")
+            throw new Error(
+              `desktop Search ownership or Send geometry is wrong: ${JSON.stringify(metrics)}`
+            )
           }
-
-          await search.click()
-          await page
-            .locator('[data-main-surface="search"]')
-            .waitFor({ state: "visible", timeout: 15_000 })
 
           return metrics
         },
@@ -1687,10 +1684,14 @@ async function main() {
             return { skipped: "V2-only command ordering" }
           }
 
+          // The dock's destinations, and whether each owns the composer.
+          // Search was repurposed into Temporary Chats (#2472); a temporary
+          // chat IS a chat, so it still carries the composer. Chats lands on
+          // the active thread (openPrimary), which carries it too.
           const destinations = [
             { label: "Folders", expectsComposer: false },
             { label: "Social", expectsComposer: false },
-            { label: "Search", expectsComposer: true },
+            { label: "Temporary", expectsComposer: true },
             { label: "Chats", expectsComposer: true },
           ]
           const surfaceMetrics: Record<
@@ -2328,11 +2329,15 @@ async function main() {
             throw new Error("Settings drawers do not stay independently open")
           }
 
+          // One row from each independently-open drawer. Privacy & Data lost
+          // its Memory tab when Memory settings were removed (#2573), so this
+          // reads Import — the point is that both drawers stay open, not which
+          // row is in them.
           await page
             .getByRole("button", { name: "Friends", exact: true })
             .waitFor({ state: "visible" })
           await page
-            .getByRole("button", { name: "Memory", exact: true })
+            .getByRole("button", { name: "Import", exact: true })
             .waitFor({ state: "visible" })
 
           const state = await page.evaluate(
