@@ -3390,6 +3390,37 @@ const handleSimulatorRequest = (
   ) {
     return { handled: true, status: 200, body: { rows: [] } }
   }
+  // Memory encryption state for any graph. Matched by PATTERN rather than by a
+  // literal path because the panel asks about whichever graph is selected, and
+  // an unmocked one falls through to a real backend — which is what the
+  // simulator-stability harness fails on (ERR_CONNECTION_REFUSED against
+  // localhost:4100), not on any rendering problem.
+  //
+  // Returns an UNENROLLED graph: that is every graph in production today, so it
+  // is the state the panel should be exercised in by default. The sealed-tier
+  // consequence list is empty, which is also what the backend returns while the
+  // memory_sealed_tier flag is off — so the harness sees the shipped shape.
+  const encryptionMatch = path.match(/^\/api\/v5\/graphs\/([^/]+)\/encryption$/)
+  if (method === "GET" && encryptionMatch) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        kgID: decodeURIComponent(encryptionMatch[1]),
+        enrolled: false,
+        tier: "standard",
+        subjectTextMode: "plaintext",
+        embeddingMode: "plaintext",
+        backfillState: "",
+        backfillError: "",
+        notYetProtected: [],
+        lexicalSearchDisabled: false,
+        sealedTierConsequences: [],
+        exhaustiveRescoreCap: 10000,
+      },
+    }
+  }
+
   if (method === "GET" && path === "/api/v5/agent-transfers/incoming") {
     return { handled: true, status: 200, body: { transfers: [] } }
   }
