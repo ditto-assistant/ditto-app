@@ -65,6 +65,7 @@ import {
   isProvisionedAppGraph,
 } from "@/components/modals/Settings/knowledgeGraphsAccess"
 import DedicatedGraphsSection from "@/components/modals/Settings/DedicatedGraphsSection"
+import { GraphEncryptionPanel } from "@/components/modals/Settings/GraphEncryptionPanel"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useDismissKnowledgeGraphShare,
@@ -1664,6 +1665,9 @@ export default function KnowledgeGraphsTabContent() {
             kg={selectedAppId}
             ownerCompanyId={() => activeAccessGraph()?.companyID ?? ""}
           />
+          {/* Encryption sits under sharing on purpose: both answer "who can read
+              this graph", and sharing is the question a user arrives with. */}
+          <GraphEncryptionPanel kg={selectedAppId} />
           <SubscribersList kg={selectedAppId} />
         </Show>
       </Show>
