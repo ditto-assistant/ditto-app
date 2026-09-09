@@ -85,7 +85,8 @@ const isBookmarkArtifact = (artifact: AgentArtifact): boolean =>
 export default function V2ChatContactsSidebar(props: {
   onNavigate?: () => void
 }) {
-  const { activeThreadId, isError, isPending, sessions } = useThreads()
+  const { activeThreadId, isError, isPending, sessions, threadActivityAt } =
+    useThreads()
   const { isThreadStreaming } = useThreadStreaming()
   // A contact's "Start a new chat" row has no session of its own: it IS Main
   // Ditto, whose stream key is "main".
@@ -105,7 +106,7 @@ export default function V2ChatContactsSidebar(props: {
     connectionsQuery.isPending ? [] : (connectionsQuery.data?.connections ?? [])
   )
   const contacts = createMemo(() =>
-    buildV2ChatContacts(sessions(), connections())
+    buildV2ChatContacts(sessions(), connections(), threadActivityAt)
   )
   const [selectedContactId, setSelectedContactId] = createSignal<string | null>(
     null
