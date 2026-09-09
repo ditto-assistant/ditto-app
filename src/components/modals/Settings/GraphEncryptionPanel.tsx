@@ -270,76 +270,84 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                   onEnable={() => sealEmbeddings.mutate()}
                 />
 
-                <OptIn
-                  title="Seal this graph"
-                  protects="Removes Ditto's ability to read this graph without you. Nothing can open it unless you are signed in and unlocked — including Ditto's own servers."
-                  costs="Everything that runs in the background for this graph stops. Each item below is turned off until you unseal it."
-                  enabled={s.tier === "sealed"}
-                  enabledLabel="This graph is sealed"
-                  actionLabel="Seal this graph"
-                  disabled={!allAcknowledged() || !backfillDone()}
-                  pending={setTier.isPending}
-                  onEnable={() =>
-                    setTier.mutate({
-                      tier: "sealed",
-                      acknowledged: consequences().map((c) => c.id),
-                    })
-                  }
-                >
-                  <Show when={s.tier !== "sealed"}>
-                    {/* One checkbox per consequence, all required. The list comes
+                {/* The sealed tier is offered only when the server sends its
+                    consequence list. An empty list means the backend's
+                    memory_sealed_tier flag is off for this account — the tier
+                    exists and still enforces itself for any graph already
+                    sealed, but it is not on offer, and a permanently disabled
+                    section with no explanation would be worse than none. */}
+                <Show when={consequences().length > 0 || s.tier === "sealed"}>
+                  <OptIn
+                    title="Seal this graph"
+                    protects="Removes Ditto's ability to read this graph without you. Nothing can open it unless you are signed in and unlocked — including Ditto's own servers."
+                    costs="Everything that runs in the background for this graph stops. Each item below is turned off until you unseal it."
+                    enabled={s.tier === "sealed"}
+                    enabledLabel="This graph is sealed"
+                    actionLabel="Seal this graph"
+                    disabled={!allAcknowledged() || !backfillDone()}
+                    pending={setTier.isPending}
+                    onEnable={() =>
+                      setTier.mutate({
+                        tier: "sealed",
+                        acknowledged: consequences().map((c) => c.id),
+                      })
+                    }
+                  >
+                    <Show when={s.tier !== "sealed"}>
+                      {/* One checkbox per consequence, all required. The list comes
                         from the server so a capability added there cannot be
                         omitted from what the user confirms. */}
-                    <fieldset class="mt-3 space-y-2">
-                      <legend class="sr-only">
-                        Confirm what sealing turns off
-                      </legend>
-                      <For each={consequences()}>
-                        {(c) => (
-                          <div class="flex items-start gap-3">
-                            <Switch
-                              class="mt-0.5 shrink-0"
-                              aria-label={`I understand: ${c.capability}`}
-                              checked={acknowledged().has(c.id)}
-                              onChange={(on: boolean) => toggle(c.id, on)}
-                            />
-                            <span class="text-sm">
-                              <span class="font-medium text-foreground">
-                                {c.capability}
+                      <fieldset class="mt-3 space-y-2">
+                        <legend class="sr-only">
+                          Confirm what sealing turns off
+                        </legend>
+                        <For each={consequences()}>
+                          {(c) => (
+                            <div class="flex items-start gap-3">
+                              <Switch
+                                class="mt-0.5 shrink-0"
+                                aria-label={`I understand: ${c.capability}`}
+                                checked={acknowledged().has(c.id)}
+                                onChange={(on: boolean) => toggle(c.id, on)}
+                              />
+                              <span class="text-sm">
+                                <span class="font-medium text-foreground">
+                                  {c.capability}
+                                </span>
+                                <span class="block text-muted-foreground">
+                                  {c.detail}
+                                </span>
                               </span>
-                              <span class="block text-muted-foreground">
-                                {c.detail}
-                              </span>
-                            </span>
-                          </div>
-                        )}
-                      </For>
-                    </fieldset>
-                    {/* Sealing before conversion finishes is refused by the
+                            </div>
+                          )}
+                        </For>
+                      </fieldset>
+                      {/* Sealing before conversion finishes is refused by the
                         backend, because the job that converts existing memories
                         has no user present either — they would stay readable. */}
-                    <Show when={!backfillDone()}>
-                      <p class="mt-2 text-sm text-muted-foreground">
-                        Wait until this graph's existing memories finish
-                        encrypting. Sealing now would leave them readable.
-                      </p>
+                      <Show when={!backfillDone()}>
+                        <p class="mt-2 text-sm text-muted-foreground">
+                          Wait until this graph's existing memories finish
+                          encrypting. Sealing now would leave them readable.
+                        </p>
+                      </Show>
                     </Show>
-                  </Show>
-                  <Show when={s.tier === "sealed"}>
-                    <Button
-                      class="mt-3"
-                      variant="outline"
-                      size="sm"
-                      disabled={setTier.isPending}
-                      onClick={() =>
-                        setTier.mutate({ tier: "standard", acknowledged: [] })
-                      }
-                    >
-                      <LockKeyhole class="mr-2 size-4" aria-hidden="true" />
-                      Unseal this graph
-                    </Button>
-                  </Show>
-                </OptIn>
+                    <Show when={s.tier === "sealed"}>
+                      <Button
+                        class="mt-3"
+                        variant="outline"
+                        size="sm"
+                        disabled={setTier.isPending}
+                        onClick={() =>
+                          setTier.mutate({ tier: "standard", acknowledged: [] })
+                        }
+                      >
+                        <LockKeyhole class="mr-2 size-4" aria-hidden="true" />
+                        Unseal this graph
+                      </Button>
+                    </Show>
+                  </OptIn>
+                </Show>
               </Show>
             </>
           )}
