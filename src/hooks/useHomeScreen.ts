@@ -3,6 +3,7 @@ import { createSignal } from "solid-js"
 export type MainSurface =
   | "new-chat"
   | "chat"
+  | "browser"
   | "files"
   | "settings"
   | "agent-tasks"
@@ -15,6 +16,7 @@ export interface RequestFilesOptions {
 }
 
 const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
+const [browserOpen, setBrowserOpen] = createSignal(false)
 const [settingsReturnSurface, setSettingsReturnSurface] =
   createSignal<SettingsReturnSurface>("new-chat")
 const [filesReturnSurface, setFilesReturnSurface] =
@@ -26,6 +28,8 @@ const isHomeVisible = () => mainSurface() === "new-chat"
 
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
+const requestBrowser = () => setBrowserOpen(true)
+const closeBrowser = () => setBrowserOpen(false)
 const requestFiles = (options: RequestFilesOptions = {}) => {
   const currentSurface = mainSurface()
   if (currentSurface !== "files") {
@@ -99,6 +103,7 @@ export type SettingsSurfaceTab =
   | "voice"
   | "storage"
   | "mcp"
+  | "endpoints"
   | "developer"
   | "companies"
   | "import"
@@ -128,6 +133,7 @@ export const normalizeSettingsSurfaceTab = (
     case "voice":
     case "storage":
     case "mcp":
+    case "endpoints":
     case "developer":
     case "companies":
     case "import":
@@ -143,6 +149,13 @@ export const normalizeSettingsSurfaceTab = (
     case "automations":
     case "recipes":
       return "workflows"
+    // The inference-endpoints tab is branded "Router". Its canonical URL is
+    // /settings/router (see buildViewPath), while the internal tab id stays
+    // "endpoints". Resolve the new segment, and keep the legacy
+    // /settings/endpoints deep links/bookmarks working by canonicalizing them
+    // to the same tab.
+    case "router":
+      return "endpoints"
     // The Graphs settings tab was renamed to Groups. Keep old deep links and
     // stored tab values working while canonicalizing them to the new URL.
     case "graphs":
@@ -258,6 +271,9 @@ export {
   requestedFilesWorkspaceId,
   requestAgentTasks,
   requestAutomations,
+  requestBrowser,
+  browserOpen,
+  closeBrowser,
   requestFiles,
   requestHome,
   requestMainAgent,

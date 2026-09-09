@@ -1,5 +1,13 @@
 import { ArrowRightLeft, Building2, Loader2 } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { toast } from "sonner-solid"
 import type { Company } from "@/api/companies"
 import { usageLegLabel } from "@/api/orgInference"
@@ -13,6 +21,7 @@ import {
   useTransferCompanyCredits,
 } from "@/hooks/useOrgInference"
 import { msg, T, useT, Var } from "@/i18n"
+import { hasErrorStatus } from "@/types/errors"
 
 const fmt = (n: number) => n.toLocaleString()
 
@@ -25,10 +34,40 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
   const usage = useCompanyUsage(id, "leg", () => true)
   const transfer = useTransferCompanyCredits()
   const [amount, setAmount] = createSignal("")
+  const [retainedCredits, setRetainedCredits] =
+    createSignal<typeof credits.data>()
+  const [retainedUsage, setRetainedUsage] = createSignal<typeof usage.data>()
+  let retainedUserID: string | undefined
+  createEffect(() => {
+    const nextUserID = user()?.uid
+    if (retainedUserID !== nextUserID || !nextUserID) {
+      retainedUserID = nextUserID
+      setRetainedCredits(undefined)
+      setRetainedUsage(undefined)
+      setAmount("")
+    }
+  })
+  createEffect(() => {
+    if (
+      hasErrorStatus(credits.error, 401) ||
+      hasErrorStatus(credits.error, 403)
+    ) {
+      setRetainedCredits(undefined)
+    } else if (credits.data !== undefined) {
+      setRetainedCredits(() => credits.data)
+    }
+  })
+  createEffect(() => {
+    if (hasErrorStatus(usage.error, 401) || hasErrorStatus(usage.error, 403)) {
+      setRetainedUsage(undefined)
+    } else if (usage.data !== undefined) {
+      setRetainedUsage(() => usage.data)
+    }
+  })
   const isOwner = () => props.company.role === "owner"
   const myAllowance = createMemo(() =>
-    credits.isSuccess
-      ? (credits.data?.allowances ?? []).find(
+    retainedCredits()
+      ? (retainedCredits()?.allowances ?? []).find(
           (a) => a.memberUid === (user()?.uid ?? "")
         )
       : undefined
@@ -38,9 +77,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
     if (!a || a.limitTokens === null) return null
     return Math.max(a.limitTokens - a.usedTokens, 0)
   })
-  const rows = createMemo(() =>
-    usage.isSuccess ? (usage.data?.rows ?? []) : []
-  )
+  const rows = createMemo(() => retainedUsage()?.rows ?? [])
 
   const doTransfer = async () => {
     const tokens = Number(amount().replace(/[_,\s]/g, ""))
@@ -77,21 +114,22 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
             {props.company.role}
           </span>
         </div>
-        <Show when={credits.isSuccess}>
+        <Show when={retainedCredits()}>
           <div class="text-sm">
             <T>
-              Balance: <Var>{fmt(credits.data?.balanceTokens ?? 0)}</Var> tokens
+              Balance: <Var>{fmt(retainedCredits()?.balanceTokens ?? 0)}</Var>{" "}
+              tokens
             </T>
           </div>
         </Show>
       </div>
-      <Show when={credits.isSuccess}>
+      <Show when={retainedCredits()}>
         <p class="mt-1 text-xs text-muted-foreground">
           <Show
             when={myAllowance()}
             fallback={
               <Show
-                when={credits.data?.canManage}
+                when={retainedCredits()?.canManage}
                 fallback={
                   <T>You have no allowance on this organization yet.</T>
                 }
@@ -119,7 +157,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
           </Show>
         </p>
       </Show>
-      <Show when={usage.isSuccess && rows().length > 0}>
+      <Show when={retainedUsage() && rows().length > 0}>
         <table class="mt-3 w-full text-left text-xs">
           <thead class="text-muted-foreground">
             <tr>
@@ -162,7 +200,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
           </tbody>
         </table>
       </Show>
-      <Show when={usage.isSuccess && rows().length === 0}>
+      <Show when={retainedUsage() && rows().length === 0}>
         <p class="mt-2 text-xs text-muted-foreground">
           <T>No inference usage recorded for this organization yet.</T>
         </p>
@@ -206,12 +244,33 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
  * requests.
  */
 const OrgUsageSection: Component = () => {
+  const { user } = useAuth()
   const companies = useCompanies()
-  const orgs = createMemo(() =>
-    companies.isSuccess
-      ? (companies.data?.companies ?? []).filter((c) => c.kind !== "personal")
-      : []
-  )
+  const [retained, setRetained] = createStore<{ orgs: Company[] }>({ orgs: [] })
+  let retainedUserID: string | undefined
+  createEffect(() => {
+    const nextUserID = user()?.uid
+    if (retainedUserID !== nextUserID || !nextUserID) {
+      retainedUserID = nextUserID
+      setRetained("orgs", [])
+    }
+  })
+  createEffect(() => {
+    if (
+      hasErrorStatus(companies.error, 401) ||
+      hasErrorStatus(companies.error, 403)
+    ) {
+      setRetained("orgs", [])
+      return
+    }
+    if (companies.data !== undefined) {
+      const next = (companies.data?.companies ?? []).filter(
+        (company) => company.kind !== "personal"
+      )
+      setRetained("orgs", reconcile(next, { key: "id" }))
+    }
+  })
+  const orgs = createMemo(() => retained.orgs)
   return (
     <Show when={orgs().length > 0}>
       <section class="rounded-lg border bg-card/80 p-5 shadow-sm">

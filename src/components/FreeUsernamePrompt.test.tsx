@@ -73,7 +73,7 @@ describe("FreeUsernamePrompt", () => {
     render(() => <FreeUsernamePrompt />)
 
     expect(
-      screen.getByRole("alertdialog", {
+      screen.getByRole("dialog", {
         name: "Claim your free Ditto handle",
       })
     ).toBeInTheDocument()
@@ -90,7 +90,7 @@ describe("FreeUsernamePrompt", () => {
     render(() => <FreeUsernamePrompt />)
 
     expect(
-      screen.queryByRole("alertdialog", {
+      screen.queryByRole("dialog", {
         name: "Claim your free Ditto handle",
       })
     ).not.toBeInTheDocument()
@@ -104,7 +104,7 @@ describe("FreeUsernamePrompt", () => {
     await Promise.resolve()
 
     expect(
-      screen.queryByRole("alertdialog", {
+      screen.queryByRole("dialog", {
         name: "Claim your free Ditto handle",
       })
     ).not.toBeInTheDocument()
@@ -125,7 +125,7 @@ describe("FreeUsernamePrompt", () => {
 
     expect(mocks.setHandle.mutateAsync).toHaveBeenCalledWith("peyton")
     expect(
-      screen.queryByRole("alertdialog", {
+      screen.queryByRole("dialog", {
         name: "Claim your free Ditto handle",
       })
     ).not.toBeInTheDocument()

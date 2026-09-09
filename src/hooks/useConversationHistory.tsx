@@ -117,6 +117,7 @@ interface ToolCallProgressData {
 // Per-session streaming slot. Mirrors the fields the previous single-session
 // store held (minus rollbackData, which is now top-level — see streamingStore).
 interface SessionStreamState {
+  sourceContext?: string
   pendingMessageId: string | null // temp ID of message in cache
   pendingSessionId: string | null
   pendingGraphID: string
@@ -152,6 +153,7 @@ export interface StreamingAssistant {
 export interface RemoteStreamIdentity {
   streamID?: string
   turnID?: string
+  sourceContext?: string
 }
 
 interface ConversationContextType {
@@ -1025,6 +1027,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return [
       {
         id: pendingId,
+        sourceContext: slot.sourceContext,
         input: slot.pendingInput,
         output: [],
         timestamp: new Date(),
@@ -1977,6 +1980,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
     const message: Memory = {
       id: slot.pendingMessageId,
+      sourceContext: slot.sourceContext,
       input: slot.pendingInput,
       output: slot.output,
       timestamp: new Date(),
@@ -2029,6 +2033,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingMessageId: existingRemote
         ? existing.pendingMessageId
         : `remote-${stableRemoteID}`,
+      sourceContext:
+        identity.sourceContext ||
+        (existingRemote ? existing.sourceContext : undefined),
       pendingSessionId: getConversationSessionId(sessionId),
       pendingGraphID: graphID,
       // A command-driven local send already has the complete uploaded input,

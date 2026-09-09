@@ -21,10 +21,17 @@ const mocks = vi.hoisted(() => ({
   }),
   navigate: vi.fn(),
   isNative: false,
+  accountConstructed: vi.fn(),
+  mcpKeysConstructed: vi.fn(),
+  mcpServersConstructed: vi.fn(),
 }))
 
 vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => mocks.isNative,
+}))
+
+vi.mock("@tanstack/solid-query", () => ({
+  useQueryClient: () => ({ getQueryData: () => undefined }),
 }))
 
 vi.mock("lucide-solid", () => {
@@ -51,6 +58,7 @@ vi.mock("lucide-solid", () => {
     Network: Icon,
     Palette: Icon,
     Plug: Icon,
+    Server: Icon,
     Settings: Icon,
     ShieldCheck: Icon,
     Skull: Icon,
@@ -94,7 +102,9 @@ vi.mock("@/components/modals/Settings/AppsTabContent", () => ({
   default: () => (
     <div>
       Apps settings content
-      <div data-scroll-reset-guard>Nested apps list</div>
+      <div data-scroll-reset-guard data-scroll-reset-key="apps-list">
+        Nested apps list
+      </div>
     </div>
   ),
 }))
@@ -108,11 +118,17 @@ vi.mock("@/components/modals/Settings/ImportTabContent", () => ({
 }))
 
 vi.mock("@/components/modals/Settings/MCPKeysTabContent", () => ({
-  default: () => <div>MCP keys settings content</div>,
+  default: () => {
+    mocks.mcpKeysConstructed()
+    return <div>MCP keys settings content</div>
+  },
 }))
 
 vi.mock("@/components/modals/Settings/MCPServersTabContent", () => ({
-  default: () => <div>MCP servers settings content</div>,
+  default: () => {
+    mocks.mcpServersConstructed()
+    return <div>MCP servers settings content</div>
+  },
 }))
 
 vi.mock("@/components/modals/Settings/PassportTabContent", () => ({
@@ -136,7 +152,13 @@ vi.mock("@/components/modals/Settings/StorageTabContent", () => ({
 }))
 
 vi.mock("@/components/modals/Settings/AccountTabContent", () => ({
-  default: () => <div>Account settings content</div>,
+  default: () => {
+    mocks.accountConstructed()
+    return <div>Account settings content</div>
+  },
+}))
+vi.mock("@/components/modals/Settings/CompaniesTabContent", () => ({
+  default: () => <div>Companies settings content</div>,
 }))
 
 vi.mock("@/components/modals/Settings/VoiceSettingsContent", () => ({
@@ -232,6 +254,32 @@ describe("SettingsSurfaceContent", () => {
     expect(screen.queryByRole("button", { name: "Agents" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Archived" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Models" })).toBeNull()
+  })
+
+  it("constructs Account and MCP content only for their selected tabs", () => {
+    mocks.settingsTab = "companies"
+    const first = render(() => (
+      <SettingsSurfaceContent showDesktopSidebar={false} />
+    ))
+    expect(mocks.accountConstructed).not.toHaveBeenCalled()
+    expect(mocks.mcpKeysConstructed).not.toHaveBeenCalled()
+    expect(mocks.mcpServersConstructed).not.toHaveBeenCalled()
+    first.unmount()
+
+    mocks.settingsTab = "general"
+    const account = render(() => (
+      <SettingsSurfaceContent showDesktopSidebar={false} />
+    ))
+    expect(mocks.accountConstructed).toHaveBeenCalledOnce()
+    expect(mocks.mcpKeysConstructed).not.toHaveBeenCalled()
+    expect(mocks.mcpServersConstructed).not.toHaveBeenCalled()
+    account.unmount()
+
+    mocks.settingsTab = "mcp"
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+    expect(mocks.mcpKeysConstructed).toHaveBeenCalledOnce()
+    expect(mocks.mcpServersConstructed).toHaveBeenCalledOnce()
+    expect(mocks.accountConstructed).toHaveBeenCalledOnce()
   })
 
   it("renders the Archived tab content when the archived tab is active", () => {
@@ -376,5 +424,23 @@ describe("SettingsSurfaceContent", () => {
         element.hasAttribute("data-scroll-reset-guard")
       )
     ).toBe(true)
+  })
+
+  it("persists a keyed nested scroll region for the active tab", () => {
+    mocks.settingsTab = "apps"
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    const nestedGuardCall = mocks.installScrollResetGuard.mock.calls.find(
+      ([element]) =>
+        (element as HTMLElement).dataset.scrollResetKey === "apps-list"
+    ) as unknown as [HTMLElement, { onMemoryChange?: (top: number) => void }]
+    expect(nestedGuardCall[1]?.onMemoryChange).toBeTypeOf("function")
+
+    nestedGuardCall[1].onMemoryChange!(512)
+    window.dispatchEvent(new Event("pagehide"))
+
+    expect(
+      sessionStorage.getItem("settings:nestedScrollTop:apps:apps-list")
+    ).toBe("512")
   })
 })

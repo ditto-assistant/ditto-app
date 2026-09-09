@@ -22,6 +22,8 @@ import {
   Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
+import { createStore, reconcile } from "solid-js/store"
+import { useQueryClient } from "@tanstack/solid-query"
 import {
   Challenge,
   Connection,
@@ -44,12 +46,14 @@ import { isLikelyE164, PhoneInput } from "@/components/ui/phone-input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useFeatures } from "@/hooks/useFeatures"
+import { useAuth } from "@/hooks/useAuth"
 import { track } from "@/lib/analytics"
 import {
   connectorOAuthRedirectUri,
   savePendingConnectorOAuth,
 } from "@/lib/connectorOAuth"
 import { cn } from "@/lib/utils"
+import { hasErrorStatus } from "@/types/errors"
 import { formatRelative } from "./passport/formatters"
 
 // One round of the connect flow: advance to a challenge, finish, or fail
@@ -61,6 +65,7 @@ type ConnectStep =
 
 function ConnectionsTabPanel() {
   const { showConfirmationDialog } = useConfirmationDialog()
+  const [openForm, setOpenForm] = createSignal<string | null>(null)
 
   const [connectorsResource] = createResource(async () => {
     const result = await listConnectors()
@@ -75,6 +80,40 @@ function ConnectionsTabPanel() {
       return result.ok
     }
   )
+  const [connectorStore, setConnectorStore] = createStore<{
+    items: Connector[]
+  }>({
+    items: [],
+  })
+  const [connectionStore, setConnectionStore] = createStore<{
+    items: Connection[]
+  }>({ items: [] })
+  createEffect(() => {
+    const error = connectorsResource.error
+    if (error) {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setConnectorStore("items", [])
+        setOpenForm(null)
+      }
+      return
+    }
+    const data = connectorsResource()
+    if (data !== undefined)
+      setConnectorStore("items", reconcile(data, { key: "id" }))
+  })
+  createEffect(() => {
+    const error = connectionsResource.error
+    if (error) {
+      if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+        setConnectionStore("items", [])
+        setOpenForm(null)
+      }
+      return
+    }
+    const data = connectionsResource()
+    if (data !== undefined)
+      setConnectionStore("items", reconcile(data, { key: "id" }))
+  })
 
   let seenProjectionRevision = connectorProjectionRevision()
   createEffect(() => {
@@ -84,14 +123,10 @@ function ConnectionsTabPanel() {
     void refetchConnections()
   })
 
-  // Which provider's inline connect form is open (only one at a time).
-  const [openForm, setOpenForm] = createSignal<string | null>(null)
   // Per-connection in-flight sync ids, so each row spins independently.
   const [syncing, setSyncing] = createSignal<Set<string>>(new Set())
 
-  const connections = createMemo<Connection[]>(() =>
-    connectionsResource.loading ? [] : (connectionsResource() ?? [])
-  )
+  const connections = () => connectionStore.items
 
   // Map provider id -> its LIVE connection, so a card knows whether to offer
   // "Connect" or the connected state.
@@ -114,9 +149,7 @@ function ConnectionsTabPanel() {
   // owns the card (install, workspace settings, disconnect) and nests the sync
   // connector inside, so the catalog grid must not list them a second time.
   const BOT_PROVIDERS = new Set(["slack", "discord"])
-  const allConnectors = createMemo<Connector[]>(() =>
-    connectorsResource.loading ? [] : (connectorsResource() ?? [])
-  )
+  const allConnectors = () => connectorStore.items
   const connectorById = (id: string): Connector | undefined =>
     allConnectors().find((c) => c.id === id)
   const syncOnlyConnectors = createMemo(() =>
@@ -820,13 +853,41 @@ const Field: Component<{ label: string; children: JSX.Element }> = (props) => (
  */
 export default function ConnectionsTabContent() {
   const features = useFeatures()
-  const enabled = (): boolean =>
-    features.isSuccess &&
-    features.data?.features?.[FLAG_CHAT_CONNECTORS] === true
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const [enabled, setEnabled] = createSignal(false)
+  const [resolved, setResolved] = createSignal(false)
+  let featureScope = user()?.uid ?? ""
+  createEffect(() => {
+    void features.dataUpdatedAt
+    const uid = user()?.uid ?? ""
+    const error = features.error
+    if (
+      uid !== featureScope ||
+      !uid ||
+      hasErrorStatus(error, 401) ||
+      hasErrorStatus(error, 403)
+    ) {
+      featureScope = uid
+      setEnabled(false)
+      setResolved(false)
+      if (!uid || hasErrorStatus(error, 401) || hasErrorStatus(error, 403))
+        return
+    }
+    const data = queryClient.getQueryData<{
+      features: Record<string, boolean>
+    }>(["features", uid])
+    if (data !== undefined) {
+      setEnabled(data.features[FLAG_CHAT_CONNECTORS] === true)
+      setResolved(true)
+    }
+  })
+  const allowedUID = () => (resolved() && enabled() ? user()?.uid : undefined)
 
   return (
     <Show
-      when={enabled()}
+      when={allowedUID()}
+      keyed
       fallback={
         <div class="space-y-4 p-4 sm:p-6">
           <p class="text-sm text-muted-foreground">
@@ -835,7 +896,7 @@ export default function ConnectionsTabContent() {
         </div>
       }
     >
-      <ConnectionsTabPanel />
+      {(_uid) => <ConnectionsTabPanel />}
     </Show>
   )
 }

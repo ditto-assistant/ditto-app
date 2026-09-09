@@ -181,6 +181,19 @@ const slowImage = (name: string, variant: string) =>
   `/assets/simulator/${name}.svg?variant=${variant}`
 
 export const simulatorSessions: Session[] = [
+  ...Array.from(
+    { length: 12 },
+    (_, index): Session => ({
+      id: `sim-archived-${index + 1}`,
+      type: "chat",
+      title: `Archive Audit ${String(index + 1).padStart(2, "0")}`,
+      status: "archived",
+      pinned: false,
+      metadata: null,
+      createdAt: `2026-04-${String(index + 1).padStart(2, "0")}T12:00:00.000Z`,
+      updatedAt: `2026-04-${String(index + 1).padStart(2, "0")}T12:00:00.000Z`,
+    })
+  ),
   {
     id: "main",
     type: "chat",
@@ -378,6 +391,106 @@ export const simulatorSessions: Session[] = [
 ]
 
 export const simulatorConversationsBySession = new Map<string, Memory[]>([
+  [
+    "external:inference-sim-named",
+    [
+      {
+        ...makeSimulatorMemory(
+          "sim-inference-turn",
+          "Find and fix the login redirect loop, then run the tests.",
+          "The redirect now preserves the destination. All 12 authentication tests passed.",
+          "2026-04-30T09:45:00.000Z"
+        ),
+        sourceContext: JSON.stringify({
+          v: 1,
+          kind: "tool_round",
+          model: "Claude Sonnet",
+          requestedModel: "claude-sonnet",
+          api: "anthropic",
+          traceId: "sim-trace-1",
+          sessionId: "sim-session-1",
+        }),
+        output: [
+          makeText("I’ll inspect the login callback and its tests."),
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: "read-1",
+              name: "Read",
+              args: '{"file_path":"src/auth/callback.ts"}',
+            },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: "read-1",
+              output:
+                "The callback redirects before the authentication state is ready.",
+            },
+          },
+          makeText(
+            "The callback runs before the session is ready. I’ll wait for authentication before redirecting."
+          ),
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: "test-1",
+              name: "Bash",
+              args: '{"command":"bun test auth"}',
+            },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: { id: "test-1", output: "12 tests passed" },
+          },
+          ...Array.from({ length: 998 }, (_, index): ContentV2[] => [
+            {
+              type: "tool_call",
+              content: "",
+              toolCall: {
+                id: `perf-${index}`,
+                name: index % 2 ? "Read" : "Bash",
+                args: JSON.stringify({ command: `inspect fixture ${index}` }),
+              },
+            },
+            {
+              type: "tool_result",
+              content: "",
+              toolCallResponse: {
+                id: `perf-${index}`,
+                output:
+                  `Fixture ${index} completed.\n` +
+                  "Bounded trace result.\n".repeat(100),
+              },
+            },
+          ]).flat(),
+          makeText(
+            "The redirect now preserves the destination. All 12 authentication tests passed."
+          ),
+        ],
+      },
+      {
+        ...makeSimulatorMemory(
+          "sim-inference-aside",
+          "Generate a short session title",
+          "Fix login redirect loop",
+          "2026-04-30T09:46:00.000Z"
+        ),
+        sourceContext: JSON.stringify({
+          v: 1,
+          kind: "aside",
+          model: "Claude Haiku",
+          api: "anthropic",
+          traceId: "sim-trace-2",
+          sessionId: "sim-session-1",
+        }),
+      },
+    ],
+  ],
   [
     "sim-workflow-proposal",
     [

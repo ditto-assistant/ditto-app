@@ -27,6 +27,7 @@ import {
   type ParentComponent,
   Show,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import {
   type AppInfo,
   GOOGLE_APP_ICONS,
@@ -41,6 +42,7 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import AppSpendingGrants from "@/components/modals/Settings/AppSpendingGrants"
 import AppDataSharing from "@/components/modals/Settings/AppDataSharing"
 import CrossAppInterop from "@/components/modals/Settings/CrossAppInterop"
 import { GitHubLinkedAccounts } from "@/components/modals/Settings/GitHubLinkedAccounts"
@@ -87,13 +89,54 @@ import { msg, Plural, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useAuth } from "@/hooks/useAuth"
 import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { knowledgeGraphLabel } from "@/api/accessibleKnowledgeGraphs"
+import { hasErrorStatus } from "@/types/errors"
 import { ToolAccessMatrix } from "@/components/automations/ToolAccessMatrix"
 import { useAutomationTools } from "@/hooks/useAutomations"
 import type { GoogleAccount } from "@/api/apps"
+import type { GitHubRepo } from "@/api/github"
 import type { SlackInstall, SlackInstallSettings } from "@/api/slack"
 import type { DiscordInstall } from "@/api/discord"
+
+type ResettableQuery<D> = {
+  isSuccess: boolean
+  data?: D
+  error?: unknown
+}
+
+// Keep a settled same-user query value in an effect-owned signal. Reading a
+// Solid Query resource from a render memo can suspend the whole Settings tab
+// during a reset, replacing open native connection forms and their scroll.
+// A successful empty response replaces the retained value; auth loss/change and
+// explicit auth failures clear it so data cannot cross accounts.
+function useRetainedQueryData<D>(query: ResettableQuery<D>) {
+  const { user } = useAuth()
+  const [value, setValue] = createSignal<D>()
+  let uid = user()?.uid
+  let lastData: D | undefined
+  let dataUID = uid
+  createEffect(() => {
+    const nextUID = user()?.uid
+    const error = query.error
+    const data = query.isSuccess && nextUID ? query.data : undefined
+    if (!nextUID || nextUID !== uid) {
+      uid = nextUID
+      setValue(undefined)
+    }
+    if (!nextUID) return
+    if (hasErrorStatus(error, 401) || hasErrorStatus(error, 403)) {
+      setValue(undefined)
+      return
+    }
+    if (data === undefined || (data === lastData && nextUID !== dataUID)) return
+    lastData = data
+    dataUID = nextUID
+    setValue(() => data)
+  })
+  return value
+}
 
 const AppCard: Component<{
   app: AppInfo
@@ -249,8 +292,13 @@ const ConnectedAccountRow: Component<{
 const MyInvites: Component = () => {
   const invites = useMyAppInvites()
   const accept = useAcceptAppInvite()
-  const list = createMemo(() =>
-    invites.isPending ? [] : (invites.data?.invites ?? [])
+  const invitesData = useRetainedQueryData(invites)
+  const [retainedList, setList] = createStore<
+    NonNullable<typeof invites.data>["invites"]
+  >([])
+  const list = () => retainedList
+  createEffect(() =>
+    setList(reconcile(invitesData()?.invites ?? [], { key: "token" }))
   )
   return (
     <Show when={list().length > 0}>
@@ -305,7 +353,14 @@ const MyInvites: Component = () => {
 // ===== discover: public store catalog =====
 const DiscoverApps: Component = () => {
   const apps = useStoreApps()
-  const list = createMemo(() => (apps.isPending ? [] : (apps.data?.apps ?? [])))
+  const appsData = useRetainedQueryData(apps)
+  const [retainedList, setList] = createStore<
+    NonNullable<typeof apps.data>["apps"]
+  >([])
+  const list = () => retainedList
+  createEffect(() =>
+    setList(reconcile(appsData()?.apps ?? [], { key: "appId" }))
+  )
   return (
     <section class="space-y-3">
       <div>
@@ -356,6 +411,10 @@ const UnifiedAppsCatalog: Component<{
   const slack = useSlackStatus()
   const discord = useDiscordStatus()
   const features = useFeatures()
+  const githubData = useRetainedQueryData(github)
+  const slackData = useRetainedQueryData(slack)
+  const discordData = useRetainedQueryData(discord)
+  const featuresData = useRetainedQueryData(features)
   const [connectionsResource] = createResource(async () => {
     const result = await listConnections()
     if (result.err) return []
@@ -369,8 +428,8 @@ const UnifiedAppsCatalog: Component<{
           .map((connection) => connection.provider)
       )
   )
-  const resolvedFeatures = createMemo<Record<string, boolean>>(() =>
-    features.isSuccess ? (features.data?.features ?? {}) : {}
+  const resolvedFeatures = createMemo<Record<string, boolean>>(
+    () => featuresData()?.features ?? {}
   )
   const services = createMemo<NativeCatalogApp[]>(() =>
     [
@@ -389,7 +448,7 @@ const UnifiedAppsCatalog: Component<{
         description: "Chat with Ditto in Slack and sync workspace history.",
         categories: ["communication", "team chat"],
         logoKey: "slack",
-        connected: slack.data?.connected ?? false,
+        connected: slackData()?.connected ?? false,
         onManage: () => setSettingsSurfaceTab("connections"),
       },
       {
@@ -398,7 +457,7 @@ const UnifiedAppsCatalog: Component<{
         description: "Add Ditto to a Discord server and sync conversations.",
         categories: ["communication", "team chat"],
         logoKey: "discord",
-        connected: discord.data?.connected ?? false,
+        connected: discordData()?.connected ?? false,
         onManage: () => setSettingsSurfaceTab("connections"),
       },
       {
@@ -415,7 +474,7 @@ const UnifiedAppsCatalog: Component<{
         name: "GitHub",
         description: "Let Ditto Code work in your repositories.",
         categories: ["developer tools"],
-        connected: github.data?.connected ?? false,
+        connected: githubData()?.connected ?? false,
         onManage: props.onManageGitHub,
       },
       ...(props.hasLegacyGoogle
@@ -434,10 +493,12 @@ const UnifiedAppsCatalog: Component<{
         : []),
     ].filter((app) => isNativeAppVisible(app.slug, resolvedFeatures()))
   )
+  const [nativeApps, setNativeApps] = createStore<NativeCatalogApp[]>([])
+  createEffect(() => setNativeApps(reconcile(services(), { key: "slug" })))
 
   return (
     <AppCatalog
-      nativeApps={services()}
+      nativeApps={nativeApps}
       onComposioGoogleConnected={
         props.hasLegacyGoogle ? props.onComposioGoogleConnected : undefined
       }
@@ -454,13 +515,15 @@ const AppsTabContent: Component = () => {
   const disconnectAllGoogleAccounts = useDisconnectAllGoogleAccounts()
   const { connect, isConnecting } = useGoogleOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const googleStatusData = useRetainedQueryData(googleStatus)
+  const [accounts, setAccounts] = createStore<GoogleAccount[]>([])
   const [managedNativeApp, setManagedNativeApp] = createSignal<
     "github" | "google"
   >()
 
-  const status = createMemo(() => {
-    if (googleStatus.isPending) return null
-    return googleStatus.data
+  const status = () => googleStatusData() ?? null
+  createEffect(() => {
+    setAccounts(reconcile(status()?.accounts ?? [], { key: "id" }))
   })
 
   const activeCount = createMemo(() => {
@@ -571,7 +634,7 @@ const AppsTabContent: Component = () => {
   return (
     <div class="settings-apps-content space-y-6 p-4">
       <UnifiedAppsCatalog
-        hasLegacyGoogle={(status()?.accounts?.length ?? 0) > 0}
+        hasLegacyGoogle={accounts.length > 0}
         onManageGitHub={() => setManagedNativeApp("github")}
         onManageGoogle={() => setManagedNativeApp("google")}
         onComposioGoogleConnected={recommendLegacyGoogleDisconnect}
@@ -579,6 +642,8 @@ const AppsTabContent: Component = () => {
 
       {/* Code Mode is the best way to use a large connected catalog. */}
       <CodeModeSection />
+
+      <AppSpendingGrants />
 
       {/* App data sharing (Ditto memory access requests + grants) */}
       <Card>
@@ -679,7 +744,7 @@ const AppsTabContent: Component = () => {
                   </T>
                 </p>
                 <Show
-                  when={!googleStatus.isPending}
+                  when={status() !== null || googleStatus.isError}
                   fallback={
                     <div class="space-y-2">
                       <Skeleton class="h-8 w-full" />
@@ -688,10 +753,10 @@ const AppsTabContent: Component = () => {
                   }
                 >
                   <Show
-                    when={status()?.accounts && status()!.accounts.length > 0}
+                    when={accounts.length > 0}
                     fallback={
                       <Show
-                        when={!(googleStatus.isError && !googleStatus.data)}
+                        when={!(googleStatus.isError && !status())}
                         fallback={
                           <div class="space-y-2" role="alert">
                             <p class="text-sm text-destructive">
@@ -725,7 +790,7 @@ const AppsTabContent: Component = () => {
                     }
                   >
                     <div class="divide-y divide-border">
-                      <For each={status()!.accounts}>
+                      <For each={accounts}>
                         {(account) => (
                           <ConnectedAccountRow
                             account={account}
@@ -764,7 +829,7 @@ const AppsTabContent: Component = () => {
               </CardHeader>
               <CardContent>
                 <Show
-                  when={!googleStatus.isPending}
+                  when={status() !== null || googleStatus.isError}
                   fallback={
                     <div class="space-y-3">
                       <For each={[1, 2, 3, 4, 5]}>
@@ -892,6 +957,13 @@ const GitHubSection: Component = () => {
   } = useGitHubOAuth()
   const ghTools = useGitHubToolPreferences()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const statusData = useRetainedQueryData(status)
+  const reposData = useRetainedQueryData(repos)
+  const [retainedRepos, setRetainedRepos] = createStore<GitHubRepo[]>([])
+  createEffect(() => {
+    const next = reposData()
+    setRetainedRepos(reconcile(next ?? [], { key: "id" }))
+  })
   const [search, setSearch] = createSignal("")
   const [langFilter, setLangFilter] = createSignal<string | null>(null)
   const [sortBy, setSortBy] = createSignal<"name" | "updated">("updated")
@@ -913,7 +985,7 @@ const GitHubSection: Component = () => {
     })
   }
 
-  const allRepos = createMemo(() => (repos.isPending ? [] : (repos.data ?? [])))
+  const allRepos = () => retainedRepos
 
   // Group repos by owner
   const groupedRepos = createMemo(() => {
@@ -960,7 +1032,7 @@ const GitHubSection: Component = () => {
     <Card class="border-0 bg-transparent shadow-none">
       <CardContent class="space-y-4 p-0">
         <Show
-          when={!status.isPending}
+          when={statusData() !== undefined || status.isError}
           fallback={
             <div
               class="flex items-center gap-2 text-sm text-muted-foreground"
@@ -972,12 +1044,12 @@ const GitHubSection: Component = () => {
           }
         >
           <Show
-            when={status.data?.connected && status.data?.connection}
+            when={statusData()?.connected && statusData()?.connection}
             fallback={
               <Show
                 when={
-                  status.data?.reauthorizationRequired &&
-                  status.data?.connection
+                  statusData()?.reauthorizationRequired &&
+                  statusData()?.connection
                 }
                 fallback={
                   <Show
@@ -1030,7 +1102,7 @@ const GitHubSection: Component = () => {
                       </p>
                       <p class="text-xs text-muted-foreground">
                         <T>
-                          @<Var>{status.data?.connection?.githubLogin}</Var>{" "}
+                          @<Var>{statusData()?.connection?.githubLogin}</Var>{" "}
                           needs to reconnect before Ditto can access
                           repositories.
                         </T>
@@ -1061,8 +1133,7 @@ const GitHubSection: Component = () => {
             }
           >
             {(_) => {
-              const conn = () =>
-                status.isPending ? undefined : status.data?.connection
+              const conn = () => statusData()?.connection
               return (
                 <div class="space-y-4">
                   <div class="flex items-center justify-between gap-3 rounded-lg border border-green-500/20 bg-green-500/5 p-3">
@@ -1116,7 +1187,7 @@ const GitHubSection: Component = () => {
                   </div>
 
                   <GitHubLinkedAccounts
-                    accounts={status.data?.dittoAccounts ?? []}
+                    accounts={statusData()?.dittoAccounts ?? []}
                   />
 
                   {/* Main-agent GitHub tools (official GitHub MCP server) */}
@@ -1215,7 +1286,7 @@ const GitHubSection: Component = () => {
 
                   {/* Repos */}
                   <Show
-                    when={!repos.isPending}
+                    when={reposData() !== undefined}
                     fallback={
                       <div class="space-y-2">
                         <For each={[1, 2, 3]}>

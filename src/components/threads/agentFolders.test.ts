@@ -5,6 +5,10 @@ import {
   buildAgentSidebarModel,
   inferAgentKind,
   isMainThread,
+  promoteStableId,
+  promoteStablePinnedId,
+  reconcileStableOrder,
+  reconcileStablePinnedOrder,
   sessionAgentId,
 } from "./agentFolders"
 
@@ -38,6 +42,34 @@ function agent(overrides: Partial<ChatAgent> & { id: string }): ChatAgent {
 }
 
 describe("agentFolders", () => {
+  it("preserves retained order, removes missing IDs, and appends new IDs", () => {
+    expect(reconcileStableOrder(["a", "b", "gone"], ["b", "new", "a"])).toEqual(
+      ["a", "b", "new"]
+    )
+    expect(promoteStableId(["a", "b", "c"], "b")).toEqual(["b", "a", "c"])
+    expect(
+      reconcileStablePinnedOrder(
+        ["a", "b", "c"],
+        ["a", "b", "c"],
+        (id) => id === "b"
+      )
+    ).toEqual(["b", "a", "c"])
+    expect(
+      promoteStablePinnedId(["pinned", "a", "b"], "b", (id) =>
+        id.startsWith("pinned")
+      )
+    ).toEqual(["pinned", "b", "a"])
+    expect(
+      reconcileStablePinnedOrder(
+        ["pinned", "a", "removed"],
+        ["pinned", "a"],
+        (id) => id === "pinned"
+      )
+    ).toEqual(["pinned", "a"])
+    expect(
+      reconcileStablePinnedOrder(["pinned", "a"], [], (id) => id === "pinned")
+    ).toEqual([])
+  })
   it("resolves agent identity with and without agentId", () => {
     expect(sessionAgentId(session({ id: "a", agentId: "x" }))).toBe("x")
     expect(

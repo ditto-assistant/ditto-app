@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mockPutTryoutLink = vi.fn()
 const mockSubmitPublish = vi.fn()
 const mockUploadIcon = vi.fn()
+const authState = vi.hoisted(() => ({ uid: "test-uid" }))
 // Routes the strict queryFns (fetchTryoutLinkOrNone / fetchPublishRequestOrNone)
 // per URL so each test controls pending / 404 / 500 / success independently.
 const fetchMock = vi.fn<(url: string) => Promise<unknown>>()
@@ -47,7 +48,7 @@ vi.mock("@solidjs/router", () => ({
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "test-uid" }) }),
+  useAuth: () => ({ user: () => ({ uid: authState.uid }) }),
 }))
 
 // The strict per-app queries call fetchDittoAPIOrThrow; @/api/appStore (real,
@@ -128,9 +129,31 @@ vi.mock("@/components/modals/Settings/AppOAuthConfig", () => ({
   AppOAuthConfig: () => null,
 }))
 
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import type { JSX as SolidJSX } from "solid-js"
 import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/solid-query"
+import type { JSX as SolidJSX } from "solid-js"
+import { createSignal } from "solid-js"
+import { useCompanies } from "@/hooks/useCompanies"
+import { useEntitlements } from "@/hooks/useEntitlements"
+import {
+  useApps,
+  useCreateApp,
+  useDeleteApp,
+  useUpdateApp,
+} from "@/hooks/useAppStore"
+import {
+  useAdminKeysList,
+  useAdminScopeCatalog,
+  useCreateAdminKey,
+  useRevokeAdminKey,
+  useUpdateAdminKey,
+} from "@/hooks/useAdminKeys"
+import AdminTabContent, {
+  AdminKeysManager,
+  MyAppsSection,
   PublishSection,
   TryoutLinkSection,
 } from "@/components/modals/Settings/AdminTabContent"
@@ -191,6 +214,255 @@ beforeEach(() => {
   mockPutTryoutLink.mockClear()
   mockSubmitPublish.mockClear()
   mockUploadIcon.mockClear()
+  authState.uid = "test-uid"
+  const mutation = { mutate: vi.fn(), mutateAsync: vi.fn(), isPending: false }
+  vi.mocked(useCreateAdminKey).mockReturnValue(mutation as never)
+  vi.mocked(useUpdateAdminKey).mockReturnValue(mutation as never)
+  vi.mocked(useRevokeAdminKey).mockReturnValue(mutation as never)
+  vi.mocked(useCreateApp).mockReturnValue(mutation as never)
+  vi.mocked(useUpdateApp).mockReturnValue(mutation as never)
+  vi.mocked(useDeleteApp).mockReturnValue(mutation as never)
+  vi.mocked(useEntitlements).mockReturnValue({
+    isLoading: false,
+    isPending: false,
+    data: undefined,
+  } as never)
+})
+
+describe("AdminKeysManager query reset retention", () => {
+  it("keeps the focused key editor and keyed row through delayed fresh responses", async () => {
+    let resolveKeys!: (value: unknown) => void
+    let resolveScopes!: (value: unknown) => void
+    let keysCall = 0
+    let scopesCall = 0
+    const firstKey = {
+      id: 7,
+      name: "Original key",
+      scopes: ["memories:read:main"],
+      createdAt: new Date("2026-01-01"),
+      revoked: false,
+    }
+    const firstScope = {
+      key: "memories:read:main",
+      resource: "memories",
+      action: "read" as const,
+      description: "Original scope",
+    }
+    let client!: QueryClient
+
+    vi.mocked(useAdminScopeCatalog).mockImplementation(
+      () =>
+        useQuery(() => ({
+          queryKey: ["adminScopes", authState.uid],
+          queryFn: () => {
+            scopesCall++
+            if (scopesCall === 1)
+              return Promise.resolve({ scopes: [firstScope], all: "*" })
+            return new Promise((resolve) => (resolveScopes = resolve))
+          },
+        })) as never
+    )
+    vi.mocked(useAdminKeysList).mockImplementation(
+      (appId) =>
+        useQuery(() => ({
+          queryKey: ["adminKeys", appId(), authState.uid],
+          queryFn: () => {
+            keysCall++
+            if (keysCall === 1) return Promise.resolve({ keys: [firstKey] })
+            return new Promise((resolve) => (resolveKeys = resolve))
+          },
+        })) as never
+    )
+
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AdminKeysManager appId={APP_ID} />
+      </QueryClientProvider>
+    ))
+
+    await screen.findByText("Original key")
+    const row = screen.getByText("Original key").closest("div")!
+    fireEvent.click(screen.getByRole("button", { name: "Edit key" }))
+    const editor = screen.getByLabelText("Name", { selector: "#edit-name-7" })
+    fireEvent.input(editor, { target: { value: "Unsaved key draft" } })
+    editor.focus()
+
+    const reset = Promise.all([
+      client.resetQueries({
+        queryKey: ["adminScopes", authState.uid],
+        exact: true,
+      }),
+      client.resetQueries({
+        queryKey: ["adminKeys", APP_ID, authState.uid],
+        exact: true,
+      }),
+    ])
+    await waitFor(() => {
+      expect(
+        client.getQueryState(["adminKeys", APP_ID, authState.uid])?.fetchStatus
+      ).toBe("fetching")
+    })
+    expect(screen.getByText("Original key").closest("div")).toBe(row)
+    expect(screen.getByDisplayValue("Unsaved key draft")).toBe(editor)
+    expect(document.activeElement).toBe(editor)
+    expect(screen.queryByText("Loading keys…")).toBeNull()
+
+    resolveScopes({
+      scopes: [{ ...firstScope, description: "Fresh scope" }],
+      all: "*",
+    })
+    resolveKeys({ keys: [{ ...firstKey, name: "Fresh key" }] })
+    await reset
+    await screen.findByText("Fresh key")
+    expect(screen.getByText("Fresh key").closest("div")).toBe(row)
+    expect(screen.getByDisplayValue("Unsaved key draft")).toBe(editor)
+    expect(document.activeElement).toBe(editor)
+  })
+})
+
+describe("MyAppsSection query reset retention", () => {
+  it("retains an expanded app and focused listing draft, then clears it for a warm company switch", async () => {
+    const originalApp = {
+      appID: APP_ID,
+      name: "Original app",
+      enabled: true,
+      archived: false,
+      kind: "app",
+    }
+    const companyBApp = {
+      ...originalApp,
+      appID: "app-b",
+      name: "Company B app",
+    }
+    let resolveApps!: (value: unknown) => void
+    let appsCalls = 0
+    let company!: () => string
+    let setCompany!: (value: string) => void
+
+    vi.mocked(useApps).mockImplementation(
+      (companyId) =>
+        useQuery(() => ({
+          queryKey: ["adminApps", companyId(), authState.uid],
+          queryFn: () => {
+            appsCalls++
+            if (appsCalls === 1) return Promise.resolve({ apps: [originalApp] })
+            return new Promise((resolve) => (resolveApps = resolve))
+          },
+        })) as never
+    )
+    vi.mocked(useAdminScopeCatalog).mockImplementation(
+      () =>
+        useQuery(() => ({
+          queryKey: ["adminScopes", authState.uid],
+          queryFn: () => Promise.resolve({ scopes: [], all: "*" }),
+        })) as never
+    )
+    vi.mocked(useAdminKeysList).mockImplementation(
+      (appId) =>
+        useQuery(() => ({
+          queryKey: ["adminKeys", appId(), authState.uid],
+          queryFn: () => Promise.resolve({ keys: [] }),
+        })) as never
+    )
+    routeFetch({
+      [TRYOUT_URL]: () => Promise.resolve(existingTryoutLink),
+      [PUBLISH_URL]: () => Promise.resolve(existingPublishRequest),
+    })
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    client.setQueryData(["adminApps", "company-b", authState.uid], {
+      apps: [companyBApp],
+    })
+    render(() => {
+      ;[company, setCompany] = createSignal("company-a")
+      return (
+        <QueryClientProvider client={client}>
+          <MyAppsSection companyId={company()} />
+        </QueryClientProvider>
+      )
+    })
+
+    await screen.findByText("Original app")
+    const row = screen.getByText("Original app").closest("div.rounded-lg")!
+    fireEvent.click(screen.getByText("Original app"))
+    const tagline = await screen.findByPlaceholderText("Tagline (one line)")
+    fireEvent.input(tagline, { target: { value: "Unsaved listing draft" } })
+    tagline.focus()
+
+    const reset = client.resetQueries({
+      queryKey: ["adminApps", "company-a", authState.uid],
+      exact: true,
+    })
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["adminApps", "company-a", authState.uid])
+          ?.fetchStatus
+      ).toBe("fetching")
+    )
+    expect(document.body.contains(row)).toBe(true)
+    expect(row).toHaveTextContent("Original app")
+    expect(screen.getByDisplayValue("Unsaved listing draft")).toBe(tagline)
+    expect(document.activeElement).toBe(tagline)
+    expect(screen.queryByText("Loading apps…")).toBeNull()
+
+    resolveApps({ apps: [{ ...originalApp, name: "Fresh app" }] })
+    await reset
+    await waitFor(() => expect(row).toHaveTextContent("Fresh app"))
+    expect(document.body.contains(row)).toBe(true)
+    expect(row).toHaveTextContent("Fresh app")
+    expect(screen.getByDisplayValue("Unsaved listing draft")).toBe(tagline)
+
+    let resolveTryout!: (value: unknown) => void
+    let resolvePublish!: (value: unknown) => void
+    routeFetch({
+      [TRYOUT_URL]: () => new Promise((resolve) => (resolveTryout = resolve)),
+      [PUBLISH_URL]: () => new Promise((resolve) => (resolvePublish = resolve)),
+    })
+    const nestedReset = Promise.all([
+      client.resetQueries({
+        queryKey: ["appTryoutLink", APP_ID, authState.uid],
+        exact: true,
+      }),
+      client.resetQueries({
+        queryKey: ["appPublishRequest", APP_ID, authState.uid],
+        exact: true,
+      }),
+    ])
+    await waitFor(() => {
+      expect(
+        client.getQueryState(["appTryoutLink", APP_ID, authState.uid])
+          ?.fetchStatus
+      ).toBe("fetching")
+      expect(
+        client.getQueryState(["appPublishRequest", APP_ID, authState.uid])
+          ?.fetchStatus
+      ).toBe("fetching")
+    })
+    expect(screen.getByDisplayValue("Unsaved listing draft")).toBe(tagline)
+    expect(document.activeElement).toBe(tagline)
+    expect(screen.queryByText("Loading listing…")).toBeNull()
+    expect(screen.queryByText("Loading tryout link…")).toBeNull()
+    resolveTryout({
+      tryoutLink: {
+        ...existingTryoutLink.tryoutLink,
+        acceptURL: "https://ditto.test/apps/tryout/fresh",
+      },
+    })
+    resolvePublish({
+      ...existingPublishRequest,
+      tagline: "Fresh server tagline",
+    })
+    await nestedReset
+    expect(screen.getByDisplayValue("Unsaved listing draft")).toBe(tagline)
+
+    setCompany("company-b")
+    await screen.findByText("Company B app")
+    expect(screen.queryByDisplayValue("Unsaved listing draft")).toBeNull()
+    expect(screen.queryByText("Fresh app")).toBeNull()
+  })
 })
 
 describe("TryoutLinkSection", () => {
@@ -347,5 +619,99 @@ describe("PublishSection", () => {
       description: "Existing description",
       iconURL: "https://cdn.test/icon.png",
     })
+  })
+})
+
+describe("AdminTabContent refresh retention", () => {
+  it("keeps the mounted surface through a delayed same-user companies reset", async () => {
+    let resolveCompanies!: (value: unknown) => void
+    let calls = 0
+    vi.mocked(useCompanies).mockImplementation(
+      () =>
+        useQuery(() => ({
+          queryKey: ["companies", authState.uid],
+          queryFn: () => {
+            calls++
+            if (calls === 1) return Promise.resolve({ companies: [] })
+            return new Promise((resolve) => (resolveCompanies = resolve))
+          },
+        })) as never
+    )
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AdminTabContent />
+      </QueryClientProvider>
+    ))
+    const editor = await screen.findByRole("button", {
+      name: /Create a company/,
+    })
+    editor.focus()
+
+    const reset = client.resetQueries({
+      queryKey: ["companies", authState.uid],
+      exact: true,
+    })
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["companies", authState.uid])?.fetchStatus
+      ).toBe("fetching")
+    )
+    expect(screen.getByRole("button", { name: /Create a company/ })).toBe(
+      editor
+    )
+    expect(document.activeElement).toBe(editor)
+    expect(screen.queryByText("Loading…")).toBeNull()
+
+    resolveCompanies({ companies: [] })
+    await reset
+    expect(screen.getByRole("button", { name: /Create a company/ })).toBe(
+      editor
+    )
+  })
+
+  it("adopts only the exact warm cache for a new UID", async () => {
+    let invalidate!: () => void
+    vi.mocked(useCompanies).mockImplementation(() => {
+      const [tick, setTick] = createSignal(0)
+      invalidate = () => setTick((value) => value + 1)
+      return useQuery(() => {
+        tick()
+        return {
+          queryKey: ["companies", authState.uid],
+          queryFn: () => new Promise<never>(() => {}),
+        }
+      }) as never
+    })
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    client.setQueryData(
+      ["companies", "test-uid"],
+      { companies: [] },
+      { updatedAt: 100 }
+    )
+    client.setQueryData(
+      ["companies", "other-user"],
+      {
+        companies: [
+          { id: "company-b", name: "Company B", kind: "team", role: "owner" },
+        ],
+      },
+      { updatedAt: 200 }
+    )
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AdminTabContent />
+      </QueryClientProvider>
+    ))
+    await screen.findByRole("button", { name: /Create a company/ })
+
+    authState.uid = "other-user"
+    invalidate()
+    await screen.findByRole("option", { name: /Company B/ })
+    expect(screen.queryByText("Loading…")).toBeNull()
   })
 })

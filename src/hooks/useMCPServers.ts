@@ -30,12 +30,16 @@ export function useMCPServersList(enabled: boolean | Accessor<boolean> = true) {
   })
 }
 
-export function useMCPServerTools(id: string) {
+export function useMCPServerTools(
+  id: string,
+  enabled: boolean | Accessor<boolean> = true
+) {
   return useDittoQuery({
     queryKey: ["mcpServerTools", id],
     url: `/api/v2/mcp/servers/${id}/tools`,
     schema: MCPServerToolsResponseSchema,
     staleTime: 5 * 60 * 1000,
+    enabled,
   })
 }
 

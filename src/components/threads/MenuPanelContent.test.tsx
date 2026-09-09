@@ -5,8 +5,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { MenuPanelContent } from "./MenuPanelContent"
 
 const mocks = vi.hoisted(() => ({
+  browserOpen: false,
   mainSurface: "settings",
   onClose: vi.fn(),
+  requestBrowser: vi.fn(),
   requestFiles: vi.fn(),
   requestNewChat: vi.fn(),
   requestSettings: vi.fn(),
@@ -29,6 +31,7 @@ vi.mock("lucide-solid", () => {
     Briefcase: Icon,
     Check: Icon,
     Languages: Icon,
+    Monitor: Icon,
     PanelLeftClose: Icon,
     PanelLeftOpen: Icon,
     Search: Icon,
@@ -118,9 +121,12 @@ vi.mock("@/hooks/useConversationHistory", () => ({
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
+  browserOpen: () => mocks.browserOpen,
   mainSurface: () => mocks.mainSurface,
+  requestBrowser: mocks.requestBrowser,
   requestAgentTasks: vi.fn(),
   requestFiles: mocks.requestFiles,
+  requestMemories: vi.fn(),
   requestNewChat: mocks.requestNewChat,
   requestSettings: mocks.requestSettings,
   returnFromSettings: mocks.returnFromSettings,

@@ -429,6 +429,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
 export interface StreamEventIdentity {
   streamID?: string
   turnID?: string
+  sourceContext?: string
 }
 
 type StreamIdentityPlan = { identity?: StreamEventIdentity }
@@ -571,7 +572,20 @@ function tokenUsageFromData(data: unknown): TokenUsage | null {
 function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
   const streamID = event.streamID || undefined
   const turnID = event.turnID || event.messageID || undefined
-  return streamID || turnID ? { identity: { streamID, turnID } } : {}
+  const data = event.data as Record<string, unknown> | undefined
+  const sourceContext =
+    event.type === "stream.start" && typeof data?.sourceContext === "string"
+      ? data.sourceContext
+      : undefined
+  return streamID || turnID || sourceContext
+    ? {
+        identity: {
+          streamID,
+          turnID,
+          ...(sourceContext ? { sourceContext } : {}),
+        },
+      }
+    : {}
 }
 
 function pairIDForEvent(event: ChatSocketEvent): string {

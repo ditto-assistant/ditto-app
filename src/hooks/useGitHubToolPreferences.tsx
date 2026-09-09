@@ -5,6 +5,7 @@ import type { User } from "@/api/getUser"
 import { updateUserPreferences } from "@/api/userPreferences"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
+import { useRetainedUserTools } from "@/hooks/useRetainedUserTools"
 import { msg, useT } from "@/i18n"
 import { mergeUserProfileUpdate } from "@/hooks/useModelPreferences"
 
@@ -34,10 +35,7 @@ export function useGitHubToolPreferences(): {
   // GitHub tools are ON by default once an account is connected — `undefined`
   // means "never set", which the backend treats as enabled. Only an explicit
   // `false` disables them.
-  const safeTools = () => {
-    if (userQuery.isPending) return undefined
-    return userQuery.data?.preferences?.tools
-  }
+  const safeTools = useRetainedUserTools(userQuery)
   const githubTools = () => safeTools()?.githubTools ?? true
   const githubReadOnly = () => safeTools()?.githubReadOnly ?? false
 
@@ -114,6 +112,7 @@ export function useGitHubToolPreferences(): {
     setGitHubTools: (enabled) => mutation.mutate({ githubTools: enabled }),
     setGitHubReadOnly: (enabled) =>
       mutation.mutate({ githubReadOnly: enabled }),
-    isPending: () => userQuery.isPending || mutation.isPending,
+    isPending: () =>
+      (safeTools() === undefined && userQuery.isPending) || mutation.isPending,
   }
 }

@@ -1,8 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import { createMemo } from "solid-js"
+import { createEffect, createMemo, createSignal } from "solid-js"
 import type { DittoCodePreferences, User } from "@/api/getUser"
 import { updateUserPreferences } from "@/api/userPreferences"
 import { useAuth } from "@/hooks/useAuth"
+import { hasErrorStatus } from "@/types/errors"
+import { userQueryKey } from "./useUser"
 import { useUser } from "./useUser"
 
 /**
@@ -17,17 +19,32 @@ export function useDittoCodeSettings() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const userQuery = useUser()
+  const [resolvedUser, setResolvedUser] = createSignal<User>()
+  let resolvedUID = user()?.uid
+
+  createEffect(() => {
+    const uid = user()?.uid
+    // Subscribe to successful cache replacements without reading the query
+    // resource while its reset is pending.
+    void userQuery.dataUpdatedAt
+    if (!uid || uid !== resolvedUID) {
+      resolvedUID = uid
+      setResolvedUser(undefined)
+    }
+    if (!uid) return
+    if (
+      hasErrorStatus(userQuery.error, 401) ||
+      hasErrorStatus(userQuery.error, 403)
+    ) {
+      setResolvedUser(undefined)
+      return
+    }
+    const cached = queryClient.getQueryData<User>(userQueryKey(uid))
+    if (cached !== undefined) setResolvedUser(cached)
+  })
 
   const settings = createMemo<DittoCodePreferences>(() => {
-    if (userQuery.isPending) {
-      return {
-        model: "",
-        customInstructions: "",
-        harness: "",
-      }
-    }
-
-    const dittoCode = userQuery.data?.preferences?.dittoCode
+    const dittoCode = resolvedUser()?.preferences?.dittoCode
     return {
       model: dittoCode?.model ?? "",
       customInstructions: dittoCode?.customInstructions ?? "",
@@ -60,16 +77,17 @@ export function useDittoCodeSettings() {
           },
         }
       })
-      return { previousUser }
+      return { previousUser, userId }
     },
     onError: (error, _next, context) => {
-      if (context?.previousUser) {
-        queryClient.setQueryData(["user", user()?.uid], context.previousUser)
+      if (context?.previousUser && context.userId) {
+        queryClient.setQueryData(["user", context.userId], context.previousUser)
       }
       console.error("Ditto Code settings update error:", error)
     },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: ["user", user()?.uid] })
+    onSettled: (_data, _error, _next, context) => {
+      if (context?.userId)
+        queryClient.invalidateQueries({ queryKey: ["user", context.userId] })
     },
   }))
 
@@ -92,7 +110,7 @@ export function useDittoCodeSettings() {
       return mutation.isPending
     },
     get isLoading() {
-      return userQuery.isPending
+      return resolvedUser() === undefined && userQuery.isPending
     },
   }
 }

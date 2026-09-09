@@ -11,7 +11,15 @@ import i18nConfig from "./solid-translate.config.json"
 
 const isSimulator = process.env.VITE_SIMULATOR === "true"
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  // The simulator replaces Firebase/API modules with local aliases. Give its
+  // dependency optimizer a separate cache so running it beside the normal app
+  // cannot delete or rewrite the other server's optimized modules.
+  cacheDir: isSimulator
+    ? "node_modules/.vite-simulator"
+    : mode === "test"
+      ? "node_modules/.vite-test"
+      : "node_modules/.vite",
   test: {
     environment: "jsdom",
     globals: true,
@@ -325,4 +333,4 @@ export default defineConfig({
     // Include all primary Solid dependencies for consistent optimization
     include: ["debug", "@tanstack/solid-query"],
   },
-})
+}))

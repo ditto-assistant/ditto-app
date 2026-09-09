@@ -274,6 +274,12 @@ async function waitForSimulator(page: Page) {
 
 async function openLongThread(page: Page) {
   trace("openLongThread: opening sim-history-long")
+  // A dev-server reload can land after the scenario-level readiness check.
+  // Wait for the simulator controller again at the point where we use it so
+  // setup does not race module evaluation under a loaded validation run.
+  await page.waitForFunction(() => !!window.__dittoSimulator, undefined, {
+    timeout: WAIT_FOR_SIMULATOR_ATTEMPT_TIMEOUT_MS,
+  })
   await page.evaluate(() => {
     window.__dittoSimulatorStreamConfig = { paragraphs: 4, chunkMs: 25 }
     window.__dittoSimulator!.openThread("sim-history-long")
@@ -510,6 +516,63 @@ async function main() {
       run: () => Promise<Record<string, unknown> | void>
     }> = [
       {
+        id: "inference-thousand-tools-bounded",
+        run: async () => {
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openThread("external:inference-sim-named")
+          )
+          const activity = page.getByRole("region", {
+            name: "Agent activity browser",
+          })
+          await activity.waitFor({ state: "visible" })
+          const rows = activity.getByTestId("trace-activity-row")
+          if ((await rows.count()) !== 25)
+            throw new Error("Initial activity DOM is not bounded to 25 rows")
+          if ((await activity.locator("pre").count()) !== 0)
+            throw new Error("Unselected tool bodies mounted eagerly")
+          const start = Date.now()
+          await activity
+            .getByRole("button", { name: "Latest", exact: true })
+            .click()
+          await rows.last().click()
+          await activity
+            .getByText('"command":"inspect fixture 997"', { exact: false })
+            .waitFor()
+          const selectionMs = Date.now() - start
+          if ((await activity.locator("pre").count()) !== 2)
+            throw new Error("Expected only selected arguments and result")
+          await activity
+            .getByRole("button", { name: "First", exact: true })
+            .click()
+          await rows.nth(1).click()
+          await activity
+            .getByText('"file_path":"src/auth/callback.ts"', { exact: false })
+            .waitFor()
+          if (
+            await activity
+              .getByText("Fixture 997 completed.", { exact: false })
+              .count()
+          )
+            throw new Error("Previous tool detail retained")
+          await activity
+            .getByRole("textbox", { name: "Filter activity" })
+            .fill("Bash")
+          if ((await rows.count()) !== 25)
+            throw new Error("Filtered rows accumulated")
+          const horizontalOverflow = await activity.evaluate(
+            (element) => element.scrollWidth > element.clientWidth + 1
+          )
+          if (horizontalOverflow)
+            throw new Error("Activity overflows horizontally")
+          return {
+            calls: 1000,
+            mountedRows: await rows.count(),
+            selectedTextNodes: await activity.locator("pre").count(),
+            latestSelectionMs: selectionMs,
+          }
+        },
+      },
+      {
         id: "invalidate-mid-scroll",
         run: async () => {
           const before = await setScrollFraction(page, 0.45)
@@ -604,13 +667,13 @@ async function main() {
           await page.evaluate(() => {
             window.__dittoSimulator!.openAgentTasks()
           })
-          await page.getByRole("button", { name: "New Agent Task" }).click()
-          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+          await page.getByRole("button", { name: "New Task" }).click()
+          await page.getByRole("dialog", { name: "New Task" }).waitFor({
             state: "visible",
             timeout: 45_000,
           })
           await page.getByRole("button", { name: "Close" }).last().click()
-          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+          await page.getByRole("dialog", { name: "New Task" }).waitFor({
             state: "detached",
             timeout: 45_000,
           })
@@ -637,15 +700,15 @@ async function main() {
           })
           await page
             .locator(".widescreen-sidebar-view-header")
-            .getByRole("button", { name: /^Agent Tasks/ })
+            .getByRole("button", { name: /^Tasks/ })
             .click()
-          await page.getByRole("button", { name: "New Agent Task" }).click()
-          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+          await page.getByRole("button", { name: "New Task" }).click()
+          await page.getByRole("dialog", { name: "New Task" }).waitFor({
             state: "visible",
             timeout: 45_000,
           })
           await page.getByRole("button", { name: "Cancel" }).click()
-          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+          await page.getByRole("dialog", { name: "New Task" }).waitFor({
             state: "detached",
             timeout: 45_000,
           })
@@ -1033,7 +1096,9 @@ async function main() {
             { timeout: 45_000 }
           )
           await page.locator('button[aria-label="Open menu"]').last().click()
-          await page.getByRole("button", { name: "Launch" }).click()
+          await page
+            .getByRole("button", { name: "Launch", exact: true })
+            .click()
           await page.locator('[data-message-id="sim-long-40"]').waitFor({
             state: "attached",
             timeout: 45_000,

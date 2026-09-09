@@ -10,7 +10,7 @@
 // stack; only firebase auth, useAuth, and global fetch are mocked.
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal } from "solid-js"
+import { createSignal, Show, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { z } from "zod"
 
@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => {
     auth,
     mockFetch,
     authHookUser: null as MockUser | null,
+    authHookUserAccessor: () => mocks.authHookUser,
   }
 })
 
@@ -49,7 +50,7 @@ vi.mock("@/lib/platform", () => ({
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => mocks.authHookUser }),
+  useAuth: () => ({ user: mocks.authHookUserAccessor }),
 }))
 
 globalThis.fetch = mocks.mockFetch as unknown as typeof fetch
@@ -99,6 +100,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.auth.currentUser = null
   mocks.authHookUser = null
+  mocks.authHookUserAccessor = () => mocks.authHookUser
   // Signed-out default: waitForAuthReady falls through to onAuthStateChanged.
   mocks.auth.onAuthStateChanged = vi.fn(
     (callback: (user: MockUser | null) => void) => {
@@ -193,6 +195,71 @@ describe("useDittoQuery public function URL (requiresAuth: false)", () => {
 })
 
 describe("useDittoQuery authenticated function URL (requiresAuth default)", () => {
+  it("does not suspend an already-rendered user query when Firebase publishes a new object for the same uid", async () => {
+    const firstUser: MockUser = {
+      uid: "same-user",
+      email: "user@test.com",
+      getIdToken: vi.fn().mockResolvedValue("token-one"),
+    }
+    const refreshedUser: MockUser = {
+      uid: "same-user",
+      email: "user@test.com",
+      getIdToken: vi.fn().mockResolvedValue("token-two"),
+    }
+    const [authUser, setAuthUser] = createSignal<MockUser | null>(firstUser)
+    mocks.authHookUserAccessor = authUser
+    mocks.auth.currentUser = firstUser
+    mocks.mockFetch.mockResolvedValue(
+      new Response(JSON.stringify({ uid: "same-user" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    )
+
+    let fallbackMounts = 0
+    const SettingsAccountShell = () => {
+      const query = useDittoQuery({
+        queryKey: "user",
+        url: (userId) => `/api/v2/users/${userId}`,
+        schema: UserSchema,
+        staleTime: 30_000,
+        placeholderData: (previousData) => previousData,
+      })
+      return (
+        <Suspense
+          fallback={
+            <span ref={() => (fallbackMounts += 1)}>settings loading</span>
+          }
+        >
+          <Show when={!query.isPending}>
+            <span data-testid="account-uid">{query.data?.uid}</span>
+          </Show>
+        </Suspense>
+      )
+    }
+
+    const screen = render(() => (
+      <QueryClientProvider client={queryClient}>
+        <SettingsAccountShell />
+      </QueryClientProvider>
+    ))
+    await waitFor(() => {
+      expect(screen.getByTestId("account-uid").textContent).toBe("same-user")
+    })
+    const initialFallbackMounts = fallbackMounts
+
+    // Firebase can publish a fresh User instance during a token/session refresh
+    // without changing uid. The cache key and URL stay identical, so this must
+    // not make AccountTabContent's guarded data read suspend its Settings shell.
+    setAuthUser(refreshedUser)
+
+    await waitFor(() => {
+      expect(screen.getByTestId("account-uid").textContent).toBe("same-user")
+    })
+    expect(fallbackMounts).toBe(initialFallbackMounts)
+    expect(mocks.mockFetch).toHaveBeenCalledTimes(1)
+  })
+
   it("captures the same authenticated principal for the cache key and URL", async () => {
     mocks.authHookUser = {
       uid: "authhook-uid",

@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest"
+import {
+  previewEnvironmentID,
+  previewServiceURL,
+  serviceURL,
+} from "./previewEnvironment"
+
+describe("unified preview services", () => {
+  it.each(["app", "platform", "admin", "landing", "backroom", "api", "share"])(
+    "keeps %s within the exact PR environment",
+    (service) => {
+      expect(previewEnvironmentID(`pr-2605-${service}.heyditto.ai`)).toBe(
+        "2605"
+      )
+      expect(previewServiceURL("api", `pr-2605-${service}.heyditto.ai`)).toBe(
+        "https://pr-2605-api.heyditto.ai"
+      )
+      expect(
+        serviceURL(
+          "platform",
+          "/endpoints/e-1",
+          `pr-2605-${service}.heyditto.ai`
+        )
+      ).toBe("https://pr-2605-platform.heyditto.ai/endpoints/e-1")
+    }
+  )
+  it.each([
+    "pr-0-app.heyditto.ai",
+    "pr-01-admin.heyditto.ai",
+    "pr-2-evil.heyditto.ai",
+    "pr-2-app.heyditto.ai.evil.test",
+    "pr-2-app.example.com",
+  ])("rejects unknown host %s", (host) => {
+    expect(previewEnvironmentID(host)).toBeNull()
+  })
+  it("preserves production URLs", () => {
+    expect(serviceURL("platform", "/endpoints", "app.heyditto.ai")).toBe(
+      "https://developer.heyditto.ai/endpoints"
+    )
+    expect(serviceURL("app", "", "admin.heyditto.ai")).toBe(
+      "https://app.heyditto.ai"
+    )
+  })
+})

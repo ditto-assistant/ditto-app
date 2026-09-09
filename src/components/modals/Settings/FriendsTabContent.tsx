@@ -1,5 +1,6 @@
 import { Check, Loader2, Mail, UserPlus, Users, X } from "lucide-solid"
 import {
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -8,6 +9,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import {
   friendDisplayName,
   type Friendship,
@@ -16,6 +18,7 @@ import {
 } from "@/api/friends"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
 import {
@@ -26,6 +29,7 @@ import {
   useSendFriendRequest,
   useUserSearch,
 } from "@/hooks/useFriends"
+import { hasErrorStatus } from "@/types/errors"
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const SEARCH_DEBOUNCE_MS = 250
@@ -34,6 +38,16 @@ const LISTBOX_ID = "friend-search-listbox"
 type SearchOption =
   | { kind: "user"; user: FriendUser }
   | { kind: "email"; email: string }
+
+export const shouldClearRetainedFriends = (
+  retainedUserID: string | undefined,
+  currentUserID: string | undefined,
+  error?: unknown
+) =>
+  retainedUserID !== currentUserID ||
+  !currentUserID ||
+  hasErrorStatus(error, 401) ||
+  hasErrorStatus(error, 403)
 
 function FriendName(props: { user: FriendUser | null; email?: string | null }) {
   const t = useT()
@@ -278,21 +292,63 @@ function RequestRow(props: { request: Friendship }) {
 
 export default function FriendsTabContent() {
   const t = useT()
+  const { user: authUser } = useAuth()
   const friendsQuery = useFriends()
   const requestsQuery = useFriendRequests()
   const remove = useRemoveFriend()
   const { showConfirmationDialog } = useConfirmationDialog()
 
-  const friends = createMemo<Friendship[]>(() =>
-    friendsQuery.isLoading || friendsQuery.isPending
-      ? []
-      : (friendsQuery.data ?? [])
-  )
-  const requests = createMemo<Friendship[]>(() =>
-    requestsQuery.isLoading || requestsQuery.isPending
-      ? []
-      : (requestsQuery.data ?? [])
-  )
+  const [retained, setRetained] = createStore<{
+    friends: Friendship[]
+    requests: Friendship[]
+  }>({ friends: [], requests: [] })
+  const retainByFriendshipID = (
+    field: "friends" | "requests",
+    next: Friendship[]
+  ) => {
+    setRetained(field, reconcile(next, { key: "id" }))
+    next.forEach((friendship, index) =>
+      setRetained(field, index, reconcile(friendship, { key: null }))
+    )
+  }
+  let retainedUserID: string | undefined
+  createEffect(() => {
+    const currentUserID = authUser()?.uid
+    if (shouldClearRetainedFriends(retainedUserID, currentUserID)) {
+      retainedUserID = currentUserID
+      setRetained({ friends: [], requests: [] })
+    }
+  })
+  createEffect(() => {
+    if (
+      hasErrorStatus(friendsQuery.error, 401) ||
+      hasErrorStatus(friendsQuery.error, 403)
+    ) {
+      // Friends and requests share the same private account scope. Once either
+      // endpoint rejects that scope, neither collection is safe to retain.
+      setRetained({ friends: [], requests: [] })
+      return
+    }
+    const next = friendsQuery.data
+    if (next !== undefined) {
+      retainByFriendshipID("friends", next)
+    }
+  })
+  createEffect(() => {
+    if (
+      hasErrorStatus(requestsQuery.error, 401) ||
+      hasErrorStatus(requestsQuery.error, 403)
+    ) {
+      setRetained({ friends: [], requests: [] })
+      return
+    }
+    const next = requestsQuery.data
+    if (next !== undefined) {
+      retainByFriendshipID("requests", next)
+    }
+  })
+  const friends = () => retained.friends
+  const requests = () => retained.requests
   const incomingRequests = createMemo(() =>
     requests().filter((request) => request.direction === "incoming")
   )
@@ -373,7 +429,12 @@ export default function FriendsTabContent() {
               <T>Could not load your friends. Please try again.</T>
             </p>
           </Match>
-          <Match when={friendsQuery.isLoading || friendsQuery.isPending}>
+          <Match
+            when={
+              (friendsQuery.isLoading || friendsQuery.isPending) &&
+              friends().length === 0
+            }
+          >
             <div
               class="flex items-center gap-2 text-sm text-muted-foreground"
               role="status"

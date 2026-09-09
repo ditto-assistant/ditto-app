@@ -16,12 +16,14 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { toast } from "sonner-solid"
 import type { KeyStorageProvider, KeyStorageStatus } from "@/api/keyStorage"
 import KeyShareControl from "@/components/modals/Settings/KeyShareControl"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT, Var } from "@/i18n"
 import {
@@ -32,6 +34,7 @@ import {
   useUserKeyStorage,
 } from "@/hooks/useKeyStorage"
 import { validateProviderAPIKeyDraft } from "@/lib/provider-key-validation"
+import { hasErrorStatus } from "@/types/errors"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
 
@@ -123,6 +126,7 @@ const ProviderMark: Component<{ providerID: string }> = (props) => (
 
 const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   const t = useT()
+  const { user: authUser } = useAuth()
   const providersQuery = useKeyStorageProviders()
   const keysQuery = useUserKeyStorage()
   const upsertMutation = useUpsertUserKeys()
@@ -138,17 +142,56 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   // Cloudflare account + gateway id) and custom hosts accept a base URL.
   const [paramsDraft, setParamsDraft] = createSignal<Record<string, string>>({})
   const [baseUrlDraft, setBaseUrlDraft] = createSignal("")
+  const [connectionDraftDirty, setConnectionDraftDirty] = createSignal(false)
 
-  const providers = () =>
-    providersQuery.isLoading || providersQuery.isPending
-      ? []
-      : (providersQuery.data?.providers ?? [])
+  const [retained, setRetained] = createStore<{
+    providers: KeyStorageProvider[]
+    keys: KeyStorageStatus[]
+  }>({ providers: [], keys: [] })
+  const [providersLoaded, setProvidersLoaded] = createSignal(false)
+  const [keysLoaded, setKeysLoaded] = createSignal(false)
+  let retainedUserID: string | undefined
+  createEffect(() => {
+    const nextUserID = authUser()?.uid
+    if (retainedUserID !== nextUserID || !nextUserID) {
+      retainedUserID = nextUserID
+      setRetained("keys", [])
+      setKeysLoaded(false)
+      setKeyDraft("")
+      setParamsDraft({})
+      setBaseUrlDraft("")
+      setEnabledDraft(true)
+      setConnectionDraftDirty(false)
+    }
+  })
+  createEffect(() => {
+    if (providersQuery.data !== undefined) {
+      setRetained(
+        "providers",
+        reconcile(providersQuery.data.providers, { key: "id" })
+      )
+      setProvidersLoaded(true)
+    }
+  })
+  createEffect(() => {
+    if (
+      hasErrorStatus(keysQuery.error, 401) ||
+      hasErrorStatus(keysQuery.error, 403)
+    ) {
+      setRetained("keys", [])
+      setKeysLoaded(false)
+      return
+    }
+    if (keysQuery.data !== undefined) {
+      setRetained("keys", reconcile(keysQuery.data.keys, { key: "provider" }))
+      setKeysLoaded(true)
+    }
+  })
+
+  const providers = () => retained.providers
   const statusesByProvider = createMemo(() => {
     const statuses = new Map<string, KeyStorageStatus>()
-    const keys =
-      keysQuery.isLoading || keysQuery.isPending
-        ? []
-        : (keysQuery.data?.keys ?? [])
+    const keys = retained.keys
     for (const status of keys) {
       statuses.set(status.provider, status)
     }
@@ -187,15 +230,20 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   )
 
   // Prefill connection parameters from the stored key when one exists.
-  createEffect(
-    on(
-      () => [selectedProviderID(), selectedStatus()] as const,
-      ([, status]) => {
-        setParamsDraft({ ...(status?.templateParams ?? {}) })
-        setBaseUrlDraft(status?.baseUrlOverride ?? "")
-      }
-    )
-  )
+  let initializedProviderID = ""
+  createEffect(() => {
+    const providerID = selectedProviderID()
+    const status = selectedStatus()
+    const providerChanged = providerID !== initializedProviderID
+    if (providerChanged) {
+      initializedProviderID = providerID
+      setConnectionDraftDirty(false)
+    }
+    if (providerChanged || !connectionDraftDirty()) {
+      setParamsDraft({ ...(status?.templateParams ?? {}) })
+      setBaseUrlDraft(status?.baseUrlOverride ?? "")
+    }
+  })
   const missingParams = createMemo(() => {
     const provider = selectedProvider()
     if (!provider) return []
@@ -378,10 +426,9 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
       <Switch>
         <Match
           when={
-            providersQuery.isLoading ||
-            providersQuery.isPending ||
-            keysQuery.isLoading ||
-            keysQuery.isPending
+            ((providersQuery.isLoading || providersQuery.isPending) &&
+              !providersLoaded()) ||
+            ((keysQuery.isLoading || keysQuery.isPending) && !keysLoaded())
           }
         >
           <div class="grid gap-4 p-4 md:grid-cols-[300px_1fr] md:p-6">
@@ -389,7 +436,12 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
             <Skeleton class="h-80 rounded-lg" />
           </div>
         </Match>
-        <Match when={providersQuery.isError || keysQuery.isError}>
+        <Match
+          when={
+            (providersQuery.isError && !providersLoaded()) ||
+            (keysQuery.isError && !keysLoaded())
+          }
+        >
           <div class="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
             <T>Couldn't load API keys. Check your connection and try again.</T>
           </div>
@@ -560,12 +612,13 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                                 spellcheck={false}
                                 value={paramsDraft()[param.name] ?? ""}
                                 placeholder={param.placeholder}
-                                onInput={(event) =>
+                                onInput={(event) => (
+                                  setConnectionDraftDirty(true),
                                   setParamsDraft((d) => ({
                                     ...d,
                                     [param.name]: event.currentTarget.value,
                                   }))
-                                }
+                                )}
                               />
                             </div>
                           )}
@@ -582,9 +635,10 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                               spellcheck={false}
                               value={baseUrlDraft()}
                               placeholder="https://gateway.example.com/v1"
-                              onInput={(event) =>
+                              onInput={(event) => (
+                                setConnectionDraftDirty(true),
                                 setBaseUrlDraft(event.currentTarget.value)
-                              }
+                              )}
                             />
                             <p class="text-xs text-muted-foreground">
                               <T>

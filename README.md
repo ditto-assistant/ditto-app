@@ -4,6 +4,14 @@ Ditto is a personal AI assistant with a long-term memory, a knowledge graph, and
 
 Live at [heyditto.ai](https://heyditto.ai).
 
+## Unified PR previews
+
+A branch preview uses `https://pr-N-app.heyditto.ai`, where N is the **ditto-app PR number**. Sign in there with the minted preview account from the PR's sticky comment. The matching platform/admin consoles reuse that session at `https://pr-N-platform.heyditto.ai` and `https://pr-N-admin.heyditto.ai`; `api` and `share` use the same naming pattern. Firebase/Workers build URLs remain deployment upstreams; use the canonical first-party URLs for shared-session QA.
+
+The PR title selects `[backend:branch]` and optionally `[console:branch]`, `[landing:branch]`, and `[backroom:branch]`. Console defaults to a resolved main commit. Landing and Backroom remain unlinked without explicit markers. Every requested service must already have a successful build for its resolved SHA before linking; the workflow reports those revisions and tests app-to-console login and reload in Chromium, landing signed-in links, Backroom membership restrictions, and the share account roster. Firebase preview channels can change, so the workflow records the deployment revision verified at link time.
+
+A frontend-only preview on the shared QA lane keeps its Firebase URL. Preview credentials are never valid on production. Rebuilding only the frontend against the same healthy backend SHA preserves the preview database and its QA setup.
+
 ## What Ditto can do
 
 - **Long-term memory** — conversations, files, and facts are retained across sessions instead of starting from scratch every time.

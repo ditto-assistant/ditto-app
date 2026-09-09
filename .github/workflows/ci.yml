@@ -15,20 +15,8 @@ permissions:
   contents: read
 
 jobs:
-  optimize_ci:
-    runs-on: [self-hosted]
-    outputs:
-      skip: ${{ steps.check_skip.outputs.skip }}
-    steps:
-      - name: Optimize CI
-        id: check_skip
-        uses: withgraphite/graphite-ci-action@main
-        with:
-          graphite_token: ${{ secrets.GRAPHITE_CI_OPTIMIZER_TOKEN }}
-
   changes:
-    needs: optimize_ci
-    if: needs.optimize_ci.outputs.skip == 'false'
+    if: ${{ always() }}
     runs-on: [self-hosted]
     outputs:
       js: ${{ steps.changed.outputs.js }}
@@ -71,15 +59,15 @@ jobs:
           fi
 
   lint:
-    needs: [optimize_ci, changes]
-    if: ${{ needs.optimize_ci.outputs.skip == 'false' && needs.changes.outputs.js == 'true' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.js == 'true' }}
     runs-on: [self-hosted]
 
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: ${{ github.head_ref }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           clean: true
           persist-credentials: false
 
@@ -95,15 +83,15 @@ jobs:
         run: ./scripts/run-tool.ts oxfmt --check
 
   knip:
-    needs: [optimize_ci, changes]
-    if: ${{ needs.optimize_ci.outputs.skip == 'false' && needs.changes.outputs.js == 'true' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.js == 'true' }}
     runs-on: [self-hosted]
 
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: ${{ github.head_ref }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           clean: true
           persist-credentials: false
 
@@ -121,15 +109,15 @@ jobs:
         run: ./scripts/run-tool.ts knip
 
   faircopy:
-    needs: [optimize_ci, changes]
-    if: ${{ needs.optimize_ci.outputs.skip == 'false' && needs.changes.outputs.js == 'true' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.js == 'true' }}
     runs-on: [self-hosted]
 
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: ${{ github.head_ref }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           clean: true
           persist-credentials: false
 
@@ -147,15 +135,15 @@ jobs:
         run: bun run lint:copy
 
   typecheck:
-    needs: [optimize_ci, changes]
-    if: ${{ needs.optimize_ci.outputs.skip == 'false' && needs.changes.outputs.js == 'true' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.js == 'true' }}
     runs-on: [self-hosted]
 
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: ${{ github.head_ref }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           clean: true
           persist-credentials: false
 
@@ -173,15 +161,15 @@ jobs:
         run: bun typecheck
 
   capabilities:
-    needs: [optimize_ci, changes]
-    if: ${{ needs.optimize_ci.outputs.skip == 'false' && needs.changes.outputs.js == 'true' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.js == 'true' }}
     runs-on: [self-hosted]
 
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: ${{ github.head_ref }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           clean: true
           persist-credentials: false
 
@@ -201,15 +189,15 @@ jobs:
         run: bun run capabilities:check
 
   test:
-    needs: [optimize_ci, changes]
-    if: ${{ needs.optimize_ci.outputs.skip == 'false' && needs.changes.outputs.js == 'true' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.js == 'true' }}
     runs-on: [self-hosted]
 
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: ${{ github.head_ref }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           clean: true
           persist-credentials: false
 
@@ -238,9 +226,12 @@ jobs:
       - name: Run lint-plugin rule tests
         run: bun run test:lint-rules
 
+      - name: Verify CI gates and mutation evidence handling
+        run: bun test ./scripts/ci ./scripts/tests/ui-stability-mutation-utils.test.ts
+
   simulator-scroll:
-    needs: [optimize_ci, changes]
-    if: ${{ needs.optimize_ci.outputs.skip == 'false' && needs.changes.outputs.js == 'true' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.js == 'true' }}
     # Runs directly on the self-hosted runners (no container). Chromium and its
     # system libs are provisioned once on the host (`playwright install-deps` +
     # `playwright install chromium`); the browsers live in the shared, persistent
@@ -257,7 +248,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: ${{ github.head_ref }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           clean: true
           persist-credentials: false
 
@@ -279,25 +270,38 @@ jobs:
       - name: Run ChatFeed simulator scroll regression harness
         run: bun run test:simulator-scroll:ci
 
+      - name: Upload simulator scroll evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-scroll-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+
   # Shell stability harness (#main-content remount / scroll+focus loss
   # regressions). Runs as its own job — parallel with simulator-scroll — so
   # total CI wall-clock stays max(scroll, stability) instead of their sum;
   # both jobs reuse the shared host-level Playwright browser cache.
   simulator-stability:
-    needs: [optimize_ci, changes]
-    if: ${{ needs.optimize_ci.outputs.skip == 'false' && needs.changes.outputs.js == 'true' }}
+    needs: changes
+    if: ${{ needs.changes.outputs.js == 'true' }}
     # Same host setup as simulator-scroll: Chromium + system libs are
     # provisioned once on the self-hosted runners and shared via the
     # persistent PLAYWRIGHT_BROWSERS_PATH below.
     runs-on: [self-hosted, linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        simulator_mode: [production, development]
     env:
       PLAYWRIGHT_BROWSERS_PATH: /opt/github-runners/.playwright-browsers
+      SIMULATOR_BUILD_MODE: ${{ matrix.simulator_mode }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
-          ref: ${{ github.head_ref }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           clean: true
           persist-credentials: false
 
@@ -317,3 +321,81 @@ jobs:
 
       - name: Run shell stability regression harness
         run: bun run test:simulator-stability:ci
+
+      - name: Upload simulator stability evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: simulator-stability-${{ matrix.simulator_mode }}-${{ github.run_id }}
+          path: artifacts/
+          if-no-files-found: warn
+
+  ui-stability-contracts:
+    needs: changes
+    if: ${{ needs.changes.outputs.js == 'true' }}
+    runs-on: [self-hosted, linux]
+    steps:
+      - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
+      - name: Setup Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: |
+          mkdir -p .tmp .bun-cache
+          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "$PWD/.bun-cache"
+      - run: bun scripts/tests/ui-stability-mutations.ts
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-stability-mutations-${{ github.run_id }}
+          path: artifacts/ui-stability-mutations/
+          if-no-files-found: warn
+
+  app-required:
+    needs:
+      [
+        changes,
+        lint,
+        knip,
+        faircopy,
+        typecheck,
+        capabilities,
+        test,
+        simulator-scroll,
+        simulator-stability,
+        ui-stability-contracts,
+      ]
+    if: always()
+    runs-on: [self-hosted]
+    steps:
+      - name: Checkout exact tested revision
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
+      - name: Fail closed when app validation was skipped, cancelled, or failed
+        env:
+          APP_CHANGED: ${{ needs.changes.outputs.js }}
+          CHANGES: ${{ needs.changes.result }}
+          LINT: ${{ needs.lint.result }}
+          KNIP: ${{ needs.knip.result }}
+          FAIRCOPY: ${{ needs.faircopy.result }}
+          TYPECHECK: ${{ needs.typecheck.result }}
+          CAPABILITIES: ${{ needs.capabilities.result }}
+          TEST: ${{ needs.test.result }}
+          SCROLL: ${{ needs.simulator-scroll.result }}
+          STABILITY: ${{ needs.simulator-stability.result }}
+          CONTRACTS: ${{ needs.ui-stability-contracts.result }}
+        run: |
+          bun scripts/ci/required-app-gate.ts

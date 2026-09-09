@@ -337,7 +337,8 @@ describe("remote stream ingestion", () => {
 
   it("keeps optimistic attachments when the stream.start echo only has text", () => {
     const get = renderProvider()
-    const identity = { turnID: "turn-with-image" }
+    const sourceContext = JSON.stringify({ v: 1, kind: "tool_round" })
+    const identity = { turnID: "turn-with-image", sourceContext }
     const optimisticInput = [
       { type: "text" as const, content: "Describe this image" },
       {
@@ -364,6 +365,11 @@ describe("remote stream ingestion", () => {
         .messages()
         .find((message) => message.id === pendingId)?.input
     ).toEqual(optimisticInput)
+    expect(
+      get()
+        .messages()
+        .find((message) => message.id === pendingId)?.sourceContext
+    ).toBe(sourceContext)
   })
 
   it("keeps three interleaved turns isolated and ignores late older frames", async () => {

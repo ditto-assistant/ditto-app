@@ -1,4 +1,5 @@
 import { type Component, createMemo, For, Show } from "solid-js"
+import { Dynamic } from "solid-js/web"
 import { CalendarRange, History, Loader2, Tags } from "lucide-solid"
 import { type InsightReport, scopeSummary } from "@/api/insights"
 import { useInsightHistory } from "@/hooks/useInsightHistory"
@@ -38,6 +39,10 @@ const InsightHistoryList: Component<InsightHistoryListProps> = (props) => {
   const t = useT()
   const history = useInsightHistory()
   const reports = createMemo(() => history.reports())
+  const reportKeys = createMemo(() => reports().map((report) => report.id))
+  const reportsByKey = createMemo(
+    () => new Map(reports().map((report) => [report.id, report]))
+  )
 
   return (
     <Show
@@ -52,16 +57,16 @@ const InsightHistoryList: Component<InsightHistoryListProps> = (props) => {
               </h3>
             </div>
             <ul class="space-y-1.5">
-              <For each={reports()}>
-                {(report) => {
-                  const Icon = scopeIcon(report)
-                  const isActive = () => report.id === props.activeId
+              <For each={reportKeys()}>
+                {(reportId) => {
+                  const report = () => reportsByKey().get(reportId)!
+                  const isActive = () => report().id === props.activeId
                   return (
                     <li>
                       <button
                         type="button"
                         aria-current={isActive() ? "true" : undefined}
-                        onClick={() => props.onSelect(report)}
+                        onClick={() => props.onSelect(report())}
                         class={cn(
                           "flex w-full items-center gap-3 rounded-lg border p-2.5 text-left transition-colors",
                           isActive()
@@ -77,26 +82,34 @@ const InsightHistoryList: Component<InsightHistoryListProps> = (props) => {
                               : "bg-muted text-muted-foreground"
                           )}
                         >
-                          <Icon class="h-4 w-4" aria-hidden="true" />
+                          <Dynamic
+                            component={scopeIcon(report())}
+                            class="h-4 w-4"
+                            aria-hidden="true"
+                          />
                         </span>
                         <span class="min-w-0 flex-1">
                           <span class="block truncate text-sm font-medium text-foreground">
-                            {report.title || scopeSummary(report)}
+                            {report().title || scopeSummary(report())}
                           </span>
                           <span class="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
-                            <span class="truncate">{scopeSummary(report)}</span>
-                            <Show when={report.highlights.stats.memories > 0}>
+                            <span class="truncate">
+                              {scopeSummary(report())}
+                            </span>
+                            <Show when={report().highlights.stats.memories > 0}>
                               <span aria-hidden="true">·</span>
                               <span>
                                 <T>
-                                  <Var>{report.highlights.stats.memories}</Var>{" "}
+                                  <Var>
+                                    {report().highlights.stats.memories}
+                                  </Var>{" "}
                                   memories
                                 </T>
                               </span>
                             </Show>
-                            <Show when={formatCreatedAt(report.createdAt)}>
+                            <Show when={formatCreatedAt(report().createdAt)}>
                               <span aria-hidden="true">·</span>
-                              <span>{formatCreatedAt(report.createdAt)}</span>
+                              <span>{formatCreatedAt(report().createdAt)}</span>
                             </Show>
                           </span>
                         </span>
