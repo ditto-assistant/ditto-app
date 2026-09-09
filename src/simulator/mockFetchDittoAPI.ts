@@ -407,8 +407,9 @@ const simInferenceEndpoint = {
 }
 
 // A realistic non-zero savings summary so the SavingsCard shows the difference
-// the gateway makes (kind routing, provider discount, tool/context compression,
-// memory ledger). usdSaved / (usdSaved + usdBilled) ≈ savedShare.
+// the gateway makes. The card splits the wholesale provider_discount out of the
+// optimization headline (reroute, tool/context compression, memory ledger) and
+// shows it on its own line, so the headline % reflects only Ditto's work.
 const simInferenceSavings = {
   windowDays: 30,
   requests: 128,

@@ -20,6 +20,7 @@ import {
   Lock,
   McpSettings,
   Models,
+  Server,
   UsageSettings,
   Users,
   VoiceSettings,
@@ -90,6 +91,7 @@ const SETTINGS_TAB_FEATURE_FLAGS: Partial<
   groups: [FLAG_DEDICATED_GRAPHS],
   apps: [FLAG_APPS, FLAG_CHAT_CONNECTORS],
   developer: [FLAG_APPS],
+  endpoints: [FLAG_APPS],
   notifications: [FLAG_NOTIFICATIONS],
 }
 
@@ -352,6 +354,23 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "logins",
       "env",
       "environment variables",
+    ],
+  },
+  {
+    id: "endpoints",
+    label: msg("Router"),
+    pageTitle: msg("Router"),
+    icon: <Server size={16} />,
+    section: "Connections",
+    aliases: [
+      "router",
+      "ditto router",
+      "endpoints",
+      "inference",
+      "inference endpoints",
+      "api endpoints",
+      "cost savings",
+      "savings",
     ],
   },
   {

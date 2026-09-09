@@ -181,6 +181,13 @@ export function buildViewPath(args: {
     case "temporary":
       return "/temporary"
     case "settings":
+      // The inference-endpoints tab is branded "Router" in the UI, so its
+      // canonical URL is /settings/router even though the internal tab id
+      // (and every backend/DB/API identifier) stays "endpoints".
+      // parsePathToView maps both /settings/router and the legacy
+      // /settings/endpoints back to the "endpoints" tab.
+      if (args.settingsTab === "groups") return "/settings/dittos"
+      if (args.settingsTab === "endpoints") return "/settings/router"
       return `/settings/${args.settingsTab}`
     case "memories":
       switch (args.memoriesTab) {

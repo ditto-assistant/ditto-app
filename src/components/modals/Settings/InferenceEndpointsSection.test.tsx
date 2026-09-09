@@ -815,13 +815,63 @@ describe("InferenceEndpointsSection tier limits", () => {
     renderSection()
     fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
     const card = await screen.findByTestId("inference-savings")
-    expect(card.textContent).toMatch(/Ditto saved \$0\.420 of \$1\.50 \(28%\)/)
+    expect(card.textContent).toMatch(
+      /Ditto optimizations saved \$0\.420 of \$1\.50 \(28%\)/
+    )
     expect(card.textContent).toMatch(/Compressed tool descriptions/)
     expect(card.textContent).toMatch(/Rerouted to a cheaper model/)
     const longevity = await screen.findByTestId("inference-session-longevity")
     expect(longevity.textContent).toMatch(/about\s*15\s*%\s*longer/)
     expect(longevity.textContent).toMatch(/3\s*more turns/)
     expect(longevity.textContent).toMatch(/measured on your own turns/)
+  })
+
+  // Provider discount is wholesale arbitrage (a native provider serving a
+  // vendor model below list price), not a Ditto optimization. It must render on
+  // its own line and be excluded from the optimization headline % so it can no
+  // longer inflate the product number.
+  it("splits provider discount out of the optimization headline", async () => {
+    mocks.savings = {
+      ...mocks.defaultSavings,
+      // usdSaved is the total across all strategies; the optimization headline
+      // must subtract the provider_discount portion (0.9 of 1.32).
+      usdSaved: 1.32,
+      usdBilled: 1.08,
+      tokensSaved: 92000,
+      byStrategy: [
+        {
+          strategy: "kind_route",
+          requests: 4,
+          tokensSaved: 2000,
+          usdSaved: 0.02,
+        },
+        {
+          strategy: "provider_discount",
+          requests: 10,
+          tokensSaved: 40000,
+          usdSaved: 0.9,
+        },
+        {
+          strategy: "tool_compression",
+          requests: 12,
+          tokensSaved: 50000,
+          usdSaved: 0.4,
+        },
+      ],
+    }
+    renderSection()
+    fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
+    const card = await screen.findByTestId("inference-savings")
+    // optSaved = 1.32 - 0.9 = 0.42; denom = 0.42 + 1.08 = 1.50; share = 28%.
+    expect(card.textContent).toMatch(
+      /Ditto optimizations saved \$0\.420 of \$1\.50 \(28%\)/
+    )
+    // The provider-discount line sits in its own block, not the headline %.
+    const discount = await screen.findByTestId("inference-provider-discount")
+    expect(discount.textContent).toMatch(/Provider discount vs list price/)
+    expect(discount.textContent).toMatch(/\$0\.900/)
+    expect(discount.textContent).toMatch(/Wholesale pricing, shown separately/)
+    mocks.savings = mocks.defaultSavings
   })
 
   // A savings result rehydrated from the persist cache under an older schema
@@ -835,7 +885,7 @@ describe("InferenceEndpointsSection tier limits", () => {
     renderSection()
     fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
     const card = await screen.findByTestId("inference-savings")
-    expect(card.textContent).toMatch(/Ditto saved/)
+    expect(card.textContent).toMatch(/Ditto optimizations saved/)
     expect(screen.queryByTestId("inference-session-longevity")).toBeNull()
     mocks.savings = mocks.defaultSavings
   })

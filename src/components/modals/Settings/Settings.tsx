@@ -34,6 +34,7 @@ import SecretsTabContent from "@/components/modals/Settings/SecretsTabContent"
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
+import InferenceEndpointsSection from "@/components/modals/Settings/InferenceEndpointsSection"
 import CompaniesTabContent from "@/components/modals/Settings/CompaniesTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
@@ -224,6 +225,8 @@ function useSettingsContent(onTabChange: (tab: SettingsSurfaceTab) => void) {
             <MCPServersTabContent />
           </V2SettingsPage>
         )
+      case "endpoints":
+        return <InferenceEndpointsSection />
       case "secrets":
         return <SecretsTabContent />
       case "developer":

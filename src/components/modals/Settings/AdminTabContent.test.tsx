@@ -129,10 +129,6 @@ vi.mock("@/components/modals/Settings/AppOAuthConfig", () => ({
   AppOAuthConfig: () => null,
 }))
 
-vi.mock("@/components/modals/Settings/InferenceEndpointsSection", () => ({
-  default: () => <input aria-label="Endpoint editor name" value="endpoint" />,
-}))
-
 import {
   QueryClient,
   QueryClientProvider,
@@ -649,7 +645,9 @@ describe("AdminTabContent refresh retention", () => {
         <AdminTabContent />
       </QueryClientProvider>
     ))
-    const editor = await screen.findByLabelText("Endpoint editor name")
+    const editor = await screen.findByRole("button", {
+      name: /Create a company/,
+    })
     editor.focus()
 
     const reset = client.resetQueries({
@@ -661,13 +659,17 @@ describe("AdminTabContent refresh retention", () => {
         client.getQueryState(["companies", authState.uid])?.fetchStatus
       ).toBe("fetching")
     )
-    expect(screen.getByLabelText("Endpoint editor name")).toBe(editor)
+    expect(screen.getByRole("button", { name: /Create a company/ })).toBe(
+      editor
+    )
     expect(document.activeElement).toBe(editor)
     expect(screen.queryByText("Loading…")).toBeNull()
 
     resolveCompanies({ companies: [] })
     await reset
-    expect(screen.getByLabelText("Endpoint editor name")).toBe(editor)
+    expect(screen.getByRole("button", { name: /Create a company/ })).toBe(
+      editor
+    )
   })
 
   it("adopts only the exact warm cache for a new UID", async () => {
@@ -705,7 +707,7 @@ describe("AdminTabContent refresh retention", () => {
         <AdminTabContent />
       </QueryClientProvider>
     ))
-    await screen.findByLabelText("Endpoint editor name")
+    await screen.findByRole("button", { name: /Create a company/ })
 
     authState.uid = "other-user"
     invalidate()

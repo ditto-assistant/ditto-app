@@ -127,6 +127,7 @@ describe("settingsNavItems", () => {
         "storage",
         "mcp",
         "secrets",
+        "endpoints",
         "developer",
       ],
       Notifications: ["notifications"],
@@ -159,8 +160,8 @@ describe("settingsNavItems", () => {
       "Advanced",
     ])
     expect(actual).toEqual(expected)
-    expect(items.map((item) => item.id)).toHaveLength(25)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 25)
+    expect(items.map((item) => item.id)).toHaveLength(26)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 26)
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {

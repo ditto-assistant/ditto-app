@@ -178,6 +178,7 @@ export type SettingsSurfaceTab =
   | "storage"
   | "mcp"
   | "secrets"
+  | "endpoints"
   | "developer"
   | "companies"
   | "import"
@@ -208,6 +209,7 @@ export const normalizeSettingsSurfaceTab = (
     case "storage":
     case "mcp":
     case "secrets":
+    case "endpoints":
     case "developer":
     case "companies":
     case "import":
@@ -226,8 +228,16 @@ export const normalizeSettingsSurfaceTab = (
     // Old deep links and the stored last-tab value still resolve.
     case "connections":
       return "apps"
+    // The inference-endpoints tab is branded "Router". Its canonical URL is
+    // /settings/router (see buildViewPath), while the internal tab id stays
+    // "endpoints". Resolve the new segment, and keep the legacy
+    // /settings/endpoints deep links/bookmarks working by canonicalizing them
+    // to the same tab.
+    case "router":
+      return "endpoints"
     // The Graphs settings tab was renamed to Groups. Keep old deep links and
     // stored tab values working while canonicalizing them to the new URL.
+    case "dittos":
     case "graphs":
       return "groups"
     // Code Mode docs used to be a standalone surface ("code-mode-docs"); map any
