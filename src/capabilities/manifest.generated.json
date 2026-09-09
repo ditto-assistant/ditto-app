@@ -2211,7 +2211,7 @@
       "summary": "Create and manage Dittos, their access keys, and transfers between accounts.",
       "category": "memory",
       "kind": "settings-tab",
-      "deepLink": "/settings/groups",
+      "deepLink": "/settings/dittos",
       "exampleQueries": [
         "how do I make a second group",
         "how do I make a second knowledge graph",

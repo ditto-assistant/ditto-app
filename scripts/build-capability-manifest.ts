@@ -113,7 +113,7 @@ function build(): { manifest: unknown; errors: string[] } {
         summary: p.summary,
         category: p.category,
         kind: "settings-tab",
-        deepLink: `/settings/${p.tab}`,
+        deepLink: `/settings/${p.tab === "groups" ? "dittos" : p.tab}`,
         exampleQueries: p.exampleQueries,
         howTo: p.howTo ?? [],
         keywords: uniq([

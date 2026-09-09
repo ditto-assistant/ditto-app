@@ -137,6 +137,7 @@ export function buildViewPath(args: {
       // (and every backend/DB/API identifier) stays "endpoints".
       // parsePathToView maps both /settings/router and the legacy
       // /settings/endpoints back to the "endpoints" tab.
+      if (args.settingsTab === "groups") return "/settings/dittos"
       if (args.settingsTab === "endpoints") return "/settings/router"
       return `/settings/${args.settingsTab}`
     case "memories":

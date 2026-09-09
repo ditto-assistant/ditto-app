@@ -158,6 +158,7 @@ export const normalizeSettingsSurfaceTab = (
       return "endpoints"
     // The Graphs settings tab was renamed to Groups. Keep old deep links and
     // stored tab values working while canonicalizing them to the new URL.
+    case "dittos":
     case "graphs":
       return "groups"
     // Code Mode docs used to be a standalone surface ("code-mode-docs"); map any
