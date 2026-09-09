@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { buildViewPath, parsePathToView } from "./viewRoutes"
 
 describe("settings view routes", () => {
-  it("builds the canonical Groups settings path", () => {
+  it("builds the canonical Dittos settings path", () => {
     expect(
       buildViewPath({
         surface: "settings",
@@ -10,8 +10,18 @@ describe("settings view routes", () => {
         settingsTab: "groups",
         memoriesTab: "map",
       })
-    ).toBe("/settings/groups")
+    ).toBe("/settings/dittos")
   })
+
+  it.each(["dittos", "groups", "graphs"])(
+    "opens the Dittos tab through %s",
+    (path) => {
+      expect(parsePathToView(`/settings/${path}`)).toMatchObject({
+        surface: "settings",
+        settingsTab: "groups",
+      })
+    }
+  )
 
   it("maps the legacy Graphs path to the Groups tab", () => {
     expect(parsePathToView("/settings/graphs")).toMatchObject({
