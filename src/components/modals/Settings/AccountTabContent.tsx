@@ -36,6 +36,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
+import { SignInSecuritySection } from "@/components/modals/Settings/SignInSecuritySection"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
@@ -989,6 +990,8 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
           </div>
         </CardContent>
       </Card>
+
+      <SignInSecuritySection fallbackEmail={() => user()?.email} />
     </div>
   )
 }
