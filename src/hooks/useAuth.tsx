@@ -40,12 +40,13 @@ import {
 } from "../lib/authStorageKeys"
 import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "../lib/apiBase"
 import { prefetchQueries } from "../lib/prefetchQueries"
-import { clearQueryCaches } from "../lib/queryClient"
+import { clearQueryCaches, queryClient } from "../lib/queryClient"
 import {
   initRevenueCatPurchases,
   logOutRevenueCatPurchases,
 } from "../lib/revenueCatPurchases"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
+import { userQueryKey } from "./useUser"
 import { preloadAvatar } from "./useUserAvatar"
 
 type AuthContextType = {
@@ -124,6 +125,32 @@ export const AuthProvider = (props: AuthProviderProps) => {
   let unsubscribeAuth: (() => void) | undefined
   let authSubscriptionVersion = 0
 
+  /**
+   * Pushes a changed email address through to the backend.
+   *
+   * An email change completes out of band: the user opens a link in their
+   * mail client, possibly on another device, so the app never observes the
+   * moment it happens. What it can observe is that the stored session
+   * address for this slot no longer matches Firebase.
+   *
+   * Requests fetch the ID token without forcing a refresh, so its `email`
+   * claim — which is what the backend reconciles `users.email` from — can
+   * lag the real change by up to an hour. Forcing one refresh and refetching
+   * the profile closes that window immediately.
+   */
+  const reconcileChangedEmail = async (firebaseUser: User) => {
+    try {
+      await firebaseUser.getIdToken(true)
+      // Scoped to this uid on purpose: another signed-in account's cached
+      // profile is unaffected by this one's email changing.
+      await queryClient.invalidateQueries({
+        queryKey: userQueryKey(firebaseUser.uid),
+      })
+    } catch (err) {
+      console.error("Failed to reconcile a changed email address:", err)
+    }
+  }
+
   const subscribeToAuth = (nextAuth: Auth) => {
     const subscribedAccountID = getActiveAccountID()
     const subscriptionVersion = authSubscriptionVersion + 1
@@ -144,7 +171,16 @@ export const AuthProvider = (props: AuthProviderProps) => {
           setIsLoading(false)
         })
         if (firebaseUser) {
+          // Read the stored address before syncActiveAccountSession
+          // overwrites it, so a change is still detectable here.
+          const storedEmail =
+            listAccountSessions().find(
+              (account) => account.id === subscribedAccountID
+            )?.email ?? null
           syncActiveAccountSession(firebaseUser, subscribedAccountID)
+          if (storedEmail && firebaseUser.email !== storedEmail) {
+            void reconcileChangedEmail(firebaseUser)
+          }
           // A sign-in that just happened also becomes the active shared
           // session, so the consoles and share pages follow this account.
           void mirrorSignIn(firebaseUser)
