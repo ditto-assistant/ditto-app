@@ -101,24 +101,32 @@ async function signIn(
 ) {
   const page = await context.newPage()
   page.setDefaultTimeout(45_000)
-  const document = await page.goto(loginURL)
-  if (!document?.ok()) throw new Error("Backroom login document unavailable")
+  const response = await page.goto(loginURL)
+  if (!response?.ok()) throw new Error("Backroom login document unavailable")
   await page
     .getByRole("heading", { name: "Sign in to Backroom", exact: true })
     .waitFor()
-  // The server-rendered form arrives before React hydrates, and hydration
-  // resets the controlled inputs to empty, so a fill that lands too early
-  // leaves the submit button disabled forever. Refill until React has taken
-  // the values (the button enables only from React state).
+  // The server-rendered form arrives before React hydrates. A fill that lands
+  // earlier is poison, not just wasted: React's value tracker adopts the
+  // pre-filled DOM value at hydration while its state stays empty, so
+  // re-typing the same text never fires onChange and the submit button stays
+  // disabled for good. Wait for React to own the input before touching it.
+  await page.waitForFunction(
+    () => {
+      const input = document.querySelector('input[type="email"]')
+      return (
+        !!input &&
+        Object.keys(input).some((key) => key.startsWith("__reactProps"))
+      )
+    },
+    undefined,
+    { timeout: 30_000 }
+  )
   const submit = page.getByRole("button", { name: /sign in/i })
-  for (let attempt = 0; attempt < 30; attempt++) {
-    await page.locator('input[type="email"]').fill(email)
-    await page.locator('input[type="password"]').fill(password)
-    if (await submit.isEnabled()) break
-    await page.waitForTimeout(500)
-  }
+  await page.locator('input[type="email"]').fill(email)
+  await page.locator('input[type="password"]').fill(password)
   if (!(await submit.isEnabled()))
-    throw new Error("Sign-in form never accepted input (hydration?)")
+    throw new Error("Sign-in form did not accept input after hydration")
   await submit.click()
   return page
 }
