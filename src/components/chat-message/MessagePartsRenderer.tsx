@@ -2399,8 +2399,18 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const [hasOpened, setHasOpened] = createSignal(false)
     // Tool results that need a user action default their activity group open;
     // otherwise the primary card is buried in a collapsed "Worked" row.
+    //
+    // AskUserQuestion counts even though it arrives as a tool_CALL: it is a
+    // question addressed to the reader, and Kobalte does not render closed
+    // collapsible content, so leaving it grouped-and-collapsed means the card
+    // never mounts at all.
     const hasInteractiveToolResult = createMemo(() =>
-      groupProps.items.some((item) => isGenerativeToolResult(item.part))
+      groupProps.items.some(
+        (item) =>
+          isGenerativeToolResult(item.part) ||
+          (item.part.type === "tool_call" &&
+            isAskUserQuestionTool(item.part.toolCall?.name ?? ""))
+      )
     )
     const hasStreamingActivity = createMemo(() =>
       groupProps.items.some(
