@@ -51,6 +51,10 @@ export function findBrowserSessionInToolResult(
     return null
   }
   if (typeof value === "string") {
+    // Every streamed tool result passes through here, so skip the parse for the
+    // overwhelming majority that cannot be carrying a session. Match the bare
+    // key so a re-encoded payload (`{\"viewUrl\":…}`) still gets through.
+    if (!value.includes("viewUrl")) return null
     const decoded = parseJSON(value)
     return decoded === undefined
       ? null

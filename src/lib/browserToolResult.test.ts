@@ -67,6 +67,14 @@ describe("findBrowserSessionInToolResult", () => {
     ).toEqual(session)
   })
 
+  it("finds a session a script re-encoded on the way out", () => {
+    expect(
+      findBrowserSessionInToolResult(
+        JSON.stringify({ return: JSON.stringify(session), console: "" })
+      )
+    ).toEqual(session)
+  })
+
   it("ignores a run that produced no session", () => {
     expect(
       findBrowserSessionInToolResult(
