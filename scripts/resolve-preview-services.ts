@@ -12,7 +12,43 @@ if (!token || !destination)
   throw new Error(
     "Cross-repository preview read token and output file are required"
   )
-const selected = parseServiceSelection(process.env.PR_TITLE ?? "")
+/**
+ * Backroom-only previews name their single source explicitly (the Backroom
+ * PR's head SHA) instead of through an app PR title, and must not pull in the
+ * console default: `{"backroom":"<sha>"}`.
+ */
+function explicitSelection(raw: string): Record<string, string> {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    throw new Error("PREVIEW_SERVICE_SELECTION must be a JSON object")
+  }
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    Array.isArray(parsed) ||
+    Object.keys(parsed).length === 0
+  )
+    throw new Error("PREVIEW_SERVICE_SELECTION must name at least one service")
+  const selected: Record<string, string> = {}
+  for (const [name, ref] of Object.entries(parsed as Record<string, unknown>)) {
+    if (!["console", "landing", "backroom"].includes(name))
+      throw new Error(`Unknown preview service ${name}`)
+    if (
+      typeof ref !== "string" ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(ref) ||
+      ref.includes("..")
+    )
+      throw new Error(`Invalid ${name} ref`)
+    selected[name] = ref
+  }
+  return selected
+}
+
+const selected: Record<string, string> = process.env.PREVIEW_SERVICE_SELECTION
+  ? explicitSelection(process.env.PREVIEW_SERVICE_SELECTION)
+  : parseServiceSelection(process.env.PR_TITLE ?? "")
 const services: Record<string, ServiceArtifact> = {}
 const sources: string[] = []
 async function github<T>(path: string): Promise<T> {
@@ -69,7 +105,10 @@ const summary = [
   ...sources,
   ...["landing", "backroom"]
     .filter((name) => !services[name])
-    .map((name) => `- ${name}: unlinked (no title marker)`),
+    .map(
+      (name) =>
+        `- ${name}: unlinked (${process.env.PREVIEW_SERVICE_SELECTION ? "not requested" : "no title marker"})`
+    ),
   "Firebase preview channels can be updated; these are the successful deployment revisions verified at link time.",
 ].join("\n")
 console.log(summary)

@@ -389,3 +389,29 @@ describe("backend-only preview hosts (be-N)", () => {
     }
   })
 })
+
+describe("backroom-only preview hosts (br-N)", () => {
+  const url = "https://br-146-api.heyditto.ai"
+
+  it("accepts br-N-api wherever pr-N-api and be-N-api are accepted", () => {
+    expect(normalizeDevAPIBaseURL(url)).toBe(url)
+    expect(normalizeDevAPIBaseURL("br-146-api.heyditto.ai")).toBe(url)
+    expect(normalizeDevAPIBaseURL("https://br-0-api.heyditto.ai")).toBeNull()
+    expect(
+      normalizeDevAPIBaseURL("https://br-146-api.heyditto.ai.evil.test")
+    ).toBeNull()
+    expect(normalizeDevAPIBaseURL("https://bx-146-api.heyditto.ai")).toBeNull()
+  })
+
+  it("derives the br-N option and share host", () => {
+    expect(getDevAPIBaseOptionByURL(url)).toMatchObject({
+      id: "br-146",
+      label: "Backroom PR 146",
+      host: "br-146-api.heyditto.ai",
+      shareHost: "br-146-share.heyditto.ai",
+      shareUrl: "https://br-146-share.heyditto.ai",
+      queryValue: url,
+    })
+    expect(getShareBaseURL(url)).toBe("https://br-146-share.heyditto.ai")
+  })
+})

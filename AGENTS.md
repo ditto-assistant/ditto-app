@@ -45,6 +45,9 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
 - Fix linting: `bun run lint:fix` (oxlint --fix)
 - Format: `bun run format` (oxfmt)
 - Format check: `bun run format:check` (oxfmt --check)
+- Typecheck: `bun run typecheck` (tsgo). Covers `src/` **and** `scripts/`
+  (including `scripts/tests/`), so a bun script with a missing import or wrong
+  signature fails CI instead of throwing at runtime.
 - Create release notes: Use the `/release-notes` slash command
 
 ## PR Preview Backend Pinning
@@ -106,13 +109,29 @@ Invalid markers fail the preview build. Pinned builds make the Dev settings tab
 read-only; unpinned local/staging builds keep the Dev tab backend selector
 unlocked.
 
+### Preview database contents
+
+A branch preview's database is by default **trimmed**: the production snapshot
+reduced to the allowlisted tester accounts (every `@omniaura.ai` user plus the
+addresses staff list in Backroom) and all of their data. Ordinary users' data
+never reaches a preview host, and the smaller template provisions faster. Add
+`[db:full]` (or `[database:full]`) to the PR title when a test genuinely needs
+the complete production clone — rehearsing a migration against real data is the
+canonical case. Compatibility lanes (`staging-api*.heyditto.ai`, including the
+default QA lane) always carry the full clone. The job summary and the sticky
+test-account comment state which database the preview received.
+
 ### Preview test accounts
 
 Every preview on a non-production backend — the default QA lane, an explicit
 staging lane, or a branch preview — mints deterministic QA logins so an agent
-can sign in with email + password and test the PR itself. The default roster lives in
-`scripts/preview-test-accounts.json` (free, spark, strong and hero accounts,
-some with a zero or large balance, some pre-seeded with fake memories). The
+can sign in with email + password and test the PR itself. The roster is maintained in
+Backroom (Preview accounts) and served by every preview-mode backend at
+`GET /api/v2/preview-test-accounts/roster`; the workflow mints whatever that
+returns. When the backend serves no roster (an older branch, or a lane outside
+preview mode) it falls back to the checked-in `scripts/preview-test-accounts.json`
+(free, spark, strong and hero accounts, some with a zero or large balance, some
+pre-seeded with fake memories). The sticky comment names which source was used. The
 workflow creates one Firebase user per entry as `pr<N>-<handle>@preview-test.heyditto.ai`
 with uid `preview-pr<N>-<handle>`, then signs in as each user and calls the
 backend's preview-only `POST /api/v2/users/{uid}/preview-test-account` to set
@@ -196,6 +215,45 @@ is missing or cannot write the PR, the same markdown lands in the job summary
 text). `destroy` removes the lane and the Firebase users for scope `be<N>`.
 Concurrency is per backend PR, and a redeploy at the same backend commit keeps
 its database, as with `pr-N`.
+
+### Backroom-only previews
+
+A `ditto-assistant/backroom` PR gets a `br-<Backroom PR>` lane on prod-2 and
+its own first-party hostname without any ditto-app PR: the coordinator builds
+the backend (`main` unless the Backroom PR title pins `[backend:<branch>]`),
+restores a trimmed snapshot, and `link` routes that PR's immutable Cloudflare
+Worker version at `https://br-N-backroom.heyditto.ai` (cookie `__session_br_N`,
+API `https://br-N-api.heyditto.ai`). No app is linked; `APP_BASE_URL` stays the
+staging app, exactly as for `be-N`.
+
+Sign-in happens on the Backroom login page itself with `br<N>-*` test accounts.
+The default roster is `scripts/preview-test-accounts.backroom.json`: accounts
+may carry `backroomRole: "viewer" | "admin"`, which the preview backend turns
+into an active `@omniaura` company membership (read-only / write Backroom). A
+requested role the backend does not echo back fails the mint — a Backroom
+preview nobody can sign in to is worse than a red step. The `member` account
+proves the denial path. `scripts/tests/backroom-preview-smoke.ts` then signs
+in as `staff-admin` through the real form and expects the Feature access page.
+
+The backroom repository's preview workflow dispatches
+`.github/workflows/backroom-preview.yml` here (needs its own
+`DITTO_APP_DISPATCH_PAT`); by hand:
+
+    gh workflow run backroom-preview.yml -R ditto-assistant/ditto-app \
+      -f action=deploy -f backroom_pr=<N> -f backroom_sha=<sha> -f backend_branch=main
+    gh workflow run backroom-preview.yml -R ditto-assistant/ditto-app \
+      -f action=destroy -f backroom_pr=<N>
+
+`backroom_sha` must already have a successful `Workers Builds: backroom` check;
+the workflow resolves that exact immutable version through the read-only
+`PREVIEW_SOURCES_*` GitHub App (`PREVIEW_SERVICE_SELECTION={"backroom":"<sha>"}`
+in `resolve-preview-services.ts`). The sticky account comment lands on the
+**Backroom** PR via `BACKROOM_REPO_COMMENT_TOKEN` (fine-grained PAT, _Pull
+requests: write_ on `ditto-assistant/backroom`); without it the markdown goes
+to the job summary (password redacted) and the `preview-test-accounts-br-N`
+artifact. `scripts/manage-preview-backend.ts --kind backroom` drives the
+coordinator with `{action, kind: "backroom", pr, branch, sha}` and
+`{action: "link", kind: "backroom", pr, services: {backroom: {url, sha}}}`.
 
 ## Project Structure
 
