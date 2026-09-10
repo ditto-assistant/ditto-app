@@ -2,11 +2,20 @@ import { DropdownMenu as DropdownMenuPrimitive } from "@kobalte/core/dropdown-me
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-solid"
 import { ComponentProps, JSX, splitProps } from "solid-js"
 
+import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { cn } from "@/lib/utils"
 
-function DropdownMenu(props: { children: JSX.Element; modal?: boolean }) {
+function DropdownMenu(props: {
+  children: JSX.Element
+  modal?: boolean
+  /**
+   * Popper placement, e.g. "top-end" for a trigger anchored to the bottom of
+   * the viewport. Lives on the root (not the content) in Kobalte.
+   */
+  placement?: ComponentProps<typeof DropdownMenuPrimitive>["placement"]
+}) {
   return (
-    <DropdownMenuPrimitive modal={props.modal}>
+    <DropdownMenuPrimitive modal={props.modal} placement={props.placement}>
       {props.children}
     </DropdownMenuPrimitive>
   )
@@ -36,7 +45,13 @@ function DropdownMenuContent(
 ) {
   const [local, rest] = splitProps(props, ["class", "gapSize", "children"])
   return (
-    <DropdownMenuPrimitive.Portal>
+    // Mount into the interactive overlay root (not <body>) so the menu stays
+    // clickable when opened above an open modal. Modals isolate the background
+    // by marking every other <body> child `inert` + `aria-hidden` (see
+    // modal-accessibility.ts); a portal landing directly in <body> would be
+    // inerted and swallow all taps — most visibly on mobile, where toolbar
+    // actions collapse into this menu (the inline buttons are desktop-only).
+    <DropdownMenuPrimitive.Portal mount={getInteractiveOverlayRoot()}>
       <DropdownMenuPrimitive.Content
         gapSize={local.gapSize ?? 4}
         class={cn(

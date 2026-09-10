@@ -4,6 +4,7 @@ import { getTopSubjects } from "@/api/kg"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { Subject } from "@/types/common"
 import { useAuth } from "@/hooks/useAuth"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 
 const FIVE_MINUTES_MS = 1000 * 60 * 5
 const PAGE_SIZE = 15
@@ -44,9 +45,14 @@ interface TopSubjectsResult {
 export function useTopSubjects(): TopSubjectsResult {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  // Scope to the RESOLVED kg_id (app_<appID>_<ownerUid> / "" for main), NOT the
+  // short ?graph= alias — the alias only resolves to the caller's own namespace,
+  // so subjects living under a transferred/company graph's ORIGINAL owner would
+  // come back empty. See useAtlasStatus for the full rationale.
+  const activeKgID = useActiveGraphKgID()
 
   const query = useInfiniteQuery(() => ({
-    queryKey: ["top-subjects", user()?.uid],
+    queryKey: ["top-subjects", user()?.uid, activeKgID()],
     queryFn: async ({ pageParam = 0 }) => {
       if (!user()?.uid) {
         return {
@@ -55,9 +61,14 @@ export function useTopSubjects(): TopSubjectsResult {
           totalCount: 0,
         }
       }
+      const kg = activeKgID()
+      if (kg === undefined) {
+        return { results: [] as Subject[], nextOffset: null, totalCount: 0 }
+      }
       const result = await getTopSubjects({
         limit: PAGE_SIZE,
         offset: pageParam,
+        kg,
       })
       const subjects = result.results ?? []
       return {
@@ -69,7 +80,7 @@ export function useTopSubjects(): TopSubjectsResult {
     },
     initialPageParam: 0,
     getNextPageParam: (lastPage) => lastPage.nextOffset,
-    enabled: !!user()?.uid,
+    enabled: !!user()?.uid && activeKgID() !== undefined,
     staleTime: 0, // Always refetch — subjects change after every sync
     gcTime: FIVE_MINUTES_MS,
     refetchOnMount: "always",
@@ -99,7 +110,7 @@ export function useTopSubjects(): TopSubjectsResult {
     if (!uid) return
 
     queryClient.setQueryData(
-      ["top-subjects", uid],
+      ["top-subjects", uid, activeKgID()],
       (
         oldData:
           | {

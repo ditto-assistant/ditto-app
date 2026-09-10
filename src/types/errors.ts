@@ -127,6 +127,10 @@ export const ANDROID_MODERATION_BLOCKED_CATEGORIES = [
   "self-harm",
   "self-harm/intent",
   "self-harm/instructions",
+  "hate",
+  "hate/threatening",
+  "harassment",
+  "harassment/threatening",
 ] as const
 
 export type AndroidModerationBlockedCategory =
@@ -137,6 +141,8 @@ export interface ModerationBlockedPayload {
   message?: string
   detail?: string
   code?: string
+  generatedOutput?: boolean
+  generated_output?: boolean
   pairID?: string
   pairId?: string
   blockedCategories?: string[]
@@ -195,6 +201,16 @@ export function getErrorStatus(error: unknown): number | undefined {
     if (statusLeadMatch) {
       return Number(statusLeadMatch[1])
     }
+  }
+  return undefined
+}
+
+export function getErrorCode(error: unknown): string | undefined {
+  const directCode = errorCodeFromRecord(asRecord(error))
+  if (directCode) return directCode
+
+  if (error instanceof Error && "cause" in error) {
+    return errorCodeFromRecord(asRecord(error.cause))
   }
   return undefined
 }
@@ -292,6 +308,21 @@ export function getModerationBlockedPairID(value: unknown): string {
   )
 }
 
+export function isGeneratedOutputModerationBlock(value: unknown): boolean {
+  const record = asRecord(value)
+  if (!record) return false
+
+  const candidates = [
+    record.generatedOutput,
+    record.generated_output,
+    asRecord(record.error)?.generatedOutput,
+    asRecord(record.error)?.generated_output,
+    asRecord(record.problem)?.generatedOutput,
+    asRecord(record.problem)?.generated_output,
+  ]
+  return candidates.some((candidate) => candidate === true)
+}
+
 function hasModerationBlockedCode(value: unknown): boolean {
   const record = asRecord(value)
   if (!record) return false
@@ -320,4 +351,17 @@ function firstString(...values: unknown[]): string {
     if (typeof value === "string") return value
   }
   return ""
+}
+
+function errorCodeFromRecord(
+  record: Record<string, unknown> | null
+): string | undefined {
+  if (!record) return undefined
+  const code = firstString(
+    record.code,
+    asRecord(record.payload)?.code,
+    asRecord(record.problem)?.code,
+    asRecord(record.error)?.code
+  ).trim()
+  return code || undefined
 }

@@ -5,6 +5,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
+import { msg, T, useT } from "@/i18n"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { clearQueryCaches } from "@/lib/queryClient"
 import { cn } from "@/lib/utils"
 import {
@@ -15,6 +17,7 @@ import {
   getConfiguredDevAPIBaseURL,
   getDefaultAPIBaseURL,
   getDevAPIBaseOptionByURL,
+  isDevAPIBaseSelectionEnabled,
   setConfiguredDevAPIBaseURL,
 } from "@/lib/apiBase"
 
@@ -38,6 +41,7 @@ function reloadAfterBackendChange() {
 }
 
 export default function DevTabContent() {
+  const t = useT()
   const [selectedBaseURL, setSelectedBaseURL] = createSignal(
     getDevAPIBaseOptionByURL(getAPIBaseURL())?.url ??
       DEV_API_BASE_OPTIONS[0].url
@@ -48,33 +52,38 @@ export default function DevTabContent() {
   const hasPendingChange = () => selectedBaseURL() !== getAPIBaseURL()
   const configuredBaseURL = () => getConfiguredDevAPIBaseURL()
   const buildDefaultBaseURL = () => getDefaultAPIBaseURL()
+  const isUnlocked = () => isDevAPIBaseSelectionEnabled()
 
   const shareURL = createMemo(() => {
+    if (!isUnlocked()) return ""
     const option = selectedOption()
     if (!option || typeof window === "undefined") return ""
 
-    const redirect = `/?apiBase=${encodeURIComponent(option.queryValue)}&openModal=settings&openTab=dev`
-    const url = new URL("/login", window.location.origin)
+    // Path-based deep link straight to Settings → Dev on the current origin,
+    // carrying only the apiBase backend selector (the legacy
+    // /login?redirect=…openModal=settings&openTab=dev query form is dropped).
+    const url = new URL("/settings/dev", window.location.origin)
     url.searchParams.set("apiBase", option.queryValue)
-    url.searchParams.set("redirect", redirect)
     return url.toString()
   })
 
   const applySelection = () => {
     const option = selectedOption()
     if (!option) {
-      toast.error("Unsupported Ditto API backend")
+      toast.error(t(msg("Unsupported Ditto API backend")))
       return
     }
 
     try {
       setConfiguredDevAPIBaseURL(option.url)
       clearQueryCaches()
-      toast.success(`Switching to ${option.host}`)
+      toast.success(t(msg("Switching to {{host}}"), { host: option.host }))
       reloadAfterBackendChange()
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Unable to save backend"
+        error instanceof Error
+          ? error.message
+          : t(msg("Unable to save backend"))
       )
     }
   }
@@ -83,10 +92,10 @@ export default function DevTabContent() {
     try {
       clearConfiguredDevAPIBaseURL()
       clearQueryCaches()
-      toast.success("Restoring build default backend")
+      toast.success(t(msg("Restoring build default backend")))
       reloadAfterBackendChange()
     } catch {
-      toast.error("Unable to clear backend setting")
+      toast.error(t(msg("Unable to clear backend setting")))
     }
   }
 
@@ -94,51 +103,61 @@ export default function DevTabContent() {
     const url = shareURL()
     if (!url) return
 
-    try {
-      await navigator.clipboard.writeText(url)
-      toast.success("Copied backend link")
-    } catch {
-      toast.error("Unable to copy link")
+    if (await copyTextToClipboard(url)) {
+      toast.success(t(msg("Copied backend link")))
+    } else {
+      toast.error(t(msg("Unable to copy link")))
     }
   }
 
   return (
-    <div class="h-full overflow-auto p-4">
+    <div class="p-4">
       <div class="mx-auto flex max-w-3xl flex-col gap-6">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="space-y-1">
             <div class="flex items-center gap-2">
               <ServerCog class="h-5 w-5 text-primary" />
-              <h3 class="text-base font-semibold">API Backend</h3>
+              <h3 class="text-base font-semibold">
+                <T>API Backend</T>
+              </h3>
             </div>
             <p class="text-sm text-muted-foreground">
-              Connect this build to a specific Ditto API backend.
+              <Show
+                when={isUnlocked()}
+                fallback={
+                  <T>This build is pinned to a specific Ditto API backend.</T>
+                }
+              >
+                <T>Connect this build to a specific Ditto API backend.</T>
+              </Show>
             </p>
           </div>
           <Badge variant={activeOption() ? "success" : "outline"}>
-            {activeOption()?.label ?? "Build default"}
+            {activeOption()?.label ?? t(msg("Custom"))}
           </Badge>
         </div>
 
         <div class="rounded-md border border-border bg-muted/20 p-3">
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div class="min-w-0">
-              <p class="text-sm font-medium">Current endpoint</p>
+              <p class="text-sm font-medium">
+                <T>Current endpoint</T>
+              </p>
               <p class="truncate font-mono text-xs text-muted-foreground">
                 {getAPIBaseURL()}
               </p>
             </div>
-            <Show when={configuredBaseURL()}>
+            <Show when={isUnlocked() && configuredBaseURL()}>
               <Button variant="outline" size="sm" onClick={resetSelection}>
                 <RefreshCw class="h-4 w-4" />
-                Build Default
+                <T>Build Default</T>
               </Button>
             </Show>
           </div>
           <Separator class="my-3" />
           <div class="min-w-0">
             <p class="text-xs font-medium uppercase text-muted-foreground">
-              Build default
+              <T>Build default</T>
             </p>
             <p class="truncate font-mono text-xs text-muted-foreground">
               {buildDefaultBaseURL()}
@@ -146,91 +165,96 @@ export default function DevTabContent() {
           </div>
         </div>
 
-        <div class="grid gap-2">
-          <For each={DEV_API_BASE_OPTIONS}>
-            {(option) => {
-              const isSelected = () => selectedBaseURL() === option.url
-              const isActive = () => getAPIBaseURL() === option.url
+        <Show when={isUnlocked()}>
+          <div class="grid gap-2">
+            <For each={DEV_API_BASE_OPTIONS}>
+              {(option) => {
+                const isSelected = () => selectedBaseURL() === option.url
+                const isActive = () => getAPIBaseURL() === option.url
 
-              return (
-                <button
-                  type="button"
-                  onClick={() => setSelectedBaseURL(option.url)}
-                  class={cn(
-                    "flex w-full items-center justify-between gap-3 rounded-md border p-3 text-left transition-colors",
-                    "hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    isSelected()
-                      ? "border-primary bg-primary/5"
-                      : "border-border bg-background"
-                  )}
-                  aria-pressed={isSelected()}
-                >
-                  <div class="flex min-w-0 items-center gap-3">
-                    <span
-                      class={cn(
-                        "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
-                        isSelected()
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-muted-foreground/40"
-                      )}
-                    >
-                      <Show when={isSelected()}>
-                        <Check class="h-3.5 w-3.5" />
-                      </Show>
-                    </span>
-                    <span class="min-w-0">
-                      <span class="flex flex-wrap items-center gap-2">
-                        <span class="text-sm font-medium">{option.label}</span>
-                        <Show when={option.id === "staging-1"}>
-                          <Badge variant="secondary">Default</Badge>
-                        </Show>
-                        <Show when={isActive()}>
-                          <Badge variant="success">Connected</Badge>
+                return (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedBaseURL(option.url)}
+                    class={cn(
+                      "flex w-full items-center justify-between gap-3 rounded-md border p-3 text-left transition-colors",
+                      "hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      isSelected()
+                        ? "border-primary bg-primary/5"
+                        : "border-border bg-background"
+                    )}
+                    aria-pressed={isSelected()}
+                  >
+                    <div class="flex min-w-0 items-center gap-3">
+                      <span
+                        class={cn(
+                          "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
+                          isSelected()
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-muted-foreground/40"
+                        )}
+                      >
+                        <Show when={isSelected()}>
+                          <Check class="h-3.5 w-3.5" />
                         </Show>
                       </span>
-                      <span class="block truncate font-mono text-xs text-muted-foreground">
-                        {option.host}
+                      <span class="min-w-0">
+                        <span class="flex flex-wrap items-center gap-2">
+                          <span class="text-sm font-medium">
+                            {option.label}
+                          </span>
+                          <Show when={isActive()}>
+                            <Badge variant="success">
+                              <T>Connected</T>
+                            </Badge>
+                          </Show>
+                        </span>
+                        <span class="block truncate font-mono text-xs text-muted-foreground">
+                          {option.host}
+                        </span>
                       </span>
-                    </span>
-                  </div>
-                </button>
-              )
-            }}
-          </For>
-        </div>
+                    </div>
+                  </button>
+                )
+              }}
+            </For>
+          </div>
 
-        <div class="flex flex-col gap-3 rounded-md border border-border p-3">
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <Input
-              value={shareURL()}
-              readOnly
-              class="font-mono text-xs"
-              onFocus={(event) => event.currentTarget.select()}
-            />
-            <Button variant="outline" onClick={copyShareURL}>
-              <Copy class="h-4 w-4" />
-              Copy Link
+          <div class="flex flex-col gap-3 rounded-md border border-border p-3">
+            <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <Input
+                value={shareURL()}
+                readOnly
+                class="font-mono text-xs"
+                onFocus={(event) => event.currentTarget.select()}
+              />
+              <Button variant="outline" onClick={copyShareURL}>
+                <Copy class="h-4 w-4" />
+                <T>Copy Link</T>
+              </Button>
+            </div>
+            <p class="text-xs text-muted-foreground">
+              <T>
+                The link uses <span class="font-mono">apiBase</span> and opens
+                this tab after login.
+              </T>
+            </p>
+          </div>
+
+          <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              variant="outline"
+              onClick={resetSelection}
+              disabled={!configuredBaseURL()}
+            >
+              <T>Reset</T>
+            </Button>
+            <Button onClick={applySelection} disabled={!hasPendingChange()}>
+              <RefreshCw class="h-4 w-4" />
+              <T>Apply & Reload</T>
             </Button>
           </div>
-          <p class="text-xs text-muted-foreground">
-            The link uses <span class="font-mono">apiBase</span> and opens this
-            tab after login.
-          </p>
-        </div>
-
-        <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button
-            variant="outline"
-            onClick={resetSelection}
-            disabled={!configuredBaseURL()}
-          >
-            Reset
-          </Button>
-          <Button onClick={applySelection} disabled={!hasPendingChange()}>
-            <RefreshCw class="h-4 w-4" />
-            Apply & Reload
-          </Button>
-        </div>
+        </Show>
       </div>
     </div>
   )

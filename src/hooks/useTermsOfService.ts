@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { z } from "zod"
 import { useAuth } from "@/hooks/useAuth"
+import { friendRequestsQueryKey } from "@/hooks/useFriends"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { Result } from "@/types/common"
@@ -170,6 +171,9 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
           accepted_at: new Date().toISOString(),
         })
       )
+      // Verified onboarding attaches email-addressed invitations to this
+      // account. Refresh a Friends screen that loaded before acceptance.
+      queryClient.invalidateQueries({ queryKey: friendRequestsQueryKey })
     },
   }))
 
@@ -193,19 +197,27 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     }
   }
 
-  // Return object with getters to maintain SolidJS reactivity
+  // Return object with getters to maintain SolidJS reactivity.
+  // Guard with isPending, not just isLoading: a persist-rehydrated / re-keyed
+  // query is status:"pending" + fetchStatus:"idle" (isLoading false) with .data
+  // still undefined, so reading .data here would suspend. These getters are read
+  // in render scope on the always-mounted home path (HomeScreen's
+  // blockUsernamePrompt() and OnboardingConsentDialog's tosContent()), so an
+  // idle-pending read would suspend the app-wide AppSkeleton boundary and remount
+  // the whole shell (incl. the chat composer). Return the same null the empty
+  // case already yields. See #1845.
   return {
     get tos() {
-      return tosQuery.data || null
+      return tosQuery.isPending ? null : tosQuery.data || null
     },
     get status() {
-      return statusQuery.data || null
+      return statusQuery.isPending ? null : statusQuery.data || null
     },
     get tosLoading() {
-      return tosQuery.isLoading
+      return tosQuery.isPending
     },
     get statusLoading() {
-      return statusQuery.isLoading
+      return statusQuery.isPending
     },
     get error() {
       return tosQuery.error?.message || statusQuery.error?.message || null

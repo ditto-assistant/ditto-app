@@ -46,8 +46,12 @@ interface DittoQueryOptions<
    * Unique query key. Can be:
    * - A string (will be wrapped in array, userId auto-appended)
    * - An array of values (userId auto-appended if requiresAuth)
+   * - A function returning an array — use this when the key depends on a signal
+   *   that can change while the hook stays mounted (e.g. a card whose enable-gate
+   *   flips). A plain array is captured once at call time and never updates,
+   *   which lets two instances collide under a stale shared key.
    */
-  queryKey: string | readonly unknown[]
+  queryKey: string | readonly unknown[] | (() => readonly unknown[])
 
   /**
    * URL configuration. Can be:
@@ -55,6 +59,14 @@ interface DittoQueryOptions<
    * - Template function: (userId) => `/api/v2/users/${userId}`
    *
    * Relative paths are prefixed with BASE_URL automatically.
+   *
+   * With `requiresAuth: false` the function form is a REACTIVE PUBLIC URL: it
+   * is resolved to a plain string inside the reactive options scope (with ""
+   * as the userId argument — a public URL must not depend on the user id)
+   * before reaching the fetch layer. Use it when a URL is built from signals
+   * (e.g. a route param) so the request URL and query key are captured from the
+   * same reactive snapshot. Authenticated builders receive that snapshot's
+   * signed-in user ID; public builders receive "".
    */
   url: string | ((userId: string) => string)
 
@@ -147,13 +159,17 @@ export function useDittoQuery<
   const requiresAuth = options.requiresAuth !== false
 
   return useQuery<TData, Error>(() => {
-    const userId = authUser()?.uid
+    const queryUser = authUser()
+    const userId = queryUser?.uid
 
-    // Build query key - append userId for cache isolation if auth required
-    const baseKey =
-      typeof options.queryKey === "string"
-        ? [options.queryKey]
-        : [...options.queryKey]
+    // Build query key - append userId for cache isolation if auth required.
+    // Resolve the function form inside this reactive scope so a key that depends
+    // on a signal stays in sync with it.
+    const rawKey =
+      typeof options.queryKey === "function"
+        ? options.queryKey()
+        : options.queryKey
+    const baseKey = typeof rawKey === "string" ? [rawKey] : [...rawKey]
     const queryKey = requiresAuth ? [...baseKey, userId] : baseKey
 
     // Resolve enabled state
@@ -169,13 +185,24 @@ export function useDittoQuery<
       enabled = enabled && !!userId
     }
 
+    // Resolve every function URL in the same reactive snapshot as its key.
+    // Otherwise an authenticated URL builder runs only after getIdToken(), so
+    // a Ditto/account switch during token refresh can build workspace B's URL
+    // while TanStack still stores the response under workspace A's key.
+    const url =
+      typeof options.url === "function"
+        ? options.url(requiresAuth ? (userId ?? "") : "")
+        : options.url
+
     return {
       queryKey,
-      queryFn: async (): Promise<TData> => {
+      queryFn: async ({ signal }): Promise<TData> => {
         try {
-          const data = await fetchDittoAPIOrThrow(options.url, options.schema, {
+          const data = await fetchDittoAPIOrThrow(url, options.schema, {
             method: options.method,
             cache: options.cache,
+            signal,
+            user: requiresAuth ? (queryUser ?? undefined) : undefined,
             body:
               typeof options.body === "function"
                 ? options.body()

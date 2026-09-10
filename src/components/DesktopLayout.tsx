@@ -32,11 +32,17 @@ import {
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
+import {
+  markAllFileNotificationsRead,
+  useNotifications,
+} from "@/hooks/useNotifications"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 
+import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { shouldAutoOpenAgentTasks } from "@/lib/agentTaskAutoOpen"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { cn } from "@/lib/utils"
@@ -52,6 +58,7 @@ interface DesktopLayoutProps {
  * Only rendered on screens >= 1280px width.
  */
 export default function DesktopLayout(props: DesktopLayoutProps) {
+  const t = useT()
   const { effectiveTheme } = useTheme()
   const modal = useModal()
 
@@ -64,6 +71,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   let resizeHandleRef!: HTMLDivElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let chatContentRef!: HTMLElement
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let agentTasksContainerRef: HTMLDivElement | undefined
 
   const [frozenChatWidth, setFrozenChatWidth] = createSignal<number | null>(
@@ -72,6 +80,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
 
   const { leftSidebarCompact, setLeftSidebarCompact } = useSettingsSidebar()
   const { count: runningJobCount } = useRunningJobCount()
+  const { fileNotificationsUnreadCount } = useNotifications()
   const showRightSidebar = () =>
     mainSurface() !== "settings" && rightSidebarOpen()
   const showRightSidebarFullscreen = () =>
@@ -91,19 +100,18 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       )
       return
     }
-    setRightPaneTab("agent-tasks")
-    if (!rightSidebarOpen()) {
-      const scrollEl = document.querySelector(
-        ".messages-scroll-view"
-      ) as HTMLElement | null
-      const savedScroll = scrollEl?.scrollTop ?? 0
-      setRightSidebarOpen(true)
-      if (scrollEl) {
-        requestAnimationFrame(() => {
-          scrollEl.scrollTop = savedScroll
-        })
+    // Opening the sidebar starts a 300ms CSS width transition and the tab
+    // switch swaps <Show> subtrees — both reflow the chat continuously, so a
+    // one-shot RAF restore isn't enough: the frame-guard in
+    // withScrollPreservationSync is what keeps the chat from jumping to top
+    // (this fires from a background poll, e.g. a job approved on another
+    // device, so the user is often mid-read when it triggers).
+    withScrollPreservationSync(() => {
+      setRightPaneTab("agent-tasks")
+      if (!rightSidebarOpen()) {
+        setRightSidebarOpen(true)
       }
-    }
+    })
   }
 
   // Auto-open agent tasks only when count transitions from 0 → positive.
@@ -115,7 +123,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
       prevRunningCount = count
       return
     }
-    if (count > 0 && prevRunningCount === 0) {
+    if (shouldAutoOpenAgentTasks(prevRunningCount, count)) {
       openAgentTasksPanel()
     }
     prevRunningCount = count
@@ -240,7 +248,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         href="#main-content"
         class="absolute left-0 top-0 z-[9999] -translate-y-full bg-primary text-primary-foreground px-4 py-2 rounded-md focus:translate-y-0 focus:m-2 transition-transform"
       >
-        Skip to main content
+        <T>Skip to main content</T>
       </a>
 
       {/* Background gradient */}
@@ -254,14 +262,16 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
               "widescreen-left-sidebar",
               leftSidebarCompact() && "widescreen-left-sidebar-compact"
             )}
-            aria-label="Ditto navigation"
+            aria-label={t(msg("Ditto navigation"))}
           >
-            <MenuPanelContent
-              onClose={() => undefined}
-              persistent
-              compact={leftSidebarCompact()}
-              onToggleCompact={() => setLeftSidebarCompact((value) => !value)}
-            />
+            <Suspense fallback={<LeftSidebarFallback />}>
+              <MenuPanelContent
+                onClose={() => undefined}
+                persistent
+                compact={leftSidebarCompact()}
+                onToggleCompact={() => setLeftSidebarCompact((value) => !value)}
+              />
+            </Suspense>
           </aside>
 
           <div
@@ -314,7 +324,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                     triggerHaptic(HapticPattern.Light)
                     toggleCollapse()
                   }}
-                  aria-label="Collapse sidebar"
+                  aria-label={t(msg("Collapse sidebar"))}
                 >
                   <ChevronRight class="h-4 w-4" />
                 </button>
@@ -324,7 +334,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
             {/* Right Sidebar */}
             <aside
               ref={sidebarRef}
-              aria-label="Files"
+              aria-label={t(msg("Files"))}
               class={cn(
                 "widescreen-sidebar",
                 !showRightSidebar() && "widescreen-sidebar-collapsed",
@@ -355,19 +365,28 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       <button
                         type="button"
                         class={cn(
-                          "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold transition-colors",
+                          "relative flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold transition-colors",
                           rightPaneTab() === "files"
                             ? "bg-muted text-foreground"
                             : "text-muted-foreground hover:text-foreground"
                         )}
-                        onClick={() =>
+                        onClick={() => {
                           withScrollPreservationSync(() =>
                             setRightPaneTab("files")
                           )
-                        }
+                          // Opening Files clears the unread file-share badge.
+                          if (fileNotificationsUnreadCount() > 0) {
+                            void markAllFileNotificationsRead()
+                          }
+                        }}
                       >
                         <Briefcase class="h-3.5 w-3.5" />
-                        Files
+                        <T>Files</T>
+                        <Show when={fileNotificationsUnreadCount() > 0}>
+                          <span class="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
+                            {fileNotificationsUnreadCount()}
+                          </span>
+                        </Show>
                       </button>
                       <button
                         type="button"
@@ -390,7 +409,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                         }}
                       >
                         <Terminal class="h-3.5 w-3.5" />
-                        Agent Tasks
+                        <T>Tasks</T>
                         <Show when={runningJobCount() > 0}>
                           <span class="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">
                             {runningJobCount()}
@@ -405,8 +424,8 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                         onClick={toggleFullscreen}
                         aria-label={
                           rightSidebarFullscreen()
-                            ? "Exit fullscreen"
-                            : "Fullscreen"
+                            ? t(msg("Exit fullscreen"))
+                            : t(msg("Fullscreen"))
                         }
                       >
                         <Show
@@ -420,7 +439,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                         type="button"
                         class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                         onClick={closeSidebar}
-                        aria-label="Close sidebar"
+                        aria-label={t(msg("Close sidebar"))}
                       >
                         <ChevronRight class="h-4 w-4" />
                       </button>
@@ -447,13 +466,46 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       ref={agentTasksContainerRef}
                       class="min-h-0 flex-1 overflow-y-auto bg-background"
                     >
-                      <AgentJobsList />
+                      <SidebarErrorBoundary context="agent-tasks">
+                        <Suspense
+                          fallback={
+                            <div class="widescreen-sidebar-loading">
+                              <Spinner size="lg" />
+                            </div>
+                          }
+                        >
+                          <AgentJobsList />
+                        </Suspense>
+                      </SidebarErrorBoundary>
                     </div>
                   </Show>
                 </Show>
               </div>
             </aside>
           </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function LeftSidebarFallback() {
+  const t = useT()
+  return (
+    <div
+      class="widescreen-left-sidebar-content p-3"
+      aria-label={t(msg("Loading navigation"))}
+    >
+      <div class="flex h-full flex-col gap-3">
+        <div class="h-8 w-8 rounded-md bg-muted/70" />
+        <div class="space-y-2">
+          <div class="h-9 rounded-md bg-muted/60" />
+          <div class="h-9 rounded-md bg-muted/45" />
+          <div class="h-9 rounded-md bg-muted/45" />
+        </div>
+        <div class="mt-auto space-y-2">
+          <div class="h-8 rounded-md bg-muted/35" />
+          <div class="h-8 rounded-md bg-muted/35" />
         </div>
       </div>
     </div>

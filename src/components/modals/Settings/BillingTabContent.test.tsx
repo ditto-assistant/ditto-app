@@ -1,0 +1,310 @@
+/// <reference lib="dom" />
+import { render, screen } from "@solidjs/testing-library"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import BillingTabContent from "./BillingTabContent"
+
+const mocks = vi.hoisted(() => ({
+  monthlyAmount: 10,
+  isNative: false,
+  isNativeIOS: false,
+  userData: {
+    balance: 0,
+    billingProvider: "none",
+    cancelAtPeriodEnd: false,
+    planTier: 0,
+    stripeCustomerID: undefined as string | undefined,
+    subscriptionStatus: "free",
+  } as {
+    balance: number
+    billingProvider: "none" | "stripe" | "revenuecat"
+    cancelAtPeriodEnd: boolean
+    email?: string
+    planTier: number
+    stripeCustomerID?: string
+    subscriptionStatus: string
+    testBalance?: number
+    testPlanTier?: number
+    testSubscriptionStatus?: string
+  },
+}))
+
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: () => mocks.isNative,
+  isNativeIOSPlatform: () => mocks.isNativeIOS,
+}))
+
+vi.mock("./NativeBillingLink", () => ({
+  default: () => <div>Browser handoff billing</div>,
+}))
+
+vi.mock("./NativeRevenueCatBillingCard", () => ({
+  default: () => <div>RevenueCat billing</div>,
+}))
+
+vi.mock("./CreditTopUpCard", () => ({
+  default: () => <div>Credit top-up</div>,
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ email: "test@example.com", uid: "user-1" }),
+  }),
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({
+    data: mocks.userData,
+    isLoading: false,
+    isPending: false,
+    status: "success",
+  }),
+}))
+
+vi.mock("@tanstack/solid-query", () => ({
+  useQuery: () => ({
+    data: {
+      tiers: [
+        {
+          description: "Monthly Ditto access",
+          mostPopular: true,
+          name: "Pro",
+          planTier: 1,
+          prices: [
+            {
+              amount: mocks.monthlyAmount,
+              currency: "usd",
+              interval: "month",
+              lookupKey: "pro_monthly",
+            },
+          ],
+        },
+      ],
+    },
+    isLoading: false,
+    isPending: false,
+    status: "success",
+  }),
+}))
+
+describe("BillingTabContent", () => {
+  beforeEach(() => {
+    vi.unstubAllEnvs()
+    mocks.isNative = false
+    mocks.isNativeIOS = false
+    mocks.monthlyAmount = 10
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "none",
+      cancelAtPeriodEnd: false,
+      planTier: 0,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "free",
+    }
+    vi.clearAllMocks()
+  })
+
+  it("renders web Stripe billing outside native builds", () => {
+    render(() => <BillingTabContent />)
+
+    expect(screen.getByText("Ditto billing")).toBeInTheDocument()
+    expect(screen.getByText("Credit top-up")).toBeInTheDocument()
+    expect(screen.queryByText("RevenueCat billing")).toBeNull()
+    expect(screen.queryByText("Browser handoff billing")).toBeNull()
+  })
+
+  it("preserves major currency units for $100 monthly plans", () => {
+    mocks.monthlyAmount = 100
+    render(() => <BillingTabContent />)
+    expect(screen.getByText("$100/mo")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Set up Ditto billing for $100/mo" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("$1/mo")).toBeNull()
+  })
+
+  it("renders RevenueCat billing for native iOS", () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = true
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.getByText("RevenueCat billing")).toBeInTheDocument()
+    expect(screen.queryByText("Credit top-up")).toBeNull()
+    expect(screen.queryByText("Browser handoff billing")).toBeNull()
+  })
+
+  it("keeps browser handoff billing for other native platforms", () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = false
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.getByText("Browser handoff billing")).toBeInTheDocument()
+    expect(screen.getByText("Credit top-up")).toBeInTheDocument()
+    expect(screen.queryByText("RevenueCat billing")).toBeNull()
+  })
+
+  it("shows Stripe portal management only when a Stripe customer is present", () => {
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "stripe",
+      cancelAtPeriodEnd: false,
+      planTier: 1,
+      stripeCustomerID: "cus_test",
+      subscriptionStatus: "active",
+    }
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.getByText("Manage subscription")).toBeInTheDocument()
+    expect(screen.queryByText("Managed through Apple")).toBeNull()
+  })
+
+  it("does not open Stripe management for RevenueCat subscriptions on web", () => {
+    mocks.userData = {
+      balance: 5_000_000_000,
+      billingProvider: "revenuecat",
+      cancelAtPeriodEnd: false,
+      planTier: 1,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "active",
+    }
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.getByText("Balance")).toBeInTheDocument()
+    expect(screen.getByText("$5.00")).toBeInTheDocument()
+    expect(screen.getByText("Managed through Apple")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "You chose to manage billing through Apple. Open Ditto on iOS or Apple Subscriptions to make changes to this plan."
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Pro")).toBeNull()
+    expect(screen.queryByText("Manage subscription")).toBeNull()
+    expect(screen.queryByText(/Set up Ditto billing/)).toBeNull()
+  })
+
+  it("shows separate TestFlight billing fields in test environments on web", () => {
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "none",
+      cancelAtPeriodEnd: false,
+      email: "customer@example.com",
+      planTier: 0,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "free",
+      testBalance: 10_000_000_000,
+      testPlanTier: 2,
+      testSubscriptionStatus: "active",
+    }
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.getByText("Free")).toBeInTheDocument()
+    expect(screen.getByText("Balance")).toBeInTheDocument()
+    expect(screen.getByText("$0.00")).toBeInTheDocument()
+    expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
+    expect(screen.getByText("Strong Ditto - TestFlight")).toBeInTheDocument()
+    expect(screen.getByText("Test Balance")).toBeInTheDocument()
+    expect(screen.getByText("$10.00")).toBeInTheDocument()
+    expect(screen.getByText("Managed through Apple")).toBeInTheDocument()
+    expect(screen.queryByText("Pro")).toBeNull()
+    expect(screen.queryByText("Manage subscription")).toBeNull()
+    expect(screen.queryByText(/Set up Ditto billing/)).toBeNull()
+  })
+
+  it("shows TestFlight billing fields for any account in test environments", () => {
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "none",
+      cancelAtPeriodEnd: false,
+      email: "another-customer@example.com",
+      planTier: 0,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "free",
+      testBalance: 20_000_000_000,
+      testPlanTier: 3,
+      testSubscriptionStatus: "active",
+    }
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
+    expect(screen.getByText("Hero Ditto - TestFlight")).toBeInTheDocument()
+    expect(screen.getByText("Test Balance")).toBeInTheDocument()
+    expect(screen.getByText("$20.00")).toBeInTheDocument()
+  })
+
+  it("shows generic TestFlight status when backend tier is missing on web", () => {
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "none",
+      cancelAtPeriodEnd: false,
+      email: "reviewer@omniaura.ai",
+      planTier: 0,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "free",
+      testBalance: 10_000_000_000,
+      testPlanTier: 0,
+      testSubscriptionStatus: "active",
+    }
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
+    expect(screen.getByText("TestFlight")).toBeInTheDocument()
+    expect(screen.queryByText("Strong Ditto - TestFlight")).toBeNull()
+  })
+
+  it("shows top-up-only test balance without TestFlight subscription state on web", () => {
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "none",
+      cancelAtPeriodEnd: false,
+      email: "reviewer@omniaura.ai",
+      planTier: 0,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "free",
+      testBalance: 10_000_000_000,
+      testPlanTier: 0,
+      testSubscriptionStatus: "none",
+    }
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.queryByText("Status - TestFlight")).toBeNull()
+    expect(screen.getByText("Test Balance")).toBeInTheDocument()
+    expect(screen.getByText("$10.00")).toBeInTheDocument()
+    expect(screen.queryByText("Managed through Apple")).toBeNull()
+    expect(screen.getByText("Pro")).toBeInTheDocument()
+  })
+
+  it("hides TestFlight subscription fields in production on web", () => {
+    vi.stubEnv("DEV", false)
+    vi.stubEnv("MODE", "production")
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "none",
+      cancelAtPeriodEnd: false,
+      email: "customer@example.com",
+      planTier: 0,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "free",
+      testBalance: 5_000_000_000,
+      testPlanTier: 1,
+      testSubscriptionStatus: "active",
+    }
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.getByText("Free")).toBeInTheDocument()
+    expect(screen.getByText("Balance")).toBeInTheDocument()
+    expect(screen.getByText("$0.00")).toBeInTheDocument()
+    expect(screen.getByText("Pro")).toBeInTheDocument()
+    expect(screen.getByText(/Set up Ditto billing/)).toBeInTheDocument()
+    expect(screen.queryByText("Managed through Apple")).toBeNull()
+    expect(screen.queryByText("Status - TestFlight")).toBeNull()
+    expect(screen.queryByText("Test Balance")).toBeNull()
+  })
+})

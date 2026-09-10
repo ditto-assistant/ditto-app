@@ -18,6 +18,7 @@ export const GoogleStatusSchema = z.object({
   calendarEnabled: z.boolean(),
   docsEnabled: z.boolean(),
   sheetsEnabled: z.boolean(),
+  driveEnabled: z.boolean().default(false),
   gcpProjectId: z.string().nullable().optional(),
   accounts: z.array(GoogleAccountSchema),
 })
@@ -30,6 +31,7 @@ export interface GoogleSettingsUpdate {
   calendarEnabled?: boolean
   docsEnabled?: boolean
   sheetsEnabled?: boolean
+  driveEnabled?: boolean
   gcpProjectId?: string | null
   googleTokenId?: string | null
 }
@@ -76,14 +78,16 @@ export async function getGoogleAuthURL(
 export async function exchangeGoogleCode(
   userId: string,
   code: string,
-  redirectUri: string
+  redirectUri: string,
+  // Google's echoed `state` — the backend now requires + verifies it (CSRF).
+  state?: string
 ): Promise<void> {
   const res = await fetchWithDittoHeaders(
     `${getAPIBaseURL()}/api/v4/users/${userId}/google/callback`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code, redirectUri }),
+      body: JSON.stringify({ code, redirectUri, state: state ?? "" }),
     }
   )
   if (!res.ok) {

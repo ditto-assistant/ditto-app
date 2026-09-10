@@ -1,5 +1,14 @@
+import { App } from "@capacitor/app"
 import { BookOpen, ExternalLink, Sparkles } from "lucide-solid"
-import { Component, createSignal, For, Show, Suspense } from "solid-js"
+import {
+  Component,
+  createSignal,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+  Suspense,
+} from "solid-js"
 import {
   ALL_VERSIONS_NEWEST_FIRST,
   type VersionEntry,
@@ -14,7 +23,9 @@ import {
 } from "@/components/ui/collapsible"
 import Spinner from "@/components/ui/Spinner"
 import useWhatsNew from "@/hooks/useWhatsNew"
+import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { isNativePlatform } from "@/lib/platform"
 import { version as appVersion } from "../../../../package.json"
 
 const DOCS_URL = "https://heyditto.ai/docs"
@@ -23,6 +34,7 @@ const VersionRow: Component<{
   entry: VersionEntry
   defaultOpen: boolean
 }> = (props) => {
+  const t = useT()
   const [open, setOpen] = createSignal(props.defaultOpen)
   const isCurrent = () => props.entry.version === appVersion
   const LazyComp = props.entry.Component
@@ -43,13 +55,15 @@ const VersionRow: Component<{
     >
       <CollapsibleTrigger
         class="flex w-full items-center justify-between gap-3 rounded-md border border-border bg-background/60 px-4 py-3 text-left text-sm font-medium transition-colors hover:bg-muted/50 data-[expanded]:rounded-b-none data-[expanded]:border-b-0"
-        aria-label={`Release notes for v${props.entry.version}`}
+        aria-label={t(msg("Release notes for v{{version}}"), {
+          version: props.entry.version,
+        })}
       >
         <span class="flex items-center gap-2">
           <span class="font-semibold">v{props.entry.version}</span>
           <Show when={isCurrent()}>
             <span class="rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-              Current
+              <T>Current</T>
             </span>
           </Show>
         </span>
@@ -77,6 +91,28 @@ const VersionRow: Component<{
 
 const AboutTabContent: Component = () => {
   const { openWhatsNew } = useWhatsNew()
+  const [nativeAppVersion, setNativeAppVersion] = createSignal<string | null>(
+    null
+  )
+  let disposed = false
+
+  onMount(() => {
+    if (!isNativePlatform()) return
+
+    void App.getInfo()
+      .then((info) => {
+        if (!disposed && info.version) {
+          setNativeAppVersion(info.version)
+        }
+      })
+      .catch((error) => {
+        console.warn("Failed to load native app version", error)
+      })
+  })
+
+  onCleanup(() => {
+    disposed = true
+  })
 
   const handleDocsClick = () => {
     track("settings", { action: "navigate", context: "about_docs" })
@@ -89,12 +125,24 @@ const AboutTabContent: Component = () => {
   return (
     <div class="space-y-6 px-5 py-5">
       <Card>
-        <CardContent class="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              App version
-            </p>
-            <p class="mt-1 text-lg font-semibold">v{appVersion}</p>
+        <CardContent class="grid gap-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div>
+              <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                <T>Ditto version</T>
+              </p>
+              <p class="mt-1 text-lg font-semibold">v{appVersion}</p>
+            </div>
+            <Show when={nativeAppVersion()}>
+              {(version) => (
+                <div>
+                  <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    <T>App version</T>
+                  </p>
+                  <p class="mt-1 text-lg font-semibold">v{version()}</p>
+                </div>
+              )}
+            </Show>
           </div>
           <Button
             variant="outline"
@@ -103,7 +151,7 @@ const AboutTabContent: Component = () => {
             class="sm:self-center"
           >
             <Sparkles class="mr-2 size-4" />
-            What's new in this version
+            <T>What's new in this version</T>
           </Button>
         </CardContent>
       </Card>
@@ -120,7 +168,9 @@ const AboutTabContent: Component = () => {
             <BookOpen class="size-4" />
           </span>
           <span class="flex flex-col">
-            <span class="font-medium text-foreground">Documentation</span>
+            <span class="font-medium text-foreground">
+              <T>Documentation</T>
+            </span>
             <span class="text-xs text-muted-foreground">heyditto.ai/docs</span>
           </span>
         </span>
@@ -129,9 +179,13 @@ const AboutTabContent: Component = () => {
 
       <section>
         <div class="mb-3 flex items-baseline justify-between">
-          <h3 class="text-sm font-semibold text-foreground">Release notes</h3>
+          <h3 class="text-sm font-semibold text-foreground">
+            <T>Release notes</T>
+          </h3>
           <span class="text-xs text-muted-foreground">
-            {ALL_VERSIONS_NEWEST_FIRST.length} versions
+            <T>
+              <Var>{ALL_VERSIONS_NEWEST_FIRST.length}</Var> versions
+            </T>
           </span>
         </div>
         <div class="space-y-2">

@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun run .codex/hooks/faircopy-stop.ts",
+            "timeout": 30,
+            "statusMessage": "Checking product copy"
+          }
+        ]
+      }
+    ]
+  }
+}

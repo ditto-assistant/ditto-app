@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   ArrowLeft,
+  Check,
   Clock,
   Coins,
   Cpu,
@@ -8,14 +9,18 @@ import {
   StopCircle,
 } from "lucide-solid"
 import { createSignal, For, Show } from "solid-js"
+import { toast } from "sonner-solid"
 import type { AgentWorkflow } from "@/api/agentWorkflows"
 import { isWorkflowRunning } from "@/hooks/useAgentWorkflows"
+import { msg, T, useT, Var } from "@/i18n"
 import { CollapsibleSection, CollapsibleText } from "./CollapsibleSection"
 import { WorkflowStatusBadge } from "./AgentWorkflowCard"
 
 interface AgentWorkflowDetailProps {
   workflow: AgentWorkflow
+  canMutate: boolean
   onBack: () => void
+  onApprove: (workflowId: string) => Promise<void>
   onCancel: (workflowId: string) => Promise<void>
   onSelectJob?: (jobId: string) => void
 }
@@ -40,13 +45,31 @@ function StatCard(props: { label: string; value: string; icon?: any }) {
 }
 
 export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
+  const t = useT()
   const [acting, setActing] = createSignal(false)
   const isRunning = () => isWorkflowRunning(props.workflow.status)
+  const isAwaitingApproval = () => props.workflow.status === "awaiting_approval"
   const plan = () => props.workflow.plan
   const subtasks = () => plan()?.subTasks ?? []
 
+  const handleApprove = async () => {
+    if (!props.canMutate || acting()) return
+    setActing(true)
+    try {
+      await props.onApprove(props.workflow.id)
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : t(msg("Failed to approve workflow"))
+      )
+    } finally {
+      setActing(false)
+    }
+  }
+
   const handleCancel = async () => {
-    if (acting()) return
+    if (!props.canMutate || acting()) return
     setActing(true)
     try {
       await props.onCancel(props.workflow.id)
@@ -70,30 +93,48 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
           <Layers class="h-4 w-4 text-blue-400" />
           <WorkflowStatusBadge status={props.workflow.status} />
           <span class="rounded-md bg-blue-400/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-400">
-            Workflow
+            <T>Workflow</T>
           </span>
         </div>
-        <Show when={isRunning()}>
-          <button
-            type="button"
-            onClick={handleCancel}
-            disabled={acting()}
-            class="flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 text-[11px] font-medium text-amber-400 transition-colors hover:bg-amber-400/20 disabled:opacity-50"
-          >
-            <StopCircle class="h-3.5 w-3.5" />
-            Cancel
-          </button>
-        </Show>
+        <div class="flex items-center gap-1.5">
+          {/* Durable, refresh-proof approve for a workflow stuck awaiting
+              approval — server-backed so it survives a lost chat card. */}
+          <Show when={props.canMutate && isAwaitingApproval()}>
+            <button
+              type="button"
+              onClick={handleApprove}
+              disabled={acting()}
+              class="flex h-8 items-center gap-1.5 rounded-lg border border-green-400/30 bg-green-400/10 px-2.5 text-[11px] font-medium text-green-400 transition-colors hover:bg-green-400/20 disabled:opacity-50"
+            >
+              <Check class="h-3.5 w-3.5" />
+              <T>Approve &amp; run</T>
+            </button>
+          </Show>
+          <Show when={props.canMutate && (isRunning() || isAwaitingApproval())}>
+            <button
+              type="button"
+              onClick={handleCancel}
+              disabled={acting()}
+              class="flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 text-[11px] font-medium text-amber-400 transition-colors hover:bg-amber-400/20 disabled:opacity-50"
+            >
+              <StopCircle class="h-3.5 w-3.5" />
+              <T>Cancel</T>
+            </button>
+          </Show>
+        </div>
       </div>
 
       {/* Goal */}
-      <CollapsibleSection title="Goal" defaultExpanded>
+      <CollapsibleSection title={t(msg("Goal"))} defaultExpanded>
         <CollapsibleText text={props.workflow.goal} />
       </CollapsibleSection>
 
       {/* Plan rationale */}
       <Show when={plan()?.rationale}>
-        <CollapsibleSection title="Plan rationale" defaultExpanded={false}>
+        <CollapsibleSection
+          title={t(msg("Plan rationale"))}
+          defaultExpanded={false}
+        >
           <CollapsibleText text={plan()?.rationale ?? ""} />
         </CollapsibleSection>
       </Show>
@@ -101,7 +142,9 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
       {/* Sub-agents */}
       <Show when={subtasks().length > 0}>
         <CollapsibleSection
-          title={`Sub-agents (${subtasks().length})`}
+          title={t(msg("Sub-agents ({{count}})"), {
+            count: subtasks().length,
+          })}
           defaultExpanded
         >
           <div class="flex flex-col gap-2">
@@ -132,7 +175,12 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
                       </span>
                       <Show when={st.estimate?.costMillicents != null}>
                         <span class="text-[11px] text-muted-foreground">
-                          est. {formatCost(st.estimate?.costMillicents ?? 0)}
+                          <T>
+                            est.{" "}
+                            <Var>
+                              {formatCost(st.estimate?.costMillicents ?? 0)}
+                            </Var>
+                          </T>
                         </span>
                       </Show>
                     </div>
@@ -141,7 +189,9 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
                     </p>
                     <Show when={jobId()}>
                       <p class="mt-1.5 text-[10px] font-mono text-muted-foreground">
-                        job {jobId()?.slice(0, 8)} — click to open
+                        <T>
+                          job <Var>{jobId()?.slice(0, 8)}</Var> — click to open
+                        </T>
                       </p>
                     </Show>
                   </div>
@@ -154,7 +204,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
 
       {/* Synthesis output */}
       <Show when={props.workflow.synthesisOutput}>
-        <CollapsibleSection title="Synthesis" defaultExpanded>
+        <CollapsibleSection title={t(msg("Synthesis"))} defaultExpanded>
           <CollapsibleText text={props.workflow.synthesisOutput ?? ""} />
         </CollapsibleSection>
       </Show>
@@ -164,7 +214,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
         <div class="rounded-xl border border-red-400/20 bg-red-400/5 p-4">
           <div class="flex items-center gap-2 text-[13px] font-medium text-red-400">
             <AlertTriangle class="h-4 w-4" />
-            Error
+            <T>Error</T>
           </div>
           <p class="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-red-300/85">
             {props.workflow.errorMessage}
@@ -174,38 +224,38 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
 
       {/* Usage */}
       <CollapsibleSection
-        title="Usage"
+        title={t(msg("Usage"))}
         defaultExpanded={props.workflow.actualMillicents > 0}
       >
         <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
           <StatCard
             icon={<Coins class="h-3.5 w-3.5" />}
-            label="Est. cost"
+            label={t(msg("Est. cost"))}
             value={formatCost(props.workflow.estimatedMillicents)}
           />
           <StatCard
             icon={<Coins class="h-3.5 w-3.5" />}
-            label="Spent"
+            label={t(msg("Spent"))}
             value={formatCost(props.workflow.actualMillicents)}
           />
           <StatCard
             icon={<Cpu class="h-3.5 w-3.5" />}
-            label="Input tokens"
+            label={t(msg("Input tokens"))}
             value={props.workflow.actualInputTokens.toLocaleString()}
           />
           <StatCard
-            label="Output tokens"
+            label={t(msg("Output tokens"))}
             value={props.workflow.actualOutputTokens.toLocaleString()}
           />
           <StatCard
             icon={<Layers class="h-3.5 w-3.5" />}
-            label="Sub-agents"
+            label={t(msg("Sub-agents"))}
             value={String(props.workflow.jobIds.length)}
           />
           <Show when={props.workflow.approvedAt}>
             <StatCard
               icon={<Clock class="h-3.5 w-3.5" />}
-              label="Approved"
+              label={t(msg("Approved"))}
               value={new Date(
                 props.workflow.approvedAt ?? ""
               ).toLocaleTimeString()}

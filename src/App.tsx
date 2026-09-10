@@ -7,13 +7,25 @@ import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
 import { AuthProvider } from "@/hooks/useAuth"
+import { AppTranslationProvider } from "@/i18n"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
 import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
-import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
+import {
+  applyPlatformClasses,
+  getPlatformInfo,
+  isNativePlatform,
+} from "@/lib/platform"
+import { getToasterLayout } from "@/lib/toasterLayout"
 import { initUpdateService } from "@/lib/updateService"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
+import {
+  evaluateIOSKeyboardState,
+  getEditableElement,
+  MOBILE_KEYBOARD_DISMISSED_EVENT,
+} from "@/lib/iosKeyboardState"
 import { persistOptions, queryClient } from "./lib/queryClient"
 
 // Defer service worker registration to avoid blocking Firebase auth
@@ -47,16 +59,23 @@ const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
   return <ErrorBoundaryWrapper>{props.children}</ErrorBoundaryWrapper>
 }
 
-// Component to handle dynamic toast offset based on PWA vs web and screen size
+// Component to keep top toasts inside the app chrome on native platforms.
 const ToasterWrapper = () => {
   const { isPWA } = getPlatformInfo()
-  const isSmallScreen = window.innerHeight < 700
-  // PWA needs more offset to clear iOS safe area (status bar/notch)
-  const offset = isPWA ? (isSmallScreen ? 120 : 120) : isSmallScreen ? 50 : 50
+  const toasterLayout = getToasterLayout({
+    isNative: isNativePlatform(),
+    isPWA,
+  })
 
   return (
     <Portal mount={getInteractiveOverlayRoot()}>
-      <Toaster position="top-center" closeButton richColors offset={offset} />
+      <Toaster
+        position="top-center"
+        closeButton
+        richColors
+        offset={toasterLayout.offset}
+        style={toasterLayout.style}
+      />
     </Portal>
   )
 }
@@ -88,7 +107,7 @@ function applySnapshotThemeOverride() {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
   const theme = new URL(window.location.href).searchParams.get("snapshotTheme")
   if (theme === "light" || theme === "dark") {
-    localStorage.setItem("ditto-ui-theme", theme)
+    writeStoredAppearance({ ...DEFAULT_APPEARANCE, theme })
   }
 }
 
@@ -108,32 +127,120 @@ function App() {
       const vh = viewportHeight * 0.01
       document.documentElement.style.setProperty("--vh", `${vh}px`)
     }
+    // Android soft-keyboard detection. iOS gets keyboard state from the richer
+    // handler below; Android has no equivalent, so the welcome hero used to stay
+    // pinned (only the compose bar rose). Toggle the same body.kb-open class via
+    // a visualViewport height delta so the home hero collapses up here too.
+    let androidInitialHeight =
+      window.visualViewport?.height ?? window.innerHeight
+    const handleAndroidKeyboard = () => {
+      const vv = window.visualViewport
+      if (!vv) return
+      // Track the tallest stable viewport as the no-keyboard baseline (covers
+      // URL-bar show/hide and rotation without tripping the keyboard threshold).
+      if (vv.height > androidInitialHeight) androidInitialHeight = vv.height
+      const keyboardHeight = androidInitialHeight - vv.height
+      const isKeyboardOpen = keyboardHeight > 150
+      document.documentElement.style.setProperty(
+        "--keyboard-height",
+        isKeyboardOpen ? `${keyboardHeight}px` : "0px"
+      )
+      document.body.classList.toggle("kb-open", isKeyboardOpen)
+    }
     if (isAndroid) {
       updateHeight()
       timeoutId = setTimeout(updateHeight, 500) // After-update hack
       window.addEventListener("resize", updateHeight)
       window.addEventListener("orientationchange", updateHeight)
       window.visualViewport?.addEventListener("resize", updateHeight)
+      window.visualViewport?.addEventListener("resize", handleAndroidKeyboard)
+      window.addEventListener("orientationchange", handleAndroidKeyboard)
     }
 
     // --- iOS keyboard handling ---
-    // Detects keyboard open/close for CSS targeting (ios-keyboard-open class)
-    let initialHeight = window.visualViewport?.height ?? 0
+    // Detects keyboard open/close for CSS targeting. Gate the compressed state
+    // on editable focus so toolbar/chrome viewport changes do not make the app
+    // behave as if the software keyboard is present.
+    let initialHeight = window.visualViewport?.height ?? window.innerHeight
+    let dismissedKeyboardFocus: HTMLElement | null = null
     const handleKeyboard = () => {
       const vv = window.visualViewport
       if (!vv) return
 
-      const keyboardHeight = initialHeight - vv.height
-      const isKeyboardOpen = keyboardHeight > 150
+      const keyboardState = evaluateIOSKeyboardState({
+        initialHeight,
+        viewportHeight: vv.height,
+        activeElement: document.activeElement,
+        dismissedKeyboardFocus,
+      })
+      initialHeight = keyboardState.nextInitialHeight
+      dismissedKeyboardFocus = keyboardState.dismissedKeyboardFocus
 
       document.documentElement.style.setProperty(
         "--ios-keyboard-height",
-        isKeyboardOpen ? `${keyboardHeight}px` : "0px"
+        keyboardState.isKeyboardOpen
+          ? `${keyboardState.keyboardHeight}px`
+          : "0px"
       )
-      document.body.classList.toggle("ios-keyboard-open", isKeyboardOpen)
+      document.documentElement.style.setProperty(
+        "--ios-visual-viewport-height",
+        `${vv.height}px`
+      )
+      document.documentElement.style.setProperty(
+        "--ios-visual-viewport-offset-top",
+        `${vv.offsetTop}px`
+      )
+      document.body.classList.toggle(
+        "ios-keyboard-open",
+        keyboardState.isKeyboardOpen
+      )
+      // Platform-neutral mirror so cross-platform CSS (e.g. the home/welcome
+      // hero collapsing up) can react to the keyboard without an iOS gate.
+      document.body.classList.toggle("kb-open", keyboardState.isKeyboardOpen)
     }
+
+    const clearKeyboardState = () => {
+      document.documentElement.style.setProperty("--ios-keyboard-height", "0px")
+      document.body.classList.remove("ios-keyboard-open")
+      document.body.classList.remove("kb-open")
+    }
+
+    let keyboardFocusRaf: number | undefined
+    const handleKeyboardAfterFocusChange = () => {
+      if (keyboardFocusRaf !== undefined) {
+        cancelAnimationFrame(keyboardFocusRaf)
+      }
+      keyboardFocusRaf = requestAnimationFrame(() => {
+        keyboardFocusRaf = undefined
+        handleKeyboard()
+      })
+    }
+    const handleKeyboardDismissed = () => {
+      dismissedKeyboardFocus = getEditableElement(document.activeElement)
+      clearKeyboardState()
+      handleKeyboardAfterFocusChange()
+    }
+    const handlePotentialKeyboardReopen = (event: Event) => {
+      if (!dismissedKeyboardFocus) return
+      if (!(event.target instanceof Element)) return
+      if (!getEditableElement(event.target)) return
+      dismissedKeyboardFocus = null
+      handleKeyboardAfterFocusChange()
+    }
+
     if (isIOS && window.visualViewport) {
       window.visualViewport.addEventListener("resize", handleKeyboard)
+      window.visualViewport.addEventListener("scroll", handleKeyboard)
+      window.addEventListener("focusin", handleKeyboard)
+      window.addEventListener("focusout", handleKeyboardAfterFocusChange)
+      window.addEventListener("pointerdown", handlePotentialKeyboardReopen, {
+        capture: true,
+      })
+      window.addEventListener(
+        MOBILE_KEYBOARD_DISMISSED_EVENT,
+        handleKeyboardDismissed
+      )
+      handleKeyboard()
     }
 
     onCleanup(() => {
@@ -142,11 +249,40 @@ function App() {
         window.removeEventListener("resize", updateHeight)
         window.removeEventListener("orientationchange", updateHeight)
         window.visualViewport?.removeEventListener("resize", updateHeight)
+        window.visualViewport?.removeEventListener(
+          "resize",
+          handleAndroidKeyboard
+        )
+        window.removeEventListener("orientationchange", handleAndroidKeyboard)
+        document.body.classList.remove("kb-open")
+        document.documentElement.style.removeProperty("--keyboard-height")
       }
 
       if (isIOS) {
         window.visualViewport?.removeEventListener("resize", handleKeyboard)
+        window.visualViewport?.removeEventListener("scroll", handleKeyboard)
+        window.removeEventListener("focusin", handleKeyboard)
+        window.removeEventListener("focusout", handleKeyboardAfterFocusChange)
+        window.removeEventListener(
+          "pointerdown",
+          handlePotentialKeyboardReopen,
+          { capture: true }
+        )
+        window.removeEventListener(
+          MOBILE_KEYBOARD_DISMISSED_EVENT,
+          handleKeyboardDismissed
+        )
+        if (keyboardFocusRaf !== undefined) {
+          cancelAnimationFrame(keyboardFocusRaf)
+        }
         document.body.classList.remove("ios-keyboard-open")
+        document.documentElement.style.removeProperty("--ios-keyboard-height")
+        document.documentElement.style.removeProperty(
+          "--ios-visual-viewport-height"
+        )
+        document.documentElement.style.removeProperty(
+          "--ios-visual-viewport-offset-top"
+        )
       }
     })
   })
@@ -156,21 +292,23 @@ function App() {
       client={queryClient}
       persistOptions={persistOptions}
     >
-      <AuthProvider>
-        <ThemeProvider>
-          <FontSizeProvider>
-            <ConfirmationDialogProvider>
-              <AppErrorBoundary>
-                <Suspense fallback={<FullScreenSpinner />}>
-                  {isOnboardingEntry ? <OnboardingApp /> : <FullApp />}
-                </Suspense>
-              </AppErrorBoundary>
-              <UpdateNotificationWrapper />
-              <ToasterWrapper />
-            </ConfirmationDialogProvider>
-          </FontSizeProvider>
-        </ThemeProvider>
-      </AuthProvider>
+      <AppTranslationProvider>
+        <AuthProvider>
+          <ThemeProvider>
+            <FontSizeProvider>
+              <ConfirmationDialogProvider>
+                <AppErrorBoundary>
+                  <Suspense fallback={<FullScreenSpinner />}>
+                    {isOnboardingEntry ? <OnboardingApp /> : <FullApp />}
+                  </Suspense>
+                </AppErrorBoundary>
+                <UpdateNotificationWrapper />
+                <ToasterWrapper />
+              </ConfirmationDialogProvider>
+            </FontSizeProvider>
+          </ThemeProvider>
+        </AuthProvider>
+      </AppTranslationProvider>
       <ShowDevtools />
     </PersistQueryClientProvider>
   )

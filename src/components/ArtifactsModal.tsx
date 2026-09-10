@@ -1,5 +1,6 @@
 import { EditorState } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
+import type { User } from "firebase/auth"
 import { html } from "@codemirror/lang-html"
 import { basicSetup } from "codemirror"
 import {
@@ -7,6 +8,7 @@ import {
   ArrowLeft,
   AudioLines,
   BookmarkCheck,
+  Bot,
   Briefcase,
   Check,
   ChevronDown,
@@ -21,7 +23,10 @@ import {
   Folder,
   FolderOpen,
   Globe,
+  Info,
+  Layers,
   Link2,
+  ListFilter,
   Loader2,
   Maximize2,
   Minimize2,
@@ -30,6 +35,7 @@ import {
   Pause,
   PencilLine,
   Play,
+  Plus,
   Redo2,
   RefreshCw,
   Search,
@@ -37,6 +43,7 @@ import {
   SplitSquareHorizontal,
   Trash2,
   Undo2,
+  UploadCloud,
   Volume2,
   Wand2,
   X,
@@ -44,6 +51,7 @@ import {
 import { SiGithub } from "@/lib/brand-icons"
 import {
   type Accessor,
+  batch,
   type Component,
   createEffect,
   createMemo,
@@ -57,16 +65,30 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { Dynamic } from "solid-js/web"
 import { toast } from "sonner-solid"
 import {
   type AgentArtifact,
   type AgentArtifactAttachment,
   type AgentArtifactListResult,
+  type AgentArtifactReadResult,
   AgentArtifactSchema,
   deleteAgentArtifact,
+  deleteAgentProject,
+  listAgentArtifactsPage,
   readAgentArtifact,
 } from "@/api/agentArtifacts"
+import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
+import type {
+  HippiusStorageBucket,
+  HippiusStorageObject,
+  HippiusStorageObjectList,
+  HippiusStorageObjectRead,
+} from "@/api/hippiusStorage"
 import {
+  type AgentJobEvent,
+  approveAgentJob,
+  createDocxEditProposal,
   deleteAgentApp,
   deleteAgentSnapshot,
   redeployAgentApp,
@@ -80,10 +102,17 @@ import {
 } from "@/api/LLM"
 import MessagePartsRenderer from "@/components/chat-message/MessagePartsRenderer"
 import { uploadFile, uploadImage } from "@/api/userContent"
+import type {
+  AgentArtifactShareState,
+  ShareVisibility,
+} from "@/api/artifactShares"
+import ShareVisibilityControl from "@/components/artifacts/ShareVisibilityControl"
 import { DittoHandleForm } from "@/components/DittoHandleForm"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
+import DocxArtifactViewer from "@/components/DocxArtifactViewer"
+import { AgentEventLog } from "@/components/agent-tasks/AgentEventLog"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -100,6 +129,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { RowActionsMenu } from "@/components/artifacts/RowActionsMenu"
+import {
+  type ArtifactDetailsData,
+  ArtifactDetailsDialog,
+} from "@/components/artifacts/ArtifactDetailsDialog"
+import { SmartNameArtifactButton } from "@/components/artifacts/SmartNameArtifactButton"
+import { RenameArtifactDialog } from "@/components/artifacts/RenameArtifactDialog"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
@@ -108,12 +144,14 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { DITTO_AVATAR } from "@/constants"
+import { msg, Plural, T, useT, Var } from "@/i18n"
 import {
   type AgentArtifactListFilters,
   ALL_AGENT_ARTIFACTS_ID,
   useAgentArtifactRead,
   useAgentArtifactShare,
   useAgentArtifactsInfinite,
+  useAgentProjects,
   useCreateAgentArtifact,
   useDeleteAgentArtifact,
   usePublishAgentArtifactShare,
@@ -121,6 +159,13 @@ import {
   useUnpublishAgentArtifactShare,
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
+import {
+  useAdoptHippiusStorageObject,
+  useDeleteHippiusStorageObject,
+  useHippiusStorage,
+  useHippiusStorageObjects,
+  useReadHippiusStorageObject,
+} from "@/hooks/useHippiusStorage"
 import {
   clearArtifactViewerRequest,
   requestArtifactWorkspaceMode,
@@ -131,15 +176,98 @@ import {
   setRequestedEditWithDitto,
   useArtifactViewer,
 } from "@/hooks/useArtifactViewer"
+import {
+  type ActiveGraphState,
+  type ActiveGraphTarget,
+  activeGraphTargetMatches,
+  useActiveGraphKgID,
+  useActiveGraphState,
+  writableActiveGraphTarget,
+} from "@/hooks/useActiveGraph"
+import {
+  activeShareOwnerHandle,
+  requiresPersonalShareHandle,
+} from "@/components/artifacts/artifactShareScope"
+import {
+  ARTIFACT_MOVE_MIME,
+  artifactMoveDestinationPath,
+  type ArtifactMovePayload,
+  artifactPathAfterFolderMove,
+  decodeArtifactMovePayload,
+  encodeArtifactMovePayload,
+  invalidFolderMoveReason,
+} from "@/lib/artifactMove"
+
+export function artifactProjectActionAvailability(
+  graph: Pick<ActiveGraphState, "ready" | "canWrite">
+) {
+  const enabled = graph.ready && graph.canWrite
+  return {
+    newDocument: enabled,
+    rename: enabled,
+    delete: enabled,
+    publish: enabled,
+    takeOffline: enabled,
+    localEditor: enabled,
+    fileAssistant: enabled,
+  }
+}
+
+export function artifactRenameControlVisible(
+  actions: ReturnType<typeof artifactProjectActionAvailability>
+) {
+  return actions.rename
+}
+
+export function artifactAssistantComposerDisabled(
+  actions: ReturnType<typeof artifactProjectActionAvailability>,
+  busy: boolean
+) {
+  return !actions.fileAssistant || busy
+}
+
+export function resolvedArtifactReadKG(kgID: string | undefined): string {
+  if (kgID === undefined) {
+    throw new Error(
+      "Wait for the active workspace to load before opening files."
+    )
+  }
+  return kgID
+}
+
+export function selectedDocxTaskID(
+  selectedArtifactID: string | null,
+  artifact: AgentArtifact | null
+): string | undefined {
+  if (
+    !selectedArtifactID ||
+    !artifact ||
+    artifact.id !== selectedArtifactID ||
+    !isDocxArtifact(artifact)
+  ) {
+    return undefined
+  }
+  return artifact.jobID?.trim() || undefined
+}
 import { useAuth } from "@/hooks/useAuth"
+import {
+  invalidateAgentJobScope,
+  useAgentJobDetail,
+  useAgentJobEvents,
+} from "@/hooks/useAgentJobs"
+import { useFeature } from "@/hooks/useFeatures"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { FolderMergeSuggestionsBanner } from "@/components/FolderMergeSuggestions"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
+import { suppressNextAgentTaskAutoOpen } from "@/lib/agentTaskAutoOpen"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { queryClient } from "@/lib/queryClient"
 import { setArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
@@ -155,18 +283,28 @@ import {
   artifactViewerCapabilities,
   isAudioArtifact,
   isBookmarkArtifact,
+  isCsvArtifact,
+  isDocxArtifact,
   isGeneratedPdfArtifact,
   isHtmlArtifact,
+  isHtmlWrappedArtifact,
   isImageArtifact,
   isMarkdownArtifact,
   isPdfArtifact,
 } from "@/lib/artifactTypes"
+import {
+  csvColumnCount,
+  extractCsvBody,
+  parseCsv,
+  stringifyCsv,
+} from "@/lib/csvUtils"
 import {
   type ArtifactEditHistory,
   type ArtifactEditSnapshot,
   canRedoArtifactEdit,
   canUndoArtifactEdit,
   clearArtifactEditRedo,
+  createArtifactConflictReloadHistory,
   createArtifactEditHistory,
   pushArtifactEditSnapshot,
   redoArtifactEdit,
@@ -183,9 +321,11 @@ import {
 } from "@/lib/artifactStructuredEdit"
 import {
   type ArtifactWorkspaceFilter as ArtifactFilter,
+  artifactWorkspaceGraphScope,
   type ArtifactWorkspaceState,
   artifactWorkspaceStateEquals,
   artifactWorkspaceStateKey,
+  canPersistArtifactWorkspaceState,
   defaultArtifactWorkspaceState,
   normalizeArtifactWorkspaceState,
   readArtifactWorkspaceStates,
@@ -194,6 +334,12 @@ import {
   writeArtifactWorkspaceStates,
 } from "@/lib/artifactWorkspaceState"
 import { parseDittoLink } from "@/lib/ditto-links"
+import {
+  artifactFileType,
+  collectDroppedArtifactFiles,
+  fileToBase64,
+} from "@/lib/artifactDrop"
+import { encodeValidatedDocxFileInWorker } from "@/lib/docxImport"
 import {
   decodeEscapedSafeMarkdownHtml,
   renderDittoLinkButton,
@@ -205,18 +351,34 @@ import { formatMediaTime } from "@/lib/time"
 import {
   cn,
   isAudioFile,
+  isDocxFile,
   isImageFile,
   isMarkdownFile,
   isPDFFile,
   validateFileSizeCallback,
 } from "@/lib/utils"
+import { CompactionsList } from "@/components/artifacts/CompactionsList"
+import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
+import {
+  DOCX_CONTENT_TYPE,
+  getDocxSession,
+  validateDocxFileAsync,
+  validateDocxFilename,
+} from "@/lib/docx"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 
-type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
+export type SavedItem = {
+  id: string
+  artifact: AgentArtifact
+  timestamp: number
+}
+type ArtifactSourceFilter = "all" | "generated" | "uploaded"
 type ArtifactFolderTarget = {
   path: string
   agentId?: string | null
 }
+const dataTransferHasArtifactMoveType = (transfer: DataTransfer | null) =>
+  Array.from(transfer?.types ?? []).includes(ARTIFACT_MOVE_MIME)
 type NewDocumentPathSuggestion = {
   path: string
   label: string
@@ -228,7 +390,61 @@ type PendingArtifactAssistantEdit = {
   submittedRevision: number
   nextContent: string
   changes: string[]
+  recoveredConflict: boolean
 }
+
+export type ArtifactSaveOutcome =
+  | {
+      status: "saved"
+      artifactId: string
+      kgID: string
+      previousRevision: number
+      revision: number
+    }
+  | { status: "conflict"; artifactId: string; kgID: string; revision: number }
+  | { status: "skipped"; reason: string }
+
+export type ArtifactAssistantApplyOutcome =
+  | ({ status: "applied" } & Omit<
+      Extract<ArtifactSaveOutcome, { status: "saved" }>,
+      "status"
+    >)
+  | Exclude<ArtifactSaveOutcome, { status: "saved" }>
+
+export const classifyArtifactEditPlanRecovery = (
+  toolOutputs: string[],
+  submittedRevision: number,
+  planBaseRevision: number
+): "clean" | "recovered" | "unsafe-stale" => {
+  const sawRevisionConflict = toolOutputs.some((output) =>
+    /(?:"code"\s*:\s*"revision_conflict"|\brevision_conflict\b)/.test(output)
+  )
+  if (planBaseRevision !== submittedRevision) return "unsafe-stale"
+  return sawRevisionConflict ? "recovered" : "clean"
+}
+
+export const artifactAssistantApplyMessage = (
+  outcome: ArtifactAssistantApplyOutcome,
+  recoveredConflict: boolean
+) => {
+  if (outcome.status === "applied") {
+    return recoveredConflict
+      ? `Applied after refreshing revision ${outcome.previousRevision}; saved as revision ${outcome.revision}.`
+      : `Applied those changes (revision ${outcome.previousRevision} → ${outcome.revision}).`
+  }
+  if (outcome.status === "conflict") {
+    return "The file changed before the edit could be saved. Your draft is preserved; review the conflict before trying again."
+  }
+  return "Those changes were not applied because the file changed. Refresh and review a new proposal."
+}
+
+export const artifactAssistantApplyResolution = (
+  outcome: ArtifactAssistantApplyOutcome,
+  recoveredConflict: boolean
+) => ({
+  clearPending: outcome.status === "applied",
+  message: artifactAssistantApplyMessage(outcome, recoveredConflict),
+})
 type GeneratedPdfSourceRewrite = {
   artifactId: string
   baseRevision: number
@@ -243,7 +459,7 @@ type ArtifactAssistantMessage = {
 type UploadedArtifactAssistantDocument = {
   url: string
   originalFilename: string
-  contentType: "application/pdf" | "text/markdown"
+  contentType: "application/pdf" | "text/markdown" | typeof DOCX_CONTENT_TYPE
 }
 
 const isMarkdownContentType = (contentType: string) => {
@@ -254,44 +470,82 @@ const isMarkdownContentType = (contentType: string) => {
 const artifactAssistantDocumentContentTypeFor = (
   file: File,
   responseContentType: string
-): UploadedArtifactAssistantDocument["contentType"] =>
-  isMarkdownContentType(responseContentType) || isMarkdownFile(file)
+): UploadedArtifactAssistantDocument["contentType"] => {
+  if (isDocxFile(file)) return DOCX_CONTENT_TYPE
+  return isMarkdownContentType(responseContentType) || isMarkdownFile(file)
     ? "text/markdown"
     : "application/pdf"
+}
 
 const formatArtifactAssistantPasteFilename = (date = new Date()) => {
   const pad = (value: number) => String(value).padStart(2, "0")
   return `pasted-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.md`
 }
 
-type ArtifactTreeNode =
+export type ArtifactTreeNode =
   | {
       type: "folder"
       id: string
       name: string
       path: string
       canonicalPath: string
+      /** Set when exactly one agent contributed to this folder. */
       agentId?: string
+      /** Every agent that contributed at least one file under this folder. */
+      agentIds?: string[]
       count: number
       children: ArtifactTreeNode[]
     }
   | { type: "file"; id: string; item: SavedItem }
 
 const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
-  { id: "all", label: "All" },
-  { id: "projects", label: "Projects" },
-  { id: "markdown", label: "Docs" },
-  { id: "image_generation", label: "Images" },
-  { id: "audio", label: "Audio" },
-  { id: "bookmark", label: "Bookmarks" },
+  { id: "markdown", label: msg("Docs") },
+  { id: "projects", label: msg("Projects") },
+  { id: "image_generation", label: msg("Images") },
+  { id: "audio", label: msg("Audio") },
+  { id: "bookmark", label: msg("Pinned") },
+  { id: "compactions", label: msg("Compactions") },
+]
+
+const sourceFilterOptions: Array<{
+  id: ArtifactSourceFilter
+  label: string
+  description: string
+}> = [
+  {
+    id: "all",
+    label: msg("All files"),
+    description: msg("Show generated and uploaded files."),
+  },
+  {
+    id: "generated",
+    label: msg("Generated"),
+    description: msg("Show files created by Ditto."),
+  },
+  {
+    id: "uploaded",
+    label: msg("Uploaded"),
+    description: msg("Show files you added."),
+  },
 ]
 
 const flatArtifactFilters = new Set<ArtifactFilter>([
-  "all",
   "image_generation",
   "audio",
   "projects",
+  "compactions",
 ])
+
+export const shouldUseFlatArtifactList = (filter: ArtifactFilter) =>
+  flatArtifactFilters.has(filter)
+
+export const artifactForStableViewerMount = (
+  mountArtifact: AgentArtifact,
+  liveArtifact: AgentArtifact | null
+) =>
+  isDocxArtifact(mountArtifact) && liveArtifact?.id === mountArtifact.id
+    ? liveArtifact
+    : mountArtifact
 
 const artifactAutosaveDelayMs = 900
 const artifactAutosaveIdleTimeoutMs = 500
@@ -299,9 +553,9 @@ const artifactAutosaveIdleTimeoutMs = 500
 const shortcutLabels = () => {
   const { isMac } = getPlatformInfo()
   return {
-    newDoc: isMac ? "New doc ⌘N" : "New doc Ctrl+N",
-    undo: isMac ? "Undo ⌘Z" : "Undo Ctrl+Z",
-    redo: isMac ? "Redo ⇧⌘Z" : "Redo Ctrl+Y",
+    newDoc: isMac ? msg("New doc ⌘N") : msg("New doc Ctrl+N"),
+    undo: isMac ? msg("Undo ⌘Z") : msg("Undo Ctrl+Z"),
+    redo: isMac ? msg("Redo ⇧⌘Z") : msg("Redo Ctrl+Y"),
   }
 }
 
@@ -322,6 +576,9 @@ const timestampValue = (value: string | Date) => {
   const timestamp = date.getTime()
   return Number.isNaN(timestamp) ? 0 : timestamp
 }
+
+const hippiusBucketLabel = (bucket: HippiusStorageBucket) =>
+  bucket.name?.trim() || bucket.bucket || "Hippius bucket"
 
 const scheduleIdleTask = (callback: () => void) => {
   if (typeof window === "undefined") return () => {}
@@ -358,6 +615,30 @@ const draftSignatureFor = (
     content,
   })
 
+export const reconcileArtifactEditorRead = (input: {
+  artifactChanged: boolean
+  draftSourceSignature: string
+  currentDraftSignature: string
+  nextSourceSignature: string
+  currentBaseRevision: number
+  nextRevision: number
+}) => {
+  const hasLocalDraftChanges =
+    !input.artifactChanged &&
+    !!input.draftSourceSignature &&
+    input.currentDraftSignature !== input.draftSourceSignature
+  const preserveLocalDraft =
+    hasLocalDraftChanges &&
+    input.currentDraftSignature !== input.nextSourceSignature
+  return {
+    hasLocalDraftChanges,
+    preserveLocalDraft,
+    baseRevision: preserveLocalDraft
+      ? input.currentBaseRevision
+      : input.nextRevision,
+  }
+}
+
 function extractHtmlFromCodeBlock(content: string): string {
   const match = content.match(/^```html?\s*\n([\s\S]*?)\n```\s*$/m)
   return match ? match[1] : content
@@ -381,6 +662,7 @@ interface ProjectGroup {
   fileCount: number
   created: string
   serviceUrl: string
+  hasBackend: boolean
   entrypointArtifact: AgentArtifact | undefined
 }
 
@@ -427,6 +709,10 @@ export function groupArtifactsByProject(
     let projectType = "app"
     let projectRepos: string[] = []
 
+    // Only treat folders as projects when the artifact has explicit project
+    // metadata set by the agent runner. Bare folders (e.g. "research/",
+    // "apps/") with no projectDir metadata are just artifact directories
+    // and should NOT appear in the Projects tab.
     if (meta?.projectDir) {
       dir = meta.projectDir as string
       projectName = (meta.project as string) || dir
@@ -436,23 +722,6 @@ export function groupArtifactsByProject(
       projectType = (meta.projectType as string) || "app"
       if (Array.isArray(meta.repos)) {
         projectRepos = meta.repos as string[]
-      }
-    } else {
-      // Fallback: detect from path — if path has a folder (e.g. "my-project/file.md")
-      // Exclude system folders that aren't real projects
-      const systemFolders = new Set([
-        "messages",
-        "bookmarks",
-        "notes",
-        "memories",
-        "docs",
-        "workspace",
-        "generated-images",
-      ])
-      const parts = artifact.path.split("/")
-      if (parts.length >= 2 && !systemFolders.has(parts[0].toLowerCase())) {
-        dir = parts[0]
-        projectName = dir
       }
     }
 
@@ -475,10 +744,12 @@ export function groupArtifactsByProject(
         repos: projectRepos,
         projectDir: dir,
         agentId: groupAgentId,
-        folderKey: artifactFolderId(dir, groupAgentId),
+        // Docs-tree folder ids are unscoped (folders merge across agents).
+        folderKey: artifactFolderId(dir),
         fileCount: 0,
         created: projectCreated || artifact.createdAt || "",
         serviceUrl: "",
+        hasBackend: false,
         entrypointArtifact: undefined,
       }
       groups.set(groupKey, group)
@@ -486,6 +757,10 @@ export function groupArtifactsByProject(
     group.fileCount++
     if (!group.serviceUrl && meta?.serviceUrl) {
       group.serviceUrl = meta.serviceUrl as string
+    }
+    const fname = artifact.path.split("/").pop()?.toLowerCase() || ""
+    if (fname === "server.py" || fname === "server.py.md") {
+      group.hasBackend = true
     }
 
     // Match entrypoint artifact
@@ -537,6 +812,15 @@ const getArtifactOpenURL = (
   attachment?.previewURL ||
   ""
 
+const safeExternalOpenURL = (value: string) => {
+  try {
+    const url = new URL(value, window.location.origin)
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : ""
+  } catch {
+    return ""
+  }
+}
+
 const getAttachmentPreviewURL = (attachment?: AgentArtifactAttachment | null) =>
   attachment?.previewURL || attachment?.url || attachment?.fileURL || ""
 
@@ -563,8 +847,39 @@ const canDownloadMarkdownArtifact = (
   content?: string
 ) => artifactActionCapabilities(artifact, { content }).canDownloadMarkdown
 
+const canDownloadCsvArtifact = (artifact: AgentArtifact, content?: string) =>
+  artifactActionCapabilities(artifact, { content }).canDownloadCsv
+
 const canPublishArtifact = (artifact: AgentArtifact) =>
   artifactActionCapabilities(artifact).canPublish
+
+const isAppProjectArtifact = (artifact: AgentArtifact) => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  return meta?.projectType === "app"
+}
+
+const projectDirForArtifact = (artifact: AgentArtifact) => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  return typeof meta?.projectDir === "string" ? meta.projectDir.trim() : ""
+}
+
+export const isProjectArtifactFile = (artifact: AgentArtifact) =>
+  projectDirForArtifact(artifact).length > 0
+
+export const shouldShowArtifactInDocsTab = (artifact: AgentArtifact) =>
+  !isProjectArtifactFile(artifact) &&
+  (isMarkdownArtifact(artifact) ||
+    isHtmlArtifact(artifact) ||
+    isPdfArtifact(artifact) ||
+    isDocxArtifact(artifact) ||
+    (artifact.artifactType === "attachment" &&
+      !isImageArtifact(artifact) &&
+      !isAudioArtifact(artifact)))
+
+const appProjectName = (artifact: AgentArtifact) => {
+  const meta = artifact.metadata as Record<string, unknown> | undefined
+  return (meta?.project as string) || (meta?.projectDir as string) || ""
+}
 
 type DeployableArtifactProjectTarget = {
   projectDir: string
@@ -593,6 +908,7 @@ const getArtifactIcon = (artifact: AgentArtifact) => {
     return BookmarkCheck
   if (isAudioArtifact(artifact)) return Volume2
   if (isImageArtifact(artifact)) return FileImage
+  if (isDocxArtifact(artifact)) return FileText
   if (artifact.fileType === "markdown") return FileText
   return File
 }
@@ -603,7 +919,9 @@ const getArtifactKindLabel = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "image_generation") return "Generated image"
   if (isImageArtifact(artifact)) return "Image"
   if (isPdfArtifact(artifact)) return "PDF"
+  if (isDocxArtifact(artifact)) return "Word document"
   if (isAudioArtifact(artifact)) return "Audio"
+  if (isCsvArtifact(artifact)) return "CSV"
   if (artifact.artifactType === "attachment") {
     return artifact.fileType === "markdown"
       ? "Markdown attachment"
@@ -691,6 +1009,21 @@ const artifactDisplayPath = (artifact: AgentArtifact) =>
 const stripMdWrapper = (name: string): string =>
   /\.\w+\.md$/i.test(name) ? name.replace(/\.md$/i, "") : name
 
+const artifactBasename = (path: string): string =>
+  stripMdWrapper(path.slice(path.lastIndexOf("/") + 1))
+
+export const selectProjectEntrypoint = (
+  files: AgentArtifact[],
+  entrypoint: string
+): AgentArtifact | null => {
+  const entrypointBasename = artifactBasename(entrypoint || "index.html")
+  return (
+    files.find((file) => artifactBasename(file.path) === entrypointBasename) ??
+    files.find((file) => artifactBasename(file.path) === "index.html") ??
+    null
+  )
+}
+
 export const buildArtifactTree = (
   items: SavedItem[],
   hiddenRootSegment = "",
@@ -710,7 +1043,11 @@ export const buildArtifactTree = (
   const folders = new Map<string, ArtifactTreeNode & { type: "folder" }>([
     ["", root],
   ])
+  const folderAgents = new Map<string, Set<string>>()
 
+  // Same-named folders from different agents merge into a single node; each
+  // contributing agent is recorded so the row can show provenance and expanded
+  // children render the merged contents (files keep their own agent badge).
   const ensureFolder = (
     parent: ArtifactTreeNode & { type: "folder" },
     name: string,
@@ -718,25 +1055,30 @@ export const buildArtifactTree = (
     agentId?: string
   ) => {
     const path = parent.path ? `${parent.path}/${name}` : name
-    const folderId = artifactFolderId(path, agentId)
-    const folderKey = options.namespaceByAgent
-      ? scopedArtifactGroupKey(agentId, path)
-      : path
-    const existing = folders.get(folderKey)
-    if (existing) return existing
-
-    const folder: ArtifactTreeNode & { type: "folder" } = {
-      type: "folder",
-      id: folderId,
-      name,
-      path,
-      canonicalPath,
-      ...(agentId ? { agentId } : {}),
-      count: 0,
-      children: [],
+    let folder = folders.get(path)
+    if (!folder) {
+      folder = {
+        type: "folder",
+        id: artifactFolderId(path),
+        name,
+        path,
+        canonicalPath,
+        count: 0,
+        children: [],
+      }
+      folders.set(path, folder)
+      parent.children.push(folder)
     }
-    folders.set(folderKey, folder)
-    parent.children.push(folder)
+    if (agentId) {
+      let agents = folderAgents.get(path)
+      if (!agents) {
+        agents = new Set()
+        folderAgents.set(path, agents)
+      }
+      agents.add(agentId)
+      folder.agentIds = [...agents]
+      folder.agentId = agents.size === 1 ? agentId : undefined
+    }
     return folder
   }
 
@@ -766,6 +1108,27 @@ export const buildArtifactTree = (
     parent.children.push({ type: "file", id: item.id, item })
   }
 
+  // Deeply nested single-child chains (e.g. messages/<id>/input-1/<file>)
+  // collapse bottom-up: a NESTED folder whose only content is one file
+  // resolves to the file itself, so the file surfaces at the highest useful
+  // level. Top-level folders (depth 0) are kept so the root stays organized.
+  const resolveSoloFiles = (
+    nodes: ArtifactTreeNode[],
+    depth: number
+  ): ArtifactTreeNode[] =>
+    nodes.map((node) => {
+      if (node.type !== "folder") return node
+      node.children = resolveSoloFiles(node.children, depth + 1)
+      if (
+        depth >= 1 &&
+        node.children.length === 1 &&
+        node.children[0].type === "file"
+      ) {
+        return node.children[0]
+      }
+      return node
+    })
+
   const sortChildren = (nodes: ArtifactTreeNode[]) => {
     nodes.sort((a, b) => {
       if (a.type !== b.type) return a.type === "folder" ? -1 : 1
@@ -783,6 +1146,7 @@ export const buildArtifactTree = (
     }
   }
 
+  root.children = resolveSoloFiles(root.children, 0)
   sortChildren(root.children)
   return root.children
 }
@@ -1410,6 +1774,146 @@ const makeEmptyEditableElement = (tagName: string) => {
   return element
 }
 
+// Chromium inherits the active contenteditable block when it pastes plain
+// multiline text. After Cmd+A in a heading, that turns every pasted line into
+// another heading. Parse the clipboard as Markdown and splice top-level blocks
+// explicitly so the editor DOM and saved Markdown keep the same structure.
+export const insertMarkdownPaste = (
+  root: HTMLElement,
+  markdown: string
+): boolean => {
+  if (typeof window === "undefined" || markdown === "") return false
+  const selection = window.getSelection()
+  if (!selection?.rangeCount) return false
+  const range = selection.getRangeAt(0)
+  if (
+    !root.contains(range.startContainer) ||
+    !root.contains(range.endContainer)
+  ) {
+    return false
+  }
+
+  const template = document.createElement("template")
+  template.innerHTML = markdownToEditableHtml(markdown)
+  const pastedNodes = Array.from(template.content.childNodes)
+  if (pastedNodes.length === 0) return false
+
+  const fragmentHasContent = (fragment: DocumentFragment) => {
+    const container = document.createElement("div")
+    container.append(fragment.cloneNode(true))
+    return (
+      (container.textContent ?? "")
+        .replaceAll(inlineCaretBoundaryText, "")
+        .trim() !== "" ||
+      !!container.querySelector(
+        "figure,img,hr,table,input,pre,code,[data-markdown-link]"
+      )
+    )
+  }
+
+  const wholeEditorRange = document.createRange()
+  wholeEditorRange.selectNodeContents(root)
+  const beforeSelection = wholeEditorRange.cloneRange()
+  beforeSelection.setEnd(range.startContainer, range.startOffset)
+  const afterSelection = wholeEditorRange.cloneRange()
+  afterSelection.setStart(range.endContainer, range.endOffset)
+  const replacesEverything =
+    !fragmentHasContent(beforeSelection.cloneContents()) &&
+    !fragmentHasContent(afterSelection.cloneContents())
+
+  const lastPastedNode = pastedNodes.at(-1) ?? null
+  if (replacesEverything) {
+    root.replaceChildren(...pastedNodes)
+  } else if (range.startContainer === root && range.endContainer === root) {
+    range.deleteContents()
+    range.insertNode(template.content)
+  } else {
+    const topLevelChild = (node: Node) => {
+      let current: Node | null = node
+      while (current?.parentNode && current.parentNode !== root) {
+        current = current.parentNode
+      }
+      return current?.parentNode === root ? current : null
+    }
+    const startBlock = topLevelChild(range.startContainer)
+    const endBlock = topLevelChild(range.endContainer)
+    if (!(startBlock instanceof Element) || !(endBlock instanceof Element)) {
+      return false
+    }
+
+    const beforeBlockRange = document.createRange()
+    beforeBlockRange.selectNodeContents(startBlock)
+    beforeBlockRange.setEnd(range.startContainer, range.startOffset)
+    const beforeBlock = startBlock.cloneNode(false)
+    beforeBlock.appendChild(beforeBlockRange.cloneContents())
+
+    const afterBlockRange = document.createRange()
+    afterBlockRange.selectNodeContents(endBlock)
+    afterBlockRange.setStart(range.endContainer, range.endOffset)
+    const afterBlock = endBlock.cloneNode(false)
+    afterBlock.appendChild(afterBlockRange.cloneContents())
+
+    const selectedTopLevelNodes: Node[] = []
+    let selectedNode: Node | null = startBlock
+    while (selectedNode) {
+      selectedTopLevelNodes.push(selectedNode)
+      if (selectedNode === endBlock) break
+      selectedNode = selectedNode.nextSibling
+    }
+    if (selectedTopLevelNodes.at(-1) !== endBlock) return false
+
+    const replacementNodes: Node[] = []
+    const beforeFragment = document.createDocumentFragment()
+    beforeFragment.append(beforeBlock)
+    if (fragmentHasContent(beforeFragment)) replacementNodes.push(beforeBlock)
+    replacementNodes.push(...pastedNodes)
+    const afterFragment = document.createDocumentFragment()
+    afterFragment.append(afterBlock)
+    if (fragmentHasContent(afterFragment)) replacementNodes.push(afterBlock)
+
+    for (const node of replacementNodes) root.insertBefore(node, startBlock)
+    for (const node of selectedTopLevelNodes) root.removeChild(node)
+  }
+
+  if (lastPastedNode?.isConnected) {
+    const caret = document.createRange()
+    caret.setStartAfter(lastPastedNode)
+    caret.collapse(true)
+    selection.removeAllRanges()
+    selection.addRange(caret)
+  } else {
+    setCaretAtEnd(root)
+  }
+  root.normalize()
+  return true
+}
+
+const markdownPasteBlockPattern =
+  /^(?: {0,3}#{1,6}\s+| {0,3}(?:[-*+] |\d+\. |> ?|```)| {0,3}(?:[-*_][ \t]*){3,}$)/m
+
+const shouldInsertMarkdownPaste = (root: HTMLElement, markdown: string) => {
+  // Keep ordinary one-line paste native inside a paragraph. Multiline/block
+  // Markdown and whole-document replacement need the structured path above.
+  if (/\r?\n/.test(markdown) || markdownPasteBlockPattern.test(markdown)) {
+    return true
+  }
+  if (typeof window === "undefined") return false
+  const selection = window.getSelection()
+  if (!selection?.rangeCount) return false
+  const range = selection.getRangeAt(0)
+  if (
+    !root.contains(range.startContainer) ||
+    !root.contains(range.endContainer)
+  ) {
+    return false
+  }
+  const editorText = (root.textContent ?? "").replaceAll(
+    inlineCaretBoundaryText,
+    ""
+  )
+  return range.toString() === editorText
+}
+
 export const editableElementToMarkdown = (root: HTMLElement) => {
   const blocks: string[] = []
 
@@ -1524,6 +2028,7 @@ const MarkdownWysiwygEditor: Component<{
   resolveArtifactImageURL?: ArtifactImageURLResolver
   loadArtifactImageURL?: ArtifactImageURLLoader
 }> = (props) => {
+  const t = useT()
   const [renderedMarkdown, setRenderedMarkdown] = createSignal("")
   let appliedRestoreToken = props.restoreToken
   let appliedImageHydrationToken = props.imageHydrationToken
@@ -1752,7 +2257,7 @@ const MarkdownWysiwygEditor: Component<{
 
   const showArtifactImageFallback = (
     image: HTMLImageElement,
-    message = "Image artifact preview is unavailable"
+    message = t(msg("Image artifact preview is unavailable"))
   ) => {
     const figure = image.closest<HTMLElement>("figure[data-markdown-image]")
     const fallback = figure?.querySelector<HTMLElement>(
@@ -1788,7 +2293,10 @@ const MarkdownWysiwygEditor: Component<{
         parsed.kind !== "artifact" ||
         !isValidArtifactID(parsed.id)
       ) {
-        showArtifactImageFallback(image, "Image artifact link is invalid")
+        showArtifactImageFallback(
+          image,
+          t(msg("Image artifact link is invalid"))
+        )
         continue
       }
       void props
@@ -1803,7 +2311,7 @@ const MarkdownWysiwygEditor: Component<{
           if (!loadedURL) {
             showArtifactImageFallback(
               image,
-              "Image artifact preview is unavailable"
+              t(msg("Image artifact preview is unavailable"))
             )
             return
           }
@@ -1812,7 +2320,7 @@ const MarkdownWysiwygEditor: Component<{
         .catch(() => {
           showArtifactImageFallback(
             image,
-            "Image artifact preview is unavailable"
+            t(msg("Image artifact preview is unavailable"))
           )
         })
     }
@@ -1884,6 +2392,16 @@ const MarkdownWysiwygEditor: Component<{
     props.setContent(nextContent)
   }
 
+  const handleMarkdownPaste = (event: ClipboardEvent) => {
+    if (!editorRef || !props.canEdit) return
+    const markdown = event.clipboardData?.getData("text/plain") ?? ""
+    if (!markdown || !shouldInsertMarkdownPaste(editorRef, markdown)) return
+    if (!insertMarkdownPaste(editorRef, markdown)) return
+    event.preventDefault()
+    hydrateArtifactImages()
+    syncFromEditor()
+  }
+
   return (
     <div
       class="flex h-full min-h-0 cursor-text flex-col overflow-auto overscroll-contain bg-background px-5 pb-40 pt-4 sm:px-8 sm:pb-44 sm:pt-6"
@@ -1896,9 +2414,10 @@ const MarkdownWysiwygEditor: Component<{
         ref={editorRef}
         contentEditable={props.canEdit}
         role="textbox"
-        aria-label="Markdown artifact content"
+        aria-label={t(msg("Markdown artifact content"))}
         aria-multiline="true"
         spellcheck={true}
+        onPaste={handleMarkdownPaste}
         onInput={() => {
           if (applyMarkdownInputShortcut()) return
           if (applyInlineMarkdownShortcut()) return
@@ -1949,14 +2468,7 @@ const MarkdownWysiwygEditor: Component<{
         onKeyDown={(event) => {
           if (applyMarkdownShortcut(event)) return
           if (exitStructuredBlock(event)) return
-          if (
-            event.key.toLowerCase() === "s" &&
-            (event.metaKey || event.ctrlKey)
-          ) {
-            event.preventDefault()
-            syncFromEditor()
-            void props.onSave()
-          }
+          handleArtifactSaveShortcut(event, syncFromEditor, props.onSave)
         }}
         class={cn(
           "artifact-markdown-preview mx-auto min-h-full w-full max-w-3xl flex-1 cursor-text text-sm leading-6 outline-none after:block after:h-40 after:content-[''] lg:max-w-none sm:after:h-44",
@@ -1972,9 +2484,64 @@ const MarkdownWysiwygEditor: Component<{
   )
 }
 
+export const handleArtifactSaveShortcut = (
+  event: Pick<
+    KeyboardEvent,
+    "key" | "metaKey" | "ctrlKey" | "altKey" | "preventDefault"
+  >,
+  syncDraft: () => void,
+  save: () => void | Promise<void>
+): boolean => {
+  if (
+    event.altKey ||
+    event.key.toLowerCase() !== "s" ||
+    (!event.metaKey && !event.ctrlKey)
+  ) {
+    return false
+  }
+  event.preventDefault()
+  syncDraft()
+  void save()
+  return true
+}
+
+type ArtifactAssistantSubmissionContext = {
+  artifact: AgentArtifact
+  attachment?: AgentArtifactAttachment
+  target: ActiveGraphTarget
+  accountVersion: number
+  user: User
+}
+
+type ArtifactAssistantAttachmentFiles = {
+  images: File[]
+  documents: File[]
+  audios: File[]
+}
+
+export async function runArtifactAssistantSubmission<TContext, TAttachments>({
+  captureContext,
+  upload,
+  contextStillActive,
+  submit,
+}: {
+  captureContext: () => TContext | null
+  upload: (context: TContext) => Promise<TAttachments>
+  contextStillActive: (context: TContext) => boolean
+  submit: (context: TContext, attachments: TAttachments) => Promise<void>
+}): Promise<"submitted" | "unavailable" | "stale"> {
+  const context = captureContext()
+  if (!context) return "unavailable"
+  const attachments = await upload(context)
+  if (!contextStillActive(context)) return "stale"
+  await submit(context, attachments)
+  return "submitted"
+}
+
 const ArtifactChatBox: Component<{
   disabled: boolean
   isBusy: boolean
+  writeScopeKey: string
   compact?: boolean
   hasUnread?: boolean
   onOpenHistory?: () => void
@@ -1982,17 +2549,27 @@ const ArtifactChatBox: Component<{
   toggleComposerIcon?: JSX.Element
   toggleComposerLabel?: string
   toggleComposerTooltip?: string
+  selectedText?: string
+  onClearSelectedText?: () => void
+  captureSubmissionContext: () => ArtifactAssistantSubmissionContext | null
+  submissionContextStillActive: (
+    context: ArtifactAssistantSubmissionContext
+  ) => boolean
   onSubmit: (
     instruction: string,
-    attachments?: PromptV2Content[]
+    attachments: PromptV2Content[],
+    context: ArtifactAssistantSubmissionContext
   ) => Promise<void>
 }> = (props) => {
+  const t = useT()
+  const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const [instruction, setInstruction] = createSignal("")
   const [images, setImages] = createSignal<File[]>([])
   const [documents, setDocuments] = createSignal<File[]>([])
   const [audios, setAudios] = createSignal<File[]>([])
   const [isUploading, setIsUploading] = createSignal(false)
   const [uploadLabel, setUploadLabel] = createSignal("")
+  let activeUploadController: AbortController | null = null
   const inputIdPrefix = `artifact-assistant-${Math.random()
     .toString(36)
     .slice(2)}`
@@ -2006,6 +2583,24 @@ const ArtifactChatBox: Component<{
   createEffect(() => {
     const urls = imagePreviewUrls()
     onCleanup(() => urls.forEach((url) => URL.revokeObjectURL(url)))
+  })
+
+  createEffect(
+    on(
+      () => props.writeScopeKey,
+      () => {
+        activeUploadController?.abort(
+          new DOMException("Ditto changed during upload", "AbortError")
+        )
+        activeUploadController = null
+      },
+      { defer: true }
+    )
+  )
+  onCleanup(() => {
+    activeUploadController?.abort(
+      new DOMException("Artifact assistant closed", "AbortError")
+    )
   })
 
   const canSubmit = () =>
@@ -2025,19 +2620,43 @@ const ArtifactChatBox: Component<{
     if (input) input.value = ""
   }
 
-  const addFiles = (files: FileList | File[]) => {
+  const addFiles = async (files: FileList | File[]) => {
     const nextImages: File[] = []
     const nextDocuments: File[] = []
     const nextAudios: File[] = []
     const unsupported: File[] = []
 
-    Array.from(files).forEach((file) => {
-      if (!validateFileSizeCallback(file)) return
+    for (const file of Array.from(files)) {
+      if (!validateFileSizeCallback(file)) continue
+      const wordFormatError = validateDocxFilename(file)
+      if (wordFormatError) {
+        toast.error(wordFormatError)
+        continue
+      }
       if (isImageFile(file)) nextImages.push(file)
-      else if (isPDFFile(file) || isMarkdownFile(file)) nextDocuments.push(file)
-      else if (isAudioFile(file)) nextAudios.push(file)
+      else if (isPDFFile(file) || isMarkdownFile(file) || isDocxFile(file)) {
+        if (isDocxFile(file)) {
+          if (!docxEnabled()) {
+            toast.error(
+              t(
+                msg(
+                  "Word document support is not enabled for this account yet."
+                )
+              )
+            )
+            continue
+          }
+          try {
+            await validateDocxFileAsync(file)
+          } catch (error) {
+            toast.error(getErrorMessage(error))
+            continue
+          }
+        }
+        nextDocuments.push(file)
+      } else if (isAudioFile(file)) nextAudios.push(file)
       else unsupported.push(file)
-    })
+    }
 
     if (nextImages.length > 0)
       setImages((current) => [...current, ...nextImages])
@@ -2047,27 +2666,50 @@ const ArtifactChatBox: Component<{
       setAudios((current) => [...current, ...nextAudios])
     if (unsupported.length > 0) {
       toast.error(
-        `${unsupported.length} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files.`
+        docxEnabled()
+          ? t(
+              msg(
+                "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, DOCX, and audio."
+              ),
+              { count: unsupported.length }
+            )
+          : t(
+              msg(
+                "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, and audio."
+              ),
+              { count: unsupported.length }
+            )
       )
     }
   }
 
-  const uploadAttachments = async (): Promise<PromptV2Content[]> => {
+  const uploadAttachments = async (
+    files: ArtifactAssistantAttachmentFiles,
+    context: ArtifactAssistantSubmissionContext,
+    signal: AbortSignal
+  ): Promise<PromptV2Content[]> => {
     const attachmentInputs: PromptV2Content[] = []
-    if (attachmentCount() === 0) return attachmentInputs
+    if (
+      files.images.length + files.documents.length + files.audios.length ===
+      0
+    )
+      return attachmentInputs
 
     setIsUploading(true)
     try {
-      for (const [index, file] of images().entries()) {
-        setUploadLabel(file.name || `Image ${index + 1}`)
-        const url = await uploadImage(file)
+      for (const [index, file] of files.images.entries()) {
+        setUploadLabel(file.name || t(msg("Image {{n}}"), { n: index + 1 }))
+        const url = await uploadImage(file, { user: context.user, signal })
         if (url instanceof Error) throw url
         attachmentInputs.push({ type: "image", content: url })
       }
 
-      for (const [index, file] of documents().entries()) {
-        setUploadLabel(file.name || `Document ${index + 1}`)
-        const result = await uploadFile(file, "gallery")
+      for (const [index, file] of files.documents.entries()) {
+        setUploadLabel(file.name || t(msg("Document {{n}}"), { n: index + 1 }))
+        const result = await uploadFile(file, "gallery", {
+          user: context.user,
+          signal,
+        })
         if (result instanceof Error) throw result
         attachmentInputs.push({
           type: artifactAssistantDocumentContentTypeFor(
@@ -2079,9 +2721,12 @@ const ArtifactChatBox: Component<{
         })
       }
 
-      for (const [index, file] of audios().entries()) {
-        setUploadLabel(file.name || `Audio ${index + 1}`)
-        const result = await uploadFile(file, "audio")
+      for (const [index, file] of files.audios.entries()) {
+        setUploadLabel(file.name || t(msg("Audio {{n}}"), { n: index + 1 }))
+        const result = await uploadFile(file, "audio", {
+          user: context.user,
+          signal,
+        })
         if (result instanceof Error) throw result
         attachmentInputs.push({
           type: result.contentType as PromptV2Content["type"],
@@ -2100,15 +2745,42 @@ const ArtifactChatBox: Component<{
   const submitInstruction = async () => {
     const value = instruction().trim()
     if (!canSubmit()) return
-    const attachments = await uploadAttachments()
-    setInstruction("")
-    setImages([])
-    setDocuments([])
-    setAudios([])
-    await props.onSubmit(
-      value || "Please use the attached files to help edit this document.",
-      attachments
+    const files = {
+      images: [...images()],
+      documents: [...documents()],
+      audios: [...audios()],
+    }
+    const controller = new AbortController()
+    activeUploadController?.abort(
+      new DOMException("A newer upload started", "AbortError")
     )
+    activeUploadController = controller
+    try {
+      const outcome = await runArtifactAssistantSubmission({
+        captureContext: props.captureSubmissionContext,
+        upload: (context) =>
+          uploadAttachments(files, context, controller.signal),
+        contextStillActive: props.submissionContextStillActive,
+        submit: (context, attachments) =>
+          props.onSubmit(
+            value ||
+              "Please use the attached files to help edit this document.",
+            attachments,
+            context
+          ),
+      })
+      if (outcome !== "submitted") return
+      setInstruction("")
+      setImages([])
+      setDocuments([])
+      setAudios([])
+    } catch (error) {
+      if (controller.signal.aborted) return
+      console.error("Failed to upload artifact assistant attachments:", error)
+      toast.error(getErrorMessage(error))
+    } finally {
+      if (activeUploadController === controller) activeUploadController = null
+    }
   }
 
   const handlePaste = (event: ClipboardEvent) => {
@@ -2119,7 +2791,7 @@ const ArtifactChatBox: Component<{
         const blob = items[i]?.getAsFile()
         if (!blob) continue
         event.preventDefault()
-        addFiles([
+        void addFiles([
           new globalThis.File([blob], "pasted-image.png", {
             type: blob.type,
           }),
@@ -2131,7 +2803,7 @@ const ArtifactChatBox: Component<{
     const pastedText = event.clipboardData?.getData("text/plain") ?? ""
     if (pastedText.trim().length < 8000) return
     event.preventDefault()
-    addFiles([
+    void addFiles([
       new globalThis.File(
         [pastedText],
         formatArtifactAssistantPasteFilename(),
@@ -2140,7 +2812,7 @@ const ArtifactChatBox: Component<{
         }
       ),
     ])
-    toast.success("Attached pasted text as Markdown")
+    toast.success(t(msg("Attached pasted text as Markdown")))
   }
 
   const handleDrop = (event: DragEvent) => {
@@ -2149,7 +2821,7 @@ const ArtifactChatBox: Component<{
     event.stopPropagation()
     if (props.disabled || props.isBusy || isUploading()) return
     const files = event.dataTransfer?.files
-    if (files?.length) addFiles(files)
+    if (files?.length) void addFiles(files)
   }
 
   return (
@@ -2167,6 +2839,26 @@ const ArtifactChatBox: Component<{
         void submitInstruction()
       }}
     >
+      <Show when={props.selectedText?.trim()}>
+        {(selectedText) => (
+          <div class="mb-2 flex items-start gap-2 rounded-lg border border-primary/25 bg-primary/10 px-3 py-2 text-xs text-foreground shadow-sm">
+            <span class="min-w-0 flex-1">
+              <span class="font-medium text-primary">Using selection:</span>{" "}
+              <span class="line-clamp-2 whitespace-pre-wrap">
+                {selectedText()}
+              </span>
+            </span>
+            <button
+              type="button"
+              class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
+              aria-label="Remove selected document text"
+              onClick={() => props.onClearSelectedText?.()}
+            >
+              <X class="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+      </Show>
       <div
         class={cn(
           "flex w-full items-center gap-1 rounded-lg border border-border bg-card px-2 py-1.5 shadow-paper backdrop-blur",
@@ -2194,14 +2886,15 @@ const ArtifactChatBox: Component<{
                   class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-primary transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={onToggleComposer()}
                   aria-label={
-                    props.toggleComposerLabel ?? "Collapse Ditto file assistant"
+                    props.toggleComposerLabel ??
+                    t(msg("Collapse Ditto file assistant"))
                   }
                 >
                   {props.toggleComposerIcon ?? <PencilLine class="h-4 w-4" />}
                 </button>
               </TooltipTrigger>
               <TooltipContent side="top">
-                {props.toggleComposerTooltip ?? "Hide editor prompt"}
+                {props.toggleComposerTooltip ?? <T>Hide editor prompt</T>}
               </TooltipContent>
             </Tooltip>
           )}
@@ -2212,7 +2905,7 @@ const ArtifactChatBox: Component<{
               <DropdownMenuTrigger
                 class="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 disabled={props.disabled || props.isBusy || isUploading()}
-                aria-label="Attach files"
+                aria-label={t(msg("Attach files"))}
               >
                 <Paperclip class="h-4 w-4" />
                 <Show when={attachmentCount() > 0}>
@@ -2222,7 +2915,9 @@ const ArtifactChatBox: Component<{
                 </Show>
               </DropdownMenuTrigger>
             </TooltipTrigger>
-            <TooltipContent side="top">Attach files</TooltipContent>
+            <TooltipContent side="top">
+              <T>Attach files</T>
+            </TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="start">
             <DropdownMenuItem
@@ -2231,7 +2926,7 @@ const ArtifactChatBox: Component<{
               }}
             >
               <FileImage class="mr-2 h-4 w-4" />
-              Image
+              <T>Image</T>
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() => {
@@ -2239,7 +2934,11 @@ const ArtifactChatBox: Component<{
               }}
             >
               <FileText class="mr-2 h-4 w-4" />
-              PDF or Markdown
+              {docxEnabled() ? (
+                <T>PDF, Markdown, or Word</T>
+              ) : (
+                <T>PDF or Markdown</T>
+              )}
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() => {
@@ -2247,7 +2946,7 @@ const ArtifactChatBox: Component<{
               }}
             >
               <AudioLines class="mr-2 h-4 w-4" />
-              Audio
+              <T>Audio</T>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -2263,10 +2962,10 @@ const ArtifactChatBox: Component<{
           rows={1}
           placeholder={
             props.isBusy
-              ? "Ditto is thinking..."
-              : "Message Ditto about this file"
+              ? t(msg("Ditto is thinking..."))
+              : t(msg("Message Ditto about this file"))
           }
-          aria-label="Message Ditto about this file"
+          aria-label={t(msg("Message Ditto about this file"))}
           class={cn(
             "max-h-28 min-h-9 resize-none border-0 bg-transparent px-3 py-2 text-sm leading-5 shadow-none focus-visible:ring-0",
             props.compact && "min-h-9"
@@ -2280,7 +2979,7 @@ const ArtifactChatBox: Component<{
               variant="ghost"
               class="h-8 w-8 shrink-0 rounded-full text-primary hover:bg-primary/10 hover:text-primary disabled:text-primary disabled:opacity-70"
               disabled={!canSubmit()}
-              aria-label="Send file chat message"
+              aria-label={t(msg("Send file chat message"))}
             >
               <Show
                 when={props.isBusy}
@@ -2290,7 +2989,9 @@ const ArtifactChatBox: Component<{
               </Show>
             </Button>
           </TooltipTrigger>
-          <TooltipContent side="top">Send message</TooltipContent>
+          <TooltipContent side="top">
+            <T>Send message</T>
+          </TooltipContent>
         </Tooltip>
         <Show when={props.onOpenHistory}>
           {(onOpenHistory) => (
@@ -2300,7 +3001,7 @@ const ArtifactChatBox: Component<{
                   type="button"
                   class="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={onOpenHistory()}
-                  aria-label="Open Ditto file chat history"
+                  aria-label={t(msg("Open Ditto file chat history"))}
                 >
                   <SplitSquareHorizontal class="h-4 w-4" />
                   <Show when={props.hasUnread}>
@@ -2311,7 +3012,9 @@ const ArtifactChatBox: Component<{
                   </Show>
                 </button>
               </TooltipTrigger>
-              <TooltipContent side="top">Open history</TooltipContent>
+              <TooltipContent side="top">
+                <T>Open history</T>
+              </TooltipContent>
             </Tooltip>
           )}
         </Show>
@@ -2324,7 +3027,7 @@ const ArtifactChatBox: Component<{
         class="hidden"
         onInput={(event) => {
           const files = event.currentTarget.files
-          if (files?.length) addFiles(files)
+          if (files?.length) void addFiles(files)
           resetFileInput(imageInputId)
         }}
         aria-label="Upload image"
@@ -2333,11 +3036,15 @@ const ArtifactChatBox: Component<{
         id={documentInputId}
         type="file"
         multiple
-        accept="application/pdf,text/markdown,text/x-markdown,.pdf,.md,.markdown,.mdown"
+        accept={
+          docxEnabled()
+            ? "application/pdf,text/markdown,text/x-markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.docx"
+            : "application/pdf,text/markdown,text/x-markdown,.pdf,.md,.markdown,.mdown"
+        }
         class="hidden"
         onInput={(event) => {
           const files = event.currentTarget.files
-          if (files?.length) addFiles(files)
+          if (files?.length) void addFiles(files)
           resetFileInput(documentInputId)
         }}
         aria-label="Upload document"
@@ -2350,7 +3057,7 @@ const ArtifactChatBox: Component<{
         class="hidden"
         onInput={(event) => {
           const files = event.currentTarget.files
-          if (files?.length) addFiles(files)
+          if (files?.length) void addFiles(files)
           resetFileInput(audioInputId)
         }}
         aria-label="Upload audio"
@@ -2367,7 +3074,9 @@ const ArtifactChatBox: Component<{
                     current.filter((_, fileIndex) => fileIndex !== index())
                   )
                 }
-                aria-label={`Remove ${file.name || "image"}`}
+                aria-label={t(msg("Remove {{name}}"), {
+                  name: file.name || t(msg("image")),
+                })}
               >
                 <img
                   src={imagePreviewUrls()[index()]}
@@ -2390,10 +3099,12 @@ const ArtifactChatBox: Component<{
                     current.filter((_, fileIndex) => fileIndex !== index())
                   )
                 }
-                aria-label={`Remove ${file.name || "document"}`}
+                aria-label={t(msg("Remove {{name}}"), {
+                  name: file.name || t(msg("document")),
+                })}
               >
                 <FileText class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                <span class="truncate">{file.name || "Document"}</span>
+                <span class="truncate">{file.name || t(msg("Document"))}</span>
                 <X class="h-3 w-3 shrink-0 text-muted-foreground" />
               </button>
             )}
@@ -2408,10 +3119,12 @@ const ArtifactChatBox: Component<{
                     current.filter((_, fileIndex) => fileIndex !== index())
                   )
                 }
-                aria-label={`Remove ${file.name || "audio"}`}
+                aria-label={t(msg("Remove {{name}}"), {
+                  name: file.name || t(msg("audio")),
+                })}
               >
                 <AudioLines class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                <span class="truncate">{file.name || "Audio"}</span>
+                <span class="truncate">{file.name || t(msg("Audio"))}</span>
                 <X class="h-3 w-3 shrink-0 text-muted-foreground" />
               </button>
             )}
@@ -2420,7 +3133,8 @@ const ArtifactChatBox: Component<{
             <div class="flex h-10 items-center gap-2 rounded-md border border-border bg-card px-3 text-xs text-muted-foreground">
               <Loader2 class="h-3.5 w-3.5 animate-spin text-primary" />
               <span class="truncate">
-                Uploading{uploadLabel() ? ` ${uploadLabel()}` : ""}
+                <T>Uploading</T>
+                {uploadLabel() ? ` ${uploadLabel()}` : ""}
               </span>
             </div>
           </Show>
@@ -2436,70 +3150,78 @@ const ArtifactAssistantPendingEditCard: Component<{
   compact?: boolean
   onApply: () => Promise<void>
   onDiscard: () => void
-}> = (props) => (
-  <div
-    class={cn(
-      "rounded-md border border-border/70 bg-background p-3",
-      props.compact && "shadow-paper"
-    )}
-  >
-    <div class="mb-2 flex items-start justify-between gap-3">
-      <div class="min-w-0">
-        <div class="flex items-center gap-2 text-sm font-medium text-foreground">
-          <PencilLine class="h-4 w-4 text-primary" />
-          <span>{props.pending.plan.summary || "Review Ditto's edit"}</span>
-        </div>
-        <p class="mt-1 text-xs text-muted-foreground">
-          Ditto prepared {props.pending.plan.operations.length} structured
-          change{props.pending.plan.operations.length === 1 ? "" : "s"}.
-        </p>
-      </div>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        class="h-8 w-8 shrink-0"
-        disabled={props.isApplying}
-        onClick={props.onDiscard}
-        aria-label="Discard Ditto edit"
-      >
-        <X class="h-4 w-4" />
-      </Button>
-    </div>
-    <div class="max-h-32 space-y-1 overflow-auto rounded-md border border-border/70 bg-card/70 p-2">
-      <For each={props.pending.changes}>
-        {(change) => (
-          <div class="flex gap-2 text-xs text-foreground">
-            <Check class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
-            <span class="min-w-0 break-words">{change}</span>
+}> = (props) => {
+  const t = useT()
+  return (
+    <div
+      class={cn(
+        "rounded-md border border-border/70 bg-background p-3",
+        props.compact && "shadow-paper"
+      )}
+    >
+      <div class="mb-2 flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 text-sm font-medium text-foreground">
+            <PencilLine class="h-4 w-4 text-primary" />
+            <span>
+              {props.pending.plan.summary || t(msg("Review Ditto's edit"))}
+            </span>
           </div>
-        )}
-      </For>
+          <p class="mt-1 text-xs text-muted-foreground">
+            <Plural
+              n={props.pending.plan.operations.length}
+              one="Ditto prepared {n} structured change."
+              other="Ditto prepared {n} structured changes."
+            />
+          </p>
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          class="h-8 w-8 shrink-0"
+          disabled={props.isApplying}
+          onClick={props.onDiscard}
+          aria-label={t(msg("Discard Ditto edit"))}
+        >
+          <X class="h-4 w-4" />
+        </Button>
+      </div>
+      <div class="max-h-32 space-y-1 overflow-auto rounded-md border border-border/70 bg-card/70 p-2">
+        <For each={props.pending.changes}>
+          {(change) => (
+            <div class="flex gap-2 text-xs text-foreground">
+              <Check class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+              <span class="min-w-0 break-words">{change}</span>
+            </div>
+          )}
+        </For>
+      </div>
+      <div class="mt-3 flex justify-end gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={props.isApplying}
+          onClick={props.onDiscard}
+        >
+          <T>Discard</T>
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          disabled={props.isApplying}
+          onClick={() => void props.onApply()}
+        >
+          <Show when={props.isApplying}>
+            <Loader2 class="mr-2 h-3.5 w-3.5 animate-spin" />
+          </Show>
+          <T>Apply</T>
+        </Button>
+      </div>
     </div>
-    <div class="mt-3 flex justify-end gap-2">
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={props.isApplying}
-        onClick={props.onDiscard}
-      >
-        Discard
-      </Button>
-      <Button
-        type="button"
-        size="sm"
-        disabled={props.isApplying}
-        onClick={() => void props.onApply()}
-      >
-        <Show when={props.isApplying}>
-          <Loader2 class="mr-2 h-3.5 w-3.5 animate-spin" />
-        </Show>
-        Apply
-      </Button>
-    </div>
-  </div>
-)
+  )
+}
 
 const ArtifactAssistantPanel: Component<{
   messages: ArtifactAssistantMessage[]
@@ -2508,10 +3230,25 @@ const ArtifactAssistantPanel: Component<{
   streamingParts: ContentV2[]
   streamingArgs: Accessor<Map<string, string>>
   isApplying: boolean
+  docxEvents: AgentJobEvent[]
+  docxJobId?: string
+  docxJobCreatedAt?: string
+  docxJobRunning: boolean
   onApply: () => Promise<void>
   onDiscard: () => void
 }> = (props) => (
   <div class="w-full overflow-auto p-1">
+    <Show when={props.docxJobId}>
+      <div class="mb-3">
+        <AgentEventLog
+          events={props.docxEvents}
+          isRunning={props.docxJobRunning}
+          jobId={props.docxJobId}
+          jobCreatedAt={props.docxJobCreatedAt}
+          executionKind="docx"
+        />
+      </div>
+    </Show>
     <div class="space-y-3">
       <For each={props.messages}>
         {(message) => (
@@ -2541,6 +3278,7 @@ const ArtifactAssistantPanel: Component<{
           parts={props.streamingParts}
           keyPrefix="artifact-assistant-panel-working"
           streamingArgs={props.streamingArgs}
+          isMessageStreaming
         />
       </div>
     </Show>
@@ -2563,10 +3301,12 @@ const ArtifactFloatingAssistant: Component<{
   open: boolean
   disabled: boolean
   isBusy: boolean
+  writeScopeKey: string
   pending: PendingArtifactAssistantEdit | null
   streamingParts: ContentV2[]
   streamingArgs: Accessor<Map<string, string>>
   isApplying: boolean
+  selectedText?: string
   hasUnread: boolean
   lastAssistantMessage: string
   onOpenChange: (open: boolean) => void
@@ -2574,101 +3314,2095 @@ const ArtifactFloatingAssistant: Component<{
   onDismissUnread: () => void
   onApply: () => Promise<void>
   onDiscard: () => void
+  onClearSelectedText: () => void
+  captureSubmissionContext: () => ArtifactAssistantSubmissionContext | null
+  submissionContextStillActive: (
+    context: ArtifactAssistantSubmissionContext
+  ) => boolean
   onSubmit: (
     instruction: string,
-    attachments?: PromptV2Content[]
+    attachments: PromptV2Content[],
+    context: ArtifactAssistantSubmissionContext
   ) => Promise<void>
-}> = (props) => (
-  <div class="pointer-events-none absolute inset-x-0 bottom-4 z-[70] flex justify-center px-4">
-    <Show
-      when={props.open || props.hasUnread}
-      fallback={
-        <button
-          type="button"
-          class="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground shadow-xl backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={() => props.onOpenChange(true)}
-          aria-label="Edit this file"
-        >
-          <PencilLine class="h-4 w-4 text-primary" />
-          <span>Edit</span>
-        </button>
-      }
-    >
-      <div class="pointer-events-auto w-full max-w-2xl">
-        <Show
-          when={props.hasUnread && props.lastAssistantMessage && !props.pending}
-        >
-          <div class="mx-auto mb-2 w-full max-w-md rounded-xl border border-border bg-card shadow-xl">
-            <div class="flex items-start gap-3 px-4 pt-3 pb-2">
-              <img
-                src={DITTO_AVATAR}
-                alt="Ditto"
-                class="h-6 w-6 shrink-0 rounded-full mt-0.5"
+}> = (props) => {
+  const t = useT()
+  return (
+    <div class="pointer-events-none absolute inset-x-0 bottom-4 z-[70] flex justify-center px-4">
+      <Show
+        when={props.open || props.hasUnread}
+        fallback={
+          <button
+            type="button"
+            class="pointer-events-auto inline-flex h-11 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm font-medium text-foreground shadow-xl backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => props.onOpenChange(true)}
+            aria-label={t(msg("Edit this file"))}
+          >
+            <PencilLine class="h-4 w-4 text-primary" />
+            <span>
+              <T>Edit</T>
+            </span>
+          </button>
+        }
+      >
+        <div class="pointer-events-auto w-full max-w-2xl">
+          <Show
+            when={
+              props.hasUnread && props.lastAssistantMessage && !props.pending
+            }
+          >
+            <div class="mx-auto mb-2 w-full max-w-md rounded-xl border border-border bg-card shadow-xl">
+              <div class="flex items-start gap-3 px-4 pt-3 pb-2">
+                <img
+                  src={DITTO_AVATAR}
+                  alt="Ditto"
+                  class="h-6 w-6 shrink-0 rounded-full mt-0.5"
+                />
+                <p class="min-w-0 flex-1 text-sm leading-relaxed text-foreground line-clamp-3">
+                  {props.lastAssistantMessage}
+                </p>
+              </div>
+              <div class="flex items-center justify-end gap-2 border-t border-border/50 px-3 py-2">
+                <button
+                  type="button"
+                  class="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+                  onClick={() => props.onDismissUnread()}
+                >
+                  <T>Dismiss</T>
+                </button>
+                <button
+                  type="button"
+                  class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+                  onClick={() => {
+                    props.onDismissUnread()
+                    props.onOpenHistory()
+                  }}
+                >
+                  <T>Show more</T>
+                </button>
+              </div>
+            </div>
+          </Show>
+          <Show when={props.pending}>
+            {(pending) => (
+              <div class="mb-2">
+                <ArtifactAssistantPendingEditCard
+                  pending={pending()}
+                  isApplying={props.isApplying}
+                  compact
+                  onApply={props.onApply}
+                  onDiscard={props.onDiscard}
+                />
+              </div>
+            )}
+          </Show>
+          <Show when={props.isBusy && !props.pending}>
+            <div class="mx-auto mb-2 w-full max-w-md">
+              <MessagePartsRenderer
+                parts={props.streamingParts}
+                keyPrefix="artifact-assistant-working"
+                streamingArgs={props.streamingArgs}
+                isMessageStreaming
               />
-              <p class="min-w-0 flex-1 text-sm leading-relaxed text-foreground line-clamp-3">
-                {props.lastAssistantMessage}
-              </p>
             </div>
-            <div class="flex items-center justify-end gap-2 border-t border-border/50 px-3 py-2">
-              <button
-                type="button"
-                class="inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-                onClick={() => props.onDismissUnread()}
-              >
-                Dismiss
-              </button>
-              <button
-                type="button"
-                class="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
-                onClick={() => {
-                  props.onDismissUnread()
-                  props.onOpenHistory()
-                }}
-              >
-                Show more
-              </button>
-            </div>
-          </div>
-        </Show>
-        <Show when={props.pending}>
-          {(pending) => (
-            <div class="mb-2">
-              <ArtifactAssistantPendingEditCard
-                pending={pending()}
-                isApplying={props.isApplying}
+          </Show>
+          <div class="flex items-center gap-2">
+            <div class="min-w-0 flex-1">
+              <ArtifactChatBox
                 compact
-                onApply={props.onApply}
-                onDiscard={props.onDiscard}
+                disabled={props.disabled}
+                isBusy={props.isBusy}
+                writeScopeKey={props.writeScopeKey}
+                hasUnread={props.hasUnread}
+                selectedText={props.selectedText}
+                onClearSelectedText={props.onClearSelectedText}
+                onOpenHistory={props.onOpenHistory}
+                onToggleComposer={() => props.onOpenChange(false)}
+                captureSubmissionContext={props.captureSubmissionContext}
+                submissionContextStillActive={
+                  props.submissionContextStillActive
+                }
+                onSubmit={props.onSubmit}
               />
             </div>
-          )}
-        </Show>
-        <Show when={props.isBusy && !props.pending}>
-          <div class="mx-auto mb-2 w-full max-w-md">
-            <MessagePartsRenderer
-              parts={props.streamingParts}
-              keyPrefix="artifact-assistant-working"
-              streamingArgs={props.streamingArgs}
-            />
-          </div>
-        </Show>
-        <div class="flex items-center gap-2">
-          <div class="min-w-0 flex-1">
-            <ArtifactChatBox
-              compact
-              disabled={props.disabled}
-              isBusy={props.isBusy}
-              hasUnread={props.hasUnread}
-              onOpenHistory={props.onOpenHistory}
-              onToggleComposer={() => props.onOpenChange(false)}
-              onSubmit={props.onSubmit}
-            />
           </div>
         </div>
+      </Show>
+    </div>
+  )
+}
+
+type HippiusBucketPreviewKind =
+  | "folder"
+  | "image"
+  | "pdf"
+  | "audio"
+  | "html"
+  | "text"
+  | "file"
+
+const hippiusTextFileExtensions = new Set([
+  ".bash",
+  ".c",
+  ".cpp",
+  ".cs",
+  ".css",
+  ".csv",
+  ".env",
+  ".go",
+  ".h",
+  ".hpp",
+  ".ini",
+  ".java",
+  ".js",
+  ".json",
+  ".jsonl",
+  ".jsx",
+  ".kt",
+  ".log",
+  ".md",
+  ".markdown",
+  ".php",
+  ".py",
+  ".rb",
+  ".rs",
+  ".sh",
+  ".sql",
+  ".swift",
+  ".toml",
+  ".ts",
+  ".tsx",
+  ".tsv",
+  ".txt",
+  ".xml",
+  ".yaml",
+  ".yml",
+  ".zsh",
+])
+
+const hippiusObjectPath = (item: HippiusStorageObject) =>
+  item.kind === "folder" ? item.prefix : item.key
+
+const hippiusObjectExtension = (item: HippiusStorageObject) => {
+  const value = hippiusObjectPath(item).toLowerCase()
+  const lastSlash = value.lastIndexOf("/")
+  const filename = lastSlash >= 0 ? value.slice(lastSlash + 1) : value
+  const lastDot = filename.lastIndexOf(".")
+  return lastDot > 0 ? filename.slice(lastDot) : ""
+}
+
+const isHippiusObjectHtmlFile = (item: HippiusStorageObject) => {
+  const ext = hippiusObjectExtension(item)
+  return ext === ".html" || ext === ".htm"
+}
+
+const hippiusObjectPreviewKind = (
+  item: HippiusStorageObject
+): HippiusBucketPreviewKind => {
+  if (item.kind === "folder") return "folder"
+  const ext = hippiusObjectExtension(item)
+  switch (ext) {
+    case ".apng":
+    case ".avif":
+    case ".gif":
+    case ".jpg":
+    case ".jpeg":
+    case ".png":
+    case ".svg":
+    case ".webp":
+      return "image"
+    case ".pdf":
+      return "pdf"
+    case ".aac":
+    case ".flac":
+    case ".m4a":
+    case ".mp3":
+    case ".oga":
+    case ".ogg":
+    case ".wav":
+    case ".webm":
+      return "audio"
+    case ".htm":
+    case ".html":
+      return "text"
+    default:
+      return hippiusTextFileExtensions.has(ext) ? "text" : "file"
+  }
+}
+
+const hippiusObjectArtifactID = (
+  bucket: HippiusStorageBucket,
+  item: HippiusStorageObject
+) => `hippius:${bucket.id}:${item.key}`
+
+export const isLooseHippiusBucketObject = (item: HippiusStorageObject | null) =>
+  !!item?.key && !item.key.startsWith("ditto/")
+
+export const shouldShowHippiusObjectOpenAction = (
+  item: HippiusStorageObject | null
+) => !!item && !isLooseHippiusBucketObject(item)
+
+export const shouldWaitForHippiusNativeRead = (options: {
+  hasNativeArtifact: boolean
+  hasNativeRead: boolean
+  hasBucketRead: boolean
+  nativeReadLoading: boolean
+}) =>
+  options.hasNativeArtifact &&
+  !options.hasNativeRead &&
+  !options.hasBucketRead &&
+  options.nativeReadLoading
+
+export const canBeginHippiusPublish = (options: {
+  loading: boolean
+  hasNativeArtifact: boolean
+}) => !options.loading || options.hasNativeArtifact
+
+export type LoadableQueryData<T> = {
+  isLoading: boolean
+  isPending: boolean
+  data?: T
+}
+
+export const loadedQueryDataOrNull = <T,>(
+  query: LoadableQueryData<T>
+): T | null =>
+  query.isLoading || query.isPending ? null : (query.data ?? null)
+
+const normalizeHippiusFolderPrefix = (prefix: string) => {
+  const trimmed = prefix.trim().replace(/^\/+/, "").replace(/\/+$/, "")
+  return trimmed ? `${trimmed}/` : ""
+}
+
+const hippiusFolderItem = (
+  prefix: string,
+  source?: HippiusStorageObject
+): HippiusStorageObject => {
+  const normalizedPrefix = normalizeHippiusFolderPrefix(prefix)
+  const folderName = normalizedPrefix
+    .slice(0, -1)
+    .split("/")
+    .filter(Boolean)
+    .at(-1)
+  return {
+    kind: "folder",
+    name: source?.name || folderName || normalizedPrefix,
+    key: "",
+    prefix: normalizedPrefix,
+    size: 0,
+    etag: "",
+    contentType: "",
+    contentBytes: 0,
+    totalLines: 0,
+    artifact: null,
+  }
+}
+
+const hippiusObjectKeyForGrouping = (key: string) =>
+  key.trim().replace(/^\/+/, "")
+
+export const organizeHippiusBucketItemsByPrefix = (
+  items: HippiusStorageObject[],
+  prefix = ""
+): HippiusStorageObject[] => {
+  const normalizedPrefix = normalizeHippiusFolderPrefix(prefix)
+  const folders = new Map<string, HippiusStorageObject>()
+  const files: HippiusStorageObject[] = []
+  const seenFiles = new Set<string>()
+
+  const addFolder = (folderPrefix: string, source?: HippiusStorageObject) => {
+    const normalizedFolderPrefix = normalizeHippiusFolderPrefix(folderPrefix)
+    if (!normalizedFolderPrefix || normalizedFolderPrefix === normalizedPrefix)
+      return
+    if (!folders.has(normalizedFolderPrefix)) {
+      folders.set(
+        normalizedFolderPrefix,
+        hippiusFolderItem(normalizedFolderPrefix, source)
+      )
+    }
+  }
+
+  for (const item of items) {
+    if (item.kind === "folder") {
+      const folderPrefix = normalizeHippiusFolderPrefix(item.prefix)
+      const remainder = folderPrefix.startsWith(normalizedPrefix)
+        ? folderPrefix.slice(normalizedPrefix.length)
+        : folderPrefix
+      const nextSegment = remainder.split("/").filter(Boolean)[0]
+      if (nextSegment) addFolder(`${normalizedPrefix}${nextSegment}/`, item)
+      continue
+    }
+
+    const key = hippiusObjectKeyForGrouping(item.key)
+    if (!key || seenFiles.has(key)) continue
+    const remainder = key.startsWith(normalizedPrefix)
+      ? key.slice(normalizedPrefix.length)
+      : key
+    const nextSlash = remainder.indexOf("/")
+    if (nextSlash >= 0) {
+      const nextSegment = remainder.slice(0, nextSlash)
+      if (nextSegment) addFolder(`${normalizedPrefix}${nextSegment}/`)
+      continue
+    }
+    seenFiles.add(key)
+    files.push(item)
+  }
+
+  return [
+    ...[...folders.values()].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+    ),
+    ...files,
+  ]
+}
+
+export const hippiusBucketItemsForRender = (
+  list: HippiusStorageObjectList | null,
+  prefix: string,
+  queryState: {
+    isLoading: boolean
+    isPending: boolean
+    isFetching?: boolean
+  },
+  previous: HippiusStorageObject[] | null
+): HippiusStorageObject[] | null => {
+  if (list) {
+    const items = organizeHippiusBucketItemsByPrefix(list.items, prefix)
+    if (items.length > 0 || !queryState.isFetching) return items
+    return previous ?? null
+  }
+  if (queryState.isLoading || queryState.isPending) {
+    return previous ?? null
+  }
+  return []
+}
+
+const hippiusObjectUpdatedAt = (item: HippiusStorageObject) =>
+  item.lastModified instanceof Date &&
+  !Number.isNaN(item.lastModified.getTime())
+    ? item.lastModified.toISOString()
+    : ""
+
+const hippiusObjectFileType = (item: HippiusStorageObject) => {
+  if (isHippiusObjectHtmlFile(item)) return "text"
+  const ext = hippiusObjectExtension(item).replace(/^\./, "").toLowerCase()
+  switch (hippiusObjectPreviewKind(item)) {
+    case "html":
+      return "html"
+    case "pdf":
+      return "pdf"
+    case "audio":
+      return ext || "audio"
+    case "image":
+      return ext || "image"
+    case "text":
+      return "markdown"
+    case "file":
+      return ext || "file"
+    case "folder":
+      return "folder"
+  }
+}
+
+const hippiusObjectContentType = (
+  item: HippiusStorageObject,
+  read?: HippiusStorageObjectRead | null
+) => {
+  if (isHippiusObjectHtmlFile(item)) return "text/plain"
+  if (read?.contentType) return read.contentType
+  if (item.contentType) return item.contentType
+  const ext = hippiusObjectExtension(item)
+  switch (ext) {
+    case ".html":
+    case ".htm":
+      return "text/html"
+    case ".md":
+    case ".markdown":
+      return "text/markdown"
+    case ".pdf":
+      return "application/pdf"
+    case ".json":
+    case ".jsonl":
+      return "application/json"
+    case ".svg":
+      return "image/svg+xml"
+    case ".png":
+      return "image/png"
+    case ".jpg":
+    case ".jpeg":
+      return "image/jpeg"
+    case ".gif":
+      return "image/gif"
+    case ".webp":
+      return "image/webp"
+    case ".mp3":
+      return "audio/mpeg"
+    case ".wav":
+      return "audio/wav"
+    case ".ogg":
+    case ".oga":
+      return "audio/ogg"
+    case ".m4a":
+      return "audio/mp4"
+    default:
+      return hippiusObjectPreviewKind(item) === "text"
+        ? "text/plain"
+        : "application/octet-stream"
+  }
+}
+
+const hippiusObjectArtifactType = (item: HippiusStorageObject) => {
+  switch (hippiusObjectPreviewKind(item)) {
+    case "html":
+      return "html"
+    case "text":
+      return "markdown"
+    default:
+      return "attachment"
+  }
+}
+
+type HippiusObjectArtifactOptions = {
+  downloadURL?: string
+  content?: string
+  read?: HippiusStorageObjectRead | null
+  artifact?: AgentArtifact | null
+  ignoreItemArtifact?: boolean
+  totalLines?: number
+  totalBytes?: number
+  contentType?: string
+}
+
+const hippiusObjectDisplayOptions = (
+  options: HippiusObjectArtifactOptions = {}
+): HippiusObjectArtifactOptions => {
+  const {
+    artifact: _artifact,
+    ignoreItemArtifact: _ignore,
+    ...displayOptions
+  } = options
+  return { ...displayOptions, ignoreItemArtifact: true }
+}
+
+const hippiusObjectToArtifact = (
+  bucket: HippiusStorageBucket,
+  item: HippiusStorageObject,
+  options: HippiusObjectArtifactOptions = {}
+): AgentArtifact => {
+  const updatedAt = hippiusObjectUpdatedAt(item)
+  const baseArtifact =
+    options.artifact ??
+    (options.ignoreItemArtifact ? null : item.artifact) ??
+    null
+  const content =
+    options.content ?? options.read?.content ?? baseArtifact?.content ?? ""
+  const downloadURL =
+    options.downloadURL ??
+    options.read?.downloadURL ??
+    baseArtifact?.downloadURL ??
+    baseArtifact?.fileURL ??
+    ""
+  const contentType =
+    options.contentType ??
+    options.read?.contentType ??
+    baseArtifact?.contentType ??
+    hippiusObjectContentType(item, options.read)
+  const totalLines =
+    options.read?.totalLines ??
+    options.totalLines ??
+    baseArtifact?.totalLines ??
+    (item.totalLines ||
+      (content ? content.replace(/\r\n/g, "\n").split("\n").length : 0))
+  const sizeBytes =
+    options.read?.totalBytes ??
+    options.totalBytes ??
+    baseArtifact?.sizeBytes ??
+    (item.contentBytes || item.size)
+  const metadata = (baseArtifact?.metadata ?? {}) as Record<string, unknown>
+  return {
+    id: baseArtifact?.id ?? hippiusObjectArtifactID(bucket, item),
+    userId: baseArtifact?.userId ?? "",
+    agentId: baseArtifact?.agentId ?? `hippius:${bucket.id}`,
+    path: baseArtifact?.path || item.key,
+    title: baseArtifact?.title || item.name || titleFromPath(item.key),
+    artifactType: baseArtifact?.artifactType || hippiusObjectArtifactType(item),
+    fileType: baseArtifact?.fileType || hippiusObjectFileType(item),
+    contentType,
+    content,
+    downloadURL,
+    fileURL: downloadURL || baseArtifact?.fileURL || "",
+    previewURL:
+      hippiusObjectPreviewKind(item) === "image"
+        ? downloadURL || baseArtifact?.previewURL || ""
+        : baseArtifact?.previewURL || "",
+    storageKey: baseArtifact?.storageKey || item.key,
+    fileID: baseArtifact?.fileID ?? "",
+    originalFilename: baseArtifact?.originalFilename || item.name,
+    sourcePairID: baseArtifact?.sourcePairID ?? "",
+    sourceUserContentID: baseArtifact?.sourceUserContentID ?? null,
+    messageRole: baseArtifact?.messageRole ?? "",
+    contentIndex: baseArtifact?.contentIndex ?? null,
+    metadata: {
+      ...metadata,
+      source: "hippius",
+      external: true,
+      hippiusBucketID: bucket.id,
+      hippiusBucket: bucket.bucket,
+      hippiusBucketName: hippiusBucketLabel(bucket),
+      hippiusObjectKey: item.key,
+      hippiusObjectETag: item.etag,
+      htmlPreviewDisabled: isHippiusObjectHtmlFile(item) || undefined,
+    },
+    revision: baseArtifact?.revision ?? 0,
+    editable: baseArtifact?.editable ?? false,
+    sizeBytes,
+    totalLines,
+    createdAt: baseArtifact?.createdAt || updatedAt,
+    updatedAt: baseArtifact?.updatedAt || updatedAt,
+  }
+}
+
+const HippiusBucketObjectRow: Component<{
+  item: HippiusStorageObject
+  depth?: number
+  expanded: boolean
+  onToggle: (prefix: string) => void
+}> = (props) => {
+  const objectPath = () => hippiusObjectPath(props.item)
+  const depth = () => props.depth ?? 0
+
+  return (
+    <button
+      type="button"
+      class="group/folder flex w-full select-none items-center gap-1 rounded-md text-sm font-medium text-foreground transition-colors hover:bg-muted/50"
+      style={{
+        "padding-left": `${0.5 + depth() * 0.75}rem`,
+      }}
+      aria-expanded={props.expanded}
+      onClick={() => props.onToggle(props.item.prefix)}
+      title={objectPath()}
+    >
+      <span class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-2 pr-2 text-left">
+        <Show
+          when={props.expanded}
+          fallback={
+            <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" />
+          }
+        >
+          <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground" />
+        </Show>
+        <Show
+          when={props.expanded}
+          fallback={
+            <Folder class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
+          }
+        >
+          <FolderOpen class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
+        </Show>
+        <span class="min-w-0 flex-1 truncate">{props.item.name}</span>
+      </span>
+    </button>
+  )
+}
+
+type HippiusBucketObjectTreeProps = {
+  bucket: HippiusStorageBucket
+  items: HippiusStorageObject[]
+  selectedObjectKey: string
+  selectedObjectURL: string
+  selectedObjectContent: string
+  selectedObjectRead: HippiusStorageObjectRead | null
+  objectArtifactOptions: Record<string, HippiusObjectArtifactOptions>
+  expandedFolders: Record<string, boolean>
+  bucketBrowserEnabled: boolean
+  depth?: number
+  onToggleFolder: (prefix: string) => void
+  onSelectFile: (item: HippiusStorageObject) => void
+}
+
+const hippiusObjectSavedItem = (
+  bucket: HippiusStorageBucket,
+  item: HippiusStorageObject,
+  options?: HippiusObjectArtifactOptions
+): SavedItem => ({
+  id: hippiusObjectArtifactID(bucket, item),
+  artifact: hippiusObjectToArtifact(bucket, item, options),
+  timestamp: timestampValue(item.lastModified ?? ""),
+})
+
+const HippiusBucketFolderChildren: Component<
+  Omit<HippiusBucketObjectTreeProps, "items"> & {
+    prefix: string
+    searchQuery: string
+  }
+> = (props) => {
+  const childObjectsQuery = useHippiusStorageObjects(
+    () => props.prefix,
+    () => props.bucket.id,
+    () => props.bucketBrowserEnabled
+  )
+  const [showChildLoading, setShowChildLoading] = createSignal(false)
+  const childItems = createMemo<HippiusStorageObject[] | null>((previous) => {
+    const list = loadedQueryDataOrNull(childObjectsQuery)
+    return hippiusBucketItemsForRender(
+      list,
+      props.prefix,
+      {
+        isLoading: childObjectsQuery.isLoading,
+        isPending: childObjectsQuery.isPending,
+        isFetching: childObjectsQuery.isFetching,
+      },
+      previous
+    )
+  }, null)
+  const visibleChildItems = createMemo(() => {
+    const query = props.searchQuery.trim().toLowerCase()
+    const items = childItems() ?? []
+    if (!query) return items
+    return items.filter((item) => {
+      const path = item.kind === "folder" ? item.prefix : item.key
+      return (
+        item.name.toLowerCase().includes(query) ||
+        path.toLowerCase().includes(query)
+      )
+    })
+  })
+  const depth = () => props.depth ?? 0
+
+  createEffect(() => {
+    if (
+      childItems() ||
+      (!childObjectsQuery.isLoading && !childObjectsQuery.isPending)
+    ) {
+      setShowChildLoading(false)
+      return
+    }
+
+    const timeout = window.setTimeout(() => {
+      setShowChildLoading(true)
+    }, 180)
+
+    onCleanup(() => window.clearTimeout(timeout))
+  })
+
+  return (
+    <Switch>
+      <Match
+        when={
+          !childItems() &&
+          showChildLoading() &&
+          (childObjectsQuery.isLoading || childObjectsQuery.isPending)
+        }
+      >
+        <div
+          class="flex items-center gap-2 py-2 text-xs text-muted-foreground"
+          style={{ "padding-left": `${1.5 + depth() * 0.75}rem` }}
+        >
+          <Loader2 class="h-3.5 w-3.5 animate-spin" />
+          <T>Loading folder</T>
+        </div>
+      </Match>
+      <Match when={!childItems() && childObjectsQuery.isError}>
+        <button
+          type="button"
+          class="flex items-center gap-2 rounded-md py-2 text-left text-xs text-destructive hover:bg-muted/50"
+          style={{ "padding-left": `${1.5 + depth() * 0.75}rem` }}
+          onClick={() => childObjectsQuery.refetch()}
+        >
+          <AlertCircle class="h-3.5 w-3.5" />
+          <T>Folder did not load</T>
+        </button>
+      </Match>
+      <Match when={!!childItems() && visibleChildItems().length === 0}>
+        <div
+          class="py-2 text-xs text-muted-foreground"
+          style={{ "padding-left": `${1.5 + depth() * 0.75}rem` }}
+        >
+          <T>Empty folder</T>
+        </div>
+      </Match>
+      <Match when={true}>
+        <HippiusBucketObjectTree
+          bucket={props.bucket}
+          items={visibleChildItems()}
+          selectedObjectKey={props.selectedObjectKey}
+          selectedObjectURL={props.selectedObjectURL}
+          selectedObjectContent={props.selectedObjectContent}
+          selectedObjectRead={props.selectedObjectRead}
+          objectArtifactOptions={props.objectArtifactOptions}
+          expandedFolders={props.expandedFolders}
+          bucketBrowserEnabled={props.bucketBrowserEnabled}
+          depth={depth()}
+          onToggleFolder={props.onToggleFolder}
+          onSelectFile={props.onSelectFile}
+          searchQuery={props.searchQuery}
+        />
+      </Match>
+    </Switch>
+  )
+}
+
+const HippiusBucketObjectTree: Component<
+  HippiusBucketObjectTreeProps & { searchQuery: string }
+> = (props) => {
+  const depth = () => props.depth ?? 0
+  const artifactOptionsForItem = (
+    item: HippiusStorageObject
+  ): HippiusObjectArtifactOptions => {
+    const cached = hippiusObjectDisplayOptions(
+      props.objectArtifactOptions[item.key] ?? {}
+    )
+    if (item.key !== props.selectedObjectKey) return cached
+    return {
+      ...cached,
+      downloadURL: props.selectedObjectURL || cached.downloadURL,
+      content:
+        props.selectedObjectContent !== ""
+          ? props.selectedObjectContent
+          : cached.content,
+      read: props.selectedObjectRead ?? cached.read,
+    }
+  }
+
+  return (
+    <div class="space-y-1">
+      <For each={props.items}>
+        {(item) => (
+          <Show
+            when={item.kind === "folder"}
+            fallback={
+              <SavedItemListItem
+                item={hippiusObjectSavedItem(
+                  props.bucket,
+                  item,
+                  artifactOptionsForItem(item)
+                )}
+                selected={item.key === props.selectedObjectKey}
+                indent={depth()}
+                onSelect={() => props.onSelectFile(item)}
+              />
+            }
+          >
+            <div>
+              <HippiusBucketObjectRow
+                item={item}
+                depth={depth()}
+                expanded={props.expandedFolders[item.prefix] === true}
+                onToggle={props.onToggleFolder}
+              />
+              <Show when={props.expandedFolders[item.prefix] === true}>
+                <HippiusBucketFolderChildren
+                  bucket={props.bucket}
+                  prefix={item.prefix}
+                  selectedObjectKey={props.selectedObjectKey}
+                  selectedObjectURL={props.selectedObjectURL}
+                  selectedObjectContent={props.selectedObjectContent}
+                  selectedObjectRead={props.selectedObjectRead}
+                  objectArtifactOptions={props.objectArtifactOptions}
+                  expandedFolders={props.expandedFolders}
+                  bucketBrowserEnabled={props.bucketBrowserEnabled}
+                  depth={depth() + 1}
+                  onToggleFolder={props.onToggleFolder}
+                  onSelectFile={props.onSelectFile}
+                  searchQuery={props.searchQuery}
+                />
+              </Show>
+            </div>
+          </Show>
+        )}
+      </For>
+    </div>
+  )
+}
+
+export type HippiusBucketViewerRead = Pick<
+  AgentArtifactReadResult,
+  "content" | "revision" | "truncated" | "attachment"
+>
+
+export const hippiusBucketViewerRead = (
+  nativeRead: AgentArtifactReadResult | null | undefined,
+  bucketRead: HippiusStorageObjectRead | null | undefined
+): Partial<HippiusBucketViewerRead> | null => {
+  if (nativeRead) return nativeRead
+  if (!bucketRead) return null
+  return {
+    content: bucketRead.content,
+    truncated: bucketRead.truncated,
+  }
+}
+
+const HippiusBucketArtifactViewer: Component<{
+  bucket: HippiusStorageBucket
+  artifact: AgentArtifact | null
+  nativeArtifact: AgentArtifact | null
+  read: Partial<HippiusBucketViewerRead> | null
+  content: string
+  loading: boolean
+  error: Error | null
+  ensuringArtifact: boolean
+  showOpenAction: boolean
+  deleting: boolean
+  confirmDelete: boolean
+  onOpen: () => void
+  onDelete: () => void
+  onCancelDelete: () => void
+  onRetry: () => void
+  onEnsureArtifact: () => Promise<AgentArtifact | null>
+  onSaved: (artifact: AgentArtifact, content: string) => void
+}> = (props) => {
+  const t = useT()
+  const updateContent = useUpdateAgentArtifactContent()
+  const publishShare = usePublishAgentArtifactShare()
+  const unpublishShare = useUnpublishAgentArtifactShare()
+  const actionArtifact = () => props.nativeArtifact
+  const shareQuery = useAgentArtifactShare(
+    () => actionArtifact()?.agentId ?? "",
+    () => actionArtifact()?.id ?? null,
+    () =>
+      !!actionArtifact() &&
+      !props.loading &&
+      !props.error &&
+      canPublishArtifact(actionArtifact()!)
+  )
+  const [draftContent, setDraftContent] = createSignal("")
+  const [loadedSignature, setLoadedSignature] = createSignal("")
+  const [showBodyLoading, setShowBodyLoading] = createSignal(false)
+  const [viewMode, setViewMode] = createSignal<ViewMode>("preview")
+  const savedContent = () => props.read?.content ?? props.content
+  const currentRevision = () =>
+    props.read?.revision ??
+    actionArtifact()?.revision ??
+    props.artifact?.revision ??
+    0
+  let viewedArtifactId = ""
+
+  createEffect(() => {
+    const artifact = props.artifact
+    if (!artifact) {
+      setDraftContent("")
+      setLoadedSignature("")
+      setViewMode("preview")
+      viewedArtifactId = ""
+      return
+    }
+    if (artifact.id !== viewedArtifactId) {
+      viewedArtifactId = artifact.id
+      setViewMode("preview")
+      if (props.loading && savedContent() === "" && draftContent() !== "") {
+        setLoadedSignature(`${artifact.id}:${currentRevision()}:pending`)
+        return
+      }
+    }
+    const signature = `${artifact.id}:${currentRevision()}:${savedContent().length}`
+    if (signature !== loadedSignature() && !updateContent.isPending) {
+      setDraftContent(savedContent())
+      setLoadedSignature(signature)
+    }
+  })
+
+  createEffect(() => {
+    if (!props.loading) {
+      setShowBodyLoading(false)
+      return
+    }
+
+    const timeout = window.setTimeout(() => {
+      setShowBodyLoading(true)
+    }, 180)
+
+    onCleanup(() => window.clearTimeout(timeout))
+  })
+
+  const shouldAutoEditArtifact = (artifact: AgentArtifact) =>
+    artifact.editable &&
+    !isGeneratedPdfArtifact(artifact) &&
+    !isHtmlArtifact(artifact) &&
+    !isCsvArtifact(artifact) &&
+    !isHtmlWrappedArtifact(artifact, draftContent())
+  const activeViewMode = (artifact: AgentArtifact): ViewMode =>
+    shouldAutoEditArtifact(artifact) ? "edit" : viewMode()
+  const isDirty = () =>
+    !!actionArtifact()?.editable && draftContent() !== savedContent()
+  const isSaving = () => updateContent.isPending
+  const canStartEdit = () =>
+    !!props.artifact &&
+    !props.read?.truncated &&
+    canReadArtifactContent(props.artifact, draftContent())
+  const canEdit = () => canStartEdit() && !!actionArtifact()?.editable
+  const openURL = () =>
+    props.artifact
+      ? getArtifactOpenURL(props.artifact, props.read?.attachment)
+      : ""
+  const share = () => {
+    const state = loadedQueryDataOrNull(shareQuery)
+    if (!state || state.artifactId !== actionArtifact()?.id) return null
+    return state
+  }
+  const shareBusy = () =>
+    publishShare.isPending || unpublishShare.isPending || props.ensuringArtifact
+  const bodyLoading = () => props.loading && showBodyLoading()
+
+  const artifactDownloadName = (artifact: AgentArtifact) =>
+    artifact.originalFilename || artifact.path || artifact.title || "artifact"
+
+  const save = async (options?: { auto?: boolean }) => {
+    const artifact = actionArtifact() ?? (await props.onEnsureArtifact())
+    if (!artifact || !artifact.editable || !isDirty() || isSaving()) return
+    if (props.read?.truncated) {
+      toast.error(t(msg("Cannot save a truncated file")))
+      return
+    }
+    try {
+      const updated = await updateContent.mutateAsync({
+        agentId: artifact.agentId,
+        artifactId: artifact.id,
+        content: draftContent(),
+        baseRevision: currentRevision(),
+        silent: options?.auto,
+      })
+      props.onSaved(updated, draftContent())
+      setLoadedSignature(
+        `${updated.id}:${updated.revision}:${draftContent().length}`
+      )
+    } catch (error) {
+      console.error("Failed to save Hippius artifact:", error)
+    }
+  }
+
+  const toggleEditMode = async () => {
+    if (viewMode() === "edit") {
+      setViewMode("preview")
+      return
+    }
+    if (!canStartEdit() || props.loading || props.ensuringArtifact) return
+    const artifact = await props.onEnsureArtifact()
+    if (!artifact) return
+    if (!artifact.editable) {
+      toast.error(t(msg("This file type is not editable")))
+      return
+    }
+    setViewMode("edit")
+  }
+
+  const flushAutosave = () => {
+    if (!isDirty() || isSaving() || props.loading || props.read?.truncated)
+      return
+    void save({ auto: true })
+  }
+
+  createEffect(() => {
+    if (
+      !isDirty() ||
+      isSaving() ||
+      props.loading ||
+      props.read?.truncated ||
+      !actionArtifact()?.editable
+    ) {
+      return
+    }
+
+    let cancelIdleSave = () => {}
+    const timeout = window.setTimeout(() => {
+      cancelIdleSave = scheduleIdleTask(() => {
+        void save({ auto: true })
+      })
+    }, artifactAutosaveDelayMs)
+
+    onCleanup(() => {
+      window.clearTimeout(timeout)
+      cancelIdleSave()
+    })
+  })
+
+  createEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") {
+      return
+    }
+
+    const handleBeforeUnload = () => flushAutosave()
+    const handlePageHide = () => flushAutosave()
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        flushAutosave()
+      }
+    }
+
+    window.addEventListener("beforeunload", handleBeforeUnload)
+    window.addEventListener("pagehide", handlePageHide)
+    document.addEventListener("visibilitychange", handleVisibilityChange)
+
+    onCleanup(() => {
+      window.removeEventListener("beforeunload", handleBeforeUnload)
+      window.removeEventListener("pagehide", handlePageHide)
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
+    })
+  })
+
+  const downloadMarkdown = (artifact: AgentArtifact) => {
+    downloadBlob(
+      new Blob([draftContent()], { type: "text/markdown;charset=utf-8" }),
+      filenameWithExtension(artifactDownloadName(artifact), "md")
+    )
+    track("artifacts", {
+      action: "download_hippius_markdown",
+      type: artifact.artifactType,
+    })
+  }
+
+  const downloadCsv = (artifact: AgentArtifact) => {
+    downloadBlob(
+      new Blob([extractCsvBody(draftContent())], {
+        type: "text/csv;charset=utf-8",
+      }),
+      filenameWithExtension(artifactDownloadName(artifact), "csv")
+    )
+    track("artifacts", {
+      action: "download_hippius_csv",
+      type: artifact.artifactType,
+    })
+  }
+
+  const downloadPdf = async (artifact: AgentArtifact) => {
+    try {
+      const blob = await markdownToPdfBlob(
+        draftContent(),
+        artifact.title || artifact.path
+      )
+      downloadBlob(
+        blob,
+        filenameWithExtension(artifactDownloadName(artifact), "pdf")
+      )
+      track("artifacts", {
+        action: "download_hippius_pdf",
+        type: artifact.artifactType,
+      })
+    } catch (error) {
+      console.error("Failed to download Hippius artifact PDF:", error)
+      toast.error(t(msg("Failed to download PDF")))
+    }
+  }
+
+  const copyLink = async (url: string) => {
+    if (!url) return
+    if (await copyTextToClipboard(url)) {
+      toast.success(t(msg("Link copied")))
+    } else {
+      toast.error(t(msg("Failed to copy link")))
+    }
+  }
+
+  const publishAs = async (visibility: ShareVisibility, handle?: string) => {
+    const existingArtifact = actionArtifact()
+    if (
+      !canBeginHippiusPublish({
+        loading: props.loading,
+        hasNativeArtifact: !!existingArtifact,
+      })
+    ) {
+      return null
+    }
+    const artifact = existingArtifact ?? (await props.onEnsureArtifact())
+    if (!artifact) return null
+    try {
+      const state = await publishShare.mutateAsync({
+        agentId: artifact.agentId,
+        artifactId: artifact.id,
+        visibility,
+        handle,
+      })
+      if (visibility === "public" && state.publicUrl) {
+        await copyLink(state.publicUrl)
+      } else if (visibility === "friends") {
+        toast.success(t(msg("Shared with all friends")))
+      } else {
+        toast.success(t(msg("Published")))
+      }
+      return state
+    } catch (error) {
+      console.error("Failed to publish Hippius artifact:", error)
+      toast.error(getErrorMessage(error))
+      return null
+    }
+  }
+
+  const unpublish = async () => {
+    const artifact = actionArtifact()
+    if (!artifact) return
+    try {
+      await unpublishShare.mutateAsync({
+        agentId: artifact.agentId,
+        artifactId: artifact.id,
+      })
+      toast.success(t(msg("Public link turned off")))
+    } catch (error) {
+      console.error("Failed to unpublish Hippius artifact:", error)
+      toast.error(getErrorMessage(error))
+    }
+  }
+
+  return (
+    <section class="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+      <Show
+        when={props.artifact}
+        fallback={
+          <Show
+            when={props.loading}
+            fallback={
+              <div class="flex h-full flex-col items-center justify-start gap-3 p-10 pt-32 text-center">
+                <div class="flex h-14 w-14 items-center justify-center rounded-lg border border-border bg-muted/20 text-muted-foreground">
+                  <SplitSquareHorizontal class="h-7 w-7" />
+                </div>
+                <p class="text-sm font-semibold">
+                  <T>Pick a file to preview</T>
+                </p>
+                <p class="max-w-xs text-xs leading-5 text-muted-foreground">
+                  <T>
+                    Select a file from{" "}
+                    <Var>{hippiusBucketLabel(props.bucket)}</Var>.
+                  </T>
+                </p>
+              </div>
+            }
+          >
+            <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
+              <Loader2 class="h-5 w-5 animate-spin" />
+              <T>Loading artifact content</T>
+            </div>
+          </Show>
+        }
+      >
+        {(artifact) => {
+          return (
+            <>
+              <div class="flex shrink-0 border-b border-border/70 px-3 py-0 md:h-[52px] md:items-center md:px-4">
+                <div class="flex min-w-0 flex-1 items-center gap-2 text-[11px] leading-4 text-muted-foreground">
+                  <Dynamic
+                    component={getArtifactIcon(artifact())}
+                    class="hidden h-4 w-4 text-primary md:block"
+                  />
+                  <div class="hidden min-w-0 flex-1 md:block">
+                    <h3 class="max-w-[48rem] truncate font-mono text-sm font-semibold leading-5 text-foreground">
+                      {artifact().title || artifact().path}
+                    </h3>
+                    <p class="truncate font-mono text-[11px] leading-4 text-muted-foreground">
+                      {artifact().path}
+                    </p>
+                  </div>
+                  <span class="hidden shrink-0 rounded border border-border bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground md:inline">
+                    {getArtifactKindLabel(artifact())}
+                  </span>
+                </div>
+                <Show when={canEdit() && isDirty()}>
+                  <Button
+                    size="sm"
+                    variant={isDirty() ? "default" : "ghost"}
+                    class="hidden h-8 min-w-0 px-2 text-xs md:inline-flex md:h-7"
+                    onClick={() => void save({ auto: false })}
+                    disabled={!isDirty() || isSaving() || props.loading}
+                  >
+                    <Show
+                      when={!isSaving()}
+                      fallback={<Loader2 class="h-4 w-4 animate-spin" />}
+                    >
+                      <Check class="h-4 w-4" />
+                    </Show>
+                    <span class="hidden md:inline">
+                      {isDirty() ? <T>Save</T> : <T>Saved</T>}
+                    </span>
+                  </Button>
+                </Show>
+                <Show
+                  when={
+                    canStartEdit() &&
+                    artifact() &&
+                    !shouldAutoEditArtifact(artifact())
+                  }
+                >
+                  <ArtifactHeaderAction
+                    label={
+                      viewMode() === "edit" ? t(msg("Preview")) : t(msg("Edit"))
+                    }
+                    onClick={() => void toggleEditMode()}
+                    disabled={
+                      (props.loading && !draftContent()) ||
+                      props.ensuringArtifact
+                    }
+                  >
+                    <Show
+                      when={!props.ensuringArtifact}
+                      fallback={<Loader2 class="h-4 w-4 animate-spin" />}
+                    >
+                      <PencilLine class="h-4 w-4" />
+                    </Show>
+                  </ArtifactHeaderAction>
+                </Show>
+                <Show
+                  when={canDownloadMarkdownArtifact(artifact(), draftContent())}
+                >
+                  <ArtifactHeaderAction
+                    label={t(msg("Download markdown"))}
+                    onClick={() => downloadMarkdown(artifact())}
+                  >
+                    <Download class="h-4 w-4" />
+                  </ArtifactHeaderAction>
+                  <ArtifactHeaderAction
+                    label={t(msg("Download PDF"))}
+                    onClick={() => void downloadPdf(artifact())}
+                  >
+                    <FileText class="h-4 w-4" />
+                  </ArtifactHeaderAction>
+                </Show>
+                <Show when={canDownloadCsvArtifact(artifact(), draftContent())}>
+                  <ArtifactHeaderAction
+                    label={t(msg("Download CSV"))}
+                    onClick={() => downloadCsv(artifact())}
+                  >
+                    <Download class="h-4 w-4" />
+                  </ArtifactHeaderAction>
+                </Show>
+                <Show
+                  when={
+                    !props.loading &&
+                    !props.error &&
+                    canPublishArtifact(artifact())
+                  }
+                >
+                  <div class="relative hidden md:block">
+                    <ShareVisibilityControl
+                      canPublish={
+                        !props.loading &&
+                        !props.error &&
+                        canPublishArtifact(artifact())
+                      }
+                      busy={shareBusy() || props.loading}
+                      published={share()?.published ?? false}
+                      visibility={share()?.visibility ?? ""}
+                      publicUrl={share()?.publicUrl ?? ""}
+                      shareId={share()?.shareId ?? ""}
+                      ownerType={share()?.ownerType}
+                      ownerName={share()?.ownerName}
+                      canonicalHandle={share()?.canonicalHandle}
+                      customHandle={share()?.customHandle}
+                      canManagePublicHandle={
+                        share()?.canManagePublicHandle ?? false
+                      }
+                      onPublish={publishAs}
+                      onUnpublish={unpublish}
+                      onCopyLink={(url) => void copyLink(url)}
+                    />
+                  </div>
+                </Show>
+                <Show when={props.showOpenAction && openURL()}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="hidden h-8 min-w-0 px-1 text-xs md:inline-flex md:h-7 md:shrink-0 md:px-2"
+                    onClick={props.onOpen}
+                    aria-label={t(msg("Open"))}
+                  >
+                    <ExternalLink class="h-4 w-4 text-primary" />
+                    <span class="hidden md:inline">
+                      <T>Open</T>
+                    </span>
+                  </Button>
+                </Show>
+                <ArtifactHeaderAction
+                  label={
+                    props.confirmDelete
+                      ? t(msg("Confirm delete"))
+                      : t(msg("Delete file"))
+                  }
+                  variant={props.confirmDelete ? "destructive" : "ghost"}
+                  onClick={props.onDelete}
+                  disabled={props.deleting}
+                >
+                  <Show
+                    when={props.deleting}
+                    fallback={
+                      <Trash2
+                        class={cn(
+                          "h-4 w-4",
+                          !props.confirmDelete && "text-destructive"
+                        )}
+                      />
+                    }
+                  >
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                  </Show>
+                </ArtifactHeaderAction>
+                <Show when={props.confirmDelete && !props.deleting}>
+                  <ArtifactHeaderAction
+                    label={t(msg("Cancel delete"))}
+                    onClick={props.onCancelDelete}
+                  >
+                    <X class="h-4 w-4" />
+                  </ArtifactHeaderAction>
+                </Show>
+                <Show when={props.loading}>
+                  <span class="ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground">
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                  </span>
+                </Show>
+              </div>
+              <div class="min-h-0 flex-1 overflow-hidden">
+                <Switch>
+                  <Match when={props.error}>
+                    <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
+                      <AlertCircle class="h-8 w-8 text-destructive" />
+                      <div>
+                        <p class="text-sm font-medium">
+                          <T>Content did not load</T>
+                        </p>
+                        <p class="mt-1 max-w-sm text-xs text-muted-foreground">
+                          <T>Ditto could not read this Hippius bucket file.</T>
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={props.onRetry}
+                      >
+                        <RefreshCw class="h-4 w-4" />
+                        <T>Try again</T>
+                      </Button>
+                    </div>
+                  </Match>
+                  <Match
+                    when={
+                      bodyLoading() &&
+                      (!openURL() ||
+                        isHtmlArtifact(artifact()) ||
+                        (canReadArtifactContent(artifact(), draftContent()) &&
+                          !draftContent()))
+                    }
+                  >
+                    <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
+                      <Loader2 class="h-5 w-5 animate-spin" />
+                      <T>Loading artifact content</T>
+                    </div>
+                  </Match>
+                  <Match when={true}>
+                    <ArtifactBody
+                      artifact={artifact()}
+                      readLoading={bodyLoading() && !draftContent()}
+                      readError={props.error}
+                      viewMode={activeViewMode(artifact())}
+                      content={draftContent()}
+                      attachment={props.read?.attachment}
+                      setContent={setDraftContent}
+                      onSave={() => save({ auto: false })}
+                      editorRestoreToken={0}
+                      imageHydrationToken={0}
+                      editorFocusToken={0}
+                      canEdit={
+                        canEdit() && activeViewMode(artifact()) === "edit"
+                      }
+                      twoPane
+                      readerMode={false}
+                    />
+                  </Match>
+                </Switch>
+              </div>
+            </>
+          )
+        }}
+      </Show>
+    </section>
+  )
+}
+
+const HippiusBucketWorkspace: Component<{
+  bucket: HippiusStorageBucket
+  searchQuery: string
+  onSearchQueryChange: (value: string) => void
+  hideSearchInput?: boolean
+  browserPaneWidth?: string
+}> = (props) => {
+  const t = useT()
+  const [bucketPrefix, setBucketPrefix] = createSignal("")
+  const [selectedObjectKey, setSelectedObjectKey] = createSignal("")
+  const [selectedObjectItem, setSelectedObjectItem] =
+    createSignal<HippiusStorageObject | null>(null)
+  const [selectedObjectURL, setSelectedObjectURL] = createSignal("")
+  const [selectedObjectContent, setSelectedObjectContent] = createSignal("")
+  const [selectedObjectRead, setSelectedObjectRead] =
+    createSignal<HippiusStorageObjectRead | null>(null)
+  const [selectedAdoptedArtifact, setSelectedAdoptedArtifact] =
+    createSignal<AgentArtifact | null>(null)
+  const [objectArtifactOptions, setObjectArtifactOptions] = createSignal<
+    Record<string, HippiusObjectArtifactOptions>
+  >({})
+  const [selectedObjectLoading, setSelectedObjectLoading] = createSignal(false)
+  const [selectedObjectError, setSelectedObjectError] =
+    createSignal<Error | null>(null)
+  const [expandedBucketFolders, setExpandedBucketFolders] = createSignal<
+    Record<string, boolean>
+  >({})
+  const [confirmDeleteObjectKey, setConfirmDeleteObjectKey] = createSignal("")
+  const adoptObjectMutation = useAdoptHippiusStorageObject()
+  const readObjectMutation = useReadHippiusStorageObject()
+  const deleteObjectMutation = useDeleteHippiusStorageObject()
+  const deleteArtifactMutation = useDeleteAgentArtifact()
+  const adoptedArtifactAgentId = () => selectedAdoptedArtifact()?.agentId ?? ""
+  const adoptedArtifactId = () => selectedAdoptedArtifact()?.id ?? null
+  const adoptedReadQuery = useAgentArtifactRead(
+    adoptedArtifactAgentId,
+    adoptedArtifactId,
+    () => {
+      const artifact = selectedAdoptedArtifact()
+      if (!artifact) return false
+      return (
+        canReadArtifactContent(artifact, artifact.content) ||
+        isImageArtifact(artifact) ||
+        artifact.artifactType === "attachment" ||
+        isAudioArtifact(artifact)
+      )
+    }
+  )
+  const bucketBrowserEnabled = () => !!props.bucket.enabled
+  const bucketObjectsQuery = useHippiusStorageObjects(
+    bucketPrefix,
+    () => props.bucket.id,
+    bucketBrowserEnabled
+  )
+  const bucketObjectList = createMemo(() =>
+    loadedQueryDataOrNull(bucketObjectsQuery)
+  )
+  const bucketObjectItems = createMemo<HippiusStorageObject[] | null>(
+    (previous) => {
+      const list = bucketObjectList()
+      return hippiusBucketItemsForRender(
+        list,
+        bucketPrefix(),
+        {
+          isLoading: bucketObjectsQuery.isLoading,
+          isPending: bucketObjectsQuery.isPending,
+          isFetching: bucketObjectsQuery.isFetching,
+        },
+        previous
+      )
+    },
+    null
+  )
+  const bucketBreadcrumbs = createMemo(() => {
+    const normalized = bucketPrefix().replace(/\/+$/, "")
+    if (!normalized) return []
+    const parts = normalized.split("/").filter(Boolean)
+    return parts.map((name, index) => ({
+      name,
+      prefix: `${parts.slice(0, index + 1).join("/")}/`,
+    }))
+  })
+  const visibleObjects = createMemo(() => {
+    const query = props.searchQuery.trim().toLowerCase()
+    const items = bucketObjectItems() ?? []
+    if (!query) return items
+    return items.filter((item) => {
+      const path = item.kind === "folder" ? item.prefix : item.key
+      return (
+        item.name.toLowerCase().includes(query) ||
+        path.toLowerCase().includes(query)
+      )
+    })
+  })
+  const selectedObject = createMemo(() => {
+    const key = selectedObjectKey()
+    if (!key) return null
+    const selectedItem = selectedObjectItem()
+    const listedItem = (bucketObjectItems() ?? []).find(
+      (item) => item.kind === "file" && item.key === key
+    )
+    if (selectedItem?.kind === "file" && selectedItem.key === key) {
+      return listedItem
+        ? {
+            ...selectedItem,
+            ...listedItem,
+            artifact: selectedItem.artifact ?? listedItem.artifact ?? null,
+          }
+        : selectedItem
+    }
+    return listedItem ?? null
+  })
+  const mergeObjectArtifactOptions = (
+    key: string,
+    next: HippiusObjectArtifactOptions
+  ) => {
+    if (!key) return
+    setObjectArtifactOptions((current) => ({
+      ...current,
+      [key]: {
+        ...(current[key] ?? {}),
+        ...Object.fromEntries(
+          Object.entries(next).filter(([, value]) => value !== undefined)
+        ),
+      },
+    }))
+  }
+  const selectedListingArtifact = createMemo(() => {
+    const item = selectedObject()
+    if (!item) return null
+    // Keep the visible bucket document identity stable. Lazy adoption attaches a
+    // native artifact for actions/read/write, but swapping the rendered artifact
+    // from the synthetic bucket item to the adopted UUID resets the viewer.
+    return hippiusObjectToArtifact(
+      props.bucket,
+      item,
+      hippiusObjectDisplayOptions(objectArtifactOptions()[item.key] ?? {})
+    )
+  })
+  const selectedNativeArtifact = createMemo(() => {
+    const key = selectedObjectKey()
+    return (
+      selectedAdoptedArtifact() ??
+      (key ? objectArtifactOptions()[key]?.artifact : null) ??
+      selectedObject()?.artifact ??
+      null
+    )
+  })
+  const selectedArtifact = createMemo(() => {
+    return selectedListingArtifact()
+  })
+  const selectedRead = createMemo(() => {
+    const read = loadedQueryDataOrNull(adoptedReadQuery)
+    if (read && read.artifact.id === selectedNativeArtifact()?.id) return read
+    return null
+  })
+  const selectedViewerRead =
+    createMemo<Partial<HippiusBucketViewerRead> | null>(() =>
+      hippiusBucketViewerRead(selectedRead(), selectedObjectRead())
+    )
+  const selectedContent = createMemo(
+    () => selectedRead()?.content ?? selectedObjectContent()
+  )
+  const selectedLoading = createMemo(
+    () =>
+      selectedObjectLoading() ||
+      shouldWaitForHippiusNativeRead({
+        hasNativeArtifact: !!selectedNativeArtifact(),
+        hasNativeRead: !!selectedRead(),
+        hasBucketRead: !!selectedObjectRead(),
+        nativeReadLoading:
+          adoptedReadQuery.isLoading || adoptedReadQuery.isPending,
+      })
+  )
+  const selectedError = createMemo(() => {
+    const readError =
+      adoptedReadQuery.error instanceof Error ? adoptedReadQuery.error : null
+    return selectedObjectError() ?? readError
+  })
+
+  let loadSequence = 0
+  const resetSelectedObject = () => {
+    loadSequence += 1
+    setSelectedObjectKey("")
+    setSelectedObjectItem(null)
+    setSelectedObjectURL("")
+    setSelectedObjectContent("")
+    setSelectedObjectRead(null)
+    setSelectedAdoptedArtifact(null)
+    setSelectedObjectLoading(false)
+    setSelectedObjectError(null)
+    setConfirmDeleteObjectKey("")
+  }
+  const navigateToPrefix = (prefix: string) => {
+    setBucketPrefix(prefix)
+    setExpandedBucketFolders({})
+    resetSelectedObject()
+  }
+  const toggleBucketFolder = (prefix: string) => {
+    setExpandedBucketFolders((current) => ({
+      ...current,
+      [prefix]: !current[prefix],
+    }))
+  }
+
+  const loadSelectedObject = async (item = selectedObject()) => {
+    if (!item?.key) return ""
+    const requestID = ++loadSequence
+    setSelectedObjectLoading(true)
+    setSelectedObjectError(null)
+    let readFailed: Error | null = null
+    try {
+      const read = await readObjectMutation.mutateAsync({
+        key: item.key,
+        bucketID: props.bucket.id,
+        startLine: 1,
+        endLine: 1_000_000,
+      })
+      if (requestID !== loadSequence) return ""
+      mergeObjectArtifactOptions(item.key, {
+        read,
+        downloadURL: read.downloadURL,
+        content: read.content,
+        totalLines: read.totalLines,
+        totalBytes: read.totalBytes,
+        contentType: read.contentType,
+      })
+      batch(() => {
+        setSelectedObjectRead(read)
+        setSelectedObjectURL(read.downloadURL)
+        setSelectedObjectContent(read.content ?? "")
+      })
+      return read.downloadURL || selectedObjectURL()
+    } catch (error) {
+      readFailed =
+        error instanceof Error ? error : new Error("Failed to read file")
+      console.error("Failed to read Hippius file:", readFailed)
+      if (requestID === loadSequence) {
+        setSelectedObjectError(readFailed)
+        setSelectedObjectURL("")
+        setSelectedObjectContent("")
+        setSelectedObjectRead(null)
+      }
+      return ""
+    } finally {
+      if (requestID === loadSequence) {
+        setSelectedObjectLoading(false)
+      }
+    }
+  }
+
+  let adoptPromise: Promise<AgentArtifact | null> | null = null
+  const ensureSelectedAdoptedArtifact =
+    async (): Promise<AgentArtifact | null> => {
+      const existing = selectedAdoptedArtifact()
+      if (existing) return existing
+      if (adoptPromise) return adoptPromise
+      const item = selectedObject()
+      if (!item?.key) return null
+      const itemKey = item.key
+      const requestID = loadSequence
+      adoptPromise = adoptObjectMutation
+        .mutateAsync({
+          key: itemKey,
+          bucketID: props.bucket.id,
+        })
+        .then((artifact) => {
+          if (requestID !== loadSequence || selectedObjectKey() !== itemKey) {
+            return null
+          }
+          const openURL = getArtifactOpenURL(artifact)
+          const cached = objectArtifactOptions()[itemKey] ?? {}
+          mergeObjectArtifactOptions(itemKey, {
+            artifact,
+            downloadURL: openURL || cached.downloadURL,
+            content: artifact.content || cached.content,
+            totalLines: artifact.totalLines || cached.totalLines,
+            totalBytes: artifact.sizeBytes || cached.totalBytes,
+            contentType: artifact.contentType || cached.contentType,
+          })
+          batch(() => {
+            setSelectedAdoptedArtifact(artifact)
+            if (!selectedObjectURL()) {
+              setSelectedObjectURL(openURL || cached.downloadURL || "")
+            }
+            if (!selectedObjectContent()) {
+              setSelectedObjectContent(artifact.content || cached.content || "")
+            }
+          })
+          return artifact
+        })
+        .catch((error) => {
+          const adoptError =
+            error instanceof Error ? error : new Error("Failed to adopt file")
+          console.error("Failed to adopt Hippius file:", adoptError)
+          toast.error(getErrorMessage(adoptError))
+          return null
+        })
+        .finally(() => {
+          adoptPromise = null
+        })
+      return adoptPromise
+    }
+
+  createEffect(() => {
+    const read = selectedRead()
+    if (!read) return
+    const artifact = read.artifact
+    const key = selectedObjectKey()
+    const openURL =
+      getArtifactOpenURL(artifact) || getAttachmentOpenURL(read.attachment)
+    mergeObjectArtifactOptions(key, {
+      artifact,
+      downloadURL: openURL || undefined,
+      content: read.content,
+      totalLines: read.totalLines,
+      totalBytes: read.totalBytes,
+      contentType: artifact.contentType,
+    })
+    batch(() => {
+      if (selectedObjectContent() !== read.content) {
+        setSelectedObjectContent(read.content)
+      }
+      if (openURL && selectedObjectURL() !== openURL) {
+        setSelectedObjectURL(openURL)
+      }
+    })
+  })
+
+  const selectBucketObject = (item: HippiusStorageObject) => {
+    if (item.kind === "folder") {
+      toggleBucketFolder(item.prefix)
+      return
+    }
+    if (!item.key) return
+    const sameObject = item.key === selectedObjectKey()
+    let nativeArtifact: AgentArtifact | null =
+      objectArtifactOptions()[item.key]?.artifact ??
+      item.artifact ??
+      (sameObject ? selectedAdoptedArtifact() : null)
+    batch(() => {
+      setConfirmDeleteObjectKey("")
+      setSelectedObjectItem(item)
+      if (!sameObject) {
+        const cached = objectArtifactOptions()[item.key] ?? {}
+        setSelectedObjectKey(item.key)
+        nativeArtifact = cached.artifact ?? item.artifact ?? nativeArtifact
+        if (nativeArtifact) {
+          mergeObjectArtifactOptions(item.key, {
+            artifact: nativeArtifact,
+            content: nativeArtifact.content || cached.content,
+            totalLines: nativeArtifact.totalLines || cached.totalLines,
+            totalBytes: nativeArtifact.sizeBytes || cached.totalBytes,
+            contentType: nativeArtifact.contentType || cached.contentType,
+            downloadURL:
+              getArtifactOpenURL(nativeArtifact) || cached.downloadURL,
+          })
+        }
+        setSelectedObjectURL(
+          cached.downloadURL ||
+            (nativeArtifact ? getArtifactOpenURL(nativeArtifact) : "")
+        )
+        setSelectedObjectContent(
+          cached.content ?? nativeArtifact?.content ?? ""
+        )
+        setSelectedObjectRead(cached.read ?? null)
+        setSelectedAdoptedArtifact(nativeArtifact)
+        setSelectedObjectError(null)
+      }
+    })
+    if (!nativeArtifact) {
+      void loadSelectedObject(item)
+    }
+  }
+
+  const openSelectedObject = async () => {
+    const item = selectedObject()
+    if (!item?.key) return
+    const artifact = selectedArtifact()
+    const downloadURL =
+      (artifact ? getArtifactOpenURL(artifact) : "") ||
+      getAttachmentOpenURL(selectedRead()?.attachment) ||
+      selectedObjectURL() ||
+      (await loadSelectedObject(item))
+    if (!downloadURL) {
+      toast.error(t(msg("Failed to open Hippius file")))
+      return
+    }
+    const safeURL = safeExternalOpenURL(downloadURL)
+    if (!safeURL) {
+      toast.error(t(msg("Blocked unsafe Hippius file URL")))
+      return
+    }
+    window.open(safeURL, "_blank", "noopener,noreferrer")
+    track("artifacts", { action: "open_hippius_file" })
+  }
+
+  const deleteSelectedObject = async () => {
+    const item = selectedObject()
+    if (
+      !item?.key ||
+      deleteObjectMutation.isPending ||
+      deleteArtifactMutation.isPending
+    )
+      return
+    if (confirmDeleteObjectKey() !== item.key) {
+      setConfirmDeleteObjectKey(item.key)
+      return
+    }
+    try {
+      const artifact = selectedAdoptedArtifact()
+      if (artifact) {
+        await deleteArtifactMutation.mutateAsync({
+          agentId: artifact.agentId,
+          artifactId: artifact.id,
+        })
+      } else {
+        await deleteObjectMutation.mutateAsync({
+          key: item.key,
+          bucketID: props.bucket.id,
+        })
+      }
+      toast.success(t(msg("Deleted file from Hippius bucket")))
+      track("artifacts", { action: "delete_hippius_file" })
+      setObjectArtifactOptions((current) => {
+        const { [item.key]: _deleted, ...rest } = current
+        return rest
+      })
+      resetSelectedObject()
+      await bucketObjectsQuery.refetch()
+    } catch (error) {
+      console.error("Failed to delete Hippius file:", error)
+      toast.error(getErrorMessage(error))
+    }
+  }
+
+  const handleObjectSaved = (artifact: AgentArtifact, content: string) => {
+    const key = selectedObjectKey()
+    if (!key) return
+    const totalLines = content
+      ? content.replace(/\r\n/g, "\n").split("\n").length
+      : 0
+    mergeObjectArtifactOptions(key, {
+      artifact,
+      content,
+      totalLines,
+      totalBytes: new TextEncoder().encode(content).length,
+      contentType: artifact.contentType,
+      downloadURL: getArtifactOpenURL(artifact) || selectedObjectURL(),
+    })
+    batch(() => {
+      setSelectedAdoptedArtifact(artifact)
+      setSelectedObjectContent(content)
+      setSelectedObjectRead((current) =>
+        current
+          ? {
+              ...current,
+              content,
+              totalLines,
+              totalBytes: new TextEncoder().encode(content).length,
+              truncated: false,
+            }
+          : current
+      )
+    })
+  }
+
+  let lastBucketID = ""
+  createEffect(() => {
+    const nextBucketID = props.bucket.id
+    if (nextBucketID === lastBucketID) return
+    lastBucketID = nextBucketID
+    setObjectArtifactOptions({})
+    navigateToPrefix("")
+  })
+
+  createEffect(() => {
+    if (
+      !bucketBrowserEnabled() ||
+      (!bucketObjectItems() &&
+        (bucketObjectsQuery.isLoading || bucketObjectsQuery.isPending))
+    )
+      return
+    const items = visibleObjects()
+    const selectedKey = selectedObjectKey()
+    if (selectedObject()) {
+      return
+    }
+    const firstFile = items.find((item) => item.kind === "file" && item.key)
+    if (firstFile) {
+      selectBucketObject(firstFile)
+      return
+    }
+    if (selectedKey) {
+      resetSelectedObject()
+    }
+  })
+
+  return (
+    <section class="flex h-full min-h-0 overflow-hidden bg-background">
+      <aside
+        class={cn(
+          "flex min-h-0 flex-none shrink-0 flex-col overflow-hidden border-r border-border",
+          props.browserPaneWidth ?? "w-[420px]"
+        )}
+      >
+        <div class="shrink-0 border-b border-border px-3 py-2.5">
+          <div class="mb-2 flex w-full min-w-0 items-center gap-2">
+            <Show when={!props.hideSearchInput}>
+              <div class="relative min-w-0 flex-1">
+                <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-primary" />
+                <Input
+                  value={props.searchQuery}
+                  onInput={(event) =>
+                    props.onSearchQueryChange(event.currentTarget.value)
+                  }
+                  aria-label={t(msg("Search Hippius files"))}
+                  placeholder={t(msg("Search bucket files..."))}
+                  class={cn(
+                    "h-9 w-full rounded-lg pl-10 pr-3 text-sm font-medium text-foreground",
+                    "border border-border bg-muted shadow-inner",
+                    "placeholder:text-muted-foreground/70",
+                    "transition-all focus:border-construction-gold focus:outline-none focus:ring-0"
+                  )}
+                />
+              </div>
+            </Show>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              class="h-9 shrink-0"
+              onClick={() => {
+                bucketObjectsQuery.refetch()
+                if (selectedObjectKey()) void loadSelectedObject()
+              }}
+              disabled={
+                !bucketBrowserEnabled() || bucketObjectsQuery.isFetching
+              }
+            >
+              <Show
+                when={!bucketObjectsQuery.isFetching}
+                fallback={<Loader2 class="h-4 w-4 animate-spin" />}
+              >
+                <RefreshCw class="h-4 w-4" />
+              </Show>
+              <T>Refresh</T>
+            </Button>
+          </div>
+          <div class="flex min-w-0 flex-wrap items-center gap-1 text-sm">
+            <button
+              type="button"
+              class="max-w-[240px] truncate rounded-md px-1.5 py-1 font-mono text-xs font-medium text-foreground hover:bg-muted"
+              onClick={() => navigateToPrefix("")}
+              title={props.bucket.bucket}
+            >
+              {hippiusBucketLabel(props.bucket)}
+            </button>
+            <For each={bucketBreadcrumbs()}>
+              {(crumb) => (
+                <>
+                  <ChevronRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <button
+                    type="button"
+                    class="max-w-[180px] truncate rounded-md px-1.5 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                    onClick={() => navigateToPrefix(crumb.prefix)}
+                    title={crumb.prefix}
+                  >
+                    {crumb.name}
+                  </button>
+                </>
+              )}
+            </For>
+          </div>
+        </div>
+
+        <div class="min-h-0 flex-1 overflow-auto p-2">
+          <Switch>
+            <Match when={!props.bucket.enabled}>
+              <div class="flex h-full flex-col items-center justify-center px-6 text-center">
+                <Folder class="h-10 w-10 text-muted-foreground/50" />
+                <p class="mt-3 text-sm font-medium">
+                  <T>Bucket disabled</T>
+                </p>
+                <p class="mt-1 text-xs text-muted-foreground">
+                  <T>
+                    Enable this Hippius bucket in Settings to browse its files.
+                  </T>
+                </p>
+              </div>
+            </Match>
+            <Match
+              when={
+                !bucketObjectItems() &&
+                (bucketObjectsQuery.isLoading || bucketObjectsQuery.isPending)
+              }
+            >
+              <ArtifactListSkeleton />
+            </Match>
+            <Match when={!bucketObjectItems() && bucketObjectsQuery.isError}>
+              <div class="flex h-full flex-col items-center justify-center px-6 text-center">
+                <AlertCircle class="h-10 w-10 text-destructive" />
+                <p class="mt-3 text-sm font-medium">
+                  <T>Bucket files did not load</T>
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="mt-4"
+                  onClick={() => bucketObjectsQuery.refetch()}
+                >
+                  <T>Try again</T>
+                </Button>
+              </div>
+            </Match>
+            <Match
+              when={!!bucketObjectItems() && visibleObjects().length === 0}
+            >
+              <div class="flex h-full flex-col items-center justify-center px-6 text-center">
+                <FolderOpen class="h-10 w-10 text-muted-foreground/50" />
+                <p class="mt-3 text-sm font-medium">
+                  {props.searchQuery.trim() ? (
+                    <T>No bucket files found</T>
+                  ) : (
+                    <T>This folder is empty</T>
+                  )}
+                </p>
+                <p class="mt-1 text-xs text-muted-foreground">
+                  {props.searchQuery.trim() ? (
+                    <T>Try another name or path.</T>
+                  ) : (
+                    <T>Files uploaded to this bucket will appear here.</T>
+                  )}
+                </p>
+              </div>
+            </Match>
+            <Match when={true}>
+              <HippiusBucketObjectTree
+                bucket={props.bucket}
+                items={visibleObjects()}
+                selectedObjectKey={selectedObjectKey()}
+                selectedObjectURL={selectedObjectURL()}
+                selectedObjectContent={selectedObjectContent()}
+                selectedObjectRead={selectedObjectRead()}
+                objectArtifactOptions={objectArtifactOptions()}
+                expandedFolders={expandedBucketFolders()}
+                bucketBrowserEnabled={bucketBrowserEnabled()}
+                onToggleFolder={toggleBucketFolder}
+                onSelectFile={selectBucketObject}
+                searchQuery={props.searchQuery}
+              />
+              <Show when={bucketObjectList()?.isTruncated}>
+                <div class="border-t border-border px-2 py-3 text-xs text-muted-foreground">
+                  <T>
+                    Showing the first{" "}
+                    <Var>{bucketObjectItems()?.length ?? 0}</Var> items in this
+                    folder.
+                  </T>
+                </div>
+              </Show>
+            </Match>
+          </Switch>
+        </div>
+      </aside>
+
+      <div class="min-w-0 flex-1">
+        <HippiusBucketArtifactViewer
+          bucket={props.bucket}
+          artifact={selectedArtifact()}
+          nativeArtifact={selectedAdoptedArtifact()}
+          read={selectedViewerRead()}
+          content={selectedContent()}
+          loading={selectedLoading()}
+          error={selectedError()}
+          ensuringArtifact={adoptObjectMutation.isPending}
+          showOpenAction={shouldShowHippiusObjectOpenAction(selectedObject())}
+          deleting={
+            deleteObjectMutation.isPending || deleteArtifactMutation.isPending
+          }
+          confirmDelete={confirmDeleteObjectKey() === selectedObjectKey()}
+          onOpen={openSelectedObject}
+          onDelete={deleteSelectedObject}
+          onCancelDelete={() => setConfirmDeleteObjectKey("")}
+          onRetry={() => void loadSelectedObject()}
+          onEnsureArtifact={ensureSelectedAdoptedArtifact}
+          onSaved={handleObjectSaved}
+        />
       </div>
-    </Show>
-  </div>
-)
+    </section>
+  )
+}
 
 export const ArtifactsWorkspace: Component<{
   context?: "modal" | "sidebar"
@@ -2680,15 +5414,66 @@ export const ArtifactsWorkspace: Component<{
   browserPaneWidth?: string
   searchQuery?: string
   onSearchQueryChange?: (value: string) => void
+  sourceFilter?: ArtifactSourceFilter
+  onSourceFilterChange?: (value: ArtifactSourceFilter) => void
+  nativeBottomReachability?: boolean
   hideSearchInput?: boolean
   hideBrowserTitle?: boolean
+  hippiusBucket?: HippiusStorageBucket | null
 }> = (props) => {
+  const t = useT()
   const { activeThreadId, sessions } = useThreads()
-  const { user: authUser } = useAuth()
+  const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
+  // The active knowledge graph ("" = main). Scopes artifact reads + the artifact
+  // assistant prompt to the active workspace, so a subscribed/shared graph reads
+  // the OWNER's artifacts (read-only) just like SendMessage.
+  const activeKgID = useActiveGraphKgID()
+  const { user: authUser, accountScopedStateVersion } = useAuth()
+  const activeGraph = useActiveGraphState()
+  const captureArtifactWriteTarget = (): ActiveGraphTarget | null => {
+    const target = writableActiveGraphTarget(activeGraph())
+    if (!target) {
+      const graph = activeGraph()
+      toast.error(
+        graph.status === "loading"
+          ? t(
+              msg(
+                "Wait for the active workspace to load before changing files."
+              )
+            )
+          : graph.status === "missing"
+            ? t(msg("This workspace is unavailable. Choose another workspace."))
+            : t(msg("This workspace is read-only."))
+      )
+    }
+    return target
+  }
+  const artifactWriteTargetStillActive = (target: ActiveGraphTarget) => {
+    if (activeGraphTargetMatches(target, activeGraph())) return true
+    toast.error(
+      t(msg("Workspace changed. Switch back to {{label}} and try again."), {
+        label: target.label,
+      })
+    )
+    return false
+  }
+  const artifactWriteScopeKey = () => {
+    const graph = activeGraph()
+    return JSON.stringify([
+      accountScopedStateVersion(),
+      authUser()?.uid ?? "",
+      graph.status,
+      graph.alias,
+      graph.kgID,
+      graph.companyID ?? "",
+    ])
+  }
   const userQuery = useUser()
   const modal = useModal()
   const { viewMemoryBySourcePairID, isSourcePairLoading } = useMemoryViewer()
   const shortcuts = shortcutLabels()
+  const [docxCommandContainer, setDocxCommandContainer] =
+    createSignal<HTMLElement>()
   const agentId = () =>
     props.agentId === undefined
       ? (activeThreadId() ?? "main")
@@ -2702,20 +5487,20 @@ export const ArtifactsWorkspace: Component<{
     "main",
     ...sessions().map((session) => session.id),
   ])
-  const threadTitle = () => {
-    if (props.threadTitle) return props.threadTitle
-    const activeId = activeThreadId()
-    if (!activeId) return "All conversations"
-    return (
-      sessions().find((session) => session.id === activeId)?.title || "Agent"
-    )
-  }
+  const selectedHippiusBucket = createMemo(() => props.hippiusBucket ?? null)
+  const isHippiusWorkspace = () => !!selectedHippiusBucket()
 
   const [workspaceStates, setWorkspaceStates] = createSignal<
     Record<string, ArtifactWorkspaceState>
   >(readArtifactWorkspaceStates())
   const workspaceStateKey = () =>
-    artifactWorkspaceStateKey(authUser()?.uid, artifactListAgentId())
+    artifactWorkspaceStateKey(
+      authUser()?.uid,
+      artifactWorkspaceGraphScope(activeGraph()),
+      selectedHippiusBucket()
+        ? `hippius:${selectedHippiusBucket()?.id ?? ""}`
+        : artifactListAgentId()
+    )
   const workspaceState = createMemo(
     () =>
       workspaceStates()[workspaceStateKey()] ?? defaultArtifactWorkspaceState()
@@ -2725,6 +5510,10 @@ export const ArtifactsWorkspace: Component<{
       | Partial<ArtifactWorkspaceState>
       | ((state: ArtifactWorkspaceState) => ArtifactWorkspaceState)
   ) => {
+    // A cold non-main deep link has no canonical KG yet. Do not let viewer
+    // effects write selection state under that temporary scope; they rerun when
+    // ActiveGraphState resolves and can then persist against the authoritative KG.
+    if (!canPersistArtifactWorkspaceState(activeGraph())) return
     const key = workspaceStateKey()
     setWorkspaceStates((currentStates) => {
       const currentState = currentStates[key] ?? defaultArtifactWorkspaceState()
@@ -2804,6 +5593,7 @@ export const ArtifactsWorkspace: Component<{
       current[key] === value ? current : { ...current, [key]: value }
     )
   }
+  const sourceFilter = () => props.sourceFilter ?? "all"
   const [draftTitle, setDraftTitle] = createSignal("")
   const [draftPath, setDraftPath] = createSignal("")
   const [draftContent, setDraftContent] = createSignal("")
@@ -2817,9 +5607,21 @@ export const ArtifactsWorkspace: Component<{
   // confirm (which lives in an open dropdown and caused menu reflow/flicker).
   const [deleteDialogArtifact, setDeleteDialogArtifact] =
     createSignal<AgentArtifact | null>(null)
-  const [confirmDeleteFolder, setConfirmDeleteFolder] = createSignal<
-    string | null
+  // Folder/file row actions now route through a ⋯ menu + shared dialogs
+  // instead of an inline double-tap trash: a folder-delete confirm target, a
+  // rename target (file or folder), and a read-only details descriptor.
+  const [folderDeleteTarget, setFolderDeleteTarget] = createSignal<{
+    target: ArtifactFolderTarget
+    name: string
+  } | null>(null)
+  const [renameState, setRenameState] = createSignal<
+    | { kind: "file"; artifact: AgentArtifact; currentName: string }
+    | { kind: "folder"; target: ArtifactFolderTarget; currentName: string }
+    | null
   >(null)
+  const [renaming, setRenaming] = createSignal(false)
+  const [detailsData, setDetailsData] =
+    createSignal<ArtifactDetailsData | null>(null)
   const [handledInitialTarget, setHandledInitialTarget] = createSignal("")
   const [browserPaneCollapsed, setBrowserPaneCollapsed] = createSignal(false)
   const [draftSourceArtifactId, setDraftSourceArtifactId] = createSignal<
@@ -2827,12 +5629,23 @@ export const ArtifactsWorkspace: Component<{
   >(null)
   const [draftSourceSignature, setDraftSourceSignature] = createSignal("")
   const [lastSavedDraftSignature, setLastSavedDraftSignature] = createSignal("")
+  const [draftBaseRevision, setDraftBaseRevision] = createSignal(0)
+  // Set when an autosave fails with a 409 revision conflict (someone else
+  // saved a newer revision). While set, autosaves pause and the editor shows
+  // a banner with explicit resolve actions instead of silently dropping the
+  // local draft.
+  const [saveConflict, setSaveConflict] = createSignal(false)
   const [downloadMenuArtifactId, setDownloadMenuArtifactId] = createSignal<
     string | null
   >(null)
   const [handlePromptArtifactId, setHandlePromptArtifactId] = createSignal<
     string | null
   >(null)
+  // Visibility chosen before the handle prompt interrupted the publish flow,
+  // so claiming a handle resumes the publish with the same visibility.
+  const [pendingPublishVisibility, setPendingPublishVisibility] = createSignal<
+    ShareVisibility | undefined
+  >(undefined)
   const [artifactAssistantBusy, setArtifactAssistantBusy] = createSignal(false)
   const [artifactAssistantStreamingParts, setArtifactAssistantStreamingParts] =
     createSignal<ContentV2[]>([])
@@ -2840,6 +5653,30 @@ export const ArtifactsWorkspace: Component<{
     createSignal<Map<string, string>>(new Map())
   const [artifactAssistantMessages, setArtifactAssistantMessages] =
     createSignal<ArtifactAssistantMessage[]>([])
+  const [artifactAssistantDocxJobId, setArtifactAssistantDocxJobId] =
+    createSignal<string>()
+  const [artifactAssistantDocxJobKgID, setArtifactAssistantDocxJobKgID] =
+    createSignal<string>()
+  const [artifactAssistantSelectedText, setArtifactAssistantSelectedText] =
+    createSignal("")
+  const artifactAssistantDocxJobQuery = useAgentJobDetail(
+    artifactAssistantDocxJobId
+  )
+  const artifactAssistantDocxJob = () =>
+    loadedQueryDataOrNull(artifactAssistantDocxJobQuery)
+  const artifactAssistantDocxJobRunning = () => {
+    const status = artifactAssistantDocxJob()?.status
+    return (
+      status === "awaiting_approval" ||
+      status === "pending" ||
+      status === "running"
+    )
+  }
+  const artifactAssistantDocxEvents = useAgentJobEvents(
+    artifactAssistantDocxJobId,
+    artifactAssistantDocxJobKgID,
+    artifactAssistantDocxJobRunning
+  )
   const [pendingArtifactAssistantEdit, setPendingArtifactAssistantEdit] =
     createSignal<PendingArtifactAssistantEdit | null>(null)
   const [imageEditVersions, setImageEditVersions] = createSignal<
@@ -2887,41 +5724,163 @@ export const ArtifactsWorkspace: Component<{
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let newDocumentPathInputRef: HTMLInputElement | undefined
   let historyCommitTimeout: number | undefined
+  let artifactSaveInFlight = false
   let isApplyingEditHistory = false
 
-  const usesTreeView = () => !flatArtifactFilters.has(filter())
+  const usesTreeView = () => !shouldUseFlatArtifactList(filter())
+  // Compactions are per thread: the active thread, or the main thread.
+  const compactionsThreadId = () => activeThreadId() ?? MAIN_SESSION_ID
   const artifactListFilters = (): AgentArtifactListFilters => {
     switch (filter()) {
       case "markdown":
-        return { fileType: "markdown" }
+        // The Docs tree needs every path to build the folder hierarchy but
+        // renders no previews, so fetch compact (no presigning) — that lets the
+        // whole corpus, including a 1000-file project, load in one request.
+        return { compact: true }
       case "image_generation":
+        // Server-side media filter so the Images grid loads only images (with
+        // presigned thumbnails) instead of scanning the whole corpus.
+        return { kind: "image" }
       case "audio":
-        return {}
+        return { kind: "audio" }
       case "bookmark":
-        return { artifactType: "bookmark" }
-      case "all":
+        return { artifactType: "bookmark", compact: true }
       case "projects":
-        return {}
+        return { project: true }
+      case "compactions":
+        // Rendered from the thread compaction history, not file artifacts.
+        return { compact: true }
     }
   }
-  const artifactPageSize = () =>
-    filter() === "image_generation" || filter() === "audio"
-      ? 100
-      : usesTreeView()
-        ? 100
-        : 10
+  const artifactPageSize = () => {
+    // Flat media grids render thumbnails (presigned), so keep them at 100.
+    if (filter() === "image_generation" || filter() === "audio") return 100
+    // Compact tree views can pull a whole project in a single request.
+    if (usesTreeView()) return 1000
+    return 10
+  }
   const artifactsQuery = useAgentArtifactsInfinite(
     artifactListAgentId,
     artifactListFilters,
     artifactPageSize,
-    { allAgentIds: allArtifactAgentIds }
+    {
+      allAgentIds: allArtifactAgentIds,
+      // The Projects view renders from the aggregated projectsQuery below, so we
+      // don't run the file-artifact infinite query for it. That's what used to
+      // page through every project file (per agent) and spam /artifacts.
+      enabled: () =>
+        filter() !== "projects" &&
+        filter() !== "compactions" &&
+        !isHippiusWorkspace(),
+    }
   )
   const isAllConversationsList = () =>
     artifactListAgentId() === ALL_AGENT_ARTIFACTS_ID
-  const loadedArtifacts = createMemo(() =>
-    artifactsQuery.isPending
-      ? []
-      : (artifactsQuery.data?.pages.flatMap((page) => page.items) ?? [])
+  // Aggregated projects (one row per project) for the Projects view — at most
+  // one request per agent instead of paging through hundreds of file artifacts.
+  const projectsQuery = useAgentProjects(artifactListAgentId, {
+    allAgentIds: allArtifactAgentIds,
+    enabled: () => filter() === "projects" && !isHippiusWorkspace(),
+  })
+  const projectGroups = createMemo<ProjectGroup[]>(() => {
+    const projects = loadedQueryDataOrNull(projectsQuery)
+    if (!projects) return []
+    const namespaceByAgent = isAllConversationsList()
+    return projects.map((project) => {
+      const groupAgentId = namespaceByAgent
+        ? normalizeArtifactAgentId(project.agentId)
+        : undefined
+      return {
+        key: groupAgentId
+          ? scopedArtifactGroupKey(groupAgentId, project.projectDir)
+          : project.projectDir,
+        name: project.name || project.projectDir,
+        description: project.description,
+        entrypoint: project.entrypoint || "index.html",
+        projectType: project.projectType || "app",
+        repos: project.repos,
+        projectDir: project.projectDir,
+        agentId: groupAgentId,
+        // Docs-tree folder ids are unscoped (folders merge across agents).
+        folderKey: artifactFolderId(project.projectDir),
+        fileCount: project.fileCount,
+        created: project.createdAt,
+        serviceUrl: project.serviceURL,
+        hasBackend: project.hasBackend,
+        // Loaded lazily on open; the grid never needs the file artifact itself.
+        entrypointArtifact: undefined,
+      }
+    })
+  })
+  // Loads a single project's file artifacts on demand (for preview / zip),
+  // paging through the projectDir filter so big code projects still work.
+  const projectAgentId = (project: ProjectGroup) =>
+    normalizeArtifactAgentId(project.agentId) ||
+    normalizeArtifactAgentId(artifactListAgentId())
+  // Loads a single project's file artifacts on demand (for the ZIP download),
+  // compact + 1000/page so even a big project is a couple of requests.
+  const loadProjectFiles = async (
+    project: ProjectGroup
+  ): Promise<AgentArtifact[]> => {
+    const targetAgentId = projectAgentId(project)
+    const kgID = resolvedArtifactReadKG(activeKgID())
+    const files: AgentArtifact[] = []
+    let page = 1
+    // Hard cap so a pathological response can never loop here.
+    for (let safety = 0; safety < 100; safety++) {
+      const result = await listAgentArtifactsPage(targetAgentId, {
+        projectDir: project.projectDir,
+        page,
+        pageSize: 1000,
+        compact: true,
+        kg: kgID,
+      })
+      files.push(...result.items)
+      const loaded = files.length
+      const hasMore =
+        result.items.length > 0 &&
+        (result.nextPage
+          ? result.nextPage > result.page
+          : loaded < result.total)
+      if (!hasMore) break
+      page = result.nextPage ?? page + 1
+    }
+    return files
+  }
+  // Opening a project preview only needs its entrypoint file, not every file —
+  // fetch just that one artifact (one request) by exact path, with a
+  // projectDir-based fallback for projects whose paths have drifted.
+  const loadProjectEntrypoint = async (
+    project: ProjectGroup
+  ): Promise<AgentArtifact | null> => {
+    const targetAgentId = projectAgentId(project)
+    const kgID = resolvedArtifactReadKG(activeKgID())
+    const entrypointPath = `${project.projectDir}/${project.entrypoint}`
+    // Fast path: the entrypoint at its canonical path (with/without the hidden
+    // ".md" wrapper) — one request for the common, non-drifted case.
+    for (const path of [entrypointPath, `${entrypointPath}.md`]) {
+      const result = await listAgentArtifactsPage(targetAgentId, {
+        path,
+        projectDir: project.projectDir,
+        pageSize: 1,
+        compact: true,
+        kg: kgID,
+      })
+      if (result.items.length > 0) return result.items[0]
+    }
+    // Fallback: a foldermerge can drift a project's file paths off its
+    // projectDir (e.g. path becomes "apps/index.html.md" while projectDir stays
+    // "polyphonic-touch-synth"), so the exact-path lookup above misses and the
+    // app "opens nothing". Resolve by projectDir + basename instead, which is
+    // immune to where the files were moved.
+    const files = await loadProjectFiles(project)
+    return selectProjectEntrypoint(files, project.entrypoint)
+  }
+  const loadedArtifacts = createMemo(
+    () =>
+      loadedQueryDataOrNull(artifactsQuery)?.pages.flatMap(
+        (page) => page.items
+      ) ?? []
   )
   const selectedArtifactFromList = createMemo(() => {
     const artifacts = loadedArtifacts()
@@ -2938,6 +5897,7 @@ export const ArtifactsWorkspace: Component<{
     selectedArtifactReadAgentId,
     selectedArtifactId,
     () => {
+      if (isHippiusWorkspace()) return false
       const id = selectedArtifactId()
       if (!id) return false
       const artifact = selectedArtifactFromList()
@@ -2952,8 +5912,7 @@ export const ArtifactsWorkspace: Component<{
     { allAgentIds: allArtifactAgentIds }
   )
   const selectedRead = () => {
-    if (readQuery.isPending) return null
-    const read = readQuery.data
+    const read = loadedQueryDataOrNull(readQuery)
     if (read?.artifact.id !== selectedArtifactId()) return null
     return read
   }
@@ -2965,10 +5924,104 @@ export const ArtifactsWorkspace: Component<{
   })
   const selectedArtifact = createMemo(() => {
     const listArtifact = selectedArtifactFromList()
-    if (listArtifact) return listArtifact
     const read = selectedRead()
-    return read?.artifact.id === selectedArtifactId() ? read.artifact : null
+    if (read?.artifact.id === selectedArtifactId()) {
+      return listArtifact
+        ? { ...listArtifact, ...read.artifact }
+        : read.artifact
+    }
+    return listArtifact
   })
+  let handledDocxCompletion = ""
+  createEffect(
+    on(
+      () => [selectedArtifactId(), selectedArtifact()] as const,
+      ([selectedID, artifact], previous) => {
+        const selectionChanged = previous?.[0] !== selectedID
+        const jobID = selectedDocxTaskID(selectedID, artifact)
+
+        // A job is the durable conversation for exactly one Word document.
+        // Clear the previous document's task immediately while the next
+        // artifact hydrates, then bind only the task carried by that artifact.
+        // Otherwise a fast A -> B switch leaves A's job in this signal and B's
+        // first edit is proposed as another turn in A's history.
+        setArtifactAssistantDocxJobId(jobID)
+        setArtifactAssistantDocxJobKgID(
+          jobID && artifact ? activeGraph().kgID : undefined
+        )
+
+        if (selectionChanged) {
+          handledDocxCompletion = ""
+          setArtifactAssistantSelectedText("")
+          setArtifactAssistantMessages([])
+          setPendingArtifactAssistantEdit(null)
+        }
+      }
+    )
+  )
+
+  createEffect(() => {
+    const artifact = selectedArtifact()
+    const completed = [...artifactAssistantDocxEvents.events()]
+      .reverse()
+      .find((event) => event.eventType === "docx_completed")
+    if (!artifact || !isDocxArtifact(artifact) || !completed) return
+    const payload = completed.payload as Record<string, unknown>
+    if (
+      typeof payload.artifactId === "string" &&
+      payload.artifactId !== artifact.id
+    ) {
+      return
+    }
+    const completionKey = `${artifactAssistantDocxJobId()}:${completed.id}`
+    if (completionKey === handledDocxCompletion) return
+    handledDocxCompletion = completionKey
+    void (async () => {
+      await queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+      await readQuery.refetch()
+      await artifactsQuery.refetch()
+    })()
+  })
+  const captureArtifactAssistantSubmissionContext =
+    (): ArtifactAssistantSubmissionContext | null => {
+      const user = authUser()
+      const artifact = selectedArtifact()
+      const target = captureArtifactWriteTarget()
+      if (!user || !artifact || !target) return null
+      const attachment = selectedRead()?.attachment
+      return {
+        artifact: { ...artifact },
+        attachment: attachment ? { ...attachment } : undefined,
+        target,
+        accountVersion: accountScopedStateVersion(),
+        user,
+      }
+    }
+  const artifactAssistantSubmissionContextStillActive = (
+    context: ArtifactAssistantSubmissionContext
+  ) => {
+    const artifact = selectedArtifact()
+    if (
+      !artifact ||
+      artifact.id !== context.artifact.id ||
+      artifact.agentId !== context.artifact.agentId
+    ) {
+      toast.error(t(msg("The selected file changed. Open it again and retry.")))
+      return false
+    }
+    if (
+      authUser()?.uid !== context.user.uid ||
+      accountScopedStateVersion() !== context.accountVersion
+    ) {
+      toast.error(t(msg("Account changed. Switch back and try again.")))
+      return false
+    }
+    return artifactWriteTargetStillActive(context.target)
+  }
+  const artifactAssistantWriteScopeKey = () =>
+    `${artifactWriteScopeKey()}:${selectedArtifact()?.id ?? ""}:${
+      selectedArtifact()?.agentId ?? ""
+    }`
   const imageVersionArtifacts = createMemo(() => {
     const byId = new Map<string, AgentArtifact>()
     for (const artifact of loadedArtifacts()) {
@@ -3048,6 +6101,7 @@ export const ArtifactsWorkspace: Component<{
     agentId?: string
   }): Promise<string | undefined> => {
     if (!isValidArtifactID(link.id)) return undefined
+    const kgID = resolvedArtifactReadKG(activeKgID())
     const candidates = uniqueStrings([
       link.agentId,
       selectedArtifact()?.agentId,
@@ -3058,7 +6112,7 @@ export const ArtifactsWorkspace: Component<{
     let lastError: unknown
     for (const candidateAgentId of candidates) {
       try {
-        const result = await readAgentArtifact(candidateAgentId, link.id)
+        const result = await readAgentArtifact(candidateAgentId, link.id, kgID)
         const url =
           getArtifactPreviewURL(result.artifact) ||
           getArtifactOpenURL(result.artifact)
@@ -3150,6 +6204,14 @@ export const ArtifactsWorkspace: Component<{
         if (!currentId || currentId === previousId) return
         setPendingArtifactAssistantEdit(null)
         setArtifactAssistantMessages([])
+        setArtifactAssistantSelectedText("")
+        const artifact = selectedArtifact()
+        setArtifactAssistantDocxJobId(
+          artifact && isDocxArtifact(artifact) ? artifact.jobID : undefined
+        )
+        setArtifactAssistantDocxJobKgID(
+          artifact && isDocxArtifact(artifact) ? activeGraph().kgID : undefined
+        )
       },
       { defer: true }
     )
@@ -3161,16 +6223,33 @@ export const ArtifactsWorkspace: Component<{
       return previous?.id === artifact.id ? previous : artifact
     }
   )
+  const selectedArtifactMountKey = createMemo(() => {
+    const artifact = selectedArtifact()
+    return artifact ? `${artifact.agentId || "main"}/${artifact.id}` : ""
+  })
   const hasSelectedItem = createMemo(() => !!selectedArtifactId())
   const isReaderMode = () => props.variant === "reader"
   const isSidebarContext = () => props.context === "sidebar"
   const usesSinglePaneFlow = () =>
     isSidebarContext() || isReaderMode() || !isWideViewport()
+  const nativeBottomReachabilityClass = () =>
+    props.nativeBottomReachability
+      ? "native-bottom-reachability-scroll"
+      : undefined
   const usesMobilePublishedCopyAction = () =>
     !isWideViewport() && selectedShare()?.published
   const shouldAutoSelectFirstItem = createMemo(() => !usesSinglePaneFlow())
 
   createEffect(() => {
+    const bucket = selectedHippiusBucket()
+    if (bucket) {
+      setFilesSurfaceSelection({
+        title: hippiusBucketLabel(bucket),
+        kind: t(msg("Hippius bucket")),
+      })
+      return
+    }
+
     const artifact = selectedArtifactMountAnchor()
     const title =
       props.hideBrowserTitle &&
@@ -3190,6 +6269,14 @@ export const ArtifactsWorkspace: Component<{
   })
 
   const createArtifact = useCreateAgentArtifact()
+  const [fileDropActive, setFileDropActive] = createSignal(false)
+  const [fileDropUploading, setFileDropUploading] = createSignal(false)
+  const [artifactMoveTarget, setArtifactMoveTarget] = createSignal<
+    string | null
+  >(null)
+  const [artifactMovePending, setArtifactMovePending] = createSignal(false)
+  let fileDropDepth = 0
+  let fileDropController: AbortController | undefined
   const updateContent = useUpdateAgentArtifactContent()
   const renameArtifact = useRenameAgentArtifact()
   const deleteArtifact = useDeleteAgentArtifact()
@@ -3198,13 +6285,27 @@ export const ArtifactsWorkspace: Component<{
   const shareQuery = useAgentArtifactShare(
     selectedArtifactAgentId,
     selectedArtifactId,
-    () => !!selectedArtifactId()
+    () => !isHippiusWorkspace() && !!selectedArtifactId()
   )
   const publishShare = usePublishAgentArtifactShare()
   const unpublishShare = useUnpublishAgentArtifactShare()
+  // On a read-only graph (a subscribed/shared graph you don't own) you can view
+  // artifacts but must not publish/share them — they're another user's. Gate the
+  // publish controls on graph writability (the backend also rejects the write).
+  const isGraphWritable = useSelectedKgWritable()
+  const projectActionAvailability = () =>
+    artifactProjectActionAvailability(activeGraph())
+  createEffect(() => {
+    if (projectActionAvailability().rename) return
+    setEditingArtifactPath(false)
+  })
+  const canPublishHere = (artifact: AgentArtifact) =>
+    canPublishArtifact(artifact) && isGraphWritable()
+
+  onCleanup(() => fileDropController?.abort())
 
   const listScrollKey = () =>
-    `${artifactListAgentId()}::${filter()}::${searchQuery().trim()}`
+    `${workspaceStateKey()}::${filter()}::${searchQuery().trim()}`
 
   const currentListScrollTop = () => listScrollTops()[listScrollKey()] ?? 0
 
@@ -3271,7 +6372,11 @@ export const ArtifactsWorkspace: Component<{
 
   const displayArtifactPath = () => {
     const artifact = selectedArtifact()
-    const raw = draftPath() || artifact?.path || artifact?.title || "Untitled"
+    if (artifact && isAppProjectArtifact(artifact)) {
+      return appProjectName(artifact) || artifact?.title || t(msg("App"))
+    }
+    const raw =
+      draftPath() || artifact?.path || artifact?.title || t(msg("Untitled"))
     // Strip trailing .md wrapper from double extensions like .html.md
     if (/\.\w+\.md$/i.test(raw)) return raw.replace(/\.md$/i, "")
     return raw
@@ -3345,6 +6450,7 @@ export const ArtifactsWorkspace: Component<{
   })
 
   const openNewDocumentPrompt = (folderPath = "") => {
+    if (!isGraphWritable()) return
     const promptFolder = promptPathFromArtifactPath(folderPath)
     setFilter("markdown")
     setSelectedPathSuggestionIndex(0)
@@ -3384,14 +6490,14 @@ export const ArtifactsWorkspace: Component<{
   }
 
   const createDocumentFromPrompt = async () => {
-    if (createArtifact.isPending) return
+    if (!isGraphWritable() || createArtifact.isPending) return
     const path = artifactPathFromPromptPath(newDocumentPath())
     if (!path) {
-      toast.error("Add a document path first")
+      toast.error(t(msg("Add a document path first")))
       return
     }
     if (pathExists(path)) {
-      toast.error("A document already exists at that path")
+      toast.error(t(msg("A document already exists at that path")))
       return
     }
 
@@ -3411,13 +6517,9 @@ export const ArtifactsWorkspace: Component<{
       const parts = promptFolder.split("/")
       setExpandedFolders((current) => {
         const next = { ...current }
-        const ownerAgentId = isAllConversationsList()
-          ? normalizeArtifactAgentId(artifact.agentId)
-          : undefined
+        // Tree folders are merged across agents, so ids are unscoped paths.
         for (let index = 1; index <= parts.length; index += 1) {
-          next[
-            artifactFolderId(parts.slice(0, index).join("/"), ownerAgentId)
-          ] = true
+          next[artifactFolderId(parts.slice(0, index).join("/"))] = true
         }
         return next
       })
@@ -3430,6 +6532,115 @@ export const ArtifactsWorkspace: Component<{
     setViewMode("edit")
     setWorkspaceScreen("viewer")
     setEditorFocusToken((token) => token + 1)
+  }
+
+  const dataTransferHasFiles = (transfer: DataTransfer | null) =>
+    Array.from(transfer?.types ?? []).includes("Files")
+
+  const uploadDroppedFiles = async (transfer: DataTransfer) => {
+    if (fileDropUploading()) return
+    if (!isGraphWritable() || isHippiusWorkspace()) {
+      toast.error("You do not have permission to add files here.")
+      return
+    }
+
+    setFileDropUploading(true)
+    fileDropController = new AbortController()
+    let uploaded = 0
+    let skipped = 0
+    try {
+      const dropped = await collectDroppedArtifactFiles(transfer)
+      if (dropped.length === 0) return
+      if (dropped.length > 500) {
+        toast.error("Drop up to 500 files at a time.")
+        return
+      }
+
+      for (const item of dropped) {
+        if (fileDropController.signal.aborted) break
+        if (item.file.size > 25 * 1024 * 1024 || pathExists(item.path)) {
+          skipped += 1
+          continue
+        }
+        try {
+          const contentBase64 = item.path.toLowerCase().endsWith(".docx")
+            ? await encodeValidatedDocxFileInWorker(
+                item.file,
+                fileDropController.signal
+              )
+            : await fileToBase64(item.file, fileDropController.signal)
+          await createArtifact.mutateAsync({
+            agentId: newDocumentWriteAgentId(),
+            path: item.path,
+            title: titleFromPath(item.path),
+            artifactType: "attachment",
+            fileType: artifactFileType(item.file, item.path),
+            contentType: item.file.type || "application/octet-stream",
+            originalFilename: item.file.name,
+            contentBase64,
+            metadata: {
+              source: "ditto-app",
+              imported: true,
+              relativePath: item.path,
+            },
+            suppressErrorToast: true,
+          })
+          uploaded += 1
+        } catch (error) {
+          if (error instanceof DOMException && error.name === "AbortError") {
+            break
+          }
+          console.error("Failed to upload dropped file:", item.path, error)
+          skipped += 1
+        }
+      }
+      if (uploaded > 0) {
+        track("artifacts", { action: "drop_upload", count: uploaded })
+        toast.success(
+          `${uploaded} file${uploaded === 1 ? "" : "s"} uploaded${skipped ? `; ${skipped} skipped` : ""}`
+        )
+      } else if (skipped > 0) {
+        toast.error("No files uploaded. Check size limits and duplicate paths.")
+      }
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        console.error("Failed to read dropped files:", error)
+        toast.error("Could not read the dropped files.")
+      }
+    } finally {
+      fileDropController = undefined
+      setFileDropUploading(false)
+    }
+  }
+
+  const handleBrowserDragEnter: JSX.EventHandlerUnion<
+    HTMLElement,
+    DragEvent
+  > = (event) => {
+    if (!dataTransferHasFiles(event.dataTransfer)) return
+    event.preventDefault()
+    fileDropDepth += 1
+    setFileDropActive(true)
+  }
+
+  const handleBrowserDragLeave: JSX.EventHandlerUnion<
+    HTMLElement,
+    DragEvent
+  > = (event) => {
+    if (!dataTransferHasFiles(event.dataTransfer)) return
+    fileDropDepth = Math.max(0, fileDropDepth - 1)
+    if (fileDropDepth === 0) setFileDropActive(false)
+  }
+
+  const handleBrowserDrop: JSX.EventHandlerUnion<HTMLElement, DragEvent> = (
+    event
+  ) => {
+    if (!dataTransferHasFiles(event.dataTransfer)) return
+    event.preventDefault()
+    event.stopPropagation()
+    fileDropDepth = 0
+    setFileDropActive(false)
+    if (event.dataTransfer) void uploadDroppedFiles(event.dataTransfer)
   }
 
   const currentEditSnapshot = (): ArtifactEditSnapshot | null => {
@@ -3552,18 +6763,30 @@ export const ArtifactsWorkspace: Component<{
   })
 
   const artifactMatchesFilter = (artifact: AgentArtifact) => {
+    if (isDocxArtifact(artifact) && !docxEnabled()) return false
     switch (filter()) {
-      case "all":
       case "projects":
         return true
       case "markdown":
-        return artifact.fileType === "markdown"
+        return shouldShowArtifactInDocsTab(artifact)
       case "image_generation":
         return isImageArtifact(artifact)
       case "audio":
         return isAudioArtifact(artifact)
       case "bookmark":
         return isBookmarkArtifact(artifact)
+      case "compactions":
+        return false
+    }
+  }
+  const artifactMatchesSourceFilter = (artifact: AgentArtifact) => {
+    switch (sourceFilter()) {
+      case "all":
+        return true
+      case "generated":
+        return artifact.artifactType !== "attachment"
+      case "uploaded":
+        return artifact.artifactType === "attachment"
     }
   }
 
@@ -3574,6 +6797,7 @@ export const ArtifactsWorkspace: Component<{
 
     for (const artifact of loadedArtifacts()) {
       if (!artifactMatchesFilter(artifact)) continue
+      if (!artifactMatchesSourceFilter(artifact)) continue
       if (!shouldIncludeArtifactInSavedList(artifact, selectedKey)) continue
       const bookmarkPreview = isBookmarkArtifact(artifact)
         ? getBookmarkPreview(artifact)
@@ -3618,6 +6842,81 @@ export const ArtifactsWorkspace: Component<{
   const listHasError = () => artifactsQuery.error
   const listIsFetchingMore = () => artifactsQuery.isFetchingNextPage
   const listHasNextPage = () => !!artifactsQuery.hasNextPage
+  const activeFilterLabel = () =>
+    filterOptions.find((option) => option.id === filter())?.label ?? msg("Docs")
+  const searchPlaceholder = () =>
+    t(msg("Search {{filter}}..."), {
+      filter: t(activeFilterLabel()).toLowerCase(),
+    })
+  const emptyListState = () => {
+    const hasSearch = !!searchQuery().trim()
+    switch (filter()) {
+      case "markdown":
+        return {
+          icon: FileText,
+          title: hasSearch ? t(msg("No docs found")) : t(msg("No docs yet")),
+          description: hasSearch
+            ? t(msg("Try another title, path, or file type."))
+            : t(msg("Create a doc or ask Ditto to save Markdown here.")),
+        }
+      case "compactions":
+        return {
+          icon: Layers,
+          title: t(msg("No compactions yet")),
+          description: t(
+            msg(
+              "Once a conversation grows long, Ditto folds the older turns into a summary and lists each pass here."
+            )
+          ),
+        }
+      case "projects":
+        return {
+          icon: Briefcase,
+          title: hasSearch
+            ? t(msg("No projects found"))
+            : t(msg("No projects yet")),
+          description: hasSearch
+            ? t(msg("Try another project name or file path."))
+            : t(
+                msg(
+                  "Generated app projects will appear here when Ditto saves them."
+                )
+              ),
+        }
+      case "image_generation":
+        return {
+          icon: FileImage,
+          title: hasSearch
+            ? t(msg("No images found"))
+            : t(msg("No images yet")),
+          description: hasSearch
+            ? t(msg("Try another image title or path."))
+            : t(msg("Generated and uploaded images will collect here.")),
+        }
+      case "audio":
+        return {
+          icon: AudioLines,
+          title: hasSearch ? t(msg("No audio found")) : t(msg("No audio yet")),
+          description: hasSearch
+            ? t(msg("Try another audio title or path."))
+            : t(
+                msg(
+                  "Audio artifacts will appear here when a task creates them."
+                )
+              ),
+        }
+      case "bookmark":
+        return {
+          icon: BookmarkCheck,
+          title: hasSearch
+            ? t(msg("No bookmarks found"))
+            : t(msg("No bookmarks yet")),
+          description: hasSearch
+            ? t(msg("Try another phrase from a saved exchange."))
+            : t(msg("Bookmark useful exchanges to keep them in Files.")),
+        }
+    }
+  }
   const folderIsExpanded = (folderKey: string, folderPath?: string) =>
     !!searchQuery().trim() ||
     expandedFolders()[folderKey] === true ||
@@ -3687,14 +6986,14 @@ export const ArtifactsWorkspace: Component<{
     }
 
     if (initialTarget === "artifacts") {
-      setFilter("all")
+      setFilter("markdown")
       setWorkspaceScreen("browser")
       return
     }
 
     if (initialTarget.startsWith("artifact:")) {
       const artifactId = initialTarget.slice("artifact:".length)
-      setFilter("all")
+      setFilter("markdown")
       if (artifactId) {
         setSelectedArtifactId(artifactId)
         setViewMode("preview")
@@ -3703,7 +7002,7 @@ export const ArtifactsWorkspace: Component<{
       return
     }
 
-    setFilter("all")
+    setFilter("markdown")
   })
 
   createEffect(
@@ -3740,7 +7039,7 @@ export const ArtifactsWorkspace: Component<{
   createEffect(() => {
     const requestedMode = selectedArtifactWorkspaceMode()
     if (requestedMode) {
-      setFilter(requestedMode === "bookmarks" ? "bookmark" : "all")
+      setFilter(requestedMode === "bookmarks" ? "bookmark" : "markdown")
       setWorkspaceScreen("browser")
       requestArtifactWorkspaceMode(null)
     }
@@ -3749,13 +7048,15 @@ export const ArtifactsWorkspace: Component<{
   createEffect(() => {
     const requestedId = selectedArtifactViewerId()
     if (!requestedId) return
-    setFilter("all")
+    setFilter("markdown")
     setSelectedArtifactId(requestedId, selectedArtifactViewerAgentId())
     setViewMode("preview")
     setWorkspaceScreen("viewer")
   })
 
   createEffect(() => {
+    if (isHippiusWorkspace()) return
+
     const items = filteredItems()
     const selectedKey = selectedArtifactId() ?? ""
     const requestedId = selectedArtifactViewerId()
@@ -3777,6 +7078,25 @@ export const ArtifactsWorkspace: Component<{
       return
     }
 
+    // The Projects grid renders from the aggregated projectsQuery, not from
+    // filteredItems() — file artifacts are not loaded under this filter, so an
+    // empty/mismatched items list says nothing about the current selection.
+    // Clearing here would immediately wipe the entrypoint a project card just
+    // opened (right pane stuck on "Pick a file to preview").
+    if (filter() === "projects") return
+
+    // A direct file link can select an image while the Docs list is empty.
+    // Keep the independently loaded selection before reconciling list filters.
+    if (
+      selectedKey &&
+      (readQuery.isLoading ||
+        readQuery.isFetching ||
+        readQuery.error ||
+        selectedRead()?.artifact.id === selectedKey)
+    ) {
+      return
+    }
+
     if (items.length === 0) {
       if (!listIsLoading()) {
         setSelectedArtifactId(null)
@@ -3787,16 +7107,6 @@ export const ArtifactsWorkspace: Component<{
     const selectionIsVisible =
       !!selectedKey && items.some((item) => item.id === selectedKey)
     if (selectionIsVisible) return
-
-    if (
-      selectedKey &&
-      (readQuery.isLoading ||
-        readQuery.isFetching ||
-        readQuery.error ||
-        selectedRead()?.artifact.id === selectedKey)
-    ) {
-      return
-    }
 
     if (!shouldAutoSelectFirstItem()) {
       if (selectedKey) {
@@ -3840,6 +7150,7 @@ export const ArtifactsWorkspace: Component<{
       setDraftSourceArtifactId(null)
       setDraftSourceSignature("")
       setLastSavedDraftSignature("")
+      setDraftBaseRevision(0)
       resetEditHistory(null)
       return
     }
@@ -3858,6 +7169,7 @@ export const ArtifactsWorkspace: Component<{
       setDraftSourceArtifactId(artifact.id)
       setDraftSourceSignature(signature)
       setLastSavedDraftSignature(signature)
+      setDraftBaseRevision(artifact.revision)
       resetEditHistory({
         artifactId: artifact.id,
         title: artifact.title,
@@ -3877,15 +7189,17 @@ export const ArtifactsWorkspace: Component<{
         read.content
       )
       const currentSignature = currentDraftSignature()
-      const hasLocalDraftChanges =
-        !artifactChanged &&
-        !!draftSourceSignature() &&
-        currentSignature !== draftSourceSignature()
-      if (hasLocalDraftChanges) {
-        if (currentSignature !== nextSourceSignature) {
-          return
-        }
-
+      const reconciliation = reconcileArtifactEditorRead({
+        artifactChanged,
+        draftSourceSignature: draftSourceSignature(),
+        currentDraftSignature: currentSignature,
+        nextSourceSignature,
+        currentBaseRevision: draftBaseRevision(),
+        nextRevision: read.revision,
+      })
+      if (reconciliation.preserveLocalDraft) return
+      setDraftBaseRevision(reconciliation.baseRevision)
+      if (reconciliation.hasLocalDraftChanges) {
         setDraftSourceArtifactId(artifact.id)
         setDraftSourceSignature(nextSourceSignature)
         setLastSavedDraftSignature(nextSourceSignature)
@@ -3936,6 +7250,7 @@ export const ArtifactsWorkspace: Component<{
       setDraftSourceArtifactId(artifact.id)
       setDraftSourceSignature(signature)
       setLastSavedDraftSignature(signature)
+      setDraftBaseRevision(artifact.revision)
       resetEditHistory({
         artifactId: artifact.id,
         title: artifact.title,
@@ -3944,6 +7259,12 @@ export const ArtifactsWorkspace: Component<{
       })
     }
   })
+
+  // Conflicts are per-artifact: switching files clears any pending banner.
+  const conflictArtifactKey = createMemo(() => selectedArtifactId())
+  createEffect(
+    on(conflictArtifactKey, () => setSaveConflict(false), { defer: true })
+  )
 
   const currentDraftSignature = () => {
     const artifact = selectedArtifact()
@@ -3978,9 +7299,10 @@ export const ArtifactsWorkspace: Component<{
     currentDraftSignature() !== lastSavedDraftSignature()
   const isSaving = () => updateContent.isPending || renameArtifact.isPending
   const artifactSyncLabel = () => {
-    if (isSaving()) return "Saving changes"
-    if (isDirty()) return "Autosaving soon"
-    return "Saved"
+    if (isSaving()) return t(msg("Saving changes"))
+    if (saveConflict()) return t(msg("Save conflict"))
+    if (isDirty()) return t(msg("Autosaving soon"))
+    return t(msg("Saved"))
   }
   const selectedIsTruncated = () => selectedRead()?.truncated ?? false
 
@@ -3992,10 +7314,13 @@ export const ArtifactsWorkspace: Component<{
     if (!value) return
     try {
       await navigator.clipboard.writeText(value)
-      toast.success(messages.success ?? `${label} copied`)
+      toast.success(messages.success ?? t(msg("{{label}} copied"), { label }))
     } catch (error) {
       console.error("Failed to copy artifact value:", error)
-      toast.error(messages.failure ?? `Failed to copy ${label.toLowerCase()}`)
+      toast.error(
+        messages.failure ??
+          t(msg("Failed to copy {{label}}"), { label: label.toLowerCase() })
+      )
     }
   }
 
@@ -4009,6 +7334,19 @@ export const ArtifactsWorkspace: Component<{
     )
     track("artifacts", {
       action: "download_markdown",
+      type: artifact.artifactType,
+    })
+  }
+
+  const handleDownloadCsv = (artifact: AgentArtifact) => {
+    downloadBlob(
+      new Blob([extractCsvBody(draftContent())], {
+        type: "text/csv;charset=utf-8",
+      }),
+      filenameWithExtension(artifactDownloadName(artifact), "csv")
+    )
+    track("artifacts", {
+      action: "download_csv",
       type: artifact.artifactType,
     })
   }
@@ -4030,57 +7368,181 @@ export const ArtifactsWorkspace: Component<{
       })
     } catch (error) {
       console.error("Failed to download artifact PDF:", error)
-      toast.error("Failed to download PDF")
+      toast.error(t(msg("Failed to download PDF")))
     }
   }
 
   const handleSave = async (options?: {
     auto?: boolean
     baseRevision?: number
-  }) => {
+  }): Promise<ArtifactSaveOutcome> => {
+    const target = captureArtifactWriteTarget()
+    if (!target) return { status: "skipped", reason: "unresolved-workspace" }
     const artifact = selectedArtifact()
     const read = selectedRead()
     const signature = currentDraftSignature()
-    if (!artifact || isSaving() || !isDirty()) return
+    if (
+      !artifact ||
+      !read ||
+      readQuery.error ||
+      isSaving() ||
+      artifactSaveInFlight ||
+      !isDirty()
+    )
+      return { status: "skipped", reason: "not-ready-or-not-dirty" }
+    // While a revision conflict is unresolved, autosaves pause; the conflict
+    // banner's explicit actions are the only way forward for silent saves.
+    if (options?.auto && saveConflict())
+      return { status: "skipped", reason: "existing-conflict" }
     if (contentIsDirty() && read?.truncated) {
-      toast.error("Cannot save a truncated artifact window")
-      return
+      toast.error(t(msg("Cannot save a truncated artifact window")))
+      return { status: "skipped", reason: "truncated" }
     }
 
+    artifactSaveInFlight = true
     try {
       const ownerAgentId = artifact.agentId || selectedArtifactAgentId()
       const nextPath = draftPath().trim()
       const nextTitle = titleFromPath(nextPath, draftTitle())
       const shouldSaveContent = contentIsDirty()
       const shouldSaveMetadata = metadataIsDirty()
-      const baseRevision = options?.baseRevision ?? read?.revision
+      const baseRevision = options?.baseRevision ?? draftBaseRevision()
+      let acknowledgedRevision = baseRevision
       if (shouldSaveContent) {
-        await updateContent.mutateAsync({
+        const updated = await updateContent.mutateAsync({
           agentId: ownerAgentId,
           artifactId: artifact.id,
           content: draftContent(),
           path: shouldSaveMetadata ? nextPath : undefined,
           title: nextTitle,
           baseRevision,
+          kg: target.kgID,
           silent: options?.auto,
         })
+        acknowledgedRevision = updated.revision
       }
 
       if (shouldSaveMetadata && !shouldSaveContent) {
-        await renameArtifact.mutateAsync({
+        const updated = await renameArtifact.mutateAsync({
           agentId: ownerAgentId,
           artifactId: artifact.id,
           path: nextPath,
           title: nextTitle,
           baseRevision,
+          kg: target.kgID,
           silent: options?.auto,
         })
+        acknowledgedRevision = updated.revision
       }
 
+      if (
+        selectedArtifactId() !== artifact.id ||
+        !artifactWriteTargetStillActive(target)
+      ) {
+        return {
+          status: "saved",
+          artifactId: artifact.id,
+          kgID: target.kgID,
+          previousRevision: baseRevision,
+          revision: acknowledgedRevision,
+        }
+      }
+      setDraftBaseRevision((current) => Math.max(current, acknowledgedRevision))
       setLastSavedDraftSignature(signature)
+      setSaveConflict(false)
       track("artifacts", { action: options?.auto ? "autosave" : "save" })
+      return {
+        status: "saved",
+        artifactId: artifact.id,
+        kgID: target.kgID,
+        previousRevision: baseRevision,
+        revision: acknowledgedRevision,
+      }
     } catch (error) {
+      if (hasErrorStatus(error, 409)) {
+        // Both autosave and Cmd/Ctrl+S preserve the local draft and expose the
+        // same explicit CAS resolution path. Manual saves also get the hook's
+        // toast and exact-KG refetch.
+        setSaveConflict(true)
+        return {
+          status: "conflict",
+          artifactId: artifact.id,
+          kgID: target.kgID,
+          revision: options?.baseRevision ?? draftBaseRevision(),
+        }
+      }
       console.error("Failed to save artifact:", error)
+      return { status: "skipped", reason: "save-failed" }
+    } finally {
+      artifactSaveInFlight = false
+    }
+  }
+
+  // Load the saved revision while preserving the local draft as redo.
+  const resolveConflictReloadTheirs = async () => {
+    try {
+      const recoverableDraft = currentEditSnapshot()
+      const result = await readQuery.refetch()
+      if (result.error) throw result.error
+      const read = result.data
+      if (!read) {
+        throw result.error ?? new Error("Failed to load latest version")
+      }
+      if (read.artifact.id !== selectedArtifactId()) return
+      const signature = draftSignatureFor(
+        read.artifact.id,
+        read.artifact.title,
+        read.artifact.path,
+        read.content
+      )
+      batch(() => {
+        setDraftTitle(read.artifact.title)
+        setDraftPath(read.artifact.path)
+        setDraftContent(read.content)
+        setDraftSourceArtifactId(read.artifact.id)
+        setDraftSourceSignature(signature)
+        setLastSavedDraftSignature(signature)
+        setDraftBaseRevision(read.revision)
+        setSaveConflict(false)
+      })
+      const authoritative = {
+        artifactId: read.artifact.id,
+        title: read.artifact.title,
+        path: read.artifact.path,
+        content: read.content,
+      }
+      setEditHistory(
+        recoverableDraft?.artifactId === authoritative.artifactId
+          ? createArtifactConflictReloadHistory(authoritative, recoverableDraft)
+          : createArtifactEditHistory(authoritative)
+      )
+      if (recoverableDraft) {
+        toast.success(
+          t(msg("Saved version loaded. Redo restores your local edits."))
+        )
+      }
+    } catch (error) {
+      console.error("Failed to reload latest artifact version:", error)
+      toast.error(t(msg("Failed to load their version")))
+    }
+  }
+
+  // "Keep my edits": refetch to get the fresh revision, then save the
+  // local draft on top of it.
+  const resolveConflictKeepMine = async () => {
+    try {
+      const result = await readQuery.refetch()
+      if (result.error) throw result.error
+      const read = result.data
+      if (!read) {
+        throw result.error ?? new Error("Failed to load latest revision")
+      }
+      if (read.artifact.id !== selectedArtifactId()) return
+      setSaveConflict(false)
+      await handleSave({ baseRevision: read.revision })
+    } catch (error) {
+      console.error("Failed to overwrite with local version:", error)
+      toast.error(t(msg("Failed to save your version")))
     }
   }
 
@@ -4160,7 +7622,7 @@ export const ArtifactsWorkspace: Component<{
       .replace(/^#{1,6}\s+/, "")
       .replace(/^[-*]\s+/, "")
       .trim()
-    if (!firstLine) return "empty block"
+    if (!firstLine) return t(msg("empty block"))
     return firstLine.length > 56 ? `${firstLine.slice(0, 53)}...` : firstLine
   }
 
@@ -4177,20 +7639,21 @@ export const ArtifactsWorkspace: Component<{
       return document.blocks[position - 1] ?? document.blocks[position] ?? null
     }
     return plan.operations.map((operation) => {
-      if (operation.type === "append") return "Append new markdown at the end"
+      if (operation.type === "append")
+        return t(msg("Append new markdown at the end"))
       const block = blockForId(operation.blockId)
       const target = block
         ? shortBlockLabel(block.markdown)
-        : `block ${operation.blockId}`
+        : t(msg("block {{id}}"), { id: operation.blockId })
       switch (operation.type) {
         case "replace_block":
-          return `Replace "${target}"`
+          return t(msg('Replace "{{target}}"'), { target })
         case "insert_before":
-          return `Insert before "${target}"`
+          return t(msg('Insert before "{{target}}"'), { target })
         case "insert_after":
-          return `Insert after "${target}"`
+          return t(msg('Insert after "{{target}}"'), { target })
         case "delete_block":
-          return `Delete "${target}"`
+          return t(msg('Delete "{{target}}"'), { target })
       }
     })
   }
@@ -4386,23 +7849,31 @@ ${instruction}`
     submittedArtifactId: string,
     submittedRevision: number,
     preparedContent?: string
-  ) => {
+  ): Promise<ArtifactAssistantApplyOutcome> => {
     const artifact = selectedArtifact()
     if (!artifact || artifact.id !== submittedArtifactId) {
-      toast.error("That file changed before Ditto finished. Try again.")
-      return
+      toast.error(t(msg("That file changed before Ditto finished. Try again.")))
+      return { status: "skipped", reason: "artifact-changed" }
     }
     if (plan.artifactId !== submittedArtifactId) {
-      toast.error("Ditto returned an edit for a different file.")
-      return
+      toast.error(t(msg("Ditto returned an edit for a different file.")))
+      return { status: "skipped", reason: "wrong-artifact" }
     }
     if (plan.baseRevision !== submittedRevision) {
-      toast.error("Ditto edited an older file revision. Try again.")
-      return
+      toast.error(t(msg("Ditto edited an older file revision. Try again.")))
+      return { status: "skipped", reason: "stale-plan" }
     }
     if (draftContent() !== submittedContent) {
-      toast.error("The file changed while Ditto was editing. Try again.")
-      return
+      toast.error(
+        t(msg("The file changed while Ditto was editing. Try again."))
+      )
+      return { status: "skipped", reason: "dirty-draft" }
+    }
+    if (saveConflict()) {
+      toast.error(
+        t(msg("Resolve the current file conflict before applying this edit."))
+      )
+      return { status: "skipped", reason: "existing-conflict" }
     }
 
     const nextContent =
@@ -4413,8 +7884,13 @@ ${instruction}`
     updateDraftContent(nextContent)
     setEditorRestoreToken((token) => token + 1)
     flushEditHistoryCommit()
-    await handleSave({ auto: true, baseRevision: plan.baseRevision })
+    const save = await handleSave({
+      auto: true,
+      baseRevision: plan.baseRevision,
+    })
+    if (save.status !== "saved") return save
     track("artifacts", { action: "assistant_edit" })
+    return { ...save, status: "applied" }
   }
 
   const applyGeneratedPdfSourceRewrite = async (
@@ -4429,19 +7905,21 @@ ${instruction}`
       artifact.id !== submittedArtifactId ||
       !isGeneratedPdfArtifact(artifact)
     ) {
-      toast.error("That PDF changed before Ditto finished. Try again.")
+      toast.error(t(msg("That PDF changed before Ditto finished. Try again.")))
       return
     }
     if (rewrite.artifactId !== submittedArtifactId) {
-      toast.error("Ditto returned an edit for a different PDF.")
+      toast.error(t(msg("Ditto returned an edit for a different PDF.")))
       return
     }
     if (rewrite.baseRevision !== submittedRevision) {
-      toast.error("Ditto edited an older PDF revision. Try again.")
+      toast.error(t(msg("Ditto edited an older PDF revision. Try again.")))
       return
     }
     if (draftContent() !== submittedContent) {
-      toast.error("The PDF source changed while Ditto was editing. Try again.")
+      toast.error(
+        t(msg("The PDF source changed while Ditto was editing. Try again."))
+      )
       return
     }
 
@@ -4473,19 +7951,21 @@ ${instruction}`
     if (!pending || artifactAssistantApplying()) return
     setArtifactAssistantApplying(true)
     try {
-      await applyAssistantEditPlan(
+      const outcome = await applyAssistantEditPlan(
         pending.plan,
         pending.submittedContent,
         pending.submittedArtifactId,
         pending.submittedRevision,
         pending.nextContent
       )
-      setPendingArtifactAssistantEdit(null)
-      appendArtifactAssistantMessage(
-        "assistant",
-        "Applied those changes.",
-        false
+      const resolution = artifactAssistantApplyResolution(
+        outcome,
+        pending.recoveredConflict
       )
+      if (resolution.clearPending) {
+        setPendingArtifactAssistantEdit(null)
+      }
+      appendArtifactAssistantMessage("assistant", resolution.message, false)
     } finally {
       setArtifactAssistantApplying(false)
     }
@@ -4493,7 +7973,11 @@ ${instruction}`
 
   const discardPendingArtifactAssistantEdit = () => {
     setPendingArtifactAssistantEdit(null)
-    appendArtifactAssistantMessage("assistant", "Discarded that draft.", false)
+    appendArtifactAssistantMessage(
+      "assistant",
+      t(msg("Discarded that draft.")),
+      false
+    )
     track("artifacts", { action: "assistant_edit_discard" })
   }
 
@@ -4593,7 +8077,7 @@ ${instruction}`
     if (targetId && argsDelta) {
       const prev = artifactAssistantStreamingArgs()
       const current = prev.get(targetId) || ""
-      if (current.endsWith(argsDelta)) return
+      // Tool arguments arrive as ordered deltas; repeated fragments are valid.
       const next = new Map(prev)
       next.set(targetId, current + argsDelta)
       setArtifactAssistantStreamingArgs(next)
@@ -4634,15 +8118,16 @@ ${instruction}`
   }
 
   const submitImageArtifactAssistantInstruction = async (
-    artifact: AgentArtifact,
     instruction: string,
-    attachments: PromptV2Content[]
+    attachments: PromptV2Content[],
+    context: ArtifactAssistantSubmissionContext
   ) => {
-    const attachment = selectedRead()?.attachment
+    const { artifact, attachment, target } = context
     const imageURL =
       getArtifactOpenURL(artifact, attachment) ||
       getArtifactPreviewURL(artifact, attachment)
     if (!imageURL || artifactAssistantBusy()) return
+    if (!artifactAssistantSubmissionContextStillActive(context)) return
 
     setArtifactAssistantComposerOpen(true)
     setPendingArtifactAssistantEdit(null)
@@ -4675,6 +8160,7 @@ ${instruction}`
           ...attachments,
         ],
         sessionId: artifact.agentId || agentId(),
+        kgID: target.kgID,
         source: "artifact_image_edit",
         inputSummary: [
           {
@@ -4688,10 +8174,11 @@ ${instruction}`
         onToolCallCompleted: completeStreamingToolCall,
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
+      if (!artifactAssistantSubmissionContextStillActive(context)) return
       const reply = (responseText || responseChunks.join("")).trim()
       appendArtifactAssistantMessage(
         "assistant",
-        reply || "I sent that image edit request."
+        reply || t(msg("I sent that image edit request."))
       )
       track("artifacts", { action: "assistant_image_edit" })
     } catch (error) {
@@ -4705,17 +8192,91 @@ ${instruction}`
     }
   }
 
+  const submitDocxArtifactAssistantInstruction = async (
+    instruction: string,
+    _attachments: PromptV2Content[],
+    context: ArtifactAssistantSubmissionContext
+  ) => {
+    const { artifact, target, user } = context
+    const session = getDocxSession(artifact.id)
+    if (!session || artifactAssistantBusy()) {
+      toast.error(
+        t(msg("The Word document is still opening. Try again in a moment."))
+      )
+      return
+    }
+    if (!artifactAssistantSubmissionContextStillActive(context)) return
+    const selectedText = artifactAssistantSelectedText().trim()
+    const promptWithSelection = selectedText
+      ? `${instruction}\n\nUse this selected document text as the edit context:\n${selectedText}`
+      : instruction
+    // Submission is scoped from the immutable selected-artifact snapshot, not
+    // the sidebar's reactive job signal. The signal may still be clearing
+    // during a fast document switch; the artifact itself is authoritative.
+    const existingJobId = selectedDocxTaskID(artifact.id, artifact)
+    setArtifactAssistantBusy(true)
+    try {
+      const proposal = await createDocxEditProposal(user.uid, {
+        prompt: promptWithSelection,
+        agentId: artifact.agentId || "main",
+        ...(existingJobId ? { jobId: existingJobId } : {}),
+        title: artifact.title,
+        artifactId: artifact.id,
+        path: artifact.path,
+        baseRevision: session.revision,
+        kgID: target.kgID,
+      })
+      if (!artifactAssistantSubmissionContextStillActive(context)) return
+      setArtifactAssistantDocxJobId(proposal.jobId)
+      setArtifactAssistantDocxJobKgID(target.kgID)
+      setArtifactAssistantSelectedText("")
+      setArtifactAssistantOpen(true)
+      setArtifactAssistantComposerOpen(false)
+      // The document already shows this job's live activity beside the exact
+      // Word render. Keep that context visible instead of letting the desktop
+      // shell's generic 0 -> running task behavior switch Files to Tasks.
+      suppressNextAgentTaskAutoOpen()
+      try {
+        await approveAgentJob(user.uid, proposal.jobId)
+      } finally {
+        invalidateAgentJobScope(user.uid, target.kgID, proposal.jobId)
+      }
+      await artifactAssistantDocxJobQuery.refetch()
+      track("artifacts", { action: "assistant_docx_edit_dispatched" })
+    } catch (error) {
+      console.error("Failed to start Word artifact edit:", error)
+      toast.error(getErrorMessage(error))
+      appendArtifactAssistantMessage(
+        "assistant",
+        t(msg("I couldn't start that Word edit. Please try sending it again.")),
+        false
+      )
+    } finally {
+      setArtifactAssistantBusy(false)
+    }
+  }
+
   const submitArtifactAssistantInstruction = async (
     instruction: string,
-    attachments: PromptV2Content[] = []
+    attachments: PromptV2Content[],
+    context: ArtifactAssistantSubmissionContext
   ) => {
-    const artifact = selectedArtifact()
-    if (!artifact || artifactAssistantBusy()) return
-    if (isImageArtifact(artifact, selectedRead()?.attachment)) {
+    const { artifact, attachment, target } = context
+    if (artifactAssistantBusy()) return
+    if (!artifactAssistantSubmissionContextStillActive(context)) return
+    if (isImageArtifact(artifact, attachment)) {
       await submitImageArtifactAssistantInstruction(
-        artifact,
         instruction,
-        attachments
+        attachments,
+        context
+      )
+      return
+    }
+    if (isDocxArtifact(artifact)) {
+      await submitDocxArtifactAssistantInstruction(
+        instruction,
+        attachments,
+        context
       )
       return
     }
@@ -4723,7 +8284,6 @@ ${instruction}`
     if (!read) return
     if (!canReadArtifactContent(artifact, draftContent()) || !artifact.editable)
       return
-
     setArtifactAssistantComposerOpen(true)
     setPendingArtifactAssistantEdit(null)
     const conversation = artifactAssistantMessages()
@@ -4762,6 +8322,7 @@ ${instruction}`
           ...attachments,
         ],
         sessionId: artifact.agentId || selectedArtifactAgentId(),
+        kgID: target.kgID,
         source: isGeneratedPdfArtifact(artifact)
           ? "artifact_pdf_source_edit"
           : "artifact_edit",
@@ -4778,6 +8339,7 @@ ${instruction}`
         onToolResult: (result) => toolOutputs.push(result.output),
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
+      if (!artifactAssistantSubmissionContextStillActive(context)) return
       if (isGeneratedPdfArtifact(artifact)) {
         const rewrite = parseGeneratedPdfSourceRewrite([
           ...toolOutputs,
@@ -4789,7 +8351,11 @@ ${instruction}`
           appendArtifactAssistantMessage(
             "assistant",
             reply ||
-              "I can edit this PDF source, but I need a specific change to apply."
+              t(
+                msg(
+                  "I can edit this PDF source, but I need a specific change to apply."
+                )
+              )
           )
           return
         }
@@ -4801,7 +8367,8 @@ ${instruction}`
         )
         appendArtifactAssistantMessage(
           "assistant",
-          rewrite.summary || "Updated the PDF source and regenerated the PDF.",
+          rewrite.summary ||
+            t(msg("Updated the PDF source and regenerated the PDF.")),
           false
         )
         return
@@ -4815,11 +8382,32 @@ ${instruction}`
         const reply = (responseText || responseChunks.join("")).trim()
         appendArtifactAssistantMessage(
           "assistant",
-          reply || "I can help with that. Tell me what direction you want."
+          reply ||
+            t(msg("I can help with that. Tell me what direction you want."))
         )
         return
       }
       const rewrittenPlan = rewritePlanImageEmbeds(plan)
+      const recovery = classifyArtifactEditPlanRecovery(
+        toolOutputs,
+        submittedRevision,
+        rewrittenPlan.baseRevision
+      )
+      if (recovery === "unsafe-stale") {
+        appendArtifactAssistantMessage(
+          "assistant",
+          t(
+            msg(
+              "The file changed while Ditto was preparing the edit. Nothing was applied; refresh and review a new proposal."
+            )
+          ),
+          false
+        )
+        toast.error(
+          t(msg("The proposed edit is based on a different file revision."))
+        )
+        return
+      }
       const nextContent = serializeArtifactMarkdown(
         applyArtifactEditPlan(
           parseArtifactMarkdown(submittedContent),
@@ -4832,6 +8420,7 @@ ${instruction}`
         submittedArtifactId,
         submittedRevision,
         nextContent,
+        recoveredConflict: recovery === "recovered",
         changes: describeArtifactAssistantChanges(
           submittedContent,
           rewrittenPlan
@@ -4841,7 +8430,14 @@ ${instruction}`
       setArtifactAssistantComposerOpen(true)
       appendArtifactAssistantMessage(
         "assistant",
-        rewrittenPlan.summary || "I prepared a structured edit for review."
+        rewrittenPlan.summary ||
+          (recovery === "recovered"
+            ? t(
+                msg(
+                  "I refreshed the file revision and prepared a structured edit for review."
+                )
+              )
+            : t(msg("I prepared a structured edit for review.")))
       )
     } catch (error) {
       console.error("Failed to apply artifact assistant edit:", error)
@@ -4855,7 +8451,15 @@ ${instruction}`
   }
 
   const flushAutosave = () => {
-    if (!isDirty() || isSaving() || selectedIsTruncated()) return
+    if (
+      !isDirty() ||
+      isSaving() ||
+      readQuery.error ||
+      !selectedRead() ||
+      selectedIsTruncated() ||
+      saveConflict()
+    )
+      return
     void handleSave({ auto: true })
   }
 
@@ -4868,7 +8472,9 @@ ${instruction}`
     if (
       !isDirty() ||
       isSaving() ||
+      readQuery.error ||
       selectedIsTruncated() ||
+      saveConflict() ||
       !selectedArtifact()?.editable ||
       !selectedRead()
     ) {
@@ -4916,7 +8522,7 @@ ${instruction}`
   // files and those in known virtual folders may be deleted individually. Keep
   // this in sync with the desktop inline delete guard below.
   const canDeleteArtifactFile = (artifact: AgentArtifact) => {
-    if (isReaderMode()) return false
+    if (isReaderMode() || !projectActionAvailability().delete) return false
     const path = (selectedArtifact() ?? artifact).path
     if (!path.includes("/")) return true
     return [
@@ -4930,11 +8536,14 @@ ${instruction}`
   }
 
   const performDelete = async (artifact: AgentArtifact) => {
+    const target = captureArtifactWriteTarget()
+    if (!target) return
     const scrollTop = currentListScrollTop()
     await deleteArtifact.mutateAsync({
       agentId: artifact.agentId || agentId(),
       artifactId: artifact.id,
     })
+    if (!artifactWriteTargetStillActive(target)) return
     track("artifacts", { action: "delete", type: artifact.artifactType })
     setConfirmDeleteId(null)
     setSelectedArtifactId(null)
@@ -4953,6 +8562,8 @@ ${instruction}`
   }
 
   const handleDeleteFolder = async (target: ArtifactFolderTarget) => {
+    const writeTarget = captureArtifactWriteTarget()
+    if (!writeTarget) return
     const folderPath = target.path
     const targetAgentId = target.agentId
       ? normalizeArtifactAgentId(target.agentId)
@@ -4976,7 +8587,7 @@ ${instruction}`
       if (match && uid) {
         try {
           await deleteAgentApp(uid, match[1])
-          toast.success("App service deleted")
+          toast.success(t(msg("App service deleted")))
         } catch {
           // non-fatal
         }
@@ -4992,6 +8603,7 @@ ${instruction}`
     }
 
     for (const artifact of artifacts) {
+      if (!artifactWriteTargetStillActive(writeTarget)) return
       try {
         await deleteAgentArtifact(artifact.agentId || agentId(), artifact.id)
         deleted++
@@ -5004,7 +8616,459 @@ ${instruction}`
     track("artifacts", { action: "delete_folder", folder: folderPath })
     setSelectedArtifactId(null)
     setWorkspaceScreen("browser")
-    toast.success(`Deleted ${deleted} artifacts from ${folderPath}`)
+    toast.success(
+      t(msg("Deleted {{count}} artifacts from {{folder}}"), {
+        count: deleted,
+        folder: folderPath,
+      })
+    )
+  }
+
+  // Deletes an ENTIRE project by its durable projectDir, not a path prefix. The
+  // old project delete reused handleDeleteFolder, which filtered the in-memory
+  // loadedArtifacts() by path — but the Projects view never loads those file
+  // rows, and a foldermerge can drift a project's paths off its projectDir, so
+  // it matched nothing and "delete did nothing". The backend endpoint soft-
+  // deletes every file of the project in one query, immune to path drift.
+  // Projects with a delete in flight, keyed by ProjectGroup.key. Deleting a
+  // large project takes a while (service teardown + per-file deletes), and the
+  // card only leaves the list on refetch — without this the UI shows nothing.
+  const [deletingProjectKeys, setDeletingProjectKeys] = createSignal<
+    ReadonlySet<string>
+  >(new Set<string>())
+
+  const handleDeleteProject = async (project: ProjectGroup) => {
+    if (deletingProjectKeys().has(project.key)) return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
+    setDeletingProjectKeys((prev) => new Set(prev).add(project.key))
+    try {
+      const uid = authUser()?.uid
+      // Tear down the deployed Cloud Run service first (best-effort).
+      const serviceUrl = project.serviceUrl
+      if (uid && serviceUrl) {
+        const match = serviceUrl.match(/(ditto-app-[a-f0-9]+)/)
+        if (match) {
+          try {
+            await deleteAgentApp(uid, match[1])
+          } catch {
+            // non-fatal: still delete the files below
+          }
+        }
+      }
+      // Best-effort workspace snapshot cleanup (only for the user's own agent).
+      if (uid && !project.agentId) {
+        deleteAgentSnapshot(uid, project.projectDir).catch(() => {})
+      }
+      const res = await deleteAgentProject(
+        projectAgentId(project),
+        project.projectDir,
+        target.kgID
+      )
+      if (!artifactWriteTargetStillActive(target)) return
+      invalidateAllArtifactQueries()
+      setSelectedArtifactId(null)
+      setWorkspaceScreen("browser")
+      track("artifacts", {
+        action: "delete_project",
+        project: project.projectDir,
+      })
+      toast.success(
+        res.deleted > 0
+          ? res.deleted === 1
+            ? t(msg("Deleted project (1 file)"))
+            : t(msg("Deleted project ({{count}} files)"), {
+                count: res.deleted,
+              })
+          : t(msg("Project deleted"))
+      )
+      // Keep the "Deleting…" state on the card until the refetched list
+      // actually drops it, so it doesn't flash back to normal first.
+      await queryClient.invalidateQueries({ queryKey: ["agent-projects"] })
+    } catch (error) {
+      console.error("Failed to delete project:", error)
+      toast.error(t(msg("Failed to delete project")))
+    } finally {
+      setDeletingProjectKeys((prev) => {
+        const next = new Set(prev)
+        next.delete(project.key)
+        return next
+      })
+    }
+  }
+
+  // Live artifacts under a folder, honoring the same agent scoping as delete.
+  const folderArtifactsFor = (target: ArtifactFolderTarget) => {
+    const targetAgentId = target.agentId
+      ? normalizeArtifactAgentId(target.agentId)
+      : ""
+    return loadedArtifacts().filter((artifact) => {
+      if (!artifact.path.startsWith(target.path + "/")) return false
+      return (
+        !targetAgentId ||
+        normalizeArtifactAgentId(artifact.agentId) === targetAgentId
+      )
+    })
+  }
+
+  // A folder backs a DittoCode project when its files carry projectDir. Renaming
+  // it via path-rewrite would drift the path off projectDir and orphan the
+  // project (card shows, files vanish) — the exact bug the backend just fixed.
+  const folderIsProject = (target: ArtifactFolderTarget) =>
+    folderArtifactsFor(target).some(
+      (a) => (a.metadata as Record<string, unknown> | undefined)?.projectDir
+    )
+
+  const artifactMovePayloadFromTransfer = (transfer: DataTransfer | null) =>
+    transfer
+      ? decodeArtifactMovePayload(transfer.getData(ARTIFACT_MOVE_MIME))
+      : null
+
+  const dataTransferHasArtifactMove = (transfer: DataTransfer | null) =>
+    Array.from(transfer?.types ?? []).includes(ARTIFACT_MOVE_MIME)
+
+  const startArtifactMove = (
+    event: DragEvent,
+    payload: ArtifactMovePayload
+  ) => {
+    if (!event.dataTransfer || artifactMovePending()) return
+    event.dataTransfer.effectAllowed = "move"
+    event.dataTransfer.setData(
+      ARTIFACT_MOVE_MIME,
+      encodeArtifactMovePayload(payload)
+    )
+    // Firefox will not start a drag unless a text flavor is also present.
+    event.dataTransfer.setData("text/plain", payload.path)
+  }
+
+  const destinationCollides = (
+    artifacts: AgentArtifact[],
+    path: string,
+    agentId: string,
+    movingArtifactIds: ReadonlySet<string>
+  ) =>
+    artifacts.some(
+      (artifact) =>
+        !movingArtifactIds.has(artifact.id) &&
+        normalizeArtifactAgentId(artifact.agentId) === agentId &&
+        artifact.path.toLowerCase() === path.toLowerCase()
+    )
+
+  const loadAllArtifactsForMove = async (agentId: string, kg: string) => {
+    const artifacts: AgentArtifact[] = []
+    let page = 1
+    for (let safety = 0; safety < 100; safety += 1) {
+      const result = await listAgentArtifactsPage(agentId, {
+        page,
+        pageSize: 1000,
+        compact: true,
+        kg,
+      })
+      artifacts.push(...result.items)
+      if (!result.nextPage || result.nextPage <= page) break
+      page = result.nextPage
+    }
+    return artifacts
+  }
+
+  const moveArtifactPayload = async (
+    payload: ArtifactMovePayload,
+    targetFolderPath: string
+  ) => {
+    if (artifactMovePending() || !isGraphWritable()) return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
+
+    setArtifactMovePending(true)
+    try {
+      if (payload.kind === "file") {
+        const artifact = loadedArtifacts().find(
+          (candidate) =>
+            candidate.id === payload.artifactId &&
+            normalizeArtifactAgentId(candidate.agentId) === payload.agentId
+        )
+        if (!artifact) {
+          toast.error("That file is no longer available")
+          return
+        }
+        const destination = artifactMoveDestinationPath(
+          artifact.path,
+          targetFolderPath
+        )
+        if (destination.toLowerCase() === artifact.path.toLowerCase()) return
+        const destinationPage = await listAgentArtifactsPage(payload.agentId, {
+          path: destination,
+          pageSize: 2,
+          compact: true,
+          kg: target.kgID,
+        })
+        if (
+          destinationCollides(
+            destinationPage.items,
+            destination,
+            payload.agentId,
+            new Set([artifact.id])
+          )
+        ) {
+          toast.error("A file with that name already exists there")
+          return
+        }
+        await renameArtifact.mutateAsync({
+          agentId: artifact.agentId || agentId(),
+          artifactId: artifact.id,
+          path: destination,
+          silent: true,
+        })
+        if (!artifactWriteTargetStillActive(target)) return
+        invalidateAllArtifactQueries()
+        track("artifacts", { action: "move_file" })
+        toast.success(`Moved ${stripMdWrapper(artifact.title)}`)
+        return
+      }
+
+      const source = {
+        path: payload.path,
+        agentId: payload.agentId,
+      }
+      const invalidReason = invalidFolderMoveReason(
+        source.path,
+        targetFolderPath
+      )
+      if (invalidReason === "descendant") {
+        toast.error("A folder cannot be moved inside itself")
+        return
+      }
+      if (invalidReason === "same") return
+      const agentArtifacts = await loadAllArtifactsForMove(
+        payload.agentId,
+        target.kgID
+      )
+      const artifacts = agentArtifacts.filter((artifact) =>
+        artifact.path.startsWith(`${source.path}/`)
+      )
+      if (artifacts.length === 0) {
+        toast.error("That folder is no longer available")
+        return
+      }
+      if (
+        artifacts.some(
+          (artifact) =>
+            (artifact.metadata as Record<string, unknown> | undefined)
+              ?.projectDir
+        )
+      ) {
+        toast.error("Project folders cannot be moved from Files")
+        return
+      }
+      const movingIds = new Set(artifacts.map((artifact) => artifact.id))
+      const moves = artifacts.map((artifact) => ({
+        artifact,
+        path: artifactPathAfterFolderMove(
+          artifact.path,
+          source.path,
+          targetFolderPath
+        ),
+      }))
+      if (
+        moves.every(
+          ({ artifact, path }) =>
+            path.toLowerCase() === artifact.path.toLowerCase()
+        )
+      )
+        return
+      if (
+        moves.some(({ artifact, path }) =>
+          destinationCollides(
+            agentArtifacts,
+            path,
+            normalizeArtifactAgentId(artifact.agentId),
+            movingIds
+          )
+        )
+      ) {
+        toast.error("That folder conflicts with files already there")
+        return
+      }
+
+      for (const move of moves) {
+        await renameArtifact.mutateAsync({
+          agentId: move.artifact.agentId || agentId(),
+          artifactId: move.artifact.id,
+          path: move.path,
+          silent: true,
+        })
+      }
+      if (!artifactWriteTargetStillActive(target)) return
+      invalidateAllArtifactQueries()
+      track("artifacts", {
+        action: "move_folder",
+        folder: source.path,
+      })
+      toast.success(`Moved ${artifactMoveDestinationPath(source.path, "")}`)
+    } catch (error) {
+      console.error("Failed to move artifact:", error)
+      invalidateAllArtifactQueries()
+      toast.error("Could not move that item")
+    } finally {
+      setArtifactMovePending(false)
+      setArtifactMoveTarget(null)
+    }
+  }
+
+  const dropArtifactOnFolder = (
+    event: DragEvent,
+    target: ArtifactFolderTarget
+  ) => {
+    event.preventDefault()
+    event.stopPropagation()
+    const payload = artifactMovePayloadFromTransfer(event.dataTransfer)
+    setArtifactMoveTarget(null)
+    if (payload) void moveArtifactPayload(payload, target.path)
+  }
+
+  const handleRenameFolder = async (
+    target: ArtifactFolderTarget,
+    newName: string
+  ) => {
+    const oldPath = target.path
+    const parent = oldPath.includes("/")
+      ? oldPath.slice(0, oldPath.lastIndexOf("/") + 1)
+      : ""
+    // A folder rename only changes the last path segment; never a slashed path.
+    const segment = newName.trim().replace(/\//g, "-")
+    if (!segment) return
+    const newPath = parent + segment
+    if (newPath === oldPath) return
+
+    const artifacts = folderArtifactsFor(target)
+    let renamed = 0
+    for (const artifact of artifacts) {
+      try {
+        await renameArtifact.mutateAsync({
+          agentId: artifact.agentId || agentId(),
+          artifactId: artifact.id,
+          path: newPath + artifact.path.slice(oldPath.length),
+          silent: true,
+        })
+        renamed++
+      } catch {
+        // keep renaming the rest; a collision leaves that file in place
+      }
+    }
+    invalidateAllArtifactQueries()
+    track("artifacts", { action: "rename_folder", folder: oldPath })
+    toast.success(t(msg("Renamed folder to {{name}}"), { name: segment }))
+    return renamed
+  }
+
+  const handleRenameFile = async (artifact: AgentArtifact, newName: string) => {
+    const storedName = artifact.path.includes("/")
+      ? artifact.path.slice(artifact.path.lastIndexOf("/") + 1)
+      : artifact.path
+    const dir = artifact.path.slice(0, artifact.path.length - storedName.length)
+    // Preserve any hidden wrapper suffix (e.g. the ".md" the UI strips) so the
+    // stored filename convention survives the rename.
+    const suffix = storedName.slice(stripMdWrapper(storedName).length)
+    const newStoredName = newName.trim().replace(/\//g, "-") + suffix
+    if (!newStoredName || dir + newStoredName === artifact.path) return
+    await renameArtifact.mutateAsync({
+      agentId: artifact.agentId || agentId(),
+      artifactId: artifact.id,
+      path: dir + newStoredName,
+      title: newStoredName,
+    })
+    track("artifacts", { action: "rename", type: artifact.artifactType })
+  }
+
+  const performRename = async (newName: string) => {
+    const state = renameState()
+    if (!state) return
+    setRenaming(true)
+    try {
+      if (state.kind === "folder") {
+        await handleRenameFolder(state.target, newName)
+      } else {
+        await handleRenameFile(state.artifact, newName)
+      }
+      setRenameState(null)
+    } catch {
+      // mutation hooks surface their own error toast; keep the dialog open
+    } finally {
+      setRenaming(false)
+    }
+  }
+
+  const openRenameFolder = (
+    target: ArtifactFolderTarget,
+    currentName: string
+  ) => {
+    if (folderIsProject(target)) {
+      toast.error(t(msg("Rename a project from the Projects tab")))
+      return
+    }
+    setRenameState({ kind: "folder", target, currentName })
+  }
+
+  const openRenameFile = (artifact: AgentArtifact) => {
+    setRenameState({
+      kind: "file",
+      artifact,
+      currentName: stripMdWrapper(artifact.title || artifact.path),
+    })
+  }
+
+  const openFileDetails = (artifact: AgentArtifact) => {
+    const fields: ArtifactDetailsData["fields"] = [
+      {
+        label: t(msg("Type")),
+        value: getArtifactKindLabel(artifact) || t(msg("File")),
+      },
+      { label: t(msg("Path")), value: artifact.path, mono: true },
+    ]
+    if (artifact.totalLines)
+      fields.push({
+        label: t(msg("Lines")),
+        value: String(artifact.totalLines),
+      })
+    if (artifact.updatedAt)
+      fields.push({
+        label: t(msg("Updated")),
+        value: formatTimestamp(artifact.updatedAt),
+      })
+    if (artifact.createdAt)
+      fields.push({
+        label: t(msg("Created")),
+        value: formatTimestamp(artifact.createdAt),
+      })
+    setDetailsData({
+      kind: "file",
+      title: stripMdWrapper(artifact.title || artifact.path),
+      fields,
+      // Lets the dialog load this file's knowledge-graph subjects.
+      agentId: artifact.agentId,
+      artifactId: artifact.id,
+    })
+  }
+
+  const openFolderDetails = (
+    target: ArtifactFolderTarget,
+    name: string,
+    agentCount: number
+  ) => {
+    const artifacts = folderArtifactsFor(target)
+    const latest = artifacts.reduce(
+      (max, a) => (a.updatedAt > max ? a.updatedAt : max),
+      ""
+    )
+    const fields: ArtifactDetailsData["fields"] = [
+      { label: t(msg("Path")), value: target.path, mono: true },
+      { label: t(msg("Files")), value: String(artifacts.length) },
+    ]
+    if (agentCount > 1)
+      fields.push({ label: t(msg("Agents")), value: String(agentCount) })
+    if (latest)
+      fields.push({ label: t(msg("Updated")), value: formatTimestamp(latest) })
+    setDetailsData({ kind: "folder", title: name, fields })
   }
 
   const invalidateAllArtifactQueries = () => {
@@ -5015,14 +9079,19 @@ ${instruction}`
   const handleRedeployProject = async (projectDir: string) => {
     const uid = authUser()?.uid
     if (!uid) return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
     try {
-      const result = await redeployAgentApp(uid, projectDir)
-      toast.success(`Published! ${result.serviceUrl}`)
+      const result = await redeployAgentApp(uid, projectDir, target.kgID)
+      if (!artifactWriteTargetStillActive(target)) return
+      toast.success(t(msg("Published! {{url}}"), { url: result.serviceUrl }))
       invalidateAllArtifactQueries()
     } catch (err) {
       console.error("Redeploy failed:", err)
       toast.error(
-        `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+        t(msg("Publish failed: {{error}}"), {
+          error: err instanceof Error ? err.message : t(msg("Unknown error")),
+        })
       )
     }
   }
@@ -5033,14 +9102,17 @@ ${instruction}`
   ) => {
     const uid = authUser()?.uid
     if (!uid) return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
     const match = serviceUrl.match(/(ditto-app-[a-f0-9]+)/)
     if (!match) {
-      toast.error("Could not determine service name")
+      toast.error(t(msg("Could not determine service name")))
       return
     }
     try {
       await deleteAgentApp(uid, match[1])
-      toast.success("App taken offline")
+      if (!artifactWriteTargetStillActive(target)) return
+      toast.success(t(msg("App taken offline")))
       // Clear serviceUrl from cached artifact metadata so Live badge disappears
       queryClient.setQueriesData<
         AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
@@ -5065,19 +9137,23 @@ ${instruction}`
     } catch (err) {
       console.error("Unpublish failed:", err)
       toast.error(
-        `Unpublish failed: ${err instanceof Error ? err.message : "Unknown error"}`
+        t(msg("Unpublish failed: {{error}}"), {
+          error: err instanceof Error ? err.message : t(msg("Unknown error")),
+        })
       )
     }
   }
 
   const currentHandle = createMemo<string>((previous) => {
-    const user = userQuery.isLoading ? undefined : userQuery.data
+    const graphHandle = activeShareOwnerHandle(activeGraph(), "")
+    if (activeGraph().companyID) return graphHandle
+    const user =
+      userQuery.isLoading || userQuery.isPending ? undefined : userQuery.data
     if (!user) return previous ?? ""
     return user.handle.trim()
   })
   const selectedShare = () => {
-    if (shareQuery.isLoading || shareQuery.isPending) return null
-    const share = shareQuery.data
+    const share = loadedQueryDataOrNull(shareQuery)
     const artifactId = selectedArtifactId()
     if (!share || !artifactId || share.artifactId !== artifactId) return null
     return share
@@ -5086,58 +9162,84 @@ ${instruction}`
     const share = selectedShare()
     return share?.published ? share.publicUrl : ""
   }
-  const shareIsBusy = () =>
-    shareQuery.isFetching || publishShare.isPending || unpublishShare.isPending
+  const shareIsBusy = () => publishShare.isPending || unpublishShare.isPending
 
   const publishArtifact = async (
     artifact: AgentArtifact,
-    options: { skipHandleCheck?: boolean } = {}
-  ) => {
-    if (!canPublishArtifact(artifact)) {
-      toast.error("Public publishing for this file type is not ready yet")
-      return
+    options: {
+      skipHandleCheck?: boolean
+      visibility?: ShareVisibility
+      handle?: string
+    } = {}
+  ): Promise<AgentArtifactShareState | null> => {
+    const target = captureArtifactWriteTarget()
+    if (!target) return null
+    if (!canPublishHere(artifact)) {
+      toast.error(
+        t(msg("Public publishing for this file type is not ready yet"))
+      )
+      return null
     }
-    if (!options.skipHandleCheck && !currentHandle()) {
+    const visibility = options.visibility
+    if (
+      !options.skipHandleCheck &&
+      requiresPersonalShareHandle(activeGraph(), currentHandle())
+    ) {
+      setPendingPublishVisibility(visibility)
       setHandlePromptArtifactId(artifact.id)
-      return
+      return null
     }
 
     try {
       const share = await publishShare.mutateAsync({
         agentId: artifact.agentId || agentId(),
         artifactId: artifact.id,
+        ...(visibility ? { visibility } : {}),
+        ...(options.handle ? { handle: options.handle } : {}),
       })
+      if (!artifactWriteTargetStillActive(target)) return null
       setHandlePromptArtifactId(null)
-      if (share.publicUrl) {
-        await handleCopy(share.publicUrl, "Public link", {
-          success: "File published and link copied",
-          failure: "File published, but link could not be copied",
+      setPendingPublishVisibility(undefined)
+      if (visibility === "friends") {
+        toast.success(t(msg("Shared with all friends")))
+      } else if (visibility === "shared") {
+        toast.success(t(msg("Published — choose friends to share with")))
+      } else if (share.publicUrl) {
+        await handleCopy(share.publicUrl, t(msg("Public link")), {
+          success: t(msg("File published and link copied")),
+          failure: t(msg("File published, but link could not be copied")),
         })
       } else {
-        toast.success("File published")
+        toast.success(t(msg("File published")))
       }
       track("artifacts", {
         action: "publish",
         type: artifact.artifactType,
       })
+      return share
     } catch (error) {
-      if (hasErrorStatus(error, 403)) {
+      if (hasErrorStatus(error, 403) && !target.companyID) {
+        setPendingPublishVisibility(visibility)
         setHandlePromptArtifactId(artifact.id)
-        return
+        return null
       }
       console.error("Failed to publish artifact:", error)
       toast.error(getErrorMessage(error))
+      return null
     }
   }
 
   const unpublishArtifact = async (artifact: AgentArtifact) => {
+    const target = captureArtifactWriteTarget()
+    if (!target) return
     try {
       await unpublishShare.mutateAsync({
         agentId: artifact.agentId || agentId(),
         artifactId: artifact.id,
       })
+      if (!artifactWriteTargetStillActive(target)) return
       setHandlePromptArtifactId(null)
-      toast.success("Public link turned off")
+      toast.success(t(msg("Public link turned off")))
       track("artifacts", {
         action: "unpublish",
         type: artifact.artifactType,
@@ -5148,35 +9250,43 @@ ${instruction}`
     }
   }
 
-  const toggleArtifactShare = async (artifact: AgentArtifact) => {
+  const publishArtifactAs = async (
+    artifact: AgentArtifact,
+    visibility: ShareVisibility,
+    handle?: string
+  ): Promise<AgentArtifactShareState | null> => {
     // For web apps with a live service URL, just copy the link
     const meta = artifact.metadata as Record<string, unknown> | undefined
     if (meta?.serviceUrl) {
-      await navigator.clipboard.writeText(meta.serviceUrl as string)
-      toast.success("App link copied to clipboard")
-      return
+      if (await copyTextToClipboard(meta.serviceUrl as string)) {
+        toast.success(t(msg("App link copied to clipboard")))
+      } else {
+        toast.error(t(msg("Failed to copy app link")))
+      }
+      return null
     }
-    if (selectedShare()?.published) {
-      await unpublishArtifact(artifact)
-      return
-    }
-    await publishArtifact(artifact)
+    return await publishArtifact(artifact, { visibility, handle })
   }
 
   const handlePromptPopover = (artifact: AgentArtifact) => (
     <Show when={handlePromptArtifactId() === artifact.id}>
       <div class="absolute right-0 top-full z-[90] mt-2 w-80 rounded-md border border-border bg-popover p-3 text-popover-foreground shadow-md">
         <div class="mb-3">
-          <p class="text-sm font-semibold">Claim your Ditto handle</p>
+          <p class="text-sm font-semibold">
+            <T>Claim your Ditto handle</T>
+          </p>
           <p class="mt-1 text-xs text-muted-foreground">
-            Your public files live under this handle.
+            <T>Your public files live under this handle.</T>
           </p>
         </div>
         <DittoHandleForm
           initialHandle={currentHandle()}
-          submitLabel="Claim and publish"
+          submitLabel={t(msg("Claim and publish"))}
           onSaved={async () => {
-            await publishArtifact(artifact, { skipHandleCheck: true })
+            await publishArtifact(artifact, {
+              skipHandleCheck: true,
+              visibility: pendingPublishVisibility(),
+            })
           }}
         />
       </div>
@@ -5225,17 +9335,60 @@ ${instruction}`
         "relative flex min-h-0 flex-col overflow-hidden border-border",
         className
       )}
+      onDragEnter={handleBrowserDragEnter}
+      onDragOver={(event) => {
+        if (!dataTransferHasFiles(event.dataTransfer)) return
+        event.preventDefault()
+        if (event.dataTransfer) event.dataTransfer.dropEffect = "copy"
+      }}
+      onDragLeave={handleBrowserDragLeave}
+      onDrop={handleBrowserDrop}
     >
+      <Show when={fileDropActive() || fileDropUploading()}>
+        <div
+          class="pointer-events-none absolute inset-3 z-50 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-background/95 p-6 text-center text-foreground shadow-paper"
+          role="status"
+          aria-live="polite"
+        >
+          <div class="flex max-w-sm flex-col items-center gap-2">
+            <Show
+              when={!fileDropUploading()}
+              fallback={<Loader2 class="h-7 w-7 animate-spin text-primary" />}
+            >
+              <UploadCloud class="h-7 w-7 text-primary" />
+            </Show>
+            <span class="text-sm font-semibold">
+              {fileDropUploading()
+                ? "Uploading files…"
+                : "Drop files or folders here"}
+            </span>
+            <Show when={!fileDropUploading()}>
+              <span class="text-xs text-muted-foreground">
+                Folder structure will be preserved in this agent’s Files.
+              </span>
+            </Show>
+          </div>
+        </div>
+      </Show>
       <div class="artifact-browser-layout flex min-h-0 flex-1 overflow-hidden">
         <div class="artifact-file-column flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div
-            class={cn(
-              "shrink-0 border-b border-border px-3",
-              props.hideSearchInput ? "flex h-[52px] items-center" : "py-2.5"
-            )}
-          >
-            <Show when={!props.hideSearchInput}>
-              <div class="mb-2 flex w-full min-w-0 items-center gap-2 md:block md:max-w-[30rem]">
+          <div class={cn("shrink-0 border-b border-border px-3 py-2.5")}>
+            <div class="mb-2 flex w-full min-w-0 items-center gap-2">
+              <Show when={isGraphWritable()}>
+                <button
+                  type="button"
+                  onClick={() => openNewDocumentPrompt()}
+                  class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-construction-gold/45 bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label={t(msg("New doc"))}
+                  title={t(shortcuts.newDoc)}
+                >
+                  <FilePlus2 class="h-4 w-4" />
+                  <span>
+                    <T>New doc</T>
+                  </span>
+                </button>
+              </Show>
+              <Show when={!props.hideSearchInput}>
                 <div class="relative min-w-0 flex-1">
                   <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-primary z-10" />
                   <Input
@@ -5243,7 +9396,8 @@ ${instruction}`
                     onInput={(event) =>
                       setSearchQuery(event.currentTarget.value)
                     }
-                    placeholder="Search files..."
+                    aria-label={t(msg("Search files"))}
+                    placeholder={searchPlaceholder()}
                     class={cn(
                       "h-9 w-full pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
                       "bg-muted border border-border shadow-inner",
@@ -5253,50 +9407,31 @@ ${instruction}`
                     )}
                   />
                 </div>
-              </div>
-            </Show>
-
-            <div class="flex min-w-0 items-start gap-2">
-              <Show
-                when={
-                  !props.hideSearchInput &&
-                  !props.hideBrowserTitle &&
-                  !isSidebarContext()
-                }
-              >
-                <p class="min-w-0 max-w-[13rem] truncate font-serif text-sm font-bold text-foreground">
-                  {threadTitle()}
-                </p>
               </Show>
-              <div class="artifact-filter-controls flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
+            </div>
+
+            <div class="mt-2 flex min-w-0 items-start">
+              <div
+                class="artifact-filter-controls grid w-full min-w-0 grid-cols-3 gap-1.5 sm:grid-cols-6"
+                aria-label={t(msg("File filters"))}
+              >
                 <For each={filterOptions}>
                   {(option) => (
                     <button
                       type="button"
                       onClick={() => setFilter(option.id)}
+                      aria-pressed={filter() === option.id}
                       class={cn(
-                        "h-8 shrink-0 rounded-md border px-2.5 text-xs font-medium transition-colors",
+                        "inline-flex h-8 min-w-0 items-center justify-center rounded-md border px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         filter() === option.id
                           ? "border-construction-gold/50 bg-accent text-foreground shadow-sm"
                           : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
                       )}
                     >
-                      {option.label}
+                      <span class="min-w-0 truncate">{t(option.label)}</span>
                     </button>
                   )}
                 </For>
-              </div>
-              <div class="flex shrink-0 items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => openNewDocumentPrompt()}
-                  class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-muted/10 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label="New doc"
-                  title={shortcuts.newDoc}
-                >
-                  <FilePlus2 class="h-4 w-4" />
-                  <span>New doc</span>
-                </button>
               </div>
             </div>
           </div>
@@ -5307,12 +9442,36 @@ ${instruction}`
               scheduleListScrollRestore()
             }}
             onScroll={handleListScroll}
-            class="min-h-0 flex-1 overflow-auto p-2"
+            onDragOver={(event) => {
+              if (!dataTransferHasArtifactMove(event.dataTransfer)) return
+              event.preventDefault()
+              if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
+              setArtifactMoveTarget(hiddenTreeRootSegment())
+            }}
+            onDrop={(event) => {
+              if (!dataTransferHasArtifactMove(event.dataTransfer)) return
+              event.preventDefault()
+              event.stopPropagation()
+              const payload = artifactMovePayloadFromTransfer(
+                event.dataTransfer
+              )
+              setArtifactMoveTarget(null)
+              if (payload)
+                void moveArtifactPayload(payload, hiddenTreeRootSegment())
+            }}
+            class={cn(
+              "min-h-0 flex-1 select-none overflow-auto p-2",
+              nativeBottomReachabilityClass(),
+              artifactMoveTarget() === hiddenTreeRootSegment() &&
+                "ring-2 ring-inset ring-primary/40"
+            )}
           >
             <Show when={listHasError()}>
               <div class="mb-2 rounded-md border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
                 <div class="flex items-center justify-between gap-2">
-                  <span>Some saved items did not load.</span>
+                  <span>
+                    <T>Some saved items did not load.</T>
+                  </span>
                   <button
                     type="button"
                     class="inline-flex items-center gap-1 font-medium text-destructive hover:underline"
@@ -5321,32 +9480,39 @@ ${instruction}`
                     }}
                   >
                     <RefreshCw class="h-3 w-3" />
-                    Retry
+                    <T>Retry</T>
                   </button>
                 </div>
               </div>
             </Show>
             <Switch>
-              <Match when={listIsLoading()}>
-                <ArtifactListSkeleton />
+              <Match when={filter() === "compactions"}>
+                <CompactionsList threadId={compactionsThreadId()} />
               </Match>
-              <Match when={filteredItems().length === 0}>
-                <div class="flex h-full flex-col items-center justify-center px-6 text-center">
-                  <Briefcase class="h-10 w-10 text-muted-foreground/50" />
-                  <p class="mt-3 text-sm font-medium">No saved items yet</p>
-                  <p class="mt-1 text-xs text-muted-foreground">
-                    Ask Ditto to create an artifact, upload Markdown, or
-                    bookmark a useful exchange.
-                  </p>
-                </div>
-              </Match>
-              <Match when={true}>
-                <Show
-                  when={filter() !== "projects"}
-                  fallback={
+              <Match when={filter() === "projects"}>
+                <Switch>
+                  <Match when={projectsQuery.isLoading}>
+                    <ArtifactListSkeleton />
+                  </Match>
+                  <Match when={projectGroups().length === 0}>
+                    <div class="flex h-full flex-col items-center justify-center px-6 text-center">
+                      <Dynamic
+                        component={emptyListState().icon}
+                        class="h-10 w-10 text-muted-foreground/50"
+                      />
+                      <p class="mt-3 text-sm font-medium">
+                        {emptyListState().title}
+                      </p>
+                      <p class="mt-1 text-xs text-muted-foreground">
+                        {emptyListState().description}
+                      </p>
+                    </div>
+                  </Match>
+                  <Match when={true}>
                     <ProjectCardList
-                      artifacts={loadedArtifacts()}
-                      namespaceByAgent={isAllConversationsList()}
+                      projects={projectGroups()}
+                      loadProjectFiles={loadProjectFiles}
+                      loadProjectEntrypoint={loadProjectEntrypoint}
                       onSelectArtifact={(artifact) => {
                         selectSavedItem({
                           id: artifact.id,
@@ -5356,12 +9522,36 @@ ${instruction}`
                           ),
                         })
                       }}
-                      onDeleteProject={handleDeleteFolder}
+                      onDeleteProject={handleDeleteProject}
                       onRedeployProject={handleRedeployProject}
                       onUnpublishProject={handleUnpublishProject}
+                      projectActionsDisabled={
+                        !projectActionAvailability().publish
+                      }
+                      deletingProjects={deletingProjectKeys()}
                     />
-                  }
-                >
+                  </Match>
+                </Switch>
+              </Match>
+              <Match when={listIsLoading()}>
+                <ArtifactListSkeleton />
+              </Match>
+              <Match when={filteredItems().length === 0}>
+                <div class="flex h-full flex-col items-center justify-center px-6 text-center">
+                  <Dynamic
+                    component={emptyListState().icon}
+                    class="h-10 w-10 text-muted-foreground/50"
+                  />
+                  <p class="mt-3 text-sm font-medium">
+                    {emptyListState().title}
+                  </p>
+                  <p class="mt-1 text-xs text-muted-foreground">
+                    {emptyListState().description}
+                  </p>
+                </div>
+              </Match>
+              <Match when={true}>
+                <Show when={filter() !== "projects"}>
                   <Show
                     when={usesTreeView()}
                     fallback={
@@ -5369,25 +9559,55 @@ ${instruction}`
                         items={filteredItems()}
                         selectedId={selectedArtifactId()}
                         onSelect={selectSavedItem}
+                        showAgentBadge={isAllConversationsList()}
                       />
                     }
                   >
+                    <Show when={filter() === "markdown"}>
+                      <FolderMergeSuggestionsBanner />
+                    </Show>
                     <ArtifactTreeList
                       nodes={artifactTree()}
                       selectedId={selectedArtifactId()}
                       isExpanded={folderIsExpanded}
                       onToggle={toggleFolder}
                       onSelect={selectSavedItem}
-                      onDeleteFolder={handleDeleteFolder}
-                      confirmDeleteFolder={confirmDeleteFolder()}
-                      onConfirmDeleteFolder={setConfirmDeleteFolder}
+                      onRequestDeleteFolder={
+                        isGraphWritable()
+                          ? (target, name) =>
+                              setFolderDeleteTarget({ target, name })
+                          : undefined
+                      }
+                      onRenameFolder={
+                        isGraphWritable()
+                          ? (target, name) => openRenameFolder(target, name)
+                          : undefined
+                      }
+                      onFolderDetails={openFolderDetails}
+                      onRequestDeleteFile={
+                        isGraphWritable() ? setDeleteDialogArtifact : undefined
+                      }
+                      onRenameFile={
+                        isGraphWritable() ? openRenameFile : undefined
+                      }
+                      onFileDetails={openFileDetails}
+                      onMoveStart={
+                        isGraphWritable() ? startArtifactMove : undefined
+                      }
+                      onMoveEnd={() => setArtifactMoveTarget(null)}
+                      onDropOnFolder={dropArtifactOnFolder}
+                      onMoveOverFolder={(_event, path) =>
+                        setArtifactMoveTarget(path)
+                      }
+                      moveTargetPath={artifactMoveTarget()}
+                      showAgentBadge={isAllConversationsList()}
                     />
                   </Show>
                 </Show>
                 <Show when={listIsFetchingMore()}>
                   <div class="flex items-center justify-center gap-2 py-4 text-xs text-muted-foreground">
                     <Loader2 class="h-4 w-4 animate-spin" />
-                    Loading more artifacts
+                    <T>Loading more artifacts</T>
                   </div>
                 </Show>
               </Match>
@@ -5395,7 +9615,7 @@ ${instruction}`
           </div>
         </div>
       </div>
-      <Show when={newDocumentPromptOpen()}>
+      <Show when={newDocumentPromptOpen() && isGraphWritable()}>
         <div class="absolute inset-0 z-[80] flex items-start justify-center bg-background/85 px-3 pt-14">
           <form
             class="w-full max-w-xl overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-paper"
@@ -5451,12 +9671,12 @@ ${instruction}`
                 </span>
                 <div class="min-w-0">
                   <h3 class="text-sm font-semibold leading-tight text-foreground">
-                    New document
+                    <T>New document</T>
                   </h3>
                 </div>
               </div>
               <label class="block text-xs font-medium text-muted-foreground">
-                Path
+                <T>Path</T>
               </label>
               <Input
                 ref={newDocumentPathInputRef}
@@ -5467,12 +9687,12 @@ ${instruction}`
                 }}
                 placeholder="new-document.md"
                 class="mt-1 h-11 font-mono text-sm"
-                aria-label="New document path"
+                aria-label={t(msg("New document path"))}
               />
             </div>
             <div class="flex items-center gap-3 border-b border-border px-4 py-3">
               <p class="min-w-0 flex-1 text-xs text-muted-foreground">
-                Name new doc or keep browsing.
+                <T>Name new doc or keep browsing.</T>
               </p>
               <Button
                 type="button"
@@ -5482,7 +9702,7 @@ ${instruction}`
                 disabled={createArtifact.isPending}
                 onClick={cancelNewDocumentPrompt}
               >
-                Cancel
+                <T>Cancel</T>
               </Button>
               <Button
                 type="button"
@@ -5493,7 +9713,11 @@ ${instruction}`
               >
                 <Show
                   when={createArtifact.isPending}
-                  fallback={<span>Create</span>}
+                  fallback={
+                    <span>
+                      <T>Create</T>
+                    </span>
+                  }
                 >
                   <Loader2 class="h-4 w-4 animate-spin" />
                 </Show>
@@ -5502,7 +9726,7 @@ ${instruction}`
             <Show when={pathSuggestions().length > 0}>
               <div class="max-h-80 overflow-auto p-2">
                 <p class="px-2 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                  Folders
+                  <T>Folders</T>
                 </p>
                 <For each={pathSuggestions()}>
                   {(suggestion, index) => (
@@ -5550,7 +9774,7 @@ ${instruction}`
     >
       <Show
         keyed
-        when={selectedArtifactMountAnchor()}
+        when={selectedArtifactMountKey()}
         fallback={
           <Show
             when={selectedArtifactId()}
@@ -5576,16 +9800,20 @@ ${instruction}`
                     }}
                   >
                     <ArrowLeft class="h-4 w-4" />
-                    Files
+                    <T>Files</T>
                   </Button>
                 </Show>
                 <div class="flex h-14 w-14 items-center justify-center rounded-lg border border-border bg-muted/20 text-muted-foreground">
                   <SplitSquareHorizontal class="h-7 w-7" />
                 </div>
-                <p class="text-sm font-semibold">Pick a file to preview</p>
+                <p class="text-sm font-semibold">
+                  <T>Pick a file to preview</T>
+                </p>
                 <p class="max-w-xs text-xs leading-5 text-muted-foreground">
-                  Select an image, document, attachment, or bookmark from the
-                  list. Details and edit tools will open here.
+                  <T>
+                    Select an image, document, attachment, or bookmark from the
+                    list. Details and edit tools will open here.
+                  </T>
                 </p>
               </div>
             }
@@ -5596,18 +9824,22 @@ ${instruction}`
                 fallback={
                   <>
                     <Loader2 class="h-5 w-5 animate-spin" />
-                    <p class="text-sm font-medium">Loading artifact</p>
+                    <p class="text-sm font-medium">
+                      <T>Loading artifact</T>
+                    </p>
                   </>
                 }
               >
                 <AlertCircle class="h-8 w-8 text-destructive" />
                 <div>
                   <p class="text-sm font-medium text-foreground">
-                    Artifact did not load
+                    <T>Artifact did not load</T>
                   </p>
                   <p class="mt-1 max-w-sm text-xs">
-                    Ditto opened the artifact viewer, but the artifact detail
-                    request failed.
+                    <T>
+                      Ditto opened the artifact viewer, but the artifact detail
+                      request failed.
+                    </T>
                   </p>
                 </div>
               </Show>
@@ -5615,10 +9847,14 @@ ${instruction}`
           </Show>
         }
       >
-        {(artifact) => {
+        {(_mountKey) => {
+          const artifact = selectedArtifactMountAnchor()!
           const ArtifactIcon = getArtifactIcon(artifact)
           const artifactAssistantAvailable = () => {
             if (isReaderMode()) return false
+            if (isDocxArtifact(artifact)) {
+              return docxEnabled() && !selectedIsTruncated() && !readQuery.error
+            }
             if (isImageArtifact(artifact, selectedRead()?.attachment)) {
               const attachment = selectedRead()?.attachment
               return !!(
@@ -5634,16 +9870,22 @@ ${instruction}`
             )
           }
           const artifactAssistantDisabled = () =>
-            (canReadArtifactContent(artifact, draftContent()) &&
-              readQuery.isLoading) ||
-            isSaving() ||
-            artifactAssistantApplying()
+            artifactAssistantComposerDisabled(
+              projectActionAvailability(),
+              (canReadArtifactContent(artifact, draftContent()) &&
+                readQuery.isLoading) ||
+                isSaving() ||
+                artifactAssistantApplying()
+            )
+          const artifactAssistantBusyForUI = () =>
+            artifactAssistantBusy() ||
+            (isDocxArtifact(artifact) && artifactAssistantDocxJobRunning())
           const artifactBodyReadLoading = () =>
             readQuery.isLoading || (readQuery.isFetching && !selectedRead())
           const artifactAssistantEmptyText = () =>
             isImageArtifact(artifact)
-              ? "Ask Ditto to edit this image"
-              : "Ask Ditto to edit this file"
+              ? t(msg("Ask Ditto to edit this image"))
+              : t(msg("Ask Ditto to edit this file"))
           return (
             <>
               <div
@@ -5675,7 +9917,9 @@ ${instruction}`
                           onClick={() => navigateBackToBrowser()}
                         >
                           <ArrowLeft class="h-4 w-4" />
-                          <span>Back</span>
+                          <span>
+                            <T>Back</T>
+                          </span>
                         </Button>
                       </Show>
                       <Show
@@ -5690,11 +9934,25 @@ ${instruction}`
                             isSidebarContext() && "max-w-none"
                           )}
                         >
-                          {artifact.title || artifact.path}
+                          {selectedArtifact()?.title ||
+                            artifact.title ||
+                            artifact.path}
                         </h3>
                         <span class="hidden shrink-0 rounded border border-border bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground md:inline">
                           {getArtifactKindLabel(artifact)}
                         </span>
+                      </Show>
+                      <Show
+                        when={
+                          isGraphWritable() &&
+                          !isReaderMode() &&
+                          !isAppProjectArtifact(artifact)
+                        }
+                      >
+                        <SmartNameArtifactButton
+                          artifact={selectedArtifact() ?? artifact}
+                          disabled={isSaving() || isDirty()}
+                        />
                       </Show>
                     </div>
                     <Show
@@ -5711,7 +9969,9 @@ ${instruction}`
                             >
                               <div class="hidden min-w-0 md:block">
                                 <h3 class="max-w-[48rem] truncate font-mono text-sm font-semibold leading-5">
-                                  {artifact.title || artifact.path}
+                                  {selectedArtifact()?.title ||
+                                    artifact.title ||
+                                    artifact.path}
                                 </h3>
                                 <Show
                                   when={shouldShowViewerPath(
@@ -5723,6 +9983,14 @@ ${instruction}`
                                     {artifact.path}
                                   </p>
                                 </Show>
+                                <Show when={artifact.createdByName}>
+                                  <p class="truncate text-[11px] leading-4 text-muted-foreground">
+                                    <T>
+                                      Created by{" "}
+                                      <Var>{artifact.createdByName}</Var>
+                                    </T>
+                                  </p>
+                                </Show>
                               </div>
                             </Show>
                           }
@@ -5732,16 +10000,34 @@ ${instruction}`
                               <Show
                                 when={editingArtifactPath()}
                                 fallback={
-                                  <button
-                                    type="button"
-                                    class="block min-h-9 max-w-full rounded-md px-2 py-1.5 text-left font-mono text-sm font-semibold text-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                    onClick={() => setEditingArtifactPath(true)}
-                                    aria-label="Rename file"
+                                  <Show
+                                    when={
+                                      !isAppProjectArtifact(
+                                        selectedArtifact()!
+                                      ) &&
+                                      artifactRenameControlVisible(
+                                        projectActionAvailability()
+                                      )
+                                    }
+                                    fallback={
+                                      <span class="block min-h-9 max-w-full truncate px-2 py-1.5 font-mono text-sm font-semibold text-foreground">
+                                        {displayArtifactPath()}
+                                      </span>
+                                    }
                                   >
-                                    <span class="block truncate">
-                                      {displayArtifactPath()}
-                                    </span>
-                                  </button>
+                                    <button
+                                      type="button"
+                                      class="block min-h-9 max-w-full rounded-md px-2 py-1.5 text-left font-mono text-sm font-semibold text-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      onClick={() =>
+                                        setEditingArtifactPath(true)
+                                      }
+                                      aria-label={t(msg("Rename file"))}
+                                    >
+                                      <span class="block truncate">
+                                        {displayArtifactPath()}
+                                      </span>
+                                    </button>
+                                  </Show>
                                 }
                               >
                                 <Input
@@ -5766,8 +10052,16 @@ ${instruction}`
                                     }
                                   }}
                                   class="h-9 font-mono text-sm"
-                                  aria-label="Artifact path"
+                                  aria-label={t(msg("Artifact path"))}
                                 />
+                              </Show>
+                              <Show when={artifact.createdByName}>
+                                <p class="truncate px-2 text-[11px] leading-4 text-muted-foreground">
+                                  <T>
+                                    Created by{" "}
+                                    <Var>{artifact.createdByName}</Var>
+                                  </T>
+                                </p>
                               </Show>
                             </div>
                             <Tooltip>
@@ -5784,10 +10078,17 @@ ${instruction}`
                                     when={isSaving()}
                                     fallback={
                                       <Show
-                                        when={isDirty()}
-                                        fallback={<Check class="h-4 w-4" />}
+                                        when={saveConflict()}
+                                        fallback={
+                                          <Show
+                                            when={isDirty()}
+                                            fallback={<Check class="h-4 w-4" />}
+                                          >
+                                            <RefreshCw class="h-4 w-4" />
+                                          </Show>
+                                        }
                                       >
-                                        <RefreshCw class="h-4 w-4" />
+                                        <AlertCircle class="h-4 w-4 text-amber-500" />
                                       </Show>
                                     }
                                   >
@@ -5804,7 +10105,9 @@ ${instruction}`
                       }
                     >
                       <h3 class="mt-1 truncate text-sm font-semibold">
-                        {artifact.title || artifact.path}
+                        {selectedArtifact()?.title ||
+                          artifact.title ||
+                          artifact.path}
                       </h3>
                     </Show>
                   </div>
@@ -5827,7 +10130,9 @@ ${instruction}`
                             onClick={() => navigateBackToBrowser()}
                           >
                             <ArrowLeft class="h-4 w-4" />
-                            <span>Back</span>
+                            <span>
+                              <T>Back</T>
+                            </span>
                           </Button>
                         </Show>
                         <Show when={getArtifactOpenURL(artifact)}>
@@ -5836,10 +10141,12 @@ ${instruction}`
                             variant="ghost"
                             class="hidden h-8 min-w-0 px-1 text-xs md:inline-flex md:h-7 md:shrink-0 md:px-2"
                             onClick={() => openDownload(artifact)}
-                            aria-label="Open"
+                            aria-label={t(msg("Open"))}
                           >
                             <ExternalLink class="h-4 w-4 text-primary" />
-                            <span class="hidden md:inline">Open</span>
+                            <span class="hidden md:inline">
+                              <T>Open</T>
+                            </span>
                           </Button>
                         </Show>
                         <Show when={canOpenSourceMemory(artifact)}>
@@ -5851,7 +10158,7 @@ ${instruction}`
                             disabled={isSourcePairLoading(
                               artifact.sourcePairID
                             )}
-                            aria-label="Source"
+                            aria-label={t(msg("Source"))}
                           >
                             <Show
                               when={isSourcePairLoading(artifact.sourcePairID)}
@@ -5861,7 +10168,9 @@ ${instruction}`
                             >
                               <Loader2 class="h-4 w-4 animate-spin" />
                             </Show>
-                            <span class="hidden md:inline">Source</span>
+                            <span class="hidden md:inline">
+                              <T>Source</T>
+                            </span>
                           </Button>
                         </Show>
                         {(() => {
@@ -5874,54 +10183,45 @@ ${instruction}`
                             <Show
                               when={target()}
                               fallback={
-                                <Show when={canPublishArtifact(artifact)}>
-                                  <Button
-                                    size="sm"
-                                    variant={
-                                      selectedShare()?.published
-                                        ? "outline"
-                                        : "ghost"
+                                <Show when={canPublishHere(artifact)}>
+                                  <ShareVisibilityControl
+                                    canPublish={true}
+                                    busy={shareIsBusy()}
+                                    published={!!selectedShare()?.published}
+                                    visibility={
+                                      selectedShare()?.visibility ?? ""
                                     }
-                                    class={cn(
-                                      "h-7 min-w-0 px-1 text-xs md:shrink-0 md:px-2",
-                                      "h-8 md:h-7",
-                                      selectedShare()?.published &&
-                                        "border-primary/40 bg-primary/10 text-primary"
-                                    )}
-                                    onClick={() => {
-                                      const url = selectedPublicUrl()
-                                      if (
-                                        usesMobilePublishedCopyAction() &&
-                                        url
-                                      ) {
-                                        void handleCopy(url, "Public link")
-                                        return
-                                      }
-                                      void toggleArtifactShare(artifact)
-                                    }}
-                                    disabled={shareIsBusy()}
-                                  >
-                                    <Show
-                                      when={shareIsBusy()}
-                                      fallback={
-                                        <Globe
-                                          class={cn(
-                                            "h-4 w-4",
-                                            selectedShare()?.published
-                                              ? "text-emerald-500"
-                                              : "text-primary"
-                                          )}
-                                        />
-                                      }
-                                    >
-                                      <Loader2 class="h-4 w-4 animate-spin" />
-                                    </Show>
-                                    <span class="hidden md:inline">
-                                      {selectedShare()?.published
-                                        ? "Unpublish"
-                                        : "Publish"}
-                                    </span>
-                                  </Button>
+                                    publicUrl={selectedPublicUrl()}
+                                    shareId={selectedShare()?.shareId ?? ""}
+                                    ownerType={selectedShare()?.ownerType}
+                                    ownerName={selectedShare()?.ownerName}
+                                    canonicalHandle={
+                                      selectedShare()?.canonicalHandle
+                                    }
+                                    customHandle={selectedShare()?.customHandle}
+                                    canManagePublicHandle={
+                                      selectedShare()?.canManagePublicHandle ??
+                                      false
+                                    }
+                                    copyOnTrigger={usesMobilePublishedCopyAction()}
+                                    class="h-8 min-w-0 px-1 text-xs md:h-7 md:shrink-0 md:px-2"
+                                    onPublish={(visibility, handle) =>
+                                      publishArtifactAs(
+                                        artifact,
+                                        visibility,
+                                        handle
+                                      )
+                                    }
+                                    onUnpublish={() =>
+                                      unpublishArtifact(artifact)
+                                    }
+                                    onCopyLink={(url) =>
+                                      void handleCopy(
+                                        url,
+                                        t(msg("Public link"))
+                                      )
+                                    }
+                                  />
                                 </Show>
                               }
                             >
@@ -5934,29 +10234,18 @@ ${instruction}`
                                         size="sm"
                                         variant="outline"
                                         class="h-8 min-w-0 px-2 text-xs md:h-7 border-muted-foreground/30 text-muted-foreground"
-                                        onClick={async () => {
-                                          const uid = authUser()?.uid
-                                          if (!uid) return
-                                          try {
-                                            const result =
-                                              await redeployAgentApp(
-                                                uid,
-                                                project().projectDir
-                                              )
-                                            toast.success(
-                                              `Published! ${result.serviceUrl}`
-                                            )
-                                            invalidateAllArtifactQueries()
-                                          } catch (err) {
-                                            toast.error(
-                                              `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                            )
-                                          }
-                                        }}
+                                        disabled={
+                                          !projectActionAvailability().publish
+                                        }
+                                        onClick={() =>
+                                          void handleRedeployProject(
+                                            project().projectDir
+                                          )
+                                        }
                                       >
                                         <Globe class="h-4 w-4 text-muted-foreground" />
                                         <span class="hidden md:inline">
-                                          Publish
+                                          <T>Publish</T>
                                         </span>
                                       </Button>
                                     }
@@ -5966,7 +10255,7 @@ ${instruction}`
                                         <span class="flex items-center gap-1 rounded-md border border-green-500/40 bg-green-500/10 px-2 py-1 text-xs text-green-400">
                                           <Globe class="h-3.5 w-3.5 text-green-400" />
                                           <span class="hidden md:inline">
-                                            Live
+                                            <T>Live</T>
                                           </span>
                                         </span>
                                         <Button
@@ -5974,15 +10263,23 @@ ${instruction}`
                                           variant="ghost"
                                           class="h-8 min-w-0 px-2 text-xs md:h-7"
                                           onClick={() =>
-                                            void handleCopy(url(), "App URL", {
-                                              success: "App URL copied",
-                                              failure: "Could not copy app URL",
-                                            })
+                                            void handleCopy(
+                                              url(),
+                                              t(msg("App URL")),
+                                              {
+                                                success: t(
+                                                  msg("App URL copied")
+                                                ),
+                                                failure: t(
+                                                  msg("Could not copy app URL")
+                                                ),
+                                              }
+                                            )
                                           }
                                         >
                                           <Link2 class="h-4 w-4" />
                                           <span class="hidden md:inline">
-                                            Copy link
+                                            <T>Copy link</T>
                                           </span>
                                         </Button>
                                         <DropdownMenu>
@@ -5994,62 +10291,35 @@ ${instruction}`
                                           </DropdownMenuTrigger>
                                           <DropdownMenuContent>
                                             <DropdownMenuItem
-                                              onSelect={async () => {
-                                                const uid = authUser()?.uid
-                                                if (!uid) return
-                                                try {
-                                                  const result =
-                                                    await redeployAgentApp(
-                                                      uid,
-                                                      project().projectDir
-                                                    )
-                                                  toast.success(
-                                                    `Re-published! ${result.serviceUrl}`
-                                                  )
-                                                  invalidateAllArtifactQueries()
-                                                } catch (err) {
-                                                  toast.error(
-                                                    `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                                  )
-                                                }
-                                              }}
+                                              disabled={
+                                                !projectActionAvailability()
+                                                  .publish
+                                              }
+                                              onSelect={() =>
+                                                void handleRedeployProject(
+                                                  project().projectDir
+                                                )
+                                              }
                                             >
                                               <RefreshCw class="h-4 w-4" />
-                                              Publish changes
+                                              <T>Publish changes</T>
                                             </DropdownMenuItem>
                                             <DropdownMenuSeparator />
                                             <DropdownMenuItem
                                               variant="destructive"
-                                              onSelect={async () => {
-                                                const uid = authUser()?.uid
-                                                if (!uid) return
-                                                const match = url().match(
-                                                  /(ditto-app-[a-f0-9]+)/
+                                              disabled={
+                                                !projectActionAvailability()
+                                                  .takeOffline
+                                              }
+                                              onSelect={() =>
+                                                void handleUnpublishProject(
+                                                  project().projectDir,
+                                                  url()
                                                 )
-                                                if (!match) {
-                                                  toast.error(
-                                                    "Could not extract service name from URL"
-                                                  )
-                                                  return
-                                                }
-                                                try {
-                                                  await deleteAgentApp(
-                                                    uid,
-                                                    match[1]
-                                                  )
-                                                  toast.success(
-                                                    "App taken offline"
-                                                  )
-                                                  invalidateAllArtifactQueries()
-                                                } catch (err) {
-                                                  toast.error(
-                                                    `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                                  )
-                                                }
-                                              }}
+                                              }
                                             >
                                               <X class="h-4 w-4" />
-                                              Take offline
+                                              <T>Take offline</T>
                                             </DropdownMenuItem>
                                           </DropdownMenuContent>
                                         </DropdownMenu>
@@ -6068,18 +10338,21 @@ ${instruction}`
                               variant="ghost"
                               class="hidden h-8 min-w-0 px-1 text-xs transition-all md:inline-flex md:h-7 md:shrink-0 md:px-2"
                               onClick={() =>
-                                void handleCopy(url(), "Public link")
+                                void handleCopy(url(), t(msg("Public link")))
                               }
-                              aria-label="Copy link"
+                              aria-label={t(msg("Copy link"))}
                             >
                               <Link2 class="h-4 w-4" />
-                              <span class="hidden md:inline">Copy link</span>
+                              <span class="hidden md:inline">
+                                <T>Copy link</T>
+                              </span>
                             </Button>
                           )}
                         </Show>
                         <Show
                           when={
                             !isReaderMode() &&
+                            projectActionAvailability().delete &&
                             !(
                               (selectedArtifact() ?? artifact).path.includes(
                                 "/"
@@ -6124,8 +10397,8 @@ ${instruction}`
                             />
                             <span class="hidden md:inline">
                               {confirmDeleteId() === artifact.id
-                                ? "Confirm"
-                                : "Delete"}
+                                ? t(msg("Confirm"))
+                                : t(msg("Delete"))}
                             </span>
                           </Button>
                           <Show when={confirmDeleteId() === artifact.id}>
@@ -6134,11 +10407,25 @@ ${instruction}`
                               variant="ghost"
                               class="hidden h-8 w-8 md:inline-flex"
                               onClick={() => setConfirmDeleteId(null)}
-                              aria-label="Cancel delete"
+                              aria-label={t(msg("Cancel delete"))}
                             >
                               <X class="h-4 w-4" />
                             </Button>
                           </Show>
+                        </Show>
+                        <Show
+                          when={
+                            isGraphWritable() &&
+                            !isReaderMode() &&
+                            !isAppProjectArtifact(artifact)
+                          }
+                        >
+                          <span class="md:hidden">
+                            <SmartNameArtifactButton
+                              artifact={selectedArtifact() ?? artifact}
+                              disabled={isSaving() || isDirty()}
+                            />
+                          </span>
                         </Show>
                         <DropdownMenu>
                           <DropdownMenuTrigger
@@ -6146,7 +10433,7 @@ ${instruction}`
                             size="sm"
                             variant="ghost"
                             class="h-8 min-w-0 px-1 text-xs md:hidden"
-                            aria-label="More file actions"
+                            aria-label={t(msg("More file actions"))}
                           >
                             <MoreHorizontal class="h-4 w-4 text-primary" />
                           </DropdownMenuTrigger>
@@ -6158,7 +10445,7 @@ ${instruction}`
                                 }
                               >
                                 <Globe class="h-4 w-4 text-emerald-500" />
-                                Unpublish
+                                <T>Unpublish</T>
                               </DropdownMenuItem>
                             </Show>
                             <Show when={canDeleteArtifactFile(artifact)}>
@@ -6170,7 +10457,7 @@ ${instruction}`
                                 }
                               >
                                 <Trash2 class="h-4 w-4" />
-                                Delete
+                                <T>Delete</T>
                               </DropdownMenuItem>
                             </Show>
                           </DropdownMenuContent>
@@ -6184,7 +10471,7 @@ ${instruction}`
                             onClick={props.onOpenWorkspace}
                           >
                             <FolderOpen class="h-4 w-4" />
-                            Workspace
+                            <T>Workspace</T>
                           </Button>
                         </Show>
                       </div>
@@ -6199,7 +10486,9 @@ ${instruction}`
                           onClick={() => navigateBackToBrowser()}
                         >
                           <ArrowLeft class="h-4 w-4" />
-                          <span>Back</span>
+                          <span>
+                            <T>Back</T>
+                          </span>
                         </Button>
                       </Show>
                       <div
@@ -6211,32 +10500,40 @@ ${instruction}`
                           when={
                             !isReaderMode() &&
                             artifact.editable &&
+                            !isDocxArtifact(artifact) &&
                             !(artifact.metadata as Record<string, unknown>)
                               ?.projectDir
                           }
                         >
                           <ArtifactHeaderAction
-                            label={shortcuts.undo}
+                            label={t(shortcuts.undo)}
                             onClick={undoDraft}
                             disabled={!canUndoDraft()}
                           >
                             <Undo2 class="h-4 w-4" />
                           </ArtifactHeaderAction>
                           <ArtifactHeaderAction
-                            label={shortcuts.redo}
+                            label={t(shortcuts.redo)}
                             onClick={redoDraft}
                             disabled={!canRedoDraft()}
                           >
                             <Redo2 class="h-4 w-4" />
                           </ArtifactHeaderAction>
                         </Show>
+                        <Show when={isDocxArtifact(artifact)}>
+                          <span
+                            ref={setDocxCommandContainer}
+                            class="contents"
+                            aria-label="Word document commands"
+                          />
+                        </Show>
                         <Show
                           when={canCopyArtifactValue(artifact, draftContent())}
                         >
                           <ArtifactHeaderAction
-                            label="Copy markdown"
+                            label={t(msg("Copy markdown"))}
                             onClick={() =>
-                              handleCopy(draftContent(), "Markdown")
+                              handleCopy(draftContent(), t(msg("Markdown")))
                             }
                             disabled={readQuery.isLoading && !draftContent()}
                             class="hidden md:inline-flex"
@@ -6245,10 +10542,13 @@ ${instruction}`
                           </ArtifactHeaderAction>
                         </Show>
                         <Show
-                          when={canDownloadMarkdownArtifact(
-                            artifact,
-                            draftContent()
-                          )}
+                          when={
+                            canDownloadMarkdownArtifact(
+                              artifact,
+                              draftContent()
+                            ) ||
+                            canDownloadCsvArtifact(artifact, draftContent())
+                          }
                         >
                           <div class="relative hidden md:block">
                             <Tooltip>
@@ -6260,7 +10560,7 @@ ${instruction}`
                                   disabled={
                                     readQuery.isLoading || selectedIsTruncated()
                                   }
-                                  aria-label="Download file"
+                                  aria-label={t(msg("Download file"))}
                                   aria-expanded={
                                     downloadMenuArtifactId() === artifact.id
                                   }
@@ -6276,35 +10576,62 @@ ${instruction}`
                                 </Button>
                               </TooltipTrigger>
                               <TooltipContent side="bottom">
-                                Download file
+                                <T>Download file</T>
                               </TooltipContent>
                             </Tooltip>
                             <Show
                               when={downloadMenuArtifactId() === artifact.id}
                             >
                               <div class="absolute right-0 top-full z-[80] mt-1 w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
-                                <button
-                                  type="button"
-                                  class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                                  onClick={() => {
-                                    handleDownloadMarkdown(artifact)
-                                    setDownloadMenuArtifactId(null)
-                                  }}
+                                <Show
+                                  when={canDownloadMarkdownArtifact(
+                                    artifact,
+                                    draftContent()
+                                  )}
                                 >
-                                  <FileText class="h-4 w-4 text-muted-foreground" />
-                                  <span>Markdown</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                                  onClick={() => {
-                                    void handleDownloadPdf(artifact)
-                                    setDownloadMenuArtifactId(null)
-                                  }}
+                                  <button
+                                    type="button"
+                                    class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                    onClick={() => {
+                                      handleDownloadMarkdown(artifact)
+                                      setDownloadMenuArtifactId(null)
+                                    }}
+                                  >
+                                    <FileText class="h-4 w-4 text-muted-foreground" />
+                                    <span>
+                                      <T>Markdown</T>
+                                    </span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                    onClick={() => {
+                                      void handleDownloadPdf(artifact)
+                                      setDownloadMenuArtifactId(null)
+                                    }}
+                                  >
+                                    <File class="h-4 w-4 text-muted-foreground" />
+                                    <span>PDF</span>
+                                  </button>
+                                </Show>
+                                <Show
+                                  when={canDownloadCsvArtifact(
+                                    artifact,
+                                    draftContent()
+                                  )}
                                 >
-                                  <File class="h-4 w-4 text-muted-foreground" />
-                                  <span>PDF</span>
-                                </button>
+                                  <button
+                                    type="button"
+                                    class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                    onClick={() => {
+                                      handleDownloadCsv(artifact)
+                                      setDownloadMenuArtifactId(null)
+                                    }}
+                                  >
+                                    <FileText class="h-4 w-4 text-muted-foreground" />
+                                    <span>CSV</span>
+                                  </button>
+                                </Show>
                               </div>
                             </Show>
                           </div>
@@ -6312,20 +10639,30 @@ ${instruction}`
                         <Show
                           when={
                             (isGeneratedPdfArtifact(artifact) ||
-                              isHtmlArtifact(artifact)) &&
+                              isHtmlArtifact(artifact) ||
+                              isCsvArtifact(artifact) ||
+                              isHtmlWrappedArtifact(
+                                artifact,
+                                draftContent()
+                              )) &&
                             artifact.editable &&
-                            !isReaderMode()
+                            !isReaderMode() &&
+                            !isAppProjectArtifact(artifact)
                           }
                         >
                           <ArtifactHeaderAction
                             label={
                               viewMode() === "edit"
                                 ? isGeneratedPdfArtifact(artifact)
-                                  ? "Show PDF preview"
-                                  : "Show HTML preview"
+                                  ? t(msg("Show PDF preview"))
+                                  : isCsvArtifact(artifact)
+                                    ? t(msg("Show table preview"))
+                                    : t(msg("Show HTML preview"))
                                 : isGeneratedPdfArtifact(artifact)
-                                  ? "Edit PDF source"
-                                  : "Edit HTML source"
+                                  ? t(msg("Edit PDF source"))
+                                  : isCsvArtifact(artifact)
+                                    ? t(msg("Edit CSV source"))
+                                    : t(msg("Edit HTML source"))
                             }
                             onClick={() => {
                               const next =
@@ -6352,57 +10689,42 @@ ${instruction}`
                             when={target()}
                             fallback={
                               <>
-                                <Button
-                                  size="sm"
-                                  variant={
-                                    selectedShare()?.published
-                                      ? "outline"
-                                      : "ghost"
+                                <ShareVisibilityControl
+                                  canPublish={canPublishHere(artifact)}
+                                  busy={shareIsBusy()}
+                                  published={!!selectedShare()?.published}
+                                  visibility={selectedShare()?.visibility ?? ""}
+                                  publicUrl={selectedPublicUrl()}
+                                  shareId={selectedShare()?.shareId ?? ""}
+                                  ownerType={selectedShare()?.ownerType}
+                                  ownerName={selectedShare()?.ownerName}
+                                  canonicalHandle={
+                                    selectedShare()?.canonicalHandle
                                   }
+                                  customHandle={selectedShare()?.customHandle}
+                                  canManagePublicHandle={
+                                    selectedShare()?.canManagePublicHandle ??
+                                    false
+                                  }
+                                  copyOnTrigger={usesMobilePublishedCopyAction()}
                                   class={cn(
                                     "h-8 min-w-0 shrink-0 px-1.5 text-xs md:h-7 md:px-2",
-                                    !canPublishArtifact(artifact) &&
-                                      "opacity-45",
-                                    selectedShare()?.published &&
-                                      "border-primary/40 bg-primary/10 text-primary"
+                                    !canPublishHere(artifact) && "opacity-45"
                                   )}
-                                  onClick={() => {
-                                    const url = selectedPublicUrl()
-                                    if (
-                                      usesMobilePublishedCopyAction() &&
-                                      url
-                                    ) {
-                                      void handleCopy(url, "Public link")
-                                      return
-                                    }
-                                    void toggleArtifactShare(artifact)
-                                  }}
-                                  disabled={
-                                    !canPublishArtifact(artifact) ||
-                                    shareIsBusy()
+                                  onPublish={(visibility, handle) =>
+                                    publishArtifactAs(
+                                      artifact,
+                                      visibility,
+                                      handle
+                                    )
                                   }
-                                >
-                                  <Show
-                                    when={shareIsBusy()}
-                                    fallback={
-                                      <Globe
-                                        class={cn(
-                                          "h-4 w-4",
-                                          selectedShare()?.published
-                                            ? "text-emerald-500"
-                                            : "text-primary"
-                                        )}
-                                      />
-                                    }
-                                  >
-                                    <Loader2 class="h-4 w-4 animate-spin" />
-                                  </Show>
-                                  <span class="hidden md:inline">
-                                    {selectedShare()?.published
-                                      ? "Unpublish"
-                                      : "Publish"}
-                                  </span>
-                                </Button>
+                                  onUnpublish={() =>
+                                    unpublishArtifact(artifact)
+                                  }
+                                  onCopyLink={(url) =>
+                                    void handleCopy(url, t(msg("Public link")))
+                                  }
+                                />
                                 <Show when={selectedPublicUrl()}>
                                   {(url) => (
                                     <Button
@@ -6410,11 +10732,16 @@ ${instruction}`
                                       variant="ghost"
                                       class="hidden h-8 min-w-0 px-1 text-xs transition-all md:inline-flex md:h-7 md:shrink-0 md:px-2"
                                       onClick={() =>
-                                        void handleCopy(url(), "Public link")
+                                        void handleCopy(
+                                          url(),
+                                          t(msg("Public link"))
+                                        )
                                       }
                                     >
                                       <Link2 class="h-4 w-4" />
-                                      <span>Copy link</span>
+                                      <span>
+                                        <T>Copy link</T>
+                                      </span>
                                     </Button>
                                   )}
                                 </Show>
@@ -6430,28 +10757,18 @@ ${instruction}`
                                       size="sm"
                                       variant="outline"
                                       class="h-8 min-w-0 px-2 text-xs md:h-7 border-muted-foreground/30 text-muted-foreground"
-                                      onClick={async () => {
-                                        const uid = authUser()?.uid
-                                        if (!uid) return
-                                        try {
-                                          const result = await redeployAgentApp(
-                                            uid,
-                                            project().projectDir
-                                          )
-                                          toast.success(
-                                            `Published! ${result.serviceUrl}`
-                                          )
-                                          invalidateAllArtifactQueries()
-                                        } catch (err) {
-                                          toast.error(
-                                            `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                          )
-                                        }
-                                      }}
+                                      disabled={
+                                        !projectActionAvailability().publish
+                                      }
+                                      onClick={() =>
+                                        void handleRedeployProject(
+                                          project().projectDir
+                                        )
+                                      }
                                     >
                                       <Globe class="h-4 w-4 text-muted-foreground" />
                                       <span class="hidden md:inline">
-                                        Publish
+                                        <T>Publish</T>
                                       </span>
                                     </Button>
                                   }
@@ -6461,7 +10778,7 @@ ${instruction}`
                                       <span class="flex items-center gap-1 rounded-md border border-green-500/40 bg-green-500/10 px-2 py-1 text-xs text-green-400">
                                         <Globe class="h-3.5 w-3.5 text-green-400" />
                                         <span class="hidden md:inline">
-                                          Live
+                                          <T>Live</T>
                                         </span>
                                       </span>
                                       <Button
@@ -6469,15 +10786,21 @@ ${instruction}`
                                         variant="ghost"
                                         class="h-8 min-w-0 px-2 text-xs md:h-7"
                                         onClick={() =>
-                                          void handleCopy(url(), "App URL", {
-                                            success: "App URL copied",
-                                            failure: "Could not copy app URL",
-                                          })
+                                          void handleCopy(
+                                            url(),
+                                            t(msg("App URL")),
+                                            {
+                                              success: t(msg("App URL copied")),
+                                              failure: t(
+                                                msg("Could not copy app URL")
+                                              ),
+                                            }
+                                          )
                                         }
                                       >
                                         <Link2 class="h-4 w-4" />
                                         <span class="hidden md:inline">
-                                          Copy link
+                                          <T>Copy link</T>
                                         </span>
                                       </Button>
                                       <DropdownMenu>
@@ -6489,62 +10812,35 @@ ${instruction}`
                                         </DropdownMenuTrigger>
                                         <DropdownMenuContent>
                                           <DropdownMenuItem
-                                            onSelect={async () => {
-                                              const uid = authUser()?.uid
-                                              if (!uid) return
-                                              try {
-                                                const result =
-                                                  await redeployAgentApp(
-                                                    uid,
-                                                    project().projectDir
-                                                  )
-                                                toast.success(
-                                                  `Re-published! ${result.serviceUrl}`
-                                                )
-                                                invalidateAllArtifactQueries()
-                                              } catch (err) {
-                                                toast.error(
-                                                  `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                                )
-                                              }
-                                            }}
+                                            disabled={
+                                              !projectActionAvailability()
+                                                .publish
+                                            }
+                                            onSelect={() =>
+                                              void handleRedeployProject(
+                                                project().projectDir
+                                              )
+                                            }
                                           >
                                             <RefreshCw class="h-4 w-4" />
-                                            Publish changes
+                                            <T>Publish changes</T>
                                           </DropdownMenuItem>
                                           <DropdownMenuSeparator />
                                           <DropdownMenuItem
                                             variant="destructive"
-                                            onSelect={async () => {
-                                              const uid = authUser()?.uid
-                                              if (!uid) return
-                                              const match = url().match(
-                                                /(ditto-app-[a-f0-9]+)/
+                                            disabled={
+                                              !projectActionAvailability()
+                                                .takeOffline
+                                            }
+                                            onSelect={() =>
+                                              void handleUnpublishProject(
+                                                project().projectDir,
+                                                url()
                                               )
-                                              if (!match) {
-                                                toast.error(
-                                                  "Could not extract service name from URL"
-                                                )
-                                                return
-                                              }
-                                              try {
-                                                await deleteAgentApp(
-                                                  uid,
-                                                  match[1]
-                                                )
-                                                toast.success(
-                                                  "App taken offline"
-                                                )
-                                                invalidateAllArtifactQueries()
-                                              } catch (err) {
-                                                toast.error(
-                                                  `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                                )
-                                              }
-                                            }}
+                                            }
                                           >
                                             <X class="h-4 w-4" />
-                                            Take offline
+                                            <T>Take offline</T>
                                           </DropdownMenuItem>
                                         </DropdownMenuContent>
                                       </DropdownMenu>
@@ -6557,10 +10853,12 @@ ${instruction}`
                         )
                       })()}
                       <Show
-                        when={canDownloadMarkdownArtifact(
-                          artifact,
-                          draftContent()
-                        )}
+                        when={
+                          canDownloadMarkdownArtifact(
+                            artifact,
+                            draftContent()
+                          ) || canDownloadCsvArtifact(artifact, draftContent())
+                        }
                       >
                         <div class="relative md:hidden">
                           <Tooltip>
@@ -6572,7 +10870,7 @@ ${instruction}`
                                 disabled={
                                   readQuery.isLoading || selectedIsTruncated()
                                 }
-                                aria-label="Download file"
+                                aria-label={t(msg("Download file"))}
                                 aria-expanded={
                                   downloadMenuArtifactId() === artifact.id
                                 }
@@ -6586,33 +10884,60 @@ ${instruction}`
                               </Button>
                             </TooltipTrigger>
                             <TooltipContent side="bottom">
-                              Download file
+                              <T>Download file</T>
                             </TooltipContent>
                           </Tooltip>
                           <Show when={downloadMenuArtifactId() === artifact.id}>
                             <div class="absolute right-0 top-full z-[80] mt-1 w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
-                              <button
-                                type="button"
-                                class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                                onClick={() => {
-                                  handleDownloadMarkdown(artifact)
-                                  setDownloadMenuArtifactId(null)
-                                }}
+                              <Show
+                                when={canDownloadMarkdownArtifact(
+                                  artifact,
+                                  draftContent()
+                                )}
                               >
-                                <FileText class="h-4 w-4 text-muted-foreground" />
-                                <span>Markdown</span>
-                              </button>
-                              <button
-                                type="button"
-                                class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                                onClick={() => {
-                                  void handleDownloadPdf(artifact)
-                                  setDownloadMenuArtifactId(null)
-                                }}
+                                <button
+                                  type="button"
+                                  class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                  onClick={() => {
+                                    handleDownloadMarkdown(artifact)
+                                    setDownloadMenuArtifactId(null)
+                                  }}
+                                >
+                                  <FileText class="h-4 w-4 text-muted-foreground" />
+                                  <span>
+                                    <T>Markdown</T>
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                  onClick={() => {
+                                    void handleDownloadPdf(artifact)
+                                    setDownloadMenuArtifactId(null)
+                                  }}
+                                >
+                                  <File class="h-4 w-4 text-muted-foreground" />
+                                  <span>PDF</span>
+                                </button>
+                              </Show>
+                              <Show
+                                when={canDownloadCsvArtifact(
+                                  artifact,
+                                  draftContent()
+                                )}
                               >
-                                <File class="h-4 w-4 text-muted-foreground" />
-                                <span>PDF</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                  onClick={() => {
+                                    handleDownloadCsv(artifact)
+                                    setDownloadMenuArtifactId(null)
+                                  }}
+                                >
+                                  <FileText class="h-4 w-4 text-muted-foreground" />
+                                  <span>CSV</span>
+                                </button>
+                              </Show>
                             </div>
                           </Show>
                         </div>
@@ -6621,6 +10946,7 @@ ${instruction}`
                       <Show
                         when={
                           !isReaderMode() &&
+                          isGraphWritable() &&
                           !(
                             (selectedArtifact() ?? artifact).path.includes(
                               "/"
@@ -6643,8 +10969,8 @@ ${instruction}`
                         <ArtifactHeaderAction
                           label={
                             confirmDeleteId() === artifact.id
-                              ? "Confirm delete"
-                              : "Delete file"
+                              ? t(msg("Confirm delete"))
+                              : t(msg("Delete file"))
                           }
                           variant={
                             confirmDeleteId() === artifact.id
@@ -6665,12 +10991,26 @@ ${instruction}`
                         </ArtifactHeaderAction>
                         <Show when={confirmDeleteId() === artifact.id}>
                           <ArtifactHeaderAction
-                            label="Cancel delete"
+                            label={t(msg("Cancel delete"))}
                             onClick={() => setConfirmDeleteId(null)}
                             class="hidden md:inline-flex"
                           >
                             <X class="h-4 w-4" />
                           </ArtifactHeaderAction>
+                        </Show>
+                        <Show
+                          when={
+                            isGraphWritable() &&
+                            !isReaderMode() &&
+                            !isAppProjectArtifact(artifact)
+                          }
+                        >
+                          <span class="md:hidden">
+                            <SmartNameArtifactButton
+                              artifact={selectedArtifact() ?? artifact}
+                              disabled={isSaving() || isDirty()}
+                            />
+                          </span>
                         </Show>
                         <DropdownMenu>
                           <DropdownMenuTrigger
@@ -6678,7 +11018,7 @@ ${instruction}`
                             size="sm"
                             variant="ghost"
                             class="h-8 min-w-0 shrink-0 px-1.5 text-xs md:hidden"
-                            aria-label="More file actions"
+                            aria-label={t(msg("More file actions"))}
                           >
                             <MoreHorizontal class="h-4 w-4 text-primary" />
                           </DropdownMenuTrigger>
@@ -6694,11 +11034,11 @@ ${instruction}`
                                   readQuery.isLoading && !draftContent()
                                 }
                                 onSelect={() =>
-                                  handleCopy(draftContent(), "Markdown")
+                                  handleCopy(draftContent(), t(msg("Markdown")))
                                 }
                               >
                                 <Copy class="h-4 w-4" />
-                                Copy markdown
+                                <T>Copy markdown</T>
                               </DropdownMenuItem>
                             </Show>
                             <Show when={selectedShare()?.published}>
@@ -6708,7 +11048,7 @@ ${instruction}`
                                 }
                               >
                                 <Globe class="h-4 w-4 text-emerald-500" />
-                                Unpublish
+                                <T>Unpublish</T>
                               </DropdownMenuItem>
                             </Show>
                             <Show when={canDeleteArtifactFile(artifact)}>
@@ -6720,7 +11060,7 @@ ${instruction}`
                                 }
                               >
                                 <Trash2 class="h-4 w-4" />
-                                Delete
+                                <T>Delete</T>
                               </DropdownMenuItem>
                             </Show>
                           </DropdownMenuContent>
@@ -6728,7 +11068,7 @@ ${instruction}`
                       </Show>
                       <Show when={props.onOpenWorkspace && isReaderMode()}>
                         <ArtifactHeaderAction
-                          label="Open workspace"
+                          label={t(msg("Open workspace"))}
                           onClick={props.onOpenWorkspace}
                         >
                           <FolderOpen class="h-4 w-4" />
@@ -6738,8 +11078,8 @@ ${instruction}`
                         <ArtifactHeaderAction
                           label={
                             browserPaneCollapsed()
-                              ? "Show file browser"
-                              : "Hide file browser"
+                              ? t(msg("Show file browser"))
+                              : t(msg("Hide file browser"))
                           }
                           onClick={() => setBrowserPaneCollapsed((v) => !v)}
                         >
@@ -6756,10 +11096,41 @@ ${instruction}`
                 </div>
               </div>
 
+              <Show when={saveConflict()}>
+                <div class="flex flex-wrap items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
+                  <span class="min-w-0 flex-1">
+                    <T>
+                      This file changed after your edit started. Your local
+                      edits are kept here but not saved yet.
+                    </T>
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="h-7 shrink-0 px-2 text-xs"
+                    disabled={isSaving() || readQuery.isFetching}
+                    onClick={() => void resolveConflictReloadTheirs()}
+                  >
+                    <T>Load saved version</T>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="h-7 shrink-0 px-2 text-xs"
+                    disabled={isSaving() || readQuery.isFetching}
+                    onClick={() => void resolveConflictKeepMine()}
+                  >
+                    <T>Keep my edits</T>
+                  </Button>
+                </div>
+              </Show>
+
               <Show when={selectedIsTruncated()}>
                 <div class="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
-                  Showing the first 400 lines. Editing is disabled until the
-                  backend exposes a full-content read.
+                  <T>
+                    Showing the first 400 lines. Editing and markdown downloads
+                    are disabled for partial previews.
+                  </T>
                 </div>
               </Show>
 
@@ -6767,21 +11138,28 @@ ${instruction}`
                 <div class="flex h-full min-h-0">
                   <div class="relative min-h-0 min-w-0 flex-1 overflow-hidden">
                     <ArtifactBody
-                      artifact={artifact}
+                      artifact={artifactForStableViewerMount(
+                        artifact,
+                        selectedArtifact()
+                      )}
                       readLoading={artifactBodyReadLoading()}
                       readError={readQuery.error}
                       viewMode={
                         artifact.editable &&
                         !isReaderMode() &&
                         !isGeneratedPdfArtifact(artifact) &&
-                        !isHtmlArtifact(artifact)
+                        !isHtmlArtifact(artifact) &&
+                        !isCsvArtifact(artifact) &&
+                        !isHtmlWrappedArtifact(artifact, draftContent())
                           ? "edit"
                           : viewMode()
                       }
                       content={draftContent()}
                       attachment={selectedRead()?.attachment}
                       setContent={updateDraftContent}
-                      onSave={handleSave}
+                      onSave={async () => {
+                        await handleSave()
+                      }}
                       editorRestoreToken={editorRestoreToken()}
                       imageHydrationToken={artifactImageHydrationToken()}
                       editorFocusToken={editorFocusToken()}
@@ -6793,24 +11171,38 @@ ${instruction}`
                         setFilter("image_generation")
                         setSelectedArtifactId(version.id, version.agentId)
                       }}
-                      canEdit={
-                        artifact.editable &&
-                        !selectedIsTruncated() &&
-                        !isReaderMode()
+                      onRedeployProject={handleRedeployProject}
+                      onUnpublishProject={handleUnpublishProject}
+                      projectActionsDisabled={
+                        !projectActionAvailability().publish
                       }
+                      canEdit={
+                        (artifact.editable ||
+                          (docxEnabled() && isDocxArtifact(artifact))) &&
+                        !selectedIsTruncated() &&
+                        !isReaderMode() &&
+                        isGraphWritable()
+                      }
+                      docxCommandContainer={docxCommandContainer()}
+                      onDocxSelectionChange={setArtifactAssistantSelectedText}
                       twoPane={!usesSinglePaneFlow()}
                       readerMode={isReaderMode()}
+                      nativeBottomReachability={props.nativeBottomReachability}
                     />
                     <Show
                       when={
-                        artifactAssistantAvailable() && !artifactAssistantOpen()
+                        artifactAssistantAvailable() &&
+                        !artifactAssistantOpen() &&
+                        isGraphWritable()
                       }
                     >
                       <ArtifactFloatingAssistant
                         open={artifactAssistantComposerOpen()}
                         disabled={artifactAssistantDisabled()}
-                        isBusy={artifactAssistantBusy()}
+                        isBusy={artifactAssistantBusyForUI()}
+                        writeScopeKey={artifactAssistantWriteScopeKey()}
                         pending={pendingArtifactAssistantEdit()}
+                        selectedText={artifactAssistantSelectedText()}
                         streamingParts={artifactAssistantStreamingParts()}
                         streamingArgs={artifactAssistantStreamingArgs}
                         isApplying={artifactAssistantApplying()}
@@ -6831,11 +11223,25 @@ ${instruction}`
                         }
                         onApply={applyPendingArtifactAssistantEdit}
                         onDiscard={discardPendingArtifactAssistantEdit}
+                        onClearSelectedText={() =>
+                          setArtifactAssistantSelectedText("")
+                        }
+                        captureSubmissionContext={
+                          captureArtifactAssistantSubmissionContext
+                        }
+                        submissionContextStillActive={
+                          artifactAssistantSubmissionContextStillActive
+                        }
                         onSubmit={submitArtifactAssistantInstruction}
                       />
                     </Show>
                   </div>
-                  <Show when={artifactAssistantAvailable()}>
+                  <Show
+                    when={
+                      artifactAssistantAvailable() &&
+                      projectActionAvailability().fileAssistant
+                    }
+                  >
                     <aside
                       class={cn(
                         "flex h-full shrink-0 flex-col overflow-hidden bg-background backdrop-blur transition-[width,min-width,opacity] duration-300 ease-in-out",
@@ -6859,7 +11265,7 @@ ${instruction}`
                           type="button"
                           class="fixed right-3 top-3 z-[120] inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-paper backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           onClick={() => setArtifactAssistantOpen(false)}
-                          aria-label="Close Ditto chat"
+                          aria-label={t(msg("Close Ditto chat"))}
                         >
                           <X class="h-5 w-5" />
                         </button>
@@ -6877,7 +11283,7 @@ ${instruction}`
                           type="button"
                           class="ml-auto inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
                           onClick={() => setArtifactAssistantOpen(false)}
-                          aria-label="Close chat"
+                          aria-label={t(msg("Close chat"))}
                         >
                           <X class="h-3.5 w-3.5" />
                         </button>
@@ -6900,7 +11306,8 @@ ${instruction}`
                           when={
                             artifactAssistantMessages().length > 0 ||
                             pendingArtifactAssistantEdit() ||
-                            artifactAssistantBusy()
+                            artifactAssistantBusy() ||
+                            artifactAssistantDocxJobId()
                           }
                           fallback={
                             <div class="flex h-full flex-col items-center justify-center gap-2 text-center text-muted-foreground">
@@ -6914,6 +11321,12 @@ ${instruction}`
                           <ArtifactAssistantPanel
                             messages={artifactAssistantMessages()}
                             pending={pendingArtifactAssistantEdit()}
+                            docxEvents={artifactAssistantDocxEvents.events()}
+                            docxJobId={artifactAssistantDocxJobId()}
+                            docxJobCreatedAt={
+                              artifactAssistantDocxJob()?.createdAt
+                            }
+                            docxJobRunning={artifactAssistantDocxJobRunning()}
                             isBusy={artifactAssistantBusy()}
                             streamingParts={artifactAssistantStreamingParts()}
                             streamingArgs={artifactAssistantStreamingArgs}
@@ -6926,15 +11339,26 @@ ${instruction}`
                       <div class="shrink-0 border-t border-border/40 px-3 pb-3 pt-3">
                         <ArtifactChatBox
                           disabled={artifactAssistantDisabled()}
-                          isBusy={artifactAssistantBusy()}
+                          isBusy={artifactAssistantBusyForUI()}
+                          writeScopeKey={artifactAssistantWriteScopeKey()}
+                          selectedText={artifactAssistantSelectedText()}
+                          onClearSelectedText={() =>
+                            setArtifactAssistantSelectedText("")
+                          }
                           onToggleComposer={
                             !isWideViewport()
                               ? () => setArtifactAssistantOpen(false)
                               : undefined
                           }
                           toggleComposerIcon={<X class="h-4 w-4" />}
-                          toggleComposerLabel="Close Ditto chat"
-                          toggleComposerTooltip="Close chat"
+                          toggleComposerLabel={t(msg("Close Ditto chat"))}
+                          toggleComposerTooltip={t(msg("Close chat"))}
+                          captureSubmissionContext={
+                            captureArtifactAssistantSubmissionContext
+                          }
+                          submissionContextStillActive={
+                            artifactAssistantSubmissionContextStillActive
+                          }
                           onSubmit={submitArtifactAssistantInstruction}
                         />
                       </div>
@@ -6950,127 +11374,276 @@ ${instruction}`
   )
 
   return (
-    <div
-      class={cn(
-        "flex h-full min-h-0 flex-col overflow-hidden bg-background",
-        props.hideBrowserTitle && "files-surface-artifacts-workspace"
-      )}
-    >
-      <Show
-        when={usesSinglePaneFlow()}
-        fallback={
-          <div class="flex h-full min-h-0 overflow-hidden bg-background">
-            <Show when={!isReaderMode()}>
-              <div
-                class={cn(
-                  "flex-none shrink-0 overflow-hidden transition-[width,min-width,opacity,border-width] duration-300 ease-in-out",
-                  browserPaneCollapsed()
-                    ? "w-0 min-w-0 opacity-0 border-r-0"
-                    : cn(
-                        props.hideBrowserTitle && "files-surface-browser-pane",
-                        props.browserPaneWidth ??
-                          (props.workspaceColumn ? "w-[560px]" : "w-[420px]"),
-                        "opacity-100 border-r"
-                      )
-                )}
-              >
-                {browserPane("h-full w-full min-w-0")}
-              </div>
-            </Show>
-            {viewerPane(
-              cn(
-                props.hideBrowserTitle &&
-                  !browserPaneCollapsed() &&
-                  "files-surface-viewer-pane",
-                !hasSelectedItem() && !isReaderMode() ? "hidden md:flex" : ""
-              )
-            )}
-          </div>
-        }
-      >
-        <div class="flex h-full min-h-0 overflow-hidden bg-background">
-          <Show
-            when={isReaderMode() || workspaceScreen() === "viewer"}
-            fallback={browserPane("flex-1")}
-          >
-            {viewerPane("flex-1")}
-          </Show>
+    <Switch>
+      <Match when={selectedHippiusBucket()}>
+        <div
+          class={cn(
+            "flex h-full min-h-0 flex-col overflow-hidden bg-background",
+            props.hideBrowserTitle && "files-surface-artifacts-workspace"
+          )}
+        >
+          <HippiusBucketWorkspace
+            bucket={selectedHippiusBucket()!}
+            searchQuery={searchQuery()}
+            onSearchQueryChange={setSearchQuery}
+            hideSearchInput={props.hideSearchInput}
+            browserPaneWidth={props.browserPaneWidth}
+          />
         </div>
-      </Show>
-      <Dialog
-        open={deleteDialogArtifact() !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleteDialogArtifact(null)
-        }}
-      >
-        <DialogContent class="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Delete file</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete{" "}
-              <strong>
-                {deleteDialogArtifact()?.title ||
-                  titleFromPath(
-                    deleteDialogArtifact()?.path ?? "",
-                    "this file"
-                  )}
-              </strong>
-              ? This cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter class="flex gap-2">
-            <Button
-              variant="outline"
-              onClick={() => setDeleteDialogArtifact(null)}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={deleteArtifact.isPending}
-              onClick={async () => {
-                const target = deleteDialogArtifact()
-                if (!target) return
-                try {
-                  await performDelete(target)
-                  setDeleteDialogArtifact(null)
-                } catch {
-                  // performDelete surfaces its own error toast; keep the dialog
-                  // open so the user can retry.
-                }
-              }}
-            >
-              Delete
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+      </Match>
+      <Match when={true}>
+        <div
+          class={cn(
+            "flex h-full min-h-0 flex-col overflow-hidden bg-background",
+            props.hideBrowserTitle && "files-surface-artifacts-workspace"
+          )}
+        >
+          <Show
+            when={usesSinglePaneFlow()}
+            fallback={
+              <div class="flex h-full min-h-0 overflow-hidden bg-background">
+                <Show when={!isReaderMode()}>
+                  <div
+                    class={cn(
+                      "flex-none shrink-0 overflow-hidden transition-[width,min-width,opacity,border-width] duration-300 ease-in-out",
+                      browserPaneCollapsed()
+                        ? "w-0 min-w-0 opacity-0 border-r-0"
+                        : cn(
+                            props.hideBrowserTitle &&
+                              "files-surface-browser-pane",
+                            props.browserPaneWidth ??
+                              (props.workspaceColumn
+                                ? "w-[560px]"
+                                : "w-[420px]"),
+                            "opacity-100 border-r"
+                          )
+                    )}
+                  >
+                    {browserPane("h-full w-full min-w-0")}
+                  </div>
+                </Show>
+                {viewerPane(
+                  cn(
+                    props.hideBrowserTitle &&
+                      !browserPaneCollapsed() &&
+                      "files-surface-viewer-pane",
+                    !hasSelectedItem() && !isReaderMode()
+                      ? "hidden md:flex"
+                      : ""
+                  )
+                )}
+              </div>
+            }
+          >
+            <div class="flex h-full min-h-0 overflow-hidden bg-background">
+              <Show
+                when={isReaderMode() || workspaceScreen() === "viewer"}
+                fallback={browserPane("flex-1")}
+              >
+                {viewerPane("flex-1")}
+              </Show>
+            </div>
+          </Show>
+          <Dialog
+            open={deleteDialogArtifact() !== null}
+            onOpenChange={(open) => {
+              if (!open) setDeleteDialogArtifact(null)
+            }}
+          >
+            <DialogContent class="max-w-sm">
+              <DialogHeader>
+                <DialogTitle>
+                  <T>Delete file</T>
+                </DialogTitle>
+                <DialogDescription>
+                  <T>
+                    Are you sure you want to delete{" "}
+                    <strong>
+                      <Var>
+                        {deleteDialogArtifact()?.title ||
+                          titleFromPath(
+                            deleteDialogArtifact()?.path ?? "",
+                            t(msg("this file"))
+                          )}
+                      </Var>
+                    </strong>
+                    ? This cannot be undone.
+                  </T>
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter class="flex gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => setDeleteDialogArtifact(null)}
+                >
+                  <T>Cancel</T>
+                </Button>
+                <Button
+                  variant="destructive"
+                  disabled={deleteArtifact.isPending}
+                  onClick={async () => {
+                    const target = deleteDialogArtifact()
+                    if (!target) return
+                    try {
+                      await performDelete(target)
+                      setDeleteDialogArtifact(null)
+                    } catch {
+                      // performDelete surfaces its own error toast; keep the dialog
+                      // open so the user can retry.
+                    }
+                  }}
+                >
+                  <T>Delete</T>
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+          <Dialog
+            open={folderDeleteTarget() !== null}
+            onOpenChange={(open) => {
+              if (!open) setFolderDeleteTarget(null)
+            }}
+          >
+            <DialogContent class="max-w-sm">
+              <DialogHeader>
+                <DialogTitle>
+                  <T>Delete folder</T>
+                </DialogTitle>
+                <DialogDescription>
+                  <T>
+                    Are you sure you want to delete{" "}
+                    <strong>
+                      <Var>{folderDeleteTarget()?.name}</Var>
+                    </strong>{" "}
+                    and all its files? This cannot be undone.
+                  </T>
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter class="flex gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => setFolderDeleteTarget(null)}
+                >
+                  <T>Cancel</T>
+                </Button>
+                <Button
+                  variant="destructive"
+                  onClick={async () => {
+                    const pending = folderDeleteTarget()
+                    if (!pending) return
+                    setFolderDeleteTarget(null)
+                    await handleDeleteFolder(pending.target)
+                  }}
+                >
+                  <T>Delete folder</T>
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+          <RenameArtifactDialog
+            target={
+              renameState()
+                ? {
+                    kind: renameState()!.kind,
+                    currentName: renameState()!.currentName,
+                  }
+                : null
+            }
+            pending={renaming()}
+            onCancel={() => setRenameState(null)}
+            onConfirm={performRename}
+          />
+          <ArtifactDetailsDialog
+            data={detailsData()}
+            onClose={() => setDetailsData(null)}
+          />
+        </div>
+      </Match>
+    </Switch>
   )
 }
 const ArtifactsModal: Component = () => {
+  const t = useT()
   const { activeThreadId, setActiveThreadId, sessions } = useThreads()
+  const hippiusStatusQuery = useHippiusStorage()
+  const [sourceFilter, setSourceFilter] =
+    createSignal<ArtifactSourceFilter>("all")
+  const [sourceFilterDialogOpen, setSourceFilterDialogOpen] =
+    createSignal(false)
+  const [selectedHippiusBucketID, setSelectedHippiusBucketID] = createSignal<
+    string | null
+  >(null)
+  const hippiusBuckets = createMemo(() =>
+    hippiusStatusQuery.isLoading || hippiusStatusQuery.isPending
+      ? []
+      : (hippiusStatusQuery.data?.buckets ?? [])
+  )
+  const selectedHippiusBucket = createMemo(() => {
+    const selectedID = selectedHippiusBucketID()
+    if (!selectedID) return null
+    return hippiusBuckets().find((bucket) => bucket.id === selectedID) ?? null
+  })
+  const sourceFilterLabel = () =>
+    sourceFilterOptions.find((option) => option.id === sourceFilter())?.label ??
+    msg("All files")
   const threadTitle = () => {
+    const selectedBucket = selectedHippiusBucket()
+    if (selectedBucket) return hippiusBucketLabel(selectedBucket)
     const activeId = activeThreadId()
-    if (!activeId) return "All conversations"
+    if (!activeId) return t(msg("All conversations"))
     return (
-      sessions().find((session) => session.id === activeId)?.title || "Agent"
+      sessions().find((session) => session.id === activeId)?.title ||
+      t(msg("Agent"))
     )
   }
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = createSignal(false)
 
+  createEffect(() => {
+    const selectedID = selectedHippiusBucketID()
+    if (!selectedID) return
+    if (hippiusBuckets().some((bucket) => bucket.id === selectedID)) return
+    setSelectedHippiusBucketID(null)
+  })
+
   const switchWorkspace = (threadId: string | null) => {
+    setSelectedHippiusBucketID(null)
     setActiveThreadId(threadId)
     setWorkspaceMenuOpen(false)
     track("artifacts", { action: "switch_workspace" })
   }
+
+  const switchHippiusBucket = (bucketID: string) => {
+    setSelectedHippiusBucketID(bucketID)
+    setWorkspaceMenuOpen(false)
+    track("artifacts", { action: "switch_hippius_bucket" })
+  }
+
+  const headerAfterTitle = (
+    <Show when={!selectedHippiusBucket()}>
+      <button
+        type="button"
+        class={cn(
+          "hidden h-8 items-center justify-center rounded-md border border-border bg-muted/10 px-2 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:inline-flex",
+          sourceFilter() !== "all" && "border-primary/50 text-foreground"
+        )}
+        aria-label={t(msg("Filter files by source: {{label}}"), {
+          label: t(sourceFilterLabel()),
+        })}
+        aria-pressed={sourceFilter() !== "all"}
+        title={t(msg("Filter files"))}
+        onClick={() => setSourceFilterDialogOpen(true)}
+      >
+        <ListFilter class="h-4 w-4" />
+      </button>
+    </Show>
+  )
 
   const headerRight = (
     <div class="relative hidden sm:block">
       <button
         type="button"
         class="flex max-w-[260px] items-center gap-2 rounded-md px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label="Switch artifact workspace"
+        aria-label={t(msg("Switch artifact workspace"))}
         aria-expanded={workspaceMenuOpen()}
         onClick={() => setWorkspaceMenuOpen((open) => !open)}
       >
@@ -7088,10 +11661,14 @@ const ArtifactsModal: Component = () => {
             <Check
               class={cn(
                 "h-4 w-4",
-                activeThreadId() === null ? "opacity-100" : "opacity-0"
+                activeThreadId() === null && !selectedHippiusBucket()
+                  ? "opacity-100"
+                  : "opacity-0"
               )}
             />
-            <span class="min-w-0 truncate text-sm">All conversations</span>
+            <span class="min-w-0 truncate text-sm">
+              <T>All conversations</T>
+            </span>
           </button>
           <For each={sessions()}>
             {(session) => (
@@ -7103,186 +11680,486 @@ const ArtifactsModal: Component = () => {
                 <Check
                   class={cn(
                     "h-4 w-4",
-                    activeThreadId() === session.id
+                    activeThreadId() === session.id && !selectedHippiusBucket()
                       ? "opacity-100"
                       : "opacity-0"
                   )}
                 />
                 <span class="min-w-0 truncate text-sm">
-                  {session.title || "Agent"}
+                  {session.title || t(msg("Agent"))}
                 </span>
               </button>
             )}
           </For>
+          <Show when={hippiusBuckets().length > 0}>
+            <div class="my-1 border-t border-border" />
+            <div class="px-2 py-1 text-[11px] font-semibold text-muted-foreground">
+              <T>Hippius buckets</T>
+            </div>
+            <For each={hippiusBuckets()}>
+              {(bucket) => (
+                <button
+                  type="button"
+                  onClick={() => switchHippiusBucket(bucket.id)}
+                  class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                  title={bucket.bucket}
+                >
+                  <Check
+                    class={cn(
+                      "h-4 w-4",
+                      selectedHippiusBucketID() === bucket.id
+                        ? "opacity-100"
+                        : "opacity-0"
+                    )}
+                  />
+                  <span class="min-w-0 flex-1 truncate text-sm">
+                    {hippiusBucketLabel(bucket)}
+                  </span>
+                  <Show when={bucket.default}>
+                    <span class="shrink-0 rounded border border-primary/30 px-1.5 py-0.5 text-[10px] text-primary">
+                      <T>Default</T>
+                    </span>
+                  </Show>
+                  <Show when={!bucket.enabled}>
+                    <span class="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      <T>Off</T>
+                    </span>
+                  </Show>
+                </button>
+              )}
+            </For>
+          </Show>
         </div>
       </Show>
     </div>
   )
 
   return (
-    <Modal
-      id={ModalId.artifacts}
-      title="Files"
-      icon={<Briefcase class="h-5 w-5 text-primary" />}
-      headerRightContent={headerRight}
-      initialSize={{ width: 1120, height: 760 }}
-      fullScreen={true}
-      mobileDock="top"
-      mobileDockSize="50dvh"
-      mobileDockBreakpoint="(max-width: 900px)"
-      dockBackgroundInteractive={true}
-      useGradientTitle={false}
-    >
-      <ArtifactsWorkspace context="modal" variant="workspace" />
-    </Modal>
+    <>
+      <Modal
+        id={ModalId.artifacts}
+        title={t(msg("Files"))}
+        icon={<Briefcase class="h-5 w-5 text-primary" />}
+        headerAfterTitleContent={headerAfterTitle}
+        headerRightContent={headerRight}
+        initialSize={{ width: 1120, height: 760 }}
+        fullScreen={true}
+        mobileDock="top"
+        mobileDockSize="50dvh"
+        mobileDockBreakpoint="(max-width: 900px)"
+        dockBackgroundInteractive={true}
+        useGradientTitle={false}
+      >
+        <ArtifactsWorkspace
+          context="modal"
+          variant="workspace"
+          sourceFilter={sourceFilter()}
+          onSourceFilterChange={setSourceFilter}
+          hippiusBucket={selectedHippiusBucket()}
+        />
+      </Modal>
+      <Dialog
+        open={sourceFilterDialogOpen()}
+        onOpenChange={setSourceFilterDialogOpen}
+      >
+        <DialogContent class="max-w-xs">
+          <DialogHeader>
+            <DialogTitle>
+              <T>Filter files</T>
+            </DialogTitle>
+            <DialogDescription>
+              <T>Choose whether Files shows generated or uploaded items.</T>
+            </DialogDescription>
+          </DialogHeader>
+          <div class="space-y-1">
+            <For each={sourceFilterOptions}>
+              {(option) => (
+                <button
+                  type="button"
+                  class={cn(
+                    "flex w-full items-start gap-2 rounded-md border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    sourceFilter() === option.id
+                      ? "border-primary/50 bg-muted/50 text-foreground"
+                      : "border-border bg-transparent text-muted-foreground hover:bg-muted/35 hover:text-foreground"
+                  )}
+                  onClick={() => {
+                    setSourceFilter(option.id)
+                    setSourceFilterDialogOpen(false)
+                  }}
+                >
+                  <Check
+                    class={cn(
+                      "mt-0.5 h-4 w-4 shrink-0 text-primary",
+                      sourceFilter() === option.id ? "opacity-100" : "opacity-0"
+                    )}
+                  />
+                  <span class="min-w-0">
+                    <span class="block text-sm font-medium">
+                      {t(option.label)}
+                    </span>
+                    <span class="mt-0.5 block text-xs text-muted-foreground">
+                      {t(option.description)}
+                    </span>
+                  </span>
+                </button>
+              )}
+            </For>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }
 
-const SavedItemFlatList: Component<{
+// AgentBadge shows which agent a file/folder came from. It only renders in the
+// merged "All conversations" (Main Agent) view, where artifacts from every agent
+// are combined and provenance would otherwise be ambiguous.
+const AgentBadge: Component<{ agentId?: string; class?: string }> = (props) => {
+  const t = useT()
+  const { sessions } = useThreads()
+  const label = () => {
+    const normalized = normalizeArtifactAgentId(props.agentId)
+    if (normalized === "main") return t(msg("Main Agent"))
+    return (
+      sessions()
+        .find((session) => session.id === normalized)
+        ?.title?.trim() || t(msg("Agent"))
+    )
+  }
+  return (
+    <span
+      class={cn(
+        "inline-flex max-w-[9rem] shrink-0 items-center gap-1 rounded-full border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground",
+        props.class
+      )}
+      title={t(msg("From {{name}}"), { name: label() })}
+    >
+      <Bot class="h-2.5 w-2.5 shrink-0" />
+      <span class="truncate">{label()}</span>
+    </span>
+  )
+}
+
+// FolderAgentBadge labels a folder row in the merged "All conversations" view.
+// A folder built from one agent shows that agent's badge; a super-folder merged
+// from several same-named folders shows how many agents contributed (expanding
+// it reveals each file's own AgentBadge).
+const FolderAgentBadge: Component<{ agentIds: string[] }> = (props) => {
+  const t = useT()
+  const { sessions } = useThreads()
+  const agentLabel = (agentId: string) => {
+    const normalized = normalizeArtifactAgentId(agentId)
+    if (normalized === "main") return t(msg("Main Agent"))
+    return (
+      sessions()
+        .find((session) => session.id === normalized)
+        ?.title?.trim() || t(msg("Agent"))
+    )
+  }
+  return (
+    <Show
+      when={props.agentIds.length > 1}
+      fallback={<AgentBadge agentId={props.agentIds[0]} />}
+    >
+      <span
+        class="inline-flex max-w-[9rem] shrink-0 items-center gap-1 rounded-full border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground"
+        title={t(msg("From {{name}}"), {
+          name: props.agentIds.map(agentLabel).join(", "),
+        })}
+      >
+        <Bot class="h-2.5 w-2.5 shrink-0" />
+        <span class="truncate">
+          <T>
+            <Var>{props.agentIds.length}</Var> agents
+          </T>
+        </span>
+      </span>
+    </Show>
+  )
+}
+
+export const SavedItemFlatList: Component<{
   items: SavedItem[]
   selectedId: string | null
   onSelect: (item: SavedItem) => void
-}> = (props) => (
-  <div class="space-y-1">
-    <For each={props.items}>
-      {(item) => (
-        <SavedItemListItem
-          item={item}
-          selected={props.selectedId === item.id}
-          onSelect={() => props.onSelect(item)}
-        />
-      )}
-    </For>
-  </div>
-)
+  showAgentBadge?: boolean
+}> = (props) => {
+  const itemKey = (item: SavedItem) =>
+    `${normalizeArtifactAgentId(item.artifact.agentId)}:${item.id}`
+  const itemKeys = createMemo(() => props.items.map(itemKey))
+  const itemsByKey = createMemo(
+    () => new Map(props.items.map((item) => [itemKey(item), item]))
+  )
 
-const ArtifactTreeList: Component<{
+  return (
+    <div class="space-y-1">
+      <For each={itemKeys()}>
+        {(key) => {
+          const item = () => itemsByKey().get(key)!
+          return (
+            <SavedItemListItem
+              item={item()}
+              selected={props.selectedId === item().id}
+              onSelect={() => props.onSelect(item())}
+              showAgentBadge={props.showAgentBadge}
+            />
+          )
+        }}
+      </For>
+    </div>
+  )
+}
+
+export const ArtifactTreeList: Component<{
   nodes: ArtifactTreeNode[]
   selectedId: string | null
   depth?: number
   isExpanded: (path: string, fallbackPath?: string) => boolean
   onToggle: (path: string) => void
   onSelect: (item: SavedItem) => void
-  onDeleteFolder?: (target: ArtifactFolderTarget) => void
-  confirmDeleteFolder?: string | null
-  onConfirmDeleteFolder?: (folderPath: string | null) => void
+  onRequestDeleteFolder?: (target: ArtifactFolderTarget, name: string) => void
+  onRenameFolder?: (
+    target: ArtifactFolderTarget,
+    name: string,
+    agentCount: number
+  ) => void
+  onFolderDetails?: (
+    target: ArtifactFolderTarget,
+    name: string,
+    agentCount: number
+  ) => void
+  onRequestDeleteFile?: (artifact: AgentArtifact) => void
+  onRenameFile?: (artifact: AgentArtifact) => void
+  onFileDetails?: (artifact: AgentArtifact) => void
+  onMoveStart?: (event: DragEvent, payload: ArtifactMovePayload) => void
+  onMoveEnd?: () => void
+  onDropOnFolder?: (event: DragEvent, target: ArtifactFolderTarget) => void
+  onMoveOverFolder?: (event: DragEvent, path: string) => void
+  moveTargetPath?: string | null
+  showAgentBadge?: boolean
 }> = (props) => {
+  const t = useT()
   const depth = () => props.depth ?? 0
+  const nodeKey = (node: ArtifactTreeNode) =>
+    node.type === "folder"
+      ? `folder:${node.id}`
+      : `file:${normalizeArtifactAgentId(node.item.artifact.agentId)}:${node.id}`
+  const nodeKeys = createMemo(() => props.nodes.map(nodeKey))
+  const nodesByKey = createMemo(
+    () => new Map(props.nodes.map((node) => [nodeKey(node), node]))
+  )
+  const folderAgentIdsFor = (
+    folder: Extract<ArtifactTreeNode, { type: "folder" }>
+  ) => {
+    const agentIds = new Set<string>()
+    const visit = (nodes: ArtifactTreeNode[]) => {
+      for (const node of nodes) {
+        if (node.type === "folder") visit(node.children)
+        else agentIds.add(normalizeArtifactAgentId(node.item.artifact.agentId))
+      }
+    }
+    visit(folder.children)
+    return [...agentIds]
+  }
+  const folderTargetFor = (
+    folder: Extract<ArtifactTreeNode, { type: "folder" }>
+  ): ArtifactFolderTarget => {
+    const agentIds = folder.agentIds ?? folderAgentIdsFor(folder)
+    return {
+      // A merged folder spans several agents — act unscoped so every agent's
+      // files under the path are affected; single-agent folders stay scoped.
+      path: folder.canonicalPath,
+      agentId: agentIds.length === 1 ? agentIds[0] : folder.agentId,
+    }
+  }
 
   return (
     <div class="space-y-1">
-      <For each={props.nodes}>
-        {(node) => (
-          <Show
-            when={node.type === "folder"}
-            fallback={
-              <SavedItemListItem
-                item={
-                  (node as Extract<ArtifactTreeNode, { type: "file" }>).item
-                }
-                selected={
-                  props.selectedId ===
-                  (node as Extract<ArtifactTreeNode, { type: "file" }>).id
-                }
-                indent={depth()}
-                onSelect={() =>
-                  props.onSelect(
-                    (node as Extract<ArtifactTreeNode, { type: "file" }>).item
-                  )
-                }
-              />
-            }
-          >
-            {(() => {
-              const folder = node as Extract<
-                ArtifactTreeNode,
-                { type: "folder" }
-              >
-              const expanded = () => props.isExpanded(folder.id, folder.path)
-              return (
-                <div>
-                  <div
-                    class="group/folder flex w-full items-center gap-1 rounded-md text-sm font-medium text-foreground transition-colors hover:bg-muted/50"
-                    style={{
-                      "padding-left": `${0.5 + depth() * 0.75}rem`,
-                    }}
-                  >
-                    <button
-                      type="button"
-                      class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-2 pr-2 text-left"
-                      aria-expanded={expanded()}
-                      onClick={() => props.onToggle(folder.id)}
+      <For each={nodeKeys()}>
+        {(key) => {
+          const node = () => nodesByKey().get(key)
+          const file = () =>
+            node() as Extract<ArtifactTreeNode, { type: "file" }>
+          return (
+            <Show
+              when={
+                node()?.type === "folder"
+                  ? (node() as Extract<ArtifactTreeNode, { type: "folder" }>)
+                  : undefined
+              }
+              fallback={
+                <SavedItemListItem
+                  item={file().item}
+                  selected={props.selectedId === file().id}
+                  indent={depth()}
+                  showAgentBadge={props.showAgentBadge}
+                  onSelect={() => props.onSelect(file().item)}
+                  onRename={props.onRenameFile}
+                  onDetails={props.onFileDetails}
+                  onDelete={props.onRequestDeleteFile}
+                  onMoveStart={props.onMoveStart}
+                  onMoveEnd={props.onMoveEnd}
+                />
+              }
+            >
+              {(folder) => {
+                const expanded = () =>
+                  props.isExpanded(folder().id, folder().path)
+                return (
+                  <div>
+                    <div
+                      class={cn(
+                        "group/folder flex w-full select-none items-center gap-1 rounded-md text-sm font-medium text-foreground",
+                        props.moveTargetPath === folder().canonicalPath &&
+                          "bg-primary/10 ring-2 ring-primary/50"
+                      )}
+                      style={{
+                        "padding-left": `${0.5 + depth() * 0.75}rem`,
+                      }}
+                      onDragOver={(event) => {
+                        if (
+                          !dataTransferHasArtifactMoveType(event.dataTransfer)
+                        )
+                          return
+                        event.preventDefault()
+                        event.stopPropagation()
+                        if (event.dataTransfer)
+                          event.dataTransfer.dropEffect = "move"
+                        props.onMoveOverFolder?.(event, folder().canonicalPath)
+                      }}
+                      onDrop={(event) => {
+                        if (
+                          !dataTransferHasArtifactMoveType(event.dataTransfer)
+                        )
+                          return
+                        props.onDropOnFolder?.(event, folderTargetFor(folder()))
+                      }}
                     >
-                      <Show
-                        when={expanded()}
-                        fallback={
-                          <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" />
-                        }
-                      >
-                        <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground" />
-                      </Show>
-                      <Show
-                        when={expanded()}
-                        fallback={
-                          <Folder class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
-                        }
-                      >
-                        <FolderOpen class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
-                      </Show>
-                      <span class="min-w-0 flex-1 truncate">{folder.name}</span>
-                      <span class="text-xs font-normal text-muted-foreground">
-                        {folder.count}
-                      </span>
-                    </button>
-                    <Show when={props.onDeleteFolder}>
                       <button
                         type="button"
-                        class={cn(
-                          "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-all",
-                          props.confirmDeleteFolder === folder.id
-                            ? "bg-red-500/20 text-red-400"
-                            : "text-muted-foreground/0 hover:bg-red-500/10 hover:text-red-400 group-hover/folder:text-muted-foreground/50"
-                        )}
-                        title={
-                          props.confirmDeleteFolder === folder.id
-                            ? "Click again to confirm"
-                            : "Delete folder"
+                        draggable={
+                          !!props.onMoveStart &&
+                          folderAgentIdsFor(folder()).length === 1
                         }
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          if (props.confirmDeleteFolder === folder.id) {
-                            props.onDeleteFolder?.({
-                              path: folder.canonicalPath,
-                              agentId: folder.agentId,
-                            })
-                            props.onConfirmDeleteFolder?.(null)
-                          } else {
-                            props.onConfirmDeleteFolder?.(folder.id)
-                          }
+                        onDragStart={(event) => {
+                          const agentId = folderTargetFor(folder()).agentId
+                          if (!agentId) return
+                          props.onMoveStart?.(event, {
+                            kind: "folder",
+                            agentId: normalizeArtifactAgentId(agentId),
+                            path: folder().canonicalPath,
+                          })
                         }}
+                        onDragEnd={() => props.onMoveEnd?.()}
+                        class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-expanded={expanded()}
+                        onClick={() => props.onToggle(folder().id)}
                       >
-                        <Trash2 class="h-3 w-3" />
+                        <Show
+                          when={expanded()}
+                          fallback={
+                            <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" />
+                          }
+                        >
+                          <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground" />
+                        </Show>
+                        <Show
+                          when={expanded()}
+                          fallback={
+                            <Folder class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
+                          }
+                        >
+                          <FolderOpen class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
+                        </Show>
+                        <span class="min-w-0 flex-1 truncate">
+                          {folder().name}
+                        </span>
+                        <Show
+                          when={
+                            props.showAgentBadge && folder().agentIds?.length
+                          }
+                        >
+                          <FolderAgentBadge agentIds={folder().agentIds!} />
+                        </Show>
+                        <span class="text-xs font-normal text-muted-foreground">
+                          {folder().count}
+                        </span>
                       </button>
+                      <Show
+                        when={
+                          props.onRequestDeleteFolder ||
+                          props.onRenameFolder ||
+                          props.onFolderDetails
+                        }
+                      >
+                        <div class="shrink-0 opacity-100 transition-opacity focus-within:opacity-100 md:opacity-0 md:group-hover/folder:opacity-100">
+                          <RowActionsMenu
+                            ariaLabel={t(msg("Actions for {{name}}"), {
+                              name: folder().name,
+                            })}
+                            onRename={
+                              props.onRenameFolder
+                                ? () =>
+                                    props.onRenameFolder?.(
+                                      folderTargetFor(folder()),
+                                      folder().name,
+                                      folder().agentIds?.length ?? 1
+                                    )
+                                : undefined
+                            }
+                            onDetails={
+                              props.onFolderDetails
+                                ? () =>
+                                    props.onFolderDetails?.(
+                                      folderTargetFor(folder()),
+                                      folder().name,
+                                      folder().agentIds?.length ?? 1
+                                    )
+                                : undefined
+                            }
+                            onDelete={
+                              props.onRequestDeleteFolder
+                                ? () =>
+                                    props.onRequestDeleteFolder?.(
+                                      folderTargetFor(folder()),
+                                      folder().name
+                                    )
+                                : undefined
+                            }
+                            renameLabel={t(msg("Rename folder"))}
+                            deleteLabel={t(msg("Delete folder"))}
+                          />
+                        </div>
+                      </Show>
+                    </div>
+                    <Show when={expanded()}>
+                      <ArtifactTreeList
+                        nodes={folder().children}
+                        selectedId={props.selectedId}
+                        depth={depth() + 1}
+                        isExpanded={props.isExpanded}
+                        onToggle={props.onToggle}
+                        onSelect={props.onSelect}
+                        onRequestDeleteFolder={props.onRequestDeleteFolder}
+                        onRenameFolder={props.onRenameFolder}
+                        onFolderDetails={props.onFolderDetails}
+                        onRequestDeleteFile={props.onRequestDeleteFile}
+                        onRenameFile={props.onRenameFile}
+                        onFileDetails={props.onFileDetails}
+                        onMoveStart={props.onMoveStart}
+                        onMoveEnd={props.onMoveEnd}
+                        onDropOnFolder={props.onDropOnFolder}
+                        onMoveOverFolder={props.onMoveOverFolder}
+                        moveTargetPath={props.moveTargetPath}
+                        showAgentBadge={props.showAgentBadge}
+                      />
                     </Show>
                   </div>
-                  <Show when={expanded()}>
-                    <ArtifactTreeList
-                      nodes={folder.children}
-                      selectedId={props.selectedId}
-                      depth={depth() + 1}
-                      isExpanded={props.isExpanded}
-                      onToggle={props.onToggle}
-                      onSelect={props.onSelect}
-                      onDeleteFolder={props.onDeleteFolder}
-                      confirmDeleteFolder={props.confirmDeleteFolder}
-                      onConfirmDeleteFolder={props.onConfirmDeleteFolder}
-                    />
-                  </Show>
-                </div>
-              )
-            })()}
-          </Show>
-        )}
+                )
+              }}
+            </Show>
+          )
+        }}
       </For>
     </div>
   )
@@ -7293,7 +12170,14 @@ const SavedItemListItem: Component<{
   selected: boolean
   indent?: number
   onSelect: () => void
+  showAgentBadge?: boolean
+  onRename?: (artifact: AgentArtifact) => void
+  onDetails?: (artifact: AgentArtifact) => void
+  onDelete?: (artifact: AgentArtifact) => void
+  onMoveStart?: (event: DragEvent, payload: ArtifactMovePayload) => void
+  onMoveEnd?: () => void
 }> = (props) => {
+  const t = useT()
   const artifact = () => props.item.artifact
   const isRepoPlaceholder = () =>
     (artifact().metadata as Record<string, unknown> | undefined)
@@ -7305,105 +12189,148 @@ const SavedItemListItem: Component<{
   const isBookmark = () => isBookmarkArtifact(artifact())
   const imagePreviewURL = () =>
     isImageArtifact(artifact()) ? getArtifactPreviewURL(artifact()) : ""
+  const hasActions = () =>
+    !!(props.onRename || props.onDetails || props.onDelete)
 
   return (
-    <button
-      type="button"
-      onClick={props.onSelect}
-      class={cn(
-        "w-full min-w-0 overflow-hidden rounded-md border px-3 py-2.5 text-left transition-colors",
-        props.selected
-          ? "border-border bg-muted/45 shadow-sm"
-          : "border-transparent hover:border-border hover:bg-muted/40"
-      )}
-      style={{ "padding-left": `${0.75 + (props.indent ?? 0) * 0.75}rem` }}
-    >
-      <div
+    <div class="group/file relative flex items-stretch">
+      <button
+        type="button"
+        draggable={!!props.onMoveStart}
+        onDragStart={(event) =>
+          props.onMoveStart?.(event, {
+            kind: "file",
+            artifactId: artifact().id,
+            agentId: normalizeArtifactAgentId(artifact().agentId),
+            path: artifact().path,
+          })
+        }
+        onDragEnd={() => props.onMoveEnd?.()}
+        onClick={props.onSelect}
         class={cn(
-          "flex min-w-0 items-start gap-3",
-          imagePreviewURL() && "min-h-20"
+          "w-full min-w-0 select-none overflow-hidden rounded-md border px-3 py-2.5 text-left transition-colors",
+          hasActions() && "pr-10",
+          props.selected
+            ? "border-primary/35 bg-primary/5 shadow-sm"
+            : "border-transparent hover:border-primary/25 hover:bg-primary/5"
         )}
+        style={{ "padding-left": `${0.75 + (props.indent ?? 0) * 0.75}rem` }}
       >
-        <Show
-          when={imagePreviewURL()}
-          fallback={
-            <div
-              class={cn(
-                "mt-0.5 rounded-md border p-1.5",
-                props.selected
-                  ? "border-primary/30 bg-primary/5 text-primary"
-                  : "border-border bg-muted/30 text-muted-foreground"
-              )}
-            >
-              {(() => {
-                const Icon = ItemIcon()
-                return <Icon class="h-4 w-4" />
-              })()}
-            </div>
-          }
-        >
-          {(url) => (
-            <div class="h-16 w-20 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30">
-              <img
-                src={url()}
-                alt=""
-                loading="lazy"
-                class="h-full w-full object-cover"
-              />
-            </div>
+        <div
+          class={cn(
+            "flex min-w-0 items-start gap-3",
+            imagePreviewURL() && "min-h-20"
           )}
-        </Show>
-        <div class="min-w-0 flex-1">
-          <p class="truncate text-sm font-semibold leading-5">
-            <Show
-              when={isBookmark()}
-              fallback={stripMdWrapper(artifact().title)}
-            >
-              {getBookmarkTitle(artifact())}
-            </Show>
-          </p>
-          <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-4 text-muted-foreground">
-            <Show
-              when={isRepoPlaceholder()}
-              fallback={
-                <>
-                  <span>{getArtifactKindLabel(artifact())}</span>
-                  <Show
-                    when={shouldShowLineCount(artifact(), artifact().content)}
-                  >
-                    <span>{artifact().totalLines} lines</span>
-                  </Show>
-                  <span>{formatTimestamp(artifact().updatedAt)}</span>
-                </>
-              }
-            >
-              <span class="flex items-center gap-1 text-primary">
-                <ExternalLink class="h-3 w-3" />
-                Open on GitHub
-              </span>
-            </Show>
+        >
+          <Show
+            when={imagePreviewURL()}
+            fallback={
+              <div
+                class={cn(
+                  "mt-0.5 rounded-md border p-1.5",
+                  props.selected
+                    ? "border-primary/30 bg-primary/5 text-primary"
+                    : "border-border bg-muted/30 text-muted-foreground"
+                )}
+              >
+                {(() => {
+                  const Icon = ItemIcon()
+                  return <Icon class="h-4 w-4" />
+                })()}
+              </div>
+            }
+          >
+            {(url) => (
+              <div class="h-16 w-20 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30">
+                <img
+                  src={url()}
+                  alt=""
+                  loading="lazy"
+                  class="h-full w-full object-cover"
+                />
+              </div>
+            )}
+          </Show>
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-sm font-semibold leading-5">
+              <Show
+                when={isBookmark()}
+                fallback={stripMdWrapper(artifact().title)}
+              >
+                {getBookmarkTitle(artifact())}
+              </Show>
+            </p>
+            <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-4 text-muted-foreground">
+              <Show
+                when={isRepoPlaceholder()}
+                fallback={
+                  <>
+                    <span>{getArtifactKindLabel(artifact())}</span>
+                    <Show
+                      when={shouldShowLineCount(artifact(), artifact().content)}
+                    >
+                      <span>
+                        <T>
+                          <Var>{artifact().totalLines}</Var> lines
+                        </T>
+                      </span>
+                    </Show>
+                    <span>{formatTimestamp(artifact().updatedAt)}</span>
+                  </>
+                }
+              >
+                <span class="flex items-center gap-1 text-primary">
+                  <ExternalLink class="h-3 w-3" />
+                  <T>Open on GitHub</T>
+                </span>
+              </Show>
+              <Show when={props.showAgentBadge}>
+                <AgentBadge agentId={artifact().agentId} />
+              </Show>
+            </div>
           </div>
         </div>
-      </div>
-    </button>
+      </button>
+      <Show when={hasActions()}>
+        <div class="absolute right-1.5 top-1/2 -translate-y-1/2 opacity-100 transition-opacity focus-within:opacity-100 md:opacity-0 md:group-hover/file:opacity-100">
+          <RowActionsMenu
+            ariaLabel={t(msg("Actions for {{name}}"), {
+              name: stripMdWrapper(artifact().title),
+            })}
+            onRename={
+              props.onRename ? () => props.onRename?.(artifact()) : undefined
+            }
+            onDetails={
+              props.onDetails ? () => props.onDetails?.(artifact()) : undefined
+            }
+            onDelete={
+              props.onDelete ? () => props.onDelete?.(artifact()) : undefined
+            }
+          />
+        </div>
+      </Show>
+    </div>
   )
 }
 
-const BookmarkArtifactBody: Component<{ artifact: AgentArtifact }> = (
-  props
-) => {
+const BookmarkArtifactBody: Component<{
+  artifact: AgentArtifact
+  class?: string
+}> = (props) => {
   const userMessage = () => metadataString(props.artifact, "userMessage")
   const assistantMessage = () =>
     metadataString(props.artifact, "assistantMessage")
 
   return (
-    <div class="h-full min-h-0 overflow-auto bg-muted/10 p-5">
+    <div
+      class={cn("h-full min-h-0 overflow-auto bg-muted/10 p-5", props.class)}
+    >
       <div class="mx-auto max-w-3xl space-y-4 lg:max-w-none">
         <Show when={userMessage()}>
           <section class="rounded-md border border-border bg-card p-5">
             <div class="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-[var(--construction-blue-text)]">
               <div class="h-px w-8 bg-[var(--construction-blue)]/40" />
-              You
+              <T>You</T>
             </div>
             <MarkdownRenderer class="artifact-markdown-preview">
               {userMessage()!}
@@ -7426,10 +12353,14 @@ const BookmarkArtifactBody: Component<{ artifact: AgentArtifact }> = (
         <Show when={!userMessage() && !assistantMessage()}>
           <div class="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-md border border-border bg-card p-8 text-center">
             <BookmarkCheck class="h-10 w-10 text-muted-foreground/50" />
-            <p class="text-sm font-medium">Bookmark metadata unavailable</p>
+            <p class="text-sm font-medium">
+              <T>Bookmark metadata unavailable</T>
+            </p>
             <p class="max-w-sm text-xs text-muted-foreground">
-              Ditto saved this exchange as a bookmark artifact, but the
-              conversation preview was not included in the artifact metadata.
+              <T>
+                Ditto saved this exchange as a bookmark artifact, but the
+                conversation preview was not included in the artifact metadata.
+              </T>
             </p>
           </div>
         </Show>
@@ -7457,6 +12388,7 @@ const ArtifactAudioPreview: Component<{
   openURL: string
   filename: string
 }> = (props) => {
+  const t = useT()
   const [isPlaying, setIsPlaying] = createSignal(false)
   const [currentTime, setCurrentTime] = createSignal(0)
   const [duration, setDuration] = createSignal(0)
@@ -7559,7 +12491,9 @@ const ArtifactAudioPreview: Component<{
             </div>
             <div class="min-w-0 flex-1">
               <p class="truncate text-base font-semibold">{props.filename}</p>
-              <p class="mt-1 text-xs text-muted-foreground">Audio attachment</p>
+              <p class="mt-1 text-xs text-muted-foreground">
+                <T>Audio attachment</T>
+              </p>
             </div>
           </div>
 
@@ -7573,7 +12507,9 @@ const ArtifactAudioPreview: Component<{
               onClick={() => {
                 void handlePlayPause()
               }}
-              aria-label={isPlaying() ? "Pause audio" : "Play audio"}
+              aria-label={
+                isPlaying() ? t(msg("Pause audio")) : t(msg("Play audio"))
+              }
             >
               <Show when={isPlaying()} fallback={<Play class="h-5 w-5" />}>
                 <Pause class="h-5 w-5" />
@@ -7596,7 +12532,7 @@ const ArtifactAudioPreview: Component<{
                   style={{
                     background: `linear-gradient(to right, var(--primary) 0%, var(--primary) ${progressPercent()}%, var(--muted) ${progressPercent()}%, var(--muted) 100%)`,
                   }}
-                  aria-label="Audio progress"
+                  aria-label={t(msg("Audio progress"))}
                 />
                 <span class="w-10 text-xs tabular-nums text-muted-foreground">
                   {formatMediaTime(duration())}
@@ -7607,8 +12543,10 @@ const ArtifactAudioPreview: Component<{
 
           <Show when={hasPlaybackError()}>
             <p class="mt-3 text-xs text-destructive">
-              This audio file could not be played inline. Open it in a browser
-              tab to try the original file.
+              <T>
+                This audio file could not be played inline. Open it in a browser
+                tab to try the original file.
+              </T>
             </p>
           </Show>
 
@@ -7620,7 +12558,7 @@ const ArtifactAudioPreview: Component<{
               }
             >
               <ExternalLink class="h-4 w-4" />
-              Open file
+              <T>Open file</T>
             </Button>
           </div>
         </section>
@@ -7742,6 +12680,267 @@ const SourceCodeEditor: Component<{
   )
 }
 
+// Rows rendered in the CSV table view. Beyond this the view shows a
+// "first N rows" notice; the raw source (and downloads) always keep every row.
+const CSV_PREVIEW_MAX_ROWS = 500
+
+const CsvTablePreview: Component<{
+  content: string
+  canEdit: boolean
+  setContent: (value: string) => void
+  onSave: () => void | Promise<void>
+  class?: string
+}> = (props) => {
+  const t = useT()
+  const savedRows = createMemo(() => parseCsv(extractCsvBody(props.content)))
+  // null = no local edits; the table tracks its own draft so Save/Revert are
+  // explicit and a background refetch can't silently clobber typed cells.
+  const [draftRows, setDraftRows] = createSignal<string[][] | null>(null)
+  const [saving, setSaving] = createSignal(false)
+  const rows = () => draftRows() ?? savedRows()
+  const isDirty = () => draftRows() !== null
+  const columnIndices = createMemo(() =>
+    Array.from({ length: Math.max(csvColumnCount(rows()), 1) }, (_, i) => i)
+  )
+  const headerRow = createMemo(() => rows()[0] ?? [])
+  const bodyRows = createMemo(() => rows().slice(1, 1 + CSV_PREVIEW_MAX_ROWS))
+  const omittedRows = createMemo(() =>
+    Math.max(0, rows().length - 1 - CSV_PREVIEW_MAX_ROWS)
+  )
+
+  const commitCell = (rowIndex: number, colIndex: number, value: string) => {
+    const current = rows()
+    if ((current[rowIndex]?.[colIndex] ?? "") === value) return
+    setDraftRows(
+      current.map((row, ri) => {
+        if (ri !== rowIndex) return row
+        const next = [...row]
+        while (next.length <= colIndex) next.push("")
+        next[colIndex] = value
+        return next
+      })
+    )
+  }
+
+  const addRow = () => {
+    const width = Math.max(csvColumnCount(rows()), 1)
+    setDraftRows([...rows(), Array.from({ length: width }, () => "")])
+  }
+
+  const addColumn = () => {
+    const current = rows().length > 0 ? rows() : [[""]]
+    setDraftRows(current.map((row) => [...row, ""]))
+  }
+
+  const deleteRow = (rowIndex: number) => {
+    setDraftRows(rows().filter((_, ri) => ri !== rowIndex))
+  }
+
+  const revert = () => setDraftRows(null)
+
+  const save = async () => {
+    const next = draftRows()
+    if (!next || saving()) return
+    setSaving(true)
+    try {
+      props.setContent(stringifyCsv(next))
+      await props.onSave()
+      setDraftRows(null)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const cellInput = (rowIndex: number, colIndex: number, value: string) => (
+    <input
+      type="text"
+      value={value}
+      class="w-full min-w-24 bg-transparent px-3 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      aria-label={t(msg("Row {{row}}, column {{column}}"), {
+        row: rowIndex,
+        column: colIndex + 1,
+      })}
+      onChange={(event) =>
+        commitCell(rowIndex, colIndex, event.currentTarget.value)
+      }
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault()
+          event.currentTarget.blur()
+        }
+      }}
+    />
+  )
+
+  return (
+    <div class="flex h-full min-h-0 flex-col bg-background">
+      <Show when={props.canEdit}>
+        <div class="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-muted/30 px-3 py-1.5">
+          <Button
+            size="sm"
+            variant="ghost"
+            class="h-7 px-2 text-xs"
+            onClick={addRow}
+          >
+            <Plus class="h-3.5 w-3.5" />
+            <T>Row</T>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            class="h-7 px-2 text-xs"
+            onClick={addColumn}
+          >
+            <Plus class="h-3.5 w-3.5" />
+            <T>Column</T>
+          </Button>
+          <Show when={isDirty()}>
+            <span class="ml-auto text-[11px] text-muted-foreground">
+              <T>Unsaved changes</T>
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              class="h-7 px-2 text-xs"
+              onClick={revert}
+              disabled={saving()}
+            >
+              <T>Revert</T>
+            </Button>
+            <Button
+              size="sm"
+              class="h-7 px-2.5 text-xs"
+              onClick={() => void save()}
+              disabled={saving()}
+            >
+              <Show
+                when={!saving()}
+                fallback={<Loader2 class="h-3.5 w-3.5 animate-spin" />}
+              >
+                <Check class="h-3.5 w-3.5" />
+              </Show>
+              <T>Save</T>
+            </Button>
+          </Show>
+        </div>
+      </Show>
+      <div
+        class={cn(
+          "min-h-0 flex-1 overflow-auto overscroll-contain",
+          props.class
+        )}
+        style={{
+          // The CSV grid can be wider than its container (`w-max` table), so it
+          // must scroll on both axes. `pan-y` alone lets the browser claim the
+          // horizontal gesture, leaving a visible scrollbar that touch can't
+          // move; `pan-x pan-y` allows one-finger panning in either direction.
+          "touch-action": "pan-x pan-y",
+          "-webkit-overflow-scrolling": "touch",
+        }}
+      >
+        <Show
+          when={rows().length > 0}
+          fallback={
+            <div class="flex h-full min-h-[200px] items-center justify-center text-sm text-muted-foreground">
+              <T>This CSV file is empty</T>
+            </div>
+          }
+        >
+          <table
+            class="w-max min-w-full border-collapse text-sm"
+            aria-label={t(msg("CSV table"))}
+          >
+            <thead class="sticky top-0 z-10">
+              <tr>
+                <th
+                  scope="col"
+                  class="w-10 border-b border-r border-border bg-muted px-2 py-1.5 text-right text-[11px] font-medium text-muted-foreground"
+                  aria-label={t(msg("Row number"))}
+                />
+                <For each={columnIndices()}>
+                  {(col) => (
+                    <th
+                      scope="col"
+                      class="border-b border-r border-border bg-muted text-left font-medium last:border-r-0"
+                    >
+                      <Show
+                        when={props.canEdit}
+                        fallback={
+                          <span class="block px-3 py-1.5">
+                            {headerRow()[col] ?? ""}
+                          </span>
+                        }
+                      >
+                        {cellInput(0, col, headerRow()[col] ?? "")}
+                      </Show>
+                    </th>
+                  )}
+                </For>
+              </tr>
+            </thead>
+            <tbody>
+              <For each={bodyRows()}>
+                {(row, rowIndex) => (
+                  <tr class="group/csvrow odd:bg-muted/20">
+                    <td class="relative border-b border-r border-border/60 bg-muted/40 px-2 py-1 text-right text-[11px] tabular-nums text-muted-foreground">
+                      <span
+                        class={cn(
+                          props.canEdit && "group-hover/csvrow:opacity-0",
+                          "transition-opacity"
+                        )}
+                      >
+                        {rowIndex() + 1}
+                      </span>
+                      <Show when={props.canEdit}>
+                        <button
+                          type="button"
+                          class="absolute inset-0 flex items-center justify-center text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 focus-visible:outline-none group-hover/csvrow:opacity-100"
+                          aria-label={t(msg("Delete row {{row}}"), {
+                            row: rowIndex() + 1,
+                          })}
+                          onClick={() => deleteRow(rowIndex() + 1)}
+                        >
+                          <X class="h-3.5 w-3.5" />
+                        </button>
+                      </Show>
+                    </td>
+                    <For each={columnIndices()}>
+                      {(col) => (
+                        <td class="border-b border-r border-border/60 align-top last:border-r-0">
+                          <Show
+                            when={props.canEdit}
+                            fallback={
+                              <span class="block whitespace-pre-wrap break-words px-3 py-1">
+                                {row[col] ?? ""}
+                              </span>
+                            }
+                          >
+                            {cellInput(rowIndex() + 1, col, row[col] ?? "")}
+                          </Show>
+                        </td>
+                      )}
+                    </For>
+                  </tr>
+                )}
+              </For>
+            </tbody>
+          </table>
+          <Show when={omittedRows() > 0}>
+            <p class="px-3 py-2 text-xs text-muted-foreground">
+              <T>
+                Showing the first <Var>{CSV_PREVIEW_MAX_ROWS}</Var> rows;{" "}
+                <Var>{omittedRows()}</Var> more rows are in the file. Use Edit
+                CSV source or Download CSV for the full data.
+              </T>
+            </p>
+          </Show>
+          <div class="h-40 sm:h-44" aria-hidden="true" />
+        </Show>
+      </div>
+    </div>
+  )
+}
+
 const ArtifactBody: Component<{
   artifact: AgentArtifact
   readLoading: boolean
@@ -7760,16 +12959,29 @@ const ArtifactBody: Component<{
   imageVersions?: AgentArtifact[]
   selectedImageVersionId?: string
   onSelectImageVersion?: (artifact: AgentArtifact) => void
+  onRedeployProject?: (projectDir: string) => Promise<void>
+  onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
+  projectActionsDisabled?: boolean
   twoPane: boolean
   readerMode?: boolean
+  nativeBottomReachability?: boolean
+  docxCommandContainer?: HTMLElement
+  onDocxSelectionChange?: (text: string) => void
 }> = (props) => {
+  const t = useT()
   const { handleImageClick } = useImageViewerHandler()
-  const displayKind = createMemo(() =>
-    artifactDisplayKind(props.artifact, {
+  const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
+  const displayKind = createMemo(() => {
+    const kind = artifactDisplayKind(props.artifact, {
       attachment: props.attachment,
       content: props.content,
     })
-  )
+    const metadata = props.artifact.metadata as Record<string, unknown> | null
+    if (kind === "html" && metadata?.htmlPreviewDisabled === true) {
+      return "markdown"
+    }
+    return kind
+  })
   const previewURL = () =>
     getArtifactPreviewURL(props.artifact, props.attachment)
   const openURL = () => getArtifactOpenURL(props.artifact, props.attachment)
@@ -7785,26 +12997,59 @@ const ArtifactBody: Component<{
   const generatedPdfSource = createMemo(() =>
     isGeneratedPdfArtifact(props.artifact)
   )
+  const nativeBottomReachabilityClass = () =>
+    props.nativeBottomReachability
+      ? "native-bottom-reachability-scroll"
+      : undefined
 
   return (
     <Switch>
       <Match when={isBookmarkArtifact(props.artifact)}>
-        <BookmarkArtifactBody artifact={props.artifact} />
+        <BookmarkArtifactBody
+          artifact={props.artifact}
+          class={nativeBottomReachabilityClass()}
+        />
+      </Match>
+      <Match when={displayKind() === "document" && docxEnabled()}>
+        <DocxArtifactViewer
+          artifact={props.artifact}
+          commandContainer={props.docxCommandContainer}
+          onSelectionChange={props.onDocxSelectionChange}
+        />
+      </Match>
+      <Match when={displayKind() === "document"}>
+        <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
+          <FileText class="h-8 w-8 text-muted-foreground" />
+          <div>
+            <p class="text-sm font-medium">
+              <T>Word preview is in early access</T>
+            </p>
+            <p class="mt-1 max-w-sm text-xs text-muted-foreground">
+              <T>
+                DOCX preview and editing are not enabled for this account yet.
+              </T>
+            </p>
+          </div>
+        </div>
       </Match>
       <Match when={displayKind() === "markdown" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />
-          Loading artifact content
+          <T>Loading artifact content</T>
         </div>
       </Match>
       <Match when={displayKind() === "markdown" && props.readError}>
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
           <AlertCircle class="h-8 w-8 text-destructive" />
           <div>
-            <p class="text-sm font-medium">Content did not load</p>
+            <p class="text-sm font-medium">
+              <T>Content did not load</T>
+            </p>
             <p class="mt-1 text-xs text-muted-foreground">
-              The artifact metadata is available, but the markdown body could
-              not be read.
+              <T>
+                The artifact metadata is available, but the markdown body could
+                not be read.
+              </T>
             </p>
           </div>
         </div>
@@ -7818,7 +13063,7 @@ const ArtifactBody: Component<{
       >
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />
-          Loading HTML source
+          <T>Loading HTML source</T>
         </div>
       </Match>
       <Match
@@ -7831,7 +13076,7 @@ const ArtifactBody: Component<{
         }
       >
         <SourceCodeEditor
-          label="HTML Source"
+          label={t(msg("HTML Source"))}
           value={props.content}
           setValue={props.setContent}
           onSave={props.onSave}
@@ -7839,7 +13084,6 @@ const ArtifactBody: Component<{
       </Match>
       <Match when={displayKind() === "html"}>
         {(() => {
-          const { user: bodyAuthUser } = useAuth()
           // Memoize serviceUrl so iframe doesn't reload on every query refetch
           const serviceUrl = createMemo(() => {
             const m = props.artifact.metadata as
@@ -7853,8 +13097,13 @@ const ArtifactBody: Component<{
             <div class="flex h-full flex-col">
               <div class="flex items-center gap-2 border-b border-border bg-muted/30 px-4 py-2">
                 <span class="text-[11px] font-medium text-muted-foreground">
-                  {serviceUrl() ? "Live App" : "HTML Preview"}
+                  {serviceUrl() ? <T>Live App</T> : <T>HTML Preview</T>}
                 </span>
+                <Show when={!serviceUrl() && meta()?.projectType === "app"}>
+                  <span class="flex items-center gap-1.5 rounded bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-400">
+                    <T>Frontend only — publish to deploy the backend</T>
+                  </span>
+                </Show>
                 <Show when={serviceUrl()}>
                   <div class="ml-auto">
                     <DropdownMenu>
@@ -7868,113 +13117,54 @@ const ArtifactBody: Component<{
                         <DropdownMenuItem
                           onClick={() => {
                             navigator.clipboard.writeText(serviceUrl()!)
-                            toast.success("App link copied")
+                            toast.success(t(msg("App link copied")))
                           }}
                         >
                           <ExternalLink class="h-4 w-4" />
-                          Copy app URL
+                          <T>Copy app URL</T>
                         </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={async () => {
-                            const uid = bodyAuthUser()?.uid
-                            const projectDir = meta()?.projectDir as
-                              | string
-                              | undefined
-                            if (!uid || !projectDir) return
-                            try {
-                              const result = await redeployAgentApp(
-                                uid,
-                                projectDir
-                              )
-                              toast.success(`Published! ${result.serviceUrl}`)
-                              queryClient.invalidateQueries({
-                                queryKey: ["agent-artifacts"],
-                              })
-                              queryClient.invalidateQueries({
-                                queryKey: ["agent-artifact"],
-                              })
-                            } catch (err) {
-                              toast.error(
-                                `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                              )
-                            }
-                          }}
-                        >
-                          <RefreshCw class="h-4 w-4" />
-                          Publish changes
-                        </DropdownMenuItem>
+                        <Show when={props.onRedeployProject}>
+                          <DropdownMenuItem
+                            disabled={props.projectActionsDisabled}
+                            onClick={() => {
+                              const projectDir = meta()?.projectDir as
+                                | string
+                                | undefined
+                              if (!projectDir) return
+                              void props.onRedeployProject!(projectDir)
+                            }}
+                          >
+                            <RefreshCw class="h-4 w-4" />
+                            <T>Publish changes</T>
+                          </DropdownMenuItem>
+                        </Show>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          variant="destructive"
-                          onClick={async () => {
-                            const uid = bodyAuthUser()?.uid
-                            if (!uid) return
-                            const match = serviceUrl()!.match(
-                              /(ditto-app-[a-f0-9]+)/
-                            )
-                            if (!match) return
-                            const pDir = meta()?.projectDir as
-                              | string
-                              | undefined
-                            try {
-                              await deleteAgentApp(uid, match[1])
-                              toast.success("App taken offline")
-                              // Clear serviceUrl from cache
-                              queryClient.setQueriesData<
-                                | AgentArtifactListResult
-                                | InfiniteData<AgentArtifactListResult>
-                              >(
-                                {
-                                  queryKey: ["agent-artifacts"],
-                                  exact: false,
-                                },
-                                (current) => {
-                                  if (!current) return current
-                                  const clear = (
-                                    page: AgentArtifactListResult
-                                  ) => ({
-                                    ...page,
-                                    items: page.items.map((a) => {
-                                      const m = a.metadata as
-                                        | Record<string, unknown>
-                                        | undefined
-                                      if (pDir && m?.projectDir !== pDir)
-                                        return a
-                                      if (!m?.serviceUrl) return a
-                                      const { serviceUrl: _removed, ...rest } =
-                                        m
-                                      return { ...a, metadata: rest }
-                                    }),
-                                  })
-                                  if ("pages" in current) {
-                                    return {
-                                      ...current,
-                                      pages: current.pages.map(clear),
-                                    }
-                                  }
-                                  return clear(current)
-                                }
+                        <Show when={props.onUnpublishProject}>
+                          <DropdownMenuItem
+                            variant="destructive"
+                            disabled={props.projectActionsDisabled}
+                            onClick={() => {
+                              const projectDir = meta()?.projectDir as
+                                | string
+                                | undefined
+                              if (!projectDir || !serviceUrl()) return
+                              void props.onUnpublishProject!(
+                                projectDir,
+                                serviceUrl()!
                               )
-                              queryClient.invalidateQueries({
-                                queryKey: ["agent-artifact"],
-                              })
-                            } catch (err) {
-                              toast.error(
-                                `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                              )
-                            }
-                          }}
-                        >
-                          <X class="h-4 w-4" />
-                          Take offline
-                        </DropdownMenuItem>
+                            }}
+                          >
+                            <X class="h-4 w-4" />
+                            <T>Take offline</T>
+                          </DropdownMenuItem>
+                        </Show>
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>
                 </Show>
               </div>
               <iframe
-                sandbox="allow-scripts allow-same-origin allow-forms"
+                sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
                 class="flex-1 border-0 bg-white"
                 src={serviceUrl() || undefined}
                 srcdoc={
@@ -7982,11 +13172,56 @@ const ArtifactBody: Component<{
                     ? undefined
                     : extractHtmlFromCodeBlock(props.content)
                 }
-                title={serviceUrl() ? "Live App" : "HTML Preview"}
+                title={
+                  serviceUrl() ? t(msg("Live App")) : t(msg("HTML Preview"))
+                }
               />
             </div>
           )
         })()}
+      </Match>
+      <Match when={displayKind() === "csv" && props.readLoading}>
+        <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
+          <Loader2 class="h-5 w-5 animate-spin" />
+          <T>Loading CSV content</T>
+        </div>
+      </Match>
+      <Match when={displayKind() === "csv" && props.readError}>
+        <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
+          <AlertCircle class="h-8 w-8 text-destructive" />
+          <div>
+            <p class="text-sm font-medium">
+              <T>Content did not load</T>
+            </p>
+            <p class="mt-1 text-xs text-muted-foreground">
+              <T>
+                The artifact metadata is available, but the CSV body could not
+                be read.
+              </T>
+            </p>
+          </div>
+        </div>
+      </Match>
+      <Match
+        when={
+          displayKind() === "csv" && props.viewMode === "edit" && props.canEdit
+        }
+      >
+        <SourceCodeEditor
+          label={t(msg("CSV Source"))}
+          value={props.content}
+          setValue={props.setContent}
+          onSave={props.onSave}
+        />
+      </Match>
+      <Match when={displayKind() === "csv"}>
+        <CsvTablePreview
+          content={props.content}
+          canEdit={props.canEdit}
+          setContent={props.setContent}
+          onSave={props.onSave}
+          class={nativeBottomReachabilityClass()}
+        />
       </Match>
       <Match when={displayKind() === "markdown"}>
         <Show
@@ -7995,6 +13230,7 @@ const ArtifactBody: Component<{
             <div
               class={cn(
                 "h-full min-h-0 overflow-auto overscroll-contain bg-background",
+                nativeBottomReachabilityClass(),
                 props.readerMode
                   ? "p-3"
                   : "px-5 pb-40 pt-4 sm:px-8 sm:pb-44 sm:pt-6"
@@ -8046,7 +13282,7 @@ const ArtifactBody: Component<{
             <div class="shrink-0 border-b border-border/60 bg-background px-3 py-2">
               <div class="flex items-center gap-2 overflow-x-auto">
                 <span class="shrink-0 text-xs font-medium text-muted-foreground">
-                  Versions
+                  <T>Versions</T>
                 </span>
                 <For each={props.imageVersions ?? []}>
                   {(version, index) => {
@@ -8065,7 +13301,9 @@ const ArtifactBody: Component<{
                             : "border-border bg-card text-muted-foreground hover:bg-muted/50 hover:text-foreground"
                         )}
                         onClick={() => props.onSelectImageVersion?.(version)}
-                        aria-label={`Select image version ${index() + 1}`}
+                        aria-label={t(msg("Select image version {{n}}"), {
+                          n: index() + 1,
+                        })}
                         aria-pressed={selected()}
                       >
                         <Show when={versionURL}>
@@ -8088,12 +13326,17 @@ const ArtifactBody: Component<{
               </div>
             </div>
           </Show>
-          <div class="min-h-0 flex-1 overflow-auto">
+          <div
+            class={cn(
+              "min-h-0 flex-1 overflow-auto",
+              nativeBottomReachabilityClass()
+            )}
+          >
             <button
               type="button"
               class="mx-auto flex min-h-full w-full items-center justify-center bg-background p-0"
               onClick={() => handleImageClick(openURL() || previewURL())}
-              aria-label="Open image viewer"
+              aria-label={t(msg("Open image viewer"))}
             >
               <img
                 src={previewURL()}
@@ -8115,7 +13358,7 @@ const ArtifactBody: Component<{
       >
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />
-          Loading PDF source
+          <T>Loading PDF source</T>
         </div>
       </Match>
       <Match
@@ -8127,7 +13370,7 @@ const ArtifactBody: Component<{
         }
       >
         <SourceCodeEditor
-          label="PDF HTML Source"
+          label={t(msg("PDF HTML Source"))}
           value={props.content}
           setValue={props.setContent}
           onSave={props.onSave}
@@ -8150,17 +13393,21 @@ const ArtifactBody: Component<{
       <Match when={displayKind() === "audio" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
           <Loader2 class="h-5 w-5 animate-spin" />
-          Loading audio attachment
+          <T>Loading audio attachment</T>
         </div>
       </Match>
       <Match when={displayKind() === "audio" && props.readError}>
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
           <AlertCircle class="h-8 w-8 text-destructive" />
           <div>
-            <p class="text-sm font-medium">Audio did not load</p>
+            <p class="text-sm font-medium">
+              <T>Audio did not load</T>
+            </p>
             <p class="mt-1 text-xs text-muted-foreground">
-              The artifact metadata is available, but Ditto could not fetch a
-              playable audio URL.
+              <T>
+                The artifact metadata is available, but Ditto could not fetch a
+                playable audio URL.
+              </T>
             </p>
           </div>
         </div>
@@ -8174,7 +13421,14 @@ const ArtifactBody: Component<{
           <div>
             <p class="text-sm font-medium">{props.artifact.title}</p>
             <p class="mt-1 text-xs text-muted-foreground">
-              {getArtifactKindLabel(props.artifact)} stored from this agent.
+              <Show
+                when={props.artifact.metadata?.source === "hippius"}
+                fallback={t(msg("{{kind}} stored from this agent."), {
+                  kind: getArtifactKindLabel(props.artifact),
+                })}
+              >
+                <T>Stored in your Hippius bucket.</T>
+              </Show>
             </p>
           </div>
           <Button
@@ -8184,17 +13438,21 @@ const ArtifactBody: Component<{
             }
           >
             <ExternalLink class="h-4 w-4" />
-            Open file
+            <T>Open file</T>
           </Button>
         </div>
       </Match>
       <Match when={true}>
         <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
           <File class="h-10 w-10 text-muted-foreground/50" />
-          <p class="text-sm font-medium">No preview available</p>
+          <p class="text-sm font-medium">
+            <T>No preview available</T>
+          </p>
           <p class="max-w-sm text-xs text-muted-foreground">
-            Ditto saved this artifact, but the current response does not include
-            inline content or a downloadable file URL.
+            <T>
+              Ditto saved this artifact, but the current response does not
+              include inline content or a downloadable file URL.
+            </T>
           </p>
         </div>
       </Match>
@@ -8205,57 +13463,133 @@ const ArtifactBody: Component<{
 // --- Project Cards ---
 
 function ProjectCardList(props: {
-  artifacts: AgentArtifact[]
+  projects: ProjectGroup[]
+  loadProjectFiles: (project: ProjectGroup) => Promise<AgentArtifact[]>
+  loadProjectEntrypoint: (
+    project: ProjectGroup
+  ) => Promise<AgentArtifact | null>
   namespaceByAgent?: boolean
   onSelectArtifact: (artifact: AgentArtifact) => void
-  onDeleteProject?: (target: ArtifactFolderTarget) => void
+  onDeleteProject?: (project: ProjectGroup) => void
   onRedeployProject?: (projectDir: string) => Promise<void>
   onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
+  projectActionsDisabled?: boolean
+  // Keys of projects whose deletion is in flight (owned by the parent so the
+  // state survives list re-renders); their cards show a "Deleting…" status.
+  deletingProjects?: ReadonlySet<string>
 }) {
-  const projects = createMemo(() =>
-    groupArtifactsByProject(props.artifacts, {
-      namespaceByAgent: props.namespaceByAgent,
-    })
-  )
+  const t = useT()
+  const activeKgID = useActiveGraphKgID()
+  const projects = createMemo(() => props.projects)
+  const isDeleting = (project: ProjectGroup) =>
+    props.deletingProjects?.has(project.key) ?? false
   const [confirmDelete, setConfirmDelete] = createSignal<string | null>(null)
   const confirmDeleteProject = () =>
     projects().find((project) => project.key === confirmDelete()) ?? null
   const [redeploying, setRedeploying] = createSignal<string | null>(null)
   const [unpublishing, setUnpublishing] = createSignal<string | null>(null)
   const [downloading, setDownloading] = createSignal<string | null>(null)
+  const [opening, setOpening] = createSignal<string | null>(null)
+  const [detailsProject, setDetailsProject] = createSignal<ProjectGroup | null>(
+    null
+  )
+  const projectDetailsData = (): ArtifactDetailsData | null => {
+    const p = detailsProject()
+    if (!p) return null
+    const fields: ArtifactDetailsData["fields"] = [
+      {
+        label: t(msg("Type")),
+        value:
+          p.projectType === "code" ? t(msg("Code project")) : t(msg("App")),
+      },
+      { label: t(msg("Folder")), value: p.projectDir, mono: true },
+      { label: t(msg("Files")), value: String(p.fileCount) },
+    ]
+    if (p.repos?.length)
+      fields.push({ label: t(msg("Repos")), value: p.repos.join(", ") })
+    if (p.serviceUrl)
+      fields.push({
+        label: t(msg("URL")),
+        value: p.serviceUrl,
+        mono: true,
+        href: p.serviceUrl,
+      })
+    if (p.created)
+      fields.push({
+        label: t(msg("Created")),
+        value: formatTimestamp(p.created),
+      })
+    return { kind: "project", title: p.name || p.projectDir, fields }
+  }
 
-  const handleDownloadZip = async (project: ProjectGroup) => {
-    const targetAgentId = project.agentId
-      ? normalizeArtifactAgentId(project.agentId)
-      : ""
-    const files = props.artifacts.filter((artifact) => {
-      if (!artifact.path.startsWith(project.projectDir + "/")) return false
-      return (
-        !targetAgentId ||
-        normalizeArtifactAgentId(artifact.agentId) === targetAgentId
+  // Opening a project preview needs its entrypoint file artifact, which the
+  // aggregated grid no longer has loaded — fetch the project's files on demand
+  // and hand the matching entrypoint to the viewer. Code projects (and anything
+  // without an entrypoint) fall back to the Docs folder view.
+  const openProject = async (project: ProjectGroup) => {
+    const openInDocs = () =>
+      window.dispatchEvent(
+        new CustomEvent("ditto:set-artifact-filter", {
+          detail: { filter: "markdown", expandFolder: project.folderKey },
+        })
       )
-    })
-    if (files.length === 0) {
-      toast.error("No files found for this project")
+    if (project.projectType === "code") {
+      openInDocs()
       return
     }
+    setOpening(project.key)
+    try {
+      const entrypoint = await props.loadProjectEntrypoint(project)
+      if (entrypoint) {
+        props.onSelectArtifact(entrypoint)
+      } else {
+        openInDocs()
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(msg("Failed to open project"))
+      )
+    } finally {
+      setOpening(null)
+    }
+  }
+
+  const handleDownloadZip = async (project: ProjectGroup) => {
     setDownloading(project.key)
     try {
+      const kgID = resolvedArtifactReadKG(activeKgID())
+      const files = await props.loadProjectFiles(project)
+      if (files.length === 0) {
+        toast.error(t(msg("No files found for this project")))
+        return
+      }
       const result = await downloadProjectAsZip({
         projectName: project.name,
         projectDir: project.projectDir,
         artifacts: files,
+        kg: kgID,
       })
       if (result.skipped > 0) {
         toast.warning(
-          `Downloaded ${result.fileCount} files (${result.skipped} could not be read)`
+          t(msg("Downloaded {{count}} files ({{skipped}} could not be read)"), {
+            count: result.fileCount,
+            skipped: result.skipped,
+          })
         )
       } else {
-        toast.success(`Downloaded ${result.fileCount} files as ZIP`)
+        toast.success(
+          t(msg("Downloaded {{count}} files as ZIP"), {
+            count: result.fileCount,
+          })
+        )
       }
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Failed to download project"
+        error instanceof Error
+          ? error.message
+          : t(msg("Failed to download project"))
       )
     } finally {
       setDownloading(null)
@@ -8268,9 +13602,11 @@ function ProjectCardList(props: {
       fallback={
         <div class="flex flex-col items-center justify-center gap-2 py-12 text-center">
           <FolderOpen class="h-8 w-8 text-muted-foreground/50" />
-          <p class="text-sm text-muted-foreground">No projects yet</p>
+          <p class="text-sm text-muted-foreground">
+            <T>No projects yet</T>
+          </p>
           <p class="max-w-xs text-[12px] text-muted-foreground/70">
-            Projects created by the coding agent will appear here.
+            <T>Projects created by the coding agent will appear here.</T>
           </p>
         </div>
       }
@@ -8279,23 +13615,13 @@ function ProjectCardList(props: {
         <For each={projects()}>
           {(project) => (
             <div
-              class="group relative flex cursor-pointer flex-col gap-2 rounded-xl border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30"
+              class="group relative flex cursor-pointer flex-col gap-2 rounded-xl border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30 aria-busy:opacity-60"
               role="button"
               tabIndex={0}
+              aria-busy={opening() === project.key || isDeleting(project)}
               onClick={() => {
-                if (project.projectType === "code") {
-                  // Code projects: switch to Docs tab and expand the project folder
-                  window.dispatchEvent(
-                    new CustomEvent("ditto:set-artifact-filter", {
-                      detail: {
-                        filter: "docs",
-                        expandFolder: project.folderKey,
-                      },
-                    })
-                  )
-                } else if (project.entrypointArtifact) {
-                  props.onSelectArtifact(project.entrypointArtifact)
-                }
+                if (isDeleting(project)) return
+                void openProject(project)
               }}
             >
               <div class="flex flex-1 flex-col gap-2 text-left">
@@ -8311,26 +13637,53 @@ function ProjectCardList(props: {
                   </p>
                 </Show>
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground/70">
-                  <span>{project.fileCount} files</span>
+                  <Show when={isDeleting(project)}>
+                    <span
+                      class="flex items-center gap-1 rounded bg-destructive/10 px-1.5 py-0.5 text-destructive"
+                      role="status"
+                    >
+                      <Loader2 class="h-2.5 w-2.5 animate-spin" />
+                      <T>Deleting…</T>
+                    </span>
+                  </Show>
+                  <span>
+                    <T>
+                      <Var>{project.fileCount}</Var> files
+                    </T>
+                  </span>
                   <Show when={project.created}>
                     <span>{project.created}</span>
                   </Show>
-                  <Show when={project.serviceUrl}>
+                  <Show
+                    when={project.serviceUrl}
+                    fallback={
+                      <Show when={project.projectType === "app"}>
+                        <span class="flex items-center gap-1 rounded bg-orange-500/10 px-1.5 py-0.5 text-orange-400">
+                          <T>Not deployed</T>
+                        </span>
+                      </Show>
+                    }
+                  >
                     <span class="flex items-center gap-1 rounded bg-green-500/10 px-1.5 py-0.5 text-green-400">
                       <Globe class="h-2.5 w-2.5" />
-                      Live
+                      <T>Live</T>
                     </span>
                   </Show>
                   <Show
-                    when={
-                      project.projectType === "code" && project.repos.length > 0
-                    }
+                    when={project.repos.length > 0}
                     fallback={
                       <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
-                        {project.entrypoint}
+                        {project.projectType === "app"
+                          ? "app"
+                          : project.entrypoint}
                       </span>
                     }
                   >
+                    <Show when={project.projectType === "app"}>
+                      <span class="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
+                        app
+                      </span>
+                    </Show>
                     <For each={project.repos}>
                       {(repo) => (
                         <a
@@ -8358,7 +13711,8 @@ function ProjectCardList(props: {
                     when={
                       redeploying() === project.projectDir ||
                       unpublishing() === project.projectDir ||
-                      downloading() === project.key
+                      downloading() === project.key ||
+                      isDeleting(project)
                     }
                     fallback={<MoreHorizontal class="h-3.5 w-3.5" />}
                   >
@@ -8377,7 +13731,7 @@ function ProjectCardList(props: {
                             window.dispatchEvent(
                               new CustomEvent("ditto:set-artifact-filter", {
                                 detail: {
-                                  filter: "docs",
+                                  filter: "markdown",
                                   expandFolder: project.folderKey,
                                 },
                               })
@@ -8385,7 +13739,13 @@ function ProjectCardList(props: {
                           }}
                         >
                           <FolderOpen class="h-4 w-4" />
-                          View files
+                          <T>View files</T>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onSelect={() => setDetailsProject(project)}
+                        >
+                          <Info class="h-4 w-4" />
+                          <T>Details</T>
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           disabled={downloading() !== null}
@@ -8394,23 +13754,45 @@ function ProjectCardList(props: {
                           }}
                         >
                           <Download class="h-4 w-4" />
-                          Download ZIP
+                          <T>Download ZIP</T>
                         </DropdownMenuItem>
                         <Show when={props.onDeleteProject}>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
                             variant="destructive"
+                            disabled={isDeleting(project)}
                             onSelect={() => {
                               setConfirmDelete(project.key)
                             }}
                           >
                             <Trash2 class="h-4 w-4" />
-                            Delete project
+                            <T>Delete project</T>
                           </DropdownMenuItem>
                         </Show>
                       </>
                     }
                   >
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        window.dispatchEvent(
+                          new CustomEvent("ditto:set-artifact-filter", {
+                            detail: {
+                              filter: "markdown",
+                              expandFolder: project.folderKey,
+                            },
+                          })
+                        )
+                      }}
+                    >
+                      <FolderOpen class="h-4 w-4" />
+                      <T>View project files</T>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() => setDetailsProject(project)}
+                    >
+                      <Info class="h-4 w-4" />
+                      <T>Details</T>
+                    </DropdownMenuItem>
                     <DropdownMenuItem
                       disabled={downloading() !== null}
                       onSelect={() => {
@@ -8418,23 +13800,25 @@ function ProjectCardList(props: {
                       }}
                     >
                       <Download class="h-4 w-4" />
-                      Download ZIP
+                      <T>Download ZIP</T>
                     </DropdownMenuItem>
                     <Show when={project.serviceUrl}>
                       <DropdownMenuItem
                         onSelect={() => {
                           navigator.clipboard.writeText(project.serviceUrl)
-                          toast.success("App URL copied")
+                          toast.success(t(msg("App URL copied")))
                         }}
                       >
                         <ExternalLink class="h-4 w-4" />
-                        Copy app URL
+                        <T>Copy app URL</T>
                       </DropdownMenuItem>
                     </Show>
                     <Show when={props.onRedeployProject}>
                       <DropdownMenuItem
                         disabled={
-                          redeploying() !== null || unpublishing() !== null
+                          props.projectActionsDisabled ||
+                          redeploying() !== null ||
+                          unpublishing() !== null
                         }
                         onSelect={async () => {
                           setRedeploying(project.projectDir)
@@ -8446,14 +13830,20 @@ function ProjectCardList(props: {
                         }}
                       >
                         <Globe class="h-4 w-4" />
-                        {project.serviceUrl ? "Publish changes" : "Publish"}
+                        {project.serviceUrl ? (
+                          <T>Publish changes</T>
+                        ) : (
+                          <T>Publish</T>
+                        )}
                       </DropdownMenuItem>
                     </Show>
                     <Show when={props.onUnpublishProject && project.serviceUrl}>
                       <DropdownMenuItem
                         variant="destructive"
                         disabled={
-                          redeploying() !== null || unpublishing() !== null
+                          props.projectActionsDisabled ||
+                          redeploying() !== null ||
+                          unpublishing() !== null
                         }
                         onSelect={async () => {
                           setUnpublishing(project.projectDir)
@@ -8468,19 +13858,20 @@ function ProjectCardList(props: {
                         }}
                       >
                         <X class="h-4 w-4" />
-                        Take offline
+                        <T>Take offline</T>
                       </DropdownMenuItem>
                     </Show>
                     <Show when={props.onDeleteProject}>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
                         variant="destructive"
+                        disabled={isDeleting(project)}
                         onSelect={() => {
                           setConfirmDelete(project.key)
                         }}
                       >
                         <Trash2 class="h-4 w-4" />
-                        Delete project
+                        <T>Delete project</T>
                       </DropdownMenuItem>
                     </Show>
                   </Show>
@@ -8498,35 +13889,46 @@ function ProjectCardList(props: {
       >
         <DialogContent class="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Delete project</DialogTitle>
+            <DialogTitle>
+              <T>Delete project</T>
+            </DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete{" "}
-              <strong>{confirmDeleteProject()?.projectDir}</strong> and all its
-              files? This cannot be undone.
+              <T>
+                Are you sure you want to delete{" "}
+                <strong>
+                  <Var>{confirmDeleteProject()?.projectDir}</Var>
+                </strong>{" "}
+                and all its files? This cannot be undone.
+              </T>
             </DialogDescription>
           </DialogHeader>
           <DialogFooter class="flex gap-2">
             <Button variant="outline" onClick={() => setConfirmDelete(null)}>
-              Cancel
+              <T>Cancel</T>
             </Button>
             <Button
               variant="destructive"
+              disabled={(() => {
+                const project = confirmDeleteProject()
+                return project ? isDeleting(project) : false
+              })()}
               onClick={() => {
                 const project = confirmDeleteProject()
                 if (project) {
-                  props.onDeleteProject?.({
-                    path: project.projectDir,
-                    agentId: project.agentId,
-                  })
+                  props.onDeleteProject?.(project)
                 }
                 setConfirmDelete(null)
               }}
             >
-              Delete
+              <T>Delete</T>
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ArtifactDetailsDialog
+        data={projectDetailsData()}
+        onClose={() => setDetailsProject(null)}
+      />
     </Show>
   )
 }

@@ -1,11 +1,28 @@
-import { marked, Marked } from "marked"
-import { createMemo, Show } from "solid-js"
+import { marked, Marked, type Tokens } from "marked"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
+import { msg, useT } from "@/i18n"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { type DittoLinkKind, parseDittoLink } from "@/lib/ditto-links"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import {
+  type ContextMentionKind,
+  decorateContextMentionsForMarkdown,
+  resolveContextMentionDisplay,
+} from "@/lib/contextMentionPresentation"
+import { artifactMentionId } from "@/lib/contextMentions"
+import { useArtifactMention } from "@/hooks/useArtifactMention"
+import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import "./MarkdownRenderer.css"
 
 // Reusable elements for HTML escaping/unescaping (avoids allocation on each call)
@@ -24,6 +41,22 @@ const unescapeTextarea = document.createElement("textarea")
 const unescapeHtml = (html: string) => {
   unescapeTextarea.innerHTML = html
   return unescapeTextarea.value
+}
+
+// Plain-text extraction for the blockquote copy button: block boundaries and
+// <br>s become newlines so multi-paragraph quotes copy readably.
+const quoteTextContainer = document.createElement("div")
+const extractQuotePlainText = (html: string) => {
+  quoteTextContainer.innerHTML = html
+  quoteTextContainer
+    .querySelectorAll("br")
+    .forEach((br) => br.replaceWith("\n"))
+  quoteTextContainer
+    .querySelectorAll("p, li, blockquote, pre, h1, h2, h3, h4, h5, h6")
+    .forEach((block) => block.append("\n"))
+  const text = quoteTextContainer.textContent ?? ""
+  quoteTextContainer.innerHTML = ""
+  return text.replace(/\n{3,}/g, "\n\n").trim()
 }
 
 const escapedSafeHtmlTagPattern =
@@ -315,17 +348,33 @@ export const renderDittoLinkButton = ({
         : `data-artifactid="${escapedId}"`
   const extras = extraAttributes ? ` ${extraAttributes}` : ""
 
-  return `<button type="button" class="${className}" data-ditto-kind="${kind}" data-ditto-id="${escapedId}"${escapedAgent} ${dataAttribute}${escapedTitle}${extras} aria-label="${dittoLinkLabels[kind]}: ${accessibleText}">${dittoLinkIcons[kind]}${renderedText}</button>`
+  return `<button type="button" class="${className}" data-ditto-kind="${kind}" data-ditto-id="${escapedId}"${escapedAgent} ${dataAttribute}${escapedTitle}${extras} aria-label="${dittoLinkLabels[kind]}: ${accessibleText}">${dittoLinkIcons[kind]}<span data-ditto-link-label>${renderedText}</span></button>`
 }
 
-/** Convert @owner/repo mentions into styled GitHub link badges. */
-const repoMentionPattern = /(?:^|\s)@([\w.-]+\/[\w.-]+)/g
-const ghIcon = `<svg class="repo-mention-icon" width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>`
-const decorateRepoMentions = (markdown: string) =>
-  markdown.replace(repoMentionPattern, (match, repo: string) => {
-    const prefix = match.startsWith("@") ? "" : match[0]
-    return `${prefix}<a href="https://github.com/${repo}" target="_blank" rel="noopener noreferrer" class="repo-mention" title="${repo}">${ghIcon}${repo}</a>`
+/** Hydrate only the label, preserving the markdown DOM, focus and scroll. */
+function MarkdownFileMention(props: {
+  id: string
+  container: () => HTMLDivElement | undefined
+  html: string
+}) {
+  const { title } = useArtifactMention(() => props.id)
+  createEffect(() => {
+    // Reapply after a streamed markdown parse replaces the generated buttons.
+    void props.html
+    const label = title()
+    props
+      .container()
+      ?.querySelectorAll<HTMLButtonElement>("[data-context-file-id]")
+      .forEach((button) => {
+        if (button.dataset.contextFileId !== props.id) return
+        const text = button.querySelector("[data-ditto-link-label]")
+        if (text) text.textContent = label
+        button.setAttribute("aria-label", `Open artifact: ${label}`)
+        button.title = label
+      })
   })
+  return <ArtifactMentionPreview id={props.id} thumbnailOnly />
+}
 
 // Configure marked with custom renderer using marked.use() (v5+ API)
 marked.use({
@@ -352,6 +401,20 @@ marked.use({
         </div>
       </div>`
     },
+    blockquote({ tokens }: Tokens.Blockquote) {
+      const body = this.parser.parse(tokens) as string
+      // Agent replies often put copy-worthy prose in quotes, so quotes get a
+      // copy button like code blocks. The rendered plain text (not the raw
+      // markdown) is what lands on the clipboard.
+      const quoteText = extractQuotePlainText(body)
+      const escapedQuote = escapeHtml(quoteText).replace(/"/g, "&quot;")
+      return `<div class="blockquote-wrapper">
+        <button class="quote-copy-button" data-code="${escapedQuote}" title="Copy quote" aria-label="Copy quote to clipboard">
+          <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+        </button>
+        <blockquote>${body}</blockquote>
+      </div>`
+    },
     codespan({ text }: { text: string }) {
       const escapedCode = escapeHtml(text)
       return `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" data-code="${escapedCode.replace(/"/g, "&quot;")}" title="Copy code" aria-label="Copy code to clipboard"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button></span>`
@@ -368,6 +431,30 @@ marked.use({
       title?: string | null
       text: string
     }) {
+      const contextMention = href.match(
+        /^ditto-context:\/\/(app|mcp_server|github_repo|artifact)\/(.+)$/
+      )
+      if (contextMention) {
+        const kind = contextMention[1] as ContextMentionKind
+        const id = contextMention[2] ?? ""
+        const display = resolveContextMentionDisplay(kind, id)
+        const fileId = kind === "artifact" ? artifactMentionId(id) : null
+        if (fileId)
+          return renderDittoLinkButton({
+            kind: "artifact",
+            id: fileId,
+            text: "Attached file",
+            extraAttributes: `data-context-file-id="${fileId}"`,
+          })
+        const label = escapeHtml(display.label)
+        const accessibleLabel = escapeHtml(display.accessibleLabel)
+        const icon = `<span class="context-mention-icon" aria-hidden="true">${display.iconMarkup}</span>`
+        if (display.href) {
+          return `<a href="${escapeHtml(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention repo-mention" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</a>`
+        }
+        const classKind = kind === "mcp_server" ? "mcp" : kind
+        return `<span class="context-mention integration-mention integration-mention-${classKind}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</span>`
+      }
       const dittoLink = parseDittoLink(href)
       if (dittoLink) {
         return renderDittoLinkButton({
@@ -408,6 +495,7 @@ interface MarkdownRendererProps {
 }
 
 const MarkdownRenderer = (props: MarkdownRendererProps) => {
+  const t = useT()
   const cssClass = () => props.class || props.className || ""
 
   // Use the shared viewer hooks for handling memory and subject links
@@ -415,16 +503,71 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const { viewMemory } = useMemoryViewer()
   const { viewSubjectById } = useSubjectViewer()
 
+  // Coalesce parses with a leading+trailing throttle. `marked.parse` runs over
+  // the ENTIRE accumulated string and replaces innerHTML, so re-parsing on every
+  // streamed token is O(n²) and janks long replies. The throttle parses the
+  // first change IMMEDIATELY (so static content — the common case — is identical
+  // to before, no first-paint delay) and then at most once per window plus a
+  // final trailing parse, bounding streaming work without a `streaming` prop.
+  const MARKDOWN_THROTTLE_MS = 60
+  const currentSource = () =>
+    typeof props.children === "string" ? props.children : ""
+  const [parseSource, setParseSource] = createSignal(currentSource())
+  let lastParseAt = 0
+  let trailingTimer: ReturnType<typeof setTimeout> | undefined
+  createEffect(() => {
+    const src = currentSource() // track props.children
+    const now = performance.now()
+    if (now - lastParseAt >= MARKDOWN_THROTTLE_MS) {
+      // Leading edge — apply immediately.
+      if (trailingTimer) {
+        clearTimeout(trailingTimer)
+        trailingTimer = undefined
+      }
+      lastParseAt = now
+      setParseSource(src)
+    } else if (!trailingTimer) {
+      // Within the window — schedule one trailing parse with the latest value.
+      trailingTimer = setTimeout(
+        () => {
+          trailingTimer = undefined
+          lastParseAt = performance.now()
+          setParseSource(currentSource())
+        },
+        MARKDOWN_THROTTLE_MS - (now - lastParseAt)
+      )
+    }
+  })
+  onCleanup(() => {
+    if (trailingTimer) clearTimeout(trailingTimer)
+  })
+
   // Use createMemo for reactive markdown parsing
   const htmlContent = createMemo(() => {
-    if (!props.children || typeof props.children !== "string") return ""
-    const preprocessed = decorateRepoMentions(
-      sanitizeStyledHtmlInMarkdown(
-        decodeEscapedSafeMarkdownHtml(props.children)
-      )
+    const source = parseSource()
+    if (!source) return ""
+    const preprocessed = decorateContextMentionsForMarkdown(
+      sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
     )
     const parsed = marked.parse(preprocessed) as string
     return repairStyledInlineSpansInParsedMarkdown(parsed)
+  })
+
+  let contentElement: HTMLDivElement | undefined
+  const fileMentionIds = createMemo(() => {
+    const html = htmlContent()
+    if (!html.includes("data-context-file-id=")) return []
+    const template = document.createElement("template")
+    template.innerHTML = html
+    return [
+      ...new Set(
+        Array.from(
+          template.content.querySelectorAll<HTMLElement>(
+            "[data-context-file-id]"
+          )
+        ).map((node) => node.dataset.contextFileId!)
+      ),
+    ]
   })
 
   // Handle copy button clicks via event delegation
@@ -502,8 +645,12 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     const inlineButton = target.closest(
       ".inline-copy-button"
     ) as HTMLButtonElement
+    // Check for blockquote copy button
+    const quoteButton = target.closest(
+      ".quote-copy-button"
+    ) as HTMLButtonElement
 
-    const button = codeBlockButton || inlineButton
+    const button = codeBlockButton || inlineButton || quoteButton
     const isInline = !!inlineButton
 
     if (button && button.dataset.code) {
@@ -514,26 +661,29 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       const code = unescapeHtml(button.dataset.code)
 
       // Use appropriate icon size based on button type
-      const iconSize = isInline ? "10" : "16"
+      const iconSize = isInline ? "10" : quoteButton ? "14" : "16"
 
-      navigator.clipboard
-        .writeText(code)
-        .then(() => {
-          triggerHaptic(HapticPattern.Light)
-          // Visual feedback - temporarily change icon to checkmark
-          const originalHTML = button.innerHTML
-          button.innerHTML = `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`
-          button.setAttribute("aria-label", "Copied!")
-          button.classList.add("copied")
-          setTimeout(() => {
-            button.innerHTML = originalHTML
-            button.setAttribute("aria-label", "Copy code to clipboard")
-            button.classList.remove("copied")
-          }, 2000)
-        })
-        .catch(() => {
-          toast.error("Failed to copy to clipboard")
-        })
+      // copyTextToClipboard falls back to execCommand on mobile WebViews
+      // where navigator.clipboard is unavailable (#1552).
+      copyTextToClipboard(code).then((success) => {
+        if (!success) {
+          toast.error(t(msg("Failed to copy to clipboard")))
+          return
+        }
+        triggerHaptic(HapticPattern.Light)
+        // Visual feedback - temporarily change icon to checkmark
+        const originalHTML = button.innerHTML
+        const originalLabel =
+          button.getAttribute("aria-label") ?? t(msg("Copy code to clipboard"))
+        button.setAttribute("aria-label", t(msg("Copied!")))
+        button.innerHTML = `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`
+        button.classList.add("copied")
+        setTimeout(() => {
+          button.innerHTML = originalHTML
+          button.setAttribute("aria-label", originalLabel)
+          button.classList.remove("copied")
+        }, 2000)
+      })
     }
   }
 
@@ -543,10 +693,26 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   return (
     <Show when={hasContent()}>
       <div
+        ref={(element) => {
+          contentElement = element
+        }}
         class={`markdown-content ${cssClass()}`}
         innerHTML={htmlContent()}
         onClick={handleClick}
       />
+      <Show when={fileMentionIds().length > 0}>
+        <div class="flex flex-wrap gap-2" aria-label="Attached images">
+          <For each={fileMentionIds()}>
+            {(id) => (
+              <MarkdownFileMention
+                id={id}
+                container={() => contentElement}
+                html={htmlContent()}
+              />
+            )}
+          </For>
+        </div>
+      </Show>
     </Show>
   )
 }

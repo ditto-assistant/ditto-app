@@ -1,0 +1,339 @@
+import {
+  ArrowLeft,
+  ChevronRight,
+  Pause,
+  Pencil,
+  Play,
+  Play as Run,
+  Trash2,
+} from "lucide-solid"
+import { Component, createEffect, createSignal, For, Show } from "solid-js"
+import type { Automation } from "@/api/automations"
+import { Button } from "@/components/ui/button"
+import {
+  useAutomationRuns,
+  useAutomationTools,
+  useDeleteAutomation,
+  useRunAutomationNow,
+  useSetAutomationEnabled,
+} from "@/hooks/useAutomations"
+import { msg, T, useT, Var } from "@/i18n"
+import { AutomationForm } from "./AutomationForm"
+import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
+import { formatCron } from "./cronFormat"
+
+/**
+ * AutomationDetail exposes every aspect of one automation: its full
+ * configuration and control settings (transparent/ownable), lifecycle actions
+ * (run now / pause / resume / delete — controllable), and its run history
+ * (observable), each run drilling into AutomationRunDetail.
+ */
+export const AutomationDetail: Component<{
+  automation: Automation
+  onBack: () => void
+  onSelectRun: (runId: string) => void
+  onDeleted: () => void
+  writable: boolean
+}> = (props) => {
+  const t = useT()
+  const a = () => props.automation
+  const runs = useAutomationRuns(() => props.automation.id)
+  const setEnabled = useSetAutomationEnabled()
+  const runNow = useRunAutomationNow()
+  const del = useDeleteAutomation()
+  const tools = useAutomationTools()
+  const [editing, setEditing] = createSignal(false)
+
+  createEffect(() => {
+    if (!props.writable) setEditing(false)
+  })
+
+  // The exact model a run uses: the pinned one, else the backend default —
+  // shown explicitly rather than the opaque "default" for cost transparency.
+  const modelLabel = () => {
+    const x = a()
+    if (x.model) return x.model
+    if (tools.isPending) return t(msg("default"))
+    const def = tools.data?.defaultModel
+    return def
+      ? t(msg("{{model}} (default)"), { model: def })
+      : t(msg("default"))
+  }
+
+  // A one-time automation fires a single occurrence, so pause/resume is
+  // meaningless (there is no recurring schedule to suspend) — hide it and let
+  // Delete be the way to cancel a not-yet-fired one-shot.
+  const isOnce = () => a().triggerType === "once"
+
+  const schedule = () =>
+    isOnce()
+      ? a().runAt
+        ? t(msg("Once at {{time}}"), { time: fmtDateTime(a().runAt) })
+        : t(msg("Once"))
+      : formatCron(a().cronExpr, a().timezone)
+
+  // Config rows shown in the definition grid. Conditional rows are filtered out.
+  const rows = (): Array<[string, string]> => {
+    const x = a()
+    const out: Array<[string, string | undefined]> = [
+      [t(msg("Schedule")), schedule()],
+      [t(msg("Mode")), x.executionMode],
+      [t(msg("Model")), modelLabel()],
+      [
+        t(msg("Next run")),
+        x.enabled ? fmtDateTime(x.nextRunAt) : t(msg("paused")),
+      ],
+      [
+        t(msg("Last run")),
+        x.lastRunAt
+          ? `${fmtDateTime(x.lastRunAt)} (${x.lastRunStatus || "—"})`
+          : t(msg("never")),
+      ],
+      [
+        t(msg("Concurrency")),
+        x.concurrencyPolicy === "allow"
+          ? t(msg("allow overlap"))
+          : t(msg("skip while active")),
+      ],
+      [t(msg("Per-run timeout")), `${x.timeoutSeconds}s`],
+      [t(msg("Max tool calls")), String(x.maxToolCalls)],
+      [t(msg("Max turns")), String(x.maxTurns)],
+      [
+        t(msg("Per-run cost cap")),
+        x.maxCostMillicents ? fmtCost(x.maxCostMillicents) : t(msg("none")),
+      ],
+      [
+        t(msg("Lifetime budget")),
+        x.budgetMillicents
+          ? `${fmtCost(x.spentMillicents)} / ${fmtCost(x.budgetMillicents)}`
+          : t(msg("{{spent}} spent (no cap)"), {
+              spent: fmtCost(x.spentMillicents),
+            }),
+      ],
+      [
+        t(msg("Runs")),
+        x.maxRuns
+          ? `${x.runCount} / ${x.maxRuns}`
+          : t(msg("{{count}} (no cap)"), { count: x.runCount }),
+      ],
+      [
+        t(msg("Avg cost / run")),
+        x.runCount > 0 && x.spentMillicents > 0
+          ? fmtCost(x.spentMillicents / x.runCount)
+          : undefined,
+      ],
+      [
+        t(msg("Failure auto-pause")),
+        x.disableOnFailureCount
+          ? t(msg("after {{count}} (current streak {{streak}})"), {
+              count: x.disableOnFailureCount,
+              streak: x.consecutiveFailures,
+            })
+          : t(msg("off")),
+      ],
+      [t(msg("Starts")), x.startAt ? fmtDateTime(x.startAt) : undefined],
+      [t(msg("Expires")), x.expiresAt ? fmtDateTime(x.expiresAt) : undefined],
+      [
+        t(msg("Allowed tools")),
+        x.allowedTools.length
+          ? x.allowedTools.join(", ")
+          : t(msg("all available")),
+      ],
+      [
+        t(msg("Auto-approved tools")),
+        x.autoApproveTools.length ? x.autoApproveTools.join(", ") : undefined,
+      ],
+    ]
+    return out.filter((r): r is [string, string] => r[1] !== undefined)
+  }
+
+  return (
+    <Show
+      when={!editing()}
+      fallback={
+        <AutomationForm automation={a()} onDone={() => setEditing(false)} />
+      }
+    >
+      <div class="flex flex-col gap-4">
+        <button
+          type="button"
+          class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          onClick={props.onBack}
+        >
+          <ArrowLeft size={14} /> <T>Back to workflows</T>
+        </button>
+
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h3 class="truncate text-lg font-semibold">{a().name}</h3>
+              <Show when={!a().enabled}>
+                <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                  <T>paused</T>
+                </span>
+              </Show>
+            </div>
+            <Show when={a().description}>
+              <p class="text-sm text-muted-foreground">{a().description}</p>
+            </Show>
+          </div>
+          <Show when={props.writable}>
+            <div class="flex shrink-0 gap-1">
+              <Button
+                size="sm"
+                variant="ghost"
+                title={t(msg("Edit"))}
+                aria-label={t(msg("Edit workflow"))}
+                onClick={() => setEditing(true)}
+              >
+                <Pencil size={15} />
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                title={t(msg("Run now"))}
+                aria-label={t(msg("Run now"))}
+                onClick={() => runNow.mutate(a().id)}
+              >
+                <Run size={15} />
+              </Button>
+              <Show when={!isOnce()}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  title={a().enabled ? t(msg("Pause")) : t(msg("Resume"))}
+                  aria-label={
+                    a().enabled
+                      ? t(msg("Pause workflow"))
+                      : t(msg("Resume workflow"))
+                  }
+                  onClick={() =>
+                    setEnabled.mutate({ id: a().id, enabled: !a().enabled })
+                  }
+                >
+                  <Show when={a().enabled} fallback={<Play size={15} />}>
+                    <Pause size={15} />
+                  </Show>
+                </Button>
+              </Show>
+              <Button
+                size="sm"
+                variant="ghost"
+                title={t(msg("Delete"))}
+                aria-label={t(msg("Delete workflow"))}
+                onClick={() => {
+                  if (
+                    confirm(
+                      t(msg('Delete automation "{{name}}"?'), {
+                        name: a().name,
+                      })
+                    )
+                  ) {
+                    del.mutate(a().id)
+                    props.onDeleted()
+                  }
+                }}
+              >
+                <Trash2 size={15} class="text-destructive" />
+              </Button>
+            </div>
+          </Show>
+        </div>
+
+        {/* Goal / script body */}
+        <Show when={a().executionMode === "agentic" ? a().goal : a().script}>
+          <pre class="max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-3 text-sm">
+            {a().executionMode === "agentic" ? a().goal : a().script}
+          </pre>
+        </Show>
+
+        {/* Full configuration */}
+        <section>
+          <h4 class="mb-1 text-sm font-medium">
+            <T>Configuration</T>
+          </h4>
+          <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
+            <For each={rows()}>
+              {([k, v]) => (
+                <>
+                  <dt class="text-muted-foreground">{k}</dt>
+                  <dd class="min-w-0 break-words">{v}</dd>
+                </>
+              )}
+            </For>
+          </dl>
+        </section>
+
+        {/* Run history */}
+        <section>
+          <h4 class="mb-1 text-sm font-medium">
+            <T>Run history</T>
+          </h4>
+          {/* isPending must be checked BEFORE reading runs.data: a cold or
+              re-keyed query suspends on the .data read and blanks the whole
+              Settings surface to its LazyShow skeleton (scroll reset). */}
+          <Show
+            when={!runs.isPending && (runs.data?.runs ?? []).length > 0}
+            fallback={
+              <Show
+                when={runs.isError}
+                fallback={
+                  <Show
+                    when={runs.isPending}
+                    fallback={
+                      <p class="text-xs text-muted-foreground">
+                        <T>No runs yet.</T>
+                      </p>
+                    }
+                  >
+                    <p class="text-xs text-muted-foreground">
+                      <T>Loading runs…</T>
+                    </p>
+                  </Show>
+                }
+              >
+                <p class="text-xs text-destructive">
+                  <T>Couldn't load run history.</T>
+                </p>
+              </Show>
+            }
+          >
+            <div class="flex flex-col gap-1">
+              <For each={runs.data?.runs ?? []}>
+                {(r) => (
+                  <button
+                    type="button"
+                    class="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-left hover:bg-accent"
+                    onClick={() => props.onSelectRun(r.id)}
+                  >
+                    <div class="flex min-w-0 items-center gap-2">
+                      <StatusBadge status={r.status} />
+                      <span class="truncate text-xs text-muted-foreground">
+                        {r.trigger} · {fmtDateTime(r.createdAt)}
+                        <Show when={r.pendingActionsCount > 0}>
+                          {" · "}
+                          <span class="text-amber-600 dark:text-amber-400">
+                            <T>
+                              <Var>{r.pendingActionsCount}</Var> awaiting
+                              approval
+                            </T>
+                          </span>
+                        </Show>
+                      </span>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                      <span class="tabular-nums">
+                        {fmtCost(r.costMillicents)}
+                      </span>
+                      <ChevronRight size={14} />
+                    </div>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+        </section>
+      </div>
+    </Show>
+  )
+}

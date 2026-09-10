@@ -7,6 +7,7 @@ import {
   useDeleteAgentArtifact,
 } from "@/hooks/useAgentArtifacts"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { msg, useT } from "@/i18n"
 import {
   requestArtifactWorkspaceMode,
   setRightSidebarOpen,
@@ -32,6 +33,7 @@ const BookmarkContext = createContext<BookmarkContextType>()
  * its own query subscriber, causing N refetches on invalidation and scroll jank.
  */
 export function BookmarkProvider(props: { children: JSX.Element }) {
+  const t = useT()
   const { activeThreadId } = useThreads()
   const agentId = () => activeThreadId() ?? "main"
   const artifactsQuery = useAgentArtifactsInfinite(
@@ -56,7 +58,10 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
   }
 
   const bookmarkArtifacts = () =>
-    (artifactsQuery.data?.pages.flatMap((page) => page.items) ?? []).filter(
+    (artifactsQuery.isPending
+      ? []
+      : (artifactsQuery.data?.pages.flatMap((page) => page.items) ?? [])
+    ).filter(
       (artifact) =>
         artifact.artifactType === "bookmark" || artifact.fileType === "bookmark"
     )
@@ -74,14 +79,14 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
   }
 
   const isBookmarked = (pairId: string): boolean => {
-    if (artifactsQuery.isLoading) return false
+    if (artifactsQuery.isPending) return false
     return bookmarkArtifacts().some(
       (artifact) => bookmarkConversationId(artifact) === pairId
     )
   }
 
   const getBookmarkId = (pairId: string): string | null => {
-    if (artifactsQuery.isLoading) return null
+    if (artifactsQuery.isPending) return null
     const bookmark = bookmarkArtifacts().find(
       (artifact) => bookmarkConversationId(artifact) === pairId
     )
@@ -126,9 +131,9 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
           },
           {
             onSuccess: () => {
-              toast.success("Saved to artifacts", {
+              toast.success(t(msg("Saved to artifacts")), {
                 action: {
-                  label: "View Library",
+                  label: t(msg("View Library")),
                   onClick: openBookmarksLibrary,
                 },
               })
@@ -137,7 +142,7 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
         )
       } catch (error) {
         console.error("Failed to bookmark:", error)
-        toast.error("Failed to bookmark conversation")
+        toast.error(t(msg("Failed to bookmark conversation")))
       }
     }
   }

@@ -7,6 +7,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 
 import {
+  coveragePhrase,
   DAILY_ON_DEMAND_INSIGHT_LIMIT,
   describeRateLimitReset,
   generateInsight,
@@ -17,6 +18,7 @@ import {
   isOnDemandReport,
   isWholeGraphScope,
   listInsights,
+  recencyLabel,
   scopeSummary,
 } from "./insights"
 
@@ -324,5 +326,163 @@ describe("InsightReportSchema", () => {
         "ChatGPT",
       ])
     }
+  })
+
+  it("parses coverage, distinctive, activity, and theme recency", () => {
+    const result = InsightReportSchema.safeParse({
+      id: "r1",
+      kind: "periodic",
+      highlights: {
+        stats: { memories: 100, subjects: 80, sources: 3 },
+        themes: [
+          {
+            label: "Theme",
+            subjectIds: ["s1"],
+            subjectTexts: ["Subject"],
+            pairCount: 5,
+            recency: "emerging",
+            recentShare: 0.72,
+          },
+        ],
+        bridges: [],
+        sourceMix: [],
+        timeline: [],
+        distinctive: [
+          {
+            subjectId: "s9",
+            subject: "Niche topic",
+            description: "A personal long-tail topic.",
+            pairCount: 3,
+          },
+        ],
+        coverage: { subjectsInThemes: 78, totalSubjects: 80, clipped: false },
+        activity: {
+          busiestMonth: "2026-05",
+          busiestMonthPairs: 42,
+          topBridgeSubject: "Project",
+          topBridgeSources: ["unknown", "ChatGPT"],
+        },
+      },
+      citations: [],
+    })
+    expect(result.success).toBe(true)
+    if (result.success) {
+      const h = result.data.highlights
+      expect(h.themes[0].recency).toBe("emerging")
+      expect(h.themes[0].recentShare).toBe(0.72)
+      expect(h.distinctive[0].subject).toBe("Niche topic")
+      expect(h.coverage).toEqual({
+        subjectsInThemes: 78,
+        totalSubjects: 80,
+        clipped: false,
+      })
+      expect(h.activity.busiestMonth).toBe("2026-05")
+      expect(h.activity.busiestMonthPairs).toBe(42)
+      // Activity bridge sources get the same friendly relabel as elsewhere.
+      expect(h.activity.topBridgeSources).toEqual(["Ditto", "ChatGPT"])
+    }
+  })
+
+  it("defaults coverage/distinctive/activity for a legacy report omitting them", () => {
+    const result = InsightReportSchema.safeParse({
+      id: "r1",
+      kind: "periodic",
+      highlights: {
+        stats: { memories: 10, subjects: 4, sources: 2 },
+        themes: [],
+        bridges: [],
+        sourceMix: [],
+        timeline: [],
+      },
+      citations: [],
+    })
+    expect(result.success).toBe(true)
+    if (result.success) {
+      const h = result.data.highlights
+      expect(h.distinctive).toEqual([])
+      expect(h.coverage).toEqual({
+        subjectsInThemes: 0,
+        totalSubjects: 0,
+        clipped: false,
+      })
+      expect(h.activity).toEqual({ busiestMonthPairs: 0, topBridgeSources: [] })
+    }
+  })
+})
+
+describe("coveragePhrase", () => {
+  function reportWith(
+    coverage: {
+      subjectsInThemes: number
+      totalSubjects: number
+      clipped?: boolean
+    },
+    themeCount: number
+  ): InsightReport {
+    return InsightReportSchema.parse({
+      id: "r1",
+      kind: "periodic",
+      highlights: {
+        stats: { memories: 0, subjects: 0, sources: 0 },
+        themes: Array.from({ length: themeCount }, (_, i) => ({
+          label: `T${i}`,
+          subjectIds: [],
+          subjectTexts: [],
+          pairCount: 0,
+        })),
+        bridges: [],
+        sourceMix: [],
+        timeline: [],
+        coverage,
+      },
+      citations: [],
+    })
+  }
+
+  it("says 'across all' when themes span every topic", () => {
+    expect(
+      coveragePhrase(
+        reportWith({ subjectsInThemes: 80, totalSubjects: 80 }, 12)
+      )
+    ).toBe("12 themes across all 80 of your topics")
+  })
+
+  it("softens to a sample when coverage was clipped", () => {
+    expect(
+      coveragePhrase(
+        reportWith(
+          { subjectsInThemes: 5000, totalSubjects: 18300, clipped: true },
+          30
+        )
+      )
+    ).toBe("30 themes across a 5,000-topic sample of your 18,300 topics")
+  })
+
+  it("reports partial coverage honestly", () => {
+    expect(
+      coveragePhrase(
+        reportWith({ subjectsInThemes: 84, totalSubjects: 102 }, 8)
+      )
+    ).toBe("8 themes covering 84 of 102 topics")
+  })
+
+  it("is empty when there's nothing trustworthy to say", () => {
+    // No themes, or no coverage data (legacy report).
+    expect(
+      coveragePhrase(reportWith({ subjectsInThemes: 0, totalSubjects: 0 }, 5))
+    ).toBe("")
+    expect(
+      coveragePhrase(reportWith({ subjectsInThemes: 80, totalSubjects: 80 }, 0))
+    ).toBe("")
+  })
+})
+
+describe("recencyLabel", () => {
+  it("maps emerging/core and ignores anything else", () => {
+    expect(recencyLabel("emerging")).toBe("Emerging")
+    expect(recencyLabel("core")).toBe("Core")
+    expect(recencyLabel("")).toBe("")
+    expect(recencyLabel(undefined)).toBe("")
+    expect(recencyLabel("steady")).toBe("")
   })
 })

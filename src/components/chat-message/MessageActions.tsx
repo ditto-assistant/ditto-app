@@ -6,6 +6,7 @@ import {
   EllipsisVertical,
   Flag,
   Loader2,
+  Pencil,
   ThumbsDown,
   ThumbsUp,
   Trash,
@@ -23,17 +24,21 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { useBookmarkContext } from "@/contexts/BookmarkContext"
+import { msg, T, useT } from "@/i18n"
 import { usePairFeedback } from "@/hooks/usePairFeedback"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
 import FeedbackFlagDialog from "./FeedbackFlagDialog"
 
 interface MessageActionsProps {
   isUser: boolean
   pairID: string
+  /** Immutable canonical KG of the rendered source pair. */
+  kgID?: string
   hideActions: {
     delete?: boolean
     feedback?: boolean
@@ -45,31 +50,49 @@ interface MessageActionsProps {
   initialFeedbackComment?: string
   onCopy: () => Promise<boolean>
   onDelete: () => void
+  /** Whether the signed-in actor may delete this pair. */
+  canDelete?: boolean
+  /**
+   * Only true for the latest user pair in the active thread — restricts the
+   * Edit action so users can't edit older turns out of order.
+   */
+  canEdit?: boolean
+  onEdit?: () => void
 }
 
 const MessageActions: Component<MessageActionsProps> = (props) => {
+  const t = useT()
+  // On a read-only graph (a subscribed/viewer graph you don't own) the memories
+  // belong to someone else — hide write actions (delete, feedback) so you can't
+  // mutate another user's graph. The backend is the real enforcement; this hides
+  // the affordance + the misleading optimistic "deleted" on a no-op cross-user call.
+  const isWritable = useSelectedKgWritable()
   const [copied, setCopied] = createSignal(false)
   const [flagDialogOpen, setFlagDialogOpen] = createSignal(false)
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
 
   // Show toast with option to add comment after feedback is submitted
   const showFeedbackToast = (type: FeedbackType) => {
+    const sourceKgID = props.kgID
     const isLike = type === "like"
     let toastId: string | number | undefined
     toastId = toast.success(
-      isLike ? "Thanks for the thumbs up!" : "Thanks for the thumbs down!",
+      isLike
+        ? t(msg("Thanks for the thumbs up!"))
+        : t(msg("Thanks for the thumbs down!")),
       {
         duration: 5000,
         dismissible: true,
         action: {
-          label: "Add comment",
+          label: t(msg("Add comment")),
           onClick: (event) => {
             event.preventDefault()
             event.stopPropagation()
             if (toastId !== undefined) {
               toast.dismiss(toastId)
             }
-            openFeedbackCommentDialog(props.pairID, type)
+            if (sourceKgID === undefined) return
+            openFeedbackCommentDialog(props.pairID, type, sourceKgID)
           },
         },
       }
@@ -79,6 +102,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   // Use feedback hook with initial data from conversations endpoint
   const feedback = usePairFeedback({
     pairId: props.pairID,
+    kgID: props.kgID,
     initialFeedbackType: props.initialFeedbackType,
     initialFeedbackComment: props.initialFeedbackComment,
     onFeedbackSubmitted: showFeedbackToast,
@@ -114,6 +138,12 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     }
   }
 
+  const handleEditClick = () => {
+    triggerLightHaptic()
+    track("conversation", { action: "edit" })
+    props.onEdit?.()
+  }
+
   const handleFeedbackClick = (type: FeedbackType) => {
     triggerLightHaptic()
     feedback.toggleFeedback(type)
@@ -126,7 +156,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     const success = await feedback.submitFlag(reason, details)
     if (success) {
       setFlagDialogOpen(false)
-      toast.success("Report submitted. Thank you.")
+      toast.success(t(msg("Report submitted. Thank you.")))
     }
     return success
   }
@@ -155,15 +185,33 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           size="icon"
           class="h-8 w-8 text-foreground/70 hover:bg-background/20"
           onClick={handleCopy}
-          aria-label={copied() ? "Copied!" : "Copy message"}
+          aria-label={copied() ? t(msg("Copied!")) : t(msg("Copy message"))}
         >
           <Show when={copied()} fallback={<Copy class="h-5 w-5" />}>
             <Check class="h-5 w-5 text-green-500" />
           </Show>
         </Button>
 
+        {/* Edit button - only for the latest user message pair. Starts a
+            transactional composer state; deletion is deferred until Submit so
+            Cancel leaves the original pair untouched. */}
+        <Show when={props.isUser && props.canEdit && isWritable()}>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-11 w-11 text-foreground/70 hover:bg-background/20 sm:h-8 sm:w-8"
+            onClick={handleEditClick}
+            disabled={props.isOptimistic}
+            aria-label={t(msg("Edit message"))}
+          >
+            <Pencil class="h-5 w-5" />
+          </Button>
+        </Show>
+
         {/* Feedback buttons - only for assistant messages, inline for quick access */}
-        <Show when={!props.isUser && !props.hideActions.feedback}>
+        <Show
+          when={!props.isUser && !props.hideActions.feedback && isWritable()}
+        >
           <Button
             variant="ghost"
             size="icon"
@@ -176,8 +224,8 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             disabled={props.isOptimistic || feedback.isSubmitting()}
             aria-label={
               feedback.feedbackType() === "like"
-                ? "Remove like"
-                : "Like response"
+                ? t(msg("Remove like"))
+                : t(msg("Like response"))
             }
           >
             <ThumbsUp
@@ -199,8 +247,8 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             disabled={props.isOptimistic || feedback.isSubmitting()}
             aria-label={
               feedback.feedbackType() === "dislike"
-                ? "Remove dislike"
-                : "Dislike response"
+                ? t(msg("Remove dislike"))
+                : t(msg("Dislike response"))
             }
           >
             <ThumbsDown
@@ -222,7 +270,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               setFlagDialogOpen(true)
             }}
             disabled={props.isOptimistic || feedback.isSubmitting()}
-            aria-label="Report response"
+            aria-label={t(msg("Report response"))}
           >
             <Flag class="h-5 w-5" />
           </Button>
@@ -236,7 +284,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             size="icon"
             class="h-8 w-8 text-foreground/70 hover:bg-background/20"
             disabled={props.isOptimistic}
-            aria-label="More actions"
+            aria-label={t(msg("More actions"))}
           >
             <EllipsisVertical class="h-5 w-5" />
           </DropdownMenuTrigger>
@@ -266,7 +314,11 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                   <Loader2 class="h-4 w-4 animate-spin" />
                 </Show>
                 <span>
-                  {isThisPlaying() ? "Pause read aloud" : "Read aloud"}
+                  {isThisPlaying() ? (
+                    <T>Pause read aloud</T>
+                  ) : (
+                    <T>Read aloud</T>
+                  )}
                 </span>
               </DropdownMenuItem>
             </Show>
@@ -286,10 +338,18 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               >
                 <BookmarkCheck class="h-4 w-4 text-amber-500 fill-current" />
               </Show>
-              <span>{isBookmarked() ? "Remove bookmark" : "Bookmark"}</span>
+              <span>
+                {isBookmarked() ? <T>Remove bookmark</T> : <T>Bookmark</T>}
+              </span>
             </DropdownMenuItem>
 
-            <Show when={!props.hideActions.delete}>
+            <Show
+              when={
+                !props.hideActions.delete &&
+                props.canDelete !== false &&
+                isWritable()
+              }
+            >
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"
@@ -302,7 +362,9 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                 }}
               >
                 <Trash class="h-4 w-4" />
-                <span>Delete</span>
+                <span>
+                  <T>Delete</T>
+                </span>
               </DropdownMenuItem>
             </Show>
           </DropdownMenuContent>

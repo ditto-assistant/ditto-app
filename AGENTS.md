@@ -1,5 +1,578 @@
-# Ditto App — Agent Rules
+# Ditto App - Development Guide
 
-See [CLAUDE.md](./CLAUDE.md) for the full development guide.
+## Graphs & Companies — GLOSSARY (read this first)
+
+The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
+
+- **graph** = a backend `apps` row `kind='graph'` (an _app_ is `kind='app'`).
+  "Dedicated graph", "company graph", "app graph" are all graphs with different
+  owners. The FE type is `AppResponse` (`appID`, `name`, `kind`, `parentAppID`);
+  a company's graphs use `CompanyGraph` (`appID`, `kgID`, `role`, `isMain`).
+- **kg_id** = the backend graph id `app_<appID>_<ownerUid>` ("" / `main` = the
+  user's main memory). The ACTIVE graph kg is `useActiveGraphKgID()`; pass it as
+  the v5 `?graph=` param (NOT the alias).
+- **company** owns graphs via the backend `resource_acl` (graph→company role).
+  Members inherit the company's role; **Viewer** reads (+ can mint read-only
+  keys), **Editor** reads & writes (+ read-write keys), **Admin/Owner** manage.
+  `Company.role` is the caller's role; `kind` is 'company' vs 'personal'.
+- **graph key** = a CI/agent MCP key scoped to one graph (mint/list/revoke/
+  threads); a Viewer-minted key is read-only.
+- **sharing UI** = General access (Private/Friends/Public) + a **Company access**
+  row (share with a company at a role) — Google-Docs style.
+
+### FE file INDEX (graph + company system)
+
+- API: `src/api/companies.ts` (companies, invite links, join, `joinLinkFor`,
+  company graphs), `src/api/appStore.ts` (graphs, graph keys + threads, graph
+  shares, transfers, `createDedicatedGraph`/`listCompanyGraphs`/`shareGraph`),
+  `src/api/accessibleKnowledgeGraphs.ts`, `src/api/knowledgeGraphs.ts` (sharing
+  settings + friend shares).
+- Hooks: `src/hooks/useCompanies.ts`, `src/hooks/useAppStore.ts`
+  (`useGraphs`/`useCompanyGraphs`/`useProvisionCompanyGraph`/`useMintGraphKey`/
+  `useGraphShares`/`useShareGraph`), `src/hooks/useAccessibleKnowledgeGraphs.ts`,
+  `src/hooks/useActiveGraph.ts` (`useActiveGraphKgID`).
+- UI: `src/components/modals/Settings/CompaniesTabContent.tsx` (members, invite
+  links, **Graphs** subsection, transfers), `DedicatedGraphsSection.tsx` (create/
+  keys/threads/transfer/promote), `KnowledgeGraphsTabContent.tsx`
+  (`GraphSharingPanel` + `CompanyAccessManager`), `GraphKeyThreadEditor.tsx`,
+  `CompanyInviteAccept.tsx` (`/companies/join/:token`).
+
+## Essential Commands
+
+- Build: `bun run build`
+- Dev server: assume the user is running their dev server already
+- Lint: `bun run lint` (oxlint)
+- Fix linting: `bun run lint:fix` (oxlint --fix)
+- Format: `bun run format` (oxfmt)
+- Format check: `bun run format:check` (oxfmt --check)
+- Create release notes: Use the `/release-notes` slash command
+
+## PR Preview Backend Pinning
+
+Firebase PR previews read the backend selection from the PR title. Add a
+bracketed marker to choose the backend compiled into the staging build:
+
+- `[backend:qa]` or `[backend=qa]` — the QA lane, same as no marker
+- `[backend:prod]`
+- `[backend:staging]` — also the QA lane (lane 1). It used to mean lane 4; pin
+  `[backend:staging-4]` if you actually want that lane.
+- `[backend:staging-1]` through `[backend:staging-16]`
+- `[backend:feature/my-branch]` for an existing branch in the backend repository
+
+**A PR with no marker builds against the QA lane (`qa` = compatibility lane 1,
+`https://staging-api.heyditto.ai`), not production**, so that every preview
+can mint test-account logins: previewctl runs each compatibility lane in preview
+mode, which is what exposes the backend's preview-test-account endpoint.
+Production refuses the reserved email domain, so `[backend:prod]` previews still
+get no accounts. A no-marker preview therefore cannot write to production data;
+pin `[backend:prod]` when you specifically need live production.
+
+The QA lane is shared by every unpinned preview, so the workflow never links it
+to a preview URL (linking rewrites `APP_BASE_URL` and restarts the lane). App
+links the backend generates during QA — share links, emails — point at
+`staging.heyditto.ai`. Pin a backend branch when that matters. If the lane is
+not serving, an unpinned preview falls back to production with minting off and
+says so in the job summary; an explicitly pinned lane fails the build instead of
+silently switching to production.
+
+**The QA lane is canonical staging, so treat it as shared property.** Lane 1 is
+the default `backend_hostname` for both backend staging workflows, which is why
+it is the QA lane: whoever deploys staging by default keeps unpinned previews
+current. It follows that it serves whatever was last deployed there — check the
+commit printed in the sticky test-accounts comment before trusting a QA result,
+and redeploy it from backend `main` (`Deploy to Staging` with the default
+`backend_hostname=staging-api.heyditto.ai`) rather than parking an unrelated
+branch on it. `[backend:staging-1]` names the same host as `[backend:qa]`; the
+workflow therefore skips `link` for both spellings so no single PR can
+repoint the lane's `APP_BASE_URL`.
+
+**Refresh it by hand, not on a schedule or per merge.** `previewctl` only
+preserves a lane's database when the _same_ commit is redeployed
+(`refresh_build`); any new commit restores a fresh snapshot and drops
+provisioning for every open PR, so an automatic refresh would wipe QA accounts
+out from under whoever is mid-session. The sticky comment prints the commit the
+lane is serving, so drift is visible where you read the credentials.
+
+A branch marker provisions `https://pr-N-api.heyditto.ai` on prod-2 with its own
+database cloned from a recent validated production-replica snapshot. Cloudflare
+DNS is managed through Terraform. The workflow builds the frontend against
+that URL, publishes Firebase, then links the backend to the frontend preview.
+Retagging redeploys; closing the frontend PR cleans up its backend and database.
+After another backend push, rerun this frontend's preview workflow. A retry at
+the same backend commit preserves its healthy database. Staging aliases remain
+compatibility targets; new branch previews do not consume a fixed staging slot.
+
+Invalid markers fail the preview build. Pinned builds make the Dev settings tab
+read-only; unpinned local/staging builds keep the Dev tab backend selector
+unlocked.
+
+### Preview database contents
+
+A branch preview's database is by default **trimmed**: the production snapshot
+reduced to the allowlisted tester accounts (every `@omniaura.ai` user plus the
+addresses staff list in Backroom) and all of their data. Ordinary users' data
+never reaches a preview host, and the smaller template provisions faster. Add
+`[db:full]` (or `[database:full]`) to the PR title when a test genuinely needs
+the complete production clone — rehearsing a migration against real data is the
+canonical case. Compatibility lanes (`staging-api*.heyditto.ai`, including the
+default QA lane) always carry the full clone. The job summary and the sticky
+test-account comment state which database the preview received.
+
+### Preview test accounts
+
+Every preview on a non-production backend — the default QA lane, an explicit
+staging lane, or a branch preview — mints deterministic QA logins so an agent
+can sign in with email + password and test the PR itself. The roster is maintained in
+Backroom (Preview accounts) and served by every preview-mode backend at
+`GET /api/v2/preview-test-accounts/roster`; the workflow mints whatever that
+returns. When the backend serves no roster (an older branch, or a lane outside
+preview mode) it falls back to the checked-in `scripts/preview-test-accounts.json`
+(free, spark, strong and hero accounts, some with a zero or large balance, some
+pre-seeded with fake memories). The sticky comment names which source was used. The
+workflow creates one Firebase user per entry as `pr<N>-<handle>@preview-test.heyditto.ai`
+with uid `preview-pr<N>-<handle>`, then signs in as each user and calls the
+backend's preview-only `POST /api/v2/users/{uid}/preview-test-account` to set
+the tier, balance and memories. The per-PR password and the account table are
+posted in a sticky PR comment starting with `<!-- preview-test-accounts -->`;
+read it with `gh pr view <N> --comments` or `gh api`. The password is derived
+from the `PREVIEW_TEST_ACCOUNT_SECRET` repository secret and is never stored.
+
+Override the roster for one PR with a body block such as
+`<!-- preview-accounts {"accounts":[{"handle":"qa","planTier":"hero","memories":true}]} -->`
+or disable minting with `<!-- preview-accounts none -->`, then edit the title to
+retrigger the preview. `handle` is lowercase kebab-case; `planTier` is free,
+spark, strong or hero; `balanceTokens` is an absolute balance; `memories` is
+`true` or `{"seed": 101, "count": 24}` (max 200). Accounts are deleted from
+Firebase when the PR closes. The backend refuses this email domain on
+production, and the endpoint is a 404 outside preview-mode runtimes, so a
+backend branch without the endpoint still gets Firebase logins but reports
+"backend lacks endpoint" in the comment.
+
+On the shared QA lane the Firebase identities are per-PR but the database is
+not: redeploying the lane restores a fresh snapshot, which drops the plan tier,
+balance and seeded memories and leaves plain free users behind. Edit the PR
+title to retrigger the preview and they are provisioned again — minting is
+idempotent. The sticky comment names the lane and the backend commit it was
+serving, so you can tell what you actually tested against.
+
+`PLAYWRIGHT_BASE_URL=<preview url> VITE_TEST_EMAIL=... VITE_TEST_PASSWORD=...
+bun run test:login` drives a real browser login against a preview.
+
+For a local backend (`just local` in the backend repo, which enables the same
+endpoint under `DITTO_ENV=local`), `bun run test-accounts:local` mints the
+roster as `local-<user>-<handle>@preview-test.heyditto.ai` using your gcloud
+login and the dev Firebase key from `.env.development.local`, and prints the
+password; `bun scripts/manage-preview-test-accounts.ts destroy --local`
+removes them.
+
+### Backend-only previews
+
+A backend PR with no frontend PR of its own gets a `be-<backend PR>` lane on
+prod-2 — the same coordinator, snapshot-restored database and Terraform DNS as
+a `pr-N` preview, minus the Firebase build. Hosts are
+`https://be-N-api.heyditto.ai` and `https://be-N-share.heyditto.ai`; nothing is
+linked, because there is no frontend to link.
+
+QA drives it from the staging frontend. `staging-app.heyditto.ai` is a
+Cloudflare-proxied CNAME to Firebase (`ditto-app-dev.web.app`, see infra
+`terraform/envs/gcp-frontend`) serving an **unpinned** build, so
+`src/lib/apiBase.ts` reads `?apiBase=` at boot and accepts `pr-N-api` and
+`be-N-api` hosts as overrides. Open
+
+    https://staging-app.heyditto.ai/login?apiBase=https://be-N-api.heyditto.ai
+
+**with the query on the first load**: the app stores the choice in that
+origin's localStorage and keeps talking to `be-N` until you open the staging
+frontend with `?apiBase=prod` (or another backend). `app.heyditto.ai` is a
+separate origin, so a preview override never leaks into it.
+
+Provision from this repository (self-hosted runner, same `DITTOBOX_*` SSH
+secrets as the PR preview flow):
+
+    gh workflow run backend-preview.yml -R ditto-assistant/ditto-app \
+      -f action=deploy -f backend_pr=<N> -f branch=<backend branch> [-f sha=<commit>]
+    gh workflow run backend-preview.yml -R ditto-assistant/ditto-app \
+      -f action=destroy -f backend_pr=<N>
+
+or send `repository_dispatch` type `backend-preview` with
+`client_payload: {action, backend_pr, branch, sha}`. The workflow runs
+`scripts/manage-preview-backend.ts deploy --kind backend` (request
+`{action, kind: "backend", pr, branch, sha}` to previewctl), then
+`scripts/manage-preview-test-accounts.ts seed` with `PREVIEW_SCOPE=be<N>`:
+accounts are `be<N>-<handle>@preview-test.heyditto.ai` with uid
+`preview-be<N>-<handle>` and a password derived from
+`PREVIEW_TEST_ACCOUNT_SECRET` + `be<N>`, so they never collide with frontend PR
+`N`. The default roster is used (there is no frontend PR body to override it).
+
+The sticky `<!-- preview-test-accounts -->` comment is posted on the **backend**
+PR using `BACKEND_REPO_COMMENT_TOKEN` — a fine-grained PAT (or GitHub App
+token) on `ditto-assistant/backend` with _Pull requests: write_. If that secret
+is missing or cannot write the PR, the same markdown lands in the job summary
+(password redacted) and in the `preview-test-accounts-be-N` artifact (full
+text). `destroy` removes the lane and the Firebase users for scope `be<N>`.
+Concurrency is per backend PR, and a redeploy at the same backend commit keeps
+its database, as with `pr-N`.
+
+## Project Structure
+
+- **src/api/**: API client code and external service integrations
+  - API endpoints with Zod validation (e.g., `services.ts`, `getBalance.ts`)
+  - Result type pattern for error handling
+- **src/components/**: Reusable UI components, organized by function
+- **src/components/ui/**: Low-level, generic UI components (buttons, modals, etc.)
+- **src/control/**: Core application logic, agent functionality, and flow controllers
+- **src/control/templates/**: Templates used for different agent capabilities
+- **src/hooks/**: Custom React hooks for shared functionality
+  - Data fetching hooks with React Query
+  - Pagination hooks (e.g., `useServices.tsx`)
+- **src/screens/**: Top-level page components
+- **src/styles/**: Global CSS, variables, and platform-specific styling
+- **src/types/**: TypeScript type definitions
+- **src/utils/**: Utility functions and helpers
+
+## Key Files & Components
+
+- **src/App.tsx**: Main application component with router configuration
+- **src/components/ChatFeed.tsx**: Main conversation display component
+- **src/components/ComposeModal.tsx**: Modal for composing longer messages
+- **src/components/SendMessage.jsx**: Primary user input component
+- **src/components/ui/modals/Modal.tsx**: Core resizable modal component with tab support, draggable and resizable windows
+- **src/hooks/useModal.tsx**: Central hook for managing modal state throughout the app
+- **src/control/agent.js**: Core agent logic and orchestration
+- **src/hooks/useConversationHistory.tsx**: Manages conversation state and history
+- **src/firebaseConfig.js**: Firebase configuration and initialization
+- **src/styles/variables.css**: Global CSS variables for consistent theming
+
+## React Patterns
+
+- **Context Providers**: Used for global state (e.g., ComposeProvider, AuthProvider)
+- **Custom Hooks**: Encapsulate complex logic and state management
+- **Functional Components**: All components use functional style with hooks
+- **Modal System**:
+  - Centralized modal management via useModal hook
+  - Modals are tracked by ID in a global state system
+  - Modal windows automatically close when not needed, avoiding state persistence issues
+- **Component Composition**: UI built through composition of smaller components
+
+## Adding a Settings tab
+
+A Settings tab is wired in **five** places — miss any one and you get subtle,
+silent breakage (e.g. the nav highlights the tab and the title updates, but the
+panel renders the wrong/`general` content):
+
+1. `src/hooks/useHomeScreen.ts` — add the id to the `SettingsSurfaceTab` union
+   **and** to the `normalizeSettingsSurfaceTab` switch (deep links break
+   otherwise).
+2. `src/components/modals/Settings/settingsNav.tsx` — add the nav item (`id`,
+   `label`, optional `pageTitle`, `icon`).
+3. `src/components/modals/Settings/Settings.tsx` — **two** edits in this file:
+   - the `tabContent()` `switch` (returns the component), **and**
+   - the render `<Switch>` with an explicit `<Match when={settingsSurfaceTab() === "<id>"}>`.
+     This `<Match>` block is the easy one to forget: without it the tab falls
+     through to `fallback={content.tabContent("general")}` and silently shows
+     Account.
+4. If the tab is gated (only some users see it), filter it out of the nav list
+   passed to `<For>` (see the `partner` gate via `visibleNavItems`), and have
+   the tab content also guard itself so a deep link can't bypass the nav.
+5. `src/capabilities/prose.ts` — add an `AuthoredSettingsTab` entry with the
+   same `tab` id (summary, category, example queries). CI
+   (`capabilities:check`) fails if a Settings tab has no prose entry.
+   Regenerate the manifest with `capabilities:build`, then copy it to the
+   backend (`pkg/capabilities/manifest.json`) — see that package's SYNC
+   PROCEDURE; there is no automated cross-repo sync.
+
+## State Management Patterns
+
+### Don't Merge Distinct Boolean States
+
+When two boolean conditions seem similar but have different sources or semantics, keep them as separate signals. Merging them into one boolean can hide important state distinctions.
+
+**Example**: Stream status tracking in `SendMessage.tsx`
+
+```typescript
+// ❌ Bad: One boolean hides important distinction
+const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
+// Problem: Can't tell if THIS device is streaming (has SSE) vs detected via polling
+
+// ✅ Good: Separate states for different sources
+const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false) // THIS device has SSE
+const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false) // UI loading state
+
+// Now query can stay enabled for polling when !isLocalStreamActive
+// even while isWaitingForResponse is true (detected stream from other device)
+enabled: !!authUser()?.uid && !isLocalStreamActive()
+```
+
+**When to split states**:
+
+- Different sources (local action vs polling vs SSE)
+- Different lifecycles (one resets on completion, other resets on navigation)
+- Different consumers need different behaviors based on the distinction
+
+## Solid Query
+
+### Background refresh stability
+
+Follow [the UI stability CI contracts](docs/ui-stability-ci.md) when changing
+query-backed UI. A pending guard alone does not prove reset stability: a
+successful render-time resource read can register an ancestor Suspense owner
+before a later reset. Preserve same-scope settled DOM/drafts through refreshes,
+but clear retained state on identity/access changes and adopt authoritative
+empty results. Test the real pending and settled transitions. CI also runs
+mutation checks against these contracts; refactors must update their exact
+source anchors and detectors rather than skipping them.
+
+- **Suspense by default**: Unlike React Query, Solid Query suspends automatically when `.data` is read while the query is pending, inside any reactive render-tracking scope (component body, `createMemo`, JSX expression, or a derived accessor called from one). The throw propagates to the **nearest enclosing `<Suspense>`** and replaces that whole subtree with its fallback. Our nearest boundary for almost every surface (TopBar, sidebar, ChatFeed, SendMessage, modals, settings) is the high-level `FullApp` `AppSkeleton` — so one unguarded read blanks the entire app. Always guard:
+
+  ```typescript
+  // ❌ Reads query.data while pending → suspends → whole app shows AppSkeleton
+  const value = createMemo(() => query.data?.property ?? fallback)
+
+  // ✅ Guard with success/pending state before touching .data
+  const value = createMemo(() =>
+    query.isSuccess ? (query.data?.property ?? fallback) : fallback
+  )
+  ```
+
+- **`fallback` does NOT prevent suspense.** `useDittoQuery`'s `fallback` only substitutes on fetch/validation error or HTTP 204 — during the initial pending state `.data` is still `undefined` and the read still suspends. Optional chaining (`data?.x`) does not help either; the suspense fires on the `.data` read itself. The only things that prevent suspension are: an `isPending` guard that returns before `.data`, an `isSuccess` / `status === "success"` branch, `placeholderData`/`initialData` (data is defined from first render), or an intentional inner `<Suspense>` that isolates the region.
+- **`fallback` also masks errors.** Because `fallback` makes the query resolve _successfully_ with the fallback value on error, `query.isError` never fires — a failed fetch is indistinguishable from an empty result. Keep `fallback` for trivial/scalar surfaces where empty-on-error is acceptable (badge counts, avatars). **Omit it on content surfaces that should show an error state**, then render an explicit `<Switch>` (`error → loading → empty → content`) or an inner `<Suspense>` + `<ErrorBoundary>`. Gate the error branch on "nothing to show" (`isError && empty`) so a failed _background_ poll doesn't blow away an already-rendered list. Example: `src/components/agent-tasks/AgentJobsList.tsx` (`CombinedListView`).
+- **`isLoading` alone is NOT a data-availability guard — use `isPending` or `isSuccess`.** We use `PersistQueryClientProvider`, so a query rehydrated from the persist cache (or one just after a re-key) is `status:"pending"` with `fetchStatus:"idle"`: `isLoading` is **false** because TanStack defines it as `isFetching && isPending`, but `.data` is still `undefined`, so reading it **still suspends**. A guard like `query.isLoading ? fallback : query.data` therefore leaks the idle-pending case straight to the nearest boundary. Guard no-data reads with `isPending`, or read `.data` only inside `isSuccess` / `status === "success"`. `isLoading || isPending` is safe but redundant; do not use it as the documented pattern. This was the root cause of the #1845 app-wide remount cascade: many always-mounted shell readers (RegionGate via `useRegionStatus`, `useActiveGraphKgID`, `useWhatsNew`, the avatar/greeting/staff/Hero memos) guarded only on `isLoading`, so on a fresh surface transition their idle-pending reads each suspended the app-root `AppSkeleton` and remounted the whole shell.
+- **Reads in event handlers / `createEffect` / `onMount` never suspend** — suspense only triggers during render tracking. Don't add guards there.
+- **No destructuring**: Query results are proxies. Access properties directly on the query object (`query.data`, not `const { data } = query`).
+- See `.claude/skills/solidjs-patterns/solid-query.md` for full patterns.
+
+### Guard at the source: derived accessors are the worst landmine
+
+A hook that returns a **derived accessor reading `.data`** (e.g. `const status = () => q.data ?? EMPTY`, or `syncedAt: () => q.data?.syncedAt ?? 0`) suspends at the **consumer's** call site, inheriting whatever boundary the consumer sits under. The consumer can't see the hazard. **Fix it once, inside the hook**, so every consumer is safe:
+
+```typescript
+// ❌ Hidden landmine — suspends wherever a consumer calls status() during render
+const status = () => statusQuery.data ?? EMPTY
+
+// ✅ Guard inside the hook; consumers stay simple and safe
+const status = () =>
+  statusQuery.isPending ? EMPTY : (statusQuery.data ?? EMPTY)
+```
+
+Any hook exposing `data`, a derived accessor over `.data`, or a `get`-property over `.data` must guard internally with `isPending` or read only in an `isSuccess` branch. Hooks already hardened this way (use as reference): `useAIDataConsent`, `useUserAvatar`, `useModelsSync`, `useTermsOfService`, `useRunningJobCount` (in `useAgentJobs`), plus `useSubjectGraph`, `useTopSubjects`, `useMemorySearch`. When you guard a derived accessor, return the **same** value the accessor already yields for the empty case (`[]`, `0`, `""`, `null`, `EMPTY_*`) — that keeps behavior identical, swapping only "suspend" for "show the empty state briefly."
+
+### Every top-level surface MUST own its `<Suspense>` boundary (defense-in-depth)
+
+"Guard at the source" is necessary but **not sufficient by itself** — it demands perfect discipline across every shared hook forever, and a single unguarded `.data` read on a hot path silently regresses the **whole app**. This is not hypothetical: the app-wide scroll-reset + focus-loss bug was fixed and then **reintroduced 17 minutes later** by an unrelated "QA remediations" commit. The durable defense is structural, not vigilance.
+
+- The authenticated app has ONE app-wide `<Suspense fallback={<AppSkeleton/>}>` at `FullApp.tsx`. If that boundary is the **nearest** one when any descendant suspends, the entire shell — **including `#main-content`** — is detached and remounted. A remount is the _only_ thing that loses **scroll position AND input focus simultaneously, across every surface at once**. Symptom: scroll jumps to top and the focused `<input>`/textarea blurs — on Files, Settings, Memories, and chat — and it's **intermittent** because only a _cold_ query (first load / gc eviction / invalidate-to-pending) suspends; warm queries don't. That intermittency is why it's so hard to repro and keeps "coming back."
+- Therefore **every top-level surface in `ChatFeed`'s `<Switch>` must be wrapped in its own inner `<Suspense fallback={<…Skeleton/>}>`** (`FilesSkeleton`/`AgentTasksSkeleton`/`MemoriesSkeleton` in `src/components/skeletons/SurfaceSkeletons.tsx`; Settings gets its boundary via `LazyShow`). This bounds the blast radius: a cold read can blank at most that one surface, never the shell. **The app-wide boundary must never be the nearest boundary for surface content.**
+- Keep **always-visible chrome that holds focus or scroll OUTSIDE the inner boundary.** The chat composer (`SendMessage`) lives outside the message-list `<Suspense>`, so a conversation re-suspend repaints only the messages and never tears down the focused textarea.
+- Fallbacks must be **real wireframe skeletons that reuse the surface's layout classes** (`main-surface-*`), not blank `<div>`s — same pattern as `AppSkeleton`/`ConversationSkeleton`, so the loading→loaded transition has no layout shift.
+
+**Pre-merge invariant check (do this for any change to a Suspense boundary, how a surface mounts, or a query key on a shared/always-mounted path):** confirm `#main-content` is **never removed** while navigating between surfaces, switching graphs (`?graph=`), or typing into a settings input on a cold cache. This is automated in two layers — you should rarely need a manual observer:
+
+- **Dev/simulator builds install the observer for you**: `src/lib/devMainContentGuard.ts` (wired in `FullApp.tsx` `onMount`, dev/simulator only, tree-shaken from production) logs `[REGRESSION] #main-content remounted` with the pending query keys that suspended. If you see that log without a route change, a descendant is suspending the app-wide boundary: find the unguarded `.data` read (or the query that re-keyed/reset into `pending`) and either guard it at the source or add the missing inner `<Suspense>`.
+- **CI enforces it**: `bun run test:simulator-stability` includes `mobile-drawer-cold-settings-keeps-main-content` (cold cache + mobile drawer + Settings tabs — the exact iOS regression path from #2078's follow-up) plus desktop scroll/focus scenarios, all asserting zero `#main-content` removals.
+
+**Lint enforces the read-level guards** (`scripts/lint/ditto-solid-query-plugin.mjs`, all `"error"` in `.oxlintrc.json`):
+
+- `ditto-solid-query/require-guarded-query-data` — derived accessors reading `.data` need `isPending`/`isSuccess` guards.
+- `ditto-solid-query/require-guarded-jsx-query-data` — `.data` reads in JSX need a guard in the same component; flags `isLoading`-as-guard with a dedicated message (the #1845 landmine).
+- `ditto-solid-query/no-static-accessor-query-key` — accessor-parameterized hooks must use function-form `queryKey`/`url` so keys track the accessor (the useGraphShares class of bug).
+- `ditto-solid-query/no-query-result-destructure` — query proxies must not be destructured.
+
+### useDittoQuery - Preferred Pattern for Data Fetching
+
+Use `useDittoQuery` from `@/lib/useDittoQuery` for all new data fetching hooks. It's a thin wrapper around `useQuery` that eliminates boilerplate:
+
+**Features:**
+
+- Auto-disabled until user is authenticated (configurable via `requiresAuth: false`)
+- Automatic userId in query key for cache isolation
+- Built-in Zod validation with type inference from schema
+- Uses `fetchWithDittoHeaders` for consistent auth headers
+
+**Basic Usage:**
+
+```typescript
+import { useDittoQuery } from "@/lib/useDittoQuery"
+import { UserSchema } from "@/api/getUser"
+
+export function useUser() {
+  return useDittoQuery({
+    queryKey: "user",
+    url: (userId) => `/api/v2/users/${userId}`,
+    schema: UserSchema,
+    staleTime: 10 * 60 * 1000,
+  })
+}
+```
+
+**Public Endpoint (No Auth):**
+
+```typescript
+export function useSubscriptionTiers() {
+  return useDittoQuery({
+    queryKey: "subscriptionTiers",
+    url: "/api/v2/subscriptions",
+    schema: SubscriptionResponseSchema,
+    requiresAuth: false,
+  })
+}
+```
+
+**With Custom Enabled Logic:**
+
+```typescript
+export function useMemorySearch(searchTerm: Accessor<string>) {
+  return useDittoQuery({
+    queryKey: ["memory-search", searchTerm()],
+    url: (userId) =>
+      `/api/v2/users/${userId}/memories/search?q=${encodeURIComponent(searchTerm())}`,
+    schema: MemorySearchResultSchema,
+    enabled: () => searchTerm().length >= 3,
+    fallback: { results: [], total: 0 },
+  })
+}
+```
+
+**Options Reference:**
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `queryKey` | `string \| unknown[]` | required | Cache key (userId auto-appended if auth required) |
+| `url` | `string \| (userId) => string` | required | API endpoint (relative paths prefixed with BASE_URL) |
+| `schema` | `ZodSchema` | required | Response validation schema |
+| `requiresAuth` | `boolean` | `true` | Whether to require authentication |
+| `enabled` | `boolean \| Accessor<boolean>` | auto | Additional enable condition |
+| `fallback` | `TData` | - | Value to return on validation failure |
+| `staleTime`, `gcTime`, etc. | - | - | Standard solid-query options |
+
+### Query Hook Decision Tree
+
+Use this to pick the right hook for any data-fetching need:
+
+```
+Is the data paginated / infinite scroll?
+├── Yes → createPaginatedQuery() from @/hooks/utils/queryHelpers
+│          (handles cursor-based pagination automatically)
+└── No → Is data from a Ditto API endpoint?
+         ├── Yes → useDittoQuery() — handles auth, Zod validation, userId in key
+         │         Does the data have a safe "empty" fallback?
+         │         ├── Yes → Add fallback: [] / fallback: null
+         │         │         (data is T[], never undefined — no null-check needed)
+         │         └── No  → Omit fallback
+         │                   (data is T | undefined — guard with isLoading)
+         └── No  → useQuery() directly from @tanstack/solid-query
+                   (e.g., browser APIs, third-party endpoints, custom fetchers)
+```
+
+**Mutation (write operations):** always use `createMutation()` — never use `useQuery` with POST/PUT.
+
+**Quick reference:**
+
+| Scenario                           | Hook                                                   |
+| ---------------------------------- | ------------------------------------------------------ |
+| Authenticated GET with Zod schema  | `useDittoQuery({ requiresAuth: true })`                |
+| Public GET with Zod schema         | `useDittoQuery({ requiresAuth: false })`               |
+| Conditional query (search, filter) | `useDittoQuery({ enabled: () => term().length >= 3 })` |
+| Paginated list (load more)         | `createPaginatedQuery()`                               |
+| Custom fetch / browser API         | `useQuery()` directly                                  |
+| POST / PUT / DELETE                | `createMutation()`                                     |
+
+**Fallback guidance:**
+
+```typescript
+// ✅ Use fallback for list/collection endpoints — prevents undefined juggling
+const bookmarks = useDittoQuery({ ..., schema: BookmarkArraySchema, fallback: [] })
+bookmarks.data // Bookmark[] — always an array
+
+// ✅ Omit fallback for single-entity endpoints — undefined signals "not loaded yet"
+const profile = useDittoQuery({ ..., schema: ProfileSchema })
+profile.data // Profile | undefined — check isLoading before use
+```
+
+## Code Style Guidelines
+
+- **Formatting**: 2 spaces, double quotes, ES5 trailing commas
+- **TypeScript**: Strict mode enabled, use explicit types for function params and returns
+- **React**: Functional components with hooks, avoid class components
+- **Naming**: PascalCase for components/types, camelCase for variables/functions
+- **UI Components**: Use shadcn/ui components (install with `bun shadcn add <component>`)
+- **CSS**: Utility classes with Tailwind, avoid component-specific CSS files
+- **Error Handling**: Use try/catch for async operations, provide meaningful error messages
+- **Imports**: Group imports by external libs first, then internal modules
+- **Components**: Keep components focused on a single responsibility
+- **Icons**: Use Lucide React for icons (`import { Icon } from "lucide-react"`)
+- **Toasts**: Use Sonner for toast notifications (`import { toast } from "sonner"`)
+
+## Accessibility
+
+**We always build with accessibility in mind.** Every component should be usable by everyone.
+
+- **Semantic HTML First**: Use proper elements (`<button>`, `<h1>`-`<h6>`, `<nav>`, `<main>`) over generic `<div>`s. Screen readers rely on semantic structure.
+- **Keyboard Navigation**: All interactive elements must be keyboard accessible. Use `tabindex`, `onKeyDown` handlers, and focus management.
+- **ARIA Attributes**: Add `aria-label`, `aria-expanded`, `aria-controls`, `aria-describedby` where semantic HTML isn't enough.
+- **Focus Indicators**: Never remove focus outlines without providing an alternative. Use `focus-visible:` utilities.
+- **Color Contrast**: Ensure text meets WCAG contrast ratios. Don't rely on color alone to convey meaning.
+- **Interactive Targets**: Buttons and links should have adequate touch/click targets (min 44x44px on mobile).
+
+```typescript
+// ❌ Inaccessible - div with click handler, no keyboard support
+<div onClick={handleClick}>Click me</div>
+
+// ✅ Accessible - semantic button with proper attributes
+<button onClick={handleClick} aria-expanded={isOpen}>
+  Click me
+</button>
+
+// ✅ Accessible - heading hierarchy for screen reader navigation
+<h3 class="text-lg font-bold">{title}</h3>  // Not <div class="text-lg font-bold">
+```
+
+## Styling Tips
+
+- **Tailwind v4 Gradient Syntax**: Use `bg-linear-to-r` (not `bg-gradient-to-r`) for gradients
+
+  ```typescript
+  // ❌ Old Tailwind v3 syntax
+  class="bg-gradient-to-r from-blue-500 to-blue-600"
+
+  // ✅ Tailwind v4 syntax
+  class="bg-linear-to-r from-blue-500 to-blue-600"
+  ```
+
+- **Button as Clickable Wrapper**: When using `<Button>` as a clickable container (not a styled button), use `variant="ghost"` with reset classes:
+
+  ```typescript
+  // ❌ Default Button adds bg-primary background
+  <Button class="w-full">...</Button>
+
+  // ✅ Ghost variant with reset for transparent clickable area
+  <Button variant="ghost" class="w-full p-0 h-auto">...</Button>
+  ```
+
+- **Full-Width Elements in Flex Containers**: Always add `w-full` to elements that should span full width, even in `flex-col` containers where stretch is default
+
+## UI Migration Best Practices
+
+- **Preservation of Scroll Behavior**: For components with complex scroll behavior (like ChatFeed):
+  - Preserve custom scroll implementations that handle infinite scrolling, position maintenance, and dynamic content loading
+  - Use a hybrid approach: keep core scroll functionality CSS while applying Tailwind for non-scroll-related styling
+  - Document preserved CSS files with explanatory comments
+  - Treat `src/components/ChatFeed.tsx`, `src/components/CustomScrollToBottom.tsx`, `src/hooks/useConversationHistory.tsx`, `src/lib/chat-scroll.ts`, `src/lib/scroll-preservation.ts`, and `scripts/tests/simulator-scroll-harness.ts` as one regression surface.
+  - Do not rely on browser `overflow-anchor` alone for ChatFeed streaming, sidebar, image, or query-invalidation changes. Preserve anchors explicitly for mid-history readers and pin bottom-pinned readers during animated buffer collapse.
+  - Keep message row identity keyed by stable message IDs, not `Memory` object references. Background refetches create fresh objects and can otherwise recreate the whole DOM list.
+  - The single app-wide `<Suspense>` at `FullApp.tsx`, the per-surface inner `<Suspense>` boundaries in `ChatFeed`'s `<Switch>`, and any query key on a shared/always-mounted path are part of this regression surface too — a cold read that suspends the app-wide boundary remounts `#main-content` and loses scroll + focus everywhere. See "Every top-level surface MUST own its `<Suspense>` boundary" above for the rule and the pre-merge `#main-content` invariant check.
+  - When adding any new query used by ChatFeed-adjacent surfaces, add simulator mock coverage so the scroll harness does not fall through to a real backend or retry unrelated failures.
+  - Run `bun run test:simulator-scroll` against `bun run simulator --host 127.0.0.1 --port 3001` after touching this surface. CI runs the same harness via `bun run test:simulator-scroll:ci`.
+- **CSS Transition Strategy**:
+  - Replace component-specific CSS files with Tailwind utility classes when possible
+  - Use `cn()` utility from `lib/utils.ts` for conditional class names
+  - Consolidate global animation keyframes into Tailwind or custom plugins
+  - Review and refactor global CSS in `src/styles/` to prevent Tailwind utility overrides
+
+- **Component Conversion**:
+  - Convert JSX components to TypeScript with proper interfaces and type definitions
+  - Replace MUI and other UI libraries with shadcn/ui equivalents
+  - Follow the pattern in components like ChatMessage.tsx and SendMessage.tsx for proper shadcn integration
+  - For complex components, use existing custom components (e.g., Modal.tsx) rather than shadcn primitives
+
+## Agent Rules
 
 - Do not change how native mobile billing works: Capacitor builds must keep the external browser handoff for subscription management and must not surface in-app Stripe checkout or portal UI.

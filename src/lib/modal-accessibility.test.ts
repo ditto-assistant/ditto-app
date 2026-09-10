@@ -30,6 +30,7 @@ describe("modal-accessibility", () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.restoreAllMocks()
     document.body.innerHTML = ""
   })
 
@@ -149,6 +150,51 @@ describe("modal-accessibility", () => {
     expect(document.activeElement).toBe(trigger)
   })
 
+  it("ignores Escape from a foreground modal root", async () => {
+    const modalPortal = document.createElement("div")
+    modalPortal.id = "modal-root"
+    document.body.appendChild(modalPortal)
+
+    const backgroundModal = document.createElement("div")
+    backgroundModal.dataset.modalRoot = "true"
+    backgroundModal.dataset.modalZIndex = "1"
+    backgroundModal.tabIndex = -1
+    modalPortal.appendChild(backgroundModal)
+
+    const foregroundModal = document.createElement("div")
+    foregroundModal.dataset.modalRoot = "true"
+    foregroundModal.dataset.modalZIndex = "50"
+    foregroundModal.tabIndex = -1
+    modalPortal.appendChild(foregroundModal)
+
+    const foregroundButton = document.createElement("button")
+    foregroundModal.appendChild(foregroundButton)
+
+    setVisibleRect(backgroundModal)
+    setVisibleRect(foregroundModal)
+    setVisibleRect(foregroundButton)
+
+    const backgroundClose = vi.fn()
+    const releaseFocusTrap = activateModalFocusTrap({
+      modalElement: backgroundModal,
+      onClose: backgroundClose,
+    })
+
+    await Promise.resolve()
+    foregroundButton.focus()
+    foregroundButton.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      })
+    )
+
+    expect(backgroundClose).not.toHaveBeenCalled()
+
+    releaseFocusTrap()
+  })
+
   it("keeps the interactive overlay root available while a modal is open", () => {
     const appRoot = document.createElement("div")
     appRoot.id = "root"
@@ -172,5 +218,41 @@ describe("modal-accessibility", () => {
     )
 
     releaseBackgroundLock()
+  })
+
+  it("continues restoring background scroll after modal inert teardown", () => {
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    const scrollState = { scrollTop: 320 }
+    const scrollable = document.createElement("div")
+    scrollable.className = "messages-scroll-view overflow-y-auto"
+    Object.defineProperty(scrollable, "scrollTop", {
+      get: () => scrollState.scrollTop,
+      set: (value: number) => {
+        scrollState.scrollTop = value
+      },
+      configurable: true,
+    })
+    appRoot.appendChild(scrollable)
+    document.body.appendChild(appRoot)
+
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.appendChild(modalRoot)
+
+    const releaseBackgroundLock = lockAppRootForModal()
+    releaseBackgroundLock()
+
+    expect(scrollState.scrollTop).toBe(320)
+
+    scrollState.scrollTop = 0
+    vi.runOnlyPendingTimers()
+
+    expect(scrollState.scrollTop).toBe(320)
   })
 })

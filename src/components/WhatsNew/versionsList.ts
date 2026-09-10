@@ -31,3 +31,8 @@ export const ALL_VERSIONS_NEWEST_FIRST: VersionEntry[] = Object.entries(
     Component: lazy(loader),
   }))
   .sort((a, b) => compareVersions(b.version, a.version))
+
+export const VERSION_COMPONENTS_BY_VERSION: Record<string, Component> =
+  Object.fromEntries(
+    ALL_VERSIONS_NEWEST_FIRST.map((entry) => [entry.version, entry.Component])
+  )

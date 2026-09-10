@@ -1,10 +1,30 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { describe, expect, it, vi } from "vitest"
+import { createSignal } from "solid-js"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+const fileMetadata = vi.hoisted(() => ({ title: (): string => "photo.png" }))
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  useAgentArtifactPreview: () => ({
+    isSuccess: true,
+    get data() {
+      return { artifact: { title: fileMetadata.title() } }
+    },
+  }),
+}))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ activeThreadId: () => "main" }),
+}))
+vi.mock("@/components/ArtifactMentionPreview", () => ({
+  ArtifactMentionPreview: (props: { id: string }) => (
+    <span data-testid="file-preview">{props.id}</span>
+  ),
+}))
+const viewArtifactMock = vi.fn()
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({
-    viewArtifact: vi.fn(),
+    viewArtifact: viewArtifactMock,
   }),
 }))
 
@@ -31,6 +51,9 @@ import MarkdownRenderer, {
 } from "./MarkdownRenderer"
 
 describe("MarkdownRenderer link text formatting", () => {
+  beforeEach(() => {
+    viewArtifactMock.mockClear()
+  })
   it("renders fenced code blocks with language labels and copy controls", () => {
     const source = "```tsx\nconst value = 1\n```"
 
@@ -43,6 +66,104 @@ describe("MarkdownRenderer link text formatting", () => {
     expect(document.querySelector("code.language-tsx")?.textContent).toBe(
       "const value = 1"
     )
+  })
+
+  it("renders blockquotes with a copy button carrying the quote's plain text", () => {
+    const source = "> **Bold** quote line\n> second line"
+
+    render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
+
+    const button = screen.getByRole("button", {
+      name: "Copy quote to clipboard",
+    })
+    expect(button).toHaveClass("quote-copy-button")
+    // data-code holds rendered plain text, not raw markdown
+    expect(button.dataset.code).toBe("Bold quote line\nsecond line")
+    expect(
+      document.querySelector(".blockquote-wrapper > blockquote")
+    ).toBeInTheDocument()
+  })
+
+  it("renders app and MCP mentions with readable labels and icons", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"Use @app:notion with @mcp:linear-tools-a1b2c3d4"}
+      </MarkdownRenderer>
+    ))
+
+    expect(screen.getByLabelText("App: Notion")).toHaveClass(
+      "integration-mention-app"
+    )
+    expect(screen.getByLabelText("MCP server: Linear Tools")).toHaveClass(
+      "integration-mention-mcp"
+    )
+    expect(
+      screen.getByLabelText("App: Notion").querySelector("svg")
+    ).toBeInTheDocument()
+  })
+
+  it("renders persisted repo mentions as compact GitHub links", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"Review @repo:ditto-assistant/landing-astro"}
+      </MarkdownRenderer>
+    ))
+
+    const mention = screen.getByLabelText(
+      "GitHub repository: ditto-assistant/landing-astro"
+    )
+    expect(mention).toHaveTextContent("ditto-assistant/landing-astro")
+    expect(mention).toHaveAttribute(
+      "href",
+      "https://github.com/ditto-assistant/landing-astro"
+    )
+    expect(mention).not.toHaveTextContent("@repo:")
+  })
+
+  it("uses a bundled brand icon for common Google app mentions", () => {
+    render(() => (
+      <MarkdownRenderer>{"Check @app:googlecalendar"}</MarkdownRenderer>
+    ))
+
+    const mention = screen.getByLabelText("App: Google Calendar")
+    expect(mention).toHaveTextContent("Google Calendar")
+    expect(mention.querySelector("svg")).toBeInTheDocument()
+    expect(mention.querySelector("img")).not.toBeInTheDocument()
+  })
+
+  it("uses the same bundled LinkedIn icon as the composer", () => {
+    render(() => <MarkdownRenderer>{"Search @app:linkedin"}</MarkdownRenderer>)
+
+    const mention = screen.getByLabelText("App: LinkedIn")
+    expect(mention).toHaveTextContent("LinkedIn")
+    expect(
+      mention.querySelector('svg rect[fill="#0A66C2"]')
+    ).toBeInTheDocument()
+  })
+
+  it("copies multi-paragraph quotes with paragraph breaks preserved", () => {
+    const source = "> First paragraph\n>\n> Second paragraph"
+
+    render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
+
+    const button = screen.getByRole("button", {
+      name: "Copy quote to clipboard",
+    })
+    expect(button.dataset.code).toBe("First paragraph\n\nSecond paragraph")
+  })
+
+  it("nests blockquote copy buttons per quote level", () => {
+    const source = "> outer quote\n>\n> > inner quote"
+
+    render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
+
+    const buttons = screen.getAllByRole("button", {
+      name: "Copy quote to clipboard",
+    })
+    // Outer button copies the whole quote including the nested one; the
+    // nested button exists in markup but is hidden by CSS.
+    expect(buttons[0].dataset.code).toContain("outer quote")
+    expect(buttons[0].dataset.code).toContain("inner quote")
   })
 
   it("renders escaped safe styled HTML in markdown artifacts", () => {
@@ -152,6 +273,52 @@ describe("MarkdownRenderer link text formatting", () => {
     expect(button.querySelector("strong")?.textContent).toBe("Finals")
   })
 
+  it("opens nested artifact link content in the artifact viewer", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"[**Study** plan](ditto://artifact/main/artifact-study-plan)"}
+      </MarkdownRenderer>
+    ))
+
+    const button = screen.getByRole("button", {
+      name: "Open artifact: Study plan",
+    })
+
+    fireEvent.click(button.querySelector("strong")!)
+
+    expect(viewArtifactMock).toHaveBeenCalledTimes(1)
+    expect(viewArtifactMock).toHaveBeenCalledWith("artifact-study-plan", "main")
+  })
+
+  it("opens the artifact viewer without an agent id for single-segment URLs", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"[Note](ditto://artifact/artifact-note)"}
+      </MarkdownRenderer>
+    ))
+
+    const button = screen.getByRole("button", {
+      name: "Open artifact: Note",
+    })
+
+    fireEvent.click(button)
+
+    expect(viewArtifactMock).toHaveBeenCalledTimes(1)
+    expect(viewArtifactMock).toHaveBeenCalledWith("artifact-note")
+  })
+
+  it("keeps ordinary external links as secure new-tab anchors", () => {
+    render(() => (
+      <MarkdownRenderer>{"[Ditto](https://www.heyditto.ai/)"}</MarkdownRenderer>
+    ))
+
+    const link = screen.getByRole("link", { name: "Ditto" })
+    expect(link).toHaveAttribute("href", "https://www.heyditto.ai/")
+    expect(link).toHaveAttribute("target", "_blank")
+    expect(link).toHaveAttribute("rel", "noopener noreferrer")
+    expect(viewArtifactMock).not.toHaveBeenCalled()
+  })
+
   it("blurs Ditto protocol artifact links before opening side panels", () => {
     render(() => (
       <MarkdownRenderer>
@@ -196,4 +363,51 @@ describe("MarkdownRenderer link text formatting", () => {
     expect(renderLinkText("<u>Underline</u>")).toBe("<u>Underline</u>")
     expect(getAccessibleLinkText("**Bold** *Italic*")).toBe("Bold Italic")
   })
+})
+
+it("opens serialized file mentions by their stable ID and provides a preview", () => {
+  const id = "12345678-1234-1234-1234-123456789abc"
+  render(() => (
+    <MarkdownRenderer>{`@file:photo-png--${id} what is this?`}</MarkdownRenderer>
+  ))
+  fireEvent.click(
+    screen.getByRole("button", { name: /Open artifact: photo.png/ })
+  )
+  expect(viewArtifactMock).toHaveBeenCalledWith(id)
+  expect(screen.getByTestId("file-preview")).toHaveTextContent(id)
+})
+it("does not resolve file-like text inside a code fence", () => {
+  render(() => (
+    <MarkdownRenderer>
+      {"```text\n@file:photo--12345678-1234-1234-1234-123456789abc\n```"}
+    </MarkdownRenderer>
+  ))
+  expect(screen.queryByTestId("file-preview")).not.toBeInTheDocument()
+})
+
+it("updates old path mentions after a rename without replacing the inline button", async () => {
+  const [title, setTitle] = createSignal("emission-distribution.png")
+  fileMetadata.title = title
+  const id = "12345678-1234-1234-1234-123456789abc"
+  const [message, setMessage] = createSignal(
+    `@file:messages-dfda0847-c34-input-1-pasted-image--${id} thoughts?`
+  )
+  const { container } = render(() => (
+    <MarkdownRenderer>{message()}</MarkdownRenderer>
+  ))
+  const button = screen.getByRole("button", {
+    name: "Open artifact: emission-distribution.png",
+  })
+  expect(button).not.toHaveTextContent("messages")
+  setTitle("<" + "b>Renamed</b>.png")
+  expect(button).toHaveTextContent("<" + "b>Renamed</b>.png")
+  expect(button.querySelector("b")).toBeNull()
+  expect(container.querySelector("[data-context-file-id]")).toBe(button)
+  setMessage(`${message()} More text`)
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Open artifact: " + title() })
+    ).toBeInTheDocument()
+  )
+  fileMetadata.title = () => "photo.png"
 })

@@ -38,7 +38,7 @@ export function mergeUserProfileUpdate(
  *
  * This hook derives preferences from the user query using createMemo,
  * eliminating the query waterfall that existed when using a separate query
- * with `enabled: !!user() && !userQuery.isLoading`.
+ * with `enabled: !!user() && !userQuery.isLoading && !userQuery.isPending`.
  */
 export function useModelPreferences() {
   const { user } = useAuth()
@@ -54,6 +54,7 @@ export function useModelPreferences() {
     // Return defaults only before the first profile payload arrives. During
     // background refetches, keep deriving from cached user data so the model
     // picker and handle-gated surfaces do not briefly fall back.
+    if (userQuery.isPending) return DEFAULT_PREFERENCES
     const profile = userQuery.data
     if (!profile) return DEFAULT_PREFERENCES
 
@@ -68,16 +69,6 @@ export function useModelPreferences() {
         // Update main model
         if (prefs.preferredModels.mainModel) {
           modelPreferences.mainModel = prefs.preferredModels.mainModel
-        }
-      }
-
-      // Update memory preferences (only shortTermMemoryCount is user-configurable)
-      if (prefs.memory) {
-        modelPreferences.memory = {
-          ...modelPreferences.memory,
-          shortTermMemoryCount:
-            prefs.memory.shortTermMemoryCount ??
-            modelPreferences.memory.shortTermMemoryCount,
         }
       }
 
@@ -99,9 +90,6 @@ export function useModelPreferences() {
         userPreferencesUpdate.preferredModels = {
           mainModel: newPreferences.mainModel,
         }
-      }
-      if (newPreferences.memory) {
-        userPreferencesUpdate.memory = newPreferences.memory
       }
       if (newPreferences.reasoningEffort !== undefined) {
         userPreferencesUpdate.reasoningEffort = newPreferences.reasoningEffort
@@ -136,9 +124,6 @@ export function useModelPreferences() {
                   mainModel: newPreferences.mainModel,
                 }
               : old.preferences?.preferredModels,
-            memory: newPreferences.memory
-              ? { ...old.preferences?.memory, ...newPreferences.memory }
-              : old.preferences?.memory,
             reasoningEffort:
               newPreferences.reasoningEffort !== undefined
                 ? newPreferences.reasoningEffort
@@ -180,8 +165,7 @@ export function useModelPreferences() {
     },
     updatePreferences: mutation.mutate,
     get isLoading() {
-      if (userQuery.isLoading) return !userQuery.data
-      return false
+      return userQuery.isPending
     },
     get isError() {
       return userQuery.isError

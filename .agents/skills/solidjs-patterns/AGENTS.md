@@ -790,7 +790,7 @@ Reference: [SolidJS untrack](https://docs.solidjs.com/reference/reactive-utiliti
 
 **Impact: CRITICAL (entire UI replaced by skeleton when any query loads)**
 
-In Solid Query, queries suspend by DEFAULT inside Suspense boundaries. Accessing `query.data` while loading triggers Suspense — the nearest boundary shows its fallback, potentially replacing your entire UI.
+In Solid Query, queries suspend by DEFAULT inside Suspense boundaries. Accessing `query.data` before the query has successful data triggers Suspense — the nearest boundary shows its fallback, potentially replacing your entire UI.
 
 **Incorrect (accessing .data triggers Suspense — whole app shows skeleton):**
 
@@ -798,29 +798,49 @@ In Solid Query, queries suspend by DEFAULT inside Suspense boundaries. Accessing
 const showSalesPitch = createMemo(
   () => paymentError() || (user.data?.balance ?? 1_000_000_000) <= 0,
 );
-// When user query is loading, this accesses user.data → SUSPENDS → whole app skeleton!
+// When user query is pending, this accesses user.data -> SUSPENDS -> whole app skeleton!
 ```
 
-**Correct (guard .data access with .isLoading check):**
+**Correct (guard .data access with .isPending or .isSuccess):**
 
 ```typescript
 const showSalesPitch = createMemo(
-  () => paymentError() || (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0),
+  () =>
+    paymentError() ||
+    (user.isSuccess ? (user.data?.balance ?? 1_000_000_000) <= 0 : false),
 );
-// When loading, returns safe default without accessing .data → NO SUSPENSION
+// Until successful, returns safe default without accessing .data -> NO SUSPENSION
 ```
 
-**The pattern:** Always check `.isLoading` before `.data`:
+**The pattern:** Guard `.data` with either the pending branch or the success branch:
 
 ```typescript
 // For boolean decisions
-query.isLoading ? defaultValue : query.data?.someProperty
+query.isSuccess ? query.data?.someProperty : defaultValue
 
-// For rendering
-<Show when={!query.isLoading && query.data}>
-  {(data) => <Component data={data()} />}
-</Show>
+// For multi-state rendering
+<Switch>
+  <Match when={query.isPending}>
+    <Show when={query.isLoading} fallback={<WaitingForData />}>
+      <Loading />
+    </Show>
+  </Match>
+  <Match when={query.isError}>
+    <ErrorDisplay error={query.error} />
+  </Match>
+  <Match when={query.isSuccess}>
+    <Component data={query.data} />
+  </Match>
+</Switch>
 ```
+
+**Ditto-specific note:** `isLoading` alone is not enough and `isLoading ||
+isPending` is redundant. Solid Query defines `isLoading` as `isFetching &&
+isPending`, so `isPending` already covers every `isLoading` case plus disabled,
+re-keyed, persisted-cache, and offline-paused pending states where data is not
+available. Use `isLoading` only to show a first-fetch-in-flight spinner inside a
+pending branch. A `status === "success"` or `isSuccess` branch is also safe
+because Solid Query only exposes successful data there.
 
 **Alternative: Inner Suspense boundaries** to isolate suspension:
 
@@ -949,7 +969,13 @@ const query = createQuery(() => ({
 }))
 
 // Properties accessed in reactive context = automatic updates
-return <div>{query.isLoading ? "Loading..." : query.data?.length}</div>
+return (
+  <Switch>
+    <Match when={query.isPending}>Loading...</Match>
+    <Match when={query.isError}>Error</Match>
+    <Match when={query.isSuccess}>{query.data.length}</Match>
+  </Switch>
+)
 ```
 
 Reference: [TanStack Solid Query](https://tanstack.com/query/latest/docs/solid/overview)

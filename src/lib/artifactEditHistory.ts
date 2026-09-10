@@ -31,6 +31,20 @@ export const createArtifactEditHistory = (
   limit,
 })
 
+/** Adopt the saved conflict revision while keeping the local draft as redo. */
+export const createArtifactConflictReloadHistory = (
+  authoritative: ArtifactEditSnapshot,
+  recoverableDraft: ArtifactEditSnapshot,
+  limit = 50
+): ArtifactEditHistory => ({
+  past: [],
+  current: authoritative,
+  future: artifactEditSnapshotsEqual(authoritative, recoverableDraft)
+    ? []
+    : [recoverableDraft],
+  limit,
+})
+
 export const pushArtifactEditSnapshot = (
   history: ArtifactEditHistory,
   snapshot: ArtifactEditSnapshot

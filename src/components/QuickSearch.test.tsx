@@ -9,6 +9,8 @@ const mockFocusMainInput = vi.fn()
 const mockTrack = vi.fn()
 const mockSetPendingMemory = vi.fn()
 const mockRequestThreadView = vi.hoisted(() => vi.fn())
+const mockRequestSettings = vi.hoisted(() => vi.fn())
+const mockSetSettingsSurfaceTab = vi.hoisted(() => vi.fn())
 
 const mockUnifiedSearchState = {
   subjects: [],
@@ -127,6 +129,15 @@ vi.mock("@/hooks/useMemoryNodeViewer", () => ({
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestSubjectView: vi.fn(),
   requestThreadView: mockRequestThreadView,
+  requestSettings: mockRequestSettings,
+  setSettingsSurfaceTab: mockSetSettingsSurfaceTab,
+}))
+
+vi.mock("@/components/modals/Settings/settingsNav", () => ({
+  settingsNavItems: () => [
+    { id: "preferences", label: "Preferences", icon: null },
+    { id: "models", label: "Models", icon: null },
+  ],
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -135,6 +146,10 @@ vi.mock("@/hooks/useThreads", () => ({
     setActiveThreadId: mockSetActiveThreadId,
     sessions: () => mockSessions,
   }),
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({ data: undefined, isLoading: false }),
 }))
 
 vi.mock("@/lib/analytics", () => ({
@@ -151,6 +166,8 @@ describe("QuickSearch keyboard navigation", () => {
     mockTrack.mockReset()
     mockSetPendingMemory.mockReset()
     mockRequestThreadView.mockReset()
+    mockRequestSettings.mockReset()
+    mockSetSettingsSurfaceTab.mockReset()
     mockUnifiedSearchState.search.mockClear()
     mockUnifiedSearchState.clear.mockClear()
 
@@ -165,7 +182,9 @@ describe("QuickSearch keyboard navigation", () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
-    const input = screen.getByLabelText("Search agents and memories")
+    const input = screen.getByLabelText(
+      "Search agents, settings, features, and memories"
+    )
     fireEvent.input(input, { target: { value: "ditto" } })
     fireEvent.keyDown(input, { key: "Enter" })
 
@@ -179,7 +198,9 @@ describe("QuickSearch keyboard navigation", () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
-    const input = screen.getByLabelText("Search agents and memories")
+    const input = screen.getByLabelText(
+      "Search agents, settings, features, and memories"
+    )
     fireEvent.input(input, { target: { value: "ditto" } })
     fireEvent.keyDown(input, { key: "ArrowDown" })
     fireEvent.keyDown(input, { key: "Enter" })
@@ -193,11 +214,28 @@ describe("QuickSearch keyboard navigation", () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
-    const input = screen.getByLabelText("Search agents and memories")
+    const input = screen.getByLabelText(
+      "Search agents, settings, features, and memories"
+    )
     fireEvent.input(input, { target: { value: "ditto" } })
     fireEvent.keyDown(input, { key: "ArrowUp" })
     fireEvent.keyDown(input, { key: "Enter" })
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-2")
+  })
+
+  it("navigates to a settings tab when a settings result is selected", async () => {
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    const input = screen.getByLabelText(
+      "Search agents, settings, features, and memories"
+    )
+    fireEvent.input(input, { target: { value: "preferences" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+
+    expect(mockSetSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
+    expect(mockRequestSettings).toHaveBeenCalledOnce()
+    expect(mockOnClose).toHaveBeenCalledOnce()
   })
 })

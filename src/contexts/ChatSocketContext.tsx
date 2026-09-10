@@ -1,0 +1,546 @@
+/**
+ * App-session owner of the realtime chat socket (src/api/chatSocket.ts).
+ *
+ * Responsibilities:
+ * - ONE ChatSocketClient per authenticated app session (created on login,
+ *   closed on logout / uid swap). Reconnect/backoff/resume live inside the
+ *   client (modeled on the LiveModeContext reconnect precedent) — this layer
+ *   only wires lifecycle, topics, and cache invalidation.
+ * - Keeps the topic set aligned with the app's focus: always the user's own
+ *   topic, plus the ACTIVE thread's topic derived from the active graph's
+ *   kg namespace owner + active thread id.
+ * - Bridges server events to solid-query via three tiers (mapping logic is pure
+ *   in src/lib/chatSocketBridge.ts): (1) queue snapshots WRITE the per-agent
+ *   ["chatQueue", agentID] cache, wrapped in chat-scroll capture/restore; (2)
+ *   stream frames drive a per-thread PLAN — suppress echoes of this device's own
+ *   in-flight turn, render a remote stream's tokens LIVE on the thread the user
+ *   is viewing (per-session streaming slot), rehydrate a remote stream's feed on
+ *   its terminal frame; (3) everything else falls back to INVALIDATION (the safe
+ *   refresh primitive for the scroll-anchored feed), suppressed while this
+ *   device has its own optimistic pending pair in flight.
+ *
+ * In simulator builds createChatSocketClient returns the no-network stub, and
+ * the ws-session endpoint is mocked in src/simulator/mockFetchDittoAPI.ts, so
+ * mounting this provider in SimulatorEntry is inert.
+ */
+
+import { type InfiniteData, useQueryClient } from "@tanstack/solid-query"
+import {
+  type Accessor,
+  createContext,
+  createEffect,
+  createSignal,
+  type JSX,
+  onCleanup,
+  useContext,
+} from "solid-js"
+import { toast } from "sonner-solid"
+import {
+  type ChatSocketClient,
+  type ChatSocketEvent,
+  type ChatSocketStatus,
+  createChatSocketClient,
+  publishChatSocketConnected,
+  publishConnectorProjectionUpdated,
+  userTopic,
+} from "@/api/chatSocket"
+import type { Session } from "@/api/sessions"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { msg, useT } from "@/i18n"
+import { useAuth } from "@/hooks/useAuth"
+import { useConversationHistory } from "@/hooks/useConversationHistory"
+import { handleNotificationEvent } from "@/hooks/useNotifications"
+import { handleCompactionStatusEvent } from "@/hooks/useThreadCompaction"
+import { useThreads } from "@/hooks/useThreads"
+import {
+  captureChatScrollState,
+  restoreReaderScrollAfterLayout,
+} from "@/lib/chat-scroll"
+import {
+  activeThreadChatTopicForGraph,
+  chatEventInvalidations,
+  chatQueueKey,
+  type ChatQueueState,
+  finalizedEventScope,
+  isPairFinalizedEvent,
+  MAIN_SESSION_ID,
+  planQueueMessage,
+  planQueueSnapshot,
+  planStreamEvent,
+  type QueueSnapshotPatch,
+} from "@/lib/chatSocketBridge"
+import { shouldToastFailedMessage } from "@/lib/chatTimeline"
+
+interface ChatSocketContextValue {
+  /** Live connection status (idle when signed out). */
+  status: Accessor<ChatSocketStatus>
+  /** The session's socket client, or null when signed out. */
+  client: Accessor<ChatSocketClient | null>
+  /** Reactive capability check negotiated by the ticket/ready handshake. */
+  supports: (capability: string) => boolean
+}
+
+const ChatSocketContext = createContext<ChatSocketContextValue | undefined>(
+  undefined
+)
+
+export function useChatSocket(): ChatSocketContextValue {
+  const context = useContext(ChatSocketContext)
+  if (!context) {
+    throw new Error("useChatSocket must be used within a ChatSocketProvider")
+  }
+  return context
+}
+
+interface ChatSocketProviderProps {
+  children: JSX.Element
+}
+
+export function ChatSocketProvider(props: ChatSocketProviderProps) {
+  const t = useT()
+  const auth = useAuth()
+  const queryClient = useQueryClient()
+  const activeGraph = useActiveGraphState()
+  const activeKgID = () => activeGraph().kgID
+  const { activeThreadId } = useThreads()
+  const conversation = useConversationHistory()
+
+  const [status, setStatus] = createSignal<ChatSocketStatus>("idle")
+  const [client, setClient] = createSignal<ChatSocketClient | null>(null)
+  const [capabilities, setCapabilities] = createSignal<readonly string[]>([])
+
+  // Lifecycle state lives OUTSIDE signals so the create/teardown effect does
+  // not track its own writes (reading client() there would re-trigger it).
+  let currentClient: ChatSocketClient | null = null
+  let currentUid = ""
+  let currentThreadTopic = ""
+  let disposeStatus: (() => void) | null = null
+  let disposeEvents: (() => void) | null = null
+  let disposeCapabilities: (() => void) | null = null
+  const failedMessageToasts = new Set<string>()
+
+  // Write a batch of per-agent queue patches, wrapped in the chat-scroll
+  // capture/restore so a panel reflow never steals a mid-history reader's spot.
+  function applyQueuePatches(patches: QueueSnapshotPatch[]) {
+    const scrollSnapshot = captureChatScrollState()
+    for (const patch of patches) {
+      queryClient.setQueryData<ChatQueueState>(
+        chatQueueKey(patch.graphID, patch.agentID),
+        (old) => patch.apply(old)
+      )
+    }
+    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
+  }
+
+  // Trailing-coalesced invalidation of the sessions LIST. A completing queued
+  // turn bumps its thread's updatedAt (reorders the list), but a burst of
+  // terminals — N queued turns finishing back-to-back — would otherwise fire one
+  // sessions refetch per terminal (the refetch storm the user saw, which also
+  // churned the app shell into a remount loop). Collapse a burst into a single
+  // per-graph invalidation ~1.5s after the FIRST terminal so ordering still
+  // refreshes without the flood. Keyed by kg_id (prefix-matches the query's
+  // ["sessions", kgID, uid] key), NOT the broad ["sessions"] prefix.
+  let sessionsInvalidateTimer: ReturnType<typeof setTimeout> | null = null
+  const pendingSessionsKgIDs = new Set<string>()
+  function scheduleSessionsInvalidation(kgID: string) {
+    pendingSessionsKgIDs.add(kgID)
+    if (sessionsInvalidateTimer !== null) return
+    sessionsInvalidateTimer = setTimeout(() => {
+      sessionsInvalidateTimer = null
+      const kgIDs = [...pendingSessionsKgIDs]
+      pendingSessionsKgIDs.clear()
+      for (const kg of kgIDs) {
+        queryClient.invalidateQueries({ queryKey: ["sessions", kg] })
+      }
+    }, 1500)
+  }
+
+  // Write-through for thread-list ordering. A completed turn only changes the
+  // thread's updatedAt, so when the thread is already in the cached list we bump
+  // that one row in place (the sidebar re-sorts reactively) and skip the network
+  // entirely — an infinite sessions query refetches EVERY page on invalidation,
+  // which for users with many (connector) threads was a multi-request storm after
+  // each completion. Fall back to the coalesced refetch only when the thread is
+  // not cached yet (created on another device / by a connector) or the list for
+  // that graph was never loaded. The implicit "main" thread is not a sessions
+  // row, so it never needs a list refresh.
+  function refreshSessionOrdering(
+    kgID: string,
+    sessionId: string,
+    uid: string
+  ) {
+    if (!sessionId || sessionId === MAIN_SESSION_ID) return
+    const key = ["sessions", kgID, uid]
+    const cached =
+      queryClient.getQueryData<
+        InfiniteData<{ items: Session[]; nextCursor?: string }>
+      >(key)
+    const known = cached?.pages.some((page) =>
+      page.items.some((session) => session.id === sessionId)
+    )
+    if (!known) {
+      scheduleSessionsInvalidation(kgID)
+      return
+    }
+    const updatedAt = new Date().toISOString()
+    queryClient.setQueryData<
+      InfiniteData<{ items: Session[]; nextCursor?: string }>
+    >(key, (old) => {
+      if (!old) return old
+      return {
+        ...old,
+        pages: old.pages.map((page) => ({
+          ...page,
+          items: page.items.map((session) =>
+            session.id === sessionId ? { ...session, updatedAt } : session
+          ),
+        })),
+      }
+    })
+  }
+
+  // Surface a server `error` frame. Prefer the human-readable `error` string,
+  // falling back to a payload message, then a generic line.
+  function surfaceChatError(event: ChatSocketEvent) {
+    const fromData =
+      event.data && typeof event.data === "object" && !Array.isArray(event.data)
+        ? (event.data as Record<string, unknown>).message
+        : undefined
+    const message =
+      event.error ||
+      (typeof fromData === "string" ? fromData : "") ||
+      t(msg("Something went wrong with the chat connection."))
+    toast.error(message)
+  }
+
+  function surfaceFailedMessage(event: ChatSocketEvent, uid: string) {
+    if (!shouldToastFailedMessage(event, uid)) return
+    const messageID = event.messageID || event.id || event.clientMessageID
+    if (!messageID || failedMessageToasts.has(messageID)) return
+    failedMessageToasts.add(messageID)
+    toast.error(t(msg("Message not sent")), {
+      description:
+        event.error ||
+        t(
+          msg(
+            "Ditto couldn't generate a response. Your message is saved below and can be retried."
+          )
+        ),
+      duration: 10_000,
+    })
+  }
+
+  function teardownClient() {
+    disposeStatus?.()
+    disposeStatus = null
+    disposeEvents?.()
+    disposeEvents = null
+    disposeCapabilities?.()
+    disposeCapabilities = null
+    setCapabilities([])
+    failedMessageToasts.clear()
+    currentThreadTopic = ""
+    const closing = currentClient
+    currentClient = null
+    setClient(null)
+    closing?.close()
+    setStatus("idle")
+    publishChatSocketConnected(false)
+  }
+
+  // ONE socket per authed app session: create on sign-in, close on sign-out.
+  // Keyed on the uid VALUE (not the user object identity) so auth-token
+  // refreshes that re-emit the same user never churn the connection.
+  createEffect(() => {
+    const uid = auth.user()?.uid ?? ""
+    if (uid === currentUid) return
+    currentUid = uid
+    teardownClient()
+    if (!uid) return
+
+    const next = createChatSocketClient({
+      userID: uid,
+      replayActiveStreams: true,
+    })
+    disposeStatus = next.onStatus((nextStatus) => {
+      setStatus(nextStatus)
+      // Mirror open/closed health to the module-level signal so background
+      // pollers can back off while the socket delivers realtime updates.
+      publishChatSocketConnected(nextStatus === "open")
+    })
+    disposeEvents = next.onEvent((event) => {
+      // Socket callbacks run outside any reactive scope; these reads are
+      // point-in-time snapshots, not subscriptions.
+
+      if (
+        event.type === "connector.messages.updated" ||
+        event.type === "connector.threads.updated"
+      ) {
+        publishConnectorProjectionUpdated()
+        return
+      }
+
+      // 0. Error frames → surface the failure. Enqueue/update rejections for a
+      // specific clientMessageID are also observed by the composer's own ack
+      // listener (which rejects its pending promise); this toast covers the
+      // rest and gives a visible signal even when nothing is awaiting.
+      if (event.type === "error") {
+        surfaceChatError(event)
+        return
+      }
+      // Internal notifications (file shares, …) ride the user:<uid> topic.
+      // Push into the notifications store, bump the RED Files badge, and toast
+      // with a click-through to the shared file. The persistent "you got a
+      // file" chat bubble arrives separately as a normal message frame below.
+      if (event.type === "notification") {
+        handleNotificationEvent(event)
+        return
+      }
+      // Background thread compaction progress (pending → running → completed |
+      // skipped | failed) rides the user topic; the hook owns the live
+      // indicator store and, on completion, the summary cache write.
+      if (event.type === "compaction.status") {
+        handleCompactionStatusEvent(event)
+        return
+      }
+      if (event.type === "resume.miss" && event.threadID) {
+        conversation.clearRemoteStream(event.threadID, event.graphID, {
+          streamID: event.streamID || undefined,
+          turnID: event.turnID || event.messageID || undefined,
+        })
+        conversation.invalidateConversation(event.threadID, event.graphID)
+        return
+      }
+
+      // A durable failed queue row is never discarded. Surface one toast for
+      // the author, then let the queue reducer retain the prompt below with its
+      // per-message Retry action. Duplicate user/thread-topic deliveries are
+      // deduped by message id.
+      surfaceFailedMessage(event, uid)
+
+      // 1. Queue writes → patch the per-agent ["chatQueue", agentID] cache that
+      // the queued-messages panel + sidebar read. Cache writes are wrapped in
+      // the chat-scroll capture/restore so a panel-driven reflow never steals a
+      // mid-history reader's position.
+      //  - queue.*.snapshot frames REPLACE the queue (authoritative) → return.
+      //  - a live `message` frame UPSERTS/REMOVES a single row; a terminal one
+      //    also finalizes the feed, so it must fall through to invalidation.
+      const snapshotPatches = planQueueSnapshot(event)
+      if (snapshotPatches) {
+        applyQueuePatches(snapshotPatches)
+        return
+      }
+      const messagePatches = planQueueMessage(event)
+      if (messagePatches) {
+        applyQueuePatches(messagePatches)
+      }
+
+      // 2. Stream frames → per-thread streaming store. Suppress echoes of THIS
+      // device's own in-flight turn (the local optimistic/finalize path owns
+      // them); render a REMOTE stream LIVE on the thread the user is viewing;
+      // rehydrate a REMOTE stream's feed on its terminal frame.
+      const streamPlan = planStreamEvent(event, {
+        isLocalEcho: (sessionId, clientMessageID, graphID) =>
+          conversation.isLocalEcho(sessionId, clientMessageID, graphID),
+        activeSessionId: activeThreadId() ?? MAIN_SESSION_ID,
+      })
+      if (streamPlan.kind === "suppress" || streamPlan.kind === "ignore") {
+        return
+      }
+      if (streamPlan.kind === "stream") {
+        // Live token rendering for a queued turn on the active thread. The WS
+        // stream mirrors the SSE surface, including visible reasoning deltas.
+        if (streamPlan.phase === "start") {
+          conversation.startRemoteStream(
+            streamPlan.sessionId,
+            streamPlan.content,
+            streamPlan.graphId,
+            streamPlan.identity,
+            streamPlan.input
+          )
+        } else if (streamPlan.phase === "content") {
+          conversation.appendRemoteStream(
+            streamPlan.sessionId,
+            streamPlan.content,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "reasoning-content") {
+          conversation.appendRemoteReasoning(
+            streamPlan.sessionId,
+            streamPlan.content,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "seed-memories") {
+          conversation.addRemoteSeedMemories(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "prompt-moderation") {
+          conversation.flagRemoteInputForAndroidModeration(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "tool-call-progress") {
+          conversation.addRemoteToolCallProgress(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "tool-call-completed") {
+          conversation.addRemoteToolCallCompleted(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "tool-result") {
+          conversation.addRemoteToolResult(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "image-partial") {
+          conversation.setRemoteImagePartial(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "image-completed") {
+          conversation.setRemoteImageCompleted(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "artifact-present") {
+          conversation.presentRemoteArtifact(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "usage") {
+          conversation.setRemoteTokenUsage(
+            streamPlan.sessionId,
+            streamPlan.usage,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "pair-created") {
+          conversation.setRemotePairID(
+            streamPlan.sessionId,
+            streamPlan.pairId,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else {
+          conversation.completeRemoteReasoning(
+            streamPlan.sessionId,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        }
+        return
+      }
+      if (streamPlan.kind === "rehydrate") {
+        // Clear any live slot we were rendering for this session so the
+        // refetched durable pair replaces the stream with no ghost/dupe (no-op
+        // for a background session that never had a live slot).
+        conversation.finishRemoteStream(
+          streamPlan.sessionId,
+          streamPlan.pairId,
+          streamPlan.graphId,
+          streamPlan.identity
+        )
+        // Refresh thread-list ordering (a completed stream bumps updatedAt):
+        // bump the cached row in place, refetching only if the thread is unknown.
+        refreshSessionOrdering(streamPlan.graphId, streamPlan.sessionId, uid)
+        return
+      }
+
+      // 3. Fallback: invalidation bridge for events without a dedicated reducer
+      // (finalized `message`, prompt.status, sync.required).
+      const bridgeScope = {
+        selfUid: uid,
+        kgID: activeKgID(),
+        sessionId: activeThreadId() ?? MAIN_SESSION_ID,
+        hasActivePendingMessage: conversation.hasActivePendingMessage(),
+      }
+      const queryKeys = chatEventInvalidations(event, bridgeScope)
+      for (const queryKey of queryKeys) {
+        // The conversation FEED key is targeted to the one affected thread —
+        // invalidate it immediately (a background thread just goes stale and
+        // refetches when opened; the visible thread refetches now). The sessions
+        // LIST is a write-through bump when possible; sync.required and connector
+        // updates carry no thread and take the coalesced refetch.
+        if (Array.isArray(queryKey) && queryKey[0] === "sessions") {
+          const kgID = String(queryKey[1] ?? "")
+          if (event.type === "sync.required" || !isPairFinalizedEvent(event)) {
+            scheduleSessionsInvalidation(kgID)
+          } else {
+            const target = finalizedEventScope(event, bridgeScope)
+            refreshSessionOrdering(kgID, target.sessionId, uid)
+          }
+        } else {
+          queryClient.invalidateQueries({ queryKey })
+        }
+      }
+    })
+    disposeCapabilities = next.onCapabilities(setCapabilities)
+    next.subscribe(userTopic(uid))
+    next.connect()
+    currentClient = next
+    setClient(next)
+  })
+
+  // Keep the active thread's topic subscribed. Topic derivation: the thread
+  // namespace owner comes from the active graph's kg_id (app_<id>_<uid> /
+  // user_memories_<uid> → owner uid, else self); thread id defaults to
+  // "main". Re-subscribes on graph/thread switches; unsubscribe is local
+  // bookkeeping in the client (no server frame), so churn here is cheap.
+  createEffect(() => {
+    const activeClient = client()
+    const uid = auth.user()?.uid ?? ""
+    if (!activeClient || !uid) return
+    const topic = activeThreadChatTopicForGraph(
+      activeGraph(),
+      uid,
+      activeThreadId()
+    )
+    if (!topic) return
+    if (topic === currentThreadTopic) return
+    if (currentThreadTopic) activeClient.unsubscribe(currentThreadTopic)
+    currentThreadTopic = topic
+    activeClient.subscribe(topic)
+  })
+
+  onCleanup(() => {
+    currentUid = ""
+    if (sessionsInvalidateTimer !== null) {
+      clearTimeout(sessionsInvalidateTimer)
+      sessionsInvalidateTimer = null
+    }
+    teardownClient()
+  })
+
+  return (
+    <ChatSocketContext.Provider
+      value={{
+        status,
+        client,
+        supports: (capability) => capabilities().includes(capability),
+      }}
+    >
+      {props.children}
+    </ChatSocketContext.Provider>
+  )
+}

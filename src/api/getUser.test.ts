@@ -45,10 +45,6 @@ function validUserData(overrides: Record<string, unknown> = {}) {
         googleSearch: true,
         readLinks: false,
       },
-      memory: {
-        shortTermMemoryCount: 10,
-        longTermMemoryChain: [5, 10, 20],
-      },
       enterKeyBehavior: "send",
     },
     ...overrides,
@@ -82,6 +78,7 @@ describe("UserSchema", () => {
       expect(result.cancelAtPeriodEnd).toBe(false)
       expect(result.planTier).toBe(2)
       expect(result.stripeCustomerID).toBe("cus_abc123")
+      expect(result.preferences.reasoningEffort).toBe("medium")
     })
 
     it("should coerce currentPeriodEnd string to Date", () => {
@@ -131,6 +128,31 @@ describe("UserSchema", () => {
       expect(result.balance).toBe(0)
     })
 
+    it("should default omitted TestFlight balance fields", () => {
+      const result = UserSchema.parse(validUserData())
+
+      expect(result.testBalance).toBe(0)
+      expect(result.testSubscriptionStatus).toBe("none")
+      expect(result.testPlanTier).toBe(0)
+      expect(result.testCurrentPeriodEnd).toBeUndefined()
+    })
+
+    it("should parse TestFlight balance fields", () => {
+      const result = UserSchema.parse(
+        validUserData({
+          testBalance: 5_000_000_000,
+          testSubscriptionStatus: "active",
+          testPlanTier: 1,
+          testCurrentPeriodEnd: "2026-07-01T00:00:00Z",
+        })
+      )
+
+      expect(result.testBalance).toBe(5_000_000_000)
+      expect(result.testSubscriptionStatus).toBe("active")
+      expect(result.testPlanTier).toBe(1)
+      expect(result.testCurrentPeriodEnd).toBeInstanceOf(Date)
+    })
+
     it("should parse negative balance", () => {
       const result = UserSchema.parse(validUserData({ balance: -50 }))
       expect(result.balance).toBe(-50)
@@ -164,11 +186,17 @@ describe("UserSchema", () => {
             enabled: false,
             keyHint: "fc-...off",
           },
+          hippiusStorage: {
+            configured: true,
+            enabled: true,
+            keyHint: "hip_...data",
+          },
         })
       )
       expect(result.braveSearchKey?.enabled).toBe(true)
       expect(result.jinaKey?.configured).toBe(false)
       expect(result.firecrawlKey?.keyHint).toBe("fc-...off")
+      expect(result.hippiusStorage?.keyHint).toBe("hip_...data")
     })
 
     it("should parse profile fields", () => {
@@ -334,6 +362,35 @@ describe("UserSchema", () => {
 
       expect(() => UserSchema.parse(data)).toThrow()
     })
+
+    it("should accept supported realtime model tiers", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).voice = {
+        realtimeModel: "fast",
+      }
+
+      const result = UserSchema.parse(data)
+      expect(result.preferences.voice?.realtimeModel).toBe("fast")
+    })
+
+    it("should allow a missing realtime model for older profiles", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).voice = {
+        readAloudVoice: "en-US-Chirp3-HD-Kore",
+      }
+
+      const result = UserSchema.parse(data)
+      expect(result.preferences.voice?.realtimeModel).toBeUndefined()
+    })
+
+    it("should reject an unknown realtime model tier", () => {
+      const data = validUserData()
+      ;(data.preferences as Record<string, unknown>).voice = {
+        realtimeModel: "premium",
+      }
+
+      expect(() => UserSchema.parse(data)).toThrow()
+    })
   })
 
   describe("preferences.preferredModels", () => {
@@ -415,46 +472,6 @@ describe("UserSchema", () => {
     it("should reject missing tool fields", () => {
       const data = validUserData()
       delete (data.preferences.tools as Record<string, unknown>).googleSearch
-      expect(() => UserSchema.parse(data)).toThrow()
-    })
-  })
-
-  describe("preferences.memory", () => {
-    it("should accept memory preferences with longTermMemoryChain", () => {
-      const result = UserSchema.parse(validUserData())
-      expect(result.preferences.memory.shortTermMemoryCount).toBe(10)
-      expect(result.preferences.memory.longTermMemoryChain).toEqual([5, 10, 20])
-    })
-
-    it("should accept memory preferences without longTermMemoryChain (optional)", () => {
-      const data = validUserData()
-      delete (data.preferences.memory as Record<string, unknown>)
-        .longTermMemoryChain
-      const result = UserSchema.parse(data)
-      expect(result.preferences.memory.shortTermMemoryCount).toBe(10)
-      expect(result.preferences.memory.longTermMemoryChain).toBeUndefined()
-    })
-
-    it("should accept empty longTermMemoryChain array", () => {
-      const data = validUserData()
-      data.preferences.memory.longTermMemoryChain = []
-      const result = UserSchema.parse(data)
-      expect(result.preferences.memory.longTermMemoryChain).toEqual([])
-    })
-
-    it("should reject non-number shortTermMemoryCount", () => {
-      const data = validUserData()
-      ;(
-        data.preferences.memory as Record<string, unknown>
-      ).shortTermMemoryCount = "ten"
-      expect(() => UserSchema.parse(data)).toThrow()
-    })
-
-    it("should reject non-number array items in longTermMemoryChain", () => {
-      const data = validUserData()
-      ;(
-        data.preferences.memory as Record<string, unknown>
-      ).longTermMemoryChain = ["a", "b"]
       expect(() => UserSchema.parse(data)).toThrow()
     })
   })

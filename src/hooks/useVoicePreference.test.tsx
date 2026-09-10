@@ -42,6 +42,10 @@ function makeUser(readAloudVoice?: string): User {
     subscriptionStatus: "free",
     cancelAtPeriodEnd: false,
     planTier: 0,
+    testBalance: 0,
+    testSubscriptionStatus: "none",
+    testPlanTier: 0,
+    billingProvider: "none",
     preferences: {
       preferredModels: {
         mainModel:
@@ -57,9 +61,8 @@ function makeUser(readAloudVoice?: string): User {
         imageGeneration: true,
         googleSearch: true,
         readLinks: true,
-      },
-      memory: {
-        shortTermMemoryCount: 7,
+        githubTools: false,
+        githubReadOnly: false,
       },
       voice: readAloudVoice ? { readAloudVoice } : undefined,
       reasoningEffort: "medium",

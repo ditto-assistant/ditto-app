@@ -5,6 +5,7 @@
  */
 
 import { Accessor, createContext, JSX, useContext } from "solid-js"
+import type { DittoAccountSession } from "@/lib/firebase"
 import {
   SIMULATOR_DISPLAY_NAME,
   SIMULATOR_EMAIL,
@@ -12,10 +13,17 @@ import {
   SIMULATOR_USER_ID,
 } from "./simulatorConfig"
 
+const simulatorEmail = () => {
+  if (typeof window === "undefined") return SIMULATOR_EMAIL
+  return localStorage.getItem("ditto-simulator-email") || SIMULATOR_EMAIL
+}
+
 // Minimal fake user object matching Firebase User interface
 const fakeUser = {
   uid: SIMULATOR_USER_ID,
-  email: SIMULATOR_EMAIL,
+  get email() {
+    return simulatorEmail()
+  },
   emailVerified: true,
   displayName: SIMULATOR_DISPLAY_NAME,
   photoURL: null,
@@ -36,13 +44,19 @@ const fakeUser = {
     signInSecondFactor: null,
   }),
   reload: async () => {},
-  toJSON: () => ({ uid: SIMULATOR_USER_ID, email: SIMULATOR_EMAIL }),
+  toJSON: () => ({ uid: SIMULATOR_USER_ID, email: simulatorEmail() }),
 } as any
 
 type AuthContextType = {
   user: Accessor<any>
   isLoading: Accessor<boolean>
   error: Accessor<Error | null>
+  accountSessions: Accessor<DittoAccountSession[]>
+  activeAccountID: Accessor<string>
+  accountScopedStateVersion: Accessor<number>
+  addAccount: () => Promise<void>
+  switchAccount: (accountID: string) => Promise<void>
+  removeAccount: (accountID: string) => Promise<void>
   signOut: () => Promise<void>
   getToken: () => Promise<string | undefined>
 }
@@ -62,10 +76,27 @@ interface AuthProviderProps {
 }
 
 export const AuthProvider = (props: AuthProviderProps) => {
+  const accountSessions: DittoAccountSession[] = [
+    {
+      id: "default",
+      uid: SIMULATOR_USER_ID,
+      email: simulatorEmail(),
+      displayName: SIMULATOR_DISPLAY_NAME,
+      photoURL: null,
+      lastActiveAt: 0,
+    },
+  ]
+
   const value: AuthContextType = {
     user: () => fakeUser,
     isLoading: () => false,
     error: () => null,
+    accountSessions: () => accountSessions,
+    activeAccountID: () => "default",
+    accountScopedStateVersion: () => 0,
+    addAccount: async () => {},
+    switchAccount: async () => {},
+    removeAccount: async () => {},
     signOut: async () => {},
     getToken: async () => SIMULATOR_TOKEN,
   }

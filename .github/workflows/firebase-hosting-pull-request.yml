@@ -2,14 +2,21 @@
 # https://github.com/firebase/firebase-tools
 
 name: Deploy to Firebase Hosting on PR
-on: pull_request
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited, closed]
+concurrency:
+  group: frontend-preview-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
 permissions:
   checks: write
   contents: read
   pull-requests: write
 jobs:
   changes:
-    runs-on: [self-hosted, linux]
+    if: github.event.action != 'closed'
+    runs-on: [self-hosted]
     outputs:
       preview: ${{ steps.changed.outputs.preview }}
     steps:
@@ -22,31 +29,80 @@ jobs:
       - name: Detect preview-impacting changes
         id: changed
         shell: bash
+        env:
+          PR_ACTION: ${{ github.event.action }}
+          PREVIOUS_PR_TITLE: ${{ github.event.changes.title.from }}
+          CURRENT_PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           set -euo pipefail
 
+          if [[ "$PR_ACTION" == "edited" ]]; then
+            # Description edits (including review/status updates) do not
+            # select a backend and should not redeploy a healthy preview.
+            if [[ -n "$PREVIOUS_PR_TITLE" ]]; then
+              echo "preview=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "preview=false" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+
           changed_files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
 
-          if grep -Eq '^(src/|public/|index\.html|package\.json|bun\.lock|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|firebase\.json|\.firebaserc|\.github/workflows/firebase-hosting-pull-request\.yml)' <<< "$changed_files"; then
+          if grep -Eq '^(src/|public/|index\.html|package\.json|bun\.lock|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|firebase\.json|\.firebaserc|scripts/.*\.ts|scripts/preview-test-accounts\.json|\.github/workflows/firebase-hosting-pull-request\.yml)' <<< "$changed_files"; then
             echo "preview=true" >> "$GITHUB_OUTPUT"
           else
             echo "preview=false" >> "$GITHUB_OUTPUT"
           fi
 
   build_and_preview:
-    needs: changes
+    needs: [changes]
     if: ${{ github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.preview == 'true' }}
-    runs-on: [self-hosted, linux]
+    # The deploy action is a Node action and does not require macOS. Keep previews
+    # on the healthy generic self-hosted pool rather than pinning them to macOS.
+    runs-on: [self-hosted]
     steps:
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.3.14
 
       - uses: actions/checkout@v4
         with:
           clean: true
+          ref: ${{ github.event.pull_request.head.sha }}
       - run: bun install --frozen-lockfile
-      - run: bun run build:staging
+      - name: Provision selected backend
+        id: backend_alias
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts deploy
+
+      - name: Mint read-only token for unified preview sources
+        if: steps.backend_alias.outputs.kind == 'branch'
+        id: preview_sources_token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.PREVIEW_SOURCES_APP_ID }}
+          private-key: ${{ secrets.PREVIEW_SOURCES_APP_PRIVATE_KEY }}
+          owner: ditto-assistant
+          repositories: |
+            console
+            landing-astro
+            backroom
+          permission-contents: read
+          permission-checks: read
+
+      - name: Resolve exact service preview builds
+        if: steps.backend_alias.outputs.kind == 'branch'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PREVIEW_SERVICES_GITHUB_TOKEN: ${{ steps.preview_sources_token.outputs.token }}
+          PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
+        run: bun scripts/resolve-preview-services.ts
+
+      - run: bun run build:staging:backend "${{ steps.backend_alias.outputs.backend_alias }}"
         env:
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
@@ -63,3 +119,101 @@ jobs:
           repoToken: ${{ secrets.GITHUB_TOKEN }}
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           projectId: ditto-app-dev
+
+      - name: Link ephemeral backend to this frontend
+        if: steps.backend_alias.outputs.kind == 'branch'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
+          PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
+          PREVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts link
+
+      # Deterministic QA logins so agents can sign in to the preview without a
+      # human OAuth step. Firebase users are per-PR (deleted on close); every
+      # previewctl-managed backend (PR previews and compatibility lanes, which
+      # includes the default QA lane) honours them, and production refuses the
+      # reserved email domain outright.
+      - name: Mint preview test accounts
+        if: steps.backend_alias.outputs.mint == 'true'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          API_URL: ${{ steps.backend_alias.outputs.api_url }}
+          BACKEND_BRANCH: ${{ steps.backend_alias.outputs.backend_label }}
+          DATABASE_MODE: ${{ steps.backend_alias.outputs.database_mode }}
+          PREVIEW_URL: ${{ steps.backend_alias.outputs.kind == 'branch' && format('https://pr-{0}-app.heyditto.ai', github.event.pull_request.number) || steps.firebase_deploy.outputs.details_url }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
+          FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: bun scripts/manage-preview-test-accounts.ts seed
+
+      - name: Install browser for unified preview QA
+        if: steps.backend_alias.outputs.kind == 'branch'
+        run: bunx playwright install chromium
+
+      - name: QA shared session across app and consoles
+        if: steps.backend_alias.outputs.kind == 'branch'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
+        run: bun scripts/tests/unified-preview-smoke.ts
+
+      - name: Upload unified preview QA evidence
+        if: always() && steps.backend_alias.outputs.kind == 'branch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unified-preview-qa-${{ github.event.pull_request.number }}
+          path: test-results/unified-preview
+          if-no-files-found: ignore
+
+      - name: Link compatibility staging backend on prod-2
+        if: steps.backend_alias.outputs.kind == 'alias'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts link
+
+      - name: Retire a previous branch backend after switching this frontend to an alias
+        if: steps.backend_alias.outputs.kind == 'alias'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts destroy
+
+  cleanup_backend:
+    if: github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # A merged PR's captured base SHA can predate the cleanup helper.
+          # Use the trusted base branch, including newly merged lifecycle code.
+          ref: ${{ github.event.pull_request.base.ref }}
+          clean: true
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - name: Remove the closed PR backend and database
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts destroy
+      - name: Remove the closed PR test accounts
+        if: always()
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
+          PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: bun scripts/manage-preview-test-accounts.ts destroy

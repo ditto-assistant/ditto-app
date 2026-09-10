@@ -1,0 +1,113 @@
+import { MessageCircle } from "lucide-solid"
+import { Component, type JSX, Show, splitProps } from "solid-js"
+import googleSvg from "@lobehub/icons-static-svg/icons/google.svg?raw"
+import discordSvg from "./brand-icons/discord.svg?raw"
+import messengerSvg from "./brand-icons/messenger.svg?raw"
+import signalSvg from "./brand-icons/signal.svg?raw"
+import slackSvg from "./brand-icons/slack.svg?raw"
+import telegramSvg from "./brand-icons/telegram.svg?raw"
+import whatsappSvg from "./brand-icons/whatsapp.svg?raw"
+import { cn } from "@/lib/utils"
+
+// Brand logo map keyed by connector logoKey/provider id. The chat-app brand
+// glyphs are bundled locally (the @lobehub/icons-static-svg package ships AI
+// *model* brand logos — OpenAI, Gemini, Meta, etc. — not chat-app logos, so it
+// can't supply WhatsApp/Slack/Telegram/etc.). Add a new entry here to give a
+// provider its first-party logo; anything unmapped falls back to a lucide glyph.
+const BRAND_SVGS: Record<string, string> = {
+  telegram: telegramSvg,
+  whatsapp: whatsappSvg,
+  slack: slackSvg,
+  discord: discordSvg,
+  signal: signalSvg,
+  messenger: messengerSvg,
+  google: googleSvg,
+}
+
+function resolveBrandSvg(key: string | undefined): string | undefined {
+  if (!key) return undefined
+  return BRAND_SVGS[key.toLowerCase()]
+}
+
+interface ConnectorLogoProps {
+  /** Brand key: a connector's logoKey, falling back to its provider/id. */
+  logoKey?: string
+  provider?: string
+  /** Pixel size of the inner glyph (default 24). */
+  size?: number
+  /** Render inside a circular avatar with a subtle border + surface. */
+  avatar?: boolean
+  /** Avatar diameter when `avatar` is set (default size + 16). */
+  avatarSize?: number
+  class?: string
+  "aria-label"?: string
+}
+
+/**
+ * Renders a connector's brand logo. Given a provider/logoKey it draws the
+ * bundled brand SVG; unmapped providers fall back to a neutral lucide chat
+ * glyph so a newly-scaffolded server-side connector still renders cleanly.
+ * With `avatar`, wraps the glyph in a circular surface — this is how a
+ * connected chat-app agent shows its brand logo instead of the robot face.
+ */
+const ConnectorLogo: Component<ConnectorLogoProps> = (props) => {
+  const [local] = splitProps(props, [
+    "logoKey",
+    "provider",
+    "size",
+    "avatar",
+    "avatarSize",
+    "class",
+    "aria-label",
+  ])
+
+  const svg = (): string | undefined =>
+    resolveBrandSvg(local.logoKey) ?? resolveBrandSvg(local.provider)
+  const label = (): string =>
+    local["aria-label"] ?? `${local.provider ?? local.logoKey ?? "app"} logo`
+  const glyphSize = (): number => local.size ?? 24
+
+  const glyph = (): JSX.Element => (
+    <Show
+      when={svg()}
+      fallback={
+        <MessageCircle
+          size={glyphSize()}
+          class="text-muted-foreground"
+          aria-hidden="true"
+        />
+      }
+    >
+      {(content) => (
+        <span
+          innerHTML={content()}
+          class="inline-flex items-center justify-center align-middle [&>svg]:h-full [&>svg]:w-full"
+          style={{ width: `${glyphSize()}px`, height: `${glyphSize()}px` }}
+          role="img"
+          aria-label={label()}
+        />
+      )}
+    </Show>
+  )
+
+  return (
+    <Show when={local.avatar} fallback={<>{glyph()}</>}>
+      <span
+        class={cn(
+          "inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border bg-background",
+          local.class
+        )}
+        style={{
+          width: `${local.avatarSize ?? glyphSize() + 16}px`,
+          height: `${local.avatarSize ?? glyphSize() + 16}px`,
+        }}
+        role="img"
+        aria-label={label()}
+      >
+        {glyph()}
+      </span>
+    </Show>
+  )
+}
+
+export default ConnectorLogo

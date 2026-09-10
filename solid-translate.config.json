@@ -1,0 +1,10 @@
+{
+  "sourceLocale": "en",
+  "targetLocales": ["es", "fr", "de", "it", "pt-BR", "ja", "ko", "zh-CN"],
+  "localesDir": "./src/locales",
+  "provider": "openrouter",
+  "model": "google/gemini-2.5-flash",
+  "batchSize": 8,
+  "include": ["src/**/*.tsx", "src/**/*.ts"],
+  "maxAttempts": 4
+}

@@ -13,6 +13,7 @@ import { Component, lazy, onMount, Suspense } from "solid-js"
 import { Toaster } from "sonner-solid"
 import { Portal } from "solid-js/web"
 import LiveMode from "@/components/LiveMode"
+import { AppTranslationProvider } from "@/i18n"
 import ComposeModal from "@/components/modals/ComposeModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
@@ -22,6 +23,7 @@ import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import { ThemeProvider } from "@/components/theme-provider"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
+import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
 import { LiveModeProvider } from "@/contexts/LiveModeContext"
 import { AuthProvider } from "@/hooks/useAuth"
@@ -136,57 +138,63 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
               client={queryClient}
               persistOptions={persistOptions}
             >
-              <AuthProvider>
-                <ImageViewerProvider>
-                  <ThemeProvider>
-                    <FontSizeProvider>
-                      <ConfirmationDialogProvider>
-                        <SettingsSidebarProvider>
-                          <ThreadProvider>
-                            <ConversationProvider>
-                              <LiveModeProvider>
-                                <ComposeProvider>
-                                  <ReadAloudProvider>
-                                    <MemoryNodeViewerProvider>
-                                      <ModalProvider registry={modalRegistry}>
-                                        <BookmarkProvider>
-                                          <SimulatorGateProvider>
-                                            <SimulatorController />
-                                            <MemoryLinkHandler />
-                                            <ComposeModal />
-                                            <Suspense
-                                              fallback={<AppSkeleton />}
-                                            >
-                                              <Layout class="main-layout simulator-layout">
-                                                <HomeScreen />
-                                              </Layout>
-                                            </Suspense>
-                                            <Portal
-                                              mount={getInteractiveOverlayRoot()}
-                                            >
-                                              <Toaster
-                                                position="top-center"
-                                                closeButton
-                                                richColors
-                                                offset={50}
-                                              />
-                                            </Portal>
-                                          </SimulatorGateProvider>
-                                        </BookmarkProvider>
-                                      </ModalProvider>
-                                    </MemoryNodeViewerProvider>
-                                  </ReadAloudProvider>
-                                </ComposeProvider>
-                                <LiveMode />
-                              </LiveModeProvider>
-                            </ConversationProvider>
-                          </ThreadProvider>
-                        </SettingsSidebarProvider>
-                      </ConfirmationDialogProvider>
-                    </FontSizeProvider>
-                  </ThemeProvider>
-                </ImageViewerProvider>
-              </AuthProvider>
+              <AppTranslationProvider>
+                <AuthProvider>
+                  <ImageViewerProvider>
+                    <ThemeProvider>
+                      <FontSizeProvider>
+                        <ConfirmationDialogProvider>
+                          <SettingsSidebarProvider>
+                            <ThreadProvider>
+                              <ConversationProvider>
+                                <ChatSocketProvider>
+                                  <LiveModeProvider>
+                                    <ComposeProvider>
+                                      <ReadAloudProvider>
+                                        <MemoryNodeViewerProvider>
+                                          <ModalProvider
+                                            registry={modalRegistry}
+                                          >
+                                            <BookmarkProvider>
+                                              <SimulatorGateProvider>
+                                                <SimulatorController />
+                                                <MemoryLinkHandler />
+                                                <ComposeModal />
+                                                <Suspense
+                                                  fallback={<AppSkeleton />}
+                                                >
+                                                  <Layout class="main-layout simulator-layout">
+                                                    <HomeScreen />
+                                                  </Layout>
+                                                </Suspense>
+                                                <Portal
+                                                  mount={getInteractiveOverlayRoot()}
+                                                >
+                                                  <Toaster
+                                                    position="top-center"
+                                                    closeButton
+                                                    richColors
+                                                    offset={50}
+                                                  />
+                                                </Portal>
+                                              </SimulatorGateProvider>
+                                            </BookmarkProvider>
+                                          </ModalProvider>
+                                        </MemoryNodeViewerProvider>
+                                      </ReadAloudProvider>
+                                    </ComposeProvider>
+                                    <LiveMode />
+                                  </LiveModeProvider>
+                                </ChatSocketProvider>
+                              </ConversationProvider>
+                            </ThreadProvider>
+                          </SettingsSidebarProvider>
+                        </ConfirmationDialogProvider>
+                      </FontSizeProvider>
+                    </ThemeProvider>
+                  </ImageViewerProvider>
+                </AuthProvider>
+              </AppTranslationProvider>
             </PersistQueryClientProvider>
           )}
         />

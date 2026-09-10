@@ -5,6 +5,7 @@ import { artifactEditPromptMarker } from "@/lib/artifactStructuredEdit"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
@@ -21,16 +22,121 @@ import {
   ModerationBlockedError,
   ProblemDetailError,
 } from "@/types/errors"
+import type { ContentSafety } from "@/types/memory"
 
 type TextCallback = (text: string) => void
+
+const ANDROID_APPROVED_STREAM_CHUNK_RUNES = 30
+const ANDROID_APPROVED_STREAM_CHUNK_MS = 150
+const ANDROID_STREAMING_MODERATION_OBFUSCATED_V1 = "obfuscated-v1"
+
+export interface PromptRequestContext {
+  deviceID: string
+  appVersion: string
+  platform: string
+  androidStreamingModeration: string
+  timezoneOffset: number
+}
+
+export function getPromptRequestContext(
+  nativeEventSourceFetch = getNativeEventSourceFetch()
+): PromptRequestContext {
+  const platform = getPlatformString()
+  return {
+    deviceID: getDeviceID(),
+    appVersion: APP_VERSION,
+    platform,
+    androidStreamingModeration:
+      platform === "android" && !!nativeEventSourceFetch
+        ? ANDROID_STREAMING_MODERATION_OBFUSCATED_V1
+        : "",
+    timezoneOffset: getUserTimezoneOffset(),
+  }
+}
 
 export interface PromptV2Content {
   type: PromptContentType
   content: string
   originalFilename?: string
+  safety?: ContentSafety
+}
+
+export interface PromptContextMention {
+  type: "app" | "mcp_server" | "github_repo" | "artifact"
+  id: string
+  token: string
 }
 
 // Tool call information for streaming
+/**
+ * Per-message token consumption + billed cost, from the terminal `chat.usage`
+ * SSE event (backend types/sse TokenUsage). Token counts are EXACT
+ * provider-reported totals accumulated across every agent turn of the message;
+ * When `costAvailable` is true, `costCredits` is the all-in message balance
+ * debit in the same unit as user.balance (1e9 credits = $1 — see
+ * billingFormat.ts). `embeddingCharacters` is a separate exact character
+ * quantity and is never included in token totals. `estimatedInputBreakdown`
+ * is a chars/4 estimate of the first call's input composition.
+ */
+export interface TokenUsage {
+  pairID?: string
+  model: string
+  agentTurns: number
+  inputTokens: number
+  cachedInputTokens?: number
+  outputTokens: number
+  reasoningTokens?: number
+  embeddingCharacters?: number
+  costCredits: number
+  coveredCostCredits?: number
+  billed: boolean
+  costAvailable: boolean
+  coveredByDitto?: boolean
+  byok?: boolean
+  execution?: ExecutionProvenance
+  estimatedInputBreakdown?: {
+    systemPromptTokens: number
+    toolSchemaTokens: number
+    historyTokens: number
+  }
+}
+
+export interface ExecutionProvenance {
+  requestID?: string
+  requestedModel: string
+  finalModel?: string
+  finalProvider?: string
+  receiptID?: string
+  receiptCost?: number
+  totalAttempts: number
+  attempts: ExecutionAttempt[]
+}
+
+export interface ExecutionAttempt {
+  ordinal: number
+  routeKind: string
+  requestedModel: string
+  canonicalModel: string
+  providerModel?: string
+  provider: string
+  apiSurface?: string
+  reasoningEffort?: string
+  toolCapable?: boolean
+  toolUsed?: boolean
+  startedAt?: string
+  endedAt?: string
+  durationMs?: number
+  outcome: string
+  errorCategory?: string
+  errorCode?: string
+  errorStatus?: number
+  errorSummary?: string
+  fallbackReason?: string
+  preFirstToken?: boolean
+  finalBilled?: boolean
+  byok?: boolean
+}
+
 export interface ToolCallInfo {
   id: string
   name: string
@@ -98,6 +204,77 @@ const getImageCompletionData = (value: unknown) => {
       artifact?.path,
       artifact?.originalFilename
     ),
+  }
+}
+
+const chunkTextByRunes = (text: string, chunkRunes: number): string[] => {
+  if (!text) return []
+  if (chunkRunes <= 0) return [text]
+  const runes = Array.from(text)
+  const chunks: string[] = []
+  for (let index = 0; index < runes.length; index += chunkRunes) {
+    chunks.push(runes.slice(index, index + chunkRunes).join(""))
+  }
+  return chunks
+}
+
+function createApprovedTextDisplayPacer(options: {
+  enabled: boolean
+  emit?: TextCallback | null
+}) {
+  let cancelled = false
+  let queue = Promise.resolve()
+  let activeTimer: ReturnType<typeof setTimeout> | undefined
+  let resolveActiveTimer: (() => void) | undefined
+
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => {
+      resolveActiveTimer = resolve
+      activeTimer = setTimeout(() => {
+        activeTimer = undefined
+        resolveActiveTimer = undefined
+        resolve()
+      }, ms)
+    })
+
+  const display = async (text: string) => {
+    if (!text || cancelled) return
+    if (!options.enabled) {
+      options.emit?.(text)
+      return
+    }
+
+    const chunks = chunkTextByRunes(text, ANDROID_APPROVED_STREAM_CHUNK_RUNES)
+    for (const [index, chunk] of chunks.entries()) {
+      if (cancelled) return
+      options.emit?.(chunk)
+      if (index < chunks.length - 1) {
+        await sleep(ANDROID_APPROVED_STREAM_CHUNK_MS)
+      }
+    }
+  }
+
+  return {
+    enqueue(text: string) {
+      if (!options.emit) return
+      if (!text) {
+        if (!options.enabled) options.emit(text)
+        return
+      }
+      queue = queue.then(() => display(text))
+    },
+    flush() {
+      return queue
+    },
+    cancel() {
+      cancelled = true
+      if (activeTimer) {
+        clearTimeout(activeTimer)
+        activeTimer = undefined
+      }
+      resolveActiveTimer?.()
+      resolveActiveTimer = undefined
+    },
   }
 }
 
@@ -231,6 +408,10 @@ export async function getStreamStatus(userID: string) {
 export async function prompt(opts: {
   input: PromptV2Content[]
   textCallback?: TextCallback | null
+  pendingTextCallback?: TextCallback | null
+  approvedTextCallback?: TextCallback | null
+  revealTextCallback?: TextCallback | null
+  inputModerationCallback?: (payload: Record<string, unknown>) => void
   onPairID?: (pairID: string) => void
   onImagePartial?: (toolCallId: string, index: number, b64: string) => void
   onImageCompleted?: (toolCallId: string, url: string, title: string) => void
@@ -242,6 +423,7 @@ export async function prompt(opts: {
   onReasoningContent?: (content: string) => void
   onReasoningComplete?: () => void
   onOpen?: () => void
+  onUsage?: (usage: TokenUsage) => void
   onSeedMemories?: (seedMemories: {
     memories: Array<{
       pairID: string
@@ -282,8 +464,23 @@ export async function prompt(opts: {
   personalitySummary?: string
   memoryStats?: string
   sessionId?: string | null
+  // Per-turn idempotency/echo id. Sent so the backend stamps this turn's WS
+  // stream frames with it, letting the chat-socket bridge match and suppress
+  // only THIS device's own turn (per-turn dedupe) instead of every stream frame
+  // on the session.
+  clientMessageID?: string
+  // kgID is the active knowledge graph this turn saves into. Empty/omitted = the
+  // user's main KG. A company graph requires write access (enforced server-side).
+  kgID?: string
   // Source tags the memory pair origin (e.g. "artifact_edit").
   source?: string
+  // When true the backend skips automatic long-term memory retrieval for this
+  // message. Explicit memory tools remain available to the model.
+  skipMemories?: boolean
+  // Connected integrations explicitly selected from the composer's @ picker.
+  // The backend resolves these IDs against live, policy-filtered connections
+  // before adding per-turn routing context.
+  contextMentions?: PromptContextMention[]
   // When provided, the backend persists this instead of the raw input.
   inputSummary?: PromptV2Content[]
   // When provided, the backend persists this instead of the raw LLM output.
@@ -302,6 +499,99 @@ export async function prompt(opts: {
       })
       const text = "I prepared a structured edit plan for this file."
       opts.textCallback?.(text)
+      return text
+    }
+
+    if (inputText.toLowerCase().includes("usage footer race")) {
+      const pairId = `sim-usage-footer-${Date.now()}`
+      const text =
+        "Hey Nick — good to hear from you again. Want another story tonight?"
+      const usage: TokenUsage = {
+        pairID: pairId,
+        model: "simulator/usage-footer-race",
+        agentTurns: 1,
+        inputTokens: 17,
+        outputTokens: 14,
+        costCredits: 23,
+        billed: true,
+        costAvailable: true,
+      }
+
+      // End the first chunk at "goo", emit terminal usage, then complete the
+      // word with the late "d..." delta. This deterministically exercises the
+      // same ordering race as Android's delayed moderation-safe reveal queue.
+      opts.textCallback?.(text.slice(0, 14))
+      opts.onUsage?.(usage)
+      await new Promise((resolve) => setTimeout(resolve, 90))
+      opts.textCallback?.(text.slice(14))
+
+      const memory = addSimulatorConversation(
+        opts.sessionId,
+        opts.input,
+        text,
+        pairId
+      )
+      memory.output = [
+        { type: "text", content: text },
+        { type: "token_usage", content: JSON.stringify(usage) },
+      ]
+      opts.onPairID?.(memory.id)
+      return text
+    }
+
+    if (inputText.toLowerCase().includes("tool argument streaming")) {
+      const pairId = `sim-tool-argument-stream-${Date.now()}`
+      const toolCallId = "sim-tool-argument-stream"
+      const toolName = "search_web"
+      const argumentDeltas = ['{"query":"', "t", "o", "o", "l", '"}']
+      let argumentsText = ""
+
+      for (const argumentDelta of argumentDeltas) {
+        await new Promise((resolve) => setTimeout(resolve, 180))
+        argumentsText += argumentDelta
+        opts.onToolCallProgress?.({
+          id: toolCallId,
+          name: toolName,
+          arguments: argumentDelta,
+        })
+      }
+      await new Promise((resolve) => setTimeout(resolve, 180))
+
+      opts.onToolCallCompleted?.(toolCallId, toolName)
+      opts.onToolResult?.({
+        id: toolCallId,
+        output: JSON.stringify({ result: "stream verified" }),
+      })
+      const text = "Simulator verified tool argument streaming."
+      opts.textCallback?.(text)
+
+      const memory = addSimulatorConversation(
+        opts.sessionId,
+        opts.input,
+        text,
+        pairId
+      )
+      memory.output = [
+        {
+          type: "tool_call",
+          content: "",
+          toolCall: {
+            id: toolCallId,
+            name: toolName,
+            args: argumentsText,
+          },
+        },
+        {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: toolCallId,
+            output: JSON.stringify({ result: "stream verified" }),
+          },
+        },
+        { type: "text", content: text },
+      ]
+      opts.onPairID?.(memory.id)
       return text
     }
 
@@ -337,13 +627,26 @@ export async function prompt(opts: {
     return text
   }
 
-  const timezoneOffset = getUserTimezoneOffset()
-
   // Use array for efficient string building instead of concatenation
   const responseChunks: string[] = []
   const tok = await getToken()
   if (tok.err) throw tok.err
   if (!tok.ok) throw new Error("Unable to get token")
+
+  const nativeEventSourceFetch = getNativeEventSourceFetch()
+  const requestContext = getPromptRequestContext(nativeEventSourceFetch)
+  const { platform, timezoneOffset } = requestContext
+  const useAndroidObfuscatedStreaming =
+    requestContext.androidStreamingModeration ===
+    ANDROID_STREAMING_MODERATION_OBFUSCATED_V1
+  const approvedTextDisplay = createApprovedTextDisplayPacer({
+    enabled:
+      platform === "android" &&
+      !!nativeEventSourceFetch &&
+      !useAndroidObfuscatedStreaming,
+    emit: opts.textCallback,
+  })
+  let sawPendingAndroidContent = false
 
   try {
     // Backend now fetches personalitySummary and memoryStats concurrently
@@ -358,8 +661,20 @@ export async function prompt(opts: {
     if (opts.sessionId) {
       body.sessionID = opts.sessionId
     }
+    if (opts.clientMessageID) {
+      body.clientMessageID = opts.clientMessageID
+    }
+    if (opts.kgID) {
+      body.kgID = opts.kgID
+    }
     if (opts.source) {
       body.source = opts.source
+    }
+    if (opts.skipMemories) {
+      body.skipMemories = true
+    }
+    if (opts.contextMentions?.length) {
+      body.contextMentions = opts.contextMentions
     }
     if (opts.inputSummary) {
       body.inputSummary = opts.inputSummary
@@ -368,16 +683,22 @@ export async function prompt(opts: {
       body.outputSummary = opts.outputSummary
     }
 
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${tok.ok.token}`,
+      "X-Device-ID": requestContext.deviceID,
+      "X-App-Version": requestContext.appVersion,
+      "X-Platform": platform,
+      "X-Email": tok.ok.email ?? "",
+    }
+    if (useAndroidObfuscatedStreaming) {
+      headers["X-Ditto-Android-Streaming-Moderation"] =
+        requestContext.androidStreamingModeration
+    }
     await fetchEventSource(routes.promptV2, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-        "X-Device-ID": getDeviceID(),
-        "X-App-Version": APP_VERSION,
-        "X-Platform": getPlatformString(),
-        "X-Email": tok.ok.email ?? "",
-      },
+      headers,
+      fetch: nativeEventSourceFetch,
       openWhenHidden: true,
       body: JSON.stringify(body),
       onopen: async (response) => {
@@ -394,8 +715,45 @@ export async function prompt(opts: {
             case "chat.content": {
               // Backend sends: EventContent{Data: delta} -> {"data": "text content"}
               const content = String(eventData?.data || "")
-              if (opts.textCallback) opts.textCallback(content)
+              approvedTextDisplay.enqueue(content)
+              if (!sawPendingAndroidContent) {
+                responseChunks.push(content)
+              }
+              break
+            }
+
+            case "chat.content.pending": {
+              const content = String(eventData?.data || "")
+              sawPendingAndroidContent = true
+              opts.pendingTextCallback?.(content)
               responseChunks.push(content)
+              break
+            }
+
+            case "chat.content.approved": {
+              const content = String(eventData?.data || "")
+              if (opts.approvedTextCallback) {
+                opts.approvedTextCallback(content)
+              } else {
+                approvedTextDisplay.enqueue(content)
+              }
+              break
+            }
+
+            case "chat.content.reveal_all": {
+              const content = String(eventData?.data || "")
+              approvedTextDisplay.cancel()
+              opts.revealTextCallback?.(content)
+              responseChunks.length = 0
+              responseChunks.push(content)
+              break
+            }
+
+            case "prompt.moderation": {
+              const moderationPayload = moderationBlockedPayloadFrom(eventData)
+              if (moderationPayload) {
+                opts.inputModerationCallback?.(moderationPayload)
+              }
               break
             }
 
@@ -444,7 +802,9 @@ export async function prompt(opts: {
                 const output = stringifyToolOutput(
                   toolResultData.output ?? toolResultData.Output
                 )
-                if (id && output) {
+                // An empty output is still a completion — dropping it leaves
+                // the tool call spinning forever in the UI.
+                if (id) {
                   devLog("✅ [LLM] Tool result received", { id })
                   opts.onToolResult({ id, output })
                 }
@@ -471,7 +831,11 @@ export async function prompt(opts: {
               const pairId: string = String(eventData?.id || "")
               if (pairId) {
                 devLog("✅ [LLM] Pair created", { pairId })
-                if (opts.onPairID) opts.onPairID(pairId)
+                if (opts.onPairID) {
+                  approvedTextDisplay
+                    .flush()
+                    .then(() => opts.onPairID?.(pairId))
+                }
               }
               break
             }
@@ -518,6 +882,16 @@ export async function prompt(opts: {
               break
             }
 
+            case "chat.usage": {
+              // Backend sends: EventContent{Data: TokenUsage} -> {"data": {...}}
+              const usage = eventData?.data as TokenUsage | undefined
+              if (usage && typeof usage.inputTokens === "number") {
+                devLog("✅ [LLM] Token usage received", usage)
+                opts.onUsage?.(usage)
+              }
+              break
+            }
+
             case "chat.done":
               break
 
@@ -525,9 +899,11 @@ export async function prompt(opts: {
               // Backend sends: EventContent{Message: msg} -> {"message": "error message"}
               const moderationPayload = moderationBlockedPayloadFrom(eventData)
               if (moderationPayload) {
+                approvedTextDisplay.cancel()
                 throw new ModerationBlockedError(moderationPayload)
               }
               const msg: string = String(eventData?.message || message.data)
+              approvedTextDisplay.cancel()
               throw new Error(msg)
             }
 
@@ -561,10 +937,12 @@ export async function prompt(opts: {
         throw error
       },
     })
+    await approvedTextDisplay.flush()
 
     // If we get here, the streaming completed successfully
     return responseChunks.join("")
   } catch (error) {
+    approvedTextDisplay.cancel()
     if (isPaymentRequiredError(error)) {
       throw ErrorPaymentRequired
     }

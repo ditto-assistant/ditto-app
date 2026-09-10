@@ -1,0 +1,207 @@
+/// <reference lib="dom" />
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { Suspense } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((done) => (resolve = done))
+  return { promise, resolve }
+}
+
+const state = vi.hoisted(() => ({
+  pending: undefined as Deferred<unknown> | undefined,
+  fetch: vi.fn<(url: string) => Promise<unknown>>(),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "apps-user" }) }),
+}))
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: (url: string) => state.fetch(url),
+  fetchDittoAPI: () => Promise.resolve({ ok: [], err: null }),
+}))
+vi.mock("@/components/apps/AppCatalog", () => ({
+  default: (props: {
+    nativeApps: { slug: string; onManage: () => void }[]
+  }) => (
+    <button
+      type="button"
+      onClick={() =>
+        props.nativeApps.find((app) => app.slug === "google")?.onManage()
+      }
+    >
+      Manage Google
+    </button>
+  ),
+}))
+vi.mock("@/components/modals/Settings/AppSpendingGrants", () => ({
+  default: () => null,
+}))
+vi.mock("@/components/modals/Settings/AppDataSharing", () => ({
+  default: () => null,
+}))
+vi.mock("@/components/modals/Settings/CrossAppInterop", () => ({
+  default: () => null,
+}))
+vi.mock("@/components/modals/Settings/GitHubLinkedAccounts", () => ({
+  GitHubLinkedAccounts: () => null,
+}))
+vi.mock("@/components/automations/ToolAccessMatrix", () => ({
+  ToolAccessMatrix: () => null,
+}))
+vi.mock("@/hooks/useGoogleOAuth", () => ({
+  useGoogleOAuth: () => ({ connect: vi.fn(), isConnecting: () => false }),
+}))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
+}))
+vi.mock("@/hooks/useGitHub", () => ({
+  useGitHubStatus: () => ({
+    isSuccess: true,
+    data: { connected: false },
+    error: null,
+    isPending: false,
+    isError: false,
+  }),
+  useGitHubRepos: () => ({
+    isSuccess: true,
+    data: [],
+    error: null,
+    isPending: false,
+    isError: false,
+  }),
+  useGitHubOAuth: () => ({
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+    prepareAppInstallation: vi.fn(),
+    isConnecting: () => false,
+    isDisconnecting: () => false,
+    isInstalling: () => false,
+  }),
+}))
+vi.mock("@/hooks/useSlack", () => ({
+  useSlackStatus: () => ({
+    isSuccess: true,
+    data: { connected: false },
+    error: null,
+  }),
+}))
+vi.mock("@/hooks/useDiscord", () => ({
+  useDiscordStatus: () => ({
+    isSuccess: true,
+    data: { connected: false },
+    error: null,
+  }),
+}))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeatures: () => ({ isSuccess: true, data: { features: {} }, error: null }),
+  useFeature: () => () => false,
+}))
+vi.mock("@/hooks/useAppStore", () => ({
+  useMyAppInvites: () => ({
+    isSuccess: true,
+    data: { invites: [] },
+    error: null,
+  }),
+  useAcceptAppInvite: () => ({ isPending: false, mutate: vi.fn() }),
+  useStoreApps: () => ({ isSuccess: true, data: { apps: [] }, error: null }),
+}))
+vi.mock("@/hooks/useCodeModePreference", () => ({
+  useCodeModePreference: () => ({
+    codeMode: () => false,
+    setCodeMode: vi.fn(),
+    isPending: () => false,
+  }),
+}))
+vi.mock("@/hooks/useGitHubToolPreferences", () => ({
+  useGitHubToolPreferences: () => ({
+    githubTools: () => false,
+    githubReadOnly: () => false,
+    setGitHubTools: vi.fn(),
+    setGitHubReadOnly: vi.fn(),
+    isPending: () => false,
+  }),
+}))
+
+import AppsTabContent from "./AppsTabContent"
+
+const google = {
+  isConnected: true,
+  gmailEnabled: true,
+  calendarEnabled: false,
+  docsEnabled: false,
+  sheetsEnabled: false,
+  driveEnabled: false,
+  gcpProjectId: null,
+  accounts: [
+    {
+      id: "acct-1",
+      email: "work@example.com",
+      nickname: "Work",
+      isPrimary: true,
+    },
+  ],
+}
+
+beforeEach(() => {
+  state.pending = undefined
+  state.fetch.mockReset()
+  state.fetch.mockImplementation((url) =>
+    url === "/api/v4/users/apps-user/google/status"
+      ? (state.pending?.promise ?? Promise.resolve(google))
+      : Promise.reject(new Error(`Unexpected request ${url}`))
+  )
+})
+afterEach(() => cleanup())
+
+describe("Apps native Google manager query reset", () => {
+  it("keeps the open focused nickname input through a delayed status reset", async () => {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Suspense fallback={<p data-testid="apps-suspended">Loading</p>}>
+          <AppsTabContent />
+        </Suspense>
+      </QueryClientProvider>
+    ))
+    await screen.findByRole("button", { name: "Manage Google" })
+    fireEvent.click(screen.getByRole("button", { name: "Manage Google" }))
+    const nickname = await screen.findByRole("textbox", {
+      name: "Nickname for work@example.com",
+    })
+    fireEvent.input(nickname, { target: { value: "Focused draft" } })
+    nickname.focus()
+
+    const pending = deferred<unknown>()
+    state.pending = pending
+    void client.resetQueries({ queryKey: ["google-status", "apps-user"] })
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["google-status", "apps-user"])
+      ).toMatchObject({ status: "pending", fetchStatus: "fetching" })
+    )
+    await waitFor(() => {
+      expect(screen.queryByTestId("apps-suspended")).toBeNull()
+      expect(
+        screen.getByRole("textbox", { name: "Nickname for work@example.com" })
+      ).toBe(nickname)
+      expect(document.activeElement).toBe(nickname)
+      expect(nickname).toHaveValue("Focused draft")
+    })
+    pending.resolve(google)
+  })
+})

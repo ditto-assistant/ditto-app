@@ -7,12 +7,14 @@ import {
   setNodeData as setStoreNodeData,
 } from "@/hooks/useMemoryNodeViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { msg, T, useT } from "@/i18n"
 import { getMemoryText } from "@/lib/memory-utils"
 import ChatMessage from "../chat-message/ChatMessage"
 import { Button } from "../ui/button"
 import Modal from "./Modal"
 
 export default function MemoryNodeModal() {
+  const t = useT()
   // Use optional mode since modal is rendered outside MemoryNodeViewerProvider
   const viewer = createMemoryNodeViewer({ optional: true })
   const { createCloseHandler } = useModal()
@@ -37,23 +39,25 @@ export default function MemoryNodeModal() {
       closeModal()
     } catch (error) {
       console.error("Error deleting node:", error)
-      toast.error("Failed to delete memory")
+      toast.error(t(msg("Failed to delete memory")))
     }
   }
 
   return (
     <Modal
       id={ModalId.memoryNodeViewer}
-      title={isRootNode() ? "Your Prompt" : "Memory"}
+      title={isRootNode() ? t(msg("Your Prompt")) : t(msg("Memory"))}
     >
       <div class="flex flex-col h-full w-full overflow-hidden relative">
         <Show
           when={nodeData()}
           fallback={
             <div class="flex flex-col items-center justify-center h-full gap-2 text-muted-foreground p-8 text-center">
-              <p class="text-sm">This memory could not be loaded.</p>
+              <p class="text-sm">
+                <T>This memory could not be loaded.</T>
+              </p>
               <p class="text-xs opacity-70">
-                It may have been deleted or is unavailable.
+                <T>It may have been deleted or is unavailable.</T>
               </p>
             </div>
           }
@@ -62,6 +66,18 @@ export default function MemoryNodeModal() {
             <>
               <div class="flex-1 overflow-y-auto overflow-x-hidden p-4 max-h-[calc(100%-60px)]">
                 <div class="flex flex-col gap-6 pb-8 w-full">
+                  <Show when={data().source}>
+                    <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-md bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground">
+                      <span class="font-medium text-foreground/70">
+                        <T>Source</T>
+                      </span>
+                      <span class="break-all">{data().source}</span>
+                      <Show when={data().sourceContext}>
+                        <span class="opacity-50">·</span>
+                        <span class="break-all">{data().sourceContext}</span>
+                      </Show>
+                    </div>
+                  </Show>
                   {(() => {
                     const { prompt, response } = getMemoryText(data())
                     return (
@@ -92,15 +108,17 @@ export default function MemoryNodeModal() {
                   })()}
                 </div>
               </div>
-              <div class="flex justify-end p-3 border-t min-h-[60px] bg-background/5 z-10">
-                <Button
-                  variant="destructive"
-                  onClick={handleDelete}
-                  class="flex items-center gap-2"
-                >
-                  <Trash size={16} /> Delete
-                </Button>
-              </div>
+              <Show when={viewer.onDelete()}>
+                <div class="flex justify-end p-3 border-t min-h-[60px] bg-background/5 z-10">
+                  <Button
+                    variant="destructive"
+                    onClick={handleDelete}
+                    class="flex items-center gap-2"
+                  >
+                    <Trash size={16} /> <T>Delete</T>
+                  </Button>
+                </div>
+              </Show>
             </>
           )}
         </Show>

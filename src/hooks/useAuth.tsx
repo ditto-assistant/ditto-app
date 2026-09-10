@@ -1,24 +1,63 @@
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
 import { Capacitor } from "@capacitor/core"
-import { User } from "firebase/auth"
+import { Auth, User } from "firebase/auth"
 import {
   Accessor,
+  batch,
   createContext,
+  createEffect,
   createSignal,
   JSX,
   onCleanup,
   useContext,
 } from "solid-js"
-import { auth } from "../lib/firebase"
+import {
+  beginAddAccountSession,
+  getActiveAccountID,
+  getActiveAuth,
+  hydrateAccountSession,
+  listAccountSessions,
+  listSignedInUsers,
+  onAccountSessionsChanged,
+  onActiveAuthChanged,
+  removeAccountSession,
+  setActiveAccountSession,
+  syncActiveAccountSession,
+} from "../lib/firebase"
+import type { DittoAccountSession } from "../lib/firebase"
+import {
+  enrollAccount,
+  mirrorRemove,
+  mirrorSignIn,
+  mirrorSwitch,
+  readSharedSession,
+  requestHandoff,
+  sharedSessionSupported,
+} from "../lib/sharedSession"
+import {
+  ACCOUNT_SESSIONS_STORAGE_KEY,
+  ACTIVE_ACCOUNT_STORAGE_KEY,
+} from "../lib/authStorageKeys"
 import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "../lib/apiBase"
 import { prefetchQueries } from "../lib/prefetchQueries"
 import { clearQueryCaches } from "../lib/queryClient"
+import {
+  initRevenueCatPurchases,
+  logOutRevenueCatPurchases,
+} from "../lib/revenueCatPurchases"
+import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { preloadAvatar } from "./useUserAvatar"
 
 type AuthContextType = {
   user: Accessor<User | null>
   isLoading: Accessor<boolean>
   error: Accessor<Error | null>
+  accountSessions: Accessor<DittoAccountSession[]>
+  activeAccountID: Accessor<string>
+  accountScopedStateVersion: Accessor<number>
+  addAccount: () => Promise<void>
+  switchAccount: (accountID: string) => Promise<void>
+  removeAccount: (accountID: string) => Promise<void>
   signOut: () => Promise<void>
   getToken: () => Promise<string | undefined>
 }
@@ -27,19 +66,29 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 const LOGOUT_STORAGE_KEYS_TO_PRESERVE = [
   "hasSeenTOS",
   DEV_API_BASE_LOCAL_STORAGE_KEY,
+  ACCOUNT_SESSIONS_STORAGE_KEY,
+  ACTIVE_ACCOUNT_STORAGE_KEY,
 ]
 
+function shouldPreserveLogoutStorageKey(key: string) {
+  return (
+    LOGOUT_STORAGE_KEYS_TO_PRESERVE.includes(key) ||
+    key.startsWith("firebase:") ||
+    key.startsWith("ditto.auth.")
+  )
+}
+
 function clearLogoutStorage() {
-  const preserved: Record<string, string> = {}
-  for (const key of LOGOUT_STORAGE_KEYS_TO_PRESERVE) {
-    const value = localStorage.getItem(key)
-    if (value !== null) preserved[key] = value
+  const keys: string[] = []
+  for (let index = 0; index < localStorage.length; index += 1) {
+    const key = localStorage.key(index)
+    if (key) keys.push(key)
   }
 
-  localStorage.clear()
-
-  for (const [key, value] of Object.entries(preserved)) {
-    localStorage.setItem(key, value)
+  for (const key of keys) {
+    if (!shouldPreserveLogoutStorageKey(key)) {
+      localStorage.removeItem(key)
+    }
   }
 }
 
@@ -59,44 +108,223 @@ interface AuthProviderProps {
 }
 
 export const AuthProvider = (props: AuthProviderProps) => {
-  const initialUser = auth.currentUser
+  const initialAuth = getActiveAuth()
+  const initialUser = initialAuth.currentUser
   const [user, setUser] = createSignal<User | null>(initialUser)
   const [isLoading, setIsLoading] = createSignal(!initialUser)
   const [error, setError] = createSignal<Error | null>(null)
+  const [accountSessions, setAccountSessions] = createSignal<
+    DittoAccountSession[]
+  >(listAccountSessions())
+  const [activeAccountID, setActiveAccountID] =
+    createSignal(getActiveAccountID())
+  const [accountScopedStateVersion, setAccountScopedStateVersion] =
+    createSignal(0)
 
-  // Subscribe to auth state changes
-  const unsubscribe = auth.onAuthStateChanged(
-    (firebaseUser) => {
-      setUser(firebaseUser)
-      setIsLoading(false)
-      if (firebaseUser) {
-        if (firebaseUser.photoURL) {
-          preloadAvatar(firebaseUser.photoURL)
+  let unsubscribeAuth: (() => void) | undefined
+  let authSubscriptionVersion = 0
+
+  const subscribeToAuth = (nextAuth: Auth) => {
+    const subscribedAccountID = getActiveAccountID()
+    const subscriptionVersion = authSubscriptionVersion + 1
+    authSubscriptionVersion = subscriptionVersion
+    unsubscribeAuth?.()
+    batch(() => {
+      setActiveAccountID(subscribedAccountID)
+      setUser(nextAuth.currentUser)
+      setIsLoading(!nextAuth.currentUser)
+      setError(null)
+    })
+
+    unsubscribeAuth = nextAuth.onAuthStateChanged(
+      (firebaseUser) => {
+        if (subscriptionVersion !== authSubscriptionVersion) return
+        batch(() => {
+          setUser(firebaseUser)
+          setIsLoading(false)
+        })
+        if (firebaseUser) {
+          syncActiveAccountSession(firebaseUser, subscribedAccountID)
+          // A sign-in that just happened also becomes the active shared
+          // session, so the consoles and share pages follow this account.
+          void mirrorSignIn(firebaseUser)
+          if (firebaseUser.photoURL) {
+            preloadAvatar(firebaseUser.photoURL)
+          }
+          // Prefetch modal queries after auth ready
+          prefetchQueries(firebaseUser.uid)
         }
-        // Prefetch modal queries after auth ready
-        prefetchQueries(firebaseUser.uid)
+      },
+      (err) => {
+        if (subscriptionVersion !== authSubscriptionVersion) return
+        batch(() => {
+          setError(err as Error)
+          setIsLoading(false)
+        })
       }
-    },
-    (err) => {
-      setError(err as Error)
-      setIsLoading(false)
-    }
-  )
+    )
+  }
 
-  onCleanup(() => unsubscribe())
+  subscribeToAuth(initialAuth)
+
+  const unsubscribeActiveAuth = onActiveAuthChanged((nextAuth) => {
+    subscribeToAuth(nextAuth)
+  })
+
+  const unsubscribeAccountSessions = onAccountSessionsChanged((accounts) => {
+    setAccountSessions(accounts)
+  })
+
+  // Accounts signed in on other HeyDitto sites (via the shared cookie roster)
+  // are hydrated into the app once per page load, so both consoles and the
+  // app agree on which accounts this browser holds. Active account unchanged
+  // unless the app had nobody signed in.
+  // Reconciliation runs in both directions: accounts signed in here but
+  // missing from the roster are enrolled first (accounts that pre-date the
+  // roster, or whose sign-in mirror failed), then roster accounts missing
+  // here are hydrated.
+  let hydrated = false
+  const hydrateSharedAccounts = async () => {
+    if (hydrated || !sharedSessionSupported()) return
+    hydrated = true
+    let shared = await readSharedSession()
+    const rosterUIDs = new Set(
+      (shared?.accounts ?? []).map((account) => account.userID)
+    )
+    let enrolled = 0
+    for (const { user: signedInUser } of await listSignedInUsers()) {
+      if (rosterUIDs.has(signedInUser.uid)) continue
+      if (await enrollAccount(signedInUser)) {
+        rosterUIDs.add(signedInUser.uid)
+        enrolled += 1
+      }
+    }
+    if (enrolled > 0) shared = await readSharedSession()
+    if (!shared || shared.accounts.length === 0) return
+    const known = new Set(listAccountSessions().map((account) => account.uid))
+    const currentUser = getActiveAuth().currentUser
+    if (currentUser) known.add(currentUser.uid)
+    let firstHydratedID: string | null = null
+    for (const account of shared.accounts) {
+      if (known.has(account.userID)) continue
+      const token = await requestHandoff(account.userID)
+      if (!token) continue
+      try {
+        const session = await hydrateAccountSession(token)
+        firstHydratedID ??= session.id
+        known.add(account.userID)
+      } catch (err) {
+        console.warn("[sharedSession] could not hydrate account", err)
+      }
+    }
+    if (firstHydratedID && !getActiveAuth().currentUser && !user()) {
+      setActiveAccountSession(firstHydratedID)
+      resetAccountScopedState()
+    }
+  }
+
+  createEffect(() => {
+    if (isLoading()) return
+    void hydrateSharedAccounts()
+  })
+
+  createEffect(() => {
+    const currentUser = user()
+    if (!currentUser) return
+
+    initRevenueCatPurchases(currentUser.uid, currentUser.email).catch((err) => {
+      console.warn("[RevenueCat] Unable to initialize purchases", err)
+    })
+  })
+
+  onCleanup(() => {
+    unsubscribeAuth?.()
+    unsubscribeActiveAuth()
+    unsubscribeAccountSessions()
+  })
+
+  const resetAccountScopedState = () => {
+    setAccountScopedStateVersion((version) => version + 1)
+    // Reset the Memories KG selection so an app-KG alias from the previous
+    // session can't carry into the next user's session (wrong ?kg= / data).
+    setActiveGraphAlias("main")
+  }
+
+  const clearQueryCachesIfFullySignedOut = () => {
+    if (listAccountSessions().length > 0) return
+    if (getActiveAuth().currentUser) return
+    clearQueryCaches()
+  }
+
+  const resetNativeAuthSession = async (action: string) => {
+    if (!Capacitor.isNativePlatform()) return
+
+    await FirebaseAuthentication.signOut().catch((err) => {
+      console.error(`Error signing out native Firebase session ${action}:`, err)
+    })
+  }
+
+  const logOutNativePurchases = async (action: string) => {
+    if (!Capacitor.isNativePlatform()) return
+
+    await logOutRevenueCatPurchases().catch((err) => {
+      console.warn(`[RevenueCat] Unable to log out ${action}`, err)
+    })
+  }
+
+  const addAccount = async () => {
+    await logOutNativePurchases("before adding account")
+    // iOS/Android use a singleton Capacitor FirebaseAuthentication bridge.
+    // The signed-in Ditto sessions live in named JS Firebase Auth instances, so
+    // reset only the native bridge before starting another provider flow.
+    await resetNativeAuthSession("before adding account")
+    beginAddAccountSession()
+    resetAccountScopedState()
+  }
+
+  const uidForAccount = (accountID: string) =>
+    listAccountSessions().find((account) => account.id === accountID)?.uid ?? ""
+
+  const switchAccount = async (accountID: string) => {
+    if (accountID === activeAccountID()) return
+    await logOutNativePurchases("before account switch")
+    await resetNativeAuthSession("before account switch")
+    setActiveAccountSession(accountID)
+    resetAccountScopedState()
+    void mirrorSwitch(uidForAccount(accountID))
+  }
+
+  const removeAccount = async (accountID: string) => {
+    const removingActiveAccount = accountID === activeAccountID()
+    const removedUID = uidForAccount(accountID)
+    if (removingActiveAccount) {
+      await logOutNativePurchases("while removing account")
+    }
+    await resetNativeAuthSession("while removing account")
+    if (removingActiveAccount) {
+      resetAccountScopedState()
+    }
+    await removeAccountSession(accountID)
+    void mirrorRemove(removedUID)
+    if (!removingActiveAccount) {
+      resetAccountScopedState()
+    }
+  }
 
   const signOut = async () => {
     clearLogoutStorage()
+    const accountID = activeAccountID()
+    const signedOutUID = uidForAccount(accountID) || user()?.uid || ""
 
     if (Capacitor.isNativePlatform()) {
-      await FirebaseAuthentication.signOut().catch((err) => {
-        console.error("Error signing out native Firebase session:", err)
-      })
+      await logOutRevenueCatPurchases()
+      await resetNativeAuthSession("during sign out")
     }
 
-    await auth.signOut()
-    clearQueryCaches()
-    setUser(null)
+    await removeAccountSession(accountID)
+    void mirrorRemove(signedOutUID)
+    resetAccountScopedState()
+    clearQueryCachesIfFullySignedOut()
   }
 
   const getToken = async (): Promise<string | undefined> => {
@@ -109,6 +337,12 @@ export const AuthProvider = (props: AuthProviderProps) => {
     user,
     isLoading,
     error,
+    accountSessions,
+    activeAccountID,
+    accountScopedStateVersion,
+    addAccount,
+    switchAccount,
+    removeAccount,
     signOut,
     getToken,
   }

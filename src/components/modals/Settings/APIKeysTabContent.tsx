@@ -16,12 +16,16 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { toast } from "sonner-solid"
 import type { KeyStorageProvider, KeyStorageStatus } from "@/api/keyStorage"
+import KeyShareControl from "@/components/modals/Settings/KeyShareControl"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { msg, T, useT, Var } from "@/i18n"
 import {
   useDeleteUserKeys,
   useKeyStorageProviders,
@@ -29,31 +33,37 @@ import {
   useUpsertUserKeys,
   useUserKeyStorage,
 } from "@/hooks/useKeyStorage"
+import { validateProviderAPIKeyDraft } from "@/lib/provider-key-validation"
+import { hasErrorStatus } from "@/types/errors"
 import { cn } from "@/lib/utils"
+import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
 
 const CATEGORY_LABELS: Record<KeyStorageProvider["category"], string> = {
-  llm: "Models",
-  search: "Search",
-  "link-reader": "Link Readers",
+  llm: msg("Models"),
+  search: msg("Search"),
+  "link-reader": msg("Link Readers"),
+  storage: msg("Storage"),
 }
 
-const CATEGORY_ORDER: KeyStorageProvider["category"][] = [
-  "llm",
-  "search",
-  "link-reader",
-]
+type APIKeyCategory = Exclude<KeyStorageProvider["category"], "storage">
+
+const CATEGORY_ORDER: APIKeyCategory[] = ["llm", "search", "link-reader"]
 
 function keyStatusLabel(status?: KeyStorageStatus) {
-  if (!status?.configured) return "Not connected"
-  return status.enabled ? "Enabled" : "Disabled"
+  if (!status?.configured) return msg("Not connected")
+  return status.enabled ? msg("Enabled") : msg("Disabled")
 }
 
 function providerHelpText(provider: KeyStorageProvider) {
   if (provider.category !== "search") return null
   if (provider.id === "desearch") {
-    return "Ditto includes a generous free daily Desearch allowance for Web, X, and TikTok search. Add your own Desearch key to keep searching after the daily allowance."
+    return msg(
+      "Ditto includes a generous free daily Desearch allowance for Web, X, and TikTok search. Add your own Desearch key to keep searching after the daily allowance."
+    )
   }
-  return "This search provider is only used when you bring your own key. Desearch remains the default Ditto-managed search provider."
+  return msg(
+    "This search provider is only used when you bring your own key. Desearch remains the default Ditto-managed search provider."
+  )
 }
 
 const ProviderRow: Component<{
@@ -61,39 +71,62 @@ const ProviderRow: Component<{
   status?: KeyStorageStatus
   selected: boolean
   onSelect: () => void
-}> = (props) => (
-  <button
-    type="button"
-    onClick={props.onSelect}
-    class={cn(
-      "flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
-      props.selected
-        ? "border-primary/60 bg-accent text-foreground"
-        : "border-border bg-card/70 hover:bg-muted/60"
-    )}
-  >
-    <div class="min-w-0">
-      <div class="truncate text-sm font-medium">
-        {props.provider.displayName}
-      </div>
-      <div class="mt-0.5 truncate text-xs text-muted-foreground">
-        {props.status?.keyHint || CATEGORY_LABELS[props.provider.category]}
-      </div>
-    </div>
-    <span
+}> = (props) => {
+  const t = useT()
+  return (
+    <button
+      type="button"
+      onClick={props.onSelect}
       class={cn(
-        "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium",
-        props.status?.enabled
-          ? "border-[var(--status-positive)]/30 bg-[var(--status-positive)]/10 text-[var(--status-positive)]"
-          : "border-border bg-muted text-muted-foreground"
+        "flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
+        props.selected
+          ? "border-primary/60 bg-accent text-foreground"
+          : "border-border bg-card/70 hover:bg-muted/60"
       )}
     >
-      {keyStatusLabel(props.status)}
-    </span>
-  </button>
+      <div class="flex min-w-0 items-center gap-3">
+        <ProviderMark providerID={props.provider.id} />
+        <div class="min-w-0">
+          <div class="truncate text-sm font-medium">
+            {props.provider.displayName}
+          </div>
+          <div class="mt-0.5 truncate text-xs text-muted-foreground">
+            {props.status?.keyHint ||
+              t(CATEGORY_LABELS[props.provider.category])}
+          </div>
+        </div>
+      </div>
+      <span
+        class={cn(
+          "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium",
+          props.status?.enabled
+            ? "border-[var(--status-positive)]/30 bg-[var(--status-positive)]/10 text-[var(--status-positive)]"
+            : "border-border bg-muted text-muted-foreground"
+        )}
+      >
+        {t(keyStatusLabel(props.status))}
+      </span>
+    </button>
+  )
+}
+
+const ProviderMark: Component<{ providerID: string }> = (props) => (
+  <span
+    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-primary-foreground"
+    style={{
+      "background-color":
+        VENDOR_COLORS[props.providerID] || "var(--muted-foreground)",
+    }}
+  >
+    {getModelIcon(props.providerID, props.providerID, "h-4 w-4") ?? (
+      <KeyRound class="h-4 w-4" />
+    )}
+  </span>
 )
 
 const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
+  const t = useT()
+  const { user: authUser } = useAuth()
   const providersQuery = useKeyStorageProviders()
   const keysQuery = useUserKeyStorage()
   const upsertMutation = useUpsertUserKeys()
@@ -101,16 +134,64 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   const deleteMutation = useDeleteUserKeys()
   const { showConfirmationDialog } = useConfirmationDialog()
   const [activeCategory, setActiveCategory] =
-    createSignal<KeyStorageProvider["category"]>("llm")
+    createSignal<APIKeyCategory>("llm")
   const [selectedProviderID, setSelectedProviderID] = createSignal("")
   const [keyDraft, setKeyDraft] = createSignal("")
   const [enabledDraft, setEnabledDraft] = createSignal(true)
+  // Registry providers (backend#2439) may need connection parameters (e.g.
+  // Cloudflare account + gateway id) and custom hosts accept a base URL.
+  const [paramsDraft, setParamsDraft] = createSignal<Record<string, string>>({})
+  const [baseUrlDraft, setBaseUrlDraft] = createSignal("")
+  const [connectionDraftDirty, setConnectionDraftDirty] = createSignal(false)
 
-  const providers = () =>
-    providersQuery.isLoading ? [] : (providersQuery.data?.providers ?? [])
+  const [retained, setRetained] = createStore<{
+    providers: KeyStorageProvider[]
+    keys: KeyStorageStatus[]
+  }>({ providers: [], keys: [] })
+  const [providersLoaded, setProvidersLoaded] = createSignal(false)
+  const [keysLoaded, setKeysLoaded] = createSignal(false)
+  let retainedUserID: string | undefined
+  createEffect(() => {
+    const nextUserID = authUser()?.uid
+    if (retainedUserID !== nextUserID || !nextUserID) {
+      retainedUserID = nextUserID
+      setRetained("keys", [])
+      setKeysLoaded(false)
+      setKeyDraft("")
+      setParamsDraft({})
+      setBaseUrlDraft("")
+      setEnabledDraft(true)
+      setConnectionDraftDirty(false)
+    }
+  })
+  createEffect(() => {
+    if (providersQuery.data !== undefined) {
+      setRetained(
+        "providers",
+        reconcile(providersQuery.data.providers, { key: "id" })
+      )
+      setProvidersLoaded(true)
+    }
+  })
+  createEffect(() => {
+    if (
+      hasErrorStatus(keysQuery.error, 401) ||
+      hasErrorStatus(keysQuery.error, 403)
+    ) {
+      setRetained("keys", [])
+      setKeysLoaded(false)
+      return
+    }
+    if (keysQuery.data !== undefined) {
+      setRetained("keys", reconcile(keysQuery.data.keys, { key: "provider" }))
+      setKeysLoaded(true)
+    }
+  })
+
+  const providers = () => retained.providers
   const statusesByProvider = createMemo(() => {
     const statuses = new Map<string, KeyStorageStatus>()
-    const keys = keysQuery.isLoading ? [] : (keysQuery.data?.keys ?? [])
+    const keys = retained.keys
     for (const status of keys) {
       statuses.set(status.provider, status)
     }
@@ -129,6 +210,11 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
     upsertMutation.isPending ||
     updateMutation.isPending ||
     deleteMutation.isPending
+  const keyDraftValidationError = createMemo(() => {
+    const provider = selectedProvider()
+    if (!provider || !keyDraft().trim()) return null
+    return validateProviderAPIKeyDraft(provider.id, keyDraft())
+  })
 
   createEffect(() => {
     const first = visibleProviders()[0]
@@ -140,11 +226,62 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   createEffect(
     on(selectedProviderID, () => {
       setKeyDraft("")
-      setEnabledDraft(selectedStatus()?.enabled ?? true)
     })
   )
 
-  const selectCategory = (category: KeyStorageProvider["category"]) => {
+  // Prefill connection parameters from the stored key when one exists.
+  let initializedProviderID = ""
+  createEffect(() => {
+    const providerID = selectedProviderID()
+    const status = selectedStatus()
+    const providerChanged = providerID !== initializedProviderID
+    if (providerChanged) {
+      initializedProviderID = providerID
+      setConnectionDraftDirty(false)
+    }
+    if (providerChanged || !connectionDraftDirty()) {
+      setParamsDraft({ ...(status?.templateParams ?? {}) })
+      setBaseUrlDraft(status?.baseUrlOverride ?? "")
+    }
+  })
+  const missingParams = createMemo(() => {
+    const provider = selectedProvider()
+    if (!provider) return []
+    return provider.params
+      .filter((p) => p.required && !(paramsDraft()[p.name] ?? "").trim())
+      .map((p) => p.label || p.name)
+  })
+  const connectionExtras = () => {
+    const provider = selectedProvider()
+    const extras: {
+      templateParams?: Record<string, string>
+      baseUrlOverride?: string
+    } = {}
+    if (provider && provider.params.length > 0) {
+      const params: Record<string, string> = {}
+      for (const p of provider.params) {
+        const v = (paramsDraft()[p.name] ?? "").trim()
+        if (v) params[p.name] = v
+      }
+      extras.templateParams = params
+    }
+    if (provider?.acceptsBaseUrl && baseUrlDraft().trim()) {
+      extras.baseUrlOverride = baseUrlDraft().trim().replace(/\/+$/, "")
+    }
+    return extras
+  }
+
+  // Keep the Enabled checkbox in sync with the stored state. Tracks the
+  // resolved status (not just the provider id) so it updates when the key
+  // query finishes loading after a provider has already been auto-selected.
+  createEffect(
+    on(
+      () => selectedStatus()?.enabled,
+      (enabled) => setEnabledDraft(enabled ?? true)
+    )
+  )
+
+  const selectCategory = (category: APIKeyCategory) => {
     setActiveCategory(category)
     const first = providers().find((provider) => provider.category === category)
     if (first) setSelectedProviderID(first.id)
@@ -156,15 +293,31 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
     const key = keyDraft().trim()
     try {
       if (key) {
+        const validationError = validateProviderAPIKeyDraft(provider.id, key)
+        if (validationError) {
+          toast.error(validationError)
+          return
+        }
+        if (missingParams().length > 0) {
+          toast.error(
+            t(msg("Fill in {{fields}} first"), {
+              fields: missingParams().join(", "),
+            })
+          )
+          return
+        }
         await upsertMutation.mutateAsync([
           {
             provider: provider.id,
             key,
             enabled: enabledDraft(),
+            ...connectionExtras(),
           },
         ])
         setKeyDraft("")
-        toast.success(`${provider.displayName} key saved`)
+        toast.success(
+          t(msg("{{name}} key saved"), { name: provider.displayName })
+        )
         return
       }
       if (selectedStatus()?.configured) {
@@ -174,12 +327,16 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
             enabled: enabledDraft(),
           },
         ])
-        toast.success(`${provider.displayName} updated`)
+        toast.success(
+          t(msg("{{name}} updated"), { name: provider.displayName })
+        )
         return
       }
-      toast.error("Paste an API key first")
+      toast.error(t(msg("Paste an API key first")))
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to save key")
+      toast.error(
+        error instanceof Error ? error.message : t(msg("Failed to save key"))
+      )
     }
   }
 
@@ -187,19 +344,25 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
     const provider = selectedProvider()
     if (!provider) return
     showConfirmationDialog({
-      title: `Remove ${provider.displayName}?`,
-      content: "This removes the stored encrypted key from your account.",
-      confirmLabel: "Remove",
-      cancelLabel: "Cancel",
+      title: t(msg("Remove {{name}}?"), { name: provider.displayName }),
+      content: t(
+        msg("This removes the stored encrypted key from your account.")
+      ),
+      confirmLabel: t(msg("Remove")),
+      cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm: async () => {
         try {
           await deleteMutation.mutateAsync([provider.id])
           setKeyDraft("")
-          toast.success(`${provider.displayName} key removed`)
+          toast.success(
+            t(msg("{{name}} key removed"), { name: provider.displayName })
+          )
         } catch (error) {
           toast.error(
-            error instanceof Error ? error.message : "Failed to remove key"
+            error instanceof Error
+              ? error.message
+              : t(msg("Failed to remove key"))
           )
         }
       },
@@ -219,12 +382,24 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
           <div>
             <h2 class="flex items-center gap-2 text-lg font-semibold tracking-tight">
               <KeyRound class="h-5 w-5 text-primary" />
-              API Keys
+              <T>API Keys</T>
             </h2>
             <p class="mt-1 max-w-2xl text-sm text-muted-foreground">
-              {activeCategory() === "search"
-                ? "Desearch powers Ditto-managed Web, X, and TikTok search with a free daily allowance. Add search keys for more quota or alternate providers."
-                : "Store encrypted provider keys for BYOK model and tool routing."}
+              {activeCategory() === "search" ? (
+                <T>
+                  Desearch powers Ditto-managed Web, X, and TikTok search with a
+                  free daily allowance. Add search keys for more quota or
+                  alternate providers.
+                </T>
+              ) : (
+                <T>
+                  Every provider is available out of the box through Ditto
+                  billing. Add an encrypted key to route matching supported
+                  operations through your provider account. Your provider's
+                  rates, quotas, and charges apply; Ditto adds no markup or
+                  token charge.
+                </T>
+              )}
             </p>
           </div>
           <div class="flex rounded-md border bg-muted/30 p-1">
@@ -240,7 +415,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  {CATEGORY_LABELS[category]}
+                  {t(CATEGORY_LABELS[category])}
                 </button>
               )}
             </For>
@@ -249,20 +424,31 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
       </div>
 
       <Switch>
-        <Match when={providersQuery.isLoading || keysQuery.isLoading}>
+        <Match
+          when={
+            ((providersQuery.isLoading || providersQuery.isPending) &&
+              !providersLoaded()) ||
+            ((keysQuery.isLoading || keysQuery.isPending) && !keysLoaded())
+          }
+        >
           <div class="grid gap-4 p-4 md:grid-cols-[300px_1fr] md:p-6">
             <Skeleton class="h-80 rounded-lg" />
             <Skeleton class="h-80 rounded-lg" />
           </div>
         </Match>
-        <Match when={providersQuery.isError || keysQuery.isError}>
+        <Match
+          when={
+            (providersQuery.isError && !providersLoaded()) ||
+            (keysQuery.isError && !keysLoaded())
+          }
+        >
           <div class="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
-            Couldn't load API keys. Check your connection and try again.
+            <T>Couldn't load API keys. Check your connection and try again.</T>
           </div>
         </Match>
         <Match when={true}>
           <div class="grid min-h-0 flex-1 gap-4 overflow-hidden p-4 md:grid-cols-[300px_1fr] md:p-6">
-            <div class="min-h-0 overflow-y-auto">
+            <div class="min-h-0 overflow-y-auto" data-scroll-reset-guard>
               <div class="flex flex-col gap-2">
                 <For each={visibleProviders()}>
                   {(provider) => (
@@ -279,10 +465,14 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
 
             <Show when={selectedProvider()}>
               {(provider) => (
-                <div class="min-h-0 overflow-y-auto rounded-lg border bg-card/70">
+                <div
+                  class="min-h-0 overflow-y-auto rounded-lg border bg-card/70"
+                  data-scroll-reset-guard
+                >
                   <div class="flex items-start justify-between gap-4 border-b p-4">
                     <div class="min-w-0">
                       <div class="flex items-center gap-2">
+                        <ProviderMark providerID={provider().id} />
                         <h3 class="truncate text-base font-semibold">
                           {provider().displayName}
                         </h3>
@@ -294,21 +484,38 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                               : "border-border bg-muted text-muted-foreground"
                           )}
                         >
-                          {keyStatusLabel(selectedStatus())}
+                          {t(keyStatusLabel(selectedStatus()))}
                         </span>
                       </div>
                       <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                        <span>{CATEGORY_LABELS[provider().category]}</span>
+                        <span>{t(CATEGORY_LABELS[provider().category])}</span>
                         <Show when={selectedStatus()?.keyHint}>
-                          {(hint) => <span>Stored: {hint()}</span>}
+                          {(hint) => (
+                            <span>
+                              <T>
+                                Stored: <Var>{hint()}</Var>
+                              </T>
+                            </span>
+                          )}
                         </Show>
                       </div>
                       <Show when={providerHelpText(provider())}>
                         {(helpText) => (
                           <p class="mt-2 max-w-xl text-sm text-muted-foreground">
-                            {helpText()}
+                            {t(helpText())}
                           </p>
                         )}
+                      </Show>
+                      <Show when={provider().category === "llm"}>
+                        <p class="mt-2 max-w-xl text-sm text-muted-foreground">
+                          <T>
+                            This provider's models are already available and
+                            billed in Ditto tokens. Enable your own key to route
+                            matching supported operations through your account.
+                            Your provider's rates, quotas, and charges apply;
+                            Ditto adds no markup or token charge.
+                          </T>
+                        </p>
                       </Show>
                     </div>
                     <a
@@ -316,7 +523,9 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                       target="_blank"
                       rel="noopener noreferrer"
                       class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
-                      aria-label={`${provider().displayName} key settings`}
+                      aria-label={t(msg("{{name}} key settings"), {
+                        name: provider().displayName,
+                      })}
                     >
                       <ExternalLink class="h-4 w-4" />
                     </a>
@@ -325,7 +534,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                   <div class="space-y-4 p-4">
                     <div class="rounded-md border bg-background/60 p-3">
                       <label class="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                        API Key
+                        <T>API Key</T>
                       </label>
                       <Input
                         type="text"
@@ -335,18 +544,112 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                         spellcheck={false}
                         data-1p-ignore="true"
                         data-lpignore="true"
-                        class={keyDraft() ? "[-webkit-text-security:disc]" : ""}
+                        aria-invalid={!!keyDraftValidationError()}
+                        aria-describedby={
+                          keyDraftValidationError()
+                            ? "api-key-validation-error"
+                            : undefined
+                        }
+                        class={cn(
+                          keyDraft() ? "[-webkit-text-security:disc]" : "",
+                          keyDraftValidationError()
+                            ? "border-destructive focus-visible:ring-destructive/30"
+                            : ""
+                        )}
                         value={keyDraft()}
                         placeholder={
                           selectedStatus()?.configured
-                            ? "Paste a replacement key"
-                            : "Paste API key"
+                            ? t(msg("Paste a replacement key"))
+                            : t(msg("Paste API key"))
                         }
                         onInput={(event) =>
                           setKeyDraft(event.currentTarget.value)
                         }
                       />
+                      <Show when={keyDraftValidationError()}>
+                        {(errorMessage) => (
+                          <p
+                            id="api-key-validation-error"
+                            class="mt-2 text-xs text-destructive"
+                          >
+                            {errorMessage()}
+                          </p>
+                        )}
+                      </Show>
                     </div>
+
+                    <Show
+                      when={
+                        provider().params.length > 0 ||
+                        provider().acceptsBaseUrl
+                      }
+                    >
+                      <div
+                        class="space-y-3 rounded-md border bg-background/60 p-3"
+                        data-testid="provider-connection-params"
+                      >
+                        <label class="block text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                          <T>Connection</T>
+                        </label>
+                        <For each={provider().params}>
+                          {(param) => (
+                            <div class="space-y-1">
+                              <label
+                                class="text-sm"
+                                for={`provider-param-${param.name}`}
+                              >
+                                {param.label || param.name}
+                                <Show when={!param.required}>
+                                  <span class="ml-1 text-xs text-muted-foreground">
+                                    <T>(optional)</T>
+                                  </span>
+                                </Show>
+                              </label>
+                              <Input
+                                id={`provider-param-${param.name}`}
+                                type="text"
+                                autocomplete="off"
+                                spellcheck={false}
+                                value={paramsDraft()[param.name] ?? ""}
+                                placeholder={param.placeholder}
+                                onInput={(event) => (
+                                  setConnectionDraftDirty(true),
+                                  setParamsDraft((d) => ({
+                                    ...d,
+                                    [param.name]: event.currentTarget.value,
+                                  }))
+                                )}
+                              />
+                            </div>
+                          )}
+                        </For>
+                        <Show when={provider().acceptsBaseUrl}>
+                          <div class="space-y-1">
+                            <label class="text-sm" for="provider-base-url">
+                              <T>Base URL</T>
+                            </label>
+                            <Input
+                              id="provider-base-url"
+                              type="url"
+                              autocomplete="off"
+                              spellcheck={false}
+                              value={baseUrlDraft()}
+                              placeholder="https://gateway.example.com/v1"
+                              onInput={(event) => (
+                                setConnectionDraftDirty(true),
+                                setBaseUrlDraft(event.currentTarget.value)
+                              )}
+                            />
+                            <p class="text-xs text-muted-foreground">
+                              <T>
+                                Any host that speaks the OpenAI chat-completions
+                                API, including another Ditto endpoint.
+                              </T>
+                            </p>
+                          </div>
+                        </Show>
+                      </div>
+                    </Show>
 
                     <div class="flex flex-col gap-3 rounded-md border bg-background/60 p-3 sm:flex-row sm:items-center sm:justify-between">
                       <label class="flex items-center gap-3 text-sm font-medium">
@@ -358,7 +661,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                           }
                           class="h-4 w-4 rounded border-border accent-primary"
                         />
-                        Enabled
+                        <T>Enabled</T>
                       </label>
                       <div class="flex gap-2">
                         <Show when={selectedStatus()?.configured}>
@@ -371,14 +674,14 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                             disabled={isBusy()}
                           >
                             <Trash2 class="h-4 w-4" />
-                            Remove
+                            <T>Remove</T>
                           </Button>
                         </Show>
                         <Button
                           type="button"
                           size="sm"
                           onClick={saveSelectedProvider}
-                          disabled={isBusy()}
+                          disabled={isBusy() || !!keyDraftValidationError()}
                         >
                           <Show
                             when={!isBusy()}
@@ -386,10 +689,15 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                           >
                             <ShieldCheck class="h-4 w-4" />
                           </Show>
-                          Save
+                          <T>Save</T>
                         </Button>
                       </div>
                     </div>
+
+                    <KeyShareControl
+                      provider={provider().id}
+                      configured={!!selectedStatus()?.configured}
+                    />
                   </div>
                 </div>
               )}

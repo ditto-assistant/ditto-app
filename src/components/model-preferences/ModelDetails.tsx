@@ -1,6 +1,7 @@
 import { Component, createEffect, createSignal, For, Show } from "solid-js"
 import { CircleAlert, ShieldCheck } from "lucide-solid"
 import { ImageModel, LLMModel } from "@/api/services"
+import { msg, T, useT, Var } from "@/i18n"
 import { Badge } from "@/components/ui/badge"
 import {
   Dialog,
@@ -56,21 +57,26 @@ const SPEED_COLORS: Record<number, string> = {
 const getModelStats = (model: LLMModel | ImageModel) => {
   return [
     {
-      name: "Speed",
+      name: msg("Speed"),
       value: model.speedLevel,
       color: SPEED_COLORS[model.speedLevel] || "var(--primary)",
     },
     {
-      name: "Intelligence",
+      name: msg("Intelligence"),
       value: model.intelligenceLevel,
       color: "var(--primary)",
     },
-    { name: "Creativity", value: model.creativityLevel, color: "var(--plum)" },
-    { name: "Stamina", value: model.staminaLevel, color: "var(--brass)" },
+    {
+      name: msg("Creativity"),
+      value: model.creativityLevel,
+      color: "var(--plum)",
+    },
+    { name: msg("Stamina"), value: model.staminaLevel, color: "var(--brass)" },
   ]
 }
 
 export const ModelDetails: Component<ModelDetailsProps> = (props) => {
+  const t = useT()
   const modelStats = () => (props.model ? getModelStats(props.model) : [])
   const hasStats = () => props.model && hasReliableModelStats(props.model)
   const isLLMModel = () =>
@@ -159,7 +165,9 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
 
             <div class="py-4">
               <Show when={hasStats()}>
-                <h3 class="text-sm font-medium mb-4">Stats</h3>
+                <h3 class="text-sm font-medium mb-4">
+                  <T>Stats</T>
+                </h3>
                 <div class="space-y-4">
                   <For each={modelStats()}>
                     {(stat, index) => {
@@ -174,8 +182,12 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                       return (
                         <div class="space-y-1">
                           <div class="flex justify-between text-sm">
-                            <span>{stat.name}</span>
-                            <span>{stat.value}/10</span>
+                            <span>{t(stat.name)}</span>
+                            <span>
+                              <T>
+                                <Var>{stat.value}</Var>/10
+                              </T>
+                            </span>
                           </div>
                           <div class="h-2 bg-muted-foreground/20 rounded-full overflow-hidden">
                             <div
@@ -199,19 +211,27 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
               <div class="mt-6 space-y-4">
                 <div class="grid grid-cols-2 gap-4">
                   <div>
-                    <h4 class="text-sm font-medium">Class</h4>
+                    <h4 class="text-sm font-medium">
+                      <T>Class</T>
+                    </h4>
                     <p class="text-sm">{model().characterClass}</p>
                   </div>
                   <div>
-                    <h4 class="text-sm font-medium">Personality</h4>
+                    <h4 class="text-sm font-medium">
+                      <T>Personality</T>
+                    </h4>
                     <p class="text-sm">{model().personality}</p>
                   </div>
                   <div>
-                    <h4 class="text-sm font-medium">Special Ability</h4>
+                    <h4 class="text-sm font-medium">
+                      <T>Special Ability</T>
+                    </h4>
                     <p class="text-sm">{model().specialAbility}</p>
                   </div>
                   <div>
-                    <h4 class="text-sm font-medium">Version</h4>
+                    <h4 class="text-sm font-medium">
+                      <T>Version</T>
+                    </h4>
                     <p class="text-sm">{model().version}</p>
                   </div>
                   <Show
@@ -222,17 +242,23 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                   >
                     {(releaseDate) => (
                       <div>
-                        <h4 class="text-sm font-medium">Release Date</h4>
+                        <h4 class="text-sm font-medium">
+                          <T>Release Date</T>
+                        </h4>
                         <p class="text-sm">{releaseDate()}</p>
                       </div>
                     )}
                   </Show>
                   <div>
-                    <h4 class="text-sm font-medium">Strengths</h4>
+                    <h4 class="text-sm font-medium">
+                      <T>Strengths</T>
+                    </h4>
                     <p class="text-sm">{model().strengths}</p>
                   </div>
                   <div>
-                    <h4 class="text-sm font-medium">Weaknesses</h4>
+                    <h4 class="text-sm font-medium">
+                      <T>Weaknesses</T>
+                    </h4>
                     <p class="text-sm">{model().weaknesses}</p>
                   </div>
                 </div>
@@ -242,7 +268,9 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                   when={isLLMModel() && "costPerMillionInputTokens" in model()}
                 >
                   <div class="mt-4 rounded-lg bg-secondary/20 p-4">
-                    <h4 class="mb-2 text-sm font-medium">Data Policy</h4>
+                    <h4 class="mb-2 text-sm font-medium">
+                      <T>Data Policy</T>
+                    </h4>
                     <div class="space-y-2 text-sm">
                       <div class="flex items-center gap-2">
                         <Show
@@ -258,17 +286,21 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                         </Show>
                         <span>
                           {(model() as LLMModel).zeroDataRetentionSupported ===
-                          true
-                            ? "Zero Data Retention"
-                            : (model() as LLMModel)
-                                  .zeroDataRetentionSupported === false
-                              ? "Provider may retain or train on prompts"
-                              : "Data policy unavailable"}
+                          true ? (
+                            <T>Zero Data Retention</T>
+                          ) : (model() as LLMModel)
+                              .zeroDataRetentionSupported === false ? (
+                            <T>Provider may retain or train on prompts</T>
+                          ) : (
+                            <T>Data policy unavailable</T>
+                          )}
                         </span>
                       </div>
                       <Show when={(model() as LLMModel).openrouterName}>
                         <div class="grid grid-cols-[96px_1fr] gap-2 text-muted-foreground">
-                          <span>OpenRouter ID</span>
+                          <span>
+                            <T>OpenRouter ID</T>
+                          </span>
                           <span class="break-all font-mono text-xs">
                             {(model() as LLMModel).openrouterName}
                           </span>
@@ -286,23 +318,37 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                   }
                 >
                   <div class="mt-4 p-4 bg-secondary/20 rounded-lg">
-                    <h4 class="text-sm font-medium mb-2">Pricing Details</h4>
+                    <h4 class="text-sm font-medium mb-2">
+                      <T>Pricing Details</T>
+                    </h4>
                     <div class="grid grid-cols-2 gap-2 text-sm">
-                      <div>Input Cost:</div>
                       <div>
-                        $
-                        {(
-                          model() as LLMModel
-                        ).costPerMillionInputTokens.toFixed(3)}
-                        /M tokens
+                        <T>Input Cost:</T>
                       </div>
-                      <div>Output Cost:</div>
                       <div>
-                        $
-                        {(
-                          model() as LLMModel
-                        ).costPerMillionOutputTokens.toFixed(3)}
-                        /M tokens
+                        <T>
+                          $
+                          <Var>
+                            {(
+                              model() as LLMModel
+                            ).costPerMillionInputTokens.toFixed(3)}
+                          </Var>
+                          /M tokens
+                        </T>
+                      </div>
+                      <div>
+                        <T>Output Cost:</T>
+                      </div>
+                      <div>
+                        <T>
+                          $
+                          <Var>
+                            {(
+                              model() as LLMModel
+                            ).costPerMillionOutputTokens.toFixed(3)}
+                          </Var>
+                          /M tokens
+                        </T>
                       </div>
                     </div>
                   </div>
@@ -311,13 +357,21 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                 {/* Image model info */}
                 <Show when={!isLLMModel()}>
                   <div class="mt-4 p-4 bg-secondary/20 rounded-lg">
-                    <h4 class="text-sm font-medium mb-2">Image Details</h4>
+                    <h4 class="text-sm font-medium mb-2">
+                      <T>Image Details</T>
+                    </h4>
                     <div class="grid grid-cols-2 gap-2 text-sm">
-                      <div>Size:</div>
+                      <div>
+                        <T>Size:</T>
+                      </div>
                       <div>{(model() as ImageModel).imageSize}</div>
-                      <div>Orientation:</div>
+                      <div>
+                        <T>Orientation:</T>
+                      </div>
                       <div>{(model() as ImageModel).imageOrientation}</div>
-                      <div>Cost per Image:</div>
+                      <div>
+                        <T>Cost per Image:</T>
+                      </div>
                       <div>${(model() as ImageModel).cost.toFixed(3)}</div>
                     </div>
                   </div>

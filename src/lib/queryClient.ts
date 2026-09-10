@@ -5,8 +5,15 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 
 // Cache configuration
 const FIVE_MINUTES_MS = 1000 * 60 * 5
-const FIFTEEN_MINUTES_MS = 1000 * 60 * 15
-const CACHE_BUSTER = "v2" // Increment to invalidate all caches on deploy
+const TWENTY_FOUR_HOURS_MS = 1000 * 60 * 60 * 24
+// Increment to invalidate ALL persisted caches on deploy. MUST be bumped whenever
+// a persisted query's key or data shape changes, or existing users rehydrate the
+// old shape into new code and crash (e.g. #1920 multi-account added
+// accountScopedStateVersion to query keys + reshaped useThreads/useConversationHistory
+// without a bump → stuck skeleton screen surviving hard refresh). The self-healing
+// boundary below is the backstop; this is the deterministic per-deploy fix.
+// v5 restores inference provenance previously stripped from cached memories.
+const CACHE_BUSTER = "v5"
 
 // IndexedDB configuration
 const DB_NAME = "ditto-query-cache"
@@ -166,7 +173,9 @@ export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: FIVE_MINUTES_MS,
-      gcTime: FIFTEEN_MINUTES_MS,
+      // Must stay >= persistOptions.maxAge (see queryClient.test.ts): an entry
+      // that would be restored from disk must not be GC-able sooner in memory.
+      gcTime: TWENTY_FOUR_HOURS_MS,
       refetchOnWindowFocus: false,
       retry: 1,
     },
@@ -188,12 +197,14 @@ export const persister = createAsyncStoragePersister({
 
 export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   persister,
-  // Match the in-memory staleTime so persisted queries don't outlive what we
-  // consider fresh. Previously this was 15 minutes, which let stale model
-  // catalogs and other data survive across page loads for up to 3x the
-  // in-session staleTime — confusing when backend data (e.g. Ditto Picks)
-  // changes.
-  maxAge: FIVE_MINUTES_MS,
+  // How old a persisted entry may be and still be RESTORED on boot. Restored
+  // entries keep their dataUpdatedAt, so each query's own staleTime still decides
+  // whether it refetches on mount — a 5-minute cap therefore never made anything
+  // fresher, it only threw away the cache on every reopen more than a few minutes
+  // after the last one and forced a cold first paint (skeleton, then network).
+  // A day-long cap gives the Linear-style boot: paint the last known feed and
+  // thread list instantly, revalidate in the background.
+  maxAge: TWENTY_FOUR_HOURS_MS,
   buster: CACHE_BUSTER,
 }
 
@@ -206,4 +217,49 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
 export function clearQueryCaches() {
   queryClient.clear()
   persister.removeClient()
+}
+
+// Session guard so a genuine (non-cache) crash can't reload-loop the app.
+const CACHE_RECOVERY_FLAG = "ditto-cache-recovery-attempted"
+
+/**
+ * Self-heal a hard crash caused by rehydrating a stale/incompatible persisted
+ * query cache — the failure mode where a query key/shape changed without a
+ * CACHE_BUSTER bump, so existing users' persisted data crashes the new code on
+ * startup and the app sticks in a skeleton state that survives hard refreshes
+ * (the reload just rehydrates the same poison). Clears the persisted cache and
+ * reloads ONCE per browser session; the guard prevents a reload loop if the
+ * crash is not cache-related (then the error UI shows instead).
+ *
+ * Returns true if a recovery reload was scheduled.
+ */
+export function attemptPersistedCacheRecovery(): boolean {
+  try {
+    if (sessionStorage.getItem(CACHE_RECOVERY_FLAG)) return false
+    sessionStorage.setItem(CACHE_RECOVERY_FLAG, "1")
+  } catch {
+    // No sessionStorage (privacy mode / blocked) — can't guard against a loop,
+    // so don't auto-reload; fall back to the visible error UI.
+    return false
+  }
+  // Drop the persisted client BEFORE reloading so the next boot starts clean.
+  // Fire-and-forget with a reload in finally so removeClient completes first.
+  void Promise.resolve()
+    .then(() => queryClient.clear())
+    .then(() => persister.removeClient())
+    .catch(() => {})
+    .finally(() => window.location.reload())
+  return true
+}
+
+/**
+ * Clear the recovery guard once the app has rendered successfully (call from a
+ * success-path mount), so a future unrelated crash can also self-heal once.
+ */
+export function markAppRenderHealthy() {
+  try {
+    sessionStorage.removeItem(CACHE_RECOVERY_FLAG)
+  } catch {
+    // ignore
+  }
 }

@@ -1,19 +1,15 @@
 import { createMemo } from "solid-js"
 import {
-  type AgentWorkflowListResponse,
   AgentWorkflowListResponseSchema,
   AgentWorkflowSchema,
   type AgentWorkflowStatus,
+  approveAgentWorkflow,
   cancelAgentWorkflow,
 } from "@/api/agentWorkflows"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-
-const EMPTY_WORKFLOW_LIST: AgentWorkflowListResponse = {
-  workflows: [],
-  total: 0,
-}
 
 const RUNNING_STATUSES: AgentWorkflowStatus[] = [
   "planning",
@@ -22,35 +18,47 @@ const RUNNING_STATUSES: AgentWorkflowStatus[] = [
   "running",
   "synthesizing",
 ]
+const WORKFLOW_LIST_STALE_TIME_MS = 10_000
 
 /** List agent workflows for the authenticated user, with optional status filter. */
 export function useAgentWorkflowsList(
   status?: () => AgentWorkflowStatus | undefined
 ) {
+  // The active graph ("" = main). Scopes the list to the active workspace and,
+  // for a subscribed/shared graph, surfaces the OWNER's runs (read-only).
+  const activeKgID = useActiveGraphKgID()
   return useDittoQuery({
-    queryKey: ["agent-workflows", status?.() ?? "all"],
+    queryKey: () => ["agent-workflows", status?.() ?? "all", activeKgID()],
     url: (userId) => {
       const params = new URLSearchParams()
       const s = status?.()
       if (s) params.set("status", s)
       params.set("limit", "50")
+      const kg = activeKgID()
+      if (kg) params.set("kg", kg)
       const qs = params.toString()
       return `/api/v2/users/${userId}/agent/workflows${qs ? `?${qs}` : ""}`
     },
     schema: AgentWorkflowListResponseSchema,
+    enabled: () => activeKgID() !== undefined,
     refetchInterval: 15_000,
-    staleTime: 0,
-    fallback: EMPTY_WORKFLOW_LIST,
+    // Match agent jobs: avoid remount/refetch bursts while the poll keeps the
+    // surface fresh enough for active workflow badges.
+    staleTime: WORKFLOW_LIST_STALE_TIME_MS,
   })
 }
 
 /** Get a single agent workflow by ID, polling tightly while not terminal. */
 export function useAgentWorkflowDetail(workflowId: () => string | undefined) {
+  const activeKgID = useActiveGraphKgID()
   const query = useDittoQuery({
-    queryKey: ["agent-workflow", workflowId() ?? ""],
-    url: (userId) => `/api/v2/users/${userId}/agent/workflows/${workflowId()}`,
+    // Reactive key (see useAgentJobDetail): tracks workflowId() so a card that
+    // transitions decided → actionable can't collide on a stale shared key.
+    queryKey: () => ["agent-workflow", workflowId() ?? "", activeKgID()],
+    url: (userId) =>
+      `/api/v2/users/${userId}/agent/workflows/${workflowId()}${activeKgID() ? `?kg=${encodeURIComponent(activeKgID()!)}` : ""}`,
     schema: AgentWorkflowSchema,
-    enabled: () => !!workflowId(),
+    enabled: () => !!workflowId() && activeKgID() !== undefined,
     // Poll tightly while in flight, then stop — a completed/failed/cancelled
     // workflow is immutable, so polling it forever is wasted refetches.
     refetchInterval: (q) => {
@@ -66,12 +74,13 @@ export function useAgentWorkflowDetail(workflowId: () => string | undefined) {
 export function useRunningWorkflowCount() {
   const query = useAgentWorkflowsList()
   const count = createMemo(() => {
+    if (query.isLoading || query.isPending) return 0
     const list = query.data?.workflows ?? []
     return list.filter((w) =>
       RUNNING_STATUSES.includes(w.status as AgentWorkflowStatus)
     ).length
   })
-  return { count, isLoading: () => query.isPending }
+  return { count, isLoading: () => query.isLoading || query.isPending }
 }
 
 function invalidateAgentWorkflowQueries() {
@@ -86,6 +95,20 @@ function invalidateAgentWorkflowQueries() {
 export function useAgentWorkflowActions() {
   const { user } = useAuth()
 
+  const doApprove = async (workflowId: string) => {
+    const uid = user()?.uid
+    if (!uid) return
+    // Invalidate regardless of outcome so the caller re-resolves to the real
+    // status instead of leaving a stale Approve button on an already-decided
+    // workflow.
+    try {
+      const result = await approveAgentWorkflow(uid, workflowId)
+      if (result.err) throw result.err
+    } finally {
+      invalidateAgentWorkflowQueries()
+    }
+  }
+
   const doCancel = async (workflowId: string) => {
     const uid = user()?.uid
     if (!uid) return
@@ -94,7 +117,7 @@ export function useAgentWorkflowActions() {
     invalidateAgentWorkflowQueries()
   }
 
-  return { cancelWorkflow: doCancel }
+  return { approveWorkflow: doApprove, cancelWorkflow: doCancel }
 }
 
 /** Set of statuses that mean "the workflow is still in flight". */

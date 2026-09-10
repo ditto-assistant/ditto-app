@@ -76,12 +76,24 @@ function captureScrollPositions(root: HTMLElement) {
 }
 
 function restoreScrollPositions() {
-  for (const { element, scrollTop } of scrollSnapshot) {
-    if (element.isConnected) {
-      element.scrollTop = scrollTop
+  const snapshots = scrollSnapshot
+  scrollSnapshot = []
+  let attempts = 0
+
+  const restore = () => {
+    for (const { element, scrollTop } of snapshots) {
+      if (element.isConnected && element.scrollTop < scrollTop) {
+        element.scrollTop = scrollTop
+      }
+    }
+
+    attempts += 1
+    if (attempts < 8) {
+      requestAnimationFrame(restore)
     }
   }
-  scrollSnapshot = []
+
+  restore()
 }
 
 function applyBackgroundIsolation() {
@@ -156,6 +168,31 @@ function getActiveModalRoots() {
     (element) =>
       element.isConnected && element.getAttribute("aria-hidden") !== "true"
   )
+}
+
+export function hasActiveModalRoot() {
+  return getActiveModalRoots().length > 0
+}
+
+function getModalZIndex(element: HTMLElement) {
+  return Number(element.dataset.modalZIndex || 0)
+}
+
+function getEventModalRoot(event: KeyboardEvent) {
+  const target = event.target
+  if (!(target instanceof Element)) return null
+
+  return target.closest<HTMLElement>("[data-modal-root='true']")
+}
+
+function isKeyboardEventOwnedByStackedModal(
+  event: KeyboardEvent,
+  modalElement: HTMLElement
+) {
+  const eventModalRoot = getEventModalRoot(event)
+  if (!eventModalRoot || eventModalRoot === modalElement) return false
+
+  return getModalZIndex(eventModalRoot) >= getModalZIndex(modalElement)
 }
 
 function canRestoreFocusToTarget(target: HTMLElement) {
@@ -254,6 +291,7 @@ export function activateModalFocusTrap({
   })
 
   const handleKeyDown = (event: KeyboardEvent) => {
+    if (isKeyboardEventOwnedByStackedModal(event, modalElement)) return
     if (!isTopmostModalElement(modalElement)) return
 
     if (event.key === "Escape") {

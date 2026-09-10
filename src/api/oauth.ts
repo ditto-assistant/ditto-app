@@ -8,7 +8,8 @@ export const OAuthAuthorizeResponseSchema = z.object({
 
 type OAuthAuthorizeResponse = z.infer<typeof OAuthAuthorizeResponseSchema>
 
-type OAuthAuthorizeRequest = {
+export type OAuthAuthorizeRequest = {
+  authorization_duration_seconds: number
   client_id: string
   redirect_uri: string
   code_challenge: string
@@ -16,6 +17,63 @@ type OAuthAuthorizeRequest = {
   response_type: string
   scope?: string
   state: string
+  /** Daily spending cap in Ditto tokens; required when credits:spend is approved. */
+  spend_limit_tokens?: number
+  /** OIDC nonce — bound to the auth code and echoed into the id_token. */
+  nonce?: string
+  /** Display name for this connection (stateful MCP OAuth grant). */
+  connection_name?: string
+  /** Chat agent the connection writes into; mutually exclusive with new_agent_name. */
+  agent_id?: string
+  /** Create a new agent with this name and attach the connection to it. */
+  new_agent_name?: string
+  /** Implicit-session cooldown for tool activity, in seconds. */
+  session_cooldown_seconds?: number
+}
+
+/** One inbound MCP OAuth grant (a Claude Desktop / Cursor connection). */
+export const OAuthGrantSchema = z.object({
+  id: z.string(),
+  clientId: z.string().default(""),
+  name: z.string().default(""),
+  agentId: z.string().nullable().default(null),
+  scope: z.string().default(""),
+  spendLimitTokens: z.number().optional(),
+  spentTokens: z.number().optional(),
+  spendPeriod: z.literal("daily").optional(),
+  authorizationExpiresAt: z.coerce.date().nullable().default(null),
+  createdAt: z.coerce.date(),
+  lastUsedAt: z.coerce.date().nullable().default(null),
+  revokedAt: z.coerce.date().nullable().default(null),
+})
+export type OAuthGrant = z.infer<typeof OAuthGrantSchema>
+
+export const OAuthGrantsResponseSchema = z.object({
+  grants: z.array(OAuthGrantSchema).default([]),
+})
+
+export interface UpdateOAuthGrantInput {
+  name?: string
+  agentId?: string | null
+}
+
+export function updateOAuthGrant(
+  grantId: string,
+  input: UpdateOAuthGrantInput
+): Promise<Result<OAuthGrant>> {
+  return fetchDittoAPI(
+    `/api/v2/oauth/grants/${encodeURIComponent(grantId)}`,
+    OAuthGrantSchema,
+    { method: "PATCH", body: input }
+  )
+}
+
+export function revokeOAuthGrant(grantId: string): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    `/api/v2/oauth/grants/${encodeURIComponent(grantId)}`,
+    z.unknown(),
+    { method: "DELETE" }
+  )
 }
 
 export function createOAuthAuthorize(

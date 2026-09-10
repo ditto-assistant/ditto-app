@@ -1,13 +1,26 @@
-import { Check, Layers, Loader2, X } from "lucide-solid"
+import { AlertTriangle, Check, Layers, Loader2, X } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
-import { approveAgentWorkflow, WorkflowPlanSchema } from "@/api/agentWorkflows"
-import { Button } from "@/components/ui/button"
-import { useAuth } from "@/hooks/useAuth"
 import {
-  getApprovalDecision,
-  setApprovalDecision,
-} from "@/lib/agentApprovalState"
+  approveAgentWorkflow,
+  cancelAgentWorkflow,
+  WorkflowPlanSchema,
+} from "@/api/agentWorkflows"
+import { Button } from "@/components/ui/button"
+import { useAgentWorkflowDetail } from "@/hooks/useAgentWorkflows"
+import { useAuth } from "@/hooks/useAuth"
+import { msg, Plural, T, useT, Var } from "@/i18n"
+
+type CardState = "pending" | "applying" | "applied" | "cancelled" | "error"
+
+// statusToCardState maps the durable workflow status onto the card's rendered
+// state. Server-authoritative (the backend writes the decision back into the
+// conversation envelope), so no localStorage / refresh fragility.
+function statusToCardState(status: string | undefined): CardState {
+  if (!status || status === "awaiting_approval") return "pending"
+  if (status === "cancelled") return "cancelled"
+  return "applied" // fanning_out/running/synthesizing/completed/failed → launched
+}
 
 /**
  * WorkflowApprovalProposalSchema mirrors the JSON envelope the backend's
@@ -53,15 +66,46 @@ function formatCost(millicents: number): string {
 export const WorkflowApprovalCard: Component<{
   proposal: WorkflowApprovalProposal
 }> = (props) => {
+  const t = useT()
   const { user } = useAuth()
 
-  // Restore a previously-made decision so an already approved/dismissed card
-  // doesn't revert to its actionable "pending" state on chat refresh or when a
-  // historical thread scrolls back into view.
-  const [local, setLocal] = createSignal<
-    "pending" | "applying" | "applied" | "cancelled" | "error"
-  >(getApprovalDecision(props.proposal.workflowId) ?? "pending")
+  // Self-heal from live status when this card was left actionable (approved or
+  // cancelled elsewhere since this history loaded). Server-authoritative.
+  const live = useAgentWorkflowDetail(() =>
+    props.proposal.status === "awaiting_approval"
+      ? props.proposal.workflowId
+      : undefined
+  )
+  const [override, setOverride] = createSignal<CardState | null>(null)
   const [errorMsg, setErrorMsg] = createSignal("")
+  const local = createMemo<CardState>(() => {
+    // Guard the .data read so an enabled+first-fetching query doesn't suspend
+    // ChatFeed to the app-level skeleton; fall back to the envelope status.
+    const liveStatus = live.isPending ? undefined : live.data?.status
+    const serverState = statusToCardState(liveStatus ?? props.proposal.status)
+    const o = override()
+    // Optimistic states win; a sticky "error" yields once the server is decided.
+    if (o && !(o === "error" && serverState !== "pending")) return o
+    return serverState
+  })
+
+  // #1734: flag a card whose workflow was RE-PLANNED after this card rendered.
+  // When a user revises the goal/instructions, an older approval card can linger
+  // beside the corrected one; without a marker the stale one can be approved by
+  // mistake. Server-authoritative via the live fetch: if the workflow is still
+  // awaiting approval but its goal or cost estimate no longer matches the snapshot
+  // this envelope captured, the card is showing an outdated plan. Only meaningful
+  // while still actionable.
+  const isStale = createMemo(() => {
+    if (local() !== "pending") return false
+    if (live.isPending) return false
+    const liveWf = live.data
+    if (!liveWf || liveWf.status !== "awaiting_approval") return false
+    return (
+      liveWf.goal.trim() !== props.proposal.goal.trim() ||
+      liveWf.estimatedMillicents !== props.proposal.estimatedMillicents
+    )
+  })
 
   const subtasks = createMemo(() => props.proposal.plan?.subTasks ?? [])
   const highCost = createMemo(
@@ -74,25 +118,37 @@ export const WorkflowApprovalCard: Component<{
   const onApply = async () => {
     const uid = user()?.uid
     if (!uid) {
-      setErrorMsg("Not signed in")
-      setLocal("error")
+      setErrorMsg(t(msg("Not signed in")))
+      setOverride("error")
       return
     }
-    setLocal("applying")
+    setOverride("applying")
     setErrorMsg("")
     const result = await approveAgentWorkflow(uid, props.proposal.workflowId)
     if (result.err) {
       setErrorMsg(result.err.message)
-      setLocal("error")
+      setOverride("error")
       return
     }
-    setApprovalDecision(props.proposal.workflowId, "applied")
-    setLocal("applied")
+    setOverride("applied")
   }
 
-  const onCancel = () => {
-    setApprovalDecision(props.proposal.workflowId, "cancelled")
-    setLocal("cancelled")
+  const onCancel = async () => {
+    const uid = user()?.uid
+    if (!uid) {
+      setErrorMsg(t(msg("Not signed in")))
+      setOverride("error")
+      return
+    }
+    setOverride("applying")
+    setErrorMsg("")
+    const result = await cancelAgentWorkflow(uid, props.proposal.workflowId)
+    if (result.err) {
+      setErrorMsg(result.err.message)
+      setOverride("error")
+      return
+    }
+    setOverride("cancelled")
   }
 
   return (
@@ -101,27 +157,56 @@ export const WorkflowApprovalCard: Component<{
         <Layers size={16} class="mt-0.5 text-blue-600 dark:text-blue-400" />
         <div class="min-w-0 flex-1 text-left">
           <div class="text-sm font-medium text-blue-700 dark:text-blue-300">
-            <Show when={local() === "applied"} fallback="Multi-agent workflow">
-              Workflow approved
+            <Show
+              when={local() === "applied"}
+              fallback={<T>Multi-agent workflow</T>}
+            >
+              <T>Workflow approved</T>
             </Show>
           </div>
           <div class="line-clamp-2 text-xs text-muted-foreground">
             {props.proposal.goal}
           </div>
           <div class="mt-0.5 text-[11px] text-muted-foreground">
-            Agent: <span class="font-medium text-foreground">Ditto Code</span>
+            <T>Agent:</T>{" "}
+            <span class="font-medium text-foreground">Ditto Code</span>
           </div>
         </div>
+        <Show when={isStale()}>
+          <span
+            class="flex shrink-0 items-center gap-1 rounded-full border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:border-amber-600 dark:bg-amber-900/40 dark:text-amber-300"
+            title={t(
+              msg(
+                "This workflow was updated after this card. Open Tasks to review the latest plan before approving."
+              )
+            )}
+          >
+            <AlertTriangle size={11} />
+            <T>Updated</T>
+          </span>
+        </Show>
         <Show when={local() === "applied"}>
           <Check size={16} class="text-green-600 dark:text-green-400" />
         </Show>
       </div>
 
+      <Show when={isStale()}>
+        <div class="border-t border-amber-100 px-3 py-2 text-[11px] text-amber-700 dark:border-amber-900 dark:text-amber-400">
+          <T>
+            This plan was updated after this card was posted. Open Tasks to
+            review the latest version before approving.
+          </T>
+        </div>
+      </Show>
+
       <Show when={subtasks().length > 0}>
         <div class="space-y-1.5 border-t border-blue-100 px-3 py-2 dark:border-blue-900">
           <div class="text-xs font-medium text-muted-foreground">
-            {subtasks().length} parallel sub-agent
-            {subtasks().length === 1 ? "" : "s"}
+            <Plural
+              n={subtasks().length}
+              one="1 parallel sub-agent"
+              other="{n} parallel sub-agents"
+            />
           </div>
           <ul class="space-y-1">
             <For each={subtasks()}>
@@ -147,14 +232,18 @@ export const WorkflowApprovalCard: Component<{
 
       <div class="flex items-center justify-between gap-2 border-t border-blue-100 px-3 py-2 dark:border-blue-900">
         <div class="text-sm">
-          <span class="text-muted-foreground">Est. cost:</span>{" "}
+          <span class="text-muted-foreground">
+            <T>Est. cost:</T>
+          </span>{" "}
           <span class="font-medium text-foreground">
             {formatCost(props.proposal.estimatedMillicents)}
           </span>
           <Show when={showRange()}>
             <span class="text-muted-foreground">
               {" "}
-              (up to {formatCost(highCost())})
+              <T>
+                (up to <Var>{formatCost(highCost())}</Var>)
+              </T>
             </span>
           </Show>
         </div>
@@ -163,28 +252,28 @@ export const WorkflowApprovalCard: Component<{
       <div class="flex items-center gap-2 px-3 pb-3">
         <Show when={local() === "pending"}>
           <Button size="sm" onClick={onApply}>
-            Approve &amp; run
+            <T>Approve &amp; run</T>
           </Button>
           <Button size="sm" variant="outline" onClick={onCancel}>
-            Cancel
+            <T>Cancel</T>
           </Button>
         </Show>
         <Show when={local() === "applying"}>
           <span class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 size={14} class="animate-spin" />
-            Starting workers...
+            <T>Starting workers...</T>
           </span>
         </Show>
         <Show when={local() === "applied"}>
           <span class="flex items-center gap-1.5 text-sm text-green-700 dark:text-green-400">
             <Check size={14} />
-            Workers dispatched
+            <T>Workers dispatched</T>
           </span>
         </Show>
         <Show when={local() === "cancelled"}>
           <span class="flex items-center gap-1.5 text-sm text-muted-foreground">
             <X size={14} />
-            Dismissed
+            <T>Dismissed</T>
           </span>
         </Show>
         <Show when={local() === "error"}>
@@ -192,8 +281,17 @@ export const WorkflowApprovalCard: Component<{
             <span class="text-sm text-red-600 dark:text-red-400">
               {errorMsg()}
             </span>
-            <Button size="sm" variant="outline" onClick={onApply}>
-              Retry
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                // Re-offer both actions rather than blindly re-approving — a
+                // failed cancel retried via onApply would launch the workflow.
+                setErrorMsg("")
+                setOverride(null)
+              }}
+            >
+              <T>Try again</T>
             </Button>
           </div>
         </Show>

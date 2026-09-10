@@ -1,4 +1,13 @@
-import { Bot, Hash, Loader2, MessageSquare, Search, X } from "lucide-solid"
+import {
+  Bot,
+  Hash,
+  Loader2,
+  MessageSquare,
+  Pin,
+  Search,
+  Sparkles,
+  X,
+} from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -12,9 +21,25 @@ import {
 import { createHotkeys } from "@tanstack/solid-hotkeys"
 import { Badge } from "@/components/ui/badge"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { msg, Plural, T, useT, Var } from "@/i18n"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
-import { requestSubjectView, requestThreadView } from "@/hooks/useHomeScreen"
+import {
+  normalizeSettingsSurfaceTab,
+  requestSettings,
+  requestSubjectView,
+  requestThreadView,
+  setSettingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
+import {
+  type SettingsNavItem,
+  settingsNavItems,
+} from "@/components/modals/Settings/settingsNav"
+import {
+  type Capability,
+  parseCapabilityDeepLink,
+  searchCapabilities,
+} from "@/capabilities"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
@@ -24,16 +49,43 @@ import type { Session } from "@/api/sessions"
 import type { Subject } from "@/types/common"
 import { getMemoryText } from "@/lib/memory-utils"
 
+// The kinds of result this palette can show. One component, configured by
+// props — the global ⌘K search shows all of them; the agent/thread picker
+// (the new-chat center tap) passes sections={["agents", "settings"]}.
+export type QuickSearchSection = "agents" | "settings" | "subjects" | "memories"
+const ALL_SECTIONS: QuickSearchSection[] = [
+  "agents",
+  "settings",
+  "subjects",
+  "memories",
+]
+
 interface QuickSearchProps {
   isOpen: boolean
   onClose: () => void
   /** Anchor element for positioning (the search button) */
   anchorRef?: HTMLElement
+  /** Which result sections to show. Defaults to all (the global ⌘K search). */
+  sections?: QuickSearchSection[]
+  /**
+   * Show the agent/thread list even before the user types (so the picker opens
+   * straight onto the agent list). Defaults to false (type-to-search).
+   */
+  showAgentsWhenEmpty?: boolean
+  /** Override the input placeholder. */
+  placeholder?: string
+  /**
+   * When set, picking an agent calls this instead of navigating to its thread —
+   * lets a host (e.g. the new-chat composer) use the palette purely to choose a
+   * target. Settings results still navigate.
+   */
+  onSelectThread?: (thread: QuickSearchThreadResult) => void
 }
 
 type QuickSearchThreadResult = Pick<Session, "title" | "type" | "updatedAt"> & {
   id: string | null
   description?: string
+  pinned?: boolean
 }
 
 type QuickSearchNavigationResult =
@@ -41,6 +93,11 @@ type QuickSearchNavigationResult =
       key: string
       type: "thread"
       thread: QuickSearchThreadResult
+    }
+  | {
+      key: string
+      type: "settings"
+      setting: SettingsNavItem
     }
   | {
       key: string
@@ -52,10 +109,87 @@ type QuickSearchNavigationResult =
       type: "memory"
       memory: Memory
     }
+  | {
+      key: string
+      type: "feature"
+      feature: Capability
+    }
+
+// Per-type accent palette so each section reads as a distinct kind of result
+// at a glance. Each entry uses theme-aware `--construction-*` variables that
+// already define light/dark values, so no per-theme branching is needed.
+// Class strings are spelled out in full (not interpolated) so Tailwind can
+// statically detect and emit them.
+type AccentKey = "blue" | "gold" | "green" | "red" | "purple"
+
+const ACCENTS: Record<
+  AccentKey,
+  {
+    header: string
+    chip: string
+    rowSelected: string
+    rowHover: string
+    titleSelected: string
+  }
+> = {
+  blue: {
+    header: "text-[var(--construction-blue-text)]",
+    chip: "border-[var(--construction-blue)]/25 bg-[var(--construction-blue-light)] text-[var(--construction-blue-text)]",
+    rowSelected:
+      "bg-[var(--construction-blue-light)] border-[var(--construction-blue)]/30 shadow-sm",
+    rowHover:
+      "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/15",
+    titleSelected: "text-[var(--construction-blue-text)] font-semibold",
+  },
+  gold: {
+    header: "text-[var(--construction-gold-text)]",
+    chip: "border-[var(--construction-gold)]/25 bg-[var(--construction-gold-light)] text-[var(--construction-gold-text)]",
+    rowSelected:
+      "bg-[var(--construction-gold-light)] border-[var(--construction-gold)]/30 shadow-sm",
+    rowHover:
+      "hover:bg-[var(--construction-gold-light)]/50 hover:border-[var(--construction-gold)]/15",
+    titleSelected: "text-[var(--construction-gold-text)] font-semibold",
+  },
+  green: {
+    header: "text-[var(--construction-green-text)]",
+    chip: "border-[var(--construction-green)]/25 bg-[var(--construction-green-light)] text-[var(--construction-green-text)]",
+    rowSelected:
+      "bg-[var(--construction-green-light)] border-[var(--construction-green)]/30 shadow-sm",
+    rowHover:
+      "hover:bg-[var(--construction-green-light)]/50 hover:border-[var(--construction-green)]/15",
+    titleSelected: "text-[var(--construction-green-text)] font-semibold",
+  },
+  red: {
+    header: "text-[var(--construction-red-text)]",
+    chip: "border-[var(--construction-red)]/25 bg-[var(--construction-red-light)] text-[var(--construction-red-text)]",
+    rowSelected:
+      "bg-[var(--construction-red-light)] border-[var(--construction-red)]/30 shadow-sm",
+    rowHover:
+      "hover:bg-[var(--construction-red-light)]/50 hover:border-[var(--construction-red)]/15",
+    titleSelected: "text-[var(--construction-red-text)] font-semibold",
+  },
+  purple: {
+    header: "text-[var(--construction-purple-text)]",
+    chip: "border-[var(--construction-purple)]/25 bg-[var(--construction-purple-light)] text-[var(--construction-purple-text)]",
+    rowSelected:
+      "bg-[var(--construction-purple-light)] border-[var(--construction-purple)]/30 shadow-sm",
+    rowHover:
+      "hover:bg-[var(--construction-purple-light)]/50 hover:border-[var(--construction-purple)]/15",
+    titleSelected: "text-[var(--construction-purple-text)] font-semibold",
+  },
+}
+
+const SECTION_HEADER_BASE =
+  "text-[10px] font-semibold uppercase tracking-wide px-1 mb-2"
+const ROW_BASE =
+  "w-full min-w-0 flex items-center gap-2.5 rounded-lg px-2.5 py-2 transition-all text-left cursor-pointer border border-transparent"
+const CHIP_BASE =
+  "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border [&_svg]:h-4 [&_svg]:w-4"
 
 const QuickSearch: Component<QuickSearchProps> = (props) => {
+  const t = useT()
   const unifiedSearch = useUnifiedMemorySearch()
-  const { focusMainInput } = useComposeContext()
+  const { focusMainInput, message, setMessage } = useComposeContext()
   const { activeThreadId, setActiveThreadId, sessions } = useThreads()
 
   const [inputValue, setInputValue] = createSignal("")
@@ -64,28 +198,50 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   let panelRef: HTMLDivElement | undefined
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
 
+  const sections = createMemo(() => props.sections ?? ALL_SECTIONS)
+  const hasSection = (s: QuickSearchSection) => sections().includes(s)
+  // Memory/subject search only runs when those sections are enabled.
+  const memorySearchEnabled = createMemo(
+    () => hasSection("subjects") || hasSection("memories")
+  )
+
   const threadResults = createMemo(() => {
+    if (!hasSection("agents")) return []
     const term = inputValue().trim().toLowerCase()
-    if (!term) return []
+    // The picker (showAgentsWhenEmpty) lists agents before any typing; the
+    // global search waits for a term.
+    if (!term && !props.showAgentsWhenEmpty) return []
 
     const mainThread: QuickSearchThreadResult = {
       id: null,
-      title: "Main Agent",
+      title: t(msg("Main Agent")),
       type: "chat",
       updatedAt: "",
-      description: "All conversations",
+      description: t(msg("All conversations")),
     }
 
-    const sessionThreads: QuickSearchThreadResult[] = sessions().map(
+    // Order: Main Agent first, then the user's pinned agents, then the rest by
+    // recency (newest first). Within each group we sort by recency. The render
+    // inserts "Pinned"/"Recent" section labels at the group boundaries.
+    const byRecency = (
+      a: QuickSearchThreadResult,
+      b: QuickSearchThreadResult
+    ) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+    const sessionThreads = sessions().map<QuickSearchThreadResult>(
       (session) => ({
         id: session.id,
         title: session.title,
         type: session.type,
         updatedAt: session.updatedAt,
+        pinned: session.pinned,
       })
     )
+    const pinnedThreads = sessionThreads.filter((t) => t.pinned).sort(byRecency)
+    const recentThreads = sessionThreads
+      .filter((t) => !t.pinned)
+      .sort(byRecency)
 
-    return [mainThread, ...sessionThreads].filter((thread) => {
+    return [mainThread, ...pinnedThreads, ...recentThreads].filter((thread) => {
       const searchableText = [thread.title, thread.type, thread.description]
         .filter(Boolean)
         .join(" ")
@@ -94,19 +250,62 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     })
   })
 
-  const visibleThreadResults = createMemo(() => threadResults().slice(0, 6))
+  // Show every agent — the results container scrolls (max-h-[60vh]).
+  const visibleThreadResults = createMemo(() => threadResults())
+
+  const settingsResults = createMemo(() => {
+    if (!hasSection("settings")) return []
+    const term = inputValue().trim().toLowerCase()
+    if (!term) return [] // settings only surface once you type
+
+    return settingsNavItems().filter((item) => {
+      const searchableText = [
+        item.label,
+        t(item.label),
+        item.pageTitle,
+        item.pageTitle ? t(item.pageTitle) : undefined,
+        item.id,
+        ...(item.aliases ?? []),
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+      return searchableText.includes(term)
+    })
+  })
+
+  const visibleSettingsResults = createMemo(() => settingsResults().slice(0, 5))
+
+  // Capability "Features" results come from the local manifest — synchronous,
+  // no backend round-trip, so they appear instantly as the user types.
+  // Settings-tab capabilities are dropped here because the "Settings" group
+  // above already covers them; this group surfaces the additive capabilities
+  // (image generation, web search, code tasks, the memory map…).
+  const featureResults = createMemo(() => {
+    const term = inputValue().trim()
+    if (!term) return []
+    // Filter BEFORE capping so dropped settings-tab matches don't eat result
+    // slots and leave fewer feature rows than exist.
+    return searchCapabilities(term, 16)
+      .filter((c) => c.kind !== "settings-tab")
+      .slice(0, 5)
+  })
 
   const visibleSubjectResults = createMemo(() =>
-    unifiedSearch.subjects.filter((s) => s.id && s.subjectText).slice(0, 5)
+    hasSection("subjects")
+      ? unifiedSearch.subjects.filter((s) => s.id && s.subjectText).slice(0, 5)
+      : []
   )
 
   const visibleMemoryResults = createMemo(() =>
-    [...unifiedSearch.memories]
-      .sort(
-        (a, b) =>
-          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-      )
-      .slice(0, 5)
+    hasSection("memories")
+      ? [...unifiedSearch.memories]
+          .sort(
+            (a, b) =>
+              new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+          )
+          .slice(0, 5)
+      : []
   )
 
   const navigationResults = createMemo<QuickSearchNavigationResult[]>(() => [
@@ -114,6 +313,16 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       key: getThreadResultKey(thread),
       type: "thread" as const,
       thread,
+    })),
+    ...visibleSettingsResults().map((setting) => ({
+      key: getSettingsResultKey(setting),
+      type: "settings" as const,
+      setting,
+    })),
+    ...featureResults().map((feature) => ({
+      key: getFeatureResultKey(feature),
+      type: "feature" as const,
+      feature,
     })),
     ...visibleSubjectResults().map((subject) => ({
       key: getSubjectResultKey(subject),
@@ -198,7 +407,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   const handleInput = (value: string) => {
     setInputValue(value)
-    setSelectedResultIndex(value.trim() ? 0 : -1)
+    setSelectedResultIndex(value.trim() || props.showAgentsWhenEmpty ? 0 : -1)
+    if (!memorySearchEnabled()) return // picker mode: local filter only
     clearTimeout(debounceTimer)
     if (!value.trim()) {
       unifiedSearch.clear()
@@ -230,8 +440,42 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const handleThreadClick = (thread: QuickSearchThreadResult) => {
     track("quick_search", { action: "thread_click" })
     props.onClose()
+    if (props.onSelectThread) {
+      props.onSelectThread(thread)
+      return
+    }
     requestThreadView()
     setActiveThreadId(thread.id)
+    focusMainInput()
+  }
+
+  const handleSettingsClick = (setting: SettingsNavItem) => {
+    track("quick_search", { action: "settings_click", context: setting.id })
+    props.onClose()
+    setSettingsSurfaceTab(setting.id)
+    requestSettings()
+  }
+
+  const handleFeatureClick = (feature: Capability) => {
+    track("quick_search", { action: "feature_click", context: feature.id })
+    props.onClose()
+
+    // Settings-backed capability → jump straight to its tab.
+    const target = parseCapabilityDeepLink(feature.deepLink)
+    if (target?.type === "settings-tab") {
+      const tab = normalizeSettingsSurfaceTab(target.tab)
+      if (tab) {
+        setSettingsSurfaceTab(tab)
+        requestSettings()
+        return
+      }
+    }
+
+    // Otherwise it's something Ditto does in chat (image gen, web search, code
+    // tasks…) — prefill an example so the user can just hit send and try it.
+    // Only when the composer is empty, so we never clobber an in-progress draft.
+    const example = feature.exampleQueries[0]
+    if (example && !message().trim()) setMessage(example)
     focusMainInput()
   }
 
@@ -269,8 +513,18 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       return
     }
 
+    if (selectedResult.type === "settings") {
+      handleSettingsClick(selectedResult.setting)
+      return
+    }
+
     if (selectedResult.type === "subject") {
       handleSubjectClick(selectedResult.subject)
+      return
+    }
+
+    if (selectedResult.type === "feature") {
+      handleFeatureClick(selectedResult.feature)
       return
     }
 
@@ -328,7 +582,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         class="fixed inset-0"
         style={{ "z-index": 130 }}
         role="dialog"
-        aria-label="Quick search"
+        aria-label={t(msg("Quick search"))}
         aria-modal="true"
       >
         {/* Backdrop */}
@@ -354,7 +608,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             <input
               ref={setInputRef}
               type="text"
-              placeholder="Search agents and memories..."
+              placeholder={
+                props.placeholder ??
+                t(msg("Search agents, settings, features, and memories…"))
+              }
               value={inputValue()}
               onInput={(e) => handleInput(e.currentTarget.value)}
               class={cn(
@@ -362,7 +619,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 "placeholder:text-muted-foreground/60",
                 "focus:outline-none"
               )}
-              aria-label="Search agents and memories"
+              aria-label={
+                props.placeholder ??
+                t(msg("Search agents, settings, features, and memories"))
+              }
               aria-activedescendant={
                 navigationResults()[selectedResultIndex()]?.key
               }
@@ -373,7 +633,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             <button
               onClick={props.onClose}
               class="p-1 hover:bg-muted rounded-md transition-colors"
-              aria-label="Close search"
+              aria-label={t(msg("Close search"))}
             >
               <X class="h-4 w-4 text-muted-foreground" />
             </button>
@@ -381,9 +641,13 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
           {/* Results */}
           <div class="max-h-[60vh] overflow-y-auto overflow-x-hidden">
-            <Show when={!inputValue().trim()}>
+            {/* Idle hint — skipped in picker mode, where agents render up front. */}
+            <Show when={!inputValue().trim() && !props.showAgentsWhenEmpty}>
               <div class="px-4 py-8 text-center text-sm text-muted-foreground">
-                Search your agents and memories
+                {props.placeholder ??
+                  t(
+                    msg("Search your agents, settings, features, and memories")
+                  )}
               </div>
             </Show>
 
@@ -391,87 +655,243 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               when={
                 inputValue().trim() &&
                 !unifiedSearch.isSearching &&
-                !hasResults() &&
-                unifiedSearch.searchTerm
+                !hasResults()
               }
             >
               <div class="px-4 py-8 text-center text-sm text-muted-foreground">
-                No results found
+                <T>No results found</T>
               </div>
             </Show>
 
             {/* Agents */}
             <Show when={visibleThreadResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
-                <div class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide px-1 mb-2">
-                  Agents ({threadResults().length})
+                <div class={cn(SECTION_HEADER_BASE, ACCENTS.blue.header)}>
+                  <T>
+                    Agents (<Var>{threadResults().length}</Var>)
+                  </T>
                 </div>
                 <div class="space-y-0.5">
                   <For each={visibleThreadResults()}>
-                    {(thread) => {
+                    {(thread, i) => {
                       const resultKey = getThreadResultKey(thread)
                       const selected = () => isSelectedResult(resultKey)
                       const highlighted = () =>
                         selected() || activeThreadId() === thread.id
+                      // Section label ("Pinned"/"Recent") shown at the boundary
+                      // where a thread's group differs from the one before it.
+                      // Main Agent (id === null) is the implicit top, unlabeled.
+                      const groupOf = (t?: QuickSearchThreadResult) =>
+                        !t
+                          ? ""
+                          : t.id === null
+                            ? "main"
+                            : t.pinned
+                              ? "pinned"
+                              : "recent"
+                      const sectionLabel = () => {
+                        const group = groupOf(thread)
+                        if (group !== "pinned" && group !== "recent")
+                          return null
+                        const prev = visibleThreadResults()[i() - 1]
+                        if (i() !== 0 && groupOf(prev) === group) return null
+                        return group === "pinned"
+                          ? t(msg("Pinned"))
+                          : t(msg("Recent"))
+                      }
+
+                      return (
+                        <>
+                          <Show when={sectionLabel()}>
+                            {(label) => (
+                              <div class="mx-1 my-2 flex items-center gap-2">
+                                <div class="h-px flex-1 bg-border" />
+                                <span class="text-[9px] font-medium uppercase tracking-wide text-muted-foreground/70">
+                                  {label()}
+                                </span>
+                                <div class="h-px flex-1 bg-border" />
+                              </div>
+                            )}
+                          </Show>
+                          <button
+                            id={resultKey}
+                            data-quick-search-result="true"
+                            data-selected={selected() ? "true" : undefined}
+                            onClick={() => handleThreadClick(thread)}
+                            onMouseEnter={() => selectResultByKey(resultKey)}
+                            class={cn(
+                              ROW_BASE,
+                              highlighted()
+                                ? ACCENTS.blue.rowSelected
+                                : ACCENTS.blue.rowHover
+                            )}
+                            aria-current={
+                              activeThreadId() === thread.id
+                                ? "true"
+                                : undefined
+                            }
+                          >
+                            <span
+                              class={cn(CHIP_BASE, ACCENTS.blue.chip)}
+                              aria-hidden="true"
+                            >
+                              <Bot />
+                            </span>
+                            <div class="flex-1 min-w-0">
+                              <div
+                                class={cn(
+                                  "text-sm truncate",
+                                  highlighted()
+                                    ? ACCENTS.blue.titleSelected
+                                    : "text-foreground"
+                                )}
+                              >
+                                {thread.title || t(msg("Untitled Agent"))}
+                              </div>
+                              <Show
+                                when={thread.updatedAt}
+                                fallback={
+                                  <div class="text-[10px] text-muted-foreground mt-0.5">
+                                    {thread.description}
+                                  </div>
+                                }
+                              >
+                                <div class="text-[10px] text-muted-foreground mt-0.5">
+                                  {formatTimestamp(thread.updatedAt)}
+                                </div>
+                              </Show>
+                            </div>
+                            <Show when={thread.pinned}>
+                              <Pin
+                                class="ml-auto size-3 shrink-0 fill-current text-muted-foreground/70"
+                                aria-label={t(msg("Pinned"))}
+                              />
+                            </Show>
+                            <Show when={thread.type === "external"}>
+                              <Badge
+                                variant="outline"
+                                class={cn(
+                                  "text-[10px] px-1.5 py-0 h-4 shrink-0",
+                                  thread.pinned ? "ml-1.5" : "ml-auto"
+                                )}
+                              >
+                                <T>External</T>
+                              </Badge>
+                            </Show>
+                          </button>
+                        </>
+                      )
+                    }}
+                  </For>
+                </div>
+              </div>
+            </Show>
+
+            {/* Settings */}
+            <Show when={visibleSettingsResults().length > 0}>
+              <div class="px-3 pt-3 pb-1">
+                <div class={cn(SECTION_HEADER_BASE, ACCENTS.gold.header)}>
+                  <T>
+                    Settings (<Var>{settingsResults().length}</Var>)
+                  </T>
+                </div>
+                <div class="space-y-0.5">
+                  <For each={visibleSettingsResults()}>
+                    {(setting) => {
+                      const resultKey = getSettingsResultKey(setting)
+                      const selected = () => isSelectedResult(resultKey)
 
                       return (
                         <button
                           id={resultKey}
                           data-quick-search-result="true"
                           data-selected={selected() ? "true" : undefined}
-                          onClick={() => handleThreadClick(thread)}
+                          onClick={() => handleSettingsClick(setting)}
                           onMouseEnter={() => selectResultByKey(resultKey)}
                           class={cn(
-                            "w-full min-w-0 flex items-center gap-2 px-2.5 py-2 rounded-lg",
-                            "transition-all text-left cursor-pointer border border-transparent",
-                            highlighted()
-                              ? "bg-[var(--construction-blue-light)] border-[var(--construction-blue)]/20 shadow-sm"
-                              : "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
+                            ROW_BASE,
+                            selected()
+                              ? ACCENTS.gold.rowSelected
+                              : ACCENTS.gold.rowHover
                           )}
-                          aria-current={
-                            activeThreadId() === thread.id ? "true" : undefined
-                          }
                         >
-                          <Bot
-                            class={cn(
-                              "h-3.5 w-3.5 shrink-0",
-                              highlighted()
-                                ? "text-[var(--construction-blue-text)]"
-                                : "text-primary/70"
-                            )}
-                          />
+                          <span
+                            class={cn(CHIP_BASE, ACCENTS.gold.chip)}
+                            aria-hidden="true"
+                          >
+                            {setting.icon}
+                          </span>
                           <div class="flex-1 min-w-0">
                             <div
                               class={cn(
                                 "text-sm truncate",
-                                highlighted()
-                                  ? "text-[var(--construction-blue-text)] font-semibold"
+                                selected()
+                                  ? ACCENTS.gold.titleSelected
                                   : "text-foreground"
                               )}
                             >
-                              {thread.title || "Untitled Agent"}
+                              {t(setting.pageTitle ?? setting.label)}
                             </div>
-                            <Show
-                              when={thread.updatedAt}
-                              fallback={
-                                <div class="text-[10px] text-muted-foreground mt-0.5">
-                                  {thread.description}
-                                </div>
-                              }
-                            >
-                              <div class="text-[10px] text-muted-foreground mt-0.5">
-                                {formatTimestamp(thread.updatedAt)}
-                              </div>
-                            </Show>
+                            <div class="text-[10px] text-muted-foreground mt-0.5">
+                              <T>Settings</T>
+                            </div>
                           </div>
-                          <Show when={thread.type === "external"}>
-                            <Badge
-                              variant="outline"
-                              class="ml-auto text-[10px] px-1.5 py-0 h-4 shrink-0"
+                        </button>
+                      )
+                    }}
+                  </For>
+                </div>
+              </div>
+            </Show>
+
+            {/* Features */}
+            <Show when={featureResults().length > 0}>
+              <div class="px-3 pt-3 pb-1">
+                <div class={cn(SECTION_HEADER_BASE, ACCENTS.purple.header)}>
+                  <T>Features</T>
+                </div>
+                <div class="space-y-0.5">
+                  <For each={featureResults()}>
+                    {(feature) => {
+                      const resultKey = getFeatureResultKey(feature)
+                      const selected = () => isSelectedResult(resultKey)
+
+                      return (
+                        <button
+                          id={resultKey}
+                          data-quick-search-result="true"
+                          data-selected={selected() ? "true" : undefined}
+                          onClick={() => handleFeatureClick(feature)}
+                          onMouseEnter={() => selectResultByKey(resultKey)}
+                          class={cn(
+                            ROW_BASE,
+                            "items-start",
+                            selected()
+                              ? ACCENTS.purple.rowSelected
+                              : ACCENTS.purple.rowHover
+                          )}
+                        >
+                          <span
+                            class={cn(CHIP_BASE, ACCENTS.purple.chip)}
+                            aria-hidden="true"
+                          >
+                            <Sparkles />
+                          </span>
+                          <div class="flex-1 min-w-0">
+                            <div
+                              class={cn(
+                                "text-sm truncate",
+                                selected()
+                                  ? ACCENTS.purple.titleSelected
+                                  : "text-foreground"
+                              )}
                             >
-                              External
-                            </Badge>
-                          </Show>
+                              {feature.title}
+                            </div>
+                            <div class="text-[10px] text-muted-foreground mt-0.5 line-clamp-1">
+                              {feature.summary}
+                            </div>
+                          </div>
                         </button>
                       )
                     }}
@@ -483,8 +903,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             {/* Subjects */}
             <Show when={visibleSubjectResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
-                <div class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide px-1 mb-2">
-                  Subjects ({unifiedSearch.subjects.length})
+                <div class={cn(SECTION_HEADER_BASE, ACCENTS.green.header)}>
+                  <T>
+                    Subjects (<Var>{unifiedSearch.subjects.length}</Var>)
+                  </T>
                 </div>
                 <div class="space-y-0.5">
                   <For each={visibleSubjectResults()}>
@@ -500,27 +922,24 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           onClick={() => handleSubjectClick(subject)}
                           onMouseEnter={() => selectResultByKey(resultKey)}
                           class={cn(
-                            "flex w-full min-w-0 items-center gap-2 rounded-lg px-2.5 py-2",
-                            "cursor-pointer border border-transparent text-left transition-all",
+                            ROW_BASE,
                             selected()
-                              ? "bg-[var(--construction-blue-light)]/70 border-[var(--construction-blue)]/20 shadow-sm"
-                              : "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
+                              ? ACCENTS.green.rowSelected
+                              : ACCENTS.green.rowHover
                           )}
                         >
-                          <Hash
-                            class={cn(
-                              "h-3.5 w-3.5 shrink-0",
-                              selected()
-                                ? "text-[var(--construction-blue-text)]"
-                                : "text-primary/70"
-                            )}
-                          />
+                          <span
+                            class={cn(CHIP_BASE, ACCENTS.green.chip)}
+                            aria-hidden="true"
+                          >
+                            <Hash />
+                          </span>
                           <div class="flex-1 min-w-0">
                             <div
                               class={cn(
                                 "text-sm truncate",
                                 selected()
-                                  ? "text-[var(--construction-blue-text)] font-semibold"
+                                  ? ACCENTS.green.titleSelected
                                   : "text-foreground"
                               )}
                             >
@@ -532,8 +951,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                               variant="secondary"
                               class="ml-auto text-[10px] px-1.5 py-0 h-4 shrink-0"
                             >
-                              {subject.pairCount}{" "}
-                              {subject.pairCount === 1 ? "memory" : "memories"}
+                              <Plural
+                                n={subject.pairCount!}
+                                one="{n} memory"
+                                other="{n} memories"
+                              />
                             </Badge>
                           </Show>
                         </button>
@@ -547,8 +969,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             {/* Memories */}
             <Show when={visibleMemoryResults().length > 0}>
               <div class="px-3 pt-3 pb-3">
-                <div class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wide px-1 mb-2">
-                  Memories ({unifiedSearch.memories.length})
+                <div class={cn(SECTION_HEADER_BASE, ACCENTS.red.header)}>
+                  <T>
+                    Memories (<Var>{unifiedSearch.memories.length}</Var>)
+                  </T>
                 </div>
                 <div class="space-y-0.5">
                   <For each={visibleMemoryResults()}>
@@ -556,7 +980,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                       const resultKey = getMemoryResultKey(memory)
                       const selected = () => isSelectedResult(resultKey)
                       const { prompt: promptText } = getMemoryText(memory)
-                      const prompt = promptText?.substring(0, 100) || "Memory"
+                      const prompt =
+                        promptText?.substring(0, 100) || t(msg("Memory"))
                       return (
                         <button
                           id={resultKey}
@@ -565,32 +990,71 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                           onClick={() => handleMemoryClick(memory)}
                           onMouseEnter={() => selectResultByKey(resultKey)}
                           class={cn(
-                            "flex w-full min-w-0 items-start gap-2 rounded-lg px-2.5 py-2",
-                            "cursor-pointer border border-transparent text-left transition-all",
+                            ROW_BASE,
+                            "items-start",
                             selected()
-                              ? "bg-[var(--construction-blue-light)]/70 border-[var(--construction-blue)]/20 shadow-sm"
-                              : "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/10"
+                              ? ACCENTS.red.rowSelected
+                              : ACCENTS.red.rowHover
                           )}
                         >
-                          <MessageSquare class="h-3.5 w-3.5 text-[var(--construction-blue-text)]/70 mt-0.5 shrink-0" />
+                          <span
+                            class={cn(CHIP_BASE, ACCENTS.red.chip)}
+                            aria-hidden="true"
+                          >
+                            <MessageSquare />
+                          </span>
                           <div class="flex-1 min-w-0">
                             <div
                               class={cn(
                                 "text-sm truncate",
                                 selected()
-                                  ? "text-[var(--construction-blue-text)] font-semibold"
+                                  ? ACCENTS.red.titleSelected
                                   : "text-foreground"
                               )}
                             >
                               {prompt}
                             </div>
-                            <Show when={memory.timestamp}>
-                              <div class="text-[10px] text-muted-foreground mt-0.5">
-                                {formatTimestamp(
-                                  memory.timestamp.toISOString()
-                                )}
-                              </div>
-                            </Show>
+                            <div class="flex items-center gap-1.5 mt-0.5">
+                              <Show when={memory.timestamp}>
+                                <span class="text-[10px] text-muted-foreground">
+                                  {formatTimestamp(
+                                    memory.timestamp.toISOString()
+                                  )}
+                                </span>
+                              </Show>
+                              {/* Which search found it. Only the keyword arms
+                                  are labelled: "semantic" is the default and
+                                  labelling every row with it says nothing. */}
+                              <Show
+                                when={
+                                  memory.retrievedBy === "lexical" ||
+                                  memory.retrievedBy === "hybrid"
+                                }
+                              >
+                                <span
+                                  class="text-[9px] font-medium px-1 py-px rounded bg-cyan-100/70 dark:bg-cyan-900/30 text-cyan-700 dark:text-cyan-300"
+                                  title={
+                                    memory.retrievedBy === "hybrid"
+                                      ? t(
+                                          msg(
+                                            "Both searches found this — meaning and an exact keyword match"
+                                          )
+                                        )
+                                      : t(
+                                          msg(
+                                            "Keyword search found this — it matches your exact words"
+                                          )
+                                        )
+                                  }
+                                >
+                                  {memory.retrievedBy === "hybrid" ? (
+                                    <T>both</T>
+                                  ) : (
+                                    <T>keyword</T>
+                                  )}
+                                </span>
+                              </Show>
+                            </div>
                           </div>
                         </button>
                       )
@@ -605,7 +1069,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
           <Show when={hasResults()}>
             <div class="px-4 py-2 border-t border-border/50 bg-muted/30">
               <span class="text-[10px] text-muted-foreground">
-                Click a result to explore
+                <T>Click a result to explore</T>
               </span>
             </div>
           </Show>
@@ -638,10 +1102,18 @@ function getThreadResultKey(thread: QuickSearchThreadResult) {
   return `quick-search-thread-${thread.id ?? "main"}`
 }
 
+function getSettingsResultKey(setting: SettingsNavItem) {
+  return `quick-search-settings-${setting.id}`
+}
+
 function getSubjectResultKey(subject: Subject) {
   return `quick-search-subject-${subject.id}`
 }
 
 function getMemoryResultKey(memory: Memory) {
   return `quick-search-memory-${memory.id}`
+}
+
+function getFeatureResultKey(feature: Capability) {
+  return `quick-search-feature-${feature.id}`
 }

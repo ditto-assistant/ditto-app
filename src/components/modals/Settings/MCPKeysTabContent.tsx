@@ -15,15 +15,29 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { Dynamic } from "solid-js/web"
+import { useQueryClient } from "@tanstack/solid-query"
+import { createChatAgent } from "@/api/chatAgents"
 import { MCPAPIKeyListItem } from "@/api/mcpKeys"
+import {
+  AgentConnectionForm,
+  type AgentConnectionValue,
+  agentConnectionValueValid,
+  defaultAgentConnectionValue,
+  NEW_AGENT_ID,
+} from "@/components/agents/AgentConnectionForm"
 import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/useAuth"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { CHAT_AGENTS_QUERY_KEY, useChatAgents } from "@/hooks/useChatAgents"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { msg, T, useT, Var } from "@/i18n"
 import {
   getMCPKeyDisplayName,
   useCreateMCPKey,
@@ -31,15 +45,18 @@ import {
   useRevokeMCPKey,
 } from "@/hooks/useMCPKeys"
 import { track } from "@/lib/analytics"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   SiClaude,
   SiCursor,
   SiGemini,
+  SiGrok,
   SiOpenai,
   SiOpencode,
 } from "@/lib/brand-icons"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
 import { cn } from "@/lib/utils"
+import { hasErrorStatus } from "@/types/errors"
 
 function formatDate(date: Date): string {
   // Wrap in new Date() to unwrap SolidJS store proxies —
@@ -70,6 +87,7 @@ const KeyRow: Component<{
   keyItem: MCPAPIKeyListItem
   onRevoke: (keyItem: MCPAPIKeyListItem) => void
 }> = (props) => {
+  const t = useT()
   const isRevoked = () => !!props.keyItem.revokedAt
 
   return (
@@ -83,17 +101,27 @@ const KeyRow: Component<{
         <div class="flex items-center gap-2">
           <Key class="h-3.5 w-3.5 text-muted-foreground shrink-0" />
           <span class="text-sm font-medium truncate">
-            {props.keyItem.name || "Unnamed Key"}
+            {props.keyItem.name || t(msg("Unnamed Key"))}
           </span>
           <Show when={isRevoked()}>
-            <span class="text-xs text-destructive font-medium">Revoked</span>
+            <span class="text-xs text-destructive font-medium">
+              <T>Revoked</T>
+            </span>
           </Show>
         </div>
         <div class="flex items-center gap-3 text-xs text-muted-foreground">
-          <span>Created {formatDate(props.keyItem.createdAt)}</span>
+          <span>
+            <T>
+              Created <Var>{formatDate(props.keyItem.createdAt)}</Var>
+            </T>
+          </span>
           <Show when={props.keyItem.lastUsedAt}>
             {(lastUsed) => (
-              <span>Last used {formatRelativeDate(lastUsed())}</span>
+              <span>
+                <T>
+                  Last used <Var>{formatRelativeDate(lastUsed())}</Var>
+                </T>
+              </span>
             )}
           </Show>
         </div>
@@ -104,7 +132,9 @@ const KeyRow: Component<{
           size="sm"
           class="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
           onClick={() => props.onRevoke(props.keyItem)}
-          aria-label={`Revoke key ${props.keyItem.name || "Unnamed Key"}`}
+          aria-label={t(msg("Revoke key {{name}}"), {
+            name: props.keyItem.name || t(msg("Unnamed Key")),
+          })}
         >
           <Trash2 class="h-4 w-4" />
         </Button>
@@ -142,7 +172,7 @@ function highlightCode(code: string, lang: "json" | "bash" | "toml"): string {
     // Apply other syntax highlighting
     processed = processed
       .replace(
-        /(claude|codex|opencode|printf|touch|grep|source|export|mcp|add|list|login|auth|remove|--transport|--url|http|--header|--bearer-token-env-var)/g,
+        /(claude|codex|grok|opencode|printf|touch|grep|source|export|mcp|add|list|login|auth|remove|doctor|--transport|--url|http|--header|--bearer-token-env-var)/g,
         '<span class="text-blue-400">$1</span>'
       ) // Commands and flags
       .replace(
@@ -165,15 +195,13 @@ const CodeBlock: Component<{
   label?: string
   lang?: "json" | "bash" | "toml"
 }> = (props) => {
+  const t = useT()
   const [copied, setCopied] = createSignal(false)
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(props.code)
+    if (await copyTextToClipboard(props.code)) {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
-    } catch {
-      // Silent fail - the icon animation provides feedback
     }
   }
 
@@ -196,7 +224,7 @@ const CodeBlock: Component<{
         size="sm"
         class="absolute top-2 right-2 h-7 w-7 p-0 opacity-0 group-hover:opacity-100 transition-opacity"
         onClick={handleCopy}
-        aria-label={props.label || "Copy code"}
+        aria-label={props.label || t(msg("Copy code"))}
       >
         <Show when={copied()} fallback={<ClipboardCopy class="h-3.5 w-3.5" />}>
           <Check class="h-3.5 w-3.5 text-green-500" />
@@ -215,16 +243,14 @@ interface CopyFieldProps {
 }
 
 const CopyField: Component<CopyFieldProps> = (props) => {
+  const t = useT()
   const [copied, setCopied] = createSignal(false)
   const copyable = () => props.copyable !== false
 
   const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(props.value)
+    if (await copyTextToClipboard(props.value)) {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
-    } catch {
-      // Silent fail - the icon animation provides feedback
     }
   }
 
@@ -243,7 +269,7 @@ const CopyField: Component<CopyFieldProps> = (props) => {
             size="sm"
             class="h-11 w-11 p-0 text-muted-foreground hover:text-foreground sm:h-8 sm:w-8"
             onClick={handleCopy}
-            aria-label={`Copy ${props.label}`}
+            aria-label={t(msg("Copy {{label}}"), { label: props.label })}
           >
             <Show
               when={copied()}
@@ -299,6 +325,11 @@ interface SetupIntegration {
   codeLabel?: string
   code?: string
   lang?: "json" | "bash" | "toml"
+  /** External action, e.g. "Open Grok connectors". */
+  cta?: {
+    label: string
+    url: string
+  }
   /** Show a "Create an API key" CTA on the primary view (for non-OAuth flows). */
   needsApiKey?: boolean
   /**
@@ -329,6 +360,8 @@ interface SetupProvider {
   surfaces: SetupIntegration[]
 }
 
+const GROK_CONNECTORS_URL = "https://grok.com/connectors"
+
 const SetupInstructions: Component<{
   apiKey?: string
   newlyCreatedKey?: string | null
@@ -337,6 +370,8 @@ const SetupInstructions: Component<{
   onCreateKeyInline?: (name: string) => void
   isCreatingKey?: boolean
 }> = (props) => {
+  const t = useT()
+  const auth = useAuth()
   const [activeProviderId, setActiveProviderId] = createSignal("claude")
   // Remember which surface was last viewed per provider so switching providers
   // and coming back keeps your place (e.g. you picked "Claude Code" under Claude).
@@ -415,6 +450,24 @@ opencode mcp list`
 # URL: ${getCurrentMCPURL()}
 # Add header: Authorization = Bearer ${apiKeyPlaceholder()}`
 
+  // OAuth-first: Grok CLI opens a browser flow on first use.
+  const grokCliCommand = () =>
+    `grok mcp add --transport http ditto ${getCurrentMCPURL()}`
+
+  // Advanced fallback: static bearer header (repeatable --header).
+  const grokCliTokenCommand = () =>
+    `grok mcp add --transport http ditto ${getCurrentMCPURL()} --header "Authorization: Bearer ${apiKeyPlaceholder()}"`
+
+  // X login is how Ditto users typically share an identity with grok.com.
+  // We cannot mint their Grok teamId; /mcps in Grok CLI opens this same page
+  // with the team already selected.
+  const hasXAccount = () =>
+    auth
+      .user()
+      ?.providerData?.some(
+        (provider) => provider.providerId === "twitter.com"
+      ) ?? false
+
   // Integrations grouped by provider. Multi-surface providers (Claude, Codex)
   // render a secondary segmented control; single-surface providers show the
   // detail directly. Provider order is OAuth-first / most-common-first.
@@ -426,44 +479,65 @@ opencode mcp list`
       surfaces: [
         {
           id: "claude-ai",
-          surfaceLabel: "Web",
+          surfaceLabel: t(msg("Web")),
           label: "Claude.ai",
-          description:
-            "Connect Ditto as a remote custom connector in Claude.ai. OAuth handles sign-in, so no API key is required.",
+          description: t(
+            msg(
+              "Connect Ditto as a remote custom connector in Claude.ai. OAuth handles sign-in, so no API key is required."
+            )
+          ),
           docsUrl:
             "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
-          fields: [{ label: "URL", value: getCurrentMCPURL() }],
+          fields: [{ label: t(msg("URL")), value: getCurrentMCPURL() }],
           guidance: [
-            { label: "Connector name", value: "Ditto", copyable: false },
+            {
+              label: t(msg("Connector name")),
+              value: "Ditto",
+              copyable: false,
+            },
           ],
           steps: [
-            "Open Claude.ai Settings > Connectors.",
-            "Choose Add custom connector.",
-            "Paste the Ditto MCP URL and complete the OAuth sign-in flow.",
+            t(msg("Open Claude.ai Settings > Connectors.")),
+            t(msg("Choose Add custom connector.")),
+            t(
+              msg(
+                "Paste the Ditto MCP URL and complete the OAuth sign-in flow."
+              )
+            ),
           ],
         },
         {
           id: "claude-desktop",
-          surfaceLabel: "Desktop",
+          surfaceLabel: t(msg("Desktop")),
           label: "Claude Desktop",
-          description:
-            "Add Ditto as a remote custom connector in Claude Desktop. OAuth handles sign-in, so no API key is required.",
+          description: t(
+            msg(
+              "Add Ditto as a remote custom connector in Claude Desktop. OAuth handles sign-in, so no API key is required."
+            )
+          ),
           docsUrl:
             "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
-          fields: [{ label: "URL", value: getCurrentMCPURL() }],
+          fields: [{ label: t(msg("URL")), value: getCurrentMCPURL() }],
           guidance: [
-            { label: "Connector name", value: "Ditto", copyable: false },
+            {
+              label: t(msg("Connector name")),
+              value: "Ditto",
+              copyable: false,
+            },
           ],
           steps: [
-            "Open Claude Desktop Settings > Connectors.",
-            "Choose MCP, then add a custom connector.",
-            "Paste the Ditto MCP URL and sign in with OAuth.",
+            t(msg("Open Claude Desktop Settings > Connectors.")),
+            t(msg("Choose MCP, then add a custom connector.")),
+            t(msg("Paste the Ditto MCP URL and sign in with OAuth.")),
           ],
           advanced: {
-            title: "Advanced: local JSON config",
-            description:
-              "Use this only if OAuth is unavailable or you want a token-backed config at ~/Library/Application Support/Claude/claude_desktop_config.json.",
-            codeLabel: "Copy Claude Desktop JSON",
+            title: t(msg("Advanced: local JSON config")),
+            description: t(
+              msg(
+                "Use this only if OAuth is unavailable or you want a token-backed config at ~/Library/Application Support/Claude/claude_desktop_config.json."
+              )
+            ),
+            codeLabel: t(msg("Copy Claude Desktop JSON")),
             code: cursorConfig(),
             lang: "json",
             needsApiKey: true,
@@ -474,29 +548,43 @@ opencode mcp list`
           id: "claude-code",
           surfaceLabel: "Claude Code",
           label: "Claude Code",
-          description:
-            "Add Ditto from a terminal, then authenticate with OAuth from Claude Code.",
+          description: t(
+            msg(
+              "Add Ditto from a terminal, then authenticate with OAuth from Claude Code."
+            )
+          ),
           docsUrl: "https://code.claude.com/docs/en/mcp",
           fields: [],
           guidance: [
-            { label: "Server name", value: "ditto", copyable: false },
-            { label: "Transport", value: "http", copyable: false },
-            { label: "URL", value: getCurrentMCPURL(), copyable: false },
-            { label: "Auth", value: "OAuth", copyable: false },
+            { label: t(msg("Server name")), value: "ditto", copyable: false },
+            { label: t(msg("Transport")), value: "http", copyable: false },
+            {
+              label: t(msg("URL")),
+              value: getCurrentMCPURL(),
+              copyable: false,
+            },
+            { label: t(msg("Auth")), value: "OAuth", copyable: false },
           ],
           steps: [
-            "Run the command below in the project where you use Claude Code.",
-            "Open Claude Code and run /mcp.",
-            "Choose Ditto and complete the browser OAuth flow.",
+            t(
+              msg(
+                "Run the command below in the project where you use Claude Code."
+              )
+            ),
+            t(msg("Open Claude Code and run /mcp.")),
+            t(msg("Choose Ditto and complete the browser OAuth flow.")),
           ],
-          codeLabel: "Copy Claude Code command",
+          codeLabel: t(msg("Copy Claude Code command")),
           code: claudeCodeCommand(),
           lang: "bash",
           advanced: {
-            title: "Advanced: token command",
-            description:
-              "Use this only if OAuth is unavailable or you need a long-lived service token.",
-            codeLabel: "Copy Claude Code token command",
+            title: t(msg("Advanced: token command")),
+            description: t(
+              msg(
+                "Use this only if OAuth is unavailable or you need a long-lived service token."
+              )
+            ),
+            codeLabel: t(msg("Copy Claude Code token command")),
             code: claudeCodeTokenCommand(),
             lang: "bash",
             needsApiKey: true,
@@ -512,29 +600,47 @@ opencode mcp list`
       surfaces: [
         {
           id: "codex-cli",
-          surfaceLabel: "CLI",
+          surfaceLabel: t(msg("CLI")),
           label: "Codex CLI",
-          description:
-            "Register Ditto once in the CLI and authenticate via OAuth. Codex shares this MCP config with the IDE extension.",
+          description: t(
+            msg(
+              "Register Ditto once in the CLI and authenticate via OAuth. Codex shares this MCP config with the IDE extension."
+            )
+          ),
           docsUrl: "https://developers.openai.com/codex/mcp",
           fields: [],
           guidance: [
-            { label: "Server name", value: "ditto", copyable: false },
-            { label: "URL", value: getCurrentMCPURL(), copyable: false },
-            { label: "Auth", value: "OAuth (PKCE)", copyable: false },
+            { label: t(msg("Server name")), value: "ditto", copyable: false },
+            {
+              label: t(msg("URL")),
+              value: getCurrentMCPURL(),
+              copyable: false,
+            },
+            { label: t(msg("Auth")), value: "OAuth (PKCE)", copyable: false },
           ],
           steps: [
-            "Run the command below to register Ditto and start the OAuth sign-in flow.",
-            "If you previously registered with a bearer token, run codex mcp remove ditto first — Codex skips the OAuth handshake when an Authorization header is already configured.",
+            t(
+              msg(
+                "Run the command below to register Ditto and start the OAuth sign-in flow."
+              )
+            ),
+            t(
+              msg(
+                "If you previously registered with a bearer token, run codex mcp remove ditto first — Codex skips the OAuth handshake when an Authorization header is already configured."
+              )
+            ),
           ],
-          codeLabel: "Copy Codex CLI command",
+          codeLabel: t(msg("Copy Codex CLI command")),
           code: codexCliCommand(),
           lang: "bash",
           advanced: {
-            title: "Advanced: bearer-token fallback",
-            description:
-              "Use this only if OAuth is unavailable or you need a long-lived service token. This adds the token to your zsh or bash rc file, exports it for the current shell, then registers Codex with the env var fallback.",
-            codeLabel: "Copy Codex CLI token command",
+            title: t(msg("Advanced: bearer-token fallback")),
+            description: t(
+              msg(
+                "Use this only if OAuth is unavailable or you need a long-lived service token. This adds the token to your zsh or bash rc file, exports it for the current shell, then registers Codex with the env var fallback."
+              )
+            ),
+            codeLabel: t(msg("Copy Codex CLI token command")),
             code: codexCliTokenCommand(),
             lang: "bash",
             needsApiKey: true,
@@ -543,45 +649,167 @@ opencode mcp list`
         },
         {
           id: "codex-app",
-          surfaceLabel: "App",
+          surfaceLabel: t(msg("App")),
           label: "Codex App",
-          description:
-            "The Codex app does not yet support OAuth for custom MCP servers — connect with a bearer token. Use the CLI surface for OAuth.",
+          description: t(
+            msg(
+              "The Codex app does not yet support OAuth for custom MCP servers — connect with a bearer token. Use the CLI surface for OAuth."
+            )
+          ),
           docsUrl: "https://developers.openai.com/codex/app/settings",
           fields: [
-            { label: "Name", value: "Ditto" },
-            { label: "URL", value: getCurrentMCPURL() },
-            { label: "Header key", value: "Authorization" },
+            { label: t(msg("Name")), value: "Ditto" },
+            { label: t(msg("URL")), value: getCurrentMCPURL() },
+            { label: t(msg("Header key")), value: "Authorization" },
             {
-              label: "Header value",
+              label: t(msg("Header value")),
               value: bearerHeaderValue(),
               secret: !props.apiKey,
             },
           ],
           guidance: [
             {
-              label: "Transport",
+              label: t(msg("Transport")),
               value: "Streamable HTTP",
-              hint: "Select this option in the segmented control.",
+              hint: t(msg("Select this option in the segmented control.")),
               copyable: false,
             },
           ],
           steps: [
-            "Open Codex Settings with Cmd + ,.",
-            "Choose Integrations & MCP > Add custom MCP. Name it Ditto, select Streamable HTTP, and paste the URL.",
-            "Under Headers, add Key Authorization with the Bearer value below, then click Save.",
+            t(msg("Open Codex Settings with Cmd + ,.")),
+            t(
+              msg(
+                "Choose Integrations & MCP > Add custom MCP. Name it Ditto, select Streamable HTTP, and paste the URL."
+              )
+            ),
+            t(
+              msg(
+                "Under Headers, add Key Authorization with the Bearer value below, then click Save."
+              )
+            ),
           ],
           needsApiKey: true,
           suggestedKeyName: "codex-app",
           advanced: {
-            title: "Advanced: config.toml",
-            description:
-              "Edit Codex's config.toml directly instead of the app form. The bearer token is inlined — no separate env var.",
-            codeLabel: "Copy config.toml snippet",
+            title: t(msg("Advanced: config.toml")),
+            description: t(
+              msg(
+                "Edit Codex's config.toml directly instead of the app form. The bearer token is inlined — no separate env var."
+              )
+            ),
+            codeLabel: t(msg("Copy config.toml snippet")),
             code: codexConfig(),
             lang: "toml",
             needsApiKey: true,
             suggestedKeyName: "codex-app",
+          },
+        },
+      ],
+    },
+    {
+      id: "grok",
+      label: "Grok",
+      icon: SiGrok,
+      surfaces: [
+        {
+          id: "grok-cloud",
+          surfaceLabel: t(msg("Cloud")),
+          label: "Grok Cloud",
+          description: hasXAccount()
+            ? t(
+                msg(
+                  "You're signed in with X. Open Grok connectors to add Ditto as a custom MCP connector, or manage the connectors already on your Grok account. OAuth handles sign-in, so no API key is required."
+                )
+              )
+            : t(
+                msg(
+                  "Add Ditto as a custom connector on grok.com so Grok web and the Grok app can use your memory. OAuth handles sign-in, so no API key is required. Grok CLI's /mcps command opens this same page."
+                )
+              ),
+          docsUrl: "https://docs.x.ai/grok/connectors",
+          fields: [{ label: t(msg("URL")), value: getCurrentMCPURL() }],
+          guidance: [
+            {
+              label: t(msg("Connector name")),
+              value: "Ditto",
+              copyable: false,
+            },
+            {
+              label: t(msg("Type")),
+              value: t(msg("Custom")),
+              copyable: false,
+            },
+            { label: t(msg("Auth")), value: "OAuth", copyable: false },
+          ],
+          steps: [
+            t(
+              msg(
+                "Open grok.com/connectors — the same page Grok CLI opens from /mcps."
+              )
+            ),
+            t(msg("Choose New Connector, then Custom.")),
+            t(
+              msg(
+                "Name it Ditto, paste the MCP URL, and complete the OAuth sign-in flow."
+              )
+            ),
+          ],
+          cta: {
+            label: hasXAccount()
+              ? t(msg("Manage Grok connectors"))
+              : t(msg("Open Grok connectors")),
+            url: GROK_CONNECTORS_URL,
+          },
+        },
+        {
+          id: "grok-cli",
+          surfaceLabel: t(msg("CLI")),
+          label: "Grok CLI",
+          description: t(
+            msg(
+              "Register Ditto in Grok CLI over streamable HTTP. Grok opens a browser OAuth flow on first use, then stores the token locally."
+            )
+          ),
+          docsUrl: "https://docs.x.ai/build/features/mcp-servers",
+          fields: [],
+          guidance: [
+            { label: t(msg("Server name")), value: "ditto", copyable: false },
+            {
+              label: t(msg("Transport")),
+              value: "http",
+              copyable: false,
+            },
+            {
+              label: t(msg("URL")),
+              value: getCurrentMCPURL(),
+              copyable: false,
+            },
+            { label: t(msg("Auth")), value: "OAuth", copyable: false },
+          ],
+          steps: [
+            t(msg("Run the command below in a terminal.")),
+            t(msg("Complete the browser OAuth flow on first use.")),
+            t(
+              msg(
+                "Confirm Ditto appears in grok mcp list, or open /mcps in the TUI."
+              )
+            ),
+          ],
+          codeLabel: t(msg("Copy Grok CLI command")),
+          code: grokCliCommand(),
+          lang: "bash",
+          advanced: {
+            title: t(msg("Advanced: bearer-token fallback")),
+            description: t(
+              msg(
+                "Use this only if OAuth is unavailable or you need a long-lived service token. Grok accepts a repeatable --header flag."
+              )
+            ),
+            codeLabel: t(msg("Copy Grok CLI token command")),
+            code: grokCliTokenCommand(),
+            lang: "bash",
+            needsApiKey: true,
+            suggestedKeyName: "grok-cli",
           },
         },
       ],
@@ -593,32 +821,46 @@ opencode mcp list`
       surfaces: [
         {
           id: "opencode",
-          surfaceLabel: "CLI",
+          surfaceLabel: t(msg("CLI")),
           label: "OpenCode CLI",
-          description:
-            "Register Ditto in OpenCode CLI and authenticate via OAuth. OpenCode manages the MCP server configuration automatically.",
+          description: t(
+            msg(
+              "Register Ditto in OpenCode CLI and authenticate via OAuth. OpenCode manages the MCP server configuration automatically."
+            )
+          ),
           docsUrl: "https://opencode.ai/docs/cli/#add",
           fields: [],
           guidance: [
-            { label: "Server name", value: "ditto", copyable: false },
-            { label: "Type", value: "Remote (SSE)", copyable: false },
-            { label: "URL", value: getCurrentMCPURL(), copyable: false },
-            { label: "Auth", value: "OAuth", copyable: false },
+            { label: t(msg("Server name")), value: "ditto", copyable: false },
+            { label: t(msg("Type")), value: "Remote (SSE)", copyable: false },
+            {
+              label: t(msg("URL")),
+              value: getCurrentMCPURL(),
+              copyable: false,
+            },
+            { label: t(msg("Auth")), value: "OAuth", copyable: false },
           ],
           steps: [
-            "Run opencode mcp add and follow the interactive prompts.",
-            "When asked for Name, enter ditto. For Type, select Remote (SSE). For URL, paste the Ditto MCP URL.",
-            "Run opencode mcp auth ditto to authenticate with OAuth.",
-            "Confirm Ditto appears in opencode mcp list.",
+            t(msg("Run opencode mcp add and follow the interactive prompts.")),
+            t(
+              msg(
+                "When asked for Name, enter ditto. For Type, select Remote (SSE). For URL, paste the Ditto MCP URL."
+              )
+            ),
+            t(msg("Run opencode mcp auth ditto to authenticate with OAuth.")),
+            t(msg("Confirm Ditto appears in opencode mcp list.")),
           ],
-          codeLabel: "Copy OpenCode CLI command",
+          codeLabel: t(msg("Copy OpenCode CLI command")),
           code: opencodeCliCommand(),
           lang: "bash",
           advanced: {
-            title: "Advanced: bearer-token fallback",
-            description:
-              "Use this only if OAuth is unavailable or you need a long-lived service token. Add the Authorization header when prompted during mcp add.",
-            codeLabel: "Copy OpenCode CLI token command",
+            title: t(msg("Advanced: bearer-token fallback")),
+            description: t(
+              msg(
+                "Use this only if OAuth is unavailable or you need a long-lived service token. Add the Authorization header when prompted during mcp add."
+              )
+            ),
+            codeLabel: t(msg("Copy OpenCode CLI token command")),
             code: opencodeCliTokenCommand(),
             lang: "bash",
             needsApiKey: true,
@@ -636,29 +878,35 @@ opencode mcp list`
           id: "cursor",
           surfaceLabel: "Cursor",
           label: "Cursor",
-          description:
-            "Add Ditto as a remote MCP server in Cursor. Use OAuth when Cursor prompts for authentication.",
+          description: t(
+            msg(
+              "Add Ditto as a remote MCP server in Cursor. Use OAuth when Cursor prompts for authentication."
+            )
+          ),
           docsUrl: "https://cursor.com/docs/mcp",
-          fields: [{ label: "URL", value: getCurrentMCPURL() }],
+          fields: [{ label: t(msg("URL")), value: getCurrentMCPURL() }],
           guidance: [
-            { label: "Server name", value: "ditto", copyable: false },
+            { label: t(msg("Server name")), value: "ditto", copyable: false },
             {
-              label: "Transport",
+              label: t(msg("Transport")),
               value: "Streamable HTTP",
               copyable: false,
             },
-            { label: "Auth", value: "OAuth", copyable: false },
+            { label: t(msg("Auth")), value: "OAuth", copyable: false },
           ],
           steps: [
-            "Open Cursor Settings > MCP.",
-            "Add a new remote MCP server named Ditto.",
-            "Paste the Ditto MCP URL and complete the OAuth prompt.",
+            t(msg("Open Cursor Settings > MCP.")),
+            t(msg("Add a new remote MCP server named Ditto.")),
+            t(msg("Paste the Ditto MCP URL and complete the OAuth prompt.")),
           ],
           advanced: {
-            title: "Advanced: token JSON config",
-            description:
-              "Use this only if OAuth is unavailable or you need a token-backed config file.",
-            codeLabel: "Copy Cursor JSON",
+            title: t(msg("Advanced: token JSON config")),
+            description: t(
+              msg(
+                "Use this only if OAuth is unavailable or you need a token-backed config file."
+              )
+            ),
+            codeLabel: t(msg("Copy Cursor JSON")),
             code: cursorConfig(),
             lang: "json",
             needsApiKey: true,
@@ -676,31 +924,38 @@ opencode mcp list`
           id: "antigravity",
           surfaceLabel: "Antigravity",
           label: "Antigravity",
-          description:
-            "Antigravity uses serverUrl for remote MCP servers, but the auth header is the same.",
+          description: t(
+            msg(
+              "Antigravity uses serverUrl for remote MCP servers, but the auth header is the same."
+            )
+          ),
           docsUrl: "https://antigravity.google/docs/mcp",
           fields: [],
           guidance: [
             {
-              label: "Config path",
+              label: t(msg("Config path")),
               value: "~/.gemini/antigravity/mcp_config.json",
               copyable: false,
             },
             { label: "serverUrl", value: getCurrentMCPURL(), copyable: false },
-            { label: "Header key", value: "Authorization", copyable: false },
             {
-              label: "Header value",
+              label: t(msg("Header key")),
+              value: "Authorization",
+              copyable: false,
+            },
+            {
+              label: t(msg("Header value")),
               value: bearerHeaderValue(),
               secret: !props.apiKey,
               copyable: false,
             },
           ],
           steps: [
-            "Open the Antigravity MCP config file.",
-            "Paste the JSON below.",
-            "Restart Antigravity.",
+            t(msg("Open the Antigravity MCP config file.")),
+            t(msg("Paste the JSON below.")),
+            t(msg("Restart Antigravity.")),
           ],
-          codeLabel: "Copy Antigravity JSON",
+          codeLabel: t(msg("Copy Antigravity JSON")),
           code: antigravityConfig(),
           lang: "json",
           needsApiKey: true,
@@ -748,7 +1003,7 @@ opencode mcp list`
       size="sm"
       class="h-8 shrink-0 px-2 text-xs"
     >
-      Docs
+      <T>Docs</T>
       <ExternalLink class="h-3.5 w-3.5" />
     </Button>
   )
@@ -757,13 +1012,15 @@ opencode mcp list`
     <Show when={!props.apiKey && props.onCreateKeyInline}>
       <div class="flex items-center justify-between gap-3 rounded-md border border-dashed border-primary/40 bg-primary/5 px-3 py-2">
         <div class="min-w-0 text-xs">
-          <div class="font-medium text-foreground">Need an API key?</div>
+          <div class="font-medium text-foreground">
+            <T>Need an API key?</T>
+          </div>
           <div class="text-muted-foreground">
-            We'll create one named{" "}
+            <T>We'll create one named</T>{" "}
             <code class="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">
               {ctaProps.suggestedName}
             </code>{" "}
-            and plug it into the snippets below.
+            <T>and plug it into the snippets below.</T>
           </div>
         </div>
         <Button
@@ -778,11 +1035,11 @@ opencode mcp list`
             fallback={
               <>
                 <Plus class="h-3.5 w-3.5 mr-1" />
-                Create API key
+                <T>Create API key</T>
               </>
             }
           >
-            Creating...
+            <T>Creating...</T>
           </Show>
         </Button>
       </div>
@@ -792,7 +1049,9 @@ opencode mcp list`
   return (
     <Card>
       <CardHeader>
-        <CardTitle class="text-sm">Setup Instructions</CardTitle>
+        <CardTitle class="text-sm">
+          <T>Setup Instructions</T>
+        </CardTitle>
       </CardHeader>
       <CardContent class="space-y-4">
         <Show when={props.newlyCreatedKey}>
@@ -853,7 +1112,9 @@ opencode mcp list`
             <div class="space-y-3">
               <div
                 role="group"
-                aria-label={`${activeProvider().label} surface`}
+                aria-label={t(msg("{{provider}} surface"), {
+                  provider: activeProvider().label,
+                })}
                 class="flex border-b border-border"
               >
                 <For each={activeProvider().surfaces}>
@@ -907,7 +1168,7 @@ opencode mcp list`
           <Show when={activeIntegration().fields.length > 0}>
             <div class="space-y-2">
               <div class="text-xs font-medium text-muted-foreground">
-                Copy these values
+                <T>Copy these values</T>
               </div>
               <div class="grid gap-2 md:grid-cols-2">
                 <For each={activeIntegration().fields}>
@@ -915,6 +1176,23 @@ opencode mcp list`
                 </For>
               </div>
             </div>
+          </Show>
+
+          <Show when={activeIntegration().cta}>
+            {(cta) => (
+              <Button
+                as="a"
+                href={cta().url}
+                target="_blank"
+                rel="noopener noreferrer"
+                variant="outline"
+                size="sm"
+                class="h-11 w-full justify-center px-3 text-xs sm:h-8 sm:w-auto"
+              >
+                {cta().label}
+                <ExternalLink class="h-3.5 w-3.5" />
+              </Button>
+            )}
           </Show>
 
           <Show when={activeIntegration().code}>
@@ -988,16 +1266,33 @@ opencode mcp list`
 }
 
 const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
+  const t = useT()
   const auth = useAuth()
+  const queryClient = useQueryClient()
+  const activeKgID = useActiveGraphKgID()
   const keysQuery = useMCPKeysList()
   const createKeyMutation = useCreateMCPKey()
   const revokeKeyMutation = useRevokeMCPKey()
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const [newKeyName, setNewKeyName] = createSignal("")
+  // Where the key writes (agent), how long it lives and its session cooldown —
+  // the same connection fields the OAuth consent screen offers.
+  const [connection, setConnection] = createSignal<AgentConnectionValue>(
+    defaultAgentConnectionValue({ duration: "never" })
+  )
   const [showCreateForm, setShowCreateForm] = createSignal(
     !!props.autoOpenCreate
   )
+  // Only the create-key form shows the agent picker, so the agents query runs
+  // once that form is open: a cold query on the always-mounted tab would put
+  // the settings panel through a pending state (and a scroll reset) on load.
+  const agentsQuery = useChatAgents({ enabled: showCreateForm })
+  const [agentRecords, setAgentRecords] = createStore<{
+    items: NonNullable<typeof agentsQuery.data>["agents"]
+  }>({ items: [] })
+  const [agentsResolved, setAgentsResolved] = createSignal(false)
+  const agents = () => (agentsResolved() ? agentRecords.items : undefined)
   const [newlyCreatedKey, setNewlyCreatedKey] = createSignal<string | null>(
     null
   )
@@ -1008,6 +1303,78 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
     "manual" | "inline" | null
   >(null)
   const [keysExpanded, setKeysExpanded] = createSignal(!!props.autoOpenCreate)
+  const [keyRecords, setKeyRecords] = createStore<{
+    items: MCPAPIKeyListItem[]
+  }>({ items: [] })
+  const [keysResolved, setKeysResolved] = createSignal(false)
+  let dataUID = auth.user()?.uid
+  let dataKgID = activeKgID()
+
+  createEffect(() => {
+    const uid = auth.user()?.uid
+    const kgID = activeKgID()
+    void keysQuery.dataUpdatedAt
+    void agentsQuery.dataUpdatedAt
+    const keysError = keysQuery.error
+    const agentsError = agentsQuery.error
+    if (kgID !== dataKgID) {
+      dataKgID = kgID
+      setAgentRecords("items", [])
+      setAgentsResolved(false)
+      setConnection(defaultAgentConnectionValue({ duration: "never" }))
+    }
+    if (
+      !uid ||
+      uid !== dataUID ||
+      hasErrorStatus(keysError, 401) ||
+      hasErrorStatus(keysError, 403) ||
+      hasErrorStatus(agentsError, 401) ||
+      hasErrorStatus(agentsError, 403)
+    ) {
+      dataUID = uid
+      setKeyRecords("items", [])
+      setAgentRecords("items", [])
+      setKeysResolved(false)
+      setAgentsResolved(false)
+      setNewKeyName("")
+      setConnection(defaultAgentConnectionValue({ duration: "never" }))
+      setShowCreateForm(false)
+      setNewlyCreatedKey(null)
+      setKeyCreationSource(null)
+      if (
+        !uid ||
+        hasErrorStatus(keysError, 401) ||
+        hasErrorStatus(keysError, 403) ||
+        hasErrorStatus(agentsError, 401) ||
+        hasErrorStatus(agentsError, 403)
+      )
+        return
+    }
+    const keysData = uid
+      ? queryClient.getQueryData<NonNullable<typeof keysQuery.data>>([
+          "mcpKeys",
+          uid,
+        ])
+      : undefined
+    const agentsData = uid
+      ? queryClient.getQueryData<NonNullable<typeof agentsQuery.data>>([
+          CHAT_AGENTS_QUERY_KEY,
+          activeKgID() ?? "",
+          uid,
+        ])
+      : undefined
+    if (keysQuery.isSuccess && !keysQuery.isPlaceholderData && keysData) {
+      setKeyRecords("items", reconcile(keysData.keys ?? [], { key: "id" }))
+      setKeysResolved(true)
+    }
+    if (agentsQuery.isSuccess && !agentsQuery.isPlaceholderData && agentsData) {
+      setAgentRecords(
+        "items",
+        reconcile(agentsData.agents ?? [], { key: "id" })
+      )
+      setAgentsResolved(true)
+    }
+  })
 
   const dismissNewKey = () => {
     setNewlyCreatedKey(null)
@@ -1033,20 +1400,37 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   })
 
   const activeKeys = () => {
-    if (keysQuery.isLoading) return []
-    return (keysQuery.data?.keys ?? []).filter((k) => !k.revokedAt)
+    return keyRecords.items.filter((k) => !k.revokedAt)
   }
 
   const handleCreateKey = async () => {
     const name = newKeyName().trim() || undefined
+    const conn = connection()
+    if (!agentConnectionValueValid(conn)) return
     try {
       track("mcp_keys", { action: "create" })
-      const result = await createKeyMutation.mutateAsync(name)
+      let agentId: string | undefined = conn.agentId
+      if (conn.agentId === NEW_AGENT_ID) {
+        const created = await createChatAgent({
+          name: conn.newAgentName.trim(),
+        })
+        if (created.err || !created.ok) {
+          throw created.err ?? new Error("Failed to create agent")
+        }
+        agentId = created.ok.id
+      }
+      const result = await createKeyMutation.mutateAsync({
+        name,
+        expiresIn: conn.duration,
+        agentId,
+        sessionCooldownSeconds: conn.cooldownSeconds,
+      })
       if (result.key) {
         setKeyCreationSource("manual")
         setNewlyCreatedKey(result.key)
       }
       setNewKeyName("")
+      setConnection(defaultAgentConnectionValue({ duration: "never" }))
       setShowCreateForm(false)
     } catch {
       // Error handled by mutation hook
@@ -1056,10 +1440,15 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
   const handleRevokeKey = (keyItem: MCPAPIKeyListItem) => {
     const keyName = getMCPKeyDisplayName(keyItem.name)
     showConfirmationDialog({
-      title: "Revoke API Key",
-      content: `Are you sure you want to revoke "${keyName}"? Any MCP clients using it will lose access immediately.`,
-      confirmLabel: "Revoke",
-      cancelLabel: "Cancel",
+      title: t(msg("Revoke API Key")),
+      content: t(
+        msg(
+          'Are you sure you want to revoke "{{name}}"? Any MCP clients using it will lose access immediately.'
+        ),
+        { name: keyName }
+      ),
+      confirmLabel: t(msg("Revoke")),
+      cancelLabel: t(msg("Cancel")),
       onConfirm: () => {
         track("mcp_keys", { action: "revoke" })
         revokeKeyMutation.mutate({ id: keyItem.id, name: keyItem.name })
@@ -1083,7 +1472,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
 
   return (
     <Switch>
-      <Match when={auth.isLoading() || keysQuery.isLoading}>
+      <Match when={auth.isLoading()}>
         <div class="p-4 space-y-6">
           <Card>
             <CardHeader>
@@ -1097,7 +1486,9 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
         </div>
       </Match>
       <Match when={!auth.user()}>
-        <div class="p-4">Please log in to manage your MCP API keys.</div>
+        <div class="p-4">
+          <T>Please log in to manage your MCP API keys.</T>
+        </div>
       </Match>
       <Match when={auth.user()}>
         <div class="p-4 space-y-6">
@@ -1120,9 +1511,11 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
             >
               <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0">
-                  <CardTitle class="text-base">Manage API Keys</CardTitle>
+                  <CardTitle class="text-base">
+                    <T>Manage API Keys</T>
+                  </CardTitle>
                   <p class="mt-1 text-xs leading-4 text-muted-foreground">
-                    View and revoke keys, or create a custom-named one.
+                    <T>View and revoke keys, or create a custom-named one.</T>
                   </p>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
@@ -1136,7 +1529,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                       }}
                     >
                       <Plus class="h-4 w-4 mr-1" />
-                      Create Key
+                      <T>Create Key</T>
                     </Button>
                   </Show>
                   <Show when={keysExpanded() && showCreateForm()}>
@@ -1148,7 +1541,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                         setShowCreateForm(false)
                       }}
                     >
-                      Cancel
+                      <T>Cancel</T>
                     </Button>
                   </Show>
                   <span
@@ -1172,28 +1565,40 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                       e.preventDefault()
                       handleCreateKey()
                     }}
-                    class="flex items-center gap-2"
+                    class="space-y-4 rounded-lg border border-border/60 p-3"
                   >
-                    <Input
-                      ref={newKeyNameInputRef}
-                      placeholder="Key name (optional)"
-                      aria-label="API key name"
-                      value={newKeyName()}
-                      onInput={(e) => setNewKeyName(e.currentTarget.value)}
-                      class="h-9"
-                    />
-                    <Button
-                      type="submit"
-                      size="sm"
-                      disabled={createKeyMutation.isPending}
-                    >
-                      <Show
-                        when={createKeyMutation.isPending}
-                        fallback="Create"
+                    <div class="flex items-center gap-2">
+                      <Input
+                        ref={newKeyNameInputRef}
+                        placeholder={t(msg("Key name (optional)"))}
+                        aria-label={t(msg("API key name"))}
+                        value={newKeyName()}
+                        onInput={(e) => setNewKeyName(e.currentTarget.value)}
+                        class="h-9"
+                      />
+                      <Button
+                        type="submit"
+                        size="sm"
+                        disabled={
+                          createKeyMutation.isPending ||
+                          !agentConnectionValueValid(connection())
+                        }
                       >
-                        Creating...
-                      </Show>
-                    </Button>
+                        <Show
+                          when={createKeyMutation.isPending}
+                          fallback={<T>Create</T>}
+                        >
+                          <T>Creating...</T>
+                        </Show>
+                      </Button>
+                    </div>
+                    <AgentConnectionForm
+                      idPrefix="mcp-key"
+                      value={connection()}
+                      onChange={setConnection}
+                      agents={agents()}
+                      hideName
+                    />
                   </form>
                 </Show>
 
@@ -1208,28 +1613,53 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                 </Show>
 
                 {/* Keys List */}
-                <Show
-                  when={activeKeys().length > 0}
+                <Switch
                   fallback={
                     <Show when={!showCreateForm()}>
                       <div class="text-center py-8 text-sm text-muted-foreground">
                         <Key class="h-8 w-8 mx-auto mb-2 opacity-40" />
-                        <p>No API keys yet</p>
+                        <p>
+                          <T>No API keys yet</T>
+                        </p>
                         <p class="text-xs mt-1">
-                          Create one to connect legacy MCP clients to Ditto
+                          <T>
+                            Create one to connect legacy MCP clients to Ditto
+                          </T>
                         </p>
                       </div>
                     </Show>
                   }
                 >
-                  <div class="space-y-2">
-                    <For each={activeKeys()}>
-                      {(keyItem) => (
-                        <KeyRow keyItem={keyItem} onRevoke={handleRevokeKey} />
+                  <Match when={!keysResolved() && keysQuery.isPending}>
+                    <div class="space-y-2">
+                      <Skeleton class="h-12 w-full" />
+                      <Skeleton class="h-12 w-full" />
+                    </div>
+                  </Match>
+                  <Match when={keysQuery.isError && activeKeys().length === 0}>
+                    <ErrorState
+                      title={t(msg("Couldn't load your API keys"))}
+                      message={t(
+                        msg(
+                          "Something went wrong fetching your API keys. Check your connection and try again."
+                        )
                       )}
-                    </For>
-                  </div>
-                </Show>
+                      onRetry={() => keysQuery.refetch()}
+                    />
+                  </Match>
+                  <Match when={activeKeys().length > 0}>
+                    <div class="space-y-2">
+                      <For each={activeKeys()}>
+                        {(keyItem) => (
+                          <KeyRow
+                            keyItem={keyItem}
+                            onRevoke={handleRevokeKey}
+                          />
+                        )}
+                      </For>
+                    </div>
+                  </Match>
+                </Switch>
               </CardContent>
             </Show>
           </Card>

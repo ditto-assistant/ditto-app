@@ -11,6 +11,7 @@ import {
   Show,
 } from "solid-js"
 import { Button } from "@/components/ui/button"
+import { msg, T, useT, Var } from "@/i18n"
 import { fetchPdfPreviewBlob } from "@/lib/pdfPreview"
 import { cn } from "@/lib/utils"
 
@@ -31,6 +32,7 @@ const PdfPreview: Component<{
   filename: string
   class?: string
 }> = (props) => {
+  const t = useT()
   const [pages, setPages] = createSignal<PdfPagePreview[]>([])
   const [pageCount, setPageCount] = createSignal(0)
   const [renderedCount, setRenderedCount] = createSignal(0)
@@ -163,21 +165,27 @@ const PdfPreview: Component<{
               fallback={
                 <>
                   <Loader2 class="h-5 w-5 animate-spin text-muted-foreground" />
-                  <p class="text-sm font-medium">Preparing PDF preview</p>
+                  <p class="text-sm font-medium">
+                    <T>Preparing PDF preview</T>
+                  </p>
                 </>
               }
             >
               <AlertCircle class="h-8 w-8 text-destructive" />
               <div>
-                <p class="text-sm font-medium">PDF preview unavailable</p>
+                <p class="text-sm font-medium">
+                  <T>PDF preview unavailable</T>
+                </p>
                 <p class="mt-1 max-w-sm text-xs text-muted-foreground">
-                  Ditto could not render this PDF inline. You can still open the
-                  file directly.
+                  <T>
+                    Ditto could not render this PDF inline. You can still open
+                    the file directly.
+                  </T>
                 </p>
               </div>
               <Button size="sm" variant="outline" onClick={openPDF}>
                 <ExternalLink class="h-4 w-4" />
-                Open PDF
+                <T>Open PDF</T>
               </Button>
             </Show>
           </div>
@@ -187,7 +195,10 @@ const PdfPreview: Component<{
           <Show when={isLoading() && renderedCount() < pageCount()}>
             <div class="sticky top-2 z-10 mx-auto mb-2 flex w-fit items-center gap-2 rounded-full border border-border bg-card/95 px-3 py-1.5 text-xs text-muted-foreground shadow-sm backdrop-blur">
               <Loader2 class="h-3.5 w-3.5 animate-spin" />
-              Rendering {renderedCount()} of {pageCount()} pages
+              <T>
+                Rendering <Var>{renderedCount()}</Var> of{" "}
+                <Var>{pageCount()}</Var> pages
+              </T>
             </div>
           </Show>
           <div class="mx-auto flex max-w-6xl flex-col items-center gap-2">
@@ -202,7 +213,10 @@ const PdfPreview: Component<{
                 >
                   <img
                     src={page.url}
-                    alt={`${props.filename}, page ${page.pageNumber}`}
+                    alt={t(msg("{{filename}}, page {{page}}"), {
+                      filename: props.filename,
+                      page: page.pageNumber,
+                    })}
                     class="h-full w-full object-contain"
                     draggable={false}
                   />

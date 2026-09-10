@@ -53,6 +53,7 @@ export const ContentV2Schema: z.ZodType<ContentV2> = z
     annotations: z.unknown().optional(),
     id: z.coerce.string().optional(),
     originalFilename: z.string().optional(),
+    artifactId: z.string().optional(),
     alt: z.string().optional(),
     isStreaming: z.boolean().optional(),
     safety: ContentSafetySchema.optional(),
@@ -70,7 +71,19 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   vector_distance: z.number().optional().default(0),
   depth: z.number().optional().default(0),
   similarity: z.number().optional(),
+  // Author attribution for shared (company) group-chat feeds — the UID of the
+  // member who wrote this turn. Omitted/"" on personal feeds and legacy rows.
+  authorUID: z.string().optional(),
   source: z.string().optional(),
+  sourceContext: z.string().optional(),
+  // Backend-computed agent-saved provenance (see Memory.agentSaved). Optional
+  // so pre-flag backend responses still validate.
+  agentSaved: z.boolean().optional(),
+  // Per-arm retrieval provenance on a search result (see Memory.retrievedBy).
+  retrievedBy: z.enum(["vector", "lexical", "hybrid"]).optional(),
+  lexicalSnippet: z.string().optional(),
+  lexicalRank: z.number().optional(),
+  lexicalTerms: z.number().optional(),
   children: z.array(z.lazy(() => MemorySchema)).optional(),
   input: z.array(ContentV2Schema).optional(),
   output: z.array(ContentV2Schema).optional(),
@@ -93,6 +106,15 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
         crossEncoderScore: z.number().optional(),
         rankBefore: z.number().optional(),
         rankAfter: z.number().optional(),
+        // Which candidate arm found this memory (semantic / keyword / both) and
+        // its position in each. Unknown keys are stripped by zod, so a field
+        // missing here never reaches the retrieval panel.
+        retrievedBy: z.enum(["vector", "lexical", "hybrid"]).optional(),
+        lexicalScore: z.number().optional(),
+        vectorRank: z.number().optional(),
+        lexicalRank: z.number().optional(),
+        lexicalSnippet: z.string().optional(),
+        lexicalTerms: z.number().optional(),
       })
     )
     .optional(),
@@ -112,6 +134,77 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       v2Scale: z.number().optional(),
       variant: z.string().optional(),
       reranked: z.boolean().optional(),
+      hybrid: z.boolean().optional(),
+      lexicalHits: z.number().optional(),
+    })
+    .optional(),
+  tokenUsage: z
+    .object({
+      pairID: z.string().optional(),
+      model: z.string(),
+      agentTurns: z.number(),
+      inputTokens: z.number(),
+      cachedInputTokens: z.number().optional(),
+      outputTokens: z.number(),
+      reasoningTokens: z.number().optional(),
+      embeddingCharacters: z.number().optional(),
+      costCredits: z.number(),
+      coveredCostCredits: z.number().optional(),
+      billed: z.boolean(),
+      costAvailable: z.boolean(),
+      coveredByDitto: z.boolean().optional(),
+      byok: z.boolean().optional(),
+      execution: z
+        .object({
+          requestID: z.string().optional(),
+          requestedModel: z.string(),
+          finalModel: z.string().optional(),
+          finalProvider: z.string().optional(),
+          receiptID: z.string().optional(),
+          receiptCost: z.number().optional(),
+          totalAttempts: z.number(),
+          // A failed turn (totalAttempts: 0, e.g. a BYOK provider credit error)
+          // serializes `attempts` as null, which a bare z.array() rejects — and
+          // one unparseable pair fails the WHOLE conversations page, blanking the
+          // thread. Coerce null/undefined to [] so a failed turn can't blank it.
+          attempts: z.preprocess(
+            (v) => v ?? [],
+            z.array(
+              z.object({
+                ordinal: z.number(),
+                routeKind: z.string(),
+                requestedModel: z.string(),
+                canonicalModel: z.string(),
+                providerModel: z.string().optional(),
+                provider: z.string(),
+                apiSurface: z.string().optional(),
+                reasoningEffort: z.string().optional(),
+                toolCapable: z.boolean().optional(),
+                toolUsed: z.boolean().optional(),
+                startedAt: z.string().optional(),
+                endedAt: z.string().optional(),
+                durationMs: z.number().optional(),
+                outcome: z.string(),
+                errorCategory: z.string().optional(),
+                errorCode: z.string().optional(),
+                errorStatus: z.number().optional(),
+                errorSummary: z.string().optional(),
+                fallbackReason: z.string().optional(),
+                preFirstToken: z.boolean().optional(),
+                finalBilled: z.boolean().optional(),
+                byok: z.boolean().optional(),
+              })
+            )
+          ),
+        })
+        .optional(),
+      estimatedInputBreakdown: z
+        .object({
+          systemPromptTokens: z.number(),
+          toolSchemaTokens: z.number(),
+          historyTokens: z.number(),
+        })
+        .optional(),
     })
     .optional(),
   feedbackType: z.enum(["like", "dislike"]).optional(),
@@ -138,11 +231,15 @@ const MemoryArraySchema = MemoriesResponseSchema.transform(
  */
 export async function getMemoryById(
   pairID: string,
-  options: { stripImages?: boolean } = {}
+  options: { stripImages?: boolean; kg?: string } = {}
 ) {
   const params = new URLSearchParams()
   if (options.stripImages) {
     params.set("stripImages", "true")
+  }
+  // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
+  if (options.kg && options.kg !== "main") {
+    params.set("kg", options.kg)
   }
   const queryString = params.toString()
   const url = (userId: string) =>
@@ -262,6 +359,7 @@ export async function searchMemoriesWithDetails(
   options: {
     alreadyFoundPairIDs?: string[]
     stripImages?: boolean
+    kg?: string
   } = {}
 ) {
   if (!queries || queries.length === 0) {
@@ -278,6 +376,10 @@ export async function searchMemoriesWithDetails(
   }
   if (options.stripImages) {
     params.set("stripImages", "true")
+  }
+  // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
+  if (options.kg && options.kg !== "main") {
+    params.set("kg", options.kg)
   }
   const url = (userID: string) =>
     `/api/v4/users/${userID}/memories/search-with-details?${params.toString()}`

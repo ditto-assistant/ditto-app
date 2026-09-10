@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign in with Ditto — example</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        font:
+          15px/1.5 system-ui,
+          -apple-system,
+          Segoe UI,
+          Roboto,
+          sans-serif;
+        max-width: 720px;
+        margin: 6vh auto;
+        padding: 0 20px;
+      }
+      h1 {
+        font-size: 1.4rem;
+      }
+      button {
+        font: inherit;
+        font-weight: 600;
+        cursor: pointer;
+        border: 0;
+        border-radius: 10px;
+        padding: 10px 16px;
+        background: #6c5ce7;
+        color: #fff;
+      }
+      button.secondary {
+        background: transparent;
+        color: inherit;
+        border: 1px solid #8884;
+        font-weight: 500;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      label {
+        display: block;
+        margin: 10px 0 4px;
+        font-size: 0.85rem;
+        opacity: 0.8;
+      }
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 8px 10px;
+        border-radius: 8px;
+        border: 1px solid #8884;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+      }
+      pre {
+        background: #8881;
+        padding: 12px;
+        border-radius: 10px;
+        overflow: auto;
+        font-size: 12.5px;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        align-items: center;
+        margin: 16px 0;
+      }
+      .muted {
+        opacity: 0.7;
+        font-size: 0.85rem;
+      }
+      .ok {
+        color: #2e7d32;
+      }
+      .err {
+        color: #c62828;
+      }
+      details {
+        margin-top: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Sign in with Ditto</h1>
+    <p class="muted">
+      A minimal example that uses the toy <code>ditto-auth</code> SDK
+      (<code>./ditto-auth.js</code>) to sign in with your Ditto account via
+      OpenID Connect (Authorization Code + PKCE), in a Google-style popup. See
+      <code>README.md</code>.
+    </p>
+
+    <label>Ditto issuer (API base URL)</label>
+    <input id="issuer" value="https://staging-api.heyditto.ai" />
+    <p class="muted" style="margin-top: 4px">
+      Use <code>https://staging-api.heyditto.ai</code> (full OIDC deployed) or
+      <code>https://api.heyditto.ai</code>. Sign-in opens Ditto in a popup —
+      allow popups for this page.
+    </p>
+    <label
+      >Client ID
+      <span class="muted"
+        >— leave blank and click “Register a client” to create one via dynamic
+        registration</span
+      ></label
+    >
+    <input id="clientId" placeholder="ditto-… or your app_id" />
+    <div class="row">
+      <button id="register" class="secondary">Register a client (DCR)</button>
+      <button id="signin">Sign in with Ditto</button>
+    </div>
+    <p id="status" class="muted"></p>
+    <div id="result"></div>
+
+    <details>
+      <summary class="muted">
+        Security demo: an id_token is NOT an API token
+      </summary>
+      <p class="muted">
+        After sign-in, this calls the Ditto MCP endpoint with the
+        <em>id_token</em> as a bearer. A correct server rejects it (an identity
+        token must never grant memory/API access).
+      </p>
+      <button id="probe" class="secondary" disabled>
+        Send id_token to /mcp (expect 401)
+      </button>
+      <pre id="probeOut" hidden></pre>
+    </details>
+
+    <script type="module">
+      import { createDittoAuth } from "./ditto-auth.js"
+
+      const $ = (id) => document.getElementById(id)
+      const status = (msg, cls = "muted") => {
+        const el = $("status")
+        el.textContent = msg
+        el.className = cls
+      }
+      // A fresh SDK instance per action picks up whatever issuer/client_id are
+      // currently in the inputs. A real app constructs this once at startup.
+      const auth = () =>
+        createDittoAuth({
+          issuer: $("issuer").value.trim(),
+          clientId: $("clientId").value.trim(),
+          onStatus: status,
+        })
+
+      function showResult(r) {
+        sessionStorage.setItem("ditto_id_token", r.idToken)
+        if (r.accessToken)
+          sessionStorage.setItem("ditto_access_token", r.accessToken)
+        $("probe").disabled = false
+        status("Signed in as " + (r.claims.email || r.claims.sub), "ok")
+        $("result").innerHTML =
+          "<h3>id_token claims</h3><pre>" +
+          JSON.stringify(r.claims, null, 2) +
+          "</pre><h3>/userinfo</h3><pre>" +
+          JSON.stringify(r.userInfo, null, 2) +
+          "</pre>"
+      }
+
+      // Clients are per-issuer (a prod client_id is meaningless on staging and
+      // vice-versa), so key the saved client_id by issuer and reload it when the
+      // issuer changes.
+      const clientKey = () =>
+        "ditto_client_id:" + $("issuer").value.trim().replace(/\/$/, "")
+      const restoreClientId = () => {
+        $("clientId").value = localStorage.getItem(clientKey()) || ""
+      }
+      $("issuer").oninput = restoreClientId
+
+      $("register").onclick = async () => {
+        try {
+          status("Registering client…")
+          const a = auth()
+          await a.registerClient({ clientName: "Sign in with Ditto — example" })
+          $("clientId").value = a.clientId
+          localStorage.setItem(clientKey(), a.clientId)
+          status("Registered client " + a.clientId, "ok")
+        } catch (e) {
+          status("Registration failed: " + e.message, "err")
+        }
+      }
+
+      $("signin").onclick = async () => {
+        try {
+          showResult(await auth().signInWithPopup())
+        } catch (e) {
+          status("Sign-in failed: " + e.message, "err")
+        }
+      }
+
+      // Security demo: an id_token must be rejected by the API/MCP resource server.
+      $("probe").onclick = async () => {
+        const issuer = $("issuer").value.trim().replace(/\/$/, "")
+        const idToken = sessionStorage.getItem("ditto_id_token")
+        const r = await fetch(issuer + "/mcp", {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + idToken,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+        })
+        const out = $("probeOut")
+        out.hidden = false
+        const rejected = r.status === 401 || r.status === 403
+        out.className = rejected ? "ok" : "err"
+        out.textContent =
+          "POST /mcp with id_token → HTTP " +
+          r.status +
+          (rejected
+            ? "  ✓ correctly rejected (id_token is not an API token)"
+            : "  ✗ SECURITY BUG: id_token was accepted as an API token!")
+      }
+
+      // Restore a previously-registered client_id, then let the SDK handle a
+      // popup/redirect landing (forwards from the popup, or completes same-tab).
+      restoreClientId()
+      auth()
+        .handleRedirect()
+        .then((r) => {
+          if (r) showResult(r)
+        })
+        .catch((e) => status("Sign-in failed: " + e.message, "err"))
+    </script>
+  </body>
+</html>

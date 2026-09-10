@@ -6,8 +6,10 @@ import {
   UserPreferencesUpdate,
   UserPreferencesUpdateSchema,
 } from "@/api/userPreferences"
+import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
+import { msg, T, useT } from "@/i18n"
 
 const SettingChangeSchema = z.object({
   key: z.string(),
@@ -75,6 +77,35 @@ function patchSatisfiedBy(
         return false
     }
   }
+  if (patch.appearance) {
+    // Appearance fields include nested objects (accent, customPalette), so
+    // compare structurally and key-order-independently — the backend marshals
+    // map keys alphabetically while the frontend stores them in token order, so
+    // a positional JSON.stringify compare would never match for customPalette.
+    const cur = (prefs.appearance ?? {}) as Record<string, unknown>
+    for (const [k, v] of Object.entries(patch.appearance)) {
+      if (!deepEqual(v, cur[k])) return false
+    }
+  }
+  return true
+}
+
+/** Order-independent structural equality for plain JSON values. */
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (a === null || b === null) return a === b
+  if (typeof a !== "object" || typeof b !== "object") return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length)
+      return false
+    return a.every((x, i) => deepEqual(x, b[i]))
+  }
+  const ao = a as Record<string, unknown>
+  const bo = b as Record<string, unknown>
+  const keys = new Set([...Object.keys(ao), ...Object.keys(bo)])
+  for (const k of keys) {
+    if (!deepEqual(ao[k], bo[k])) return false
+  }
   return true
 }
 
@@ -87,8 +118,10 @@ function patchSatisfiedBy(
 export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
   props
 ) => {
+  const t = useT()
   const userQuery = useUser()
   const mutation = useUserPreferences()
+  const appearance = useAppearance()
   const patch = () => props.proposal.patch
 
   // Local override for transient states the live cache can't express.
@@ -98,7 +131,7 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
   const [errorMsg, setErrorMsg] = createSignal("")
 
   const liveSatisfied = createMemo(() => {
-    if (userQuery.isLoading) return false
+    if (userQuery.isPending) return false
     return patchSatisfiedBy(patch(), userQuery.data?.preferences)
   })
 
@@ -115,12 +148,18 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
   const onApply = () => {
     setLocal("applying")
     setErrorMsg("")
-    mutation.mutate(patch(), {
+    const p = patch()
+    // Appearance lives in AppearanceProvider's signal (seeded from localStorage,
+    // not the user query), so the mutation alone wouldn't update the live DOM.
+    // Route it through the provider for the instant visual/localStorage update;
+    // the mutation below still persists the full patch to the backend.
+    if (p.appearance) appearance.setAppearance(p.appearance)
+    mutation.mutate(p, {
       // On success the hook updates the user cache, so liveSatisfied() flips to
       // true and status() derives "applied".
       onSuccess: () => setLocal("idle"),
       onError: (err) => {
-        setErrorMsg(err?.message || "Failed to apply settings")
+        setErrorMsg(err?.message || t(msg("Failed to apply settings")))
         setLocal("error")
       },
     })
@@ -134,16 +173,19 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
         <SlidersHorizontal size={16} class="text-blue-600 dark:text-blue-400" />
         <div class="min-w-0 flex-1 text-left">
           <div class="text-sm font-medium text-blue-700 dark:text-blue-300">
-            <Show when={status() === "applied"} fallback="Settings change">
-              Settings updated
+            <Show
+              when={status() === "applied"}
+              fallback={<T>Settings change</T>}
+            >
+              <T>Settings updated</T>
             </Show>
           </div>
           <div class="truncate text-xs text-muted-foreground">
             <Show
               when={status() === "applied"}
-              fallback="Review and apply the change below"
+              fallback={<T>Review and apply the change below</T>}
             >
-              These changes are now active
+              <T>These changes are now active</T>
             </Show>
           </div>
         </div>
@@ -172,28 +214,28 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
       <div class="flex items-center gap-2 px-3 pb-3">
         <Show when={status() === "pending"}>
           <Button size="sm" onClick={onApply}>
-            Apply
+            <T>Apply</T>
           </Button>
           <Button size="sm" variant="outline" onClick={onCancel}>
-            Cancel
+            <T>Cancel</T>
           </Button>
         </Show>
         <Show when={status() === "applying"}>
           <span class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 size={14} class="animate-spin" />
-            Applying...
+            <T>Applying...</T>
           </span>
         </Show>
         <Show when={status() === "applied"}>
           <span class="flex items-center gap-1.5 text-sm text-green-700 dark:text-green-400">
             <Check size={14} />
-            Applied
+            <T>Applied</T>
           </span>
         </Show>
         <Show when={status() === "cancelled"}>
           <span class="flex items-center gap-1.5 text-sm text-muted-foreground">
             <X size={14} />
-            Dismissed
+            <T>Dismissed</T>
           </span>
         </Show>
         <Show when={status() === "error"}>
@@ -202,7 +244,7 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
               {errorMsg()}
             </span>
             <Button size="sm" variant="outline" onClick={onApply}>
-              Retry
+              <T>Retry</T>
             </Button>
           </div>
         </Show>

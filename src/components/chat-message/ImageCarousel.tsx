@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight } from "lucide-solid"
 import { Component, createSignal, For, onCleanup, onMount } from "solid-js"
 import { ContentV2 } from "@/api/getMemories"
+import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import {
   CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
@@ -14,6 +15,7 @@ interface ImageCarouselProps {
 }
 
 export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
+  const t = useT()
   const [currentIndex, setCurrentIndex] = createSignal(0)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef: HTMLDivElement | undefined
@@ -71,7 +73,9 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
       onKeyDown={handleKeyDown}
       tabIndex={0}
       role="region"
-      aria-label={`Image carousel with ${props.images.length} images`}
+      aria-label={t(msg("Image carousel with {{count}} images"), {
+        count: props.images.length,
+      })}
     >
       {/* Carousel Container */}
       <div
@@ -93,11 +97,20 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
           {(image, index) => (
             <div
               class="flex h-full w-full flex-shrink-0 snap-center items-center justify-center p-1"
-              aria-label={`Image ${index() + 1} of ${props.images.length}`}
+              aria-label={t(msg("Image {{index}} of {{count}}"), {
+                index: index() + 1,
+                count: props.images.length,
+              })}
             >
               <img
                 src={image.content}
-                alt={image.alt || `${props.keyPrefix} image ${index() + 1}`}
+                alt={
+                  image.alt ||
+                  t(msg("{{prefix}} image {{index}}"), {
+                    prefix: props.keyPrefix,
+                    index: index() + 1,
+                  })
+                }
                 loading="lazy"
                 draggable={false}
                 class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
@@ -124,7 +137,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
         )}
         onClick={() => scrollToIndex(currentIndex() - 1)}
         disabled={currentIndex() === 0}
-        aria-label="Previous image"
+        aria-label={t(msg("Previous image"))}
       >
         <ChevronLeft class="w-4 h-4" />
       </button>
@@ -141,7 +154,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
         )}
         onClick={() => scrollToIndex(currentIndex() + 1)}
         disabled={currentIndex() === props.images.length - 1}
-        aria-label="Next image"
+        aria-label={t(msg("Next image"))}
       >
         <ChevronRight class="w-4 h-4" />
       </button>

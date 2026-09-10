@@ -3,8 +3,11 @@ import { JSXElement } from "solid-js"
 import {
   SiAnthropic,
   SiBytedance,
+  SiChutes,
   SiDeepseek,
+  SiEngy,
   SiGemini,
+  SiGM,
   SiGoogle,
   SiGrok,
   SiInception,
@@ -13,6 +16,7 @@ import {
   SiMoonshot,
   SiNvidia,
   SiOpenai,
+  SiOpenrouter,
   SiQwen,
   SiX,
   SiZhipu,
@@ -22,6 +26,7 @@ import { Vendor } from "@/types/llm"
 
 export const VENDOR_COLORS: Record<string, string> = {
   google: "#4285F4",
+  "google-ai": "#4285F4",
   openai: "#00A67E",
   anthropic: "#5436DA",
   mistral: "#7A88FF",
@@ -36,6 +41,10 @@ export const VENDOR_COLORS: Record<string, string> = {
   bytedance: "#325AB4",
   inception: "#FF6B35",
   zhipu: "#3B82F6",
+  gm: "#0F8A7A",
+  chutes: "#63D297",
+  engy: "#F5511E",
+  openrouter: "#7C6F64",
 }
 
 // Icons for specific model families (checked before vendor fallback)
@@ -49,6 +58,7 @@ const MODEL_ICONS: Record<string, (props: { class?: string }) => JSXElement> = {
 const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSXElement> =
   {
     google: (p) => <SiGoogle {...p} />,
+    "google-ai": (p) => <SiGoogle {...p} />,
     openai: (p) => <SiOpenai {...p} />,
     anthropic: (p) => <SiAnthropic {...p} />,
     xai: (p) => <SiX {...p} />,
@@ -63,6 +73,10 @@ const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSXElement> =
     bytedance: (p) => <SiBytedance {...p} />,
     inception: (p) => <SiInception {...p} />,
     zhipu: (p) => <SiZhipu {...p} />,
+    gm: (p) => <SiGM {...p} />,
+    chutes: (p) => <SiChutes {...p} />,
+    engy: (p) => <SiEngy {...p} />,
+    openrouter: (p) => <SiOpenrouter {...p} />,
   }
 
 // Infer vendor from model name when vendor is not provided
@@ -74,6 +88,7 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
   ["chatgpt", "openai"],
   ["claude", "anthropic"],
   ["gemini", "google"],
+  ["google-ai/", "google-ai"],
   ["grok", "xai"],
   ["kimi", "moonshotai"],
   ["magistral", "mistral"],
@@ -92,6 +107,10 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
   ["inception", "inception"],
   ["glm", "zhipu"],
   ["chatglm", "zhipu"],
+  ["gm/", "gm"],
+  ["chutes/", "chutes"],
+  ["engy/", "engy"],
+  ["openrouter/", "openrouter"],
 ]
 
 /**

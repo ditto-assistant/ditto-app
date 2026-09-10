@@ -1,4 +1,5 @@
 import { z, ZodType } from "zod"
+import type { User } from "firebase/auth"
 import type { ZodIssue } from "zod"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { Result } from "@/types/common"
@@ -12,7 +13,7 @@ import {
   ProblemDetailError,
   ResponseValidationError,
 } from "@/types/errors"
-import { fetchWithDittoHeaders } from "./fetch"
+import { fetchWithDittoHeaders, fetchWithDittoHeadersForUser } from "./fetch"
 
 export interface FetchDittoAPIOptions {
   /** HTTP method (default: "GET") */
@@ -23,6 +24,12 @@ export interface FetchDittoAPIOptions {
   headers?: Record<string, string>
   /** Browser HTTP cache mode for this request */
   cache?: RequestCache
+  /** Abort signal so latency-sensitive callers can cancel in-flight requests */
+  signal?: AbortSignal
+  /** Cookie policy for cross-origin first-party API surfaces such as iframes. */
+  credentials?: RequestCredentials
+  /** Immutable Firebase principal for account-scoped async workflows. */
+  user?: User
 }
 
 /**
@@ -64,15 +71,24 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
           ? url
           : `${getAPIBaseURL()}${url}`
         : url
-    const response = await fetchWithDittoHeaders(resolvedUrl, {
+    const requestOptions: RequestInit = {
       method: options.method ?? "GET",
       cache: options.cache,
+      signal: options.signal,
+      credentials: options.credentials,
       headers: {
         "Content-Type": "application/json",
         ...options.headers,
       },
       body: options.body ? JSON.stringify(options.body) : undefined,
-    })
+    }
+    const response = options.user
+      ? await fetchWithDittoHeadersForUser(
+          options.user,
+          resolvedUrl,
+          requestOptions
+        )
+      : await fetchWithDittoHeaders(resolvedUrl, requestOptions)
     if (response.status === 401) {
       return { err: new AuthRequiredError() }
     }
@@ -157,7 +173,16 @@ export async function fetchDittoAPIOrThrow<TSchema extends ZodType<unknown>>(
   return result.ok
 }
 
-function parseDittoErrorResponse(response: Response, text: string): Error {
+/**
+ * Map a non-OK Response + body text to a typed Ditto error. Exported so
+ * raw-fetch call sites (multipart uploads, blob downloads) can produce the
+ * same error shapes as fetchDittoAPI instead of opaque `HTTP 4xx: {…}`
+ * strings.
+ */
+export function parseDittoErrorResponse(
+  response: Response,
+  text: string
+): Error {
   const contentType = response.headers.get("content-type") ?? ""
   const trimmedText = text.trim()
 

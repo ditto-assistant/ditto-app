@@ -3,6 +3,7 @@ import {
   Brain,
   Briefcase,
   LucideIcon,
+  Monitor,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
@@ -10,13 +11,16 @@ import {
   SquarePen,
   X,
 } from "lucide-solid"
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
+import { createSignal, For, Match, Show, Switch } from "solid-js"
 
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
+import GraphSwitcher from "@/components/GraphSwitcher"
+import { LanguageMenu } from "@/components/LanguageMenu"
 import {
   type SettingsNavItem,
   settingsNavItems,
+  type SettingsSection,
 } from "@/components/modals/Settings/settingsNav"
 import { Button } from "@/components/ui/button"
 import {
@@ -24,9 +28,10 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
+  browserOpen,
   mainSurface,
+  requestBrowser,
   requestFiles,
   requestMemories,
   requestNewChat,
@@ -36,8 +41,14 @@ import {
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
+import {
+  markAllFileNotificationsRead,
+  useNotifications,
+} from "@/hooks/useNotifications"
+import { msg, T, useT } from "@/i18n"
 import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
+import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -57,7 +68,10 @@ interface SidebarAction {
   selected?: boolean
   disabled?: boolean
   disabledReason?: string
+  // Amber pill — running/pending agent jobs.
   badge?: number
+  // Red pill — unread internal notifications (e.g. shared files).
+  redBadge?: number
 }
 
 const { modKey } = getPlatformInfo()
@@ -67,25 +81,20 @@ const { modKey } = getPlatformInfo()
  * the mobile ThreadDrawer and the desktop left sidebar.
  */
 export function MenuPanelContent(props: MenuPanelContentProps) {
-  const { streamingAssistant } = useConversationHistory()
+  const t = useT()
   const { setActiveThreadId } = useThreads()
   const { count: runningJobCount } = useRunningJobCount()
+  const { fileNotificationsUnreadCount } = useNotifications()
 
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
   const [quickSearchAnchorRef, setQuickSearchAnchorRef] = createSignal<
     HTMLElement | undefined
   >(undefined)
   let quickSearchButtonRef: HTMLButtonElement | undefined
-  const navigationLocked = createMemo(() => !!streamingAssistant())
-  const isSurfaceSwitchDisabled = (surface: ReturnType<typeof mainSurface>) =>
-    navigationLocked() && mainSurface() !== surface
-  const streamLockReason = "Wait for the current response to finish"
 
   const handleSettings = () => {
-    if (isSurfaceSwitchDisabled("settings")) return
     track("settings", { action: "view", entry: "drawer" })
     requestSettings()
-    if (!props.persistent) props.onClose()
   }
 
   const handleBackFromSettings = () => {
@@ -106,25 +115,24 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   }
 
   const openNewChat = () => {
-    if (isSurfaceSwitchDisabled("new-chat")) return
     track("threads", { action: "new_chat", entry: "sidebar_nav" })
+    clearPendingAgentThread()
     setActiveThreadId(null)
     requestNewChat()
     if (!props.persistent) props.onClose()
   }
 
   const openArtifacts = () => {
-    if (isSurfaceSwitchDisabled("files")) return
     track("artifacts", { action: "view", entry: "sidebar_nav" })
-    // Switch main surface to files (center=browser, right=preview)
-    setActiveThreadId(null, { invalidateConversations: false })
     setRightSidebarOpen(false)
-    requestFiles()
+    requestFiles({ workspaceId: null })
+    // Opening Files acknowledges any unread file-share notifications (clears the
+    // red badge). The toast action remains the precise per-file highlight path.
+    if (fileNotificationsUnreadCount() > 0) void markAllFileNotificationsRead()
     if (!props.persistent) props.onClose()
   }
 
   const openMemories = () => {
-    if (isSurfaceSwitchDisabled("memories")) return
     track("memories", { action: "view", entry: "sidebar_nav" })
     setActiveThreadId(null, { invalidateConversations: false })
     setRightSidebarOpen(false)
@@ -132,32 +140,44 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
+  const openBrowser = () => {
+    track("browser", { action: "view", entry: "sidebar_nav" })
+    setRightSidebarOpen(false)
+    requestBrowser()
+    if (!props.persistent) props.onClose()
+  }
+
   const primaryActions = (): SidebarAction[] => [
     {
-      label: "New chat",
+      label: msg("New chat"),
       icon: SquarePen,
       onClick: openNewChat,
       selected: mainSurface() === "new-chat",
-      disabled: isSurfaceSwitchDisabled("new-chat"),
-      disabledReason: streamLockReason,
     },
     {
-      label: "Files",
+      // Labeled simply "Files" by product decision. Agent Tasks are still hosted
+      // on this surface (alongside artifacts) — surfacing Tasks more prominently
+      // is tracked as a separate follow-up; the badge still counts running tasks.
+      label: msg("Files"),
       icon: Briefcase,
       onClick: openArtifacts,
       selected: mainSurface() === "files",
-      disabled: isSurfaceSwitchDisabled("files"),
-      disabledReason: streamLockReason,
       badge: runningJobCount(),
+      redBadge: fileNotificationsUnreadCount(),
     },
     {
-      label: "Memories",
+      label: msg("Browser"),
+      icon: Monitor,
+      onClick: openBrowser,
+      selected: browserOpen(),
+    },
+    {
+      label: msg("Memories"),
       icon: Brain,
       onClick: openMemories,
       selected: mainSurface() === "memories",
-      disabled: isSurfaceSwitchDisabled("memories"),
-      disabledReason: streamLockReason,
     },
+    // Automations now lives under Settings → Workflows (reach it from there).
   ]
 
   const closeControl = () => {
@@ -192,9 +212,9 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
             aria-label={
               props.persistent
                 ? props.compact
-                  ? "Expand sidebar"
-                  : "Compress sidebar"
-                : "Close menu"
+                  ? t(msg("Expand sidebar"))
+                  : t(msg("Compress sidebar"))
+                : t(msg("Close menu"))
             }
           >
             <Show when={props.persistent} fallback={<X class="h-5 w-5" />}>
@@ -234,11 +254,16 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
         </Switch>
       </div>
 
-      {/* Footer: single navigation action, no user identity details. */}
+      {/* Footer: navigation + language, no user identity details. */}
       <div
         class={cn(
           "border-t border-border shrink-0",
-          props.persistent && "flex h-16 items-center",
+          // The compact rail stacks its two icon buttons, so it grows past the
+          // fixed 16-unit footer height the expanded panel uses.
+          props.persistent &&
+            (props.compact
+              ? "flex min-h-16 items-center"
+              : "flex h-16 items-center"),
           props.compact
             ? "w-full justify-center py-1"
             : props.persistent
@@ -260,24 +285,19 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
                 size={props.compact ? "icon" : "default"}
                 onClick={handleSettings}
                 class={cn(
-                  "shrink-0 text-muted-foreground hover:text-foreground",
-                  isSurfaceSwitchDisabled("settings") &&
-                    "opacity-45 hover:text-muted-foreground",
+                  "text-muted-foreground hover:text-foreground",
                   props.compact
-                    ? "h-10 w-10 rounded-md"
-                    : "h-10 w-full justify-start rounded-md px-3"
+                    ? "h-10 w-10 shrink-0 rounded-md"
+                    : // Flex-grow rather than w-full: the language trigger sits
+                      // beside this one and w-full would push it out of the panel.
+                      "h-10 min-w-0 flex-1 justify-start rounded-md px-3"
                 )}
-                aria-label="Settings"
-                disabled={isSurfaceSwitchDisabled("settings")}
-                title={
-                  isSurfaceSwitchDisabled("settings")
-                    ? streamLockReason
-                    : "Settings"
-                }
+                aria-label={t(msg("Settings"))}
+                title={t(msg("Settings"))}
               >
                 <Settings class="h-4 w-4" />
                 <Show when={!props.compact}>
-                  <span>Settings</span>
+                  <span>{t(msg("Settings"))}</span>
                 </Show>
               </Button>
             }
@@ -287,20 +307,25 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
               size={props.compact ? "icon" : "default"}
               onClick={handleBackFromSettings}
               class={cn(
-                "shrink-0 text-muted-foreground hover:text-foreground",
+                "text-muted-foreground hover:text-foreground",
                 props.compact
-                  ? "h-10 w-10 rounded-md"
-                  : "h-10 w-full justify-start rounded-md px-3"
+                  ? "h-10 w-10 shrink-0 rounded-md"
+                  : "h-10 min-w-0 flex-1 justify-start rounded-md px-3"
               )}
-              aria-label="Back to previous screen"
-              title="Back to previous screen"
+              aria-label={t(msg("Back to previous screen"))}
+              title={t(msg("Back to previous screen"))}
             >
               <ArrowLeft class="h-4 w-4" />
               <Show when={!props.compact}>
-                <span>Back</span>
+                <span>
+                  <T>Back</T>
+                </span>
               </Show>
             </Button>
           </Show>
+
+          {/* Anchored above the trigger — the footer sits at the panel bottom. */}
+          <LanguageMenu placement="top-end" context="sidebar_footer" />
         </div>
       </div>
 
@@ -324,6 +349,19 @@ interface SidebarIconButtonProps {
   disabled?: boolean
   disabledReason?: string
   badge?: number
+  redBadge?: number
+}
+
+// Display-only translations for the section group titles. The English strings
+// stay the matching keys against `item.section`; this map only localizes what
+// the sidebar renders.
+const SECTION_TITLE_MSGS: Record<string, string> = {
+  Account: msg("Account"),
+  Personalization: msg("Personalization"),
+  "Memory & Dittos": msg("Memory & Dittos"),
+  Workflows: msg("Workflows"),
+  "Integrations & Developer": msg("Integrations & Developer"),
+  Advanced: msg("Advanced"),
 }
 
 function SettingsSidebarNav(props: {
@@ -332,6 +370,7 @@ function SettingsSidebarNav(props: {
   onCloseControl?: () => void
   onNavigate?: () => void
 }) {
+  const t = useT()
   const navigateToSettingsItem = (item: SettingsNavItem) => {
     setSettingsSurfaceTab(item.id)
     track("settings", {
@@ -341,18 +380,44 @@ function SettingsSidebarNav(props: {
     props.onNavigate?.()
   }
 
+  // Presentational grouping for the expanded sidebar. Ids/routes are untouched.
+  // Any item without a `section` still renders (under a trailing untitled group)
+  // so nothing silently disappears. The order array is inlined (rather than
+  // imported) so tests that mock the settingsNav module don't need to provide it.
+  const sectionOrder: SettingsSection[] = [
+    "Account",
+    "Personalization",
+    "Memory & Dittos",
+    "Workflows",
+    "Integrations & Developer",
+    "Advanced",
+  ]
+  const groupedSettingsNav = () => {
+    const items = settingsNavItems()
+    const sections = sectionOrder
+      .map((title) => ({
+        title: title as string,
+        items: items.filter((item) => item.section === title),
+      }))
+      .filter((group) => group.items.length > 0)
+    const untagged = items.filter((item) => !item.section)
+    return untagged.length > 0
+      ? [...sections, { title: "", items: untagged }]
+      : sections
+  }
+
   return (
     <>
       <Show when={props.persistent && !props.compact}>
         <div class="flex h-[var(--header-height)] shrink-0 items-center justify-between border-b border-border px-3">
           <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Settings
+            <T>Settings</T>
           </div>
           <button
             onClick={props.onCloseControl}
             class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
-            aria-label="Compress sidebar"
-            title="Compress sidebar"
+            aria-label={t(msg("Compress sidebar"))}
+            title={t(msg("Compress sidebar"))}
           >
             <PanelLeftClose class="sidebar-toggle-icon h-4 w-4" />
           </button>
@@ -366,41 +431,58 @@ function SettingsSidebarNav(props: {
       >
         <Show when={!props.compact && !props.persistent}>
           <div class="px-2 pb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Settings
+            <T>Settings</T>
           </div>
         </Show>
-        <div class={cn(props.compact ? "grid auto-rows-[44px]" : "space-y-1")}>
-          <For each={settingsNavItems()}>
-            {(item) => (
-              <Show
-                when={props.compact}
-                fallback={
-                  <button
-                    type="button"
-                    onClick={() => navigateToSettingsItem(item)}
-                    class={cn(
-                      "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
-                      settingsSurfaceTab() === item.id
-                        ? "bg-muted text-foreground ring-1 ring-border/70"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                      item.customClass === "danger" && "text-destructive"
-                    )}
-                  >
-                    <span class="h-4 w-4 shrink-0 text-primary/85">
-                      {item.icon}
-                    </span>
-                    <span class="truncate">{item.label}</span>
-                  </button>
-                }
-              >
+        <Show
+          when={props.compact}
+          fallback={
+            <div class="space-y-3">
+              <For each={groupedSettingsNav()}>
+                {(group) => (
+                  <div class="space-y-1">
+                    <Show when={group.title}>
+                      <div class="px-2.5 pb-0.5 pt-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+                        {t(SECTION_TITLE_MSGS[group.title] ?? group.title)}
+                      </div>
+                    </Show>
+                    <For each={group.items}>
+                      {(item) => (
+                        <button
+                          type="button"
+                          onClick={() => navigateToSettingsItem(item)}
+                          class={cn(
+                            "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+                            settingsSurfaceTab() === item.id
+                              ? "bg-muted text-foreground ring-1 ring-border/70"
+                              : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                            item.customClass === "danger" && "text-destructive"
+                          )}
+                        >
+                          <span class="h-4 w-4 shrink-0 text-primary/85">
+                            {item.icon}
+                          </span>
+                          <span class="truncate">{t(item.label)}</span>
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                )}
+              </For>
+            </div>
+          }
+        >
+          <div class="grid auto-rows-[44px]">
+            <For each={settingsNavItems()}>
+              {(item) => (
                 <SettingsNavIconButton
                   item={item}
                   onSelect={navigateToSettingsItem}
                 />
-              </Show>
-            )}
-          </For>
-        </div>
+              )}
+            </For>
+          </div>
+        </Show>
       </div>
     </>
   )
@@ -415,6 +497,7 @@ function DefaultSidebarNav(props: {
   onCloseControl: () => void
   actions: SidebarAction[]
 }) {
+  const t = useT()
   return (
     <>
       <div
@@ -441,16 +524,16 @@ function DefaultSidebarNav(props: {
                 "focus:outline-none focus:text-foreground",
                 "transition-colors"
               )}
-              aria-label="Search"
+              aria-label={t(msg("Search"))}
             >
               <Search class="h-4 w-4 shrink-0" />
-              <span>Search</span>
+              <span>{t(msg("Search"))}</span>
             </button>
           }
         >
           <SidebarIconButton
             icon={Search}
-            label={`Search (${modKey}K)`}
+            label={t(msg("Search ({{modKey}}K)"), { modKey })}
             onClick={props.onOpenQuickSearch}
             buttonRef={props.quickSearchButtonRef}
           />
@@ -459,12 +542,24 @@ function DefaultSidebarNav(props: {
           <button
             onClick={props.onCloseControl}
             class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
-            aria-label="Compress sidebar"
+            aria-label={t(msg("Compress sidebar"))}
           >
             <PanelLeftClose class="sidebar-toggle-icon h-4 w-4" />
           </button>
         </Show>
       </div>
+
+      {/* Active knowledge-graph switcher — switching rebinds the workspace
+          (threads, memories) to that graph. Always rendered (even for users with
+          only their Main graph) so the concept is discoverable and a new graph is
+          creatable; hidden in the compact rail. */}
+      <Show when={!props.compact}>
+        <div class="shrink-0 border-b border-border px-2 py-2">
+          <GraphSwitcher
+            onBeforeOpen={props.persistent ? undefined : props.onClose}
+          />
+        </div>
+      </Show>
 
       <div
         class={cn(
@@ -474,6 +569,16 @@ function DefaultSidebarNav(props: {
             : "px-2 py-2 space-y-1"
         )}
       >
+        {/* Collapsed-rail graph switcher — mirrors the expanded GraphSwitcher
+            that sits above New chat, reusing its palette/open logic. */}
+        <Show when={props.compact}>
+          <div class="grid w-full place-items-center">
+            <GraphSwitcher
+              collapsed
+              onBeforeOpen={props.persistent ? undefined : props.onClose}
+            />
+          </div>
+        </Show>
         <For each={props.actions}>
           {(action) => (
             <Show
@@ -483,7 +588,9 @@ function DefaultSidebarNav(props: {
                   type="button"
                   onClick={action.onClick}
                   disabled={action.disabled}
-                  title={action.disabled ? action.disabledReason : action.label}
+                  title={
+                    action.disabled ? action.disabledReason : t(action.label)
+                  }
                   class={cn(
                     "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm font-medium text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
                     action.selected &&
@@ -500,7 +607,12 @@ function DefaultSidebarNav(props: {
                       action.selected && "text-primary"
                     )}
                   />
-                  <span class="flex-1 truncate">{action.label}</span>
+                  <span class="flex-1 truncate">{t(action.label)}</span>
+                  <Show when={action.redBadge && action.redBadge > 0}>
+                    <span class="flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
+                      {action.redBadge}
+                    </span>
+                  </Show>
                   <Show when={action.badge && action.badge > 0}>
                     <span class="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500/80 px-1 text-[10px] font-bold text-white">
                       {action.badge}
@@ -511,12 +623,13 @@ function DefaultSidebarNav(props: {
             >
               <SidebarIconButton
                 icon={action.icon}
-                label={action.label}
+                label={t(action.label)}
                 onClick={action.onClick}
                 selected={action.selected}
                 disabled={action.disabled}
                 disabledReason={action.disabledReason}
                 badge={action.badge}
+                redBadge={action.redBadge}
               />
             </Show>
           )}
@@ -561,6 +674,11 @@ function SidebarIconButton(props: SidebarIconButtonProps) {
               props.selected && "text-primary"
             )}
           />
+          <Show when={props.redBadge && props.redBadge > 0}>
+            <span class="absolute -left-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-0.5 text-[9px] font-bold text-white">
+              {props.redBadge}
+            </span>
+          </Show>
           <Show when={props.badge && props.badge > 0}>
             <span class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500/80 px-0.5 text-[9px] font-bold text-white">
               {props.badge}
@@ -579,6 +697,7 @@ function SettingsNavIconButton(props: {
   item: SettingsNavItem
   onSelect: (item: SettingsNavItem) => void
 }) {
+  const t = useT()
   return (
     <Tooltip placement="right">
       <TooltipTrigger asChild>
@@ -591,7 +710,7 @@ function SettingsNavIconButton(props: {
               "bg-muted text-foreground ring-1 ring-border/70",
             props.item.customClass === "danger" && "text-destructive"
           )}
-          aria-label={props.item.label}
+          aria-label={t(props.item.label)}
           aria-current={
             settingsSurfaceTab() === props.item.id ? "page" : undefined
           }
@@ -600,7 +719,7 @@ function SettingsNavIconButton(props: {
         </button>
       </TooltipTrigger>
       <TooltipContent side="right" gapSize={8}>
-        {props.item.label}
+        {t(props.item.label)}
       </TooltipContent>
     </Tooltip>
   )

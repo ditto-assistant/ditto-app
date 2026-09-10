@@ -152,6 +152,94 @@ describe("getLLMModel", () => {
     expect(fallbackUrl).toBe("/api/v5/models/prompt-catalog")
   })
 
+  it("falls back to the GM catalog when the detail endpoint misses a GM model", async () => {
+    mockFetchDittoAPIOrThrow
+      .mockRejectedValueOnce(new Error("Not found"))
+      .mockResolvedValueOnce({
+        models: [
+          {
+            id: "gm/zai-org/GLM-5.2-TEE",
+            name: "GLM 5.2 TEE",
+            pricing: { prompt: "0.000001", completion: "0.000004" },
+            free: false,
+            recommended: false,
+            supportedParameters: ["tools"],
+            inputModalities: ["text"],
+            zeroDataRetentionSupported: true,
+          },
+        ],
+        recommendedModelIds: [],
+      })
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: { models: [] } })
+
+    const result = await getLLMModel("gm/zai-org/GLM-5.2-TEE" as Model)
+
+    expect(result.name).toBe("gm/zai-org/GLM-5.2-TEE")
+    expect(result.catalogProvider).toBe("gm")
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      "/api/v5/models/gm?q=gm%2Fzai-org%2FGLM-5.2-TEE&pageSize=20&includeLegacy=true",
+      expect.anything()
+    )
+  })
+
+  it("falls back to a native provider catalog when the detail endpoint misses", async () => {
+    mockFetchDittoAPIOrThrow
+      .mockRejectedValueOnce(new Error("Not found"))
+      .mockResolvedValueOnce({
+        models: [
+          {
+            id: "anthropic/claude-sonnet-4.6",
+            name: "Claude Sonnet 4.6",
+            pricing: { prompt: "0.000003", completion: "0.000015" },
+            free: false,
+            recommended: false,
+            supportedParameters: ["tools"],
+            inputModalities: ["text"],
+          },
+        ],
+        recommendedModelIds: [],
+      })
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: { models: [] } })
+
+    const result = await getLLMModel("anthropic/claude-sonnet-4.6" as Model)
+
+    expect(result.name).toBe("anthropic/claude-sonnet-4.6")
+    expect(result.catalogProvider).toBe("anthropic")
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      "/api/v5/models/anthropic?q=anthropic%2Fclaude-sonnet-4.6&pageSize=20&includeLegacy=true",
+      expect.anything()
+    )
+  })
+
+  it("falls back to the Google AI Studio catalog when the detail endpoint misses", async () => {
+    mockFetchDittoAPIOrThrow
+      .mockRejectedValueOnce(new Error("Not found"))
+      .mockResolvedValueOnce({
+        models: [
+          {
+            id: "google-ai/gemini-2.5-flash",
+            name: "Gemini 2.5 Flash",
+            pricing: {},
+            free: false,
+            recommended: false,
+            supportedParameters: ["tools", "reasoning_effort"],
+            inputModalities: ["text", "image", "file"],
+          },
+        ],
+        recommendedModelIds: [],
+      })
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: { models: [] } })
+
+    const result = await getLLMModel("google-ai/gemini-2.5-flash" as Model)
+
+    expect(result.name).toBe("google-ai/gemini-2.5-flash")
+    expect(result.catalogProvider).toBe("google-ai")
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      "/api/v5/models/google-ai?q=google-ai%2Fgemini-2.5-flash&pageSize=20&includeLegacy=true",
+      expect.anything()
+    )
+  })
+
   it("throws when fetchDittoAPIOrThrow throws", async () => {
     mockFetchDittoAPIOrThrow.mockRejectedValue(new Error("Network error"))
 

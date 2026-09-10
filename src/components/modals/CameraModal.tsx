@@ -7,9 +7,13 @@ import {
   Show,
 } from "solid-js"
 import { Portal } from "solid-js/web"
+import { msg, T, useT } from "@/i18n"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
+import { type CameraErrorInfo, classifyCameraError } from "@/lib/cameraErrors"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
+import { openNativeAppSettings } from "@/lib/nativeAppSettings"
+import { isNativePlatform } from "@/lib/platform"
 
 interface CameraModalProps {
   isOpen: boolean
@@ -39,12 +43,14 @@ const setStoredFacing = (facing: "user" | "environment") => {
 }
 
 export default function CameraModal(props: CameraModalProps) {
+  const t = useT()
   const [facingMode, setFacingMode] = createSignal<"user" | "environment">(
     getStoredFacing()
   )
-  const [error, setError] = createSignal<string | null>(null)
+  const [error, setError] = createSignal<CameraErrorInfo | null>(null)
   const [zoomLevel, setZoomLevel] = createSignal(1)
   const [showZoomIndicator, setShowZoomIndicator] = createSignal(false)
+  const isNativeApp = isNativePlatform()
 
   let videoRef: HTMLVideoElement | undefined
   let canvasRef: HTMLCanvasElement | undefined
@@ -132,19 +138,7 @@ export default function CameraModal(props: CameraModalProps) {
     } catch (err) {
       console.error("Error accessing the camera: ", err)
 
-      if (err instanceof Error) {
-        if (err.name === "NotAllowedError") {
-          setError("Camera access denied. Please grant camera permissions.")
-        } else if (err.name === "NotFoundError") {
-          setError("No camera found on this device.")
-        } else if (err.name === "NotReadableError") {
-          setError("Camera is in use by another application.")
-        } else {
-          setError("Failed to access camera. Please try again.")
-        }
-      } else {
-        setError("Failed to access camera. Please try again.")
-      }
+      setError(classifyCameraError(err, { isNative: isNativeApp }))
     }
   }
 
@@ -259,6 +253,11 @@ export default function CameraModal(props: CameraModalProps) {
     props.onClose()
   }
 
+  const handleOpenSettings = () => {
+    triggerHaptic(HapticPattern.Light)
+    void openNativeAppSettings()
+  }
+
   return (
     <Show when={props.isOpen}>
       <Portal mount={document.getElementById("modal-root") ?? document.body}>
@@ -276,10 +275,10 @@ export default function CameraModal(props: CameraModalProps) {
           tabIndex={-1}
         >
           <h2 id="camera-modal-title" class="sr-only">
-            Camera capture
+            <T>Camera capture</T>
           </h2>
           <p id="camera-modal-description" class="sr-only">
-            Capture a photo, switch cameras, or close the camera modal.
+            <T>Capture a photo, switch cameras, or close the camera modal.</T>
           </p>
 
           {/* Fullscreen video with zoom */}
@@ -317,19 +316,27 @@ export default function CameraModal(props: CameraModalProps) {
               <div class="flex flex-col items-center gap-4 max-w-sm text-center">
                 <AlertCircle class="h-16 w-16 text-destructive" />
                 <p class="text-[var(--overlay-foreground)] text-lg font-semibold">
-                  Camera Error
+                  {error()?.title ?? t(msg("Camera Error"))}
                 </p>
                 <p class="text-[var(--overlay-foreground)] text-sm opacity-80">
-                  {error()}
+                  {error()?.message}
                 </p>
+                <Show when={error()?.canOpenSettings}>
+                  <button
+                    onClick={handleOpenSettings}
+                    class="mt-2 min-h-11 px-6 py-2 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+                  >
+                    <T>Open Settings</T>
+                  </button>
+                </Show>
                 <button
                   onClick={() => {
                     triggerHaptic(HapticPattern.Light)
                     handleClose()
                   }}
-                  class="mt-2 px-6 py-2 rounded-full bg-primary/20 text-[var(--overlay-foreground)] hover:bg-primary/30 transition-colors"
+                  class="mt-2 min-h-11 px-6 py-2 rounded-full bg-primary/20 text-[var(--overlay-foreground)] hover:bg-primary/30 transition-colors"
                 >
-                  Close
+                  <T>Close</T>
                 </button>
               </div>
             </div>
@@ -345,7 +352,7 @@ export default function CameraModal(props: CameraModalProps) {
                 handleClose()
               }}
               class="p-3 rounded-full bg-[var(--overlay-background)] text-[var(--overlay-foreground)] hover:bg-[var(--overlay-background-strong)] transition-colors"
-              aria-label="Close camera"
+              aria-label={t(msg("Close camera"))}
             >
               <X class="h-6 w-6" />
             </button>
@@ -367,8 +374,8 @@ export default function CameraModal(props: CameraModalProps) {
                   class="p-4 rounded-full bg-[var(--overlay-background)] text-[var(--overlay-foreground)] hover:bg-[var(--overlay-background-strong)] transition-colors"
                   aria-label={
                     isFrontCamera()
-                      ? "Switch to back camera"
-                      : "Switch to front camera"
+                      ? t(msg("Switch to back camera"))
+                      : t(msg("Switch to front camera"))
                   }
                 >
                   <RefreshCw class="h-6 w-6" />
@@ -382,7 +389,7 @@ export default function CameraModal(props: CameraModalProps) {
                   handleSnap()
                 }}
                 class="w-20 h-20 rounded-full bg-[var(--overlay-foreground)] border-4 border-primary/30 shadow-lg hover:scale-105 transition-transform"
-                aria-label="Take photo"
+                aria-label={t(msg("Take photo"))}
               >
                 <div class="w-full h-full rounded-full bg-[var(--overlay-foreground)]" />
               </button>

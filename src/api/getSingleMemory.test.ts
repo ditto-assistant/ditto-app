@@ -134,6 +134,27 @@ describe("SingleMemorySchema (via fetchSingleMemory)", () => {
     expect(result.data.output).toBeUndefined()
   })
 
+  it("schema preserves the backend agentSaved provenance flag", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
+    await fetchSingleMemory("pair-1")
+
+    const [, schema] = mockFetchDittoAPIOrThrow.mock.calls[0]
+    expect(
+      schema.parse({
+        id: "m1",
+        timestamp: "2026-01-15T10:30:00Z",
+        agentSaved: true,
+      }).agentSaved
+    ).toBe(true)
+    expect(
+      schema.parse({
+        id: "m2",
+        timestamp: "2026-01-15T10:30:00Z",
+        agentSaved: false,
+      }).agentSaved
+    ).toBe(false)
+  })
+
   it("schema accepts input as an array of ContentV2 items", async () => {
     mockFetchDittoAPIOrThrow.mockResolvedValue(makeSingleMemoryResponse())
     await fetchSingleMemory("pair-1")

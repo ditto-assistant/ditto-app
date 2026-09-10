@@ -7,6 +7,11 @@ export const OpenRouterModelPricingSchema = z.object({
   image: z.string().optional(),
 })
 
+export const OpenRouterModelReasoningSchema = z.object({
+  supportedEfforts: z.array(z.string()).optional(),
+  defaultEffort: z.string().optional(),
+})
+
 export const OpenRouterModelSchema = z.object({
   id: z.string(),
   canonicalSlug: z.string().optional(),
@@ -18,6 +23,8 @@ export const OpenRouterModelSchema = z.object({
   inputModalities: z.array(z.string()).optional(),
   outputModalities: z.array(z.string()).optional(),
   supportedParameters: z.array(z.string()).optional(),
+  supportedApis: z.array(z.string()).optional(),
+  reasoning: OpenRouterModelReasoningSchema.optional(),
   pricing: OpenRouterModelPricingSchema,
   free: z.boolean(),
   recommended: z.boolean(),

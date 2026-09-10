@@ -1,8 +1,13 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { DittoHTTPError, hasErrorStatus } from "@/types/errors"
+
+export const ARTIFACT_DETAIL_INITIAL_LINE_LIMIT = 5000
 
 export const AgentArtifactSchema = z.object({
   id: z.string(),
+  kgId: z.string().optional(),
   userId: z.string().optional().default(""),
   agentId: z.string(),
   path: z.string(),
@@ -22,10 +27,17 @@ export const AgentArtifactSchema = z.object({
   messageRole: z.string().optional().default(""),
   contentIndex: z.number().optional().nullable(),
   metadata: z.record(z.string(), z.unknown()).optional(),
+  // The DittoCode run (agent job) that produced this artifact, when applicable.
+  jobID: z.string().optional(),
   revision: z.number(),
+  previousRevision: z.number().optional(),
   editable: z.boolean(),
   sizeBytes: z.number(),
   totalLines: z.number(),
+  // Who created the artifact — surfaced in the viewer for shared/company docs so
+  // a member sees who added it. Backend-populated; optional for older responses.
+  createdByUid: z.string().optional(),
+  createdByName: z.string().optional(),
   createdAt: z.string().optional().default(""),
   updatedAt: z.string().optional().default(""),
 })
@@ -79,10 +91,17 @@ export type AgentArtifactListResult = z.infer<
 
 export interface CreateAgentArtifactInput {
   agentId: string
+  // The active knowledge graph ("" = main). Company/shared graph creates must
+  // target the graph owner's artifact namespace, matching list/read/edit.
+  kg?: string
   path?: string
   title?: string
   artifactType?: string
   content?: string
+  fileType?: string
+  contentType?: string
+  originalFilename?: string
+  contentBase64?: string
   conversationId?: string
   userMessage?: string
   assistantMessage?: string
@@ -97,6 +116,18 @@ export interface UpdateAgentArtifactContentInput {
   title?: string
   baseRevision?: number
   silent?: boolean
+  // The active knowledge graph ("" = main). Writes must be scoped like reads
+  // so a shared/subscribed graph resolves to the OWNER's artifact rows.
+  kg?: string
+}
+
+export interface UpdateAgentArtifactBinaryInput {
+  agentId: string
+  artifactId: string
+  contentBase64: string
+  baseRevision: number
+  title?: string
+  kg?: string
 }
 
 export interface RenameAgentArtifactInput {
@@ -106,6 +137,8 @@ export interface RenameAgentArtifactInput {
   title?: string
   baseRevision?: number
   silent?: boolean
+  // See UpdateAgentArtifactContentInput.kg.
+  kg?: string
 }
 
 export interface ListAgentArtifactsOptions {
@@ -115,6 +148,31 @@ export interface ListAgentArtifactsOptions {
   fileType?: string
   contentType?: string
   path?: string
+  // When true, the server returns only artifacts that belong to a project
+  // (metadata.projectDir is set). Keeps the Projects view from downloading the
+  // entire artifact corpus and filtering client-side.
+  project?: boolean
+  // When set, returns only the files of a single project (exact match on
+  // metadata.projectDir). Used to lazily load one project's files on demand
+  // (preview / zip download) instead of up front.
+  projectDir?: string
+  // Restricts results to media artifacts of a kind server-side, so the
+  // Images/Audio views load only what they show instead of scanning the corpus.
+  kind?: "image" | "audio"
+  // When true, the server skips preview presigning and allows a larger page
+  // size (up to 1000). Tree/folder views set this so a big project loads in one
+  // request; previews are presigned on the per-artifact read instead.
+  compact?: boolean
+  // The active knowledge graph ("" = main). Scopes the list to that workspace and,
+  // for a subscribed/shared graph, lets the server read the OWNER's artifacts.
+  kg?: string
+}
+
+export interface ReadAgentArtifactOptions {
+  kg?: string
+  startLine?: number
+  endLine?: number
+  maxLines?: number
 }
 
 const normalizeAgentId = (agentId: string) => agentId.trim() || "main"
@@ -124,6 +182,31 @@ const artifactsPath = (agentId: string) =>
 
 const artifactPath = (agentId: string, artifactId: string) =>
   `${artifactsPath(agentId)}/${encodeURIComponent(artifactId)}`
+
+const kgQuery = (kg?: string) => (kg ? `?kg=${encodeURIComponent(kg)}` : "")
+
+export const agentArtifactCreatePath = (agentId: string, kg?: string) =>
+  `${artifactsPath(agentId)}${kgQuery(kg)}`
+
+export const agentArtifactReadPath = (
+  agentId: string,
+  artifactId: string,
+  options: ReadAgentArtifactOptions = {}
+) => {
+  const params = new URLSearchParams()
+  if (options.kg) params.set("kg", options.kg)
+  if (options.startLine !== undefined) {
+    params.set("startLine", String(options.startLine))
+  }
+  if (options.endLine !== undefined) {
+    params.set("endLine", String(options.endLine))
+  }
+  if (options.maxLines !== undefined) {
+    params.set("maxLines", String(options.maxLines))
+  }
+  const query = params.toString()
+  return `${artifactPath(agentId, artifactId)}${query ? `?${query}` : ""}`
+}
 
 export function listAgentArtifactsPage(
   agentId: string,
@@ -139,6 +222,11 @@ export function listAgentArtifactsPage(
   if (options.fileType) params.set("fileType", options.fileType)
   if (options.contentType) params.set("contentType", options.contentType)
   if (options.path) params.set("path", options.path)
+  if (options.project) params.set("project", "true")
+  if (options.projectDir) params.set("projectDir", options.projectDir)
+  if (options.kind) params.set("kind", options.kind)
+  if (options.compact) params.set("compact", "true")
+  if (options.kg) params.set("kg", options.kg)
 
   return fetchDittoAPIOrThrow(
     () => `${artifactsPath(agentId)}?${params.toString()}`,
@@ -146,16 +234,119 @@ export function listAgentArtifactsPage(
   )
 }
 
-export function readAgentArtifact(agentId: string, artifactId: string) {
+const projectsPath = (agentId: string) =>
+  `/api/v5/agents/${encodeURIComponent(normalizeAgentId(agentId))}/projects`
+
+export const AgentProjectSchema = z.object({
+  projectDir: z.string(),
+  name: z.string(),
+  description: z.string().optional().default(""),
+  projectType: z.string().optional().default("app"),
+  entrypoint: z.string().optional().default("index.html"),
+  // The server omits/nulls repos for non-repo projects; tolerate both.
+  repos: z
+    .array(z.string())
+    .nullish()
+    .transform((value) => value ?? []),
+  serviceURL: z.string().optional().default(""),
+  fileCount: z.number().optional().default(0),
+  hasBackend: z.boolean().optional().default(false),
+  createdAt: z.string().optional().default(""),
+  updatedAt: z.string().optional().default(""),
+})
+
+export type AgentProject = z.infer<typeof AgentProjectSchema>
+
+export const AgentProjectsResponseSchema = z.object({
+  projects: z.array(AgentProjectSchema).optional().default([]),
+})
+
+// listAgentProjectsPage returns one aggregated row per DittoCode project for the
+// agent, so the Projects view never has to page through every file artifact.
+export function listAgentProjectsPage(agentId: string, kg?: string) {
+  const qs = kg ? `?kg=${encodeURIComponent(kg)}` : ""
   return fetchDittoAPIOrThrow(
-    () => artifactPath(agentId, artifactId),
+    () => `${projectsPath(agentId)}${qs}`,
+    AgentProjectsResponseSchema
+  )
+}
+
+export function readAgentArtifact(
+  agentId: string,
+  artifactId: string,
+  options: ReadAgentArtifactOptions | string = {}
+) {
+  const readOptions = typeof options === "string" ? { kg: options } : options
+  return fetchDittoAPIOrThrow(
+    () => agentArtifactReadPath(agentId, artifactId, readOptions),
     AgentArtifactReadResultSchema
   )
 }
 
+export const agentArtifactContentPath = (
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) => `${artifactPath(agentId, artifactId)}/content${kgQuery(kg)}`
+
+/** Authenticated binary body used by native artifact viewers and downloads. */
+export async function fetchAgentArtifactContent(
+  agentId: string,
+  artifactId: string,
+  options: { kg?: string; signal?: AbortSignal } = {}
+) {
+  const response = await fetchWithDittoHeaders(
+    () => agentArtifactContentPath(agentId, artifactId, options.kg),
+    {
+      method: "GET",
+      cache: "no-store",
+      signal: options.signal,
+      headers: { Accept: "application/octet-stream" },
+    }
+  )
+  if (response.ok) return response
+  let detail = ""
+  try {
+    const body = (await response.json()) as {
+      detail?: string
+      error?: string
+      message?: string
+      title?: string
+    }
+    detail = body.detail || body.message || body.error || body.title || ""
+  } catch {
+    // Keep status-based copy when the server sends an empty or non-JSON body.
+  }
+  throw new DittoHTTPError(
+    response.status,
+    detail ? `HTTP ${response.status}: ${detail}` : `HTTP ${response.status}`
+  )
+}
+
+export async function readAgentArtifactDetail(
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) {
+  try {
+    return await readAgentArtifact(agentId, artifactId, {
+      kg,
+      startLine: 1,
+      endLine: ARTIFACT_DETAIL_INITIAL_LINE_LIMIT,
+      maxLines: ARTIFACT_DETAIL_INITIAL_LINE_LIMIT,
+    })
+  } catch (error) {
+    // Older backends reject a bounded read when a markdown document has zero
+    // lines. Retry without a window so empty files and conflict recovery keep
+    // working during a staggered frontend/backend rollout.
+    if (!hasErrorStatus(error, 400)) throw error
+    return readAgentArtifact(agentId, artifactId, { kg })
+  }
+}
+
 export function createAgentArtifact(input: CreateAgentArtifactInput) {
   return fetchDittoAPIOrThrow(
-    () => artifactsPath(input.agentId),
+    () => agentArtifactCreatePath(input.agentId, input.kg),
     AgentArtifactSchema,
     {
       method: "POST",
@@ -164,6 +355,12 @@ export function createAgentArtifact(input: CreateAgentArtifactInput) {
         title: input.title ?? "",
         artifactType: input.artifactType ?? "",
         content: input.content ?? "",
+        fileType: input.fileType ?? "",
+        contentType: input.contentType ?? "",
+        originalFilename: input.originalFilename ?? "",
+        ...(input.contentBase64 !== undefined
+          ? { contentBase64: input.contentBase64 }
+          : {}),
         conversationId: input.conversationId ?? "",
         userMessage: input.userMessage ?? "",
         assistantMessage: input.assistantMessage ?? "",
@@ -177,7 +374,8 @@ export function updateAgentArtifactContent(
   input: UpdateAgentArtifactContentInput
 ) {
   return fetchDittoAPIOrThrow(
-    () => artifactPath(input.agentId, input.artifactId),
+    () =>
+      `${artifactPath(input.agentId, input.artifactId)}${kgQuery(input.kg)}`,
     AgentArtifactSchema,
     {
       method: "PATCH",
@@ -193,9 +391,33 @@ export function updateAgentArtifactContent(
   )
 }
 
+/**
+ * Replace a binary artifact without coercing its bytes through UTF-8. The
+ * backend validates the OOXML package again and applies optimistic revision
+ * control before replacing storage.
+ */
+export function updateAgentArtifactBinary(
+  input: UpdateAgentArtifactBinaryInput
+) {
+  return fetchDittoAPIOrThrow(
+    () =>
+      `${artifactPath(input.agentId, input.artifactId)}${kgQuery(input.kg)}`,
+    AgentArtifactSchema,
+    {
+      method: "PATCH",
+      body: {
+        contentBase64: input.contentBase64,
+        baseRevision: input.baseRevision,
+        title: input.title ?? "",
+      },
+    }
+  )
+}
+
 export function renameAgentArtifact(input: RenameAgentArtifactInput) {
   return fetchDittoAPIOrThrow(
-    () => artifactPath(input.agentId, input.artifactId),
+    () =>
+      `${artifactPath(input.agentId, input.artifactId)}${kgQuery(input.kg)}`,
     AgentArtifactSchema,
     {
       method: "PATCH",
@@ -210,12 +432,115 @@ export function renameAgentArtifact(input: RenameAgentArtifactInput) {
   )
 }
 
-export function deleteAgentArtifact(agentId: string, artifactId: string) {
+export function smartNameAgentArtifact(input: {
+  agentId: string
+  artifactId: string
+  kg?: string
+}) {
   return fetchDittoAPIOrThrow(
-    () => artifactPath(agentId, artifactId),
+    () =>
+      `${artifactPath(input.agentId, input.artifactId)}/smart-name${kgQuery(input.kg)}`,
+    AgentArtifactSchema,
+    { method: "POST", body: {} }
+  )
+}
+
+export function deleteAgentArtifact(
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) {
+  return fetchDittoAPIOrThrow(
+    () => `${artifactPath(agentId, artifactId)}${kgQuery(kg)}`,
     z.void(),
     {
       method: "DELETE",
     }
+  )
+}
+
+export const DeleteAgentProjectResponseSchema = z.object({
+  deleted: z.number().optional().default(0),
+})
+
+export const agentProjectDeletePath = (
+  agentId: string,
+  projectDir: string,
+  kg?: string
+) => `${projectsPath(agentId)}/${encodeURIComponent(projectDir)}${kgQuery(kg)}`
+
+// deleteAgentProject removes an entire DittoCode project in one request, keyed
+// on its durable projectDir (not a path prefix) so it works even when a file's
+// path has drifted off its projectDir (foldermerge orphan case). Fast — the
+// backend soft-deletes every file in a single query.
+export function deleteAgentProject(
+  agentId: string,
+  projectDir: string,
+  kg?: string
+) {
+  return fetchDittoAPIOrThrow(
+    () => agentProjectDeletePath(agentId, projectDir, kg),
+    DeleteAgentProjectResponseSchema,
+    {
+      method: "DELETE",
+    }
+  )
+}
+
+// --- Artifact subjects -------------------------------------------------------
+
+export const ArtifactSubjectSchema = z.object({
+  id: z.string(),
+  subjectText: z.string(),
+  description: z.string().optional(),
+  subjectType: z.string().optional(),
+  /**
+   * Where this subject came from. "mixed" means a conversation reached the same
+   * subject as this file — the convergence the memory graph exists to surface,
+   * so the UI calls it out rather than treating all three the same.
+   */
+  originKind: z.enum(["pair", "artifact", "mixed"]).catch("artifact"),
+  isKeySubject: z.boolean().default(false),
+  sources: z.array(z.string()).default([]),
+  linkedAt: z.string().optional(),
+})
+
+export const ArtifactSubjectsResponseSchema = z.object({
+  artifactId: z.string(),
+  /**
+   * Explicit status, because an empty `subjects` array has four distinct
+   * meanings that are otherwise indistinguishable and read as a bug:
+   * not scanned yet, scanned with genuinely nothing to extract, scanned and
+   * failed, or scanned at an older revision than the file now has.
+   */
+  status: z.enum(["pending", "extracted", "failed", "stale"]).catch("pending"),
+  summary: z.string().optional(),
+  revision: z.number().default(0),
+  attempts: z.number().default(0),
+  lastError: z.string().optional(),
+  extractedAt: z.string().optional(),
+  subjects: z.array(ArtifactSubjectSchema).default([]),
+})
+
+export type ArtifactSubject = z.infer<typeof ArtifactSubjectSchema>
+export type ArtifactSubjectsResponse = z.infer<
+  typeof ArtifactSubjectsResponseSchema
+>
+
+export const agentArtifactSubjectsPath = (
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) => `${artifactPath(agentId, artifactId)}/subjects${kgQuery(kg)}`
+
+/** Knowledge-graph subjects extracted from one artifact. */
+export function fetchAgentArtifactSubjects(
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) {
+  return fetchDittoAPIOrThrow(
+    () => agentArtifactSubjectsPath(agentId, artifactId, kg),
+    ArtifactSubjectsResponseSchema
   )
 }

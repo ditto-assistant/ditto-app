@@ -7,18 +7,22 @@
  * - Main chat (useConversationHistory) - most critical for page load
  */
 import { getUser } from "@/api/getUser"
+import { OpenRouterModelsResponseSchema } from "@/api/openRouterModels"
+import { getPromptModels } from "@/api/services"
 import { getConversationCount } from "@/api/userContent"
 import {
   fetchAssessmentsFromAPI,
   personalityKeys,
 } from "@/components/modals/PersonalityAssessments/hooks/usePersonalityAssessments"
 import { ConversationResponseSchema } from "@/hooks/useConversationHistory"
+import { memoryCountBaseQueryKey } from "@/hooks/useMemoryCount"
+import { USER_PROFILE_STALE_TIME_MS } from "@/hooks/useUser"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { queryClient } from "@/lib/queryClient"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
-const TEN_MINUTES_MS = 1000 * 60 * 10
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000
+const MODELS_PAGE_SIZE = 50
 
 /**
  * Prefetch strategic queries after user authentication.
@@ -36,12 +40,12 @@ export function prefetchQueries(uid: string) {
         if (result.err) throw result.err
         return result.ok
       },
-      staleTime: TEN_MINUTES_MS,
+      staleTime: USER_PROFILE_STALE_TIME_MS,
     })
 
     // useMemoryCount - PersonalityAssessment
     queryClient.prefetchQuery({
-      queryKey: ["memory-count", uid],
+      queryKey: memoryCountBaseQueryKey(""),
       queryFn: getConversationCount,
       staleTime: 5 * 1000,
     })
@@ -54,10 +58,14 @@ export function prefetchQueries(uid: string) {
       gcTime: TWENTY_FOUR_HOURS_MS, // match staleTime to prevent early GC
     })
 
-    // useConversationHistory - Main chat feed (most critical for page load)
-    // Query key matches conversationKeys.list(uid) in useConversationHistory.tsx
+    // useConversationHistory - Main chat feed (most critical for page load).
+    // The key MUST match the live 4-segment conversationKeys.list(uid, kgID,
+    // sessionId) in useConversationHistory.tsx — for first paint that's the main
+    // graph ("") + main thread ("main"). A 2-segment ["conversations", uid] key
+    // warmed a DEAD cache entry the live query never read, so first paint still
+    // cold-fetched. URL carries no session_id and no kg (both = main default).
     queryClient.prefetchInfiniteQuery({
-      queryKey: ["conversations", uid],
+      queryKey: ["conversations", uid, "", "main"],
       queryFn: async ({ pageParam }) => {
         const params = new URLSearchParams({ limit: "5" })
         if (pageParam) {
@@ -70,6 +78,70 @@ export function prefetchQueries(uid: string) {
       },
       initialPageParam: "",
       staleTime: FIVE_MINUTES_MS, // Match useConversationHistory staleTime
+    })
+
+    // Settings → Models: warm both the fast DB fallback and the default
+    // OpenRouter provider tab after auth, during idle time. These query keys
+    // intentionally match usePromptModelsInfinite/useOpenRouterModelsInfinite.
+    queryClient.prefetchInfiniteQuery({
+      queryKey: [
+        "modelsV5",
+        "infinite",
+        MODELS_PAGE_SIZE,
+        true,
+        "",
+        "",
+        false,
+        "",
+        "",
+        "release_desc",
+        "",
+        "",
+      ],
+      queryFn: async ({ pageParam = 1 }) => {
+        const result = await getPromptModels({
+          page: Number(pageParam) || 1,
+          pageSize: MODELS_PAGE_SIZE,
+          includeLegacy: true,
+          releaseSort: "release_desc",
+        })
+        if (result.err) throw result.err
+        return result.ok
+      },
+      initialPageParam: 1,
+      staleTime: FIVE_MINUTES_MS,
+    })
+
+    queryClient.prefetchInfiniteQuery({
+      queryKey: [
+        "openRouterModels",
+        "infinite",
+        uid,
+        MODELS_PAGE_SIZE,
+        true,
+        "",
+        "",
+        false,
+        "",
+        "",
+        "release_desc",
+        "",
+        "",
+      ],
+      queryFn: async ({ pageParam = 1 }) => {
+        const query = new URLSearchParams({
+          page: String(Number(pageParam) || 1),
+          pageSize: String(MODELS_PAGE_SIZE),
+          includeLegacy: "true",
+          sort: "release_desc",
+        })
+        return fetchDittoAPIOrThrow(
+          `/api/v5/models/openrouter?${query.toString()}`,
+          OpenRouterModelsResponseSchema
+        )
+      },
+      initialPageParam: 1,
+      staleTime: FIVE_MINUTES_MS,
     })
   }
 

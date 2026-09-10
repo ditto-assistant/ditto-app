@@ -1,12 +1,38 @@
-import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js"
 import type { AgentJobEvent } from "@/api/agentJobs"
+import { msg, T, useT, Var } from "@/i18n"
 
 interface AgentEventLogProps {
   events: AgentJobEvent[]
   isRunning: boolean
+  /** Job id — resets the event accumulator on a real job switch. */
+  jobId?: string
+  /** ISO timestamp of when the job was created — drives startup phase text. */
+  jobCreatedAt?: string
+  /** Cloud Run execution status (PENDING/RUNNING) — drives the provisioning step. */
+  cloudRunStatus?: string | null
+  /** Stamped when the agent emits its first work event — marks "agent ready". */
+  firstEventAt?: string | null
+  /** Specialized Agent Tasks can replace coding-agent terminology/startup UI. */
+  executionKind?: "agent" | "docx"
 }
 
-type StepKind = "tool" | "code" | "output" | "status" | "thinking" | "iteration"
+type StepKind =
+  | "tool"
+  | "code"
+  | "output"
+  | "status"
+  | "thinking"
+  | "iteration"
+  | "user"
 
 const STEP_STYLES: Record<
   StepKind,
@@ -16,37 +42,43 @@ const STEP_STYLES: Record<
     color: "text-amber-400",
     bg: "bg-amber-400/10",
     border: "border-amber-400/20",
-    label: "Tool",
+    label: msg("Tool"),
   },
   code: {
     color: "text-cyan-400",
     bg: "bg-cyan-400/10",
     border: "border-cyan-400/20",
-    label: "Code",
+    label: msg("Code"),
   },
   output: {
     color: "text-green-400",
     bg: "bg-green-400/10",
     border: "border-green-400/20",
-    label: "Output",
+    label: msg("Output"),
   },
   status: {
     color: "text-yellow-400",
     bg: "bg-yellow-400/10",
     border: "border-yellow-400/20",
-    label: "Status",
+    label: msg("Status"),
   },
   thinking: {
     color: "text-violet-400",
     bg: "bg-violet-400/10",
     border: "border-violet-400/20",
-    label: "Thinking",
+    label: msg("Thinking"),
   },
   iteration: {
     color: "text-blue-400",
     bg: "bg-blue-400/10",
     border: "border-blue-400/20",
-    label: "Step",
+    label: msg("Step"),
+  },
+  user: {
+    color: "text-primary",
+    bg: "bg-primary/10",
+    border: "border-primary/25",
+    label: msg("You"),
   },
 }
 
@@ -62,20 +94,24 @@ const NOISE_PATTERNS = [
 // reconcile.go); keep them in sync. Anything unmapped falls back to a plain
 // "from → to" summary so new reasons still render legibly.
 const STATUS_CHANGE_REASONS: Record<string, string> = {
-  relaunch_no_heartbeat:
-    "Runner didn't report progress in time — automatically relaunching the job.",
-  reaped_no_heartbeat: "Runner stopped responding and was marked failed.",
-  reaped_timeout: "Reached its time limit and was stopped.",
-  reaped_pending: "Job was never dispatched to a runner.",
-  cloud_run_completed: "Confirmed completed via Cloud Run.",
-  cloud_run_failed: "Cloud Run reported the run failed.",
-  cloud_run_cancelled: "Cloud Run reported the run was cancelled.",
+  relaunch_no_heartbeat: msg(
+    "Runner didn't report progress in time — automatically relaunching the job."
+  ),
+  reaped_no_heartbeat: msg("Runner stopped responding and was marked failed."),
+  reaped_timeout: msg("Reached its time limit and was stopped."),
+  reaped_pending: msg("Job was never dispatched to a runner."),
+  cloud_run_completed: msg("Confirmed completed via Cloud Run."),
+  cloud_run_failed: msg("Cloud Run reported the run failed."),
+  cloud_run_cancelled: msg("Cloud Run reported the run was cancelled."),
 }
 
 // statusChangeDisplay turns a status_change payload into a label + message.
 // Handles both reconciler events ({from,to,reason,source}) and runner lifecycle
 // events ({status,message}).
-function statusChangeDisplay(p: Record<string, unknown>): {
+function statusChangeDisplay(
+  p: Record<string, unknown>,
+  t: ReturnType<typeof useT>
+): {
   label: string
   text: string
 } {
@@ -87,15 +123,19 @@ function statusChangeDisplay(p: Record<string, unknown>): {
   const status = typeof p.status === "string" ? p.status : ""
 
   const isSystem = source === "reconciler"
-  const label = isSystem ? "System" : "Status"
+  const label = isSystem ? t(msg("System")) : t(msg("Status"))
 
   if (reason && STATUS_CHANGE_REASONS[reason]) {
-    return { label, text: STATUS_CHANGE_REASONS[reason] }
+    return { label, text: t(STATUS_CHANGE_REASONS[reason]) }
   }
-  if (from && to) return { label, text: `Status changed: ${from} → ${to}` }
+  if (from && to)
+    return {
+      label,
+      text: t(msg("Status changed: {{from}} → {{to}}"), { from, to }),
+    }
   if (message) return { label, text: message }
-  if (status) return { label, text: `Status: ${status}` }
-  return { label, text: "Status updated" }
+  if (status) return { label, text: t(msg("Status: {{status}}"), { status }) }
+  return { label, text: t(msg("Status updated")) }
 }
 
 function isStatusChange(event: AgentJobEvent): boolean {
@@ -103,10 +143,18 @@ function isStatusChange(event: AgentJobEvent): boolean {
 }
 
 function isNoiseEvent(event: AgentJobEvent): boolean {
+  if (event.eventType.startsWith("docx_")) return false
   // Status/lifecycle changes (job started, relaunched, reaped, completed) are
   // exactly the signals users need to understand what happened — never noise,
   // even though their payloads carry no `content` field.
   if (isStatusChange(event)) return false
+  // The user's own steer/ask messages are never noise — they carry their text
+  // in `message`, not `content`, so the empty-content check below would drop them.
+  if (event.eventType === "user_message") return false
+  // agent_answer is surfaced in the dedicated Q&A panel, not the raw activity log.
+  if (event.eventType === "agent_answer") return true
+  // startup_phase events drive the boot stepper (StartupProgress), not the log.
+  if (event.eventType === "startup_phase") return true
   const p = event.payload as Record<string, unknown>
   const content = ((p?.content as string) ?? "").trim()
   const label = ((p?.label as string) ?? "").trim()
@@ -129,6 +177,10 @@ function classifyEvent(event: AgentJobEvent): StepKind {
     ((event.payload as Record<string, unknown>)?.content as string) ?? ""
 
   if (type === "iteration") return "iteration"
+  if (type === "docx_completed") return "output"
+  if (type === "docx_failed") return "status"
+  if (type === "docx_progress") return "iteration"
+  if (type === "user_message") return "user"
   if (type === "status_change" || type === "status") return "status"
   if (type === "agent_observation") return "output"
   if (type === "agent_action") {
@@ -157,9 +209,12 @@ function classifyEvent(event: AgentJobEvent): StepKind {
   return "thinking"
 }
 
-function getEventContent(event: AgentJobEvent): string {
+function getEventContent(
+  event: AgentJobEvent,
+  t: ReturnType<typeof useT>
+): string {
   const p = event.payload as Record<string, unknown>
-  if (isStatusChange(event)) return statusChangeDisplay(p).text
+  if (isStatusChange(event)) return statusChangeDisplay(p, t).text
   if (p.content && typeof p.content === "string") return p.content
   if (p.message && typeof p.message === "string") return p.message
   if (p.action && typeof p.action === "string") return p.action
@@ -171,13 +226,19 @@ function getEventContent(event: AgentJobEvent): string {
   return JSON.stringify(p)
 }
 
-function getEventLabel(event: AgentJobEvent): string {
+function getEventLabel(
+  event: AgentJobEvent,
+  t: ReturnType<typeof useT>
+): string {
   const p = event.payload as Record<string, unknown>
-  if (isStatusChange(event)) return statusChangeDisplay(p).label
+  if (isStatusChange(event)) return statusChangeDisplay(p, t).label
+  if (event.eventType === "docx_completed") return t(msg("Document ready"))
+  if (event.eventType === "docx_failed") return t(msg("Document failed"))
+  if (event.eventType === "docx_progress") return t(msg("DOCX Studio"))
   if (p.label && typeof p.label === "string" && p.label.length > 0)
     return p.label
   const kind = classifyEvent(event)
-  return STEP_STYLES[kind].label
+  return t(STEP_STYLES[kind].label)
 }
 
 function formatTime(iso: string): string {
@@ -308,10 +369,11 @@ function EventCard(props: {
   index: number
   total: number
 }) {
+  const t = useT()
   const kind = () => classifyEvent(props.event)
   const style = () => STEP_STYLES[kind()]
-  const content = () => getEventContent(props.event)
-  const label = () => getEventLabel(props.event)
+  const content = () => getEventContent(props.event, t)
+  const label = () => getEventLabel(props.event, t)
   const isLast = () => props.index === props.total - 1
   const isLong = () => content().length > COLLAPSE_THRESHOLD
   const [expanded, setExpanded] = createSignal(false)
@@ -372,12 +434,220 @@ function EventCard(props: {
                   d="M19 9l-7 7-7-7"
                 />
               </svg>
-              {expanded()
-                ? "Collapse"
-                : `Show all (${content().length.toLocaleString()} chars)`}
+              {expanded() ? (
+                <T>Collapse</T>
+              ) : (
+                <T>
+                  Show all (<Var>{content().length.toLocaleString()}</Var>{" "}
+                  chars)
+                </T>
+              )}
             </button>
           </Show>
         </div>
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Startup progress — shown while the job is booting but no agent work events
+// have arrived yet. The 3-5 min wait is mostly Cloud Run cold-start (container
+// scheduling + image pull) which happens *before* the runner executes, so the
+// only signals across the whole window are: the job's cloudRunStatus
+// (PENDING → RUNNING), the runner's `startup_phase` events once the container
+// is live, firstEventAt (agent actually working), and elapsed time as a
+// conservative fallback. An aurora background drawn from the active theme's
+// colors makes the wait feel alive.
+// ---------------------------------------------------------------------------
+
+type StartupStepId =
+  | "queued"
+  | "provisioning"
+  | "container"
+  | "workspace"
+  | "runtime"
+  | "ready"
+
+const STARTUP_STEPS: { id: StartupStepId; label: string; hint?: string }[] = [
+  { id: "queued", label: msg("Queued") },
+  {
+    id: "provisioning",
+    label: msg("Provisioning compute"),
+    hint: msg(
+      "First start spins up a fresh container — this is the longest step."
+    ),
+  },
+  { id: "container", label: msg("Starting container") },
+  { id: "workspace", label: msg("Preparing workspace") },
+  { id: "runtime", label: msg("Initializing AI runtime") },
+  { id: "ready", label: msg("Agent ready") },
+]
+
+// Runner `startup_phase` payload.phase → step id. Kept in sync with the
+// post_event "startup_phase" calls in runner/entrypoint.sh.
+const PHASE_TO_STEP: Record<string, StartupStepId> = {
+  container_started: "container",
+  preparing_workspace: "workspace",
+  initializing_runtime: "runtime",
+  ready: "ready",
+}
+
+// Elapsed-seconds fallback → furthest step claimed from time alone. Capped
+// below "ready": readiness is only ever shown from a real signal (firstEventAt
+// or a `ready` event), never guessed from the clock.
+const TIME_FALLBACK: { after: number; step: StartupStepId }[] = [
+  { after: 0, step: "provisioning" },
+  { after: 150, step: "container" },
+  { after: 170, step: "workspace" },
+  { after: 188, step: "runtime" },
+]
+
+function stepIndex(id: StartupStepId): number {
+  return STARTUP_STEPS.findIndex((s) => s.id === id)
+}
+
+interface StartupProgressProps {
+  createdAt: string
+  cloudRunStatus?: string | null
+  firstEventAt?: string | null
+  /** Raw events for the job — `startup_phase` events drive the live stepper. */
+  events: AgentJobEvent[]
+}
+
+function StartupProgress(props: StartupProgressProps) {
+  const t = useT()
+  const createdTime = new Date(props.createdAt).getTime()
+  if (isNaN(createdTime)) {
+    console.error("Invalid createdAt date:", props.createdAt)
+    return null
+  }
+
+  const [elapsed, setElapsed] = createSignal(
+    Math.max(0, (Date.now() - createdTime) / 1000)
+  )
+  const interval = setInterval(() => {
+    setElapsed(Math.max(0, (Date.now() - createdTime) / 1000))
+  }, 1000)
+  onCleanup(() => clearInterval(interval))
+
+  // Furthest step reached, taking the max over every available signal.
+  const reached = createMemo(() => {
+    let idx = stepIndex("queued") // a pending/running job is at least queued
+
+    // Cloud Run status: RUNNING means the container is live (past provisioning).
+    const crs = (props.cloudRunStatus ?? "").toUpperCase()
+    idx = Math.max(
+      idx,
+      stepIndex(crs === "RUNNING" ? "container" : "provisioning")
+    )
+
+    // Runner startup_phase events (authoritative once the container is up).
+    for (const ev of props.events) {
+      if (ev.eventType !== "startup_phase") continue
+      const phase = (ev.payload as Record<string, unknown>)?.phase
+      const step = typeof phase === "string" ? PHASE_TO_STEP[phase] : undefined
+      if (step) idx = Math.max(idx, stepIndex(step))
+    }
+
+    // Time-based forward motion so the stepper never looks frozen during the
+    // long pre-container window where there are no events at all.
+    const s = elapsed()
+    for (const t of TIME_FALLBACK) {
+      if (s >= t.after) idx = Math.max(idx, stepIndex(t.step))
+    }
+
+    // Real readiness signal wins outright.
+    if (props.firstEventAt) idx = stepIndex("ready")
+    return idx
+  })
+
+  const headline = createMemo(
+    () => STARTUP_STEPS[reached()]?.label ?? msg("Loading")
+  )
+  const hint = createMemo(() => STARTUP_STEPS[reached()]?.hint)
+
+  return (
+    <div class="relative w-full overflow-hidden rounded-xl border border-white/[0.06]">
+      {/* Theme-driven aurora background */}
+      <div class="aurora" aria-hidden="true">
+        <div class="aurora-blob aurora-blob-1" />
+        <div class="aurora-blob aurora-blob-2" />
+        <div class="aurora-blob aurora-blob-3" />
+      </div>
+
+      <div class="relative z-10 flex flex-col gap-5 px-5 py-7">
+        <div class="flex flex-col items-center gap-1.5 text-center">
+          <span class="text-[13px] font-medium text-foreground/90">
+            {t(headline())}…
+          </span>
+          <span class="text-[10px] tabular-nums text-muted-foreground/60">
+            <T>
+              <Var>{Math.floor(elapsed())}</Var>s elapsed
+            </T>
+          </span>
+          <Show when={hint()}>
+            <span class="mt-0.5 max-w-[18rem] text-[10px] leading-relaxed text-muted-foreground/50">
+              {t(hint() ?? "")}
+            </span>
+          </Show>
+        </div>
+
+        <ol class="mx-auto flex w-full max-w-[16rem] flex-col gap-2.5">
+          <For each={STARTUP_STEPS}>
+            {(step, i) => {
+              const state = () =>
+                i() < reached() ? "done" : i() === reached() ? "active" : "todo"
+              return (
+                <li class="flex items-center gap-2.5">
+                  <span class="flex h-4 w-4 shrink-0 items-center justify-center">
+                    <Show
+                      when={state() === "done"}
+                      fallback={
+                        <Show
+                          when={state() === "active"}
+                          fallback={
+                            <span class="h-1.5 w-1.5 rounded-full bg-muted-foreground/30" />
+                          }
+                        >
+                          <span class="h-3.5 w-3.5 animate-spin rounded-full border-[1.5px] border-primary/30 border-t-primary" />
+                        </Show>
+                      }
+                    >
+                      <span class="flex h-4 w-4 items-center justify-center rounded-full bg-primary/20 text-primary">
+                        <svg
+                          aria-hidden="true"
+                          class="h-2.5 w-2.5"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                          stroke-width={3}
+                        >
+                          <path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            d="M5 13l4 4L19 7"
+                          />
+                        </svg>
+                      </span>
+                    </Show>
+                  </span>
+                  <span
+                    class={`text-[12px] ${
+                      state() === "todo"
+                        ? "text-muted-foreground/40"
+                        : state() === "active"
+                          ? "font-medium text-foreground/90"
+                          : "text-muted-foreground/70"
+                    }`}
+                  >
+                    {t(step.label)}
+                  </span>
+                </li>
+              )
+            }}
+          </For>
+        </ol>
       </div>
     </div>
   )
@@ -389,8 +659,45 @@ export function AgentEventLog(props: AgentEventLogProps) {
   const [showScrollBtn, setShowScrollBtn] = createSignal(false)
   const [expanded, setExpanded] = createSignal(true)
 
+  // Sticky, monotonic event accumulator. StartupProgress ("agent is loading") is
+  // rendered as the *fallback* of `<Show when={filteredEvents().length > 0}>`, so
+  // any moment the upstream feed reads empty — a blank poll, a refetch, a cursor
+  // reset — the whole activity panel is swapped out for it. Merging incoming
+  // events by id and never shrinking within a job keeps the rendered list growing
+  // only, so the startup panel can show ONLY before the first event and can never
+  // reappear over live activity.
+  const [seenEvents, setSeenEvents] = createSignal<AgentJobEvent[]>([])
+
+  // Reset only on a real job switch. props.jobId is read off props.job — a
+  // fresh object on every poll — so memoize it; createMemo notifies only on a real
+  // value change, avoiding a per-poll reset (the bug that defeated the earlier
+  // attempt at this). Keyed on the job id, not createdAt: two jobs created in the
+  // same instant share a createdAt and would otherwise bleed events into each other.
+  const jobKey = createMemo(() => props.jobId)
+  createEffect(on(jobKey, () => setSeenEvents([]), { defer: true }))
+
+  // Merge each incoming batch by id, preserving id order. Empty batches are
+  // ignored so the list never regresses to empty mid-run.
+  createEffect(() => {
+    const incoming = props.events
+    if (incoming.length === 0) return
+    setSeenEvents((prev) => {
+      if (prev.length === 0) return [...incoming].sort((a, b) => a.id - b.id)
+      const byId = new Map(prev.map((e) => [e.id, e]))
+      let added = false
+      for (const e of incoming) {
+        if (!byId.has(e.id)) {
+          byId.set(e.id, e)
+          added = true
+        }
+      }
+      if (!added) return prev
+      return Array.from(byId.values()).sort((a, b) => a.id - b.id)
+    })
+  })
+
   const filteredEvents = createMemo(() =>
-    props.events.filter((e) => !isNoiseEvent(e))
+    seenEvents().filter((e) => !isNoiseEvent(e))
   )
 
   // Snapped-to-bottom tracking: starts true, becomes false when user scrolls up,
@@ -474,16 +781,22 @@ export function AgentEventLog(props: AgentEventLogProps) {
           class={`h-2 w-2 rounded-full ${props.isRunning ? "bg-green-500 animate-pulse" : "bg-muted-foreground/40"}`}
         />
         <span class="text-[12px] font-medium text-muted-foreground">
-          Agent Activity
+          {props.executionKind === "docx" ? (
+            <T>Document Activity</T>
+          ) : (
+            <T>Agent Activity</T>
+          )}
         </span>
         <Show when={props.isRunning}>
           <span class="ml-auto text-[10px] text-green-400/70 font-medium animate-pulse">
-            LIVE
+            <T>LIVE</T>
           </span>
         </Show>
         <Show when={!props.isRunning && filteredEvents().length > 0}>
           <span class="ml-auto text-[10px] text-muted-foreground/50">
-            {filteredEvents().length} events
+            <T>
+              <Var>{filteredEvents().length}</Var> events
+            </T>
           </span>
         </Show>
         <svg
@@ -513,12 +826,44 @@ export function AgentEventLog(props: AgentEventLogProps) {
               <div class="flex flex-col items-center justify-center py-8 text-muted-foreground gap-2">
                 <Show
                   when={props.isRunning}
-                  fallback={<span class="text-sm">No events yet</span>}
+                  fallback={
+                    <span class="text-sm">
+                      <T>No events yet</T>
+                    </span>
+                  }
                 >
-                  <div class="flex items-center gap-2">
-                    <div class="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse" />
-                    <span class="text-sm">Waiting for agent output...</span>
-                  </div>
+                  <Show
+                    when={props.jobCreatedAt}
+                    fallback={
+                      <div class="flex items-center gap-2">
+                        <div class="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse" />
+                        <span class="text-sm">
+                          <T>Waiting for agent output...</T>
+                        </span>
+                      </div>
+                    }
+                  >
+                    {(createdAt) => (
+                      <Show
+                        when={props.executionKind === "docx"}
+                        fallback={
+                          <StartupProgress
+                            createdAt={createdAt()}
+                            cloudRunStatus={props.cloudRunStatus}
+                            firstEventAt={props.firstEventAt}
+                            events={seenEvents()}
+                          />
+                        }
+                      >
+                        <div class="flex items-center gap-2">
+                          <div class="h-1.5 w-1.5 animate-pulse rounded-full bg-green-500" />
+                          <span class="text-sm">
+                            <T>Preparing the document pipeline…</T>
+                          </span>
+                        </div>
+                      </Show>
+                    )}
+                  </Show>
                 </Show>
               </div>
             }

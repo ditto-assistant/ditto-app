@@ -44,11 +44,62 @@ describe("OpenRouter model helpers", () => {
       free: false,
       recommended: false,
       zeroDataRetentionSupported: false,
+      inputModalities: ["text", "file"],
     })
 
     expect(model.minimumTier).toBe(0)
+    expect(model.attachableFileCount).toBe(5)
     expect(requiresOpenRouterAPIKey(model)).toBe(false)
     expect(isOpenRouterRoutedModel(model)).toBe(true)
+    expect(model.hasCatalogPricing).toBe(true)
+  })
+
+  it("strips provider prefixes from OpenRouter display names", () => {
+    const model = openRouterModelToLLMModel({
+      id: "google/gemini-3-pro-image",
+      name: "Google: Nano Banana Pro (Gemini 3 Pro Image)",
+      pricing: { prompt: "0.0000001", completion: "0.0000002" },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: false,
+    })
+
+    expect(model.displayName).toBe("Nano Banana Pro (Gemini 3 Pro Image)")
+    expect(model.modelFamilyDisplayName).toBe(
+      "Nano Banana Pro (Gemini 3 Pro Image)"
+    )
+  })
+
+  it("marks OpenRouter free models as priced by catalog even at zero cost", () => {
+    const model = openRouterModelToLLMModel({
+      id: "meta-llama/llama-free",
+      name: "Llama Free",
+      pricing: {},
+      free: true,
+      recommended: false,
+      zeroDataRetentionSupported: false,
+    })
+
+    expect(model.modelFlavor).toBe("Free")
+    expect(model.hasCatalogPricing).toBe(true)
+  })
+
+  it("uses OpenRouter's per-model supported reasoning efforts", () => {
+    const model = openRouterModelToLLMModel({
+      id: "anthropic/claude-opus-4.8",
+      name: "Claude Opus 4.8",
+      pricing: {},
+      supportedParameters: ["tools", "reasoning"],
+      reasoning: {
+        supportedEfforts: ["max", "xhigh", "high", "medium", "low"],
+      },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: false,
+    })
+
+    expect(model.reasoningEfforts).toEqual(["low", "medium", "high", "xhigh"])
+    expect(model.maxReasoningLevel).toBe(4)
   })
 
   it("treats DB models with OpenRouter names as OpenRouter-routed", () => {

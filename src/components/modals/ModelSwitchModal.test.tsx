@@ -1,0 +1,305 @@
+/// <reference lib="dom" />
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { type JSX } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { LLMModel } from "@/api/services"
+
+const mocks = vi.hoisted(() => ({
+  promptModels: [] as LLMModel[],
+  updatePreferences: vi.fn(),
+  maybeWarnBeforeModelSelect: vi.fn((_model: LLMModel, select: () => void) =>
+    select()
+  ),
+  track: vi.fn(),
+  triggerHaptic: vi.fn(),
+  showConfirmationDialog: vi.fn(),
+  platformInfo: {
+    isMobile: false,
+    isTablet: false,
+  },
+  preferences: {
+    mainModel: "openrouter/current-model",
+    reasoningEffort: "",
+  },
+}))
+
+vi.mock("lucide-solid", () => {
+  const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
+    <svg {...props} />
+  )
+  return {
+    Check: Icon,
+    CircleAlert: Icon,
+    Info: Icon,
+    Loader2: Icon,
+    Lock: Icon,
+    RefreshCw: Icon,
+    Search: Icon,
+    Star: Icon,
+  }
+})
+
+vi.mock("sonner-solid", () => ({
+  toast: { error: vi.fn() },
+}))
+
+vi.mock("@/components/model-preferences/FusionModeControl", () => ({
+  FusionModeControl: () => <div data-testid="fusion-mode-control" />,
+}))
+
+vi.mock("@/components/model-preferences/ModelDetails", () => ({
+  ModelDetails: () => null,
+}))
+
+vi.mock("@/components/ui/button", () => ({
+  Button: (props: JSX.ButtonHTMLAttributes<HTMLButtonElement>) => (
+    <button {...props}>{props.children}</button>
+  ),
+}))
+
+vi.mock("@/components/ui/dialog", () => ({
+  Dialog: (props: { children: JSX.Element }) => <div>{props.children}</div>,
+  DialogContent: (props: {
+    children: JSX.Element
+    class?: string
+    ref?: (element: HTMLDivElement) => void
+  }) => (
+    <div ref={props.ref} class={props.class}>
+      {props.children}
+    </div>
+  ),
+  DialogHeader: (props: { children: JSX.Element; class?: string }) => (
+    <div class={props.class}>{props.children}</div>
+  ),
+  DialogTitle: (props: { children: JSX.Element; class?: string }) => (
+    <h2 class={props.class}>{props.children}</h2>
+  ),
+}))
+
+vi.mock("@/components/ui/input", () => ({
+  Input: (props: JSX.InputHTMLAttributes<HTMLInputElement>) => (
+    <input {...props} />
+  ),
+}))
+
+vi.mock("@/components/ui/tooltip", () => ({
+  Tooltip: (props: { children: JSX.Element }) => <>{props.children}</>,
+  TooltipContent: (props: { children: JSX.Element }) => (
+    <div>{props.children}</div>
+  ),
+  TooltipTrigger: (props: { children: JSX.Element }) => <>{props.children}</>,
+}))
+
+vi.mock("@/hooks/useAllServices", () => ({
+  useAllServices: () => ({
+    promptModels: () => mocks.promptModels,
+    isLoadingPromptModels: () => false,
+    isErrorPromptModels: () => false,
+    refetchPromptModels: vi.fn(),
+    hasNextPromptModels: () => false,
+    isFetchingNextPromptModels: () => false,
+    fetchNextPromptModels: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useModelPreferences", () => ({
+  useModelPreferences: () => ({
+    preferences: mocks.preferences,
+    updatePreferences: mocks.updatePreferences,
+    isPending: false,
+    pendingModel: undefined,
+  }),
+}))
+
+vi.mock("@/hooks/useFusionModels", () => ({
+  useFusionModels: () => ({
+    enabled: () => false,
+    count: () => 0,
+    setEnabled: vi.fn(),
+    toggleModel: vi.fn(() => true),
+    isModelInFusion: () => false,
+  }),
+}))
+
+vi.mock("@/hooks/useModelCuration", () => ({
+  useModelCuration: () => ({
+    isPending: false,
+    data: { starredModelIds: [], dittoPicks: [] },
+  }),
+  useStarModel: () => ({ mutate: vi.fn() }),
+  useUnstarModel: () => ({ mutate: vi.fn() }),
+}))
+
+vi.mock("@/hooks/useModelDataPolicyWarning", () => ({
+  useModelDataPolicyWarning: () => ({
+    maybeWarnBeforeModelSelect: mocks.maybeWarnBeforeModelSelect,
+  }),
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({ isPending: false, data: { planTier: 2 } }),
+}))
+
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({
+    showConfirmationDialog: mocks.showConfirmationDialog,
+  }),
+}))
+
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => () => false,
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestSettings: vi.fn(),
+  setSettingsSurfaceTab: vi.fn(),
+}))
+
+vi.mock("@/lib/analytics", () => ({
+  track: mocks.track,
+}))
+
+vi.mock("@/lib/haptics", () => ({
+  triggerHaptic: mocks.triggerHaptic,
+  VibrationPatterns: { Success: [10], Warning: [20] },
+  HapticPattern: { Medium: 15 },
+}))
+
+vi.mock("@/lib/modal-accessibility", () => ({
+  restoreFocusAfterModalClose: vi.fn(),
+}))
+
+vi.mock("@/lib/platform", () => ({
+  getPlatformInfo: () => mocks.platformInfo,
+}))
+
+vi.mock("@/lib/vendor-utils", () => ({
+  VENDOR_COLORS: { openai: "var(--muted)" },
+  getModelIcon: () => <span data-testid="model-icon" />,
+}))
+
+import { ModelSwitchModal } from "./ModelSwitchModal"
+
+function model(
+  name: string,
+  displayName: string,
+  releaseTimestamp: number
+): LLMModel {
+  return {
+    name: `openrouter/${name}`,
+    openrouterName: `openrouter/${name}`,
+    displayName,
+    description: `${displayName} description`,
+    version: "OpenRouter",
+    provider: "openai",
+    modelFamily: "openai",
+    modelFamilyDisplayName: displayName,
+    modelFlavor: "OpenRouter",
+    speedLevel: 3,
+    intelligenceLevel: 3,
+    creativityLevel: 3,
+    staminaLevel: 3,
+    characterClass: "openrouter",
+    personality: "Test",
+    specialAbility: "Test",
+    strengths: "Test",
+    weaknesses: "Test",
+    avatarStyle: "default",
+    minimumTier: 0,
+    catalogProvider: "openrouter",
+    supportsTools: true,
+    isDateTagged: false,
+    isDisabled: false,
+    attachableImageCount: 0,
+    attachableFileCount: 0,
+    attachableAudioFiles: 0,
+    costPerMillionInputTokens: 1,
+    costPerMillionOutputTokens: 5,
+    maxReasoningLevel: 0,
+    releaseTimestamp,
+  }
+}
+
+function highlightedRow(container: HTMLElement) {
+  return container.querySelector('[data-keyboard-highlighted="true"]')
+}
+
+describe("ModelSwitchModal keyboard search navigation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    Object.assign(mocks.platformInfo, { isMobile: false, isTablet: false })
+    Object.assign(mocks.preferences, {
+      mainModel: "openrouter/current-model",
+      reasoningEffort: "",
+    })
+    mocks.promptModels = [
+      model("model-alpha", "Model Alpha", 2),
+      model("model-beta", "Model Beta", 1),
+    ]
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      value: vi.fn(),
+    })
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  it("moves the highlight with arrow keys without moving input focus and selects with Enter", () => {
+    const { container } = render(() => (
+      <ModelSwitchModal isOpen onClose={vi.fn()} />
+    ))
+    const input = screen.getByPlaceholderText("Search models")
+    input.focus()
+    fireEvent.input(input, { target: { value: "Model" } })
+
+    expect(document.activeElement).toBe(input)
+    expect(highlightedRow(container)).toHaveTextContent("Model Alpha")
+    expect(input).toHaveAttribute(
+      "aria-activedescendant",
+      "model-picker-keyboard-family-0"
+    )
+
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+
+    expect(document.activeElement).toBe(input)
+    expect(highlightedRow(container)).toHaveTextContent("Model Beta")
+    expect(input).toHaveAttribute(
+      "aria-activedescendant",
+      "model-picker-keyboard-family-1"
+    )
+
+    fireEvent.keyDown(input, { key: "ArrowUp" })
+    expect(document.activeElement).toBe(input)
+    expect(highlightedRow(container)).toHaveTextContent("Model Alpha")
+
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+    fireEvent.keyDown(input, { key: "Enter" })
+
+    expect(mocks.updatePreferences).toHaveBeenCalledWith({
+      mainModel: "openrouter/model-beta",
+      reasoningEffort: "",
+    })
+  })
+
+  it.each([
+    ["phone", { isMobile: true, isTablet: false }],
+    ["tablet", { isMobile: false, isTablet: true }],
+  ])("does not enable keyboard result navigation on %s", (_, platform) => {
+    Object.assign(mocks.platformInfo, platform)
+    const { container } = render(() => (
+      <ModelSwitchModal isOpen onClose={vi.fn()} />
+    ))
+    const input = screen.getByPlaceholderText("Search models")
+    input.focus()
+    fireEvent.input(input, { target: { value: "Model" } })
+    fireEvent.keyDown(input, { key: "ArrowDown" })
+    fireEvent.keyDown(input, { key: "Enter" })
+
+    expect(document.activeElement).toBe(input)
+    expect(highlightedRow(container)).not.toBeInTheDocument()
+    expect(mocks.updatePreferences).not.toHaveBeenCalled()
+  })
+})

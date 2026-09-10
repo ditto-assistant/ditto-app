@@ -7,6 +7,7 @@ interface VirtualizedListProps<T> {
   renderItem: (item: T, index: number) => JSX.Element
   overscan?: number
   class?: string
+  "data-scroll-reset-guard"?: boolean
   onScroll?: (event: Event) => void
 }
 
@@ -76,6 +77,9 @@ export function VirtualizedList<T>(props: VirtualizedListProps<T>) {
     <div
       ref={setContainerRef}
       class={props.class}
+      data-scroll-reset-guard={
+        props["data-scroll-reset-guard"] ? "" : undefined
+      }
       style={{
         overflow: "auto",
         position: "relative",

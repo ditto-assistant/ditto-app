@@ -1,13 +1,16 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createSignal, onMount } from "solid-js"
+import { createEffect, createSignal, Match, onMount, Switch } from "solid-js"
+import { toast } from "sonner-solid"
+import { Eye } from "lucide-solid"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import FreeUsernamePrompt from "@/components/FreeUsernamePrompt"
 import LayoutSelector from "@/components/LayoutSelector"
 import CameraModal from "@/components/modals/CameraModal"
+import OnboardingConsentDialog from "@/components/OnboardingConsentDialog"
 import SendMessage from "@/components/SendMessage"
 import TopBar from "@/components/TopBar"
-import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
@@ -18,11 +21,21 @@ import {
   requestSettings,
   setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { msg, T, useT } from "@/i18n"
+import { CameraCaptureError } from "@/lib/cameraErrors"
+import { captureNativeCameraPhoto } from "@/lib/nativeCameraCapture"
+import { openNativeAppSettings } from "@/lib/nativeAppSettings"
+import { isNativePlatform } from "@/lib/platform"
 import { prefetchModals } from "@/lib/prefetchModals"
 import { getUpdateState } from "@/lib/updateService"
 
 export default function HomeScreen() {
+  const t = useT()
   const modal = useModal()
+  // Keep unresolved access distinct from read-only access. Writes stay blocked
+  // until the workspace resolves, but the UI must not claim it is read-only
+  // while the authoritative permissions query is still pending.
+  const activeGraph = useActiveGraphState()
   const tosCheck = useTOSCheck()
   const showTOS = tosCheck.showTOS
   const setShowTOS = tosCheck.setShowTOS
@@ -33,6 +46,8 @@ export default function HomeScreen() {
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)
+  const [isCapturingNativeCamera, setIsCapturingNativeCamera] =
+    createSignal(false)
   let imageCaptureHandlerRef: ((imageDataURL: string) => void) | null = null
 
   // Prefetch lazy-loaded modal chunks after app is interactive
@@ -50,18 +65,20 @@ export default function HomeScreen() {
     const openTab = urlParams.get("openTab")
     const tokenSuccess = urlParams.get("tokenSuccess")
     const portalReturn = urlParams.get("portalReturn")
+    const success = urlParams.get("success")
     // Exit early if no params to process
-    if (!openModalParam && !tokenSuccess && !portalReturn) {
+    if (
+      !openModalParam &&
+      !tokenSuccess &&
+      !portalReturn &&
+      success !== "true"
+    ) {
       return
     }
     // Clear URL parameters using non-reactive history API
     window.history.replaceState({}, document.title, window.location.pathname)
     // Invalidate user cache after returning from Stripe to show updated balance/subscription
-    if (
-      portalReturn ||
-      tokenSuccess === "true" ||
-      urlParams.get("success") === "true"
-    ) {
+    if (portalReturn || tokenSuccess === "true" || success === "true") {
       queryClient.invalidateQueries({ queryKey: ["user", user()?.uid] })
     }
     // Legacy Stripe redirects may still return here; account data was already
@@ -129,6 +146,7 @@ export default function HomeScreen() {
       showTOS() ||
       tosCheck.loading ||
       !tosCheck.hasAccepted ||
+      aiDataConsent.isPromptOpen() ||
       aiDataConsent.isLoading() ||
       aiDataConsent.hasAccepted()
     ) {
@@ -138,7 +156,55 @@ export default function HomeScreen() {
     void aiDataConsent.ensureAIDataConsent("post_tos", { passive: true })
   })
 
+  const blockUsernamePrompt = () =>
+    showTOS() ||
+    tosCheck.loading ||
+    !tosCheck.hasAccepted ||
+    aiDataConsent.isPromptOpen() ||
+    aiDataConsent.isLoading() ||
+    !aiDataConsent.hasAccepted()
+
+  const handleNativeCameraOpen = async () => {
+    if (isCapturingNativeCamera()) return
+
+    setIsCapturingNativeCamera(true)
+    try {
+      const imageDataURL = await captureNativeCameraPhoto()
+      if (imageDataURL) handleCaptureImage(imageDataURL)
+    } catch (error) {
+      if (error instanceof CameraCaptureError) {
+        const toastOptions = error.info.canOpenSettings
+          ? {
+              action: {
+                label: t(msg("Open Settings")),
+                onClick: () => {
+                  void openNativeAppSettings()
+                },
+              },
+              duration: 10_000,
+            }
+          : undefined
+        toast.error(error.info.title, {
+          description: error.info.message,
+          ...toastOptions,
+        })
+      } else {
+        console.error("Native camera capture failed:", error)
+        toast.error(t(msg("Camera Error")), {
+          description: t(msg("Failed to access camera. Please try again.")),
+        })
+      }
+    } finally {
+      setIsCapturingNativeCamera(false)
+    }
+  }
+
   const handleCameraOpen = () => {
+    if (isNativePlatform()) {
+      void handleNativeCameraOpen()
+      return
+    }
+
     setIsCameraOpen(true)
   }
 
@@ -161,14 +227,48 @@ export default function HomeScreen() {
           <ChatFeedErrorBoundary>
             <ChatFeed
               sendMessage={
-                <div style={{ display: isCameraOpen() ? "none" : "block" }}>
-                  <SendMessage
-                    onCameraOpen={handleCameraOpen}
-                    onImageCapture={(handler) => {
-                      imageCaptureHandlerRef = handler
-                    }}
-                  />
-                </div>
+                <Switch>
+                  <Match when={activeGraph().status === "loading"}>
+                    <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                      <span>
+                        <T>Loading workspace…</T>
+                      </span>
+                    </div>
+                  </Match>
+                  <Match when={!activeGraph().ready}>
+                    <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                      <Eye class="h-4 w-4 shrink-0" />
+                      <span>
+                        <T>
+                          This workspace is unavailable. Switch to another
+                          Workspace to chat.
+                        </T>
+                      </span>
+                    </div>
+                  </Match>
+                  <Match when={!activeGraph().canWrite}>
+                    <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                      <Eye class="h-4 w-4 shrink-0" />
+                      <span>
+                        <T>
+                          This is a read-only workspace. Open Memories in the
+                          sidebar to browse it, or switch to one of your own
+                          Workspaces to chat.
+                        </T>
+                      </span>
+                    </div>
+                  </Match>
+                  <Match when={activeGraph().canWrite}>
+                    <div style={{ display: isCameraOpen() ? "none" : "block" }}>
+                      <SendMessage
+                        onCameraOpen={handleCameraOpen}
+                        onImageCapture={(handler) => {
+                          imageCaptureHandlerRef = handler
+                        }}
+                      />
+                    </div>
+                  </Match>
+                </Switch>
               }
             />
           </ChatFeedErrorBoundary>
@@ -181,13 +281,9 @@ export default function HomeScreen() {
         onCapture={handleCaptureImage}
       />
 
-      <TermsOfServiceDialog
-        open={showTOS}
-        onOpenChange={setShowTOS}
-        requiresAcceptance
-      />
+      <OnboardingConsentDialog open={showTOS} onOpenChange={setShowTOS} />
 
-      <FreeUsernamePrompt blocked={showTOS()} />
+      <FreeUsernamePrompt blocked={blockUsernamePrompt()} />
     </>
   )
 }

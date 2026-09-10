@@ -5,15 +5,41 @@ import { User } from "@/api/getUser"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { useModelPreferences } from "./useModelPreferences"
 
-const mocks = vi.hoisted(() => ({
-  userQuery: {
+const mocks = vi.hoisted(() => {
+  const userQueryState = {
     data: undefined as User | undefined,
     isLoading: true,
+    isPending: true,
     isError: false,
     error: null as Error | null,
-  },
-  updateUserPreferences: vi.fn(),
-}))
+    throwOnDataRead: false,
+  }
+
+  return {
+    userQueryState,
+    userQuery: {
+      get data() {
+        if (userQueryState.throwOnDataRead) {
+          throw new Error("pending data read")
+        }
+        return userQueryState.data
+      },
+      get isLoading() {
+        return userQueryState.isLoading
+      },
+      get isPending() {
+        return userQueryState.isPending
+      },
+      get isError() {
+        return userQueryState.isError
+      },
+      get error() {
+        return userQueryState.error
+      },
+    },
+    updateUserPreferences: vi.fn(),
+  }
+})
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -56,9 +82,6 @@ function makeUser(mainModel: string): User {
         googleSearch: true,
         readLinks: true,
       },
-      memory: {
-        shortTermMemoryCount: 7,
-      },
       reasoningEffort: "medium",
     },
   }
@@ -74,10 +97,12 @@ describe("useModelPreferences", () => {
         mutations: { retry: false },
       },
     })
-    mocks.userQuery.data = undefined
-    mocks.userQuery.isLoading = true
-    mocks.userQuery.isError = false
-    mocks.userQuery.error = null
+    mocks.userQueryState.data = undefined
+    mocks.userQueryState.isLoading = true
+    mocks.userQueryState.isPending = true
+    mocks.userQueryState.isError = false
+    mocks.userQueryState.error = null
+    mocks.userQueryState.throwOnDataRead = false
     mocks.updateUserPreferences.mockReset()
   })
 
@@ -109,19 +134,31 @@ describe("useModelPreferences", () => {
     expect(preferences().preferences.mainModel).toBe(
       DEFAULT_PREFERENCES.mainModel
     )
+    expect(preferences().preferences.mainModel).toBe("openai/gpt-5.6-luna")
+    expect(preferences().preferences.reasoningEffort).toBe("medium")
     expect(preferences().isLoading).toBe(true)
   })
 
+  it("does not read pending user profile data", () => {
+    mocks.userQueryState.throwOnDataRead = true
+
+    const preferences = renderPreferences()
+
+    expect(preferences().preferences).toBe(DEFAULT_PREFERENCES)
+    expect(preferences().preferences.mainModel).toBe("openai/gpt-5.6-luna")
+    expect(preferences().preferences.reasoningEffort).toBe("medium")
+  })
+
   it("keeps cached profile preferences while the user query refetches", () => {
-    mocks.userQuery.data = makeUser("openrouter/deepseek/deepseek-v3.2")
-    mocks.userQuery.isLoading = true
+    mocks.userQueryState.data = makeUser("openrouter/deepseek/deepseek-v3.2")
+    mocks.userQueryState.isLoading = true
+    mocks.userQueryState.isPending = false
 
     const preferences = renderPreferences()
 
     expect(preferences().preferences.mainModel).toBe(
       "openrouter/deepseek/deepseek-v3.2"
     )
-    expect(preferences().preferences.memory.shortTermMemoryCount).toBe(7)
     expect(preferences().preferences.reasoningEffort).toBe("medium")
     expect(preferences().isLoading).toBe(false)
   })

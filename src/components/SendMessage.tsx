@@ -1,17 +1,35 @@
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
+import { App } from "@capacitor/app"
+import {
+  activeGraphTargetMatches,
+  useActiveGraphState,
+  writableActiveGraphTarget,
+} from "@/hooks/useActiveGraph"
 import {
   AlertTriangle,
+  AtSign,
   AudioLines,
   Bot,
+  Brain,
   Camera,
+  Coins,
+  CornerDownRight,
   FileText,
+  GripVertical,
   Image,
   KeyRound,
+  Layers,
   Loader2,
   Mic,
+  Network,
   Paperclip,
+  Pencil,
+  PhoneCall,
   SendHorizonal,
+  Sparkles,
   Square,
+  Trash2,
   X,
 } from "lucide-solid"
 import {
@@ -30,15 +48,31 @@ import {
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
+import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
+import {
+  CHAT_COMMAND_CAPABILITY,
+  CHAT_QUEUE_REORDER_CAPABILITY,
+  type ChatSocketClient,
+  type ChatSocketEvent,
+  chatSocketRoutesAvailable,
+  listChatMessagesREST,
+  newClientMessageID,
+} from "@/api/chatSocket"
 import {
   type ArtifactPresentedEventData,
   cancelPrompt,
+  getPromptRequestContext,
   getStreamStatus,
   prompt,
+  type PromptContextMention,
   type PromptV2Content,
 } from "@/api/LLM"
-import { uploadFile, uploadImage } from "@/api/userContent"
+import { getSubscriptionTiers } from "@/api/subscriptions"
+import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
+import { ComposerMentionOverlay } from "@/components/ComposerMentionOverlay"
+import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
+import { ContextMentionText } from "@/components/ContextMentionText"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import { useTheme } from "@/components/theme-provider"
@@ -63,55 +97,193 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { msg, T, useT, Var } from "@/i18n"
 import { useLiveMode } from "@/contexts/LiveModeContext"
+import { DEFAULT_PREFERENCES } from "@/constants"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
+import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
+import { useFusionModels } from "@/hooks/useFusionModels"
+import { useFeature } from "@/hooks/useFeatures"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
-import { useConversationHistory } from "@/hooks/useConversationHistory"
+import {
+  type RollbackData,
+  useConversationHistory,
+} from "@/hooks/useConversationHistory"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import {
+  clearPendingAgentThread,
+  pendingAgentThread,
+} from "@/hooks/usePendingAgentThread"
+import { createChatAgentThread } from "@/api/chatAgents"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
-import { agentArtifactKeys } from "@/hooks/useAgentArtifacts"
+import {
+  agentArtifactKeys,
+  useAgentArtifactsInfinite,
+} from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
-import { evaluateAndroidSafetyFallback } from "@/lib/androidSafetyFallback"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
+import {
+  activeThreadChatTopicForGraph,
+  applyQueueMessageEvent,
+  chatHistoryToQueueState,
+  chatQueueKey,
+  type ChatQueueState,
+  MAIN_SESSION_ID,
+  planQueueMessage,
+  promptStatusComposerIntent,
+  promptStatusThreadWaiting,
+} from "@/lib/chatSocketBridge"
+import {
+  beginChatQueueEdit,
+  cancelChatQueueMessage,
+  type ChatQueueSocketAck,
+  claimChatQueueMessage,
+  editChatQueueMessage,
+  enqueueChatQueueMessage,
+  pauseChatQueue,
+  releaseChatQueueEdit,
+  renewChatQueueEdit,
+  reorderChatQueueMessage,
+  steerChatQueueMessage,
+} from "@/lib/chatQueueTransport"
 import { parseDittoLink } from "@/lib/ditto-links"
+import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { handleLineBoundaryKeyDown } from "@/lib/lineBoundaryKeys"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
+import { hasActiveModalRoot } from "@/lib/modal-accessibility"
+import {
+  keyboardShortcut,
+  registerableKeyboardShortcut,
+  shortcutAriaKeyShortcuts,
+} from "@/lib/keyboardShortcuts"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import {
   cn,
   isAudioFile,
+  isCsvFile,
+  isDocxFile,
   isImageFile,
   isMarkdownFile,
   isPDFFile,
   validateFileSizeCallback,
 } from "@/lib/utils"
+import {
+  DOCX_CONTENT_TYPE,
+  validateDocxFileAsync,
+  validateDocxFilename,
+} from "@/lib/docx"
 import { getModelIcon } from "@/lib/vendor-utils"
-import { RepoMentionPopover } from "@/components/RepoMentionPopover"
-import { useGitHubRepos } from "@/hooks/useGitHub"
+import {
+  type MentionOption,
+  RepoMentionPopover,
+} from "@/components/RepoMentionPopover"
+import { useComposioApps } from "@/hooks/useComposioApps"
+import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
+import { useGoogleStatus } from "@/hooks/useGoogleApps"
+import { useMCPServersList } from "@/hooks/useMCPServers"
+import type { MCPServer } from "@/api/mcpServers"
+import {
+  activeComposerContextMentions,
+  activeContextMentions,
+  appMentionToken,
+  artifactMentionToken,
+  type ComposerContextMention,
+  composerMentionDisplayToken,
+  fuzzyFileScore,
+  githubRepoMentionToken,
+  mcpServerMentionToken,
+  removeComposerMentionBeforeCaret,
+  serializeComposerMentions,
+} from "@/lib/contextMentions"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
 import {
+  getErrorMessage,
   getErrorStatus,
   getModerationBlockedCategories,
   getModerationBlockedPairID,
   hasErrorStatus,
+  isGeneratedOutputModerationBlock,
   isModerationBlockedError,
   isPaymentRequiredError,
-  ModerationBlockedError,
 } from "@/types/errors"
 import type { Model, Vendor } from "@/types/llm"
+
+declare global {
+  interface Window {
+    __dittoDesktopInitialComposerAutofocusDone?: boolean
+    __dittoComposerFocusLeaseUntil?: number
+  }
+}
+
+const COMPOSER_FOCUS_LEASE_MS = 5_000
+
+// Treat a recently typed desktop composer as the focus owner long enough for
+// lazy picker/query work or a transient remount to finish. Intentional focus
+// moves cancel the lease in the pointer/blur handlers below.
+const renewComposerFocusLease = () => {
+  window.__dittoComposerFocusLeaseUntil = Date.now() + COMPOSER_FOCUS_LEASE_MS
+}
+
+const clearComposerFocusLease = () => {
+  delete window.__dittoComposerFocusLeaseUntil
+}
+
+const hasComposerFocusLease = () =>
+  (window.__dittoComposerFocusLeaseUntil ?? 0) > Date.now()
+
+const QUEUE_AUTO_RUN_DELAY_MS = 1000
+const QUEUE_REORDER_COOLDOWN_MS = 3000
+const QUEUE_REORDER_HEARTBEAT_MS = 1000
+const QUEUE_DRAG_HOLD_DELAY_MS = 180
+const QUEUE_DRAG_MOVE_THRESHOLD_PX = 4
+const QUEUE_DRAG_SETTLE_MS = 200
+
+interface QueueDragRowLayout {
+  height: number
+  top: number
+}
+
+interface QueueDragLayout {
+  gap: number
+  rows: Record<string, QueueDragRowLayout>
+  sourceOrder: string[]
+}
+
+interface QueuePauseRequest {
+  messageID: string
+  promise: Promise<boolean>
+}
+
+export const queuedPromptMetadata = (
+  input: PromptV2Content[],
+  kgID: string,
+  skipMemories = false,
+  contextMentions: PromptContextMention[] = []
+) => ({
+  input,
+  // Explicitly persist the active workspace, including the empty Personal Main
+  // sentinel. Omitting main lets a reused queue shell inherit a stale company
+  // graph when the background worker reconstructs the prompt.
+  kgID,
+  requestContext: getPromptRequestContext(),
+  ...(skipMemories ? { skipMemories: true } : {}),
+  ...(contextMentions.length > 0 ? { contextMentions } : {}),
+})
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
 function formatBytes(bytes: number): string {
@@ -123,7 +295,11 @@ function formatBytes(bytes: number): string {
 type UploadedDocument = {
   url: string
   originalFilename: string
-  contentType: "application/pdf" | "text/markdown"
+  contentType:
+    | "application/pdf"
+    | "text/markdown"
+    | "text/csv"
+    | typeof DOCX_CONTENT_TYPE
 }
 
 type UploadedAudio = {
@@ -144,23 +320,191 @@ type UploadFailure = {
   message: string
 }
 
+class MessageEditDeletionError extends Error {
+  constructor(
+    message = "Couldn't update that message. The original is unchanged."
+  ) {
+    super(message)
+    this.name = "MessageEditDeletionError"
+  }
+}
+
+class WorkspaceChangedDuringSubmitError extends Error {
+  constructor() {
+    super(
+      "Workspace changed before the message was sent. Your draft was restored; review it and send again."
+    )
+    this.name = "WorkspaceChangedDuringSubmitError"
+  }
+}
+
 type ModelButtonState = "loading" | "error" | "ready"
 
 const LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS = 8_000
-
 function isMarkdownContentType(contentType: string): boolean {
   const normalized = contentType.trim().toLowerCase().split(";")[0] ?? ""
   return normalized === "text/markdown" || normalized === "text/x-markdown"
 }
 
-function documentContentTypeFor(
+// Returns the document content type to send as the attachment's `type`, or null
+// when the file is not a document at all.
+//
+// Returning null matters: this value becomes `metadata.input[].type` verbatim,
+// and the backend's PDF encoder base64s whatever bytes it downloads into a
+// `data:application/pdf` part WITHOUT sniffing them. Defaulting an unrecognized
+// file to "application/pdf" therefore ships a corrupt PDF that makes the
+// provider reject the ENTIRE turn, not just the attachment. Never guess PDF —
+// routeAttachmentFiles should have kept non-documents out of this lane, and if
+// one still arrives the caller surfaces an upload failure instead of lying.
+export function documentContentTypeFor(
   file: File,
   responseContentType: string
-): UploadedDocument["contentType"] {
+): UploadedDocument["contentType"] | null {
   if (isMarkdownContentType(responseContentType) || isMarkdownFile(file)) {
     return "text/markdown"
   }
-  return "application/pdf"
+  const normalizedResponseType =
+    responseContentType.trim().toLowerCase().split(";")[0] ?? ""
+  if (normalizedResponseType === "text/csv" || isCsvFile(file)) {
+    return "text/csv"
+  }
+  if (isDocxFile(file)) return DOCX_CONTENT_TYPE
+  if (normalizedResponseType === "application/pdf" || isPDFFile(file)) {
+    return "application/pdf"
+  }
+  return null
+}
+
+/** Which lane each picked file belongs in, plus why anything was rejected. */
+export type AttachmentRouting = {
+  images: File[]
+  documents: File[]
+  audios: File[]
+  /** Files of a kind Ditto never accepts (e.g. a .zip). */
+  unsupported: File[]
+  /** Supported kinds the SELECTED MODEL can't take. */
+  unsupportedImageCount: number
+  unsupportedDocumentCount: number
+  unsupportedAudioCount: number
+  /** .docx files rejected because the docx flag is off for this account. */
+  docxDisabledCount: number
+}
+
+export type AttachmentRoutingCapabilities = {
+  supportsImageInput: boolean
+  supportsFileInput: boolean
+  supportsAudioInput: boolean
+  docxEnabled: boolean
+}
+
+/**
+ * Routes picked files into lanes by their ACTUAL type.
+ *
+ * Every attachment entry point (file picker, drag-drop) must go through this.
+ * Routing on which control was used is unsafe: `<input accept>` is a hint, not
+ * a guarantee, and Android's system document picker ignores it outright — so
+ * the "document" picker hands back PNG screenshots. Those used to land in the
+ * document lane and get labeled application/pdf, which failed the whole turn.
+ *
+ * `onFileError` reports per-file problems (a malformed .docx name) as they're
+ * found; counts are returned so the caller can summarize the rest in one toast
+ * per category.
+ *
+ * Deliberately SYNCHRONOUS: attaching a file must not be deferred by a
+ * microtask. Deep .docx inspection is the only async check and lives in
+ * validateDocxDocuments, which callers invoke only when a .docx is present.
+ */
+export function routeAttachmentFiles(
+  files: File[],
+  capabilities: AttachmentRoutingCapabilities,
+  onFileError: (message: string) => void
+): AttachmentRouting {
+  const routing: AttachmentRouting = {
+    images: [],
+    documents: [],
+    audios: [],
+    unsupported: [],
+    unsupportedImageCount: 0,
+    unsupportedDocumentCount: 0,
+    unsupportedAudioCount: 0,
+    docxDisabledCount: 0,
+  }
+
+  for (const file of files) {
+    if (!validateFileSizeCallback(file)) continue
+
+    const wordFormatError = validateDocxFilename(file)
+    if (wordFormatError) {
+      onFileError(wordFormatError)
+      continue
+    }
+
+    // Images first: an image is an image no matter which control produced it.
+    if (isImageFile(file)) {
+      if (capabilities.supportsImageInput) routing.images.push(file)
+      else routing.unsupportedImageCount += 1
+      continue
+    }
+
+    if (
+      isPDFFile(file) ||
+      isMarkdownFile(file) ||
+      isCsvFile(file) ||
+      isDocxFile(file)
+    ) {
+      if (!capabilities.supportsFileInput) {
+        routing.unsupportedDocumentCount += 1
+        continue
+      }
+      // Gate the flag here so drag-drop can't bypass what the picker enforces.
+      if (isDocxFile(file) && !capabilities.docxEnabled) {
+        routing.docxDisabledCount += 1
+        continue
+      }
+      routing.documents.push(file)
+      continue
+    }
+
+    if (isAudioFile(file)) {
+      if (capabilities.supportsAudioInput) routing.audios.push(file)
+      else routing.unsupportedAudioCount += 1
+      continue
+    }
+
+    routing.unsupported.push(file)
+  }
+
+  return routing
+}
+
+/** True when `documents` contains a .docx needing async structural validation. */
+function needsDocxValidation(documents: File[]): boolean {
+  return documents.some(isDocxFile)
+}
+
+/**
+ * Drops .docx files that fail deep validation, reporting each. Call ONLY when
+ * needsDocxValidation is true — awaiting it unconditionally would defer every
+ * attachment by a microtask.
+ */
+async function validateDocxDocuments(
+  documents: File[],
+  onFileError: (message: string) => void
+): Promise<File[]> {
+  const valid: File[] = []
+  for (const file of documents) {
+    if (!isDocxFile(file)) {
+      valid.push(file)
+      continue
+    }
+    try {
+      await validateDocxFileAsync(file)
+      valid.push(file)
+    } catch (error) {
+      onFileError(getErrorMessage(error))
+    }
+  }
+  return valid
 }
 
 function formatMarkdownPasteFilename(date = new Date()): string {
@@ -283,16 +627,117 @@ function buildUploadFailureToast(failures: UploadFailure[]): string {
     : `${failures.length} files failed to upload: ${preview}`
 }
 
+function isInvalidAgentChatRequestError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return message.toLowerCase().includes("invalid agent chat request")
+}
+
+/** Max time to wait for the server to ack an enqueue before treating it failed. */
+const ENQUEUE_ACK_TIMEOUT_MS = 10_000
+
+const MEMORY_RECALL_STORAGE_KEY = "ditto-memory-recall"
+const MEMORY_RECALL_ON_MESSAGE = msg("Automatic memory recall is on")
+const MEMORY_RECALL_OFF_MESSAGE = msg(
+  "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"
+)
+
+function readMemoryRecallPreference(): boolean {
+  try {
+    return localStorage.getItem(MEMORY_RECALL_STORAGE_KEY) !== "off"
+  } catch {
+    return true
+  }
+}
+
+function writeMemoryRecallPreference(enabled: boolean): void {
+  try {
+    localStorage.setItem(MEMORY_RECALL_STORAGE_KEY, enabled ? "on" : "off")
+  } catch {
+    // The current page can still honor the preference when storage is blocked.
+  }
+}
+
+/**
+ * Resolve when the server ACKS an enqueue for `clientMessageID` (its `message`
+ * echo arrives), reject on a matching `error` frame or after a timeout. The
+ * socket's `enqueue` only reports that the frame was written locally — it never
+ * reflects a server-side rejection — so the composer waits on this before
+ * claiming success. Registered BEFORE the enqueue is sent so a fast echo isn't
+ * missed.
+ */
+function waitForEnqueueAck(
+  client: ChatSocketClient,
+  clientMessageID: string,
+  timeoutMs = ENQUEUE_ACK_TIMEOUT_MS
+): ChatQueueSocketAck {
+  let settled = false
+  let dispose: (() => void) | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const promise = new Promise<void>((resolve, reject) => {
+    const finish = (run: () => void) => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      dispose?.()
+      run()
+    }
+    timer = setTimeout(
+      () =>
+        finish(() =>
+          reject(new Error("Timed out waiting for the server to confirm."))
+        ),
+      timeoutMs
+    )
+    dispose = client.onEvent((event) => {
+      if (event.clientMessageID !== clientMessageID) return
+      if (event.type === "error") {
+        finish(() =>
+          reject(new Error(event.error || "The server rejected your message."))
+        )
+        return
+      }
+      if (event.type === "message") finish(resolve)
+    })
+  })
+
+  return {
+    promise,
+    cancel: () => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      dispose?.()
+    },
+  }
+}
+
 interface SendMessageProps {
   onCameraOpen: () => void
   onImageCapture: (handler: (imageDataURL: string) => void) => void
 }
 
 export default function SendMessage(props: SendMessageProps) {
+  const t = useT()
+  const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const queryClient = useQueryClient()
-  const [images, setImages] = createSignal<Array<string | File>>([])
-  const [documents, setDocuments] = createSignal<File[]>([])
-  const [audios, setAudios] = createSignal<File[]>([])
+  const activeGraph = useActiveGraphState()
+  const activeKgID = () => activeGraph().kgID
+  const composerWorkspaceLabel = () =>
+    activeGraph().label ||
+    (activeGraph().status === "main"
+      ? t(msg("Main memory"))
+      : activeGraph().alias)
+  const composerWriteBlockedReason = () => {
+    const graph = activeGraph()
+    if (graph.status === "loading") return t(msg("Workspace is still loading"))
+    if (graph.status === "missing") return t(msg("Workspace is unavailable"))
+    if (!graph.canWrite) return t(msg("Read-only workspace"))
+    return null
+  }
+  // images/documents/audios are provided by ComposeContext (not local signals)
+  // so a composer remount — e.g. LayoutSelector swapping Mobile/Desktop layouts
+  // on a viewport/scroll change — no longer discards pending attachments.
   const [isUploading, setIsUploading] = createSignal(false)
   // Store for upload progress - wrapped in { value: T | null } since stores can't be null at top level
   const [uploadProgressStore, setUploadProgressStore] = createStore<{
@@ -300,17 +745,82 @@ export default function SendMessage(props: SendMessageProps) {
   }>({ value: null })
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
+  const [memoryRecallEnabled, setMemoryRecallEnabled] = createSignal(
+    readMemoryRecallPreference()
+  )
+  const toggleMemoryRecall = () => {
+    const next = !memoryRecallEnabled()
+    setMemoryRecallEnabled(next)
+    writeMemoryRecallPreference(next)
+    toast.info(t(next ? MEMORY_RECALL_ON_MESSAGE : MEMORY_RECALL_OFF_MESSAGE))
+  }
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
     createSignal<HTMLElement | null>(null)
+  const openModelSwitch = (
+    entry: "inline" | "keyboard_shortcut",
+    returnFocusTo: HTMLElement | null
+  ) => {
+    track("settings", {
+      action: "view",
+      context: "model",
+      entry,
+    })
+    setModelSwitchReturnFocusTo(returnFocusTo)
+    setIsModelSwitchOpen(true)
+  }
+  const closeModelSwitch = () => {
+    setIsModelSwitchOpen(false)
+    const target = modelSwitchReturnFocusTo()
+    requestAnimationFrame(() => {
+      if (target?.isConnected) target.focus({ preventScroll: true })
+      setModelSwitchReturnFocusTo(null)
+    })
+  }
+  createHotkey(
+    () => registerableKeyboardShortcut("switch-model"),
+    () => {
+      if (isUploading() || isModelSwitchOpen()) return
+
+      const activeElement = document.activeElement
+      openModelSwitch(
+        "keyboard_shortcut",
+        activeElement instanceof HTMLElement ? activeElement : null
+      )
+    },
+    { ignoreInputs: false }
+  )
   const [isDragOver, setIsDragOver] = createSignal(false)
+  const [isInternalDragActive, setIsInternalDragActive] = createSignal(false)
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
   let submitInFlight = false
   let submitCancelled = false
+  const commandRollbackDataByTurnID = new Map<
+    string,
+    { agentID: string; graphID: string; data: RollbackData }
+  >()
+
+  const restoreComposerData = (data: RollbackData | null): boolean => {
+    if (!data) return false
+    setMessage(data.messageText)
+    setImages(data.images)
+    setDocuments(data.documents)
+    setAudios(data.audios)
+    return true
+  }
+
+  onCleanup(() => commandRollbackDataByTurnID.clear())
+
+  // Submission is a DOM event boundary. Capture the value the user can see at
+  // that boundary instead of trusting a draft signal that may still reflect a
+  // prior graph while Solid finishes a graph/new-chat transition.
+  const currentComposerMessage = () =>
+    textAreaRef?.isConnected ? textAreaRef.value : message()
   const liveMode = useLiveMode()
   const preferences = useModelPreferences()
+  const fusion = useFusionModels()
   const { enterKeyBehavior } = useEnterKeyBehavior()
   // Reactive model name — keep as primitive for proper SolidJS reactivity
   const currentModelName = () => {
@@ -320,12 +830,26 @@ export default function SendMessage(props: SendMessageProps) {
   const currentModelQuery = useLLMModelDetails(
     () => currentModelName() as Model | undefined
   )
-  const isCurrentModelLoading = createMemo(
-    () => currentModelQuery.isLoading || currentModelQuery.isPending
-  )
+  const isCurrentModelLoading = createMemo(() => currentModelQuery.isPending)
   const currentModelDetails = createMemo(() => {
-    if (isCurrentModelLoading() || currentModelQuery.isError) return undefined
+    if (currentModelQuery.isPending || currentModelQuery.isError)
+      return undefined
     return currentModelQuery.data
+  })
+  let lastMissingModelFallback = ""
+  createEffect(() => {
+    const modelName = currentModelName()
+    if (
+      !modelName ||
+      !currentModelQuery.isError ||
+      preferences.isPending ||
+      modelName === DEFAULT_PREFERENCES.mainModel ||
+      lastMissingModelFallback === modelName
+    ) {
+      return
+    }
+    lastMissingModelFallback = modelName
+    preferences.updatePreferences({ mainModel: DEFAULT_PREFERENCES.mainModel })
   })
   const currentModelButtonState = createMemo<ModelButtonState>(() => {
     if (preferences.isLoading) return "loading"
@@ -337,41 +861,122 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const currentModelLabel = createMemo(() => {
     const state = currentModelButtonState()
-    if (state === "loading") return "Loading model"
-    if (state === "error") return "Model failed to load"
-    return currentModelDetails()?.displayName ?? "Model"
+    if (state === "loading") return t(msg("Loading model"))
+    if (state === "error") return t(msg("Model failed to load"))
+    return currentModelDetails()?.displayName ?? t(msg("Model"))
   })
   const currentModelAriaLabel = createMemo(() => {
+    if (fusion.enabled() && fusion.count() > 0) {
+      return t(msg("Fusion mode: {{count}} models. Switch model"), {
+        count: fusion.count(),
+      })
+    }
     const state = currentModelButtonState()
-    if (state === "loading") return "Loading selected model"
-    if (state === "error") return "Selected model failed to load"
-    return `Switch model: ${currentModelLabel()}`
+    if (state === "loading") return t(msg("Loading selected model"))
+    if (state === "error") return t(msg("Selected model failed to load"))
+    return t(msg("Switch model: {{model}}"), { model: currentModelLabel() })
   })
   const currentModelTooltip = createMemo(() => {
+    if (fusion.enabled() && fusion.count() > 0) {
+      return t(msg("Fusing {{count}} models"), { count: fusion.count() })
+    }
     const state = currentModelButtonState()
-    if (state === "loading") return "Loading selected model"
-    if (state === "error") return "Model failed to load. Click to choose one"
-    return "Switch model"
+    if (state === "loading") return t(msg("Loading selected model"))
+    if (state === "error")
+      return t(msg("Model failed to load. Click to choose one"))
+    return t(msg("Switch model"))
+  })
+  // Fusion mode takes over the model button label when active with a selection.
+  const fusionActive = createMemo(() => fusion.enabled() && fusion.count() > 0)
+  const selectedModelIsTEE = createMemo(() => {
+    const model = currentModelDetails()
+    if (!model) return false
+    return (
+      model.catalogProvider === "chutes" ||
+      (model.catalogProvider === "gm" &&
+        model.modelFlavor === "Confidential") ||
+      /\bTEE\b/i.test(
+        [
+          model.name,
+          model.displayName,
+          model.modelFamilyDisplayName,
+          model.modelFlavor,
+        ].join(" ")
+      )
+    )
   })
   const supportsImageInput = createMemo(
-    () => (currentModelDetails()?.attachableImageCount ?? 0) > 0
+    () =>
+      !selectedModelIsTEE() &&
+      (currentModelDetails()?.attachableImageCount ?? 0) > 0
   )
+  // Older model payloads omit this optional count. Only an explicit zero means
+  // unsupported; absence preserves the legacy document attachment behavior.
+  const supportsFileInput = createMemo(() => {
+    const model = currentModelDetails()
+    return (
+      !!model &&
+      !selectedModelIsTEE() &&
+      (model.attachableFileCount === undefined || model.attachableFileCount > 0)
+    )
+  })
   const supportsAudioInput = createMemo(
-    () => (currentModelDetails()?.attachableAudioFiles ?? 0) > 0
+    () =>
+      !selectedModelIsTEE() &&
+      (currentModelDetails()?.attachableAudioFiles ?? 0) > 0
+  )
+  const teeAttachmentDisabledReason = createMemo(() =>
+    selectedModelIsTEE()
+      ? t(msg("{{model}} runs in a TEE and only supports text input"), {
+          model: currentModelLabel(),
+        })
+      : ""
   )
   const imageInputDisabledReason = createMemo(() => {
-    if (isUploading()) return "Uploading files..."
-    if (isCurrentModelLoading()) return "Loading selected model"
+    if (isUploading()) return t(msg("Uploading files..."))
+    if (isCurrentModelLoading()) return t(msg("Loading selected model"))
+    if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
     if (!supportsImageInput()) {
-      return `${currentModelLabel()} does not support image input`
+      return t(msg("{{model}} does not support image input"), {
+        model: currentModelLabel(),
+      })
+    }
+    return ""
+  })
+  const fileInputDisabledReason = createMemo(() => {
+    if (isUploading()) return t(msg("Uploading files..."))
+    if (isCurrentModelLoading()) return t(msg("Loading selected model"))
+    if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (!supportsFileInput()) {
+      return t(msg("{{model}} does not support file input"), {
+        model: currentModelLabel(),
+      })
     }
     return ""
   })
   const audioInputDisabledReason = createMemo(() => {
-    if (isUploading()) return "Uploading files..."
-    if (isCurrentModelLoading()) return "Loading selected model"
+    if (isUploading()) return t(msg("Uploading files..."))
+    if (isCurrentModelLoading()) return t(msg("Loading selected model"))
+    if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
     if (!supportsAudioInput()) {
-      return `${currentModelLabel()} does not support audio input`
+      return t(msg("{{model}} does not support audio input"), {
+        model: currentModelLabel(),
+      })
+    }
+    return ""
+  })
+  const mediaInputDisabledReason = createMemo(() => {
+    if (isUploading()) return t(msg("Uploading files..."))
+    if (isCurrentModelLoading()) return t(msg("Loading selected model"))
+    if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (
+      !supportsImageInput() &&
+      !supportsFileInput() &&
+      !supportsAudioInput()
+    ) {
+      return t(msg("{{model}} does not support attachments"), {
+        model: currentModelLabel(),
+      })
     }
     return ""
   })
@@ -387,15 +992,24 @@ export default function SendMessage(props: SendMessageProps) {
     toast.error(reason)
     return true
   }
+  const rejectUnsupportedFileInput = () => {
+    const reason = fileInputDisabledReason()
+    if (!reason) return false
+    toast.error(reason)
+    return true
+  }
   const { setMediaUrl } = useMediaViewer()
   const { effectiveTheme } = useTheme()
-  const { isMobile, isTablet, isIOS, isAndroid, isPWA, safeAreaBottom } =
+  const { isMobile, isTablet, isIOS, isAndroid, isMac, isPWA, safeAreaBottom } =
     getPlatformInfo()
-  const shouldUseAndroidSafetyFallback = () => isNativePlatform() && isAndroid
   const {
     setRollbackData,
     addOptimisticMessage,
     updateOptimisticResponse,
+    addPendingModerationResponse,
+    approvePendingModerationResponse,
+    revealPendingModerationResponse,
+    flagOptimisticInputForAndroidModeration,
     finalizeOptimisticMessage,
     rollbackOptimisticMessage,
     setImagePartial,
@@ -407,6 +1021,11 @@ export default function SendMessage(props: SendMessageProps) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    setTokenUsage,
+    isSessionStreaming,
+    isAnySessionStreaming,
+    startRemoteStream,
+    clearRemoteStream,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
   const { activeThreadId, setActiveThreadId } = useThreads()
@@ -421,6 +1040,18 @@ export default function SendMessage(props: SendMessageProps) {
     registerSubmitCallback,
     beforeSubmit,
     appendToMessage,
+    images,
+    setImages,
+    documents,
+    setDocuments,
+    audios,
+    setAudios,
+    editingMessage,
+    cancelMessageEdit,
+    finishMessageEdit,
+    setThreadWaiting,
+    isThreadWaiting,
+    isAnyThreadWaiting,
   } = useComposeContext()
   const modal = useModal()
   const openUsageTab = () => {
@@ -428,12 +1059,35 @@ export default function SendMessage(props: SendMessageProps) {
     requestSettings()
   }
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
+  const canUseThreadQueue = () => {
+    const uid = authUser()?.uid
+    const graph = activeGraph()
+    return !!uid && graph.ready && graph.canWrite
+  }
+  const queueUnavailableReason = () => {
+    const uid = authUser()?.uid
+    const graph = activeGraph()
+    if (!uid || !graph.ready || graph.canWrite) {
+      return null
+    }
+    return t(msg("Queue controls require edit access to this workspace"))
+  }
+  const requireQueueWriteTarget = () => {
+    if (canUseThreadQueue()) return true
+    toast.error(t(msg("Queue controls require edit access to this workspace.")))
+    return false
+  }
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
+  const [paymentErrorDataUpdatedAt, setPaymentErrorDataUpdatedAt] =
+    createSignal<number | null>(null)
   const { gate, isSimulator } = useSimulatorGate()
-  const { info: cameraInfo } = useCameraAvailability()
-  const hasCamera = () => cameraInfo().hasCamera
   const isNativeApp = isNativePlatform()
+  const { info: cameraInfo } = useCameraAvailability()
+  const hasCamera = () => isNativeApp || cameraInfo().hasCamera
+  const { hasAudioInput: hasDetectedAudioInput } = useAudioInputAvailability()
+  const hasAudioInput = () => isNativeApp || hasDetectedAudioInput()
+  const shouldUseCompactMediaControls = isNativeApp || isMobile || isTablet
   const isPhoneComposer = createMemo(() => isMobile && !isTablet)
   const shouldAdaptPhoneModelButton = createMemo(
     () => isPhoneComposer() && (isIOS || isAndroid)
@@ -445,49 +1099,447 @@ export default function SendMessage(props: SendMessageProps) {
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
   const { ensureAIDataConsent } = useAIDataConsent()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
-  const hasOpenRouterBYOK = () =>
-    user.isLoading ? false : !!user.data?.openRouterKey?.enabled
-  const showSalesPitch = createMemo(() => {
-    if (hasOpenRouterBYOK()) return false
-    return (
-      paymentError() ||
-      (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
-    )
+  const currentModelProvider = createMemo(() =>
+    (
+      currentModelDetails()?.catalogProvider ??
+      currentModelDetails()?.provider ??
+      ""
+    ).toLowerCase()
+  )
+  const selectedModelBYOKEnabled = createMemo(() => {
+    if (user.isPending) return false
+    switch (currentModelProvider()) {
+      case "openrouter":
+        return !!user.data?.openRouterKey?.enabled
+      case "gm":
+        return !!user.data?.gmKey?.enabled
+      case "openai":
+        return !!user.data?.openAIKey?.enabled
+      case "anthropic":
+        return !!user.data?.claudeKey?.enabled
+      case "chutes":
+        return !!user.data?.chutesKey?.enabled
+      case "engy":
+        return !!user.data?.engyKey?.enabled
+      case "google-ai":
+        return !!user.data?.googleAIKey?.enabled
+      default:
+        return false
+    }
   })
+  const userBalance = createMemo(() =>
+    user.isPending ? undefined : user.data?.balance
+  )
+  createEffect(() => {
+    if (!paymentError()) return
+
+    const dataUpdatedAt = user.dataUpdatedAt ?? 0
+    const paymentErrorAt = paymentErrorDataUpdatedAt()
+    if (
+      paymentErrorAt !== null &&
+      dataUpdatedAt > paymentErrorAt &&
+      (userBalance() ?? 0) > 0
+    ) {
+      setPaymentError(false)
+      setPaymentErrorDataUpdatedAt(null)
+    }
+  })
+
+  const showSalesPitch = createMemo(() => {
+    if (selectedModelBYOKEnabled()) return false
+    return paymentError() || (userBalance() ?? 1_000_000_000) <= 0
+  })
+
+  // Subscription tiers — only needed to know whether plan management is useful.
+  // The depleted-balance recovery path should lead with credits, not a forced
+  // subscription upgrade. Public endpoint; gate the fetch on the sales pitch
+  // actually being visible.
+  const tiersQuery = useQuery(() => ({
+    queryKey: ["subscriptionTiers"],
+    queryFn: getSubscriptionTiers,
+    staleTime: 5 * 60 * 1000,
+    enabled: showSalesPitch(),
+  }))
+  // Highest available paid tier. Defaults to Infinity while loading/unknown so
+  // the upgrade CTA shows by default rather than being hidden prematurely.
+  const maxPlanTier = createMemo(() => {
+    // `enabled: showSalesPitch()` keeps this query in status:"pending" /
+    // fetchStatus:"idle" whenever the sales pitch is hidden (isLoading is FALSE
+    // but .data is undefined). This memo is eager, so it runs during the
+    // composer's setup on every New Chat mount; an isLoading-only guard let the
+    // idle-pending `.data` read suspend the app-root <Suspense> and remount the
+    // whole shell (incl. the composer/textarea). Guard with isPending. (#1845)
+    if (tiersQuery.isPending || tiersQuery.status !== "success")
+      return Number.POSITIVE_INFINITY
+    const tiers = tiersQuery.data?.tiers ?? []
+    if (tiers.length === 0) return Number.POSITIVE_INFINITY
+    return Math.max(...tiers.map((tier) => tier.planTier))
+  })
+  const currentPlanTier = createMemo(() =>
+    user.isPending ? 0 : effectivePlanTier(user.data)
+  )
+  // Hide plan changes once the user is already on the highest tier.
+  const showUpgradeCta = createMemo(() => currentPlanTier() < maxPlanTier())
+
+  const handleChangeSubscription = () => openUsageTab()
+  const handleAddApiKey = () => openUsageTab()
+  const handleBuyTokens = () => {
+    // Credit purchases route through Usage so web users can choose an amount and
+    // native builds can stay on the platform billing surface.
+    openUsageTab()
+  }
+
   const pendingFocusTimeouts = new Set<number>()
+  let pendingMentionFocusFrame: number | null = null
   const [isTextareaFocused, setIsTextareaFocused] = createSignal(false)
 
-  // @ repo mention popover state
+  const scheduleMentionTextareaFocus = (
+    options: { force?: boolean; caretPosition?: number } = {}
+  ) => {
+    const shouldRestoreFocus =
+      options.force || document.activeElement === textAreaRef
+    if (!shouldRestoreFocus || document.visibilityState === "hidden") return
+
+    if (pendingMentionFocusFrame !== null) {
+      cancelAnimationFrame(pendingMentionFocusFrame)
+    }
+
+    pendingMentionFocusFrame = requestAnimationFrame(() => {
+      pendingMentionFocusFrame = null
+      const textarea = textAreaRef
+      if (!canFocusTextareaNode(textarea)) return
+
+      if (document.activeElement !== textarea) {
+        textarea.focus({ preventScroll: true })
+      }
+
+      if (
+        typeof options.caretPosition === "number" &&
+        document.activeElement === textarea
+      ) {
+        textarea.setSelectionRange(options.caretPosition, options.caretPosition)
+      }
+    })
+  }
+
+  // Unified @ mention popover state. Every source query stays lazy until the
+  // user starts a mention, so the always-mounted composer never pays for app,
+  // MCP, or GitHub discovery during ordinary typing.
   const [mentionActive, setMentionActive] = createSignal(false)
   const [mentionQuery, setMentionQuery] = createSignal("")
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
-  const githubRepos = useGitHubRepos({ enabled: mentionActive })
-  const mentionRepos = createMemo(() =>
-    githubRepos.isLoading ? [] : (githubRepos.data ?? [])
+  const [mentionOpenedFromMenu, setMentionOpenedFromMenu] = createSignal(false)
+  const [composerMentions, setComposerMentions] = createSignal<
+    ComposerContextMention[]
+  >([])
+  const [composerScrollTop, setComposerScrollTop] = createSignal(0)
+  const mentionFiles = useAgentArtifactsInfinite(
+    () => activeThreadId() ?? MAIN_SESSION_ID,
+    () => ({ compact: true }),
+    () => 100,
+    { enabled: () => mentionActive() && !pendingAgentThread() }
   )
+  // Fetch the catalog once into the existing scoped cache, never per keystroke.
+  createEffect(() => {
+    if (
+      mentionActive() &&
+      !pendingAgentThread() &&
+      mentionFiles.status === "success" &&
+      mentionFiles.hasNextPage &&
+      !mentionFiles.isFetching &&
+      !mentionFiles.isFetchNextPageError
+    ) {
+      void mentionFiles.fetchNextPage()
+    }
+  })
+  const githubRepos = useGitHubRepos({ enabled: mentionActive })
+  const githubStatus = useGitHubStatus({ enabled: mentionActive })
+  const googleStatus = useGoogleStatus({ enabled: mentionActive })
+  const mcpServers = useMCPServersList(mentionActive)
+  const composioApps = useComposioApps(() => ({
+    enabled: mentionActive(),
+    status: "connected",
+    limit: 100,
+  }))
+  // `enabled: mentionActive` keeps this query in status:"pending" /
+  // fetchStatus:"idle" until the user types "@" (isLoading FALSE, .data
+  // undefined). This memo is eager and runs during the composer's setup on
+  // every New Chat mount, so an isLoading-only guard let the idle-pending
+  // `.data` read suspend the app-root <Suspense> and remount the shell. Guard
+  // with isPending. (#1845)
+  let retainedMentionScope = ""
+  let retainedMentionItems: MentionOption[] = []
+  const mentionItems = createMemo<MentionOption[]>(() => {
+    const scope = `${authUser()?.uid ?? ""}\0${activeGraph().kgID}\0${
+      activeThreadId() ?? MAIN_SESSION_ID
+    }`
+    if (!mentionActive()) {
+      if (retainedMentionScope !== scope) {
+        retainedMentionScope = scope
+        retainedMentionItems = []
+      }
+      return retainedMentionItems
+    }
 
-  const mentionFiltered = createMemo(() => {
-    const allRepos = mentionRepos()
-    const q = mentionQuery().toLowerCase()
-    if (!q) return allRepos.slice(0, 8)
-    return allRepos
-      .filter(
-        (r) =>
-          r.name.toLowerCase().includes(q) ||
-          r.fullName.toLowerCase().includes(q)
-      )
-      .slice(0, 8)
+    const nativeGitHubConnected =
+      githubStatus.status === "success" && !!githubStatus.data?.connected
+    const connectedApps =
+      composioApps.status !== "success"
+        ? []
+        : composioApps.data.pages
+            .flatMap((page) => page.apps)
+            .filter((app) => app.connectionStatus === "connected")
+            .filter(
+              (app) =>
+                app.slug.toLowerCase() !== "github" || !nativeGitHubConnected
+            )
+            .map((app) => {
+              const token = appMentionToken(app.slug)
+              return {
+                key: `app:${app.slug}`,
+                kind: "app" as const,
+                label: app.name,
+                detail: app.description.trim() || "Connected app",
+                token,
+                iconUrl: app.iconUrl,
+                contextMention: {
+                  type: "app" as const,
+                  id: app.slug,
+                  token,
+                },
+              }
+            })
+    const githubApp: MentionOption[] = nativeGitHubConnected
+      ? [
+          {
+            key: "app:github",
+            kind: "app",
+            label: "GitHub",
+            detail: "Repositories, issues, and pull requests",
+            token: appMentionToken("github"),
+            iconKind: "github",
+            contextMention: {
+              type: "app",
+              id: "github",
+              token: appMentionToken("github"),
+            },
+          },
+        ]
+      : []
+    const googleWorkspaceConnected =
+      googleStatus.status === "success" && !!googleStatus.data?.isConnected
+    const googleWorkspaceApp: MentionOption[] = googleWorkspaceConnected
+      ? [
+          {
+            key: "app:google-workspace",
+            kind: "app",
+            label: "Google Workspace",
+            detail:
+              "Legacy Gmail, Drive, Calendar, Docs, and Sheets connection",
+            token: appMentionToken("google-workspace"),
+            iconKind: "google",
+            contextMention: {
+              type: "app",
+              id: "google-workspace",
+              token: appMentionToken("google-workspace"),
+            },
+          },
+        ]
+      : []
+    const apps = [...githubApp, ...googleWorkspaceApp, ...connectedApps]
+    // React to successful cache revisions without reading Solid Query's data
+    // resource under the app-root Suspense owner.
+    void mcpServers.dataUpdatedAt
+    const cachedMCPServers =
+      mcpServers.status !== "success"
+        ? []
+        : (queryClient.getQueryData<{ servers: MCPServer[] }>([
+            "mcpServers",
+            authUser()?.uid,
+          ])?.servers ?? [])
+    const servers = cachedMCPServers
+      .filter((server) => server.enabled)
+      .map((server) => {
+        const token = mcpServerMentionToken(server.name, server.id)
+        return {
+          key: `mcp:${server.id}`,
+          kind: "mcp_server" as const,
+          label: server.name,
+          detail: server.description?.trim() || "Connected MCP server",
+          token,
+          contextMention: {
+            type: "mcp_server" as const,
+            id: server.id,
+            token,
+          },
+        }
+      })
+    const repos =
+      githubRepos.isPending || githubRepos.status !== "success"
+        ? []
+        : (githubRepos.data ?? []).map((repo) => {
+            const token = githubRepoMentionToken(repo.fullName)
+            return {
+              key: `repo:${repo.id}`,
+              kind: "repository" as const,
+              label: repo.name,
+              displayLabel: repo.fullName,
+              detail:
+                repo.description.trim() ||
+                repo.fullName.split("/")[0] ||
+                "GitHub repository",
+              token,
+              iconUrl: repo.ownerAvatarUrl,
+              iconKind: "github" as const,
+              private: repo.private,
+              trailing: repo.language || undefined,
+              contextMention: {
+                type: "github_repo" as const,
+                id: repo.fullName,
+                token,
+              },
+            }
+          })
+    const files: MentionOption[] =
+      mentionFiles.status !== "success" || pendingAgentThread()
+        ? []
+        : mentionFiles.data.pages
+            .flatMap((page) => page.items)
+            .filter(
+              (file) =>
+                file.artifactType !== "bookmark" &&
+                file.artifactType !== "memory"
+            )
+            .map((file) => {
+              const token = artifactMentionToken(file.path, file.id)
+              return {
+                key: `artifact:${file.id}`,
+                kind: "artifact",
+                label: file.title || file.path,
+                displayLabel: file.path,
+                detail: file.path,
+                token,
+                trailing: file.fileType,
+                contextMention: { type: "artifact", id: file.id, token },
+              }
+            })
+    retainedMentionScope = scope
+    retainedMentionItems = [...files, ...apps, ...servers, ...repos]
+    return retainedMentionItems
   })
 
-  const handleMentionSelect = (repo: { fullName: string; htmlUrl: string }) => {
+  const mentionFiltered = createMemo(() => {
+    const q = mentionQuery().trim().toLowerCase()
+    const matches = (item: MentionOption) =>
+      !q ||
+      item.label.toLowerCase().includes(q) ||
+      item.detail.toLowerCase().includes(q) ||
+      item.token.slice(1).toLowerCase().includes(q)
+    const maxPerGroup = q ? 6 : 4
+    const kinds: MentionOption["kind"][] = [
+      "artifact",
+      "app",
+      "mcp_server",
+      "repository",
+    ]
+    return kinds.flatMap((kind) =>
+      mentionItems()
+        .filter(
+          (item) =>
+            item.kind === kind &&
+            (kind === "artifact"
+              ? Number.isFinite(
+                  fuzzyFileScore(q, `${item.label} ${item.detail}`)
+                )
+              : matches(item))
+        )
+        .sort((a, b) =>
+          kind === "artifact"
+            ? fuzzyFileScore(q, `${a.label} ${a.detail}`) -
+              fuzzyFileScore(q, `${b.label} ${b.detail}`)
+            : 0
+        )
+        .slice(0, maxPerGroup)
+    )
+  })
+
+  const contextMentionsForMessage = (value: string) => {
+    const selected = activeComposerContextMentions(
+      value,
+      composerMentions()
+    ).map(({ mention }) => mention)
+    const raw = activeContextMentions(
+      value,
+      mentionItems().flatMap((item) =>
+        item.contextMention ? [item.contextMention] : []
+      )
+    )
+    const seen = new Set<string>()
+    return [...selected, ...raw].filter((mention) => {
+      const key = `${mention.type}\0${mention.id}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+  }
+
+  const transportMessage = (value: string) =>
+    serializeComposerMentions(value, composerMentions())
+
+  const handleMentionSelect = (item: MentionOption) => {
     const msg = message()
     const start = mentionStartPos()
     const before = msg.slice(0, start)
-    const after = msg.slice(start + mentionQuery().length + 1) // +1 for @
-    setMessage(before + "@" + repo.fullName + after) // Remove the extra " "
+    const replacementLength = mentionOpenedFromMenu()
+      ? 0
+      : mentionQuery().length + 1 // +1 for @
+    const after = msg.slice(start + replacementLength)
+    const insertedToken = item.contextMention
+      ? composerMentionDisplayToken(item.displayLabel ?? item.label)
+      : item.token
+    const trailingSpace = item.contextMention && !/^\s/.test(after) ? " " : ""
+    const nextMessage = before + insertedToken + trailingSpace + after
+    const caretPosition =
+      before.length + insertedToken.length + trailingSpace.length
+    if (item.contextMention) {
+      setComposerMentions((current) => [
+        ...current.filter(
+          ({ mention }) =>
+            mention.type !== item.contextMention!.type ||
+            mention.id !== item.contextMention!.id
+        ),
+        {
+          mention: item.contextMention!,
+          displayToken: insertedToken,
+          iconUrl: item.iconUrl,
+          iconKind: item.iconKind,
+        },
+      ])
+    }
+    setMessage(nextMessage)
     setMentionActive(false)
     setMentionQuery("")
+    setMentionOpenedFromMenu(false)
+    scheduleMentionTextareaFocus({ force: true, caretPosition })
+  }
+
+  const openMobileMentionMenu = () => {
+    const caretPosition = textAreaRef?.selectionStart ?? message().length
+    clearComposerFocusLease()
+    setMentionStartPos(caretPosition)
+    setMentionQuery("")
+    setMentionIndex(0)
+    setMentionOpenedFromMenu(true)
+    setMentionActive(true)
+    textAreaRef?.blur()
+  }
+
+  const closeMobileMentionMenu = () => {
+    setMentionActive(false)
+    setMentionQuery("")
+    setMentionIndex(0)
+    setMentionOpenedFromMenu(false)
   }
 
   const handleArtifactPresented = (data: ArtifactPresentedEventData) => {
@@ -570,15 +1622,950 @@ export default function SendMessage(props: SendMessageProps) {
 
   // Track if THIS device has an active SSE stream
   // Different from isWaitingForResponse which is UI state (loading indicator)
+  // (distinct-boolean-states doctrine: local SSE ownership vs UI busy state)
   // Query polling should continue when !isLocalStreamActive (other device may be streaming)
   const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false)
-  // Check stream status using query with placeholder data (non-blocking)
-  // Only disabled when THIS device is streaming (has SSE connection)
-  // Other devices need to keep polling to detect stream completion
+  const [localStreamAgentID, setLocalStreamAgentID] = createSignal<
+    string | null
+  >(null)
+  const startLocalPromptStream = (agentID: string) => {
+    setLocalStreamAgentID(agentID)
+    setIsLocalStreamActive(true)
+  }
+  const clearLocalPromptStream = () => {
+    const agentID = localStreamAgentID()
+    if (agentID) setThreadWaiting(agentID, false)
+    setIsLocalStreamActive(false)
+    setLocalStreamAgentID(null)
+  }
+
+  // Realtime channel for cross-device prompt status. While the socket is OPEN
+  // the server pushes prompt.status frames and the 4s poll below stays
+  // disabled; on degraded/connecting/idle sockets the poll is the fallback.
+  const chatSocket = useChatSocket()
+  const socketHealthy = () => chatSocket.status() === "open"
+  const usesBackendQueueScheduler = () =>
+    chatSocket.supports(CHAT_COMMAND_CAPABILITY)
+
+  // The active thread == the active "agent" for queue purposes. The chatQueue
+  // cache and the thread topic are both keyed by this id ("main" for default).
+  const activeAgentId = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+  // Visible-agent streaming drives the composer queue decision. Keep this
+  // scoped to the active agent: stale/background waiting flags must not turn an
+  // idle visible composer into Queue mode.
+  const isActiveAgentStreamingForQueueing = createMemo(
+    () =>
+      canUseThreadQueue() &&
+      (isThreadWaiting(activeAgentId()) ||
+        (isLocalStreamActive() && localStreamAgentID() === activeAgentId()) ||
+        isSessionStreaming(activeAgentId()))
+  )
+  // Visible-agent streaming drives only visible affordances: Stop, the typing
+  // placeholder, and whether THIS visible queue may auto-run. A different agent
+  // can be busy without making the current composer look like it is typing.
+  const isVisibleAgentStreaming = createMemo(
+    () =>
+      isActiveAgentStreamingForQueueing() ||
+      (isWaitingForResponse() &&
+        !isAnyThreadWaiting() &&
+        localStreamAgentID() === null)
+  )
+  // Queue routing is app-wide: a concrete local/remote stream in any agent
+  // serializes new sends into the visible agent's queue. Do not use the legacy
+  // global waiting flags here; those event-latched values can outlive a stream
+  // and previously left idle composers stuck in Queue mode.
+  const isAnyPromptBusyForQueueing = createMemo(
+    () =>
+      canUseThreadQueue() &&
+      (isActiveAgentStreamingForQueueing() ||
+        isLocalStreamActive() ||
+        isAnySessionStreaming())
+  )
+  const composerHasText = () => message().trim().length > 0
+
+  // Latches true once we know the active agent has a queue, so the fetch gate
+  // can keep the panel alive between turns even if the socket briefly degrades.
+  // Updated from the query data below (kept as a signal to avoid a TDZ cycle
+  // with chatQueueQuery's own enable gate).
+  const [hasKnownQueue, setHasKnownQueue] = createSignal(false)
+
+  // Per-agent queued/running messages, seeded from the REST chat-messages GET
+  // and then patched in place by the ChatSocketProvider queue reducers (both
+  // write chatQueueKey(graphID, agentID)). Enable is RELAXED from the streaming-only gate
+  // (#1845 starved the cache): a backlog can outlive the running turn, so keep
+  // it visible BETWEEN turns. Fetch whenever the socket is healthy, while the
+  // any prompt is busy, or once a queue is already known — so the visible
+  // agent's panel can receive follow-ups while another agent is responding and
+  // doesn't vanish the moment a turn finishes.
+  const chatQueueQuery = useQuery(() => ({
+    queryKey: chatQueueKey(activeGraph().kgID, activeAgentId()),
+    queryFn: () =>
+      listChatMessagesREST(activeAgentId(), activeGraph().kgID).then(
+        (history) => chatHistoryToQueueState(activeAgentId(), history)
+      ),
+    enabled:
+      !!authUser()?.uid &&
+      activeGraph().ready &&
+      chatSocketRoutesAvailable() &&
+      (usesBackendQueueScheduler() ||
+        socketHealthy() ||
+        isAnyPromptBusyForQueueing() ||
+        hasKnownQueue()),
+    refetchOnWindowFocus: false,
+    retry: false,
+  }))
+  const activeQueueState = createMemo<ChatQueueState | undefined>(() => {
+    if (
+      chatQueueQuery.isLoading ||
+      chatQueueQuery.isPending ||
+      chatQueueQuery.status !== "success"
+    ) {
+      return undefined
+    }
+    const state = chatQueueQuery.data
+    if (!state) return undefined
+
+    // Solid Query can briefly expose a previous successful queue snapshot while
+    // the active thread key changes. Never let another agent's queue drive this
+    // visible composer's Queue/Send decision.
+    if (state.agentID && state.agentID !== activeAgentId()) return undefined
+    return state
+  })
+  const queueRowIDs = (row: ChatSocketEvent): string[] =>
+    [row.id, row.messageID, row.clientMessageID].filter(
+      (id): id is string => typeof id === "string" && id.length > 0
+    )
+  const queueRowID = (row: ChatSocketEvent) => queueRowIDs(row)[0] ?? ""
+  const queueRowMatchesID = (row: ChatSocketEvent, id: string) =>
+    !!id && queueRowIDs(row).includes(id)
+  const queueRowsMatch = (a: ChatSocketEvent, b: ChatSocketEvent) => {
+    const aIDs = queueRowIDs(a)
+    if (aIDs.length === 0) return false
+    return aIDs.some((id) => queueRowMatchesID(b, id))
+  }
+  const queueRowHasTrackedID = (
+    row: ChatSocketEvent,
+    trackedIDs: readonly string[]
+  ) => {
+    const rowIDs = queueRowIDs(row)
+    return rowIDs.some((id) => trackedIDs.includes(id))
+  }
+  const queueRowSequence = (row: ChatSocketEvent) => {
+    const sequence = row.sequence || row.seq
+    return Number.isFinite(sequence) && sequence > 0
+      ? sequence
+      : Number.POSITIVE_INFINITY
+  }
+  const queueRowTimestamp = (value: string) => {
+    const timestamp = Date.parse(value)
+    return Number.isFinite(timestamp) ? timestamp : Number.POSITIVE_INFINITY
+  }
+  const compareQueueOrderValue = (a: number, b: number) =>
+    a === b ? 0 : a < b ? -1 : 1
+  const compareQueueRows = (a: ChatSocketEvent, b: ChatSocketEvent) => {
+    const sequenceDelta = compareQueueOrderValue(
+      queueRowSequence(a),
+      queueRowSequence(b)
+    )
+    if (sequenceDelta !== 0) return sequenceDelta
+
+    const createdDelta = compareQueueOrderValue(
+      queueRowTimestamp(a.createdAt),
+      queueRowTimestamp(b.createdAt)
+    )
+    if (createdDelta !== 0) return createdDelta
+
+    return compareQueueOrderValue(
+      queueRowTimestamp(a.updatedAt),
+      queueRowTimestamp(b.updatedAt)
+    )
+  }
+  type QueueMessageRef = { agentID: string; id: string }
+  const [locallyRunningQueueMessageRefs, setLocallyRunningQueueMessageRefs] =
+    createSignal<QueueMessageRef[]>([])
+  const [
+    locallyCompletedQueueMessageRefs,
+    setLocallyCompletedQueueMessageRefs,
+  ] = createSignal<QueueMessageRef[]>([])
+  const [
+    autoRunAttemptedQueueMessageRefs,
+    setAutoRunAttemptedQueueMessageRefs,
+  ] = createSignal<QueueMessageRef[]>([])
+  const [queueAutoRunArmed, setQueueAutoRunArmed] = createSignal(false)
+  let queueAutoRunTimer: ReturnType<typeof setTimeout> | null = null
+  const queueRefIDsForAgent = (
+    refs: readonly QueueMessageRef[],
+    agentID: string
+  ) => refs.filter((ref) => ref.agentID === agentID).map((ref) => ref.id)
+  const addQueueRefs = (
+    setRefs: typeof setLocallyRunningQueueMessageRefs,
+    agentID: string,
+    nextIDs: readonly string[]
+  ) => {
+    if (nextIDs.length === 0) return
+    setRefs((refs) => {
+      const merged = [...refs]
+      let changed = false
+      for (const id of nextIDs) {
+        if (merged.some((ref) => ref.agentID === agentID && ref.id === id)) {
+          continue
+        }
+        merged.push({ agentID, id })
+        changed = true
+      }
+      return changed ? merged : refs
+    })
+  }
+  const removeQueueRefs = (
+    setRefs: typeof setLocallyRunningQueueMessageRefs,
+    agentID: string,
+    removeIDs: readonly string[]
+  ) => {
+    if (removeIDs.length === 0) return
+    setRefs((refs) =>
+      refs.some((ref) => ref.agentID === agentID && removeIDs.includes(ref.id))
+        ? refs.filter(
+            (ref) => ref.agentID !== agentID || !removeIDs.includes(ref.id)
+          )
+        : refs
+    )
+  }
+  const queueRowAgentID = (row: ChatSocketEvent, fallback = activeAgentId()) =>
+    row.agentID || fallback
+  const markQueueRowLocallyRunning = (
+    row: ChatSocketEvent,
+    agentID = queueRowAgentID(row)
+  ) => {
+    addQueueRefs(setLocallyRunningQueueMessageRefs, agentID, queueRowIDs(row))
+  }
+  const unmarkQueueRowLocallyRunning = (
+    row: ChatSocketEvent,
+    agentID = queueRowAgentID(row)
+  ) => {
+    removeQueueRefs(
+      setLocallyRunningQueueMessageRefs,
+      agentID,
+      queueRowIDs(row)
+    )
+  }
+  const markQueueRowLocallyCompleted = (
+    row: ChatSocketEvent,
+    agentID = queueRowAgentID(row)
+  ) => {
+    addQueueRefs(setLocallyCompletedQueueMessageRefs, agentID, queueRowIDs(row))
+  }
+  const markQueueRowAutoRunAttempted = (
+    row: ChatSocketEvent,
+    agentID = queueRowAgentID(row)
+  ) => {
+    addQueueRefs(setAutoRunAttemptedQueueMessageRefs, agentID, queueRowIDs(row))
+  }
+  const isQueueRowAutoRunAttempted = (row: ChatSocketEvent) =>
+    queueRowHasTrackedID(
+      row,
+      queueRefIDsForAgent(
+        autoRunAttemptedQueueMessageRefs(),
+        queueRowAgentID(row)
+      )
+    )
+  const clearQueueAutoRunTimer = () => {
+    if (queueAutoRunTimer === null) return
+    clearTimeout(queueAutoRunTimer)
+    queueAutoRunTimer = null
+  }
+  const activeLocallyRunningQueueMessageIDs = createMemo(() =>
+    queueRefIDsForAgent(locallyRunningQueueMessageRefs(), activeAgentId())
+  )
+  const activeLocallyCompletedQueueMessageIDs = createMemo(() =>
+    queueRefIDsForAgent(locallyCompletedQueueMessageRefs(), activeAgentId())
+  )
+  const activeQueuedMessages = createMemo(() => {
+    const locallyRunningIDs = activeLocallyRunningQueueMessageIDs()
+    const locallyCompletedIDs = activeLocallyCompletedQueueMessageIDs()
+    return (activeQueueState()?.items ?? [])
+      .filter(
+        (item) =>
+          item.status === "queued" &&
+          !queueRowHasTrackedID(item, locallyRunningIDs) &&
+          !queueRowHasTrackedID(item, locallyCompletedIDs)
+      )
+      .slice()
+      .sort(compareQueueRows)
+  })
+  const activeQueuedCount = createMemo(() => activeQueuedMessages().length)
+  const [queueDragOrder, setQueueDragOrder] = createSignal<string[]>([])
+  const [queueDragSourceOrder, setQueueDragSourceOrder] = createSignal<
+    string[]
+  >([])
+  const [queueDragLayout, setQueueDragLayout] =
+    createSignal<QueueDragLayout | null>(null)
+  const [queueDragMessageID, setQueueDragMessageID] = createSignal("")
+  const [queueDragPendingMessageID, setQueueDragPendingMessageID] =
+    createSignal("")
+  const [queueDragPointerID, setQueueDragPointerID] = createSignal<
+    number | null
+  >(null)
+  const [queueDragStartPoint, setQueueDragStartPoint] = createSignal<{
+    x: number
+    y: number
+  } | null>(null)
+  const [queueDragLatestY, setQueueDragLatestY] = createSignal(0)
+  const [queueDragOffsetY, setQueueDragOffsetY] = createSignal(0)
+  const [queueDragSettling, setQueueDragSettling] = createSignal(false)
+  const [queueDragPauseConfirmed, setQueueDragPauseConfirmed] =
+    createSignal(false)
+  const [queuePauseRequest, setQueuePauseRequest] =
+    createSignal<QueuePauseRequest | null>(null)
+  const queuePauseRequestPending = () => queuePauseRequest() !== null
+  const [queueReorderPendingMessageID, setQueueReorderPendingMessageID] =
+    createSignal("")
+  const [queueResumeAt, setQueueResumeAt] = createSignal(0)
+  const [queueReorderAnnouncement, setQueueReorderAnnouncement] =
+    createSignal("")
+  const queueReorderSupported = () =>
+    chatSocket.supports(CHAT_QUEUE_REORDER_CAPABILITY)
+  const queueReorderInteractionActive = () =>
+    queuePauseRequestPending() ||
+    !!queueDragPendingMessageID() ||
+    !!queueDragMessageID() ||
+    !!queueReorderPendingMessageID()
+  const queueIngestionPaused = () =>
+    queueReorderInteractionActive() || queueResumeAt() > 0
+  const displayedQueuedMessages = createMemo(() => {
+    const rows = activeQueuedMessages()
+    // Pointer sorting keeps the DOM in its source order and moves rows with
+    // transforms. Physically reordering the <For> source while a pointer is
+    // captured makes the held row jump out from under the user's hand.
+    const orderedIDs =
+      queueDragSourceOrder().length > 0
+        ? queueDragSourceOrder()
+        : queueDragOrder()
+    if (orderedIDs.length === 0) return rows
+    const rowsByID = new Map(rows.map((row) => [queueRowID(row), row]))
+    const orderedRows = orderedIDs.flatMap((id) => {
+      const row = rowsByID.get(id)
+      if (!row) return []
+      rowsByID.delete(id)
+      return [row]
+    })
+    return [
+      ...orderedRows,
+      ...rows.filter((row) => rowsByID.has(queueRowID(row))),
+    ]
+  })
+  const queueDragRowOffsets = createMemo<Record<string, number>>(() => {
+    const layout = queueDragLayout()
+    if (!layout) return {}
+    const orderedIDs = queueDragOrder()
+    if (orderedIDs.length !== layout.sourceOrder.length) return {}
+
+    const firstRow = layout.rows[layout.sourceOrder[0] ?? ""]
+    if (!firstRow) return {}
+    let nextTop = firstRow.top
+    const offsets: Record<string, number> = {}
+    for (const id of orderedIDs) {
+      const row = layout.rows[id]
+      if (!row) continue
+      offsets[id] = nextTop - row.top
+      nextTop += row.height + layout.gap
+    }
+    return offsets
+  })
+  const queueDragRowTransform = (messageID: string) => {
+    if (!queueDragLayout()) return undefined
+    if (queueDragMessageID() === messageID) {
+      const translateY = queueDragSettling()
+        ? (queueDragRowOffsets()[messageID] ?? 0)
+        : queueDragOffsetY()
+      return `translate3d(0, ${translateY}px, 0) scale(1.025)`
+    }
+    const translateY = queueDragRowOffsets()[messageID] ?? 0
+    return `translate3d(0, ${translateY}px, 0)`
+  }
+  const activeRunningMessages = createMemo(() =>
+    (activeQueueState()?.items ?? []).filter(
+      (item) => item.status === "running"
+    )
+  )
+  const activeQueueItemCount = createMemo(
+    () => activeQueueState()?.items.length ?? 0
+  )
+  const hasQueuedSubmitTarget = createMemo(
+    () =>
+      activeQueuedCount() > 0 ||
+      activeRunningMessages().length > 0 ||
+      activeLocallyRunningQueueMessageIDs().length > 0
+  )
+  const isPromptBusyForQueueing = createMemo(() => {
+    if (usesBackendQueueScheduler()) {
+      return (
+        isActiveAgentStreamingForQueueing() ||
+        activeRunningMessages().length > 0
+      )
+    }
+    return (
+      isAnyPromptBusyForQueueing() ||
+      (isWaitingForResponse() && hasQueuedSubmitTarget())
+    )
+  })
+  const shouldQueueSubmit = createMemo(
+    () =>
+      canUseThreadQueue() &&
+      (isPromptBusyForQueueing() || hasQueuedSubmitTarget())
+  )
+  // Keep the local "running" override until the authoritative row disappears.
+  // That protects native run-now from stale REST/socket snapshots that replay
+  // the row as queued even after prompt.status has already moved the composer
+  // into a streaming state.
+  createEffect(() => {
+    const state = activeQueueState()
+    const stateAgentID = state?.agentID ?? activeAgentId()
+    const localIDs = queueRefIDsForAgent(
+      locallyRunningQueueMessageRefs(),
+      stateAgentID
+    )
+    const completedIDs = queueRefIDsForAgent(
+      locallyCompletedQueueMessageRefs(),
+      stateAgentID
+    )
+    if (!state || (localIDs.length === 0 && completedIDs.length === 0)) return
+    const existingIDs = new Set(state.items.flatMap(queueRowIDs))
+    const removeIDs = localIDs.filter((id) => !existingIDs.has(id))
+    if (removeIDs.length > 0) {
+      removeQueueRefs(
+        setLocallyRunningQueueMessageRefs,
+        stateAgentID,
+        removeIDs
+      )
+    }
+    const removeCompletedIDs = completedIDs.filter((id) => !existingIDs.has(id))
+    if (removeCompletedIDs.length > 0) {
+      removeQueueRefs(
+        setLocallyCompletedQueueMessageRefs,
+        stateAgentID,
+        removeCompletedIDs
+      )
+    }
+  })
+  onCleanup(clearQueueAutoRunTimer)
+  // Feed the enable-gate latch: once a queue row is known, keep fetching it.
+  createEffect(() =>
+    setHasKnownQueue(
+      activeQueueItemCount() > 0 ||
+        activeLocallyRunningQueueMessageIDs().length > 0
+    )
+  )
+  const [editingQueueMessageID, setEditingQueueMessageID] = createSignal("")
+  const [editingQueueMessageText, setEditingQueueMessageText] = createSignal("")
+  interface QueueEditLease {
+    agentID: string
+    graphID: string
+    leaseID: string
+    messageID: string
+    revision: number
+    topic: string
+  }
+  const [queueEditLease, setQueueEditLease] =
+    createSignal<QueueEditLease | null>(null)
+  const [activeCommandTurnID, setActiveCommandTurnID] = createSignal("")
+  let queueEditRenewTimer: ReturnType<typeof setInterval> | null = null
+
+  const clearQueueEditRenewTimer = () => {
+    if (queueEditRenewTimer === null) return
+    clearInterval(queueEditRenewTimer)
+    queueEditRenewTimer = null
+  }
+
+  const clearQueueEditState = () => {
+    clearQueueEditRenewTimer()
+    setQueueEditLease(null)
+    setEditingQueueMessageID("")
+    setEditingQueueMessageText("")
+  }
+
+  const activeThreadTopic = () =>
+    activeThreadChatTopicForGraph(
+      activeGraph(),
+      authUser()?.uid ?? "",
+      activeThreadId()
+    )
+  const applyQueueCommandEvent = (event: ChatSocketEvent | null) => {
+    const patches = event ? planQueueMessage(event) : null
+    if (!patches) return
+    for (const patch of patches) {
+      queryClient.setQueryData<ChatQueueState>(
+        chatQueueKey(patch.graphID, patch.agentID),
+        (old) => patch.apply(old)
+      )
+    }
+  }
+  const applyQueueCommandMessages = (result: {
+    event: ChatSocketEvent | null
+    command: { messages: ChatSocketEvent[] } | null
+  }) => {
+    const messages = result.command?.messages ?? []
+    if (messages.length > 0) {
+      for (const message of messages) applyQueueCommandEvent(message)
+      return
+    }
+    applyQueueCommandEvent(result.event)
+  }
+
+  let queueDragHoldTimer: ReturnType<typeof setTimeout> | null = null
+  let queueDragHeartbeatTimer: ReturnType<typeof setInterval> | null = null
+  let queueResumeTimer: ReturnType<typeof setTimeout> | null = null
+  let queueAnnouncementTimer: ReturnType<typeof setTimeout> | null = null
+
+  const clearQueueDragHoldTimer = () => {
+    if (queueDragHoldTimer === null) return
+    clearTimeout(queueDragHoldTimer)
+    queueDragHoldTimer = null
+  }
+  const clearQueueDragHeartbeat = () => {
+    if (queueDragHeartbeatTimer === null) return
+    clearInterval(queueDragHeartbeatTimer)
+    queueDragHeartbeatTimer = null
+  }
+  const markQueuePausedLocally = () => {
+    const resumeAt = Date.now() + QUEUE_REORDER_COOLDOWN_MS
+    setQueueResumeAt(resumeAt)
+    if (queueResumeTimer !== null) clearTimeout(queueResumeTimer)
+    queueResumeTimer = setTimeout(() => {
+      queueResumeTimer = null
+      if (queueResumeAt() <= resumeAt) setQueueResumeAt(0)
+    }, QUEUE_REORDER_COOLDOWN_MS)
+  }
+  const announceQueueReorder = (message: string) => {
+    setQueueReorderAnnouncement(message)
+    if (queueAnnouncementTimer !== null) {
+      clearTimeout(queueAnnouncementTimer)
+    }
+    queueAnnouncementTimer = setTimeout(() => {
+      queueAnnouncementTimer = null
+      setQueueReorderAnnouncement("")
+    }, 2000)
+  }
+  const resetQueueDragInteraction = (clearOrder = true) => {
+    clearQueueDragHoldTimer()
+    clearQueueDragHeartbeat()
+    setQueueDragPointerID(null)
+    setQueueDragStartPoint(null)
+    setQueueDragLatestY(0)
+    setQueueDragOffsetY(0)
+    setQueueDragSettling(false)
+    setQueueDragPauseConfirmed(false)
+    setQueueDragLayout(null)
+    setQueueDragSourceOrder([])
+    setQueueDragPendingMessageID("")
+    setQueueDragMessageID("")
+    if (clearOrder) setQueueDragOrder([])
+  }
+  const requestQueueReorderPause = (
+    messageID: string,
+    reportError: boolean
+  ): Promise<boolean> => {
+    const existingRequest = queuePauseRequest()
+    if (existingRequest) {
+      return existingRequest.messageID === messageID
+        ? existingRequest.promise
+        : Promise.resolve(false)
+    }
+    const client = chatSocket.client()
+    const topic = activeThreadTopic()
+    const agentID = activeAgentId()
+    const graphID = activeKgID()
+    if (!client || !topic || !messageID) return Promise.resolve(false)
+
+    markQueuePausedLocally()
+    const pausePromise = Promise.resolve()
+      .then(() =>
+        pauseChatQueue({
+          client,
+          topic,
+          agentID,
+          graphID,
+          messageID,
+          allowRestFallback: isNativeApp,
+        })
+      )
+      .then(() => true)
+      .catch((error: unknown) => {
+        if (reportError) {
+          toast.error(
+            error instanceof Error && error.message
+              ? error.message
+              : t(msg("Couldn't pause the queue for reordering."))
+          )
+        }
+        return false
+      })
+      .finally(() => {
+        if (queuePauseRequest()?.promise === pausePromise) {
+          setQueuePauseRequest(null)
+        }
+      })
+    setQueuePauseRequest({ messageID, promise: pausePromise })
+    return pausePromise
+  }
+  const previewQueueDragAt = (messageID: string, clientY: number) => {
+    const layout = queueDragLayout()
+    const start = queueDragStartPoint()
+    if (!layout || !start || !layout.rows[messageID]) return
+
+    const pointerOffsetY = clientY - start.y
+    setQueueDragOffsetY(pointerOffsetY)
+    const currentIDs = queueDragOrder()
+    const remainingIDs = currentIDs.filter((id) => id !== messageID)
+    const draggedRow = layout.rows[messageID]
+    const draggedCenter =
+      draggedRow.top + draggedRow.height / 2 + pointerOffsetY
+    const currentOffsets = queueDragRowOffsets()
+    let targetIndex = remainingIDs.length
+    for (let index = 0; index < remainingIDs.length; index += 1) {
+      const id = remainingIDs[index]
+      const row = layout.rows[id]
+      if (!row) continue
+      const rowCenter = row.top + (currentOffsets[id] ?? 0) + row.height / 2
+      if (draggedCenter < rowCenter) {
+        targetIndex = index
+        break
+      }
+    }
+    const nextIDs = [...remainingIDs]
+    nextIDs.splice(targetIndex, 0, messageID)
+    if (nextIDs.every((id, index) => currentIDs[index] === id)) return
+    setQueueDragOrder(nextIDs)
+  }
+  const startQueueDragHeartbeat = () => {
+    clearQueueDragHeartbeat()
+    queueDragHeartbeatTimer = setInterval(() => {
+      const messageID = queueDragMessageID()
+      if (!messageID) return
+      void requestQueueReorderPause(messageID, false).then((paused) => {
+        if (paused || queueDragMessageID() !== messageID) return
+        resetQueueDragInteraction()
+        toast.error(
+          t(msg("Queue reordering stopped because chat disconnected."))
+        )
+      })
+    }, QUEUE_REORDER_HEARTBEAT_MS)
+  }
+  const activateQueuePointerDrag = (messageID: string) => {
+    if (
+      queueDragPendingMessageID() !== messageID ||
+      queueDragPointerID() === null ||
+      queueDragMessageID()
+    ) {
+      return
+    }
+    clearQueueDragHoldTimer()
+    const sourceOrder = activeQueuedMessages().map(queueRowID)
+    const rowElements = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-queue-row-id]")
+    )
+    const rows: Record<string, QueueDragRowLayout> = {}
+    for (const id of sourceOrder) {
+      const element = rowElements.find(
+        (candidate) => candidate.dataset.queueRowId === id
+      )
+      if (!element) continue
+      const bounds = element.getBoundingClientRect()
+      rows[id] = {
+        height: Math.max(bounds.height, element.offsetHeight, 1),
+        top: bounds.top,
+      }
+    }
+    if (!rows[messageID] || Object.keys(rows).length !== sourceOrder.length) {
+      resetQueueDragInteraction()
+      return
+    }
+
+    let gap = 0
+    if (sourceOrder.length > 1) {
+      const first = rows[sourceOrder[0]]
+      const second = rows[sourceOrder[1]]
+      gap = Math.max(0, second.top - first.top - first.height)
+    }
+    setQueueDragLayout({ gap, rows, sourceOrder })
+    setQueueDragSourceOrder(sourceOrder)
+    setQueueDragOrder(sourceOrder)
+    setQueueDragMessageID(messageID)
+    setQueueDragPendingMessageID("")
+    setQueueDragSettling(false)
+    triggerHaptic(HapticPattern.Light)
+    startQueueDragHeartbeat()
+    previewQueueDragAt(messageID, queueDragLatestY())
+    void requestQueueReorderPause(messageID, true).then((paused) => {
+      if (queueDragMessageID() !== messageID) return
+      if (paused) {
+        setQueueDragPauseConfirmed(true)
+        return
+      }
+      resetQueueDragInteraction()
+    })
+  }
+  const commitQueueReorder = async (
+    messageID: string,
+    orderedIDs: string[],
+    pauseFirst: boolean
+  ) => {
+    const queuePosition = orderedIDs.indexOf(messageID)
+    if (queuePosition < 0 || queueReorderPendingMessageID()) return
+    const client = chatSocket.client()
+    const topic = activeThreadTopic()
+    const agentID = activeAgentId()
+    const graphID = activeKgID()
+    if (!client || !topic) {
+      resetQueueDragInteraction()
+      return
+    }
+
+    setQueueDragOrder(orderedIDs)
+    setQueueReorderPendingMessageID(messageID)
+    markQueuePausedLocally()
+    const settlePromise =
+      queueDragSourceOrder().length > 0
+        ? new Promise<void>((resolve) =>
+            setTimeout(resolve, QUEUE_DRAG_SETTLE_MS)
+          )
+        : Promise.resolve()
+    try {
+      if (
+        pauseFirst ||
+        !queueDragPauseConfirmed() ||
+        queuePauseRequestPending()
+      ) {
+        const paused = await requestQueueReorderPause(messageID, true)
+        if (!paused) return
+      }
+      const result = await reorderChatQueueMessage({
+        client,
+        topic,
+        agentID,
+        graphID,
+        messageID,
+        queuePosition,
+        allowRestFallback: isNativeApp,
+      })
+      await settlePromise
+      applyQueueCommandMessages(result)
+      announceQueueReorder(
+        t(msg("Moved queued message to position {{position}}."), {
+          position: queuePosition + 1,
+        })
+      )
+    } catch (error) {
+      await settlePromise
+      void chatQueueQuery.refetch?.()
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : t(msg("Couldn't reorder the queued message."))
+      )
+    } finally {
+      setQueueReorderPendingMessageID("")
+      resetQueueDragInteraction()
+    }
+  }
+  const handleQueueDragPointerDown = (
+    row: ChatSocketEvent,
+    event: PointerEvent & { currentTarget: HTMLButtonElement }
+  ) => {
+    const messageID = queueRowID(row)
+    if (
+      event.button !== 0 ||
+      !messageID ||
+      !queueReorderSupported() ||
+      activeQueuedCount() < 2 ||
+      editingQueueMessageID() ||
+      queueReorderPendingMessageID()
+    ) {
+      return
+    }
+    event.preventDefault()
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    clearQueueDragHoldTimer()
+    setQueueDragPointerID(event.pointerId)
+    setQueueDragStartPoint({ x: event.clientX, y: event.clientY })
+    setQueueDragLatestY(event.clientY)
+    setQueueDragPendingMessageID(messageID)
+    queueDragHoldTimer = setTimeout(() => {
+      queueDragHoldTimer = null
+      activateQueuePointerDrag(messageID)
+    }, QUEUE_DRAG_HOLD_DELAY_MS)
+  }
+  const handleQueueDragPointerMove = (
+    row: ChatSocketEvent,
+    event: PointerEvent
+  ) => {
+    if (queueDragPointerID() !== event.pointerId) return
+    event.preventDefault()
+    const messageID = queueRowID(row)
+    setQueueDragLatestY(event.clientY)
+    if (queueDragMessageID() === messageID) {
+      previewQueueDragAt(messageID, event.clientY)
+      return
+    }
+    const start = queueDragStartPoint()
+    if (
+      start &&
+      Math.hypot(event.clientX - start.x, event.clientY - start.y) >=
+        QUEUE_DRAG_MOVE_THRESHOLD_PX
+    ) {
+      activateQueuePointerDrag(messageID)
+    }
+  }
+  const finishQueuePointerDrag = (
+    row: ChatSocketEvent,
+    event: PointerEvent & { currentTarget: HTMLButtonElement }
+  ) => {
+    if (queueDragPointerID() !== event.pointerId) return
+    event.preventDefault()
+    const messageID = queueRowID(row)
+    const wasDragging = queueDragMessageID() === messageID
+    const orderedIDs = queueDragOrder()
+    clearQueueDragHoldTimer()
+    clearQueueDragHeartbeat()
+    // Retire this pointer before releasing capture. Browsers synchronously fire
+    // lostpointercapture from releasePointerCapture(); leaving the pointer active
+    // until afterward lets the cancellation handler erase orderedIDs before the
+    // drop can commit, which looks like the row snapping back into place.
+    setQueueDragPointerID(null)
+    setQueueDragStartPoint(null)
+    setQueueDragPendingMessageID("")
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    if (!wasDragging) {
+      resetQueueDragInteraction()
+      return
+    }
+    setQueueDragSettling(true)
+    void commitQueueReorder(messageID, orderedIDs, false)
+  }
+  const cancelQueuePointerDrag = (event: PointerEvent) => {
+    if (queueDragPointerID() !== event.pointerId) return
+    resetQueueDragInteraction()
+  }
+  const moveQueuedMessageWithKeyboard = (
+    row: ChatSocketEvent,
+    direction: -1 | 1
+  ) => {
+    if (!queueReorderSupported() || queueReorderInteractionActive()) return
+    const messageID = queueRowID(row)
+    const orderedIDs = activeQueuedMessages().map(queueRowID)
+    const currentIndex = orderedIDs.indexOf(messageID)
+    const nextIndex = currentIndex + direction
+    if (currentIndex < 0 || nextIndex < 0 || nextIndex >= orderedIDs.length) {
+      return
+    }
+    orderedIDs.splice(currentIndex, 1)
+    orderedIDs.splice(nextIndex, 0, messageID)
+    void commitQueueReorder(messageID, orderedIDs, true)
+  }
+
+  createEffect(
+    on(
+      activeAgentId,
+      () => {
+        resetQueueDragInteraction()
+        setQueueReorderPendingMessageID("")
+        setQueueResumeAt(0)
+        if (queueResumeTimer !== null) {
+          clearTimeout(queueResumeTimer)
+          queueResumeTimer = null
+        }
+      },
+      { defer: true }
+    )
+  )
+  onCleanup(() => {
+    resetQueueDragInteraction()
+    if (queueResumeTimer !== null) clearTimeout(queueResumeTimer)
+    if (queueAnnouncementTimer !== null) clearTimeout(queueAnnouncementTimer)
+  })
+  const completeQueueRowLocally = (row: ChatSocketEvent, agentID: string) => {
+    unmarkQueueRowLocallyRunning(row, agentID)
+    markQueueRowLocallyCompleted(row, agentID)
+    queryClient.setQueryData<ChatQueueState>(
+      chatQueueKey(row.graphID, agentID),
+      (old) =>
+        applyQueueMessageEvent(old, agentID, { ...row, status: "completed" })
+    )
+  }
+
+  // Drive isWaitingForResponse from pushed prompt.status frames. Scoping is
+  // pure logic in chatSocketBridge: only SAME-SESSION SELF-AUTHORED streams
+  // block — another member's stream in a shared graph must NOT lock this
+  // composer, and neither must the user's own stream in a different thread.
+  createEffect(() => {
+    const client = chatSocket.client()
+    if (!client) return
+    const dispose = client.onEvent((event) => {
+      // Socket callbacks run outside any reactive scope; these signal reads
+      // are point-in-time snapshots, not subscriptions.
+
+      // Per-thread ("agent") waiting: reflect ANY author's stream on the frame's
+      // own session so background threads light up their "Streaming" pill even
+      // while the user views a different thread. Independent of the local
+      // composer lock below (which filters to same-session self-authored).
+      const threadWaiting = promptStatusThreadWaiting(event)
+      if (threadWaiting) {
+        setThreadWaiting(threadWaiting.sessionId, threadWaiting.waiting)
+      }
+
+      const eventSessionID = event.threadID || event.agentID
+      const eventTurnID = event.turnID || event.messageID
+      if (
+        usesBackendQueueScheduler() &&
+        event.type === "stream.start" &&
+        eventSessionID === activeAgentId() &&
+        eventTurnID
+      ) {
+        setActiveCommandTurnID(eventTurnID)
+      }
+      if (
+        (event.type === "stream.done" || event.type === "stream.error") &&
+        eventTurnID
+      ) {
+        commandRollbackDataByTurnID.delete(eventTurnID)
+        if (eventTurnID === activeCommandTurnID()) {
+          setActiveCommandTurnID("")
+        }
+      }
+
+      const intent = promptStatusComposerIntent(event, {
+        selfUid: authUser()?.uid ?? "",
+        sessionId: activeThreadId() ?? MAIN_SESSION_ID,
+      })
+      if (intent === null) return
+      if (isArtifactAssistantStreamActive()) return
+      if (intent) {
+        // Same-session self-authored stream running (this or another device).
+        if (!isWaitingForResponse()) setIsWaitingForResponse(true)
+        return
+      }
+      // Stream finished. Unlock only when no LOCAL stream owns the state —
+      // the local SSE finalize path resets it (and refreshes the feed)
+      // itself. The feed refresh for NON-local completions rides the
+      // ChatSocketProvider bridge invalidation of this same event, so no
+      // explicit refetch here (the poll path below keeps its own refetch
+      // because no bridge event accompanies a poll transition).
+      if (isWaitingForResponse() && !isLocalStreamActive()) {
+        setIsWaitingForResponse(false)
+      }
+    })
+    onCleanup(dispose)
+  })
+
+  // FALLBACK poll — check stream status using query with placeholder data
+  // (non-blocking). Enabled only when the socket can't deliver prompt.status
+  // pushes (degraded/connecting/idle) AND this device isn't streaming (local
+  // SSE owns the state then; other devices' streams still need detection).
   const streamStatusQuery = useQuery(() => ({
     queryKey: ["stream-status", authUser()?.uid],
     queryFn: () => getStreamStatus(authUser()!.uid),
-    enabled: !!authUser()?.uid && !isLocalStreamActive(),
+    enabled: !!authUser()?.uid && !isLocalStreamActive() && !socketHealthy(),
     placeholderData: { isStreaming: false }, // Non-blocking fallback
     refetchInterval: 4000, // Poll for cross-device stream detection
     refetchIntervalInBackground: false, // Don't poll when tab is hidden
@@ -589,7 +2576,7 @@ export default function SendMessage(props: SendMessageProps) {
   // - Handles completion for streams detected via polling
   createEffect(
     on(
-      () => !streamStatusQuery.isLoading && streamStatusQuery.data,
+      () => !streamStatusQuery.isPending && streamStatusQuery.data,
       (status) => {
         if (!status) return
         // Skip placeholder data - only react to real backend responses
@@ -608,10 +2595,15 @@ export default function SendMessage(props: SendMessageProps) {
           !isLocalStreamActive()
         ) {
           setIsWaitingForResponse(false)
-          // No invalidateQueries here — the message is already in cache via
-          // finalizeOptimisticMessage. A full refetch replaces all Memory
-          // object references, causing SolidJS For to recreate the entire
-          // DOM list and reset scrollTop to 0.
+          // This branch is a NON-local completion (the stream ran on another
+          // device, or a local SSE that never delivered its finalize). The new
+          // message is therefore NOT in this device's cache, so we DO need to
+          // refresh — otherwise the feed is stale until a reopen/other device
+          // (the long-standing "missing my latest message" bug). This is safe
+          // for scroll now: ChatFeed keys rows by stable message id, so a
+          // refetch reuses existing DOM nodes and only adds the new message
+          // rather than recreating the whole list.
+          void refetchConversationHistory()
         }
       },
       { defer: true } // Don't run on initial mount before query fetches
@@ -620,20 +2612,60 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleStopGeneration = () => {
     if (isArtifactAssistantStreamActive()) return
+    if (
+      usesBackendQueueScheduler() &&
+      (isSessionStreaming(activeAgentId()) || isWaitingForResponse())
+    ) {
+      const runningRow = activeRunningMessages()[0]
+      const turnID =
+        (runningRow && queueRowID(runningRow)) || activeCommandTurnID()
+      const topic = activeThreadTopic()
+      if (!turnID || !topic) return
+      const activeAgentID = activeAgentId()
+      const activeGraphID = activeKgID()
+      const commandRollback = commandRollbackDataByTurnID.get(turnID)
+      commandRollbackDataByTurnID.delete(turnID)
+      void cancelChatQueueMessage({
+        client: chatSocket.client(),
+        topic,
+        agentID: activeAgentID,
+        graphID: activeGraphID,
+        messageID: turnID,
+        allowRestFallback: true,
+      })
+        .then((result) => applyQueueCommandEvent(result.event))
+        .catch((error) => {
+          toast.error(
+            error instanceof Error && error.message
+              ? error.message
+              : t(msg("Failed to stop response"))
+          )
+        })
+      clearRemoteStream(activeAgentID, activeGraphID, { turnID })
+      setThreadWaiting(activeAgentID, false)
+      setActiveCommandTurnID("")
+      setIsWaitingForResponse(false)
+      if (
+        commandRollback?.agentID === activeAgentID &&
+        commandRollback.graphID === activeGraphID &&
+        restoreComposerData(commandRollback.data)
+      ) {
+        toast.info(t(msg("Response stopped. Your message has been restored.")))
+      } else {
+        toast.info(t(msg("Response generation stopped")))
+      }
+      return
+    }
     if (isWaitingForResponse()) {
       submitCancelled = true
       cancelPrompt()
       const restoredData = rollbackOptimisticMessage()
-      if (restoredData) {
-        setMessage(restoredData.messageText)
-        setImages(restoredData.images)
-        setDocuments(restoredData.documents)
-        setAudios(restoredData.audios)
-        toast.info("Response stopped. Your message has been restored.")
+      if (restoreComposerData(restoredData)) {
+        toast.info(t(msg("Response stopped. Your message has been restored.")))
       } else {
-        toast.info("Response generation stopped")
+        toast.info(t(msg("Response generation stopped")))
       }
-      setIsLocalStreamActive(false)
+      clearLocalPromptStream()
       setIsWaitingForResponse(false)
       if (!user.isLoading) {
         user.refetch()
@@ -645,6 +2677,7 @@ export default function SendMessage(props: SendMessageProps) {
     images: Array<string | File>
     documents: File[]
     audios: File[]
+    sessionId?: string | null
   }) => {
     const totalFiles =
       fileArrays.images.length +
@@ -728,31 +2761,52 @@ export default function SendMessage(props: SendMessageProps) {
 
       // Create all upload promises for concurrent execution
       const imagePromises = fileArrays.images.map((img, index) =>
-        runTrackedUpload(img, `Image ${index + 1}`, () => uploadImage(img))
+        runTrackedUpload(img, t(msg("Image {{n}}"), { n: index + 1 }), () =>
+          uploadImage(img, { sessionId: fileArrays.sessionId })
+        )
       )
 
       const docPromises = fileArrays.documents.map((doc, index) =>
-        runTrackedUpload(doc, `Document ${index + 1}`, async () => {
-          const res = await uploadFile(doc, "gallery")
-          if (res instanceof Error) return res
-          return {
-            url: res.downloadURL,
-            originalFilename: res.filename,
-            contentType: documentContentTypeFor(doc, res.contentType),
+        runTrackedUpload(
+          doc,
+          t(msg("Document {{n}}"), { n: index + 1 }),
+          async () => {
+            const res = await uploadFile(doc, "gallery")
+            if (res instanceof Error) return res
+            const contentType = documentContentTypeFor(doc, res.contentType)
+            if (!contentType) {
+              // Routing should have kept this out of the document lane. Fail
+              // the upload loudly rather than mislabeling it and poisoning the
+              // whole turn server-side.
+              return new Error(
+                t(msg('"{{name}}" is not a supported document type.'), {
+                  name: doc.name,
+                })
+              )
+            }
+            return {
+              url: res.downloadURL,
+              originalFilename: res.filename,
+              contentType,
+            }
           }
-        })
+        )
       )
 
       const audioPromises = fileArrays.audios.map((audio, index) =>
-        runTrackedUpload(audio, `Audio ${index + 1}`, async () => {
-          const res = await uploadFile(audio, "audio")
-          if (res instanceof Error) return res
-          return {
-            url: res.downloadURL,
-            originalFilename: res.filename,
-            contentType: res.contentType,
+        runTrackedUpload(
+          audio,
+          t(msg("Audio {{n}}"), { n: index + 1 }),
+          async () => {
+            const res = await uploadFile(audio, "audio")
+            if (res instanceof Error) return res
+            return {
+              url: res.downloadURL,
+              originalFilename: res.filename,
+              contentType: res.contentType,
+            }
           }
-        })
+        )
       )
 
       // Use Promise.allSettled so partial failures don't discard
@@ -811,11 +2865,756 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  // Auto-queue a follow-up while the active agent is streaming. Mirrors the
+  // normal send's consent + upload preflight, then hands the message to the
+  // queue transport instead of the /prompt path. The transport is socket-first
+  // on web and REST-backed for native foreground reconnect/resume gaps. Content
+  // rides as text; the full input array (incl. attachments) travels in metadata
+  // so the queued turn replays exactly like a direct send.
+  const queueFollowupMessage = async (messageText: string) => {
+    const serializedMessageText = transportMessage(messageText)
+    const userID = authUser()?.uid
+    if (!userID) {
+      toast.error(t(msg("Please log in to send a message")))
+      return
+    }
+    if (
+      messageText === "" &&
+      images().length === 0 &&
+      documents().length === 0 &&
+      audios().length === 0
+    )
+      return
+    const target = writableActiveGraphTarget(activeGraph())
+    if (!target) {
+      toast.error(
+        t(
+          msg(
+            "This workspace isn't writable yet. Switch workspaces or wait for it to finish loading."
+          )
+        )
+      )
+      return
+    }
+    const targetAgentID = activeAgentId()
+    const targetThreadID = activeThreadId()
+    const targetTopic = activeThreadTopic()
+    if (!targetTopic) {
+      toast.info(t(msg("Loading your workspace — try again in a moment.")))
+      return
+    }
+    try {
+      const consentGranted = await ensureAIDataConsent("chat_send")
+      if (!consentGranted) {
+        toast.info(
+          t(msg("AI processing permission is required before sending."))
+        )
+        return
+      }
+      const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
+        await uploadFiles({
+          images: images(),
+          documents: documents(),
+          audios: audios(),
+          sessionId: targetThreadID ?? MAIN_SESSION_ID,
+        })
+      const hasAttachments =
+        uploadedImageURIs.length > 0 ||
+        uploadedDocURIs.length > 0 ||
+        uploadedAudioURIs.length > 0
+      const defaultText = "Please see the attached files in this message"
+      const input: PromptV2Content[] = []
+      if (messageText.trim().length > 0) {
+        input.push({ type: "text", content: serializedMessageText })
+      } else if (hasAttachments) {
+        input.push({ type: "text", content: defaultText })
+      }
+      input.push(
+        ...uploadedImageURIs.map((u) => ({
+          type: "image" as const,
+          content: u,
+        })),
+        ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
+          type: contentType,
+          content: url,
+          originalFilename,
+        })),
+        ...uploadedAudioURIs.map(({ url, originalFilename, contentType }) => ({
+          type: contentType as AudioMimeType,
+          content: url,
+          originalFilename,
+        }))
+      )
+      const content =
+        input.find((item) => item.type === "text")?.content ??
+        serializedMessageText
+      if (
+        !activeGraphTargetMatches(target, activeGraph()) ||
+        activeAgentId() !== targetAgentID ||
+        activeThreadId() !== targetThreadID ||
+        activeThreadTopic() !== targetTopic
+      ) {
+        throw new WorkspaceChangedDuringSubmitError()
+      }
+      const result = await enqueueChatQueueMessage({
+        client: chatSocket.client(),
+        topic: targetTopic,
+        agentID: targetAgentID,
+        graphID: target.kgID,
+        allowRestFallback: isNativeApp,
+        waitForSocketAck: waitForEnqueueAck,
+        input: {
+          clientMessageID: newClientMessageID(),
+          content,
+          metadata: queuedPromptMetadata(
+            input,
+            target.kgID,
+            !memoryRecallEnabled(),
+            contextMentionsForMessage(messageText)
+          ),
+        },
+      })
+      setMessage("")
+      blobUrlsRef.forEach((url) => {
+        URL.revokeObjectURL(url)
+      })
+      blobUrlsRef.clear()
+      setImages([])
+      setDocuments([])
+      setAudios([])
+      applyQueueCommandEvent(result.event)
+      toast.success(t(msg("Queued for this agent")))
+    } catch (error) {
+      console.error("Failed to queue follow-up message:", error)
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : t(msg("Failed to queue message"))
+      )
+    }
+  }
+
+  // Preserve any non-text attachments in a queued message's metadata.input while
+  // swapping in the edited text (the inline editor is text-only).
+  const queueEditMetadata = (
+    row: ChatSocketEvent | undefined,
+    content: string
+  ): Record<string, unknown> => {
+    const base =
+      row?.metadata && typeof row.metadata === "object"
+        ? { ...(row.metadata as Record<string, unknown>) }
+        : {}
+    const input = Array.isArray(base.input) ? base.input : []
+    let replaced = false
+    const nextInput = input.map((item) => {
+      if (
+        replaced ||
+        !item ||
+        typeof item !== "object" ||
+        (item as { type?: unknown }).type !== "text"
+      ) {
+        return item
+      }
+      replaced = true
+      return { ...(item as Record<string, unknown>), content }
+    })
+    base.input = replaced ? nextInput : [{ type: "text", content }, ...input]
+    return base
+  }
+
+  const queuedPromptInput = (row: ChatSocketEvent): PromptV2Content[] => {
+    const metadata = queueEditMetadata(row, row.content)
+    const input = Array.isArray(metadata.input) ? metadata.input : []
+    const promptInput = input.filter((item): item is PromptV2Content => {
+      if (!item || typeof item !== "object") return false
+      const part = item as { type?: unknown; content?: unknown }
+      return typeof part.type === "string" && typeof part.content === "string"
+    })
+    return promptInput.length > 0
+      ? promptInput
+      : [{ type: "text", content: row.content }]
+  }
+
+  const queuedPromptContextMentions = (
+    row: ChatSocketEvent
+  ): PromptContextMention[] => {
+    const metadata = queueEditMetadata(row, row.content)
+    const rawMentions = Array.isArray(metadata.contextMentions)
+      ? metadata.contextMentions
+      : []
+    const mentions = rawMentions.filter(
+      (mention): mention is PromptContextMention =>
+        !!mention &&
+        typeof mention === "object" &&
+        ((mention as { type?: unknown }).type === "app" ||
+          (mention as { type?: unknown }).type === "mcp_server" ||
+          (mention as { type?: unknown }).type === "github_repo" ||
+          (mention as { type?: unknown }).type === "artifact") &&
+        typeof (mention as { id?: unknown }).id === "string" &&
+        typeof (mention as { token?: unknown }).token === "string"
+    )
+    return activeContextMentions(row.content, mentions)
+  }
+
+  const releaseQueueEditLease = async (lease: QueueEditLease) => {
+    try {
+      const result = await releaseChatQueueEdit({
+        client: chatSocket.client(),
+        topic: lease.topic,
+        agentID: lease.agentID,
+        graphID: lease.graphID,
+        messageID: lease.messageID,
+        leaseID: lease.leaseID,
+        allowRestFallback: true,
+      })
+      applyQueueCommandEvent(result.event)
+    } catch (error) {
+      // The server expires abandoned leases after 30 seconds. A failed release
+      // should not trap the local editor or prevent navigation.
+      console.warn("Failed to release queued message edit lease:", error)
+    }
+  }
+
+  const cancelQueueEdit = () => {
+    const lease = queueEditLease()
+    clearQueueEditState()
+    if (lease) void releaseQueueEditLease(lease)
+  }
+
+  const startQueueEditRenewal = (lease: QueueEditLease) => {
+    clearQueueEditRenewTimer()
+    queueEditRenewTimer = setInterval(() => {
+      const current = queueEditLease()
+      if (!current || current.leaseID !== lease.leaseID) {
+        clearQueueEditRenewTimer()
+        return
+      }
+      void renewChatQueueEdit({
+        client: chatSocket.client(),
+        topic: current.topic,
+        agentID: current.agentID,
+        graphID: current.graphID,
+        messageID: current.messageID,
+        leaseID: current.leaseID,
+        allowRestFallback: true,
+      })
+        .then((result) => applyQueueCommandEvent(result.event))
+        .catch((error) => {
+          if (queueEditLease()?.leaseID !== current.leaseID) return
+          clearQueueEditState()
+          toast.error(
+            error instanceof Error && error.message
+              ? error.message
+              : t(msg("This queued message can no longer be edited"))
+          )
+        })
+    }, 10_000)
+  }
+
+  const startEditQueuedMessage = async (row: ChatSocketEvent) => {
+    const messageID = queueRowID(row)
+    if (!messageID) return
+    if (!usesBackendQueueScheduler()) {
+      setEditingQueueMessageID(messageID)
+      setEditingQueueMessageText(row.content)
+      return
+    }
+    const topic = activeThreadTopic()
+    if (!topic) return
+    const leaseID = newClientMessageID()
+    const lease: QueueEditLease = {
+      agentID: activeAgentId(),
+      graphID: activeKgID(),
+      leaseID,
+      messageID,
+      revision: row.revision ?? 0,
+      topic,
+    }
+    try {
+      const result = await beginChatQueueEdit({
+        client: chatSocket.client(),
+        topic,
+        agentID: lease.agentID,
+        graphID: lease.graphID,
+        messageID,
+        leaseID,
+        allowRestFallback: true,
+      })
+      if (!result.command) {
+        throw new Error("The server did not confirm the edit lease.")
+      }
+      lease.revision = result.command.revision
+      applyQueueCommandEvent(result.event)
+      setQueueEditLease(lease)
+      setEditingQueueMessageID(messageID)
+      setEditingQueueMessageText(row.content)
+      startQueueEditRenewal(lease)
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : t(msg("This queued message can no longer be edited"))
+      )
+    }
+  }
+
+  onCleanup(() => {
+    const lease = queueEditLease()
+    clearQueueEditState()
+    if (lease) void releaseQueueEditLease(lease)
+  })
+
+  createEffect(() => {
+    const lease = queueEditLease()
+    if (lease && lease.agentID !== activeAgentId()) cancelQueueEdit()
+  })
+
+  const saveQueuedMessageEdit = async (row: ChatSocketEvent) => {
+    if (!requireQueueWriteTarget()) return
+    const content = editingQueueMessageText().trim()
+    if (!content) {
+      toast.error(t(msg("Queued message can't be empty")))
+      return
+    }
+    const topic = activeThreadTopic()
+    if (!topic) return
+    const messageID = queueRowID(row)
+    if (!messageID) return
+    const lease = queueEditLease()
+    try {
+      const result = await editChatQueueMessage({
+        client: chatSocket.client(),
+        topic,
+        agentID: activeAgentId(),
+        graphID: activeKgID(),
+        messageID,
+        leaseID: lease?.leaseID,
+        expectedRevision: lease?.revision,
+        allowRestFallback: isNativeApp,
+        input: {
+          content,
+          metadata: queueEditMetadata(row, content),
+        },
+      })
+      applyQueueCommandEvent(result.event)
+      clearQueueEditState()
+      void chatQueueQuery.refetch?.()
+    } catch (error) {
+      console.error("Failed to update queued message:", error)
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : t(msg("Failed to update queued message"))
+      )
+    }
+  }
+
+  const cancelQueuedMessage = async (row: ChatSocketEvent) => {
+    if (!requireQueueWriteTarget()) return
+    const topic = activeThreadTopic()
+    if (!topic) return
+    const messageID = queueRowID(row)
+    if (!messageID) return
+    try {
+      const result = await cancelChatQueueMessage({
+        client: chatSocket.client(),
+        topic,
+        agentID: activeAgentId(),
+        graphID: activeKgID(),
+        messageID,
+        allowRestFallback: isNativeApp,
+      })
+      applyQueueCommandEvent(result.event)
+      if (queueRowMatchesID(row, editingQueueMessageID())) clearQueueEditState()
+      void chatQueueQuery.refetch?.()
+    } catch (error) {
+      console.error("Failed to cancel queued message:", error)
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : t(msg("Failed to cancel queued message"))
+      )
+    }
+  }
+
+  // Interrupt the running turn and run THIS queued message now (the `steer`
+  // verb). Only valid on a queued row; the running turn is preempted server-side.
+  const promoteQueuedMessage = async (row: ChatSocketEvent) => {
+    if (!requireQueueWriteTarget()) return
+    const topic = activeThreadTopic()
+    const messageID = queueRowID(row)
+    if (!topic || !messageID) return
+    if (queueRowMatchesID(row, editingQueueMessageID())) cancelQueueEdit()
+    try {
+      const result = await steerChatQueueMessage({
+        client: chatSocket.client(),
+        topic,
+        agentID: activeAgentId(),
+        graphID: activeKgID(),
+        messageID,
+        allowRestFallback: true,
+      })
+      applyQueueCommandEvent(result.event)
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : t(msg("Failed to run queued message"))
+      )
+    }
+  }
+
+  const steerQueuedMessage = async (row: ChatSocketEvent) => {
+    if (!requireQueueWriteTarget()) return
+    const topic = activeThreadTopic()
+    if (!topic) return
+    const agentID = activeAgentId()
+    const messageID = queueRowID(row)
+    if (!messageID) return
+    const content = row.content
+    const shouldRestoreWaitingOnFailure = !isWaitingForResponse()
+    if (shouldRestoreWaitingOnFailure) setIsWaitingForResponse(true)
+    markQueueRowLocallyRunning(row, agentID)
+    startRemoteStream(agentID, content, activeKgID(), { turnID: messageID })
+    if (queueRowMatchesID(row, editingQueueMessageID())) cancelQueueEdit()
+    try {
+      const result = await steerChatQueueMessage({
+        client: chatSocket.client(),
+        topic,
+        agentID,
+        graphID: activeKgID(),
+        messageID,
+        allowRestFallback: isNativeApp,
+      })
+      applyQueueCommandEvent(result.event)
+    } catch (error) {
+      if (isInvalidAgentChatRequestError(error)) {
+        console.warn(
+          "Native run-now command returned after stream start:",
+          error
+        )
+        return
+      }
+      unmarkQueueRowLocallyRunning(row, agentID)
+      clearRemoteStream(agentID)
+      if (shouldRestoreWaitingOnFailure) setIsWaitingForResponse(false)
+      console.error("Failed to run queued message:", error)
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : t(msg("Failed to run queued message"))
+      )
+    }
+  }
+
+  const nextAutoRunnableQueuedMessage = () =>
+    activeQueuedMessages().find((item) => !isQueueRowAutoRunAttempted(item))
+
+  const isTopQueuedMessage = (row: ChatSocketEvent) => {
+    const topRow = activeQueuedMessages()[0]
+    return !!topRow && queueRowsMatch(topRow, row)
+  }
+
+  const mergeClaimedQueueRow = (
+    queuedRow: ChatSocketEvent,
+    claimedRow: ChatSocketEvent
+  ): ChatSocketEvent => ({
+    ...queuedRow,
+    ...claimedRow,
+    id: claimedRow.id || queuedRow.id,
+    messageID: claimedRow.messageID || queuedRow.messageID,
+    clientMessageID: claimedRow.clientMessageID || queuedRow.clientMessageID,
+    content: claimedRow.content || queuedRow.content,
+    metadata: claimedRow.metadata ?? queuedRow.metadata,
+  })
+
+  const runQueuedMessageAsPrompt = async (row: ChatSocketEvent) => {
+    if (!requireQueueWriteTarget()) return
+    const target = writableActiveGraphTarget(activeGraph())
+    if (!target) return
+    const topic = activeThreadTopic()
+    if (!topic || submitInFlight || isPromptBusyForQueueing()) return
+    const agentID = activeAgentId()
+    const messageID = queueRowID(row)
+    if (!messageID) return
+
+    submitInFlight = true
+    submitCancelled = false
+    markQueueRowLocallyRunning(row, agentID)
+    let claimedPromptRow = row
+    try {
+      const result = await claimChatQueueMessage({
+        client: chatSocket.client(),
+        topic,
+        agentID,
+        graphID: target.kgID,
+        // Force the authoritative REST path here. Claiming the top row marks
+        // exactly one queued message as running server-side, preventing the
+        // backend worker from draining later queued rows while this device
+        // replays the claimed row through the normal prompt path.
+        allowRestFallback: true,
+      })
+      applyQueueCommandEvent(result.event)
+      if (result.event) {
+        claimedPromptRow = mergeClaimedQueueRow(row, result.event)
+        markQueueRowLocallyRunning(claimedPromptRow, agentID)
+        markQueueRowAutoRunAttempted(claimedPromptRow, agentID)
+      }
+
+      if (submitCancelled) return
+      if (!activeGraphTargetMatches(target, activeGraph())) {
+        throw new WorkspaceChangedDuringSubmitError()
+      }
+
+      const input = queuedPromptInput(claimedPromptRow)
+      const messageText =
+        input.find((part) => part.type === "text")?.content ??
+        claimedPromptRow.content
+      const targetThreadId = agentID === MAIN_SESSION_ID ? null : agentID
+      const clientMessageID =
+        claimedPromptRow.clientMessageID ||
+        row.clientMessageID ||
+        newClientMessageID()
+
+      setIsWaitingForResponse(true)
+      startLocalPromptStream(agentID)
+      if (!isMobile) {
+        scheduleTextareaFocusBurst()
+      }
+      setRollbackData({
+        messageText,
+        images: [],
+        documents: [],
+        audios: [],
+      })
+      addOptimisticMessage(input, targetThreadId, clientMessageID)
+
+      await prompt({
+        input,
+        sessionId: targetThreadId,
+        kgID: target.kgID,
+        clientMessageID,
+        contextMentions: queuedPromptContextMentions(claimedPromptRow),
+        textCallback: (chunk) => {
+          updateOptimisticResponse(chunk)
+        },
+        pendingTextCallback: (chunk) => {
+          addPendingModerationResponse(chunk)
+        },
+        approvedTextCallback: (chunk) => {
+          approvePendingModerationResponse(chunk)
+        },
+        revealTextCallback: (text) => {
+          revealPendingModerationResponse(text)
+        },
+        inputModerationCallback: (payload) => {
+          flagOptimisticInputForAndroidModeration(payload)
+        },
+        onPairID: (id) => {
+          finalizeOptimisticMessage(id)
+        },
+        onImagePartial: (toolCallId, index, b64) => {
+          setImagePartial(toolCallId, index, b64)
+        },
+        onImageCompleted: (toolCallId, url, title) => {
+          setImageCompleted(toolCallId, url, title)
+        },
+        onToolCalls: addToolCalls,
+        onToolCallProgress: (toolCallData) => {
+          if (toolCallData.type === "image_preview") {
+            const tcId = String(toolCallData.id || "")
+            const index = Number(toolCallData.index ?? 0)
+            const b64 = String(toolCallData.b64 || "")
+            if (!Number.isNaN(index) && b64) {
+              setImagePartial(tcId, index, b64)
+            }
+          } else {
+            addToolCallProgress(toolCallData)
+          }
+        },
+        onToolCallCompleted: (id, name) => {
+          addToolCallCompleted(id, name)
+        },
+        onToolResult: (toolResult) => {
+          addToolResult(toolResult)
+        },
+        onArtifactPresented: handleArtifactPresented,
+        onReasoningContent: (content) => {
+          addReasoningContent(content)
+        },
+        onReasoningComplete: () => {
+          setReasoningComplete()
+        },
+        onSeedMemories: (seedMemories) => {
+          addSeedMemories(seedMemories)
+        },
+      })
+
+      completeQueueRowLocally(claimedPromptRow, agentID)
+      if (claimedPromptRow !== row) {
+        completeQueueRowLocally(row, agentID)
+      }
+      setRollbackData(null)
+      dispatchMemoryUpdated({ action: "created" })
+      if (!user.isLoading) {
+        user.refetch()
+      }
+    } catch (error) {
+      unmarkQueueRowLocallyRunning(row, agentID)
+      if (claimedPromptRow !== row) {
+        unmarkQueueRowLocallyRunning(claimedPromptRow, agentID)
+      }
+      rollbackOptimisticMessage()
+      setRollbackData(null)
+      console.error("Failed to send queued message as prompt:", error)
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : t(msg("Failed to send queued message"))
+      )
+    } finally {
+      clearLocalPromptStream()
+      setIsWaitingForResponse(false)
+      submitInFlight = false
+      submitCancelled = false
+      if (!isMobile) {
+        scheduleTextareaFocusBurst()
+      }
+    }
+  }
+
+  const runQueuedMessageFromPanel = (row: ChatSocketEvent) => {
+    if (usesBackendQueueScheduler()) {
+      void promoteQueuedMessage(row)
+      return
+    }
+    if (!isPromptBusyForQueueing() && isTopQueuedMessage(row)) {
+      void runQueuedMessageAsPrompt(row)
+      return
+    }
+    void steerQueuedMessage(row)
+  }
+
+  const scheduleQueueAutoRun = () => {
+    if (queueAutoRunTimer !== null) return
+    queueAutoRunTimer = setTimeout(() => {
+      queueAutoRunTimer = null
+      if (
+        isPromptBusyForQueueing() ||
+        editingQueueMessageID() ||
+        queueIngestionPaused()
+      )
+        return
+
+      const row = nextAutoRunnableQueuedMessage()
+      if (!row) return
+      if (!queueRowID(row)) return
+
+      markQueueRowAutoRunAttempted(row)
+      setQueueAutoRunArmed(false)
+      void runQueuedMessageAsPrompt(row)
+    }, QUEUE_AUTO_RUN_DELAY_MS)
+  }
+
+  createEffect(() => {
+    if (usesBackendQueueScheduler()) {
+      clearQueueAutoRunTimer()
+      if (queueAutoRunArmed()) setQueueAutoRunArmed(false)
+      return
+    }
+    if (isPromptBusyForQueueing()) {
+      clearQueueAutoRunTimer()
+      if (activeQueuedCount() > 0) setQueueAutoRunArmed(true)
+      return
+    }
+    if (activeQueuedCount() === 0) {
+      clearQueueAutoRunTimer()
+      if (queueAutoRunArmed()) setQueueAutoRunArmed(false)
+      return
+    }
+    if (!queueAutoRunArmed()) return
+    if (editingQueueMessageID() || queueIngestionPaused()) {
+      clearQueueAutoRunTimer()
+      return
+    }
+    const row = nextAutoRunnableQueuedMessage()
+    if (!row) return
+    const messageID = queueRowID(row)
+    if (!messageID) return
+    scheduleQueueAutoRun()
+  })
+
+  const refreshQueue = () => {
+    if (!requireQueueWriteTarget()) return
+    const client = chatSocket.client()
+    // Re-subscribe nudges the server to re-emit a fresh queue snapshot; the
+    // refetch pulls the authoritative REST state in parallel.
+    const topic = activeThreadTopic()
+    if (!topic) return
+    client?.subscribe(topic)
+    void chatQueueQuery.refetch?.()
+  }
+
+  onMount(() => {
+    if (!isNativeApp) return
+
+    let disposed = false
+    let removeListener: (() => Promise<void> | void) | undefined
+    void App.addListener("appStateChange", (state) => {
+      if (!state.isActive) return
+      refreshQueue()
+    }).then((handle) => {
+      if (disposed) {
+        void handle.remove()
+        return
+      }
+      removeListener = () => handle.remove()
+    })
+
+    onCleanup(() => {
+      disposed = true
+      void removeListener?.()
+    })
+  })
+
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
-    if (isWaitingForResponse() || submitInFlight) return
+    const submittedMessageText = currentComposerMessage()
+    const messageEdit = editingMessage()
+    let messageEditDeleted = false
+    // While the active agent is streaming OR has queued backlog, Send becomes
+    // Queue: enqueue the follow-up instead of letting a new /prompt jump ahead
+    // of the existing stack.
+    if (!usesBackendQueueScheduler() && shouldQueueSubmit()) {
+      if (messageEdit) {
+        toast.info(
+          t(
+            msg(
+              "Wait for the current response to finish before saving the edit."
+            )
+          )
+        )
+        return
+      }
+      await queueFollowupMessage(submittedMessageText)
+      return
+    }
+    if (submitInFlight) return
+    if (!canUseThreadQueue() && isWaitingForResponse()) return
     if (
-      message() === "" &&
+      messageEdit &&
+      submittedMessageText.trim() === "" &&
+      images().length === 0 &&
+      documents().length === 0 &&
+      audios().length === 0
+    ) {
+      toast.error(
+        t(msg("Edited message cannot be empty. Enter text or cancel the edit."))
+      )
+      return
+    }
+    if (
+      submittedMessageText === "" &&
       images().length === 0 &&
       documents().length === 0 &&
       audios().length === 0
@@ -823,11 +3622,52 @@ export default function SendMessage(props: SendMessageProps) {
       return
     const userID = authUser()?.uid
     if (!userID) {
-      toast.error("Please log in to send a message")
+      toast.error(t(msg("Please log in to send a message")))
       return
     }
     if (!preferences.preferences) {
-      toast.error("Please set your model preferences")
+      toast.error(t(msg("Please set your model preferences")))
+      return
+    }
+    if (messageEdit && messageEdit.agentID !== activeAgentId()) {
+      toast.error(
+        t(msg("This edit belongs to another thread. Reopen it and try again."))
+      )
+      return
+    }
+    // Active-graph readiness guard: never send while a non-main graph alias is
+    // still resolving (kgID unknown) or unresolvable. "" is the main-KG sentinel,
+    // so sending during that window would silently save this turn into the user's
+    // MAIN graph instead of the company/dedicated graph they're viewing. Block
+    // until the kgID is authoritative. (See useActiveGraph.ts tri-state note.)
+    const graph = activeGraph()
+    const target = writableActiveGraphTarget(graph)
+    if (!target) {
+      if (graph.status === "loading") {
+        toast.info(t(msg("Loading your workspace — try again in a moment.")))
+      } else if (graph.ready && !graph.canWrite) {
+        toast.error(
+          t(msg("This workspace is read-only. Switch workspaces to send."))
+        )
+      } else {
+        toast.error(
+          t(
+            msg(
+              "That workspace isn't available right now. Switch workspaces and try again."
+            )
+          )
+        )
+      }
+      return
+    }
+    if (messageEdit?.kgID !== undefined && messageEdit.kgID !== graph.kgID) {
+      toast.error(
+        t(
+          msg(
+            "This edit belongs to another workspace. Switch back before saving it."
+          )
+        )
+      )
       return
     }
 
@@ -836,41 +3676,54 @@ export default function SendMessage(props: SendMessageProps) {
     try {
       const consentGranted = await ensureAIDataConsent("chat_send")
       if (!consentGranted) {
-        toast.info("AI processing permission is required before sending.")
+        toast.info(
+          t(msg("AI processing permission is required before sending."))
+        )
         return
       }
 
-      const messageText = message()
-      if (shouldUseAndroidSafetyFallback()) {
-        const requestSafety = evaluateAndroidSafetyFallback(messageText)
-        if (requestSafety.blocked) {
-          track("moderation_blocked", {
-            context: "send_message_preflight",
-            platform: "android",
-            categories: requestSafety.categories.join(","),
-          })
-          toast.error(ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST)
+      const messageText = submittedMessageText
+      const serializedMessageText = transportMessage(messageText)
+      const contextMentions = contextMentionsForMessage(messageText)
+      const pendingThreadId = beforeSubmit()
+      let targetThreadId =
+        pendingThreadId === undefined ? activeThreadId() : pendingThreadId
+      // A thread started from an agent's write icon is created only now, on
+      // the first message, so abandoned composers never leave empty threads.
+      const pendingAgent = pendingAgentThread()
+      if (pendingAgent && !targetThreadId) {
+        const created = await createChatAgentThread(pendingAgent.agentId, {})
+        if (created.err || !created.ok) {
+          toast.error(
+            created.err?.message || t(msg("Couldn't start a new thread."))
+          )
           return
         }
+        targetThreadId = created.ok.id
+        clearPendingAgentThread()
+        queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
+        queryClient.invalidateQueries({
+          queryKey: ["chatAgentThreads", pendingAgent.agentId],
+        })
       }
-
-      setIsWaitingForResponse(true)
-      setIsLocalStreamActive(true)
-      blurTextareaOnMobile()
-      const pendingThreadId = beforeSubmit()
-      const targetThreadId =
-        pendingThreadId === undefined ? activeThreadId() : pendingThreadId
+      const targetAgentID = targetThreadId ?? MAIN_SESSION_ID
       const shouldActivateTargetThread = targetThreadId !== activeThreadId()
+      const commandDrivenSubmit = usesBackendQueueScheduler()
 
+      if (!commandDrivenSubmit) {
+        setIsWaitingForResponse(true)
+        startLocalPromptStream(targetAgentID)
+      }
+      // Re-assert focus on desktop so the user can immediately type/queue their
+      // next message. Native keeps the existing textarea focus as well; sending
+      // must not dismiss the keyboard or drop an in-progress follow-up.
+      if (!isMobile) {
+        scheduleTextareaFocusBurst()
+      }
       const restoreInputAfterError = (): "full" | "text" | "none" => {
         const restoredData = rollbackOptimisticMessage()
-        if (restoredData) {
-          setMessage(restoredData.messageText)
-          setImages(restoredData.images)
-          setDocuments(restoredData.documents)
-          setAudios(restoredData.audios)
-          return "full"
-        }
+        if (restoreComposerData(restoredData)) return "full"
 
         if (messageText.trim().length > 0) {
           setMessage(messageText)
@@ -882,12 +3735,13 @@ export default function SendMessage(props: SendMessageProps) {
 
       // Store rollback data IMMEDIATELY (before any async ops like upload)
       // This enables rollback even if user stops during upload phase
-      setRollbackData({
+      const rollbackData: RollbackData = {
         messageText,
         images: [...images()],
         documents: [...documents()],
         audios: [...audios()],
-      })
+      }
+      setRollbackData(rollbackData)
 
       try {
         const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
@@ -895,12 +3749,52 @@ export default function SendMessage(props: SendMessageProps) {
             images: images(),
             documents: documents(),
             audios: audios(),
+            sessionId: targetThreadId ?? "main",
           })
 
         if (submitCancelled) {
-          setIsLocalStreamActive(false)
+          clearLocalPromptStream()
           setIsWaitingForResponse(false)
           return
+        }
+
+        // Consent and uploads may take seconds. Never consult the live kgID for
+        // the eventual write: either the captured target is still active, or
+        // abort before deleting an edited pair / clearing the draft / sending.
+        if (!activeGraphTargetMatches(target, activeGraph())) {
+          throw new WorkspaceChangedDuringSubmitError()
+        }
+
+        if (messageEdit) {
+          let result
+          try {
+            result =
+              messageEdit.kgID !== undefined
+                ? await deleteConversation(messageEdit.pairID, messageEdit.kgID)
+                : await deleteConversation(messageEdit.pairID)
+          } catch {
+            throw new MessageEditDeletionError()
+          }
+          if (result instanceof Error || !result.success) {
+            throw new MessageEditDeletionError(
+              result instanceof Error && result.message
+                ? `Couldn't update that message: ${result.message}. The original is unchanged.`
+                : undefined
+            )
+          }
+
+          // The destructive half happens only after consent and uploads have
+          // succeeded. Finish the edit before clearing the composer so the
+          // normal draft is cleared exactly like an ordinary successful send.
+          finishMessageEdit()
+          dispatchMemoryUpdated({
+            memoryId: messageEdit.pairID,
+            action: "deleted",
+            ...(messageEdit.kgID !== undefined
+              ? { kgID: messageEdit.kgID }
+              : {}),
+          })
+          messageEditDeleted = true
         }
 
         // Clear local message state (backend will clear draft automatically after prompt send)
@@ -923,7 +3817,10 @@ export default function SendMessage(props: SendMessageProps) {
         const defaultText = "Please see the attached files in this message"
 
         if (messageText.trim().length > 0) {
-          optimisticInput.push({ type: "text", content: messageText })
+          optimisticInput.push({
+            type: "text",
+            content: serializedMessageText,
+          })
         } else if (hasAttachments) {
           // Add default text when user sends only attachments
           optimisticInput.push({ type: "text", content: defaultText })
@@ -948,7 +3845,19 @@ export default function SendMessage(props: SendMessageProps) {
           )
         )
 
-        addOptimisticMessage(optimisticInput, targetThreadId)
+        // Per-turn id for this interactive turn: recorded on the optimistic slot
+        // AND sent to the backend so THIS turn's WS echo frames carry it and the
+        // socket bridge suppresses only them. Without it, a rapidly-queued
+        // second send's frames could be suppressed under the old per-session
+        // check and its message would stall on an empty skeleton (dropped).
+        const interactiveClientMessageID = newClientMessageID()
+        if (!commandDrivenSubmit) {
+          addOptimisticMessage(
+            optimisticInput,
+            targetThreadId,
+            interactiveClientMessageID
+          )
+        }
 
         if (shouldActivateTargetThread) {
           setActiveThreadId(targetThreadId, {
@@ -959,7 +3868,7 @@ export default function SendMessage(props: SendMessageProps) {
         // Build input array per backend types.Content
         const input: PromptV2Content[] = []
         if (messageText.trim().length > 0) {
-          input.push({ type: "text", content: messageText })
+          input.push({ type: "text", content: serializedMessageText })
         } else if (hasAttachments) {
           // Add default text when user sends only attachments
           input.push({ type: "text", content: defaultText })
@@ -984,54 +3893,102 @@ export default function SendMessage(props: SendMessageProps) {
           )
         )
 
-        const useAndroidSafetyFallback = shouldUseAndroidSafetyFallback()
-        let androidBufferedResponse = ""
-        let androidPendingPairId: string | null = null
-        let androidBlockedOutput: ModerationBlockedError | null = null
-        const markAndroidOutputBlocked = (categories: readonly string[]) => {
-          if (androidBlockedOutput) return
-          androidBlockedOutput = new ModerationBlockedError({
-            blockedCategories: [...categories],
+        if (commandDrivenSubmit) {
+          const targetTopic = activeThreadChatTopicForGraph(
+            activeGraph(),
+            userID,
+            targetThreadId
+          )
+          if (!targetTopic) {
+            throw new Error("The target chat thread is not ready.")
+          }
+          const content =
+            input.find((part) => part.type === "text")?.content ??
+            serializedMessageText
+          const result = await enqueueChatQueueMessage({
+            client: chatSocket.client(),
+            topic: targetTopic,
+            agentID: targetAgentID,
+            graphID: target.kgID,
+            allowRestFallback: true,
+            waitForSocketAck: waitForEnqueueAck,
+            input: {
+              clientMessageID: interactiveClientMessageID,
+              content,
+              metadata: queuedPromptMetadata(
+                input,
+                target.kgID,
+                !memoryRecallEnabled(),
+                contextMentions
+              ),
+            },
           })
+          if (!result.command) {
+            throw new Error("The server did not confirm the chat turn.")
+          }
+          applyQueueCommandEvent(result.event)
+          if (result.command.disposition === "starting") {
+            commandRollbackDataByTurnID.set(result.command.turnID, {
+              agentID: targetAgentID,
+              graphID: target.kgID,
+              data: rollbackData,
+            })
+            setActiveCommandTurnID(result.command.turnID)
+            setThreadWaiting(targetAgentID, true)
+            setIsWaitingForResponse(true)
+            startRemoteStream(
+              targetAgentID,
+              content,
+              target.kgID,
+              {
+                turnID: result.command.turnID,
+              },
+              optimisticInput
+            )
+          } else {
+            toast.success(t(msg("Queued for this agent")))
+          }
+          setRollbackData(null)
+          dispatchMemoryUpdated({ action: "created" })
+          if (!user.isLoading) user.refetch()
+          return
         }
 
         await prompt({
           input,
           sessionId: targetThreadId,
+          kgID: target.kgID,
+          clientMessageID: interactiveClientMessageID,
+          skipMemories: memoryRecallEnabled() ? undefined : true,
+          contextMentions,
           textCallback: (chunk) => {
-            if (!useAndroidSafetyFallback) {
-              updateOptimisticResponse(chunk)
-              return
-            }
-
-            androidBufferedResponse += chunk
-            const responseSafety = evaluateAndroidSafetyFallback(
-              androidBufferedResponse
-            )
-            if (responseSafety.blocked) {
-              markAndroidOutputBlocked(responseSafety.categories)
-            }
+            updateOptimisticResponse(chunk)
+          },
+          pendingTextCallback: (chunk) => {
+            addPendingModerationResponse(chunk)
+          },
+          approvedTextCallback: (chunk) => {
+            approvePendingModerationResponse(chunk)
+          },
+          revealTextCallback: (text) => {
+            revealPendingModerationResponse(text)
+          },
+          inputModerationCallback: (payload) => {
+            flagOptimisticInputForAndroidModeration(payload)
           },
           onPairID: (id) => {
-            if (useAndroidSafetyFallback) {
-              androidPendingPairId = id
-              return
-            }
             finalizeOptimisticMessage(id)
           },
           onImagePartial: (toolCallId, index, b64) => {
-            if (useAndroidSafetyFallback) return
             setImagePartial(toolCallId, index, b64)
           },
           onImageCompleted: (toolCallId, url, title) => {
-            if (useAndroidSafetyFallback && androidBlockedOutput) return
             setImageCompleted(toolCallId, url, title)
           },
           onToolCalls: addToolCalls,
           onToolCallProgress: (toolCallData) => {
             // Handle image previews from tool call progress
             if (toolCallData.type === "image_preview") {
-              if (useAndroidSafetyFallback) return
               const tcId = String(toolCallData.id || "")
               const index = Number(toolCallData.index ?? 0)
               const b64 = String(toolCallData.b64 || "")
@@ -1059,27 +4016,18 @@ export default function SendMessage(props: SendMessageProps) {
           onSeedMemories: (seedMemories) => {
             addSeedMemories(seedMemories)
           },
+          onUsage: (usage) => {
+            setTokenUsage(usage)
+          },
         })
 
-        if (androidBlockedOutput) {
-          throw androidBlockedOutput
-        }
-        if (useAndroidSafetyFallback && androidBufferedResponse) {
-          updateOptimisticResponse(androidBufferedResponse)
-        }
-        if (useAndroidSafetyFallback && androidPendingPairId) {
-          finalizeOptimisticMessage(androidPendingPairId)
-        }
-
         // Immediately reset waiting state when prompt completes
-        setIsLocalStreamActive(false)
+        clearLocalPromptStream()
         setIsWaitingForResponse(false)
         // Refocus the textarea on desktop so the user can type their next
-        // message without re-clicking. On mobile, refocusing pops the soft
-        // keyboard back up over the freshly streamed response, which is
-        // jarring while the user is still reading it — so skip it there.
+        // message without re-clicking. Native retains the focus it already had.
         if (!isMobile) {
-          scheduleTextareaFocus()
+          scheduleTextareaFocusBurst()
         }
         setRollbackData(null)
 
@@ -1091,12 +4039,22 @@ export default function SendMessage(props: SendMessageProps) {
         dispatchMemoryUpdated({ action: "created" })
       } catch (error) {
         if (submitCancelled) {
-          setIsLocalStreamActive(false)
+          clearLocalPromptStream()
           setIsWaitingForResponse(false)
           return
         }
 
-        if (isModerationBlockedError(error)) {
+        if (error instanceof WorkspaceChangedDuringSubmitError) {
+          toast.error(error.message)
+          restoreInputAfterError()
+          setIsLocalStreamActive(false)
+          setIsWaitingForResponse(false)
+        } else if (error instanceof MessageEditDeletionError) {
+          toast.error(error.message)
+          restoreInputAfterError()
+          setIsLocalStreamActive(false)
+          setIsWaitingForResponse(false)
+        } else if (isModerationBlockedError(error)) {
           const moderationPayload =
             error instanceof Error && "payload" in error
               ? (error as { payload?: unknown }).payload
@@ -1104,6 +4062,8 @@ export default function SendMessage(props: SendMessageProps) {
           const blockedCategories =
             getModerationBlockedCategories(moderationPayload)
           const blockedPairID = getModerationBlockedPairID(moderationPayload)
+          const generatedOutputBlocked =
+            isGeneratedOutputModerationBlock(moderationPayload)
           track("moderation_blocked", {
             context: "send_message",
             platform: getPlatformInfo().isAndroid
@@ -1114,31 +4074,37 @@ export default function SendMessage(props: SendMessageProps) {
             categories: blockedCategories.join(","),
           })
           toast.error(ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST)
-          if (blockedPairID) {
+          if (blockedPairID || generatedOutputBlocked) {
             rollbackOptimisticMessage()
             setRollbackData(null)
             dispatchMemoryUpdated({ action: "created" })
             void refetchConversationHistory()
+            if (!blockedPairID) {
+              window.setTimeout(() => {
+                void refetchConversationHistory()
+              }, 2500)
+            }
           } else {
             restoreInputAfterError()
           }
-          setIsLocalStreamActive(false)
+          clearLocalPromptStream()
           setIsWaitingForResponse(false)
           if (!user.isLoading) {
             user.refetch()
           }
         } else if (isPaymentRequiredError(error)) {
           track("payment_required", { context: "send_message" })
-          toast.error("Add an OpenRouter key to continue", {
+          toast.error(t(msg("Buy credits or add an API key to continue")), {
             action: {
-              label: "API Keys",
+              label: t(msg("Usage")),
               onClick: openUsageTab,
             },
             duration: 10_000,
           })
+          setPaymentErrorDataUpdatedAt(user.dataUpdatedAt ?? 0)
           setPaymentError(true)
           restoreInputAfterError()
-          setIsLocalStreamActive(false)
+          clearLocalPromptStream()
           setIsWaitingForResponse(false)
           if (!user.isLoading) {
             user.refetch()
@@ -1153,9 +4119,17 @@ export default function SendMessage(props: SendMessageProps) {
           console.error("❌ [SendMessage] Error in prompt:", error)
 
           // Provide a more specific error message to the user
-          let errorMessage = "An error occurred while sending your message."
+          let errorMessage = t(
+            msg("An error occurred while sending your message.")
+          )
 
-          if (error instanceof Error) {
+          if (messageEditDeleted) {
+            errorMessage = t(
+              msg(
+                "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
+              )
+            )
+          } else if (error instanceof Error) {
             const status = getErrorStatus(error)
 
             // Check if it's a file upload error (thrown from uploadFiles)
@@ -1170,22 +4144,31 @@ export default function SendMessage(props: SendMessageProps) {
               (status === 400 &&
                 error.message.toLowerCase().includes("file size exceeds"))
             ) {
-              errorMessage = "Files are too large to upload."
+              errorMessage = t(msg("Files are too large to upload."))
             } else if (status === 402) {
-              errorMessage = "Add an OpenRouter key to continue."
+              errorMessage = t(
+                msg("Buy credits or add an API key to continue.")
+              )
             } else if (status === 429) {
-              errorMessage = "Too many requests. Please try again later."
+              errorMessage = t(
+                msg("Too many requests. Please try again later.")
+              )
             } else if (status === 208) {
-              errorMessage = "Ditto is already processing a request."
+              errorMessage = t(msg("Ditto is already processing a request."))
             } else if (status !== undefined || hasErrorStatus(error, 451)) {
               // For generic HTTP errors, try to give some context
-              errorMessage = `Network error: ${error.message}`
+              errorMessage = t(msg("Network error: {{message}}"), {
+                message: error.message,
+              })
             } else if (error.message.includes("Failed to fetch")) {
-              errorMessage =
-                "Network connection lost. Please check your internet."
+              errorMessage = t(
+                msg("Network connection lost. Please check your internet.")
+              )
             } else {
               // Fallback for other errors, but include the message
-              errorMessage = `Error: ${error.message}`
+              errorMessage = t(msg("Error: {{message}}"), {
+                message: error.message,
+              })
             }
           }
 
@@ -1193,7 +4176,7 @@ export default function SendMessage(props: SendMessageProps) {
 
           // Rollback optimistic message and restore the user's input
           restoreInputAfterError()
-          setIsLocalStreamActive(false)
+          clearLocalPromptStream()
           setIsWaitingForResponse(false)
           if (!user.isLoading) {
             user.refetch()
@@ -1274,8 +4257,11 @@ export default function SendMessage(props: SendMessageProps) {
     }
   })
 
-  createEffect(() => {
-    registerSubmitCallback(() => handleSubmit())
+  onMount(() => {
+    const unregisterSubmitCallback = registerSubmitCallback(() =>
+      handleSubmit()
+    )
+    onCleanup(unregisterSubmitCallback)
   })
 
   const handleImageUpload = (
@@ -1296,18 +4282,101 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  const handleDocumentUpload = (
+  const attachmentCapabilities = (): AttachmentRoutingCapabilities => ({
+    supportsImageInput: supportsImageInput(),
+    supportsFileInput: supportsFileInput(),
+    supportsAudioInput: supportsAudioInput(),
+    docxEnabled: !!docxEnabled(),
+  })
+
+  /**
+   * Applies a routing to the compose state and reports what was rejected.
+   *
+   * Stays synchronous unless a .docx needs deep validation — the `await` below
+   * is evaluated only on that branch, so ordinary attachments still land in the
+   * same tick the user picked or dropped them.
+   */
+  const commitAttachmentRouting = async (
+    routing: AttachmentRouting,
+    source: "picker" | "drop"
+  ) => {
+    const suffix = source === "drop" ? "_drop" : ""
+    if (routing.images.length > 0) {
+      track("compose", { action: "attach", context: `image${suffix}` })
+      setImages((prev) => [...prev, ...routing.images])
+    }
+    if (routing.audios.length > 0) {
+      track("compose", { action: "attach", context: `audio${suffix}` })
+      setAudios((prev) => [...prev, ...routing.audios])
+    }
+    reportAttachmentRoutingRejections(routing)
+
+    const documents = needsDocxValidation(routing.documents)
+      ? await validateDocxDocuments(routing.documents, (message) =>
+          toast.error(message)
+        )
+      : routing.documents
+    if (documents.length > 0) {
+      track("compose", { action: "attach", context: `document${suffix}` })
+      setDocuments((prev) => [...prev, ...documents])
+    }
+  }
+
+  /** One toast per rejection category, shared by every attachment entry point. */
+  const reportAttachmentRoutingRejections = (routing: AttachmentRouting) => {
+    if (routing.unsupportedImageCount > 0) {
+      toast.error(
+        t(msg("{{model}} does not support image input"), {
+          model: currentModelLabel(),
+        })
+      )
+    }
+    if (routing.unsupportedAudioCount > 0) {
+      toast.error(
+        t(msg("{{model}} does not support audio input"), {
+          model: currentModelLabel(),
+        })
+      )
+    }
+    if (routing.unsupportedDocumentCount > 0) {
+      toast.error(
+        t(msg("{{model}} does not support file input"), {
+          model: currentModelLabel(),
+        })
+      )
+    }
+    if (routing.docxDisabledCount > 0) {
+      toast.error(
+        t(msg("Word document support is not enabled for this account yet."))
+      )
+    }
+    if (routing.unsupported.length > 0) {
+      toast.error(
+        t(
+          msg(
+            "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files."
+          ),
+          { count: routing.unsupported.length }
+        )
+      )
+    }
+  }
+
+  const handleDocumentUpload = async (
     event: Event & { currentTarget: HTMLInputElement }
   ) => {
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
-    // Validate file sizes before adding
-    const validFiles = Array.from(files).filter(validateFileSizeCallback)
-    if (validFiles.length > 0) {
-      track("compose", { action: "attach", context: "document" })
-      setDocuments((prev) => [...prev, ...validFiles])
-    }
+    // Route by real file type, NOT by the fact that this is the document
+    // picker. Android's system picker ignores our `accept` filter, so users
+    // routinely pick screenshots here; those belong in the image lane.
+    const routing = routeAttachmentFiles(
+      Array.from(files),
+      attachmentCapabilities(),
+      (message) => toast.error(message)
+    )
+    await commitAttachmentRouting(routing, "picker")
   }
 
   const handleAudioUpload = (
@@ -1364,15 +4433,48 @@ export default function SendMessage(props: SendMessageProps) {
       }
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault()
-        const repo = mentionFiltered()[mentionIndex()]
-        if (repo) handleMentionSelect(repo)
+        const item = mentionFiltered()[mentionIndex()]
+        if (item) handleMentionSelect(item)
         return
       }
       if (e.key === "Escape") {
         e.preventDefault()
-        setMentionActive(false)
+        closeMobileMentionMenu()
         return
       }
+    }
+
+    // Home/End must edit text, not scroll: on Apple platforms the native
+    // binding scrolls to the top/bottom of the document, which chains out of
+    // the composer and pages the chat feed instead of moving the caret.
+    if (handleLineBoundaryKeyDown(e)) return
+
+    if (
+      e.key === "Backspace" &&
+      e.currentTarget instanceof HTMLTextAreaElement &&
+      e.currentTarget.selectionStart === e.currentTarget.selectionEnd
+    ) {
+      const removal = removeComposerMentionBeforeCaret(
+        e.currentTarget.value,
+        e.currentTarget.selectionStart,
+        composerMentions()
+      )
+      if (removal) {
+        e.preventDefault()
+        setMessage(removal.message)
+        scheduleMentionTextareaFocus({
+          force: true,
+          caretPosition: removal.caret,
+        })
+        return
+      }
+    }
+
+    if (e.key === "Escape" && editingMessage()) {
+      e.preventDefault()
+      cancelMessageEdit()
+      scheduleTextareaFocusBurst()
+      return
     }
 
     if (isMobile && !isTablet) {
@@ -1423,8 +4525,14 @@ export default function SendMessage(props: SendMessageProps) {
   const handleTextareaChange = (
     e: Event & { currentTarget: HTMLTextAreaElement }
   ) => {
+    if (shouldAutoFocusTextarea()) {
+      renewComposerFocusLease()
+    }
     const val = e.currentTarget.value
     setMessage(val)
+    setComposerMentions((current) =>
+      activeComposerContextMentions(val, current)
+    )
 
     // Detect @ mention
     const cursorPos = e.currentTarget.selectionStart ?? val.length
@@ -1440,11 +4548,13 @@ export default function SendMessage(props: SendMessageProps) {
           setMentionQuery(query)
           setMentionStartPos(lastAtIndex)
           setMentionIndex(0)
+          setMentionOpenedFromMenu(false)
           return
         }
       }
     }
     setMentionActive(false)
+    setMentionOpenedFromMenu(false)
   }
 
   const handlePaste = (event: ClipboardEvent) => {
@@ -1492,14 +4602,26 @@ export default function SendMessage(props: SendMessageProps) {
 
     track("compose", { action: "attach", context: "markdown_paste" })
     setDocuments((prev) => [...prev, file])
-    toast.success(`Attached ${file.name} as Markdown`)
+    toast.success(t(msg("Attached {{name}} as Markdown"), { name: file.name }))
   }
 
   const isFileDragEvent = (event: DragEvent) =>
     Array.from(event.dataTransfer?.types ?? []).includes("Files")
 
+  const shouldHandleFileDragEvent = (event: DragEvent) =>
+    !isInternalDragActive() && isFileDragEvent(event)
+
+  const handleDragStart = () => {
+    setIsInternalDragActive(true)
+    setIsDragOver(false)
+  }
+
+  const resetInternalDragState = () => {
+    setIsInternalDragActive(false)
+  }
+
   const showFileDropTarget = (event: DragEvent) => {
-    if (!isFileDragEvent(event)) return
+    if (!shouldHandleFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     if (!isUploading() && !isWaitingForResponse()) {
@@ -1512,7 +4634,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleDragOver = (event: DragEvent) => {
-    if (!isFileDragEvent(event)) return
+    if (!shouldHandleFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     if (!isUploading() && !isWaitingForResponse()) {
@@ -1521,7 +4643,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleDragLeave = (event: DragEvent) => {
-    if (!isFileDragEvent(event)) return
+    if (!shouldHandleFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     const nextTarget = event.relatedTarget
@@ -1531,79 +4653,37 @@ export default function SendMessage(props: SendMessageProps) {
     setIsDragOver(false)
   }
 
-  const handleDrop = (event: DragEvent) => {
+  const handleDrop = async (event: DragEvent) => {
+    if (isInternalDragActive()) {
+      event.preventDefault()
+      event.stopPropagation()
+      setIsDragOver(false)
+      resetInternalDragState()
+      return
+    }
+
     if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     setIsDragOver(false)
+    resetInternalDragState()
 
     if (isUploading() || isWaitingForResponse()) {
-      toast.error("Please wait for the current operation to complete")
+      toast.error(t(msg("Please wait for the current operation to complete")))
       return
     }
 
     const files = event.dataTransfer?.files
     if (!files || files.length === 0) return
 
-    // Categorize files by type
-    const imageFiles: File[] = []
-    const documentFiles: File[] = []
-    const audioFiles: File[] = []
-    const unsupportedFiles: File[] = []
-    let unsupportedImageCount = 0
-    let unsupportedAudioCount = 0
-
-    Array.from(files).forEach((file) => {
-      if (!validateFileSizeCallback(file)) {
-        return // Skip files that are too large
-      }
-
-      if (isImageFile(file)) {
-        if (supportsImageInput()) {
-          imageFiles.push(file)
-        } else {
-          unsupportedImageCount += 1
-        }
-      } else if (isPDFFile(file) || isMarkdownFile(file)) {
-        documentFiles.push(file)
-      } else if (isAudioFile(file)) {
-        if (supportsAudioInput()) {
-          audioFiles.push(file)
-        } else {
-          unsupportedAudioCount += 1
-        }
-      } else {
-        unsupportedFiles.push(file)
-      }
-    })
-
-    // Add valid files to their respective lists
-    if (imageFiles.length > 0) {
-      track("compose", { action: "attach", context: "image_drop" })
-      setImages((prev) => [...prev, ...imageFiles])
-    }
-    if (documentFiles.length > 0) {
-      track("compose", { action: "attach", context: "document_drop" })
-      setDocuments((prev) => [...prev, ...documentFiles])
-    }
-    if (audioFiles.length > 0) {
-      track("compose", { action: "attach", context: "audio_drop" })
-      setAudios((prev) => [...prev, ...audioFiles])
-    }
-
-    if (unsupportedImageCount > 0) {
-      toast.error(`${currentModelLabel()} does not support image input`)
-    }
-    if (unsupportedAudioCount > 0) {
-      toast.error(`${currentModelLabel()} does not support audio input`)
-    }
-
-    // Show toast for unsupported files
-    if (unsupportedFiles.length > 0) {
-      toast.error(
-        `${unsupportedFiles.length} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files.`
-      )
-    }
+    // Same routing as the file pickers — one implementation so the two entry
+    // points can never disagree about what a file is.
+    const routing = routeAttachmentFiles(
+      Array.from(files),
+      attachmentCapabilities(),
+      (message) => toast.error(message)
+    )
+    await commitAttachmentRouting(routing, "drop")
   }
 
   const handleGalleryClick = () => {
@@ -1614,6 +4694,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleDocumentClick = () => {
     if (isSimulator) return gate()
+    if (rejectUnsupportedFileInput()) return
     document.getElementById("pdf-upload")?.click()
   }
 
@@ -1623,13 +4704,27 @@ export default function SendMessage(props: SendMessageProps) {
     document.getElementById("audio-upload")?.click()
   }
 
+  const startVoiceRecording = () => {
+    if (isSimulator) return gate()
+    track("media", {
+      action: "view",
+      context: "audio_message",
+    })
+    setIsVoiceRecording(true)
+  }
+
+  const startLiveMode = () => {
+    if (isSimulator) return gate()
+    liveMode.startLiveMode()
+  }
+
   const handleVoiceAttachAudio = (audioFile: File) => {
     setIsVoiceRecording(false)
     if (rejectUnsupportedAudioInput()) return
     if (!validateFileSizeCallback(audioFile)) return
     track("compose", { action: "attach", context: "voice_recording" })
     setAudios((prev) => [...prev, audioFile])
-    toast.success("Voice recording added")
+    toast.success(t(msg("Voice recording added")))
   }
 
   const handleVoiceTranscribe = (text: string) => {
@@ -1672,13 +4767,22 @@ export default function SendMessage(props: SendMessageProps) {
     debounceMs: 100,
   })
 
-  const shouldAutoFocusTextarea = () => !isMobile || isPWA || isNativeApp
+  const shouldAutoFocusTextarea = () =>
+    !isMobile || (!isIOS && (isPWA || isNativeApp))
   const shouldUseMobileAutofocus = () =>
-    (isMobile || isTablet) && (isPWA || isNativeApp)
+    (isMobile || isTablet) && !isIOS && (isPWA || isNativeApp)
 
   const scrollTextareaIntoView = () => {
     if (!textAreaRef) return
+    if (!textAreaRef.isConnected) return
+    if (isIOS) return
     if (typeof textAreaRef.scrollIntoView !== "function") return
+    const rect = textAreaRef.getBoundingClientRect()
+    // The composer is sticky and normally already visible. Avoid issuing a
+    // redundant scrollIntoView on every focus event, which otherwise competes
+    // with the feed's streaming scroll. Still adjust when a virtual keyboard or
+    // viewport resize genuinely leaves the textarea outside the viewport.
+    if (rect.top >= 0 && rect.bottom <= window.innerHeight) return
     textAreaRef.scrollIntoView({
       block: "nearest",
       inline: "nearest",
@@ -1686,7 +4790,9 @@ export default function SendMessage(props: SendMessageProps) {
     })
   }
 
-  const isEditableElement = (element: Element | null) => {
+  const isEditableElement = (
+    element: Element | null
+  ): element is HTMLElement => {
     if (!(element instanceof HTMLElement)) return false
     if (element.isContentEditable) return true
     if (element instanceof HTMLTextAreaElement) return true
@@ -1714,24 +4820,52 @@ export default function SendMessage(props: SendMessageProps) {
     )
   }
 
-  const focusTextarea = () => {
-    if (
-      !shouldAutoFocusTextarea() ||
-      !textAreaRef ||
-      isUploading() ||
-      showSalesPitch()
+  // Any element the user might be intentionally interacting with — not just
+  // editable fields. We must never yank focus away from these when the window
+  // refocuses or visibility changes.
+  const isInteractiveElement = (element: Element | null): boolean => {
+    // Check editability first: isEditableElement is an `element is HTMLElement`
+    // type guard, so calling it AFTER an `instanceof HTMLElement` narrow would
+    // collapse the else-branch to `never` (and break `.closest` below).
+    if (isEditableElement(element)) return true
+    if (!(element instanceof HTMLElement)) return false
+    return !!element.closest(
+      "button, a[href], select, [role=button], [role=link], [role=menuitem], [role=tab], [role=switch], [role=checkbox], [contenteditable=true], [contenteditable=''], [tabindex]:not([tabindex='-1'])"
     )
-      return
-    if (document.visibilityState === "hidden") return
+  }
+
+  const canFocusTextareaNode = (
+    textarea: HTMLTextAreaElement | undefined
+  ): textarea is HTMLTextAreaElement => {
+    if (!textarea || !textarea.isConnected || textarea.disabled) return false
+    if (document.visibilityState === "hidden") return false
+    if (hasActiveModalRoot()) return false
+    return true
+  }
+
+  const focusTextarea = () => {
+    if (!shouldAutoFocusTextarea() || isUploading() || showSalesPitch()) return
+    const textarea = textAreaRef
+    if (!canFocusTextareaNode(textarea)) return
     const activeElement = document.activeElement
-    if (activeElement && activeElement !== textAreaRef) {
-      if (isEditableElement(activeElement)) {
+    // Already focused — skip re-calling focus(). It's a harmless no-op on desktop,
+    // but on mobile re-focusing an already-focused textarea re-summons the soft
+    // keyboard, and the focus is scheduled as a burst (0/120/320/650/1000ms) AND
+    // re-armed on focus/pageshow/visibilitychange, so the redundant calls flap the
+    // keyboard. We DON'T cancel the pending burst here — if a genuine blur occurs
+    // (e.g. a transient remount during a surface transition) a later attempt must
+    // still restore focus.
+    if (activeElement === textarea) return
+    if (activeElement && activeElement !== textarea) {
+      if (isInteractiveElement(activeElement)) {
         clearPendingFocusTimeouts()
         return
       }
     }
-    textAreaRef.focus({ preventScroll: true })
-    requestAnimationFrame(scrollTextareaIntoView)
+    textarea.focus({ preventScroll: true })
+    if (!isIOS) {
+      requestAnimationFrame(scrollTextareaIntoView)
+    }
   }
 
   const clearPendingFocusTimeouts = () => {
@@ -1741,7 +4875,7 @@ export default function SendMessage(props: SendMessageProps) {
     pendingFocusTimeouts.clear()
   }
 
-  const scheduleTextareaFocus = () => {
+  const scheduleTextareaFocusBurst = () => {
     if (!shouldAutoFocusTextarea() || !textAreaRef) return
 
     requestAnimationFrame(focusTextarea)
@@ -1754,8 +4888,11 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  const scheduleTextareaFocusForMobileKeyboard = () => {
-    scheduleTextareaFocus()
+  const scheduleMobileTextareaFocusAfterSurfaceReturn = () => {
+    if (!shouldAutoFocusTextarea() || !shouldUseMobileAutofocus()) return
+    if (textAreaRef && document.activeElement === textAreaRef) return
+
+    scheduleTextareaFocusBurst()
     for (const delay of [650, 1000]) {
       const timeoutId = window.setTimeout(() => {
         pendingFocusTimeouts.delete(timeoutId)
@@ -1765,44 +4902,112 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  // On mobile, dismiss the soft keyboard so the streaming response has room
-  // to breathe. Desktop keeps focus on the textarea so the user can type their
-  // next message without re-clicking.
-  const blurTextareaOnMobile = () => {
-    if (!isMobile || !textAreaRef) return
-    textAreaRef.blur()
+  const scheduleTextareaFocusForExplicitRequest = () => {
+    if (!shouldAutoFocusTextarea()) return
+    if (textAreaRef && document.activeElement === textAreaRef) return
+
+    if (shouldUseMobileAutofocus()) {
+      scheduleMobileTextareaFocusAfterSurfaceReturn()
+      return
+    }
+
+    scheduleTextareaFocusBurst()
   }
 
-  // Auto-focus textarea on desktop and installed mobile PWAs for mount,
-  // reload, BFCache restore, and tab/app foregrounding.
+  createHotkey(
+    () => registerableKeyboardShortcut("focus-chat-input"),
+    () => {
+      const activeElement = document.activeElement
+      if (isEditableElement(activeElement)) return
+
+      const textarea = textAreaRef
+      if (
+        isUploading() ||
+        showSalesPitch() ||
+        !canFocusTextareaNode(textarea)
+      ) {
+        return
+      }
+
+      textarea.focus({ preventScroll: true })
+      if (!isIOS) {
+        requestAnimationFrame(scrollTextareaIntoView)
+      }
+    },
+    { ignoreInputs: true }
+  )
+
+  const scheduleInitialDesktopTextareaFocus = () => {
+    if (!shouldAutoFocusTextarea() || shouldUseMobileAutofocus()) return
+    if (window.__dittoDesktopInitialComposerAutofocusDone) return
+
+    window.__dittoDesktopInitialComposerAutofocusDone = true
+    scheduleTextareaFocusBurst()
+  }
+
+  // Desktop gets one page-load autofocus so a fresh New Chat is ready for
+  // typing, but not recurring lifecycle refocus. Settings -> New Chat can
+  // remount the composer after the first stable-looking frame, so repeated
+  // desktop return focus produces a visible focus -> blur flicker.
+  // Installed mobile PWAs still use return focus to restore the soft keyboard.
   onMount(() => {
     if (!shouldAutoFocusTextarea() || !textAreaRef) return
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
-        scheduleTextareaFocusForMobileKeyboard()
+        scheduleMobileTextareaFocusAfterSurfaceReturn()
       }
     }
 
-    registerReturnFocusCallback(() => {
-      scheduleTextareaFocusForMobileKeyboard()
+    const unregisterReturnFocusCallback = registerReturnFocusCallback(() => {
+      scheduleTextareaFocusForExplicitRequest()
     })
 
-    scheduleTextareaFocusForMobileKeyboard()
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!hasComposerFocusLease()) return
+      if (!(event.target instanceof Element)) {
+        clearComposerFocusLease()
+        return
+      }
+      if (
+        event.target === textAreaRef ||
+        event.target.closest("[data-repo-mention-popover]")
+      ) {
+        return
+      }
+      clearComposerFocusLease()
+    }
+
+    scheduleInitialDesktopTextareaFocus()
+    scheduleMobileTextareaFocusAfterSurfaceReturn()
+    if (hasComposerFocusLease()) {
+      scheduleTextareaFocusBurst()
+    }
+    document.addEventListener("pointerdown", handlePointerDown, true)
+    window.addEventListener("blur", clearComposerFocusLease)
     document.addEventListener("visibilitychange", onVisible)
-    window.addEventListener("focus", scheduleTextareaFocusForMobileKeyboard)
-    window.addEventListener("pageshow", scheduleTextareaFocusForMobileKeyboard)
+    window.addEventListener(
+      "focus",
+      scheduleMobileTextareaFocusAfterSurfaceReturn
+    )
+    window.addEventListener(
+      "pageshow",
+      scheduleMobileTextareaFocusAfterSurfaceReturn
+    )
 
     onCleanup(() => {
       document.removeEventListener("visibilitychange", onVisible)
+      document.removeEventListener("pointerdown", handlePointerDown, true)
+      window.removeEventListener("blur", clearComposerFocusLease)
       window.removeEventListener(
         "focus",
-        scheduleTextareaFocusForMobileKeyboard
+        scheduleMobileTextareaFocusAfterSurfaceReturn
       )
       window.removeEventListener(
         "pageshow",
-        scheduleTextareaFocusForMobileKeyboard
+        scheduleMobileTextareaFocusAfterSurfaceReturn
       )
+      unregisterReturnFocusCallback()
       clearPendingFocusTimeouts()
     })
   })
@@ -1812,7 +5017,7 @@ export default function SendMessage(props: SendMessageProps) {
       () => activeThreadId(),
       (_id, prevId) => {
         if (prevId === undefined || _id === prevId) return
-        scheduleTextareaFocusForMobileKeyboard()
+        scheduleMobileTextareaFocusAfterSurfaceReturn()
       },
       { defer: true }
     )
@@ -1839,15 +5044,22 @@ export default function SendMessage(props: SendMessageProps) {
 
   onCleanup(() => {
     clearPendingFocusTimeouts()
+    if (pendingMentionFocusFrame !== null) {
+      cancelAnimationFrame(pendingMentionFocusFrame)
+    }
   })
 
   onMount(() => {
+    window.addEventListener("dragstart", handleDragStart)
+    window.addEventListener("dragend", resetInternalDragState)
     window.addEventListener("dragenter", handleDragEnter)
     window.addEventListener("dragover", handleDragOver)
     window.addEventListener("dragleave", handleDragLeave)
     window.addEventListener("drop", handleDrop)
 
     onCleanup(() => {
+      window.removeEventListener("dragstart", handleDragStart)
+      window.removeEventListener("dragend", resetInternalDragState)
       window.removeEventListener("dragenter", handleDragEnter)
       window.removeEventListener("dragover", handleDragOver)
       window.removeEventListener("dragleave", handleDragLeave)
@@ -1883,12 +5095,14 @@ export default function SendMessage(props: SendMessageProps) {
           <AudioControlsOverlay />
         </Show>
 
-        <div class="px-3 py-2 relative w-full">
+        <div class="composer-form-body px-3 py-2 relative w-full">
           <Show when={isDragOver()}>
             <div class="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10">
               <div class="flex flex-col items-center gap-2 text-primary">
                 <Paperclip class="h-8 w-8" />
-                <span class="text-sm font-medium">Drop files to upload</span>
+                <span class="text-sm font-medium">
+                  <T>Drop files to upload</T>
+                </span>
               </div>
             </div>
           </Show>
@@ -1898,26 +5112,51 @@ export default function SendMessage(props: SendMessageProps) {
               <Card class="w-full border-none shadow-none bg-transparent">
                 <CardHeader class="p-3 pb-1">
                   <CardTitle class="text-base font-semibold">
-                    Add an API Key
+                    <T>You're out of tokens</T>
                   </CardTitle>
                 </CardHeader>
                 <CardContent class="p-3 pt-1 pb-2 text-sm">
-                  Connect OpenRouter to keep using{" "}
-                  <Badge variant="outline" class="font-medium ml-1">
-                    {preferences.preferences?.mainModel || ""}
-                  </Badge>
+                  <T>
+                    Keep using{" "}
+                    <Badge variant="outline" class="font-medium ml-1">
+                      {preferences.preferences?.mainModel || ""}
+                    </Badge>{" "}
+                    with one of the options below.
+                  </T>
                 </CardContent>
-                <CardFooter class="p-3 pt-0">
+                <CardFooter class="flex-col items-stretch gap-2 p-3 pt-0">
                   <Button
                     type="button"
                     variant="default"
                     size="sm"
                     class="w-full justify-start"
-                    onClick={openUsageTab}
+                    onClick={handleBuyTokens}
+                  >
+                    <Coins class="mr-2 h-4 w-4" />
+                    <T>Buy credits</T>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    class="w-full justify-start"
+                    onClick={handleAddApiKey}
                   >
                     <KeyRound class="mr-2 h-4 w-4" />
-                    API Keys
+                    <T>Add your own API key</T>
                   </Button>
+                  <Show when={showUpgradeCta()}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      class="w-full justify-start"
+                      onClick={handleChangeSubscription}
+                    >
+                      <Sparkles class="mr-2 h-4 w-4" />
+                      <T>Change subscription</T>
+                    </Button>
+                  </Show>
                 </CardFooter>
               </Card>
             }
@@ -1934,9 +5173,11 @@ export default function SendMessage(props: SendMessageProps) {
                           aria-hidden="true"
                         />
                         <span class="truncate">
-                          Uploading {progress().current} of {progress().total}{" "}
-                          file
-                          {progress().total > 1 ? "s" : ""}
+                          <T>
+                            Uploading <Var>{progress().current}</Var> of{" "}
+                            <Var>{progress().total}</Var> file
+                            <Var>{progress().total > 1 ? "s" : ""}</Var>
+                          </T>
                           {progress().currentFile &&
                             ` — ${progress().currentFile}`}
                         </span>
@@ -1959,40 +5200,488 @@ export default function SendMessage(props: SendMessageProps) {
                 )}
               </Show>
 
-              <div class="relative w-full mb-2">
-                <RepoMentionPopover
-                  query={mentionQuery()}
-                  repos={mentionRepos()}
-                  isLoading={githubRepos.isLoading}
-                  visible={mentionActive()}
-                  selectedIndex={mentionIndex()}
-                  onSelect={handleMentionSelect}
-                  onDismiss={() => setMentionActive(false)}
+              {/* Queued follow-ups for the active agent (auto-queue UX).
+                  Model/queue-dependent chrome — wrapped in its OWN inner
+                  <Suspense> so a cold/idle-pending queue-query read can only
+                  suspend HERE (contained), never bubbling to the composer's
+                  ChatFeed boundary where it would tear down and remount the
+                  textarea sibling below (dropping focus + keystrokes mid-type). */}
+              <Suspense fallback={null}>
+                <Show when={canUseThreadQueue() && activeQueuedCount() > 0}>
+                  <div
+                    data-testid="chat-queue-panel"
+                    class="mb-2 rounded-md border border-border bg-card/80 px-3 py-2 shadow-sm"
+                  >
+                    <div class="mb-2 flex items-center justify-between gap-2">
+                      <div class="flex min-w-0 items-center gap-2">
+                        <span class="text-xs font-medium text-muted-foreground">
+                          <T>
+                            <Var>{activeQueuedCount()}</Var> queued
+                          </T>
+                        </span>
+                        <Show when={queueIngestionPaused()}>
+                          <span
+                            class="truncate text-[11px] font-medium text-primary"
+                            role="status"
+                            aria-live="polite"
+                          >
+                            {queueReorderInteractionActive() ? (
+                              <T>Paused while arranging</T>
+                            ) : (
+                              <T>Resuming shortly</T>
+                            )}
+                          </span>
+                        </Show>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        class="h-7 px-2 text-xs"
+                        onClick={refreshQueue}
+                        aria-label={t(msg("Refresh queue"))}
+                      >
+                        <T>Refresh</T>
+                      </Button>
+                    </div>
+                    <p id="queue-reorder-instructions" class="sr-only">
+                      <T>
+                        Hold and drag to change this message's position. With
+                        the handle focused, use the up and down arrow keys to
+                        move it.
+                      </T>
+                    </p>
+                    <span class="sr-only" role="status" aria-live="polite">
+                      {queueReorderAnnouncement()}
+                    </span>
+                    <div class="-mx-1 -my-1 flex max-h-36 flex-col gap-1 overflow-y-auto px-1 py-1">
+                      <For each={displayedQueuedMessages()}>
+                        {(row, index) => (
+                          <div
+                            data-queue-row-id={queueRowID(row)}
+                            data-dragging={
+                              queueDragMessageID() === queueRowID(row)
+                                ? "true"
+                                : undefined
+                            }
+                            style={{
+                              transform: queueDragRowTransform(queueRowID(row)),
+                            }}
+                            class={cn(
+                              "group flex origin-center items-center gap-1 rounded-md border border-border/70 bg-background/70 px-1.5 py-1 transition-[transform,border-radius,border-color,background-color,box-shadow,opacity] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none",
+                              queueDragMessageID() === queueRowID(row) &&
+                                "relative z-20 cursor-grabbing rounded-xl border-primary/50 bg-card shadow-lg ring-1 ring-primary/20 will-change-transform",
+                              queueDragMessageID() === queueRowID(row) &&
+                                !queueDragSettling() &&
+                                "duration-0",
+                              queueDragMessageID() &&
+                                queueDragMessageID() !== queueRowID(row) &&
+                                "opacity-70"
+                            )}
+                          >
+                            <Show
+                              when={
+                                queueRowMatchesID(
+                                  row,
+                                  editingQueueMessageID()
+                                ) && row.status === "queued"
+                              }
+                              fallback={
+                                <>
+                                  <Show
+                                    when={
+                                      queueReorderSupported() &&
+                                      activeQueuedCount() > 1
+                                    }
+                                  >
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      class="-my-1 -ml-1 h-11 w-11 shrink-0 cursor-grab touch-none text-muted-foreground active:cursor-grabbing"
+                                      disabled={
+                                        !!editingQueueMessageID() ||
+                                        (!!queueReorderInteractionActive() &&
+                                          queueDragMessageID() !==
+                                            queueRowID(row) &&
+                                          queueDragPendingMessageID() !==
+                                            queueRowID(row))
+                                      }
+                                      aria-label={t(
+                                        msg("Reorder queued message {{n}}"),
+                                        { n: index() + 1 }
+                                      )}
+                                      aria-describedby="queue-reorder-instructions"
+                                      aria-grabbed={
+                                        queueDragMessageID() === queueRowID(row)
+                                      }
+                                      title={t(msg("Hold and drag to reorder"))}
+                                      onPointerDown={(event) =>
+                                        handleQueueDragPointerDown(row, event)
+                                      }
+                                      onPointerMove={(event) =>
+                                        handleQueueDragPointerMove(row, event)
+                                      }
+                                      onPointerUp={(event) =>
+                                        finishQueuePointerDrag(row, event)
+                                      }
+                                      onPointerCancel={cancelQueuePointerDrag}
+                                      onLostPointerCapture={(event) =>
+                                        cancelQueuePointerDrag(
+                                          event as PointerEvent
+                                        )
+                                      }
+                                      onKeyDown={(event) => {
+                                        if (event.key === "ArrowUp") {
+                                          event.preventDefault()
+                                          moveQueuedMessageWithKeyboard(row, -1)
+                                        } else if (event.key === "ArrowDown") {
+                                          event.preventDefault()
+                                          moveQueuedMessageWithKeyboard(row, 1)
+                                        }
+                                      }}
+                                    >
+                                      <GripVertical
+                                        class="h-4 w-4"
+                                        aria-hidden="true"
+                                      />
+                                    </Button>
+                                  </Show>
+                                  <div class="min-w-0 flex-1">
+                                    <ContextMentionText
+                                      text={row.content}
+                                      class="line-clamp-2 text-sm"
+                                    />
+                                    <div class="flex items-center gap-1 text-[11px] text-muted-foreground">
+                                      <Show when={row.status === "running"}>
+                                        <Loader2 class="h-3 w-3 shrink-0 animate-spin" />
+                                      </Show>
+                                      {row.status}
+                                    </div>
+                                  </div>
+                                  {/* A running row is executing — no actions.
+                                    Queued rows expose steer/edit/trash. They must
+                                    be discoverable on TOUCH (no hover), so they are
+                                    always at least partly visible; desktop dims them
+                                    to opacity-60 at rest and reveals full on hover /
+                                    keyboard focus, while pointer/hover-less devices
+                                    (mobile) keep them fully visible. */}
+                                  <Show when={row.status === "queued"}>
+                                    <div class="flex items-center gap-0.5 opacity-60 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        class="h-7 w-7"
+                                        disabled={
+                                          row.status !== "queued" ||
+                                          queueReorderInteractionActive()
+                                        }
+                                        onClick={() =>
+                                          runQueuedMessageFromPanel(row)
+                                        }
+                                        aria-label={t(
+                                          msg("Run this message now")
+                                        )}
+                                        title={
+                                          usesBackendQueueScheduler()
+                                            ? t(msg("Move to next"))
+                                            : t(
+                                                msg(
+                                                  "Run now (interrupt current turn)"
+                                                )
+                                              )
+                                        }
+                                      >
+                                        <CornerDownRight class="h-3.5 w-3.5" />
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        class="h-7 w-7"
+                                        disabled={
+                                          row.status !== "queued" ||
+                                          queueReorderInteractionActive()
+                                        }
+                                        onClick={() =>
+                                          startEditQueuedMessage(row)
+                                        }
+                                        aria-label={t(
+                                          msg("Edit queued message")
+                                        )}
+                                      >
+                                        <Pencil class="h-3.5 w-3.5" />
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        class="h-7 w-7 text-destructive hover:text-destructive"
+                                        disabled={
+                                          row.status !== "queued" ||
+                                          queueReorderInteractionActive()
+                                        }
+                                        onClick={() =>
+                                          void cancelQueuedMessage(row)
+                                        }
+                                        aria-label={t(
+                                          msg("Cancel queued message")
+                                        )}
+                                      >
+                                        <Trash2 class="h-3.5 w-3.5" />
+                                      </Button>
+                                    </div>
+                                  </Show>
+                                </>
+                              }
+                            >
+                              <input
+                                class="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-primary/40"
+                                value={editingQueueMessageText()}
+                                aria-label={t(msg("Edit queued message text"))}
+                                // eslint-disable-next-line jsx-a11y/no-autofocus
+                                autofocus
+                                onInput={(event) =>
+                                  setEditingQueueMessageText(
+                                    event.currentTarget.value
+                                  )
+                                }
+                                onKeyDown={(event) => {
+                                  if (event.key === "Enter") {
+                                    event.preventDefault()
+                                    void saveQueuedMessageEdit(row)
+                                  } else if (event.key === "Escape") {
+                                    event.preventDefault()
+                                    cancelQueueEdit()
+                                  }
+                                }}
+                              />
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                class="h-7 px-2"
+                                onClick={() => void saveQueuedMessageEdit(row)}
+                              >
+                                <T>Save</T>
+                              </Button>
+                            </Show>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </div>
+                </Show>
+              </Suspense>
+
+              <Show when={editingMessage()}>
+                <div
+                  id="message-edit-status"
+                  role="status"
+                  class="mb-2 flex min-h-11 items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2"
+                >
+                  <div class="flex min-w-0 items-center gap-2 text-sm">
+                    <Pencil class="h-4 w-4 shrink-0 text-primary" />
+                    <span class="truncate">
+                      <T>Editing your latest message</T>
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="min-h-9 shrink-0 px-3"
+                    onClick={() => {
+                      cancelMessageEdit()
+                      scheduleTextareaFocusBurst()
+                    }}
+                    aria-label={t(msg("Cancel message edit"))}
+                  >
+                    <T>Cancel</T>
+                  </Button>
+                </div>
+              </Show>
+
+              {/* The raw textarea row lives OUTSIDE every composer-chrome
+                  <Suspense> boundary. It reads only non-suspendable signals
+                  (message text, upload/streaming flags), so it stays mounted —
+                  and keeps focus + in-flight keystrokes — across ANY transient
+                  suspend in the surrounding model/queue chrome. */}
+              <div
+                data-testid="composer-workspace-context"
+                class="mb-1.5 flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 overflow-hidden px-1 text-xs text-muted-foreground"
+                aria-live="polite"
+                id="composer-workspace-status"
+              >
+                <Network class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span class="shrink-0">
+                  <T>Workspace</T>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span class="min-w-0 max-w-[min(45vw,18rem)] truncate font-medium text-foreground">
+                  {composerWorkspaceLabel()}
+                </span>
+                <Show when={composerWriteBlockedReason()}>
+                  {(reason) => (
+                    <span class="min-w-0 max-w-full truncate text-muted-foreground">
+                      · {reason()}
+                    </span>
+                  )}
+                </Show>
+                <Show when={queueUnavailableReason()}>
+                  {(reason) => (
+                    <span class="min-w-0 max-w-full truncate text-muted-foreground">
+                      · {reason()}
+                    </span>
+                  )}
+                </Show>
+              </div>
+              <div class="flex flex-wrap gap-2" aria-label="Attached files">
+                <For
+                  each={activeComposerContextMentions(
+                    message(),
+                    composerMentions()
+                  ).filter(({ mention }) => mention.type === "artifact")}
+                >
+                  {(item) => (
+                    <ArtifactMentionPreview
+                      id={item.mention.id}
+                      label={item.displayToken.slice(1)}
+                      showFile
+                    />
+                  )}
+                </For>
+              </div>
+              <div class="composer-message-box-row relative w-full mb-2">
+                <Suspense fallback={null}>
+                  <RepoMentionPopover
+                    items={mentionFiltered()}
+                    isLoading={
+                      githubRepos.isPending ||
+                      mcpServers.isPending ||
+                      composioApps.isPending ||
+                      mentionFiles.isFetching
+                    }
+                    filesError={
+                      mentionFiles.isError || mentionFiles.isFetchNextPageError
+                    }
+                    onRetryFiles={() => {
+                      void mentionFiles.refetch()
+                    }}
+                    visible={mentionActive()}
+                    selectedIndex={mentionIndex()}
+                    onSelect={handleMentionSelect}
+                    mode={isPhoneComposer() ? "sheet" : "popover"}
+                    query={mentionQuery()}
+                    onQueryChange={(query) => {
+                      setMentionQuery(query)
+                      setMentionIndex(0)
+                    }}
+                    onClose={closeMobileMentionMenu}
+                  />
+                </Suspense>
+                <ComposerMentionOverlay
+                  message={message()}
+                  mentions={activeComposerContextMentions(
+                    message(),
+                    composerMentions()
+                  )}
+                  scrollTop={composerScrollTop()}
                 />
                 <Textarea
                   ref={textAreaRef}
+                  data-testid="message-textarea"
                   autofocus={shouldUseMobileAutofocus()}
+                  aria-keyshortcuts={shortcutAriaKeyShortcuts(
+                    keyboardShortcut("focus-chat-input"),
+                    isMac
+                  )}
                   onKeyDown={handleKeyDown}
                   value={message()}
+                  aria-autocomplete="list"
+                  aria-controls={
+                    mentionActive() ? "composer-mention-listbox" : undefined
+                  }
+                  aria-expanded={mentionActive()}
+                  aria-activedescendant={
+                    mentionActive() && mentionFiltered().length > 0
+                      ? `composer-mention-option-${mentionIndex()}`
+                      : undefined
+                  }
+                  aria-describedby={
+                    editingMessage()
+                      ? "composer-workspace-status message-edit-status"
+                      : "composer-workspace-status"
+                  }
                   onInput={handleTextareaChange}
+                  onScroll={(event) =>
+                    setComposerScrollTop(event.currentTarget.scrollTop)
+                  }
                   onFocus={() => {
                     setIsTextareaFocused(true)
                     requestAnimationFrame(scrollTextareaIntoView)
                   }}
-                  onBlur={() => setIsTextareaFocused(false)}
+                  onBlur={(event) => {
+                    setIsTextareaFocused(false)
+                    if (!hasComposerFocusLease()) return
+                    if (!shouldAutoFocusTextarea()) {
+                      clearComposerFocusLease()
+                      return
+                    }
+                    if (
+                      event.relatedTarget instanceof Element &&
+                      !event.relatedTarget.closest(
+                        "[data-repo-mention-popover]"
+                      )
+                    ) {
+                      clearComposerFocusLease()
+                      return
+                    }
+                    if (
+                      document.visibilityState === "hidden" ||
+                      hasActiveModalRoot()
+                    ) {
+                      clearComposerFocusLease()
+                      return
+                    }
+                    scheduleMentionTextareaFocus({ force: true })
+                  }}
                   placeholder={
-                    isWaitingForResponse()
-                      ? "Ditto is typing..."
-                      : "Message Ditto"
+                    shouldQueueSubmit()
+                      ? composerHasText()
+                        ? t(msg("Queue a follow-up..."))
+                        : activeQueuedCount() > 0
+                          ? t(msg("{{count}} queued"), {
+                              count: activeQueuedCount(),
+                            })
+                          : isVisibleAgentStreaming()
+                            ? t(msg("Ditto is typing..."))
+                            : t(msg("Message Ditto"))
+                      : isVisibleAgentStreaming() && !composerHasText()
+                        ? t(msg("Ditto is typing..."))
+                        : t(msg("Message Ditto"))
                   }
                   disabled={isUploading()}
-                  class={textareaClass()}
+                  class={cn(
+                    textareaClass(),
+                    activeComposerContextMentions(message(), composerMentions())
+                      .length > 0 &&
+                      "relative z-10 bg-transparent text-transparent caret-primary selection:bg-primary/25"
+                  )}
                   style={{
                     "background-color":
-                      effectiveTheme() === "light" ? "var(--card)" : undefined,
+                      activeComposerContextMentions(
+                        message(),
+                        composerMentions()
+                      ).length > 0
+                        ? "transparent"
+                        : effectiveTheme() === "light"
+                          ? "var(--card)"
+                          : undefined,
                     opacity: isUploading()
                       ? 0.6
-                      : isWaitingForResponse()
+                      : isVisibleAgentStreaming() && !composerHasText()
                         ? 0.85
                         : 1,
                     cursor: isUploading() ? "not-allowed" : "text",
@@ -2000,352 +5689,543 @@ export default function SendMessage(props: SendMessageProps) {
                 />
               </div>
 
-              <Show
-                when={!isVoiceRecording()}
-                fallback={
-                  <InlineVoiceRecorder
-                    onAttachAudio={handleVoiceAttachAudio}
-                    onTranscribe={handleVoiceTranscribe}
-                    onCancel={() => setIsVoiceRecording(false)}
-                  />
-                }
+              {/* Model-dependent chrome (attach buttons, model button, send).
+                  Wrapped in its OWN inner <Suspense> so a cold/idle-pending
+                  model-details read here suspends CONTAINED — it can never reach
+                  the composer's ChatFeed boundary and unmount the textarea
+                  sibling above (the focus-loss / caret-jump bug). */}
+              <Suspense
+                fallback={<div class="h-10 w-full" aria-hidden="true" />}
               >
-                <div
-                  data-testid="composer-action-row"
-                  class="flex items-center justify-between gap-2 w-full relative"
+                <Show
+                  when={!isVoiceRecording()}
+                  fallback={
+                    <InlineVoiceRecorder
+                      audioAttachmentDisabledReason={audioInputDisabledReason()}
+                      onAttachAudio={handleVoiceAttachAudio}
+                      onTranscribe={handleVoiceTranscribe}
+                      onCancel={() => setIsVoiceRecording(false)}
+                    />
+                  }
                 >
                   <div
-                    data-testid="composer-leading-actions"
-                    class="flex min-w-0 flex-1 items-center gap-1.5"
+                    data-testid="composer-action-row"
+                    class="composer-action-row flex items-center justify-between gap-2 w-full relative"
                   >
-                    {/* Dedicated camera button on mobile */}
-                    <Show when={isMobile && hasCamera()}>
+                    <div
+                      data-testid="composer-leading-actions"
+                      class="flex min-w-0 flex-1 items-center gap-1.5"
+                    >
+                      <Show when={isPhoneComposer()}>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={openMobileMentionMenu}
+                              aria-label={t(msg("Add connected source"))}
+                              class="h-11 w-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper transition-all active:bg-muted"
+                              onPointerDown={vibrateLight}
+                            >
+                              <AtSign class="h-5 w-5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            <T>Add connected source</T>
+                          </TooltipContent>
+                        </Tooltip>
+                      </Show>
+
+                      <Show
+                        when={!shouldUseCompactMediaControls && hasCamera()}
+                      >
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                if (isSimulator) return gate()
+                                if (rejectUnsupportedImageInput()) return
+                                track("media", {
+                                  action: "view",
+                                  context: "camera",
+                                })
+                                props.onCameraOpen()
+                              }}
+                              disabled={!!imageInputDisabledReason()}
+                              aria-label={t(msg("Open camera"))}
+                              class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                              onPointerDown={vibrateLight}
+                            >
+                              <Camera class="h-5 w-5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {imageInputDisabledReason() || t(msg("Camera"))}
+                          </TooltipContent>
+                        </Tooltip>
+                      </Show>
+
+                      {/* Media dropdown menu */}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            disabled={!!mediaInputDisabledReason()}
+                            aria-label={t(msg("Add media"))}
+                            class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            onPointerDown={vibrateLight}
+                          >
+                            <Paperclip class="h-5 w-5" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start">
+                          <Show
+                            when={shouldUseCompactMediaControls && hasCamera()}
+                          >
+                            <DropdownMenuItem
+                              onClick={() => {
+                                if (isSimulator) return gate()
+                                if (rejectUnsupportedImageInput()) return
+                                track("media", {
+                                  action: "view",
+                                  context: "camera",
+                                })
+                                props.onCameraOpen()
+                              }}
+                              disabled={!!imageInputDisabledReason()}
+                              onPointerDown={vibrateLight}
+                              class="h-12"
+                            >
+                              <Camera class="mr-2 h-4 w-4" />
+                              <span>
+                                <T>Camera</T>
+                              </span>
+                            </DropdownMenuItem>
+                          </Show>
+                          <DropdownMenuItem
+                            onClick={handleGalleryClick}
+                            disabled={!!imageInputDisabledReason()}
+                            onPointerDown={vibrateLight}
+                            class="h-12"
+                          >
+                            <Image class="mr-2 h-4 w-4" />
+                            <span>
+                              <T>Photo</T>
+                            </span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={handleDocumentClick}
+                            disabled={!!fileInputDisabledReason()}
+                            onPointerDown={vibrateLight}
+                            class="h-12"
+                          >
+                            <FileText class="mr-2 h-4 w-4" />
+                            <span>
+                              <T>Document</T>
+                            </span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={handleAudioClick}
+                            disabled={!!audioInputDisabledReason()}
+                            onPointerDown={vibrateLight}
+                            class="h-12"
+                          >
+                            <AudioLines class="mr-2 h-4 w-4" />
+                            <span>
+                              <T>Audio</T>
+                            </span>
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+
+                      {/* Model switch button */}
+                      <div
+                        data-testid="model-button-slot"
+                        class={cn(
+                          "min-w-0",
+                          shouldAdaptPhoneModelButton()
+                            ? "flex-[0_1_auto]"
+                            : isPhoneComposer()
+                              ? "flex-1"
+                              : "flex-none"
+                        )}
+                        style={{ "max-width": modelButtonMaxWidth() }}
+                      >
+                        <Tooltip>
+                          <TooltipTrigger
+                            as="div"
+                            class={cn(
+                              "block max-w-full",
+                              shouldAdaptPhoneModelButton()
+                                ? "w-auto"
+                                : "w-full"
+                            )}
+                          >
+                            <Button
+                              variant="ghost"
+                              onClick={(event) => {
+                                openModelSwitch("inline", event.currentTarget)
+                              }}
+                              disabled={isUploading()}
+                              aria-label={currentModelAriaLabel()}
+                              aria-keyshortcuts={shortcutAriaKeyShortcuts(
+                                keyboardShortcut("switch-model"),
+                                isMac
+                              )}
+                              class={cn(
+                                "h-10 min-w-0 justify-start gap-2 overflow-hidden rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
+                                shouldAdaptPhoneModelButton()
+                                  ? "w-auto max-w-full px-2.5"
+                                  : "w-full px-3",
+                                currentModelButtonState() === "loading" &&
+                                  "text-muted-foreground",
+                                currentModelButtonState() === "error" &&
+                                  "text-destructive ring-destructive/40 hover:ring-destructive/70"
+                              )}
+                              onPointerDown={vibrateLight}
+                            >
+                              <Show
+                                when={fusionActive()}
+                                fallback={
+                                  <>
+                                    <Switch>
+                                      <Match
+                                        when={
+                                          currentModelButtonState() ===
+                                          "loading"
+                                        }
+                                      >
+                                        <Loader2
+                                          class="h-5 w-5 shrink-0 animate-spin"
+                                          aria-hidden="true"
+                                        />
+                                      </Match>
+                                      <Match
+                                        when={
+                                          currentModelButtonState() === "error"
+                                        }
+                                      >
+                                        <AlertTriangle
+                                          class="h-5 w-5 shrink-0"
+                                          aria-hidden="true"
+                                        />
+                                      </Match>
+                                      <Match
+                                        when={
+                                          currentModelButtonState() === "ready"
+                                        }
+                                      >
+                                        {getModelIcon(
+                                          currentModelLabel(),
+                                          currentModelDetails()?.provider as
+                                            | Vendor
+                                            | undefined,
+                                          "h-5 w-5 shrink-0"
+                                        ) ?? <Bot class="h-5 w-5 shrink-0" />}
+                                      </Match>
+                                    </Switch>
+                                    <span class="min-w-0 truncate">
+                                      {currentModelLabel()}
+                                    </span>
+                                  </>
+                                }
+                              >
+                                <Layers
+                                  class="h-5 w-5 shrink-0 text-primary"
+                                  aria-hidden="true"
+                                />
+                                <span class="min-w-0 truncate font-medium">
+                                  <T>
+                                    Fusion · <Var>{fusion.count()}</Var>
+                                  </T>
+                                </span>
+                              </Show>
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {isUploading()
+                              ? t(msg("Uploading files..."))
+                              : currentModelTooltip()}
+                          </TooltipContent>
+                        </Tooltip>
+                      </div>
+                    </div>
+
+                    <div
+                      data-testid="composer-trailing-actions"
+                      class="flex shrink-0 items-center justify-end gap-1.5"
+                    >
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <Button
                             variant="ghost"
                             size="icon"
-                            onClick={() => {
-                              if (isSimulator) return gate()
-                              if (rejectUnsupportedImageInput()) return
-                              track("media", {
-                                action: "view",
-                                context: "camera",
-                              })
-                              props.onCameraOpen()
-                            }}
-                            disabled={!!imageInputDisabledReason()}
-                            aria-label="Open camera"
-                            class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                            onPointerDown={vibrateLight}
-                          >
-                            <Camera class="h-5 w-5" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {imageInputDisabledReason() || "Camera"}
-                        </TooltipContent>
-                      </Tooltip>
-                    </Show>
-
-                    {/* Media dropdown menu */}
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          disabled={isUploading()}
-                          aria-label="Add media"
-                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                          onPointerDown={vibrateLight}
-                        >
-                          <Paperclip class="h-5 w-5" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start">
-                        {/* Camera stays in dropdown on desktop only */}
-                        <Show when={!isMobile && hasCamera()}>
-                          <DropdownMenuItem
-                            onClick={() => {
-                              if (isSimulator) return gate()
-                              if (rejectUnsupportedImageInput()) return
-                              track("media", {
-                                action: "view",
-                                context: "camera",
-                              })
-                              props.onCameraOpen()
-                            }}
-                            disabled={!!imageInputDisabledReason()}
-                            onPointerDown={vibrateLight}
-                            class="h-12"
-                          >
-                            <Camera class="mr-2 h-4 w-4" />
-                            <span>Camera</span>
-                          </DropdownMenuItem>
-                        </Show>
-                        <DropdownMenuItem
-                          onClick={handleGalleryClick}
-                          disabled={!!imageInputDisabledReason()}
-                          onPointerDown={vibrateLight}
-                          class="h-12"
-                        >
-                          <Image class="mr-2 h-4 w-4" />
-                          <span>Photo</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={handleDocumentClick}
-                          onPointerDown={vibrateLight}
-                          class="h-12"
-                        >
-                          <FileText class="mr-2 h-4 w-4" />
-                          <span>Document</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={handleAudioClick}
-                          disabled={!!audioInputDisabledReason()}
-                          onPointerDown={vibrateLight}
-                          class="h-12"
-                        >
-                          <AudioLines class="mr-2 h-4 w-4" />
-                          <span>Audio</span>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-
-                    {/* Model switch button */}
-                    <div
-                      data-testid="model-button-slot"
-                      class={cn(
-                        "min-w-0",
-                        shouldAdaptPhoneModelButton()
-                          ? "flex-[0_1_auto]"
-                          : isPhoneComposer()
-                            ? "flex-1"
-                            : "flex-none"
-                      )}
-                      style={{ "max-width": modelButtonMaxWidth() }}
-                    >
-                      <Tooltip>
-                        <TooltipTrigger
-                          as="div"
-                          class={cn(
-                            "block max-w-full",
-                            shouldAdaptPhoneModelButton() ? "w-auto" : "w-full"
-                          )}
-                        >
-                          <Button
-                            variant="ghost"
-                            onClick={(event) => {
-                              track("settings", {
-                                action: "view",
-                                context: "model",
-                                entry: "inline",
-                              })
-                              setModelSwitchReturnFocusTo(event.currentTarget)
-                              setIsModelSwitchOpen(true)
-                            }}
-                            disabled={isUploading()}
-                            aria-label={currentModelAriaLabel()}
+                            onClick={toggleMemoryRecall}
+                            aria-label={
+                              memoryRecallEnabled()
+                                ? t(msg("Memory recall on"))
+                                : t(msg("Memory recall off"))
+                            }
+                            aria-pressed={memoryRecallEnabled()}
                             class={cn(
-                              "h-10 min-w-0 justify-start gap-2 overflow-hidden rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
-                              shouldAdaptPhoneModelButton()
-                                ? "w-auto max-w-full px-2.5"
-                                : "w-full px-3",
-                              currentModelButtonState() === "loading" &&
-                                "text-muted-foreground",
-                              currentModelButtonState() === "error" &&
-                                "text-destructive ring-destructive/40 hover:ring-destructive/70"
+                              "h-11 w-11 sm:h-10 sm:w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all",
+                              !memoryRecallEnabled() &&
+                                "text-muted-foreground/60 ring-dashed"
                             )}
                             onPointerDown={vibrateLight}
                           >
-                            <Switch>
-                              <Match
-                                when={currentModelButtonState() === "loading"}
-                              >
-                                <Loader2
-                                  class="h-5 w-5 shrink-0 animate-spin"
-                                  aria-hidden="true"
-                                />
-                              </Match>
-                              <Match
-                                when={currentModelButtonState() === "error"}
-                              >
-                                <AlertTriangle
-                                  class="h-5 w-5 shrink-0"
-                                  aria-hidden="true"
-                                />
-                              </Match>
-                              <Match
-                                when={currentModelButtonState() === "ready"}
-                              >
-                                {getModelIcon(
-                                  currentModelLabel(),
-                                  currentModelDetails()?.provider as
-                                    | Vendor
-                                    | undefined,
-                                  "h-5 w-5 shrink-0"
-                                ) ?? <Bot class="h-5 w-5 shrink-0" />}
-                              </Match>
-                            </Switch>
-                            <span class="min-w-0 truncate">
-                              {currentModelLabel()}
-                            </span>
+                            <Brain
+                              class={cn(
+                                "h-5 w-5",
+                                !memoryRecallEnabled() && "opacity-50"
+                              )}
+                              aria-hidden="true"
+                            />
                           </Button>
                         </TooltipTrigger>
+                        <TooltipContent class="max-w-[calc(100vw-1rem)] whitespace-normal">
+                          {memoryRecallEnabled()
+                            ? t(MEMORY_RECALL_ON_MESSAGE)
+                            : t(MEMORY_RECALL_OFF_MESSAGE)}
+                        </TooltipContent>
+                      </Tooltip>
+
+                      <Show when={hasAudioInput()}>
+                        <Show
+                          when={shouldUseCompactMediaControls}
+                          fallback={
+                            <>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={startLiveMode}
+                                    disabled={
+                                      isUploading() || isWaitingForResponse()
+                                    }
+                                    aria-label={t(msg("Live mode"))}
+                                    class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                    onPointerDown={vibrateLight}
+                                  >
+                                    <PhoneCall class="h-5 w-5" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  {isUploading()
+                                    ? t(msg("Uploading files..."))
+                                    : isWaitingForResponse()
+                                      ? t(msg("Waiting for response..."))
+                                      : t(msg("Live mode"))}
+                                </TooltipContent>
+                              </Tooltip>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={startVoiceRecording}
+                                    disabled={isUploading()}
+                                    aria-label={t(msg("Audio message"))}
+                                    class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                    onPointerDown={vibrateLight}
+                                  >
+                                    <Mic class="h-5 w-5" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  {isUploading()
+                                    ? t(msg("Uploading files..."))
+                                    : t(msg("Audio message"))}
+                                </TooltipContent>
+                              </Tooltip>
+                            </>
+                          }
+                        >
+                          <DropdownMenu>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <DropdownMenuTrigger
+                                  disabled={isUploading()}
+                                  aria-label={t(msg("Voice options"))}
+                                  class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                  onPointerDown={vibrateLight}
+                                >
+                                  <Mic class="h-5 w-5" />
+                                </DropdownMenuTrigger>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                {isUploading()
+                                  ? t(msg("Uploading files..."))
+                                  : t(msg("Voice options"))}
+                              </TooltipContent>
+                            </Tooltip>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem
+                                onClick={startLiveMode}
+                                disabled={
+                                  isUploading() || isWaitingForResponse()
+                                }
+                                onPointerDown={vibrateLight}
+                                class="h-12"
+                              >
+                                <PhoneCall class="mr-2 h-4 w-4" />
+                                <span>
+                                  <T>Live Mode</T>
+                                </span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={startVoiceRecording}
+                                disabled={isUploading()}
+                                onPointerDown={vibrateLight}
+                                class="h-12"
+                              >
+                                <Mic class="mr-2 h-4 w-4" />
+                                <span>
+                                  <T>Audio message</T>
+                                </span>
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </Show>
+                      </Show>
+
+                      {/* Send / Stop / Queue button. Stop only shows while the
+                        active agent streams AND the composer is empty; a typed
+                        follow-up during a stream turns Send into Queue (same
+                        icon, handleSubmit auto-enqueues). */}
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Show
+                            when={
+                              isVisibleAgentStreaming() && !composerHasText()
+                            }
+                            fallback={
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => handleSubmit()}
+                                disabled={
+                                  showSalesPitch() ||
+                                  isUploading() ||
+                                  isAuthLoading() ||
+                                  !!composerWriteBlockedReason()
+                                }
+                                aria-label={
+                                  isAuthLoading()
+                                    ? t(msg("Signing in..."))
+                                    : isUploading()
+                                      ? t(msg("Uploading files..."))
+                                      : composerWriteBlockedReason()
+                                        ? t(
+                                            msg(
+                                              "{{reason}}. Switch workspaces to send."
+                                            ),
+                                            {
+                                              reason:
+                                                composerWriteBlockedReason()!,
+                                            }
+                                          )
+                                        : shouldQueueSubmit()
+                                          ? t(msg("Queue message"))
+                                          : editingMessage()
+                                            ? t(msg("Save message edit"))
+                                            : t(msg("Send message"))
+                                }
+                                class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                onPointerDown={handleSendPointerDown}
+                              >
+                                <SendHorizonal class="h-5 w-5" />
+                              </Button>
+                            }
+                          >
+                            <Button
+                              variant="destructive"
+                              size="icon"
+                              onClick={handleStopGeneration}
+                              aria-label={t(msg("Stop generation"))}
+                              class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
+                              onPointerDown={vibrateLight}
+                            >
+                              <Square class="h-5 w-5" />
+                            </Button>
+                          </Show>
+                        </TooltipTrigger>
                         <TooltipContent>
-                          {isUploading()
-                            ? "Uploading files..."
-                            : currentModelTooltip()}
+                          <Switch fallback={<T>Send message</T>}>
+                            <Match when={showSalesPitch()}>
+                              <T>Buy credits or add an API key</T>
+                            </Match>
+                            <Match when={isAuthLoading()}>
+                              <T>Signing in...</T>
+                            </Match>
+                            <Match when={isUploading()}>
+                              <T>Uploading files...</T>
+                            </Match>
+                            <Match when={composerWriteBlockedReason()}>
+                              <T>
+                                <Var>{composerWriteBlockedReason()}</Var>.
+                                Switch workspaces to send.
+                              </T>
+                            </Match>
+                            <Match
+                              when={
+                                isVisibleAgentStreaming() && !composerHasText()
+                              }
+                            >
+                              <T>Stop generation</T>
+                            </Match>
+                            <Match when={shouldQueueSubmit()}>
+                              <T>Queue message</T>
+                            </Match>
+                            <Match when={editingMessage()}>
+                              <T>Save message edit</T>
+                            </Match>
+                          </Switch>
                         </TooltipContent>
                       </Tooltip>
                     </div>
                   </div>
+                </Show>
 
-                  <div
-                    data-testid="composer-trailing-actions"
-                    class="flex shrink-0 items-center justify-end gap-1.5"
-                  >
-                    {/* Live mode button */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => {
-                            if (isSimulator) return gate()
-                            liveMode.startLiveMode()
-                          }}
-                          disabled={isUploading() || isWaitingForResponse()}
-                          aria-label="Live mode"
-                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                          onPointerDown={vibrateLight}
-                        >
-                          <AudioLines class="h-5 w-5" />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {isUploading()
-                          ? "Uploading files..."
-                          : isWaitingForResponse()
-                            ? "Waiting for response..."
-                            : "Live mode"}
-                      </TooltipContent>
-                    </Tooltip>
-
-                    {/* Voice input button */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => {
-                            if (isSimulator) return gate()
-                            track("media", {
-                              action: "view",
-                              context: "voice",
-                            })
-                            setIsVoiceRecording(true)
-                          }}
-                          disabled={isUploading()}
-                          aria-label="Voice input"
-                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                          onPointerDown={vibrateLight}
-                        >
-                          <Mic class="h-5 w-5" />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {isUploading() ? "Uploading files..." : "Voice input"}
-                      </TooltipContent>
-                    </Tooltip>
-
-                    {/* Send/Stop button */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Show
-                          when={isWaitingForResponse()}
-                          fallback={
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => handleSubmit()}
-                              disabled={
-                                showSalesPitch() ||
-                                isUploading() ||
-                                isAuthLoading()
-                              }
-                              aria-label={
-                                isAuthLoading()
-                                  ? "Signing in..."
-                                  : isUploading()
-                                    ? "Uploading files..."
-                                    : "Send message"
-                              }
-                              class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                              onPointerDown={handleSendPointerDown}
-                            >
-                              <SendHorizonal class="h-5 w-5" />
-                            </Button>
-                          }
-                        >
-                          <Button
-                            variant="destructive"
-                            size="icon"
-                            onClick={handleStopGeneration}
-                            aria-label="Stop generation"
-                            class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
-                            onPointerDown={vibrateLight}
-                          >
-                            <Square class="h-5 w-5" />
-                          </Button>
-                        </Show>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <Switch fallback={<>Send message</>}>
-                          <Match when={showSalesPitch()}>
-                            Add an API key to use this model
-                          </Match>
-                          <Match when={isAuthLoading()}>Signing in...</Match>
-                          <Match when={isUploading()}>Uploading files...</Match>
-                          <Match when={isWaitingForResponse()}>
-                            Stop generation
-                          </Match>
-                        </Switch>
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-                </div>
-              </Show>
-
-              <input
-                id="image-upload"
-                type="file"
-                multiple
-                accept="image/*"
-                style={{ display: "none" }}
-                disabled={!!imageInputDisabledReason()}
-                onInput={handleImageUpload}
-                aria-label="Upload image"
-              />
-              <input
-                id="pdf-upload"
-                type="file"
-                multiple
-                accept="application/pdf,text/markdown,text/x-markdown,.pdf,.md,.markdown,.mdown"
-                style={{ display: "none" }}
-                onInput={handleDocumentUpload}
-                aria-label="Upload document"
-              />
-              <input
-                id="audio-upload"
-                type="file"
-                multiple
-                accept="audio/wav, audio/x-wav, audio/mp3, audio/mpeg, audio/mpga, audio/mp4, audio/x-m4a, audio/m4a, audio/ogg, audio/flac, audio/aac, audio/x-aac, audio/pcm, audio/webm"
-                style={{ display: "none" }}
-                disabled={!!audioInputDisabledReason()}
-                onInput={handleAudioUpload}
-                aria-label="Upload audio"
-              />
+                <input
+                  id="image-upload"
+                  type="file"
+                  multiple
+                  accept="image/*"
+                  style={{ display: "none" }}
+                  disabled={!!imageInputDisabledReason()}
+                  onInput={handleImageUpload}
+                  aria-label={t(msg("Upload image"))}
+                />
+                <input
+                  id="pdf-upload"
+                  type="file"
+                  multiple
+                  accept={
+                    docxEnabled()
+                      ? "application/pdf,text/markdown,text/x-markdown,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.csv,.docx"
+                      : "application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv"
+                  }
+                  style={{ display: "none" }}
+                  disabled={!!fileInputDisabledReason()}
+                  onInput={(event) => void handleDocumentUpload(event)}
+                  aria-label={t(msg("Upload document"))}
+                />
+                <input
+                  id="audio-upload"
+                  type="file"
+                  multiple
+                  accept="audio/wav, audio/x-wav, audio/mp3, audio/mpeg, audio/mpga, audio/mp4, audio/x-m4a, audio/m4a, audio/ogg, audio/flac, audio/aac, audio/x-aac, audio/pcm, audio/webm"
+                  style={{ display: "none" }}
+                  disabled={!!audioInputDisabledReason()}
+                  onInput={handleAudioUpload}
+                  aria-label={t(msg("Upload audio"))}
+                />
+              </Suspense>
             </>
           </Show>
 
@@ -2369,14 +6249,14 @@ export default function SendMessage(props: SendMessageProps) {
                     >
                       <img
                         src={imageUrl()}
-                        alt="Preview"
+                        alt={t(msg("Preview"))}
                         class="w-24 h-24 object-cover"
                       />
                       <Button
                         variant="ghost"
                         size="icon"
                         type="button"
-                        aria-label="Remove image"
+                        aria-label={t(msg("Remove image"))}
                         class="absolute right-0 top-0 h-7 w-7 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
                         onClick={createImageClearHandler(idx())}
                       >
@@ -2396,7 +6276,7 @@ export default function SendMessage(props: SendMessageProps) {
                       variant="ghost"
                       size="icon"
                       type="button"
-                      aria-label="Remove document"
+                      aria-label={t(msg("Remove document"))}
                       class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
                       onClick={(e) => {
                         e.preventDefault()
@@ -2423,7 +6303,7 @@ export default function SendMessage(props: SendMessageProps) {
                       variant="ghost"
                       size="icon"
                       type="button"
-                      aria-label="Remove audio"
+                      aria-label={t(msg("Remove audio"))}
                       class="absolute right-0 top-0 h-6 w-6 rounded-full bg-background/50 hover:bg-background/80 text-foreground/80"
                       onClick={(e) => {
                         e.preventDefault()
@@ -2443,14 +6323,18 @@ export default function SendMessage(props: SendMessageProps) {
         </div>
       </div>
 
-      {/* Model switch modal */}
-      <Suspense>
-        <ModelSwitchModal
-          isOpen={isModelSwitchOpen()}
-          onClose={() => setIsModelSwitchOpen(false)}
-          returnFocusTo={modelSwitchReturnFocusTo()}
-        />
-      </Suspense>
+      {/* Lazily mount the model catalog modal only while open. When mounted
+          while closed, its catalog queries can suspend during New Chat surface
+          restoration and tear down the app-wide shell. */}
+      <Show when={isModelSwitchOpen()}>
+        <Suspense fallback={null}>
+          <ModelSwitchModal
+            isOpen
+            onClose={closeModelSwitch}
+            returnFocusTo={modelSwitchReturnFocusTo()}
+          />
+        </Suspense>
+      </Show>
     </div>
   )
 }

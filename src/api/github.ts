@@ -13,12 +13,28 @@ const GitHubConnectionSchema = z.object({
 
 export type GitHubConnection = z.infer<typeof GitHubConnectionSchema>
 
+const GitHubDittoAccountSchema = z.object({
+  username: z.string().optional().default(""),
+  current: z.boolean(),
+})
+
+export type GitHubDittoAccount = z.infer<typeof GitHubDittoAccountSchema>
+
 const GitHubStatusSchema = z.object({
   connected: z.boolean(),
+  reauthorizationRequired: z.boolean().optional().default(false),
   connection: GitHubConnectionSchema.nullable().optional(),
+  dittoAccounts: z.array(GitHubDittoAccountSchema).optional().default([]),
 })
 
 export type GitHubStatus = z.infer<typeof GitHubStatusSchema>
+
+export class GitHubReauthorizationRequiredError extends Error {
+  constructor(message = "GitHub reauthorization required") {
+    super(message)
+    this.name = "GitHubReauthorizationRequiredError"
+  }
+}
 
 const GitHubRepoSchema = z.object({
   id: z.number(),
@@ -30,6 +46,7 @@ const GitHubRepoSchema = z.object({
   cloneUrl: z.string(),
   language: z.string().optional().default(""),
   defaultBranch: z.string(),
+  ownerAvatarUrl: z.string().optional(),
 })
 
 export type GitHubRepo = z.infer<typeof GitHubRepoSchema>
@@ -72,7 +89,9 @@ export async function exchangeGitHubCode(
 
 export async function getGitHubStatus(userId: string): Promise<GitHubStatus> {
   if (import.meta.env.VITE_SIMULATOR) {
-    return { connected: false, connection: null }
+    const { getSimulatorGitHubStatus } =
+      await import("@/simulator/simulatorGitHub")
+    return getSimulatorGitHubStatus()
   }
 
   const res = await fetchWithDittoHeaders(
@@ -99,7 +118,9 @@ export async function disconnectGitHub(userId: string): Promise<void> {
 
 export async function listGitHubRepos(userId: string): Promise<GitHubRepo[]> {
   if (import.meta.env.VITE_SIMULATOR) {
-    return []
+    const { listSimulatorGitHubRepos } =
+      await import("@/simulator/simulatorGitHub")
+    return listSimulatorGitHubRepos()
   }
 
   const res = await fetchWithDittoHeaders(
@@ -107,6 +128,9 @@ export async function listGitHubRepos(userId: string): Promise<GitHubRepo[]> {
   )
   if (!res.ok) {
     const text = await res.text()
+    if (res.status === 409) {
+      throw new GitHubReauthorizationRequiredError(text || undefined)
+    }
     throw new Error(text || `Failed to list repos: ${res.status}`)
   }
   const data = await res.json()

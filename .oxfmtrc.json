@@ -9,6 +9,7 @@
   "arrowParens": "always",
   "ignorePatterns": [
     ".agents/**",
+    "**/*.generated.json",
     "**/functions/**",
     "**/websocket-server/**",
     "**/node_modules/**",

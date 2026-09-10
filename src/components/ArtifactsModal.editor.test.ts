@@ -1,15 +1,377 @@
-import { describe, expect, it } from "vitest"
-import type { AgentArtifact } from "@/api/agentArtifacts"
+import { describe, expect, it, vi } from "vitest"
+import type {
+  AgentArtifact,
+  AgentArtifactReadResult,
+} from "@/api/agentArtifacts"
+import type {
+  HippiusStorageObject,
+  HippiusStorageObjectRead,
+} from "@/api/hippiusStorage"
 import {
+  artifactAssistantApplyMessage,
+  artifactAssistantApplyResolution,
+  artifactAssistantComposerDisabled,
+  artifactForStableViewerMount,
   artifactPathExistsForAgent,
+  artifactProjectActionAvailability,
+  artifactRenameControlVisible,
   buildArtifactTree,
+  canBeginHippiusPublish,
+  classifyArtifactEditPlanRecovery,
   deployableArtifactProjectTarget,
   editableElementToMarkdown,
   groupArtifactsByProject,
+  handleArtifactSaveShortcut,
+  hippiusBucketItemsForRender,
+  hippiusBucketViewerRead,
+  insertMarkdownPaste,
+  loadedQueryDataOrNull,
   markdownToEditableHtml,
   nextImageEditVersionsForSelection,
+  organizeHippiusBucketItemsByPrefix,
+  reconcileArtifactEditorRead,
+  resolvedArtifactReadKG,
+  runArtifactAssistantSubmission,
+  selectedDocxTaskID,
+  selectProjectEntrypoint,
   shouldIncludeArtifactInSavedList,
+  shouldShowArtifactInDocsTab,
+  shouldShowHippiusObjectOpenAction,
+  shouldUseFlatArtifactList,
+  shouldWaitForHippiusNativeRead,
 } from "./ArtifactsModal"
+
+describe("DOCX task isolation", () => {
+  it("binds activity to the selected document's own task", () => {
+    const first = artifact("docx-a", {
+      path: "reports/a.docx",
+      artifactType: "attachment",
+      fileType: "docx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      jobID: "job-a",
+    })
+    const second = artifact("docx-b", {
+      path: "reports/b.docx",
+      artifactType: "attachment",
+      fileType: "docx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      jobID: "job-b",
+    })
+
+    expect(selectedDocxTaskID(first.id, first)).toBe("job-a")
+    expect(selectedDocxTaskID(second.id, second)).toBe("job-b")
+    expect(selectedDocxTaskID(second.id, first)).toBeUndefined()
+  })
+
+  it("clears a previous task while the newly selected document hydrates", () => {
+    expect(selectedDocxTaskID("docx-b", null)).toBeUndefined()
+    expect(
+      selectedDocxTaskID(
+        "markdown-a",
+        artifact("markdown-a", {
+          path: "notes/a.md",
+          artifactType: "markdown",
+          fileType: "markdown",
+          contentType: "text/markdown",
+          jobID: "job-a",
+        })
+      )
+    ).toBeUndefined()
+  })
+})
+
+describe("artifact assistant immutable submission scope", () => {
+  it("does not submit A's uploaded attachment after an A→B→A scope cycle", async () => {
+    const captured = {
+      artifactID: "artifact-a",
+      accountVersion: 1,
+      graph: "graph-a",
+    }
+    let active = captured
+    let resolveUpload!: (attachments: string[]) => void
+    const upload = vi.fn(
+      () =>
+        new Promise<string[]>((resolve) => {
+          resolveUpload = resolve
+        })
+    )
+    const submit = vi.fn(async () => undefined)
+
+    const result = runArtifactAssistantSubmission({
+      captureContext: () => captured,
+      upload,
+      contextStillActive: (context) =>
+        context.accountVersion === active.accountVersion &&
+        context.graph === active.graph,
+      submit,
+    })
+
+    active = { ...captured, graph: "graph-b", accountVersion: 2 }
+    active = { ...captured, accountVersion: 3 }
+    resolveUpload(["attachment-from-a"])
+
+    await expect(result).resolves.toBe("stale")
+    expect(upload).toHaveBeenCalledWith(captured)
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it("submits uploaded attachments with the exact captured context", async () => {
+    const captured = {
+      artifactID: "artifact-a",
+      accountVersion: 4,
+      graph: "graph-a",
+    }
+    const submit = vi.fn(async () => undefined)
+
+    await expect(
+      runArtifactAssistantSubmission({
+        captureContext: () => captured,
+        upload: async (context) => [`attachment-for-${context.artifactID}`],
+        contextStillActive: (context) => context === captured,
+        submit,
+      })
+    ).resolves.toBe("submitted")
+
+    expect(submit).toHaveBeenCalledWith(captured, ["attachment-for-artifact-a"])
+  })
+})
+
+describe("artifact assistant revision outcomes", () => {
+  it("fails a retried plan closed when it no longer matches the submitted revision", () => {
+    expect(
+      classifyArtifactEditPlanRecovery(
+        [
+          '{"ok":false,"error":{"code":"revision_conflict","message":"expected revision 11 but current revision is 12"}}',
+          '{"ok":true,"type":"artifact.edit_plan","baseRevision":12}',
+        ],
+        11,
+        12
+      )
+    ).toBe("unsafe-stale")
+  })
+
+  it("distinguishes a bounded recovered conflict from a clean proposal", () => {
+    expect(
+      classifyArtifactEditPlanRecovery(
+        ['{"error":{"code":"revision_conflict"}}'],
+        12,
+        12
+      )
+    ).toBe("recovered")
+    expect(classifyArtifactEditPlanRecovery([], 12, 12)).toBe("clean")
+  })
+
+  it("reports success only with authoritative old and new revisions", () => {
+    expect(
+      artifactAssistantApplyMessage(
+        {
+          status: "applied",
+          artifactId: "artifact-1",
+          kgID: "app_company_owner",
+          previousRevision: 12,
+          revision: 13,
+        },
+        false
+      )
+    ).toContain("revision 12 → 13")
+    expect(
+      artifactAssistantApplyMessage(
+        {
+          status: "conflict",
+          artifactId: "artifact-1",
+          kgID: "app_company_owner",
+          revision: 12,
+        },
+        false
+      )
+    ).not.toContain("Applied")
+  })
+
+  it("keeps the proposal recoverable when the authoritative save conflicts", () => {
+    expect(
+      artifactAssistantApplyResolution(
+        {
+          status: "conflict",
+          artifactId: "artifact-1",
+          kgID: "app_company_owner",
+          revision: 12,
+        },
+        false
+      )
+    ).toMatchObject({ clearPending: false })
+    expect(
+      artifactAssistantApplyResolution(
+        {
+          status: "applied",
+          artifactId: "artifact-1",
+          kgID: "app_company_owner",
+          previousRevision: 12,
+          revision: 13,
+        },
+        false
+      )
+    ).toMatchObject({ clearPending: true })
+  })
+})
+
+describe("artifact project workspace gate", () => {
+  it("never turns an unresolved workspace into a Personal Main read", () => {
+    expect(() => resolvedArtifactReadKG(undefined)).toThrow(
+      "Wait for the active workspace to load"
+    )
+    expect(resolvedArtifactReadKG("")).toBe("")
+    expect(resolvedArtifactReadKG("app_company_owner")).toBe(
+      "app_company_owner"
+    )
+  })
+
+  it("disables publish and take-offline for an unresolved alias", () => {
+    expect(
+      artifactProjectActionAvailability({ ready: false, canWrite: false })
+    ).toEqual({
+      newDocument: false,
+      rename: false,
+      delete: false,
+      publish: false,
+      takeOffline: false,
+      localEditor: false,
+      fileAssistant: false,
+    })
+  })
+
+  it("keeps every mutation surface disabled for viewers and enabled for editors", () => {
+    const viewer = artifactProjectActionAvailability({
+      ready: true,
+      canWrite: false,
+    })
+    const editor = artifactProjectActionAvailability({
+      ready: true,
+      canWrite: true,
+    })
+
+    expect(Object.values(viewer)).toEqual(Array(7).fill(false))
+    expect(artifactRenameControlVisible(viewer)).toBe(false)
+    expect(artifactAssistantComposerDisabled(viewer, false)).toBe(true)
+
+    expect(Object.values(editor)).toEqual(Array(7).fill(true))
+    expect(artifactRenameControlVisible(editor)).toBe(true)
+    expect(artifactAssistantComposerDisabled(editor, false)).toBe(false)
+    expect(artifactAssistantComposerDisabled(editor, true)).toBe(true)
+  })
+})
+
+describe("artifact save keyboard shortcut", () => {
+  it.each([
+    { metaKey: true, ctrlKey: false },
+    { metaKey: false, ctrlKey: true },
+  ])("dispatches one scoped save after synchronizing the draft", (modifier) => {
+    const calls: string[] = []
+    const preventDefault = vi.fn()
+    const handled = handleArtifactSaveShortcut(
+      {
+        key: "s",
+        altKey: false,
+        preventDefault,
+        ...modifier,
+      },
+      () => {
+        calls.push("sync")
+      },
+      () => {
+        calls.push("save")
+      }
+    )
+
+    expect(handled).toBe(true)
+    expect(preventDefault).toHaveBeenCalledOnce()
+    expect(calls).toEqual(["sync", "save"])
+  })
+
+  it("does not intercept an unrelated or Alt-modified key", () => {
+    const save = vi.fn()
+    const sync = vi.fn()
+    expect(
+      handleArtifactSaveShortcut(
+        {
+          key: "s",
+          metaKey: true,
+          ctrlKey: false,
+          altKey: true,
+          preventDefault: vi.fn(),
+        },
+        sync,
+        save
+      )
+    ).toBe(false)
+    expect(sync).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+  })
+})
+
+describe("artifact editor revision reconciliation", () => {
+  it("advances the base revision when the server acknowledges this draft", () => {
+    expect(
+      reconcileArtifactEditorRead({
+        artifactChanged: false,
+        draftSourceSignature: "v1",
+        currentDraftSignature: "v2",
+        nextSourceSignature: "v2",
+        currentBaseRevision: 1,
+        nextRevision: 2,
+      })
+    ).toEqual({
+      hasLocalDraftChanges: true,
+      preserveLocalDraft: false,
+      baseRevision: 2,
+    })
+  })
+
+  it("keeps the original CAS revision when an external save arrives during a dirty edit", () => {
+    expect(
+      reconcileArtifactEditorRead({
+        artifactChanged: false,
+        draftSourceSignature: "v1",
+        currentDraftSignature: "my-v2",
+        nextSourceSignature: "agent-v2",
+        currentBaseRevision: 1,
+        nextRevision: 2,
+      })
+    ).toEqual({
+      hasLocalDraftChanges: true,
+      preserveLocalDraft: true,
+      baseRevision: 1,
+    })
+  })
+
+  it("adopts a newer external revision safely while clean", () => {
+    expect(
+      reconcileArtifactEditorRead({
+        artifactChanged: false,
+        draftSourceSignature: "v1",
+        currentDraftSignature: "v1",
+        nextSourceSignature: "editor-v2",
+        currentBaseRevision: 1,
+        nextRevision: 2,
+      })
+    ).toMatchObject({ preserveLocalDraft: false, baseRevision: 2 })
+  })
+})
+
+describe("artifactForStableViewerMount", () => {
+  it("keeps the mount stable while passing live same-id DOCX revisions", () => {
+    const mounted = artifact("docx-1", {
+      path: "docs/report.docx",
+      fileType: "docx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      revision: 1,
+    })
+    const live = { ...mounted, revision: 2 }
+    expect(artifactForStableViewerMount(mounted, live)).toBe(live)
+  })
+})
 
 const artifact = (
   id: string,
@@ -52,6 +414,216 @@ const loadIntoDom = (markdown: string) => {
 
 const roundTrip = (markdown: string) =>
   editableElementToMarkdown(loadIntoDom(markdown))
+
+describe("Markdown editor paste", () => {
+  it("replaces a Cmd+A selection with parsed Markdown blocks", () => {
+    const host = loadIntoDom("# Old title\n\nOld body")
+    document.body.append(host)
+    const firstText = host.firstElementChild?.firstChild
+    const lastText = host.lastElementChild?.firstChild
+    if (!firstText || !lastText) throw new Error("Expected editable text nodes")
+
+    const range = document.createRange()
+    range.setStart(firstText, 0)
+    range.setEnd(lastText, lastText.textContent?.length ?? 0)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+
+    const pasted = [
+      "# New title",
+      "",
+      "Plain paragraph with **bold** text.",
+      "",
+      "## Next section",
+      "",
+      "- first",
+      "- second",
+    ].join("\n")
+
+    expect(insertMarkdownPaste(host, pasted)).toBe(true)
+    expect(Array.from(host.children, (child) => child.tagName)).toEqual([
+      "H1",
+      "P",
+      "P",
+      "P",
+      "H2",
+      "P",
+      "UL",
+    ])
+    expect(editableElementToMarkdown(host)).toBe(pasted)
+    host.remove()
+  })
+
+  it("inserts Markdown blocks at the caret without losing surrounding text", () => {
+    const host = loadIntoDom("Intro tail")
+    document.body.append(host)
+    const text = host.firstElementChild?.firstChild
+    if (!text) throw new Error("Expected editable text node")
+
+    const range = document.createRange()
+    range.setStart(text, 6)
+    range.collapse(true)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+
+    expect(insertMarkdownPaste(host, "## Inserted\n\n- one\n- two")).toBe(true)
+    expect(Array.from(host.children, (child) => child.tagName)).toEqual([
+      "P",
+      "H2",
+      "P",
+      "UL",
+      "P",
+    ])
+    expect(host.firstElementChild?.textContent).toBe("Intro ")
+    expect(host.lastElementChild?.textContent).toBe("tail")
+    host.remove()
+  })
+})
+
+const hippiusObject = (
+  key: string,
+  overrides: Partial<HippiusStorageObject> = {}
+): HippiusStorageObject => ({
+  kind: "file",
+  name: key.split("/").filter(Boolean).at(-1) || key,
+  key,
+  prefix: "",
+  size: 0,
+  etag: "",
+  contentType: "",
+  contentBytes: 0,
+  totalLines: 0,
+  artifact: null,
+  ...overrides,
+})
+
+const hippiusFolder = (
+  prefix: string,
+  overrides: Partial<HippiusStorageObject> = {}
+): HippiusStorageObject => ({
+  kind: "folder",
+  name: prefix.replace(/\/+$/, "").split("/").filter(Boolean).at(-1) || prefix,
+  key: "",
+  prefix,
+  size: 0,
+  etag: "",
+  contentType: "",
+  contentBytes: 0,
+  totalLines: 0,
+  artifact: null,
+  ...overrides,
+})
+
+const hippiusRead = (
+  overrides: Partial<HippiusStorageObjectRead> = {}
+): HippiusStorageObjectRead => ({
+  bucketID: "bucket-1",
+  key: "docs/readme.md",
+  name: "readme.md",
+  contentType: "text/markdown",
+  modelReadable: true,
+  startLine: 1,
+  endLine: 1,
+  totalLines: 1,
+  totalBytes: 10,
+  truncated: false,
+  maxDisplayLineBytes: 0,
+  content: "preview",
+  downloadURL: "",
+  hint: "",
+  ...overrides,
+})
+
+describe("hippiusBucketViewerRead", () => {
+  it("preserves loose bucket read truncation before native read hydration", () => {
+    const read = hippiusBucketViewerRead(null, hippiusRead({ truncated: true }))
+
+    expect(read?.content).toBe("preview")
+    expect(read?.truncated).toBe(true)
+  })
+
+  it("prefers the native artifact read once it is available", () => {
+    const nativeRead = {
+      content: "full native content",
+      truncated: false,
+    } as AgentArtifactReadResult
+
+    expect(
+      hippiusBucketViewerRead(nativeRead, hippiusRead({ truncated: true }))
+    ).toBe(nativeRead)
+  })
+})
+
+describe("loose Hippius bucket file actions", () => {
+  it("does not read query data while a Hippius bucket query is loading", () => {
+    const loadingQuery = {
+      isLoading: true,
+      isPending: false,
+      get data(): string {
+        throw new Error("data read should suspend")
+      },
+    }
+
+    expect(loadedQueryDataOrNull(loadingQuery)).toBeNull()
+  })
+
+  it("does not read query data while a Hippius bucket query is pending", () => {
+    const pendingQuery = {
+      isLoading: false,
+      isPending: true,
+      get data(): string {
+        throw new Error("data read should suspend")
+      },
+    }
+
+    expect(loadedQueryDataOrNull(pendingQuery)).toBeNull()
+  })
+
+  it("keeps Open hidden for loose bucket objects", () => {
+    expect(
+      shouldShowHippiusObjectOpenAction(hippiusObject("docs/readme.md"))
+    ).toBe(false)
+    expect(
+      shouldShowHippiusObjectOpenAction(
+        hippiusObject("ditto/artifacts/readme.md")
+      )
+    ).toBe(true)
+    expect(shouldShowHippiusObjectOpenAction(null)).toBe(false)
+  })
+
+  it("does not abort publish after adoption starts native read loading", () => {
+    expect(
+      canBeginHippiusPublish({ loading: true, hasNativeArtifact: false })
+    ).toBe(false)
+    expect(
+      canBeginHippiusPublish({ loading: true, hasNativeArtifact: true })
+    ).toBe(true)
+    expect(
+      canBeginHippiusPublish({ loading: false, hasNativeArtifact: false })
+    ).toBe(true)
+  })
+
+  it("does not blank the viewer while native read hydrates over a bucket read", () => {
+    expect(
+      shouldWaitForHippiusNativeRead({
+        hasNativeArtifact: true,
+        hasNativeRead: false,
+        hasBucketRead: true,
+        nativeReadLoading: true,
+      })
+    ).toBe(false)
+    expect(
+      shouldWaitForHippiusNativeRead({
+        hasNativeArtifact: true,
+        hasNativeRead: false,
+        hasBucketRead: false,
+        nativeReadLoading: true,
+      })
+    ).toBe(true)
+  })
+})
 
 describe("nextImageEditVersionsForSelection", () => {
   it("preserves versions while a selected image edit is still refetching", () => {
@@ -113,7 +685,7 @@ describe("all-conversations artifact grouping", () => {
     timestamp: 1,
   })
 
-  it("keeps same-path folders separate by hidden agent namespace", () => {
+  it("merges same-path folders across agents into one super folder", () => {
     const tree = buildArtifactTree(
       [
         savedItem(
@@ -125,7 +697,7 @@ describe("all-conversations artifact grouping", () => {
         savedItem(
           artifact("agent-2-spec", {
             agentId: "agent-2",
-            path: "shared/spec.md",
+            path: "shared/notes.md",
           })
         ),
       ],
@@ -136,11 +708,118 @@ describe("all-conversations artifact grouping", () => {
     const folders = tree.filter((node) => node.type === "folder") as Array<
       Extract<(typeof tree)[number], { type: "folder" }>
     >
-    expect(folders.map((folder) => folder.name)).toEqual(["shared", "shared"])
-    expect(new Set(folders.map((folder) => folder.id)).size).toBe(2)
-    expect(new Set(folders.map((folder) => folder.agentId))).toEqual(
-      new Set(["agent-1", "agent-2"])
+    expect(folders.map((folder) => folder.name)).toEqual(["shared"])
+    const folder = folders[0]
+    expect(folder.id).toBe("folder:shared")
+    expect(folder.agentId).toBeUndefined()
+    expect(new Set(folder.agentIds)).toEqual(new Set(["agent-1", "agent-2"]))
+    expect(folder.count).toBe(2)
+    // Children are the merged file contents, not nested per-agent copies.
+    expect(folder.children.map((child) => child.type)).toEqual(["file", "file"])
+    expect(
+      new Set(
+        folder.children.map(
+          (child) =>
+            (child as Extract<(typeof tree)[number], { type: "file" }>).item
+              .artifact.agentId
+        )
+      )
+    ).toEqual(new Set(["agent-1", "agent-2"]))
+  })
+
+  it("resolves nested solo-file folder chains to the file itself", () => {
+    const tree = buildArtifactTree(
+      [
+        savedItem(
+          artifact("grant-pdf", {
+            agentId: "main",
+            path: "messages/07785b3c-850/input-1/eGrant.pdf",
+          })
+        ),
+        savedItem(
+          artifact("other-pdf", {
+            agentId: "main",
+            path: "messages/0053120a-b99/input-1/report.pdf",
+          })
+        ),
+        savedItem(
+          artifact("kept-a", {
+            agentId: "main",
+            path: "messages/4993ad6a-f2e/a.md",
+          })
+        ),
+        savedItem(
+          artifact("kept-b", {
+            agentId: "main",
+            path: "messages/4993ad6a-f2e/b.md",
+          })
+        ),
+      ],
+      "",
+      { namespaceByAgent: true }
     )
+
+    const messages = tree.find(
+      (node) => node.type === "folder" && node.name === "messages"
+    ) as Extract<(typeof tree)[number], { type: "folder" }>
+    expect(messages).toBeDefined()
+
+    // The two single-file id/input-1 chains collapse to the files directly;
+    // the multi-file folder is kept as a folder.
+    const childFiles = messages.children.filter((c) => c.type === "file")
+    const childFolders = messages.children.filter((c) => c.type === "folder")
+    expect(childFiles.map((c) => c.id).sort()).toEqual([
+      "grant-pdf",
+      "other-pdf",
+    ])
+    expect(
+      childFolders.map(
+        (c) => (c as Extract<(typeof tree)[number], { type: "folder" }>).name
+      )
+    ).toEqual(["4993ad6a-f2e"])
+    expect(messages.count).toBe(4)
+  })
+
+  it("keeps a top-level folder holding a single file", () => {
+    const tree = buildArtifactTree(
+      [
+        savedItem(
+          artifact("solo", { agentId: "main", path: "recipes/pasta.md" })
+        ),
+      ],
+      "",
+      { namespaceByAgent: true }
+    )
+    expect(tree).toHaveLength(1)
+    expect(tree[0].type).toBe("folder")
+  })
+
+  it("keeps a single-agent folder attributed to that agent", () => {
+    const tree = buildArtifactTree(
+      [
+        savedItem(
+          artifact("agent-1-spec", {
+            agentId: "agent-1",
+            path: "solo/spec.md",
+          })
+        ),
+        savedItem(
+          artifact("agent-1-notes", {
+            agentId: "agent-1",
+            path: "solo/notes.md",
+          })
+        ),
+      ],
+      "",
+      { namespaceByAgent: true }
+    )
+
+    const folder = tree.find((node) => node.type === "folder") as Extract<
+      (typeof tree)[number],
+      { type: "folder" }
+    >
+    expect(folder.agentId).toBe("agent-1")
+    expect(folder.agentIds).toEqual(["agent-1"])
   })
 
   it("keeps canonical folder paths after hiding the docs root", () => {
@@ -270,6 +949,277 @@ describe("deployableArtifactProjectTarget", () => {
     })
 
     expect(deployableArtifactProjectTarget(codeFile)).toBeNull()
+  })
+})
+
+describe("selectProjectEntrypoint", () => {
+  it("matches a nested configured entrypoint by its normalized basename after path drift", () => {
+    const driftedEntrypoint = artifact("drifted-entrypoint", {
+      path: "apps/moved/deep/main.tsx.md",
+    })
+
+    expect(
+      selectProjectEntrypoint(
+        [
+          artifact("unrelated", { path: "apps/index.html.md" }),
+          driftedEntrypoint,
+        ],
+        "src/client/main.tsx"
+      )
+    ).toBe(driftedEntrypoint)
+  })
+
+  it("falls back to a wrapped index.html when the configured entrypoint is absent", () => {
+    const fallback = artifact("fallback", {
+      path: "moved/index.html.md",
+    })
+
+    expect(
+      selectProjectEntrypoint(
+        [artifact("readme", { path: "moved/README.md" }), fallback],
+        "src/missing.ts"
+      )
+    ).toBe(fallback)
+  })
+
+  it("returns null when no configured or default entrypoint exists", () => {
+    expect(
+      selectProjectEntrypoint(
+        [artifact("readme", { path: "moved/README.md" })],
+        "src/missing.ts"
+      )
+    ).toBeNull()
+  })
+})
+
+describe("shouldShowArtifactInDocsTab", () => {
+  it("hides files inside metadata-backed project folders", () => {
+    const projectDocument = artifact("project-readme", {
+      path: "spark-app/README.md",
+      title: "README.md",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/markdown",
+      editable: true,
+      metadata: {
+        projectDir: "spark-app",
+        projectType: "app",
+      },
+    })
+
+    expect(shouldShowArtifactInDocsTab(projectDocument)).toBe(false)
+  })
+
+  it("keeps standalone documents visible in Docs", () => {
+    const document = artifact("standalone-doc", {
+      path: "docs/meeting-notes.md",
+      title: "meeting-notes.md",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/markdown",
+      editable: true,
+      metadata: {},
+    })
+
+    expect(shouldShowArtifactInDocsTab(document)).toBe(true)
+  })
+
+  it("keeps PDF attachments visible when detected by content type", () => {
+    const document = artifact("message-pdf", {
+      path: "messages/input-1/resume",
+      title: "Professional Resume.pdf",
+      artifactType: "attachment",
+      fileType: "document",
+      contentType: "application/pdf",
+      originalFilename: "Professional Resume.pdf",
+      metadata: {},
+    })
+
+    expect(shouldShowArtifactInDocsTab(document)).toBe(true)
+  })
+
+  it("keeps PDF attachments visible when detected by filename extension", () => {
+    const document = artifact("memory-pdf", {
+      path: "memories/course-guide.pdf",
+      title: "Course Guide",
+      artifactType: "attachment",
+      fileType: "document",
+      contentType: "application/octet-stream",
+      metadata: {},
+    })
+
+    expect(shouldShowArtifactInDocsTab(document)).toBe(true)
+  })
+
+  it("hides whole project folders from the Docs tree by excluding their files", () => {
+    const projectFiles = [
+      artifact("project-index", {
+        path: "spark-app/index.html.md",
+        title: "index.html.md",
+        artifactType: "markdown",
+        fileType: "markdown",
+        contentType: "text/markdown",
+        editable: true,
+        metadata: {
+          projectDir: "spark-app",
+          projectType: "app",
+        },
+      }),
+      artifact("project-readme", {
+        path: "spark-app/README.md",
+        title: "README.md",
+        artifactType: "markdown",
+        fileType: "markdown",
+        contentType: "text/markdown",
+        editable: true,
+        metadata: {
+          projectDir: "spark-app",
+          projectType: "app",
+        },
+      }),
+    ]
+
+    const tree = buildArtifactTree(
+      projectFiles.filter(shouldShowArtifactInDocsTab).map((item) => ({
+        id: item.id,
+        artifact: item,
+        timestamp: 1,
+      })),
+      "docs"
+    )
+
+    expect(tree).toEqual([])
+  })
+})
+
+describe("artifact list layout", () => {
+  it("shows Docs in the grouped tree layout so folder hierarchy is preserved", () => {
+    expect(shouldUseFlatArtifactList("markdown")).toBe(false)
+  })
+
+  it("keeps Bookmarks in the grouped tree layout", () => {
+    expect(shouldUseFlatArtifactList("bookmark")).toBe(false)
+  })
+})
+
+describe("organizeHippiusBucketItemsByPrefix", () => {
+  it("groups flat root bucket keys into native folder rows", () => {
+    const organized = organizeHippiusBucketItemsByPrefix([
+      hippiusObject("reports/2026/summary.md"),
+      hippiusObject("testFile.txt"),
+      hippiusObject("photos/cat.png"),
+    ])
+
+    expect(
+      organized.map((item) => ({
+        kind: item.kind,
+        name: item.name,
+        path: item.kind === "folder" ? item.prefix : item.key,
+      }))
+    ).toEqual([
+      { kind: "folder", name: "photos", path: "photos/" },
+      { kind: "folder", name: "reports", path: "reports/" },
+      { kind: "file", name: "testFile.txt", path: "testFile.txt" },
+    ])
+  })
+
+  it("keeps only immediate files visible for an expanded bucket folder", () => {
+    const organized = organizeHippiusBucketItemsByPrefix(
+      [
+        hippiusObject("reports/2026/summary.md"),
+        hippiusObject("reports/readme.md"),
+        hippiusObject("reports/archive/raw.csv"),
+      ],
+      "reports/"
+    )
+
+    expect(
+      organized.map((item) => ({
+        kind: item.kind,
+        name: item.name,
+        path: item.kind === "folder" ? item.prefix : item.key,
+      }))
+    ).toEqual([
+      { kind: "folder", name: "2026", path: "reports/2026/" },
+      { kind: "folder", name: "archive", path: "reports/archive/" },
+      { kind: "file", name: "readme.md", path: "reports/readme.md" },
+    ])
+  })
+
+  it("keeps loose root files when backend also returns native folder rows", () => {
+    const organized = organizeHippiusBucketItemsByPrefix([
+      hippiusFolder("reports/"),
+      hippiusFolder("photos/"),
+      hippiusObject("loose-note.md"),
+    ])
+
+    expect(
+      organized.map((item) => ({
+        kind: item.kind,
+        name: item.name,
+        path: item.kind === "folder" ? item.prefix : item.key,
+      }))
+    ).toEqual([
+      { kind: "folder", name: "photos", path: "photos/" },
+      { kind: "folder", name: "reports", path: "reports/" },
+      { kind: "file", name: "loose-note.md", path: "loose-note.md" },
+    ])
+  })
+})
+
+describe("hippiusBucketItemsForRender", () => {
+  it("keeps cached empty bucket data from rendering the empty state while refetching", () => {
+    const items = hippiusBucketItemsForRender(
+      {
+        bucketID: "bucket-1",
+        bucket: "private-bucket",
+        prefix: "",
+        items: [],
+        nextCursor: "",
+        isTruncated: false,
+      },
+      "",
+      { isLoading: false, isPending: false, isFetching: true },
+      null
+    )
+
+    expect(items).toBeNull()
+  })
+
+  it("renders the empty state after an empty bucket fetch settles", () => {
+    const items = hippiusBucketItemsForRender(
+      {
+        bucketID: "bucket-1",
+        bucket: "private-bucket",
+        prefix: "",
+        items: [],
+        nextCursor: "",
+        isTruncated: false,
+      },
+      "",
+      { isLoading: false, isPending: false, isFetching: false },
+      null
+    )
+
+    expect(items).toEqual([])
+  })
+
+  it("renders loose bucket files returned by a settled fetch", () => {
+    const items = hippiusBucketItemsForRender(
+      {
+        bucketID: "bucket-1",
+        bucket: "private-bucket",
+        prefix: "",
+        items: [hippiusObject("loose-note.md")],
+        nextCursor: "",
+        isTruncated: false,
+      },
+      "",
+      { isLoading: false, isPending: false, isFetching: false },
+      null
+    )
+
+    expect(items?.map((item) => item.name)).toEqual(["loose-note.md"])
   })
 })
 

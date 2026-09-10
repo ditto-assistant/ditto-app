@@ -1,0 +1,344 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { createStore } from "solid-js/store"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+vi.mock("@tanstack/solid-hotkeys", () => ({ createHotkey: vi.fn() }))
+
+let accessibleQueryOverride: (() => Record<string, unknown>) | undefined
+let authUserAccessor = () => ({ uid: "me" })
+
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
+  useAccessibleKnowledgeGraphs: () =>
+    accessibleQueryOverride?.() ?? {
+      isLoading: false,
+      isPending: false,
+      data: {
+        knowledgeGraphs: [
+          {
+            alias: "main",
+            kgID: "",
+            isMain: true,
+            appID: "",
+            canRead: true,
+            canWrite: true,
+            name: "",
+            owned: false,
+          },
+          {
+            alias: "omniaura/ditto/subnet",
+            kgID: "subnet-kg",
+            isMain: false,
+            isCompanyMain: false,
+            appID: "subnet",
+            graphSlug: "subnet",
+            graphPath: "ditto/subnet",
+            mode: "company",
+            role: "owner",
+            canRead: true,
+            canWrite: true,
+            name: "subnet",
+            owned: false,
+            companyID: "company-id",
+            companySlug: "omniaura",
+            companyName: "Omni Aura",
+          },
+          {
+            alias: "omniaura/ditto",
+            kgID: "ditto-kg",
+            isMain: false,
+            isCompanyMain: false,
+            appID: "ditto",
+            graphSlug: "ditto",
+            graphPath: "ditto",
+            mode: "company",
+            role: "owner",
+            canRead: true,
+            canWrite: true,
+            name: "ditto",
+            owned: false,
+            companyID: "company-id",
+            companySlug: "omniaura",
+            companyName: "Omni Aura",
+          },
+        ],
+      },
+    },
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: authUserAccessor }),
+}))
+
+vi.mock("@/hooks/useCompanies", () => ({
+  useCompanies: () => ({
+    isLoading: false,
+    isPending: false,
+    data: { companies: [] },
+  }),
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({ useFeature: () => () => false }))
+vi.mock("@/hooks/useAppStore", () => ({
+  useCreateDedicatedGraph: () => ({ isPending: false, mutateAsync: vi.fn() }),
+}))
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({ isLoading: false, isPending: false, data: {} }),
+}))
+vi.mock("@/hooks/activeGraphParam", () => ({
+  activeGraphAlias: () => "main",
+  graphAliasMatches: (candidate: string, requested: string) =>
+    candidate === requested,
+  setActiveGraphAlias: vi.fn(),
+}))
+vi.mock("@/hooks/useHomeScreen", () => ({
+  requestSettings: vi.fn(),
+  setSettingsSurfaceTab: vi.fn(),
+}))
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+vi.mock("sonner-solid", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}))
+
+import GraphSwitcher, {
+  dismissGraphSwitcherFromBackdrop,
+} from "./GraphSwitcher"
+
+afterEach(() => {
+  cleanup()
+  accessibleQueryOverride = undefined
+  authUserAccessor = () => ({ uid: "me" })
+})
+
+describe("GraphSwitcher backdrop dismissal", () => {
+  it("consumes pointer-down before closing so taps cannot activate the page below", () => {
+    const event = {
+      preventDefault: vi.fn(),
+      stopPropagation: vi.fn(),
+    }
+    const close = vi.fn()
+
+    dismissGraphSwitcherFromBackdrop(event, close)
+
+    expect(event.preventDefault).toHaveBeenCalledOnce()
+    expect(event.stopPropagation).toHaveBeenCalledOnce()
+    expect(close).toHaveBeenCalledOnce()
+    expect(event.preventDefault.mock.invocationCallOrder[0]).toBeLessThan(
+      close.mock.invocationCallOrder[0]
+    )
+  })
+
+  it("mounts as a modal dialog, closes on Escape, and restores trigger focus", async () => {
+    render(() => <GraphSwitcher />)
+    const trigger = screen.getByRole("button", {
+      name: /Ditto: Main memory/i,
+    })
+    trigger.focus()
+    fireEvent.click(trigger)
+
+    const dialog = screen.getByRole("dialog", { name: "Switch Ditto" })
+    expect(dialog).toHaveAttribute("aria-modal", "true")
+    fireEvent.keyDown(dialog, { key: "Escape" })
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(trigger))
+  })
+
+  it("offers a discoverable Close button and restores trigger focus", async () => {
+    render(() => <GraphSwitcher />)
+    const trigger = screen.getByRole("button", {
+      name: /Ditto: Main memory/i,
+    })
+    fireEvent.click(trigger)
+    const close = screen.getByRole("button", {
+      name: "Close Ditto switcher",
+    })
+    expect(close).toBeVisible()
+    fireEvent.click(close)
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(trigger))
+  })
+
+  it("renders nested company Dittos with parent-first indentation and context", () => {
+    render(() => <GraphSwitcher />)
+    fireEvent.click(screen.getByRole("button", { name: /Ditto: Main memory/i }))
+
+    const companyHeading = screen.getByText("Omni Aura")
+    const ditto = screen.getByRole("button", { name: "ditto" })
+    const subnet = screen.getByRole("button", {
+      name: /subnet.*Inside ditto/i,
+    })
+
+    expect(companyHeading.compareDocumentPosition(ditto)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+    expect(ditto.compareDocumentPosition(subnet)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+    expect(ditto).toHaveStyle({ paddingLeft: "0.625rem" })
+    expect(subnet).toHaveStyle({ paddingLeft: "1.75rem" })
+    expect(within(subnet).getByText("Inside ditto")).toBeVisible()
+  })
+
+  it("closes a transient parent modal before opening and restores safe focus", async () => {
+    // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+    let parent: HTMLDivElement | undefined
+    const onBeforeOpen = vi.fn(() => parent?.setAttribute("inert", ""))
+
+    render(() => (
+      <>
+        <button type="button" data-modal-return-focus-default="true">
+          Open menu
+        </button>
+        <div ref={parent}>
+          <GraphSwitcher onBeforeOpen={onBeforeOpen} />
+        </div>
+      </>
+    ))
+
+    const trigger = screen.getByRole("button", {
+      name: /Ditto: Main memory/i,
+    })
+    fireEvent.click(trigger)
+
+    expect(onBeforeOpen).toHaveBeenCalledOnce()
+    const dialog = screen.getByRole("dialog", { name: "Switch Ditto" })
+    fireEvent.keyDown(dialog, { key: "Escape" })
+
+    const fallback = screen.getByRole("button", { name: "Open menu" })
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await waitFor(() => expect(document.activeElement).toBe(fallback))
+  })
+
+  it("dismisses a mounted backdrop without activating underlying UI", async () => {
+    const underlying = vi.fn()
+    render(() => (
+      <>
+        <button type="button" onClick={underlying}>
+          Underlying action
+        </button>
+        <GraphSwitcher />
+      </>
+    ))
+    fireEvent.click(screen.getByRole("button", { name: /Ditto: Main memory/i }))
+    const backdrop = screen.getByTestId("graph-switcher-backdrop")
+    fireEvent.pointerDown(backdrop)
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(underlying).not.toHaveBeenCalled()
+  })
+
+  it("keeps an open row's alias, focus, and scroll through same-group insertion and refresh", async () => {
+    const main = {
+      alias: "main",
+      kgID: "",
+      isMain: true,
+      appID: "",
+      canRead: true,
+      canWrite: true,
+      name: "",
+      owned: false,
+    }
+    const shared = {
+      alias: "team-shared",
+      kgID: "team-kg",
+      isMain: false,
+      appID: "team-app",
+      canRead: true,
+      canWrite: true,
+      name: "Team shared",
+      owned: false,
+      mode: "shared" as const,
+      role: "editor" as const,
+    }
+    const inserted = {
+      alias: "new-team-shared",
+      kgID: "new-team-kg",
+      isMain: false,
+      appID: "team-app",
+      canRead: true,
+      canWrite: true,
+      name: "Inserted shared",
+      owned: false,
+      mode: "shared" as const,
+      role: "editor" as const,
+    }
+    const [query, setQuery] = createStore({
+      isLoading: false,
+      isPending: false,
+      isError: false,
+      error: undefined as unknown,
+      data: { knowledgeGraphs: [main, shared] },
+    })
+    const [authUser, setAuthUser] = createSignal({ uid: "user-a" })
+    accessibleQueryOverride = () => query
+    authUserAccessor = authUser
+
+    render(() => <GraphSwitcher />)
+    fireEvent.click(screen.getByRole("button", { name: /Ditto: Main memory/i }))
+
+    const dialog = screen.getByRole("dialog", { name: "Switch Ditto" })
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByPlaceholderText("Search Dittos…")
+      )
+    )
+    const results = dialog.querySelector(".overflow-y-auto") as HTMLDivElement
+    const sharedRow = screen.getByRole("button", { name: "Team shared" })
+    results.scrollTop = 48
+    sharedRow.focus({ preventScroll: true })
+    expect(document.activeElement).toBe(sharedRow)
+
+    setQuery("isPending", true)
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Team shared" })).toBe(
+        sharedRow
+      )
+      expect(results.scrollTop).toBe(48)
+      expect(document.activeElement).toBe(sharedRow)
+    })
+
+    setQuery("isPending", false)
+    setQuery("data", {
+      // Fresh objects from a successful refetch insert a sibling ahead of the
+      // focused row in the same group. Index reconciliation would mutate the
+      // retained row into `inserted` before alias reconciliation can preserve it.
+      knowledgeGraphs: [
+        { ...main },
+        { ...inserted },
+        { ...shared, name: "Team shared refreshed" },
+      ],
+    })
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Inserted shared" })).not.toBe(
+        sharedRow
+      )
+      expect(
+        screen.getByRole("button", { name: "Team shared refreshed" })
+      ).toBe(sharedRow)
+      expect(results.scrollTop).toBe(48)
+      expect(document.activeElement).toBe(sharedRow)
+    })
+
+    setQuery("data", { knowledgeGraphs: [main] })
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Team shared refreshed" })
+      ).toBeNull()
+    )
+
+    // A signed-in identity change must fail closed before the next list arrives.
+    setAuthUser({ uid: "user-b" })
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Main memory" })).toBeNull()
+    )
+  })
+})

@@ -27,6 +27,8 @@ import {
   searchSubjects,
   getTopSubjects,
   getComprehensivePairDetails,
+  getAtlasStatus,
+  AtlasStatusSchema,
 } from "./kg"
 
 // ============================================================================
@@ -355,6 +357,118 @@ describe("getTopSubjects", () => {
     mockFetchDittoAPIOrThrow.mockRejectedValue(new Error("HTTP 500"))
 
     await expect(getTopSubjects()).rejects.toThrow("HTTP 500")
+  })
+
+  // Graph scoping: the Subjects view was empty for dedicated/company/transferred
+  // graphs because its hook passed the short ?graph= ALIAS. The alias only maps
+  // to the CALLER's namespace, so subjects living under a different owner's kg_id
+  // never matched. The hook now passes the RESOLVED kg_id (app_<appID>_<ownerUid>),
+  // which the backend parses to the owner + read-gates via the company ACL. These
+  // pin that the concrete kg_id is forwarded verbatim, and main omits the param.
+  it("forwards a concrete cross-owner kg_id as ?kg=", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue({ results: [], metadata: {} })
+    const ownerKgID = "app_feedback-triager-51e1d2_NwNNt94JYeMouwswFhGU5uJbVgS2"
+
+    await getTopSubjects({ kg: ownerKgID })
+
+    const url = resolveUrlBuilder(mockFetchDittoAPIOrThrow)
+    expect(url).toContain(`kg=${encodeURIComponent(ownerKgID)}`)
+  })
+
+  it('omits ?kg= for main (empty and "main")', async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValue({ results: [], metadata: {} })
+
+    await getTopSubjects({ kg: "" })
+    expect(resolveUrlBuilder(mockFetchDittoAPIOrThrow)).not.toContain("kg=")
+
+    mockFetchDittoAPIOrThrow.mockReset()
+    mockFetchDittoAPIOrThrow.mockResolvedValue({ results: [], metadata: {} })
+    await getTopSubjects({ kg: "main" })
+    expect(resolveUrlBuilder(mockFetchDittoAPIOrThrow)).not.toContain("kg=")
+  })
+})
+
+// ============================================================================
+// Tests: getAtlasStatus + AtlasStatusSchema
+// ============================================================================
+
+describe("getAtlasStatus", () => {
+  beforeEach(() => {
+    mockFetchDittoAPI.mockReset()
+  })
+
+  it("should call fetchDittoAPI with the atlas status URL", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: {} })
+
+    await getAtlasStatus()
+
+    expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
+    const url = resolveUrlBuilder(mockFetchDittoAPI)
+    expect(url).toBe("/api/v4/users/test-user-123/kg/atlas/status")
+  })
+
+  // The atlas-status count gates the empty-state for ALL THREE Memories tabs, so
+  // passing the alias (which resolves to the caller's empty namespace) blanked
+  // Atlas/Subjects/Insights for dedicated/company/transferred graphs. A concrete
+  // cross-owner kg_id must be forwarded as ?kg= so the count reflects the owner.
+  it("forwards a concrete cross-owner kg_id as ?kg=", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: {} })
+    const ownerKgID = "app_feedback-triager-51e1d2_NwNNt94JYeMouwswFhGU5uJbVgS2"
+
+    await getAtlasStatus(ownerKgID)
+
+    const url = resolveUrlBuilder(mockFetchDittoAPI)
+    expect(url).toContain(`kg=${encodeURIComponent(ownerKgID)}`)
+  })
+
+  it('omits ?kg= for main ("main" sentinel)', async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: {} })
+
+    await getAtlasStatus("main")
+
+    const url = resolveUrlBuilder(mockFetchDittoAPI)
+    expect(url).toBe("/api/v4/users/test-user-123/kg/atlas/status")
+  })
+})
+
+describe("AtlasStatusSchema", () => {
+  it("parses a fully-populated pending status", () => {
+    const data = {
+      lastBuiltAt: "2026-06-08T12:00:00Z",
+      graphStale: true,
+      pendingCount: 2,
+      pendingSubjects: [
+        {
+          id: "s1",
+          title: "Fresh subject",
+          type: "project",
+          createdAt: "2026-06-08T13:00:00Z",
+        },
+      ],
+      totalSubjects: 10,
+      edgeCount: 18,
+    }
+    expect(AtlasStatusSchema.parse(data)).toEqual(data)
+  })
+
+  it("defaults missing fields and accepts a null lastBuiltAt (never built)", () => {
+    const result = AtlasStatusSchema.parse({ lastBuiltAt: null })
+    expect(result.lastBuiltAt).toBeNull()
+    expect(result.graphStale).toBe(false)
+    expect(result.pendingCount).toBe(0)
+    expect(result.pendingSubjects).toEqual([])
+    expect(result.totalSubjects).toBe(0)
+    expect(result.edgeCount).toBe(0)
+  })
+
+  it("allows pending subjects without an optional type", () => {
+    const result = AtlasStatusSchema.parse({
+      pendingCount: 1,
+      pendingSubjects: [
+        { id: "s1", title: "No type", createdAt: "2026-06-08T13:00:00Z" },
+      ],
+    })
+    expect(result.pendingSubjects[0].type).toBeUndefined()
   })
 })
 

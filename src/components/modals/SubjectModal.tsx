@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/solid-query"
 import { Hash, Loader2, MessageSquare } from "lucide-solid"
 import { createMemo, For, Show } from "solid-js"
-import { getComprehensivePairDetails, getPairIdsBySubjectId } from "@/api/kg"
+import { fetchSubjectWithMemories } from "@/api/getSubjectWithMemories"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
+import { msg, T, useT } from "@/i18n"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { subjectViewerData } from "@/hooks/useSubjectViewer"
 import Modal from "./Modal"
@@ -29,83 +31,75 @@ function truncate(text: string, max = HEADLINE_MAX_LEN): string {
   return trimmed.length > max ? trimmed.slice(0, max) + "…" : trimmed
 }
 
-/** Build a meaningful first-line label for a memory pair.
- *  Backend titles are often null (rendered "Memory Pair" by the schema
- *  transform), so we prefer a preview of the user's prompt when no real
- *  title exists. */
-function getMemoryHeadline(detail: {
+function formatTimestamp(iso: string): string {
+  if (!iso) return ""
+  const d = new Date(iso)
+  return isNaN(d.getTime()) ? "" : d.toLocaleString()
+}
+
+// Build the headline from the carved v5 fields (title, else preview, else
+// description), mirroring the old getComprehensivePairDetails-based logic.
+function headlineFor(m: {
   title: string
+  preview: string
   description: string
-  input?: unknown
 }): string {
-  const title = detail.title.trim()
+  const title = m.title.trim()
   if (title && title !== TITLE_FALLBACK) return title
-
-  const input = detail.input as
-    | Array<{ type?: string; content?: string }>
-    | undefined
-  const textPart = input?.find(
-    (part) =>
-      part?.type === "text" &&
-      typeof part.content === "string" &&
-      part.content.trim().length > 0
-  )
-  if (textPart?.content) return truncate(textPart.content)
-
-  const description = detail.description.trim()
-  if (description) return truncate(description)
-
+  if (m.preview.trim()) return truncate(m.preview)
+  if (m.description.trim()) return truncate(m.description)
   return "Untitled memory"
 }
 
 export default function SubjectModal() {
+  const t = useT()
   const { user } = useAuth()
   const { viewMemory, isLoading: isMemoryLoading } = useMemoryViewer()
   const { createCloseHandler } = useModal()
   const closeModal = createCloseHandler(ModalId.subjectViewer)
+  const activeKgID = useActiveGraphKgID()
 
   const subjectId = createMemo(() => subjectViewerData()?.id)
 
+  // KG-aware single-subject read: one v5 call returns the subject's memories with
+  // firestore_pair_ids that open without a 404 in subscribed/ACL graphs (replaces
+  // the deprecated v4 getPairIdsBySubjectId + getComprehensivePairDetails chain).
+  // Keyed by the concrete kg_id (useActiveGraphKgID), matching the ?graph the
+  // viewMemory open uses, so cache is isolated per graph.
   const memoriesQuery = useQuery<SubjectMemoryItem[]>(() => ({
-    queryKey: ["subject-memories", user()?.uid ?? "anon", subjectId() ?? ""],
+    queryKey: [
+      "subject-memories",
+      user()?.uid ?? "anon",
+      activeKgID(),
+      subjectId() ?? "",
+    ],
     queryFn: async () => {
       const id = subjectId()
       if (!id) return []
-      const pairsResult = await getPairIdsBySubjectId(id)
-      if ("err" in pairsResult) throw pairsResult.err
-      const pairIds = pairsResult.ok.pairIds.slice(0, MEMORY_LIMIT)
-      if (pairIds.length === 0) return []
-      const detailsResult = await getComprehensivePairDetails({
-        pairIDs: pairIds,
+      const kg = activeKgID()
+      if (kg === undefined) return []
+      const res = await fetchSubjectWithMemories(id, kg)
+      return res.memories.slice(0, MEMORY_LIMIT).map((m) => {
+        const headline = headlineFor(m)
+        const description = m.description.trim()
+        return {
+          pairId: m.pairId,
+          headline,
+          // Suppress the second line when it would just repeat the headline.
+          description: description === headline ? "" : description,
+          timestamp: m.timestamp || null,
+          timestampFormatted: formatTimestamp(m.timestamp),
+        }
       })
-      if ("err" in detailsResult) throw detailsResult.err
-      return Object.entries(detailsResult.ok)
-        .map(([pairId, d]) => {
-          const headline = getMemoryHeadline(d)
-          const description = d.description.trim()
-          return {
-            pairId,
-            headline,
-            // Suppress the second line when it would just repeat the headline.
-            description: description === headline ? "" : description,
-            timestamp: d.timestamp,
-            timestampFormatted: d.timestampFormatted,
-          }
-        })
-        .sort(
-          (a, b) =>
-            new Date(b.timestamp ?? 0).getTime() -
-            new Date(a.timestamp ?? 0).getTime()
-        )
     },
-    enabled: !!user()?.uid && !!subjectId(),
+    enabled: !!user()?.uid && !!subjectId() && activeKgID() !== undefined,
     staleTime: FIVE_MINUTES_MS,
   }))
 
   return (
     <Modal
       id={ModalId.subjectViewer}
-      title="Subject"
+      title={t(msg("Subject"))}
       icon={<Hash class="h-5 w-5 text-primary" />}
       initialSize={{ width: 540, height: 620 }}
     >
@@ -113,13 +107,15 @@ export default function SubjectModal() {
         when={subjectViewerData()}
         fallback={
           <div class="flex h-full flex-col items-center justify-center gap-2 p-8 text-center text-muted-foreground">
-            <p class="text-sm">This subject could not be loaded.</p>
+            <p class="text-sm">
+              <T>This subject could not be loaded.</T>
+            </p>
             <button
               type="button"
               class="text-xs text-primary hover:underline"
               onClick={closeModal}
             >
-              Close
+              <T>Close</T>
             </button>
           </div>
         }
@@ -142,15 +138,15 @@ export default function SubjectModal() {
 
             <section class="flex-1 overflow-y-auto px-5 py-4">
               <div class="mb-3 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                Memories
+                <T>Memories</T>
               </div>
 
               <Show
-                when={!memoriesQuery.isLoading}
+                when={!memoriesQuery.isPending}
                 fallback={
                   <div class="flex items-center gap-2 py-6 text-sm text-muted-foreground">
                     <Loader2 class="h-4 w-4 animate-spin" />
-                    Loading memories…
+                    <T>Loading memories…</T>
                   </div>
                 }
               >
@@ -161,12 +157,12 @@ export default function SubjectModal() {
                       when={!memoriesQuery.error}
                       fallback={
                         <p class="py-6 text-sm text-destructive">
-                          Failed to load memories for this subject.
+                          <T>Failed to load memories for this subject.</T>
                         </p>
                       }
                     >
                       <p class="py-6 text-sm italic text-muted-foreground">
-                        No memories tagged with this subject yet.
+                        <T>No memories tagged with this subject yet.</T>
                       </p>
                     </Show>
                   }
@@ -180,7 +176,9 @@ export default function SubjectModal() {
                             disabled={isMemoryLoading(memory.pairId)}
                             onClick={() => viewMemory(memory.pairId)}
                             class="group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-3 py-2.5 text-left transition-all hover:border-primary/30 hover:bg-muted disabled:cursor-wait disabled:opacity-60"
-                            aria-label={`View memory: ${memory.headline}`}
+                            aria-label={t(msg("View memory: {{headline}}"), {
+                              headline: memory.headline,
+                            })}
                           >
                             <div class="flex items-start gap-2">
                               <Show

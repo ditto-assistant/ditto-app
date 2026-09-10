@@ -1,17 +1,27 @@
-import { type Component, createMemo, createSignal, Show } from "solid-js"
-import { Clock, Loader2, Sparkles } from "lucide-solid"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
+import { AlertTriangle, Clock, Loader2, Sparkles } from "lucide-solid"
 import {
   type InsightReport as InsightReportData,
   type InsightScopeInput,
   isWholeGraphScope,
   scopeSummary,
 } from "@/api/insights"
+import ErrorState from "@/components/ui/ErrorState"
 import InsightReport from "@/components/InsightReport"
 import InsightHistoryList from "@/components/memories/InsightHistoryList"
 import InsightScopeControls from "@/components/memories/InsightScopeControls"
 import { useInsightReport } from "@/hooks/useInsightReport"
 import { useInsightRateLimit } from "@/hooks/useInsightRateLimit"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
+import { msg, T, useT, Var } from "@/i18n"
 
 function formatCreatedAt(iso?: string): string {
   if (!iso) return ""
@@ -34,8 +44,12 @@ function formatCreatedAt(iso?: string): string {
  * history browsing and fresh generations both drive the same panel.
  */
 const MemoryInsightsView: Component = () => {
+  const t = useT()
   const insight = useInsightReport()
   const rateLimit = useInsightRateLimit()
+  // A subscribed graph is read-only: hide the generate controls (the owner's
+  // reports still show below).
+  const writable = useSelectedKgWritable()
 
   // null = follow the latest report; otherwise show this specific report (a
   // freshly generated one or a pick from history).
@@ -51,38 +65,60 @@ const MemoryInsightsView: Component = () => {
   }
 
   return (
-    <div class="h-full min-h-0 overflow-y-auto">
+    <div class="native-bottom-reachability-scroll h-full min-h-0 overflow-y-auto">
       <div class="mx-auto max-w-3xl space-y-4 px-4 py-5">
-        <InsightScopeControls
-          generating={insight.generating()}
-          onGenerate={(scope) => void handleGenerate(scope)}
-          rateLimit={rateLimit.status()}
-        />
+        <Show when={writable()}>
+          <InsightScopeControls
+            generating={insight.generating()}
+            onGenerate={(scope) => void handleGenerate(scope)}
+            rateLimit={rateLimit.status()}
+          />
+        </Show>
 
         <Show
           when={!insight.isLoading()}
           fallback={
             <div class="flex h-40 items-center justify-center text-sm text-muted-foreground">
               <Loader2 class="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-              Loading your insights…
+              <T>Loading your insights…</T>
             </div>
           }
         >
           <Show
             when={displayed()}
             fallback={
-              <div class="flex flex-col items-center justify-center gap-3 py-16 text-center">
-                <Sparkles class="h-8 w-8 text-primary/70" aria-hidden="true" />
-                <p class="font-serif text-lg font-semibold text-foreground">
-                  No insight report yet
-                </p>
-                <p class="max-w-sm text-sm text-muted-foreground">
-                  Generate a synthesized, cited digest of what Ditto has learned
-                  across your memories — the themes, connections, and where they
-                  come from. Use the controls above to cover everything, a time
-                  window, or a group of topics.
-                </p>
-              </div>
+              <Show
+                when={insight.error()}
+                fallback={
+                  <div class="flex flex-col items-center justify-center gap-3 py-16 text-center">
+                    <Sparkles
+                      class="h-8 w-8 text-primary/70"
+                      aria-hidden="true"
+                    />
+                    <p class="font-serif text-lg font-semibold text-foreground">
+                      <T>No insight report yet</T>
+                    </p>
+                    <p class="max-w-sm text-sm text-muted-foreground">
+                      <T>
+                        Generate a synthesized, cited digest of what Ditto has
+                        learned across your memories — the themes, connections,
+                        and where they come from. Use the controls above to
+                        cover everything, a time window, or a group of topics.
+                      </T>
+                    </p>
+                  </div>
+                }
+              >
+                <ErrorState
+                  title={t(msg("Couldn't load your insights"))}
+                  message={t(
+                    msg(
+                      "Something went wrong fetching your latest insight report."
+                    )
+                  )}
+                  onRetry={() => void insight.refetch()}
+                />
+              </Show>
             }
           >
             {(report) => (
@@ -92,26 +128,79 @@ const MemoryInsightsView: Component = () => {
                   <span class="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
                     {scopeSummary(report())}
                   </span>
-                  <Show when={formatCreatedAt(report().createdAt)}>
+                  <Show
+                    when={
+                      report().status === "ready" &&
+                      formatCreatedAt(report().createdAt)
+                    }
+                  >
                     <span class="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
                       <Clock class="h-3 w-3" aria-hidden="true" />
-                      Generated {formatCreatedAt(report().createdAt)}
+                      <T>
+                        Generated{" "}
+                        <Var>{formatCreatedAt(report().createdAt)}</Var>
+                      </T>
                     </span>
                   </Show>
                 </div>
 
-                <InsightReport
-                  report={report()}
-                  onOpenSubject={(id, name) => {
-                    setActiveSubject({ id, name })
-                    setMemoriesTab("subjects")
-                  }}
-                />
+                <Switch>
+                  {/* Async build in progress — poll keeps generating() true. */}
+                  <Match when={report().status === "pending"}>
+                    <div class="flex flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card py-16 text-center">
+                      <Loader2
+                        class="h-7 w-7 animate-spin text-primary"
+                        aria-hidden="true"
+                      />
+                      <p class="font-serif text-lg font-semibold text-foreground">
+                        <T>Building your insights…</T>
+                      </p>
+                      <p class="max-w-sm text-sm text-muted-foreground">
+                        <T>
+                          Ditto is reading across your memories, clustering
+                          topics, and writing up what it finds. This can take a
+                          little while on a large memory graph.
+                        </T>
+                      </p>
+                    </div>
+                  </Match>
 
-                <InsightHistoryList
-                  activeId={report().id}
-                  onSelect={(r) => setSelected(r)}
-                />
+                  {/* Build failed — surface the reason and let them retry above. */}
+                  <Match when={report().status === "failed"}>
+                    <div class="flex flex-col items-center justify-center gap-3 rounded-xl border border-destructive/30 bg-destructive/5 py-16 text-center">
+                      <AlertTriangle
+                        class="h-7 w-7 text-destructive"
+                        aria-hidden="true"
+                      />
+                      <p class="font-serif text-lg font-semibold text-foreground">
+                        <T>Couldn't build this report</T>
+                      </p>
+                      <p class="max-w-sm text-sm text-muted-foreground">
+                        {report().error ? (
+                          `${report().error}.`
+                        ) : (
+                          <T>Something went wrong while generating insights.</T>
+                        )}{" "}
+                        <T>Try again with the controls above.</T>
+                      </p>
+                    </div>
+                  </Match>
+
+                  <Match when={report().status === "ready"}>
+                    <InsightReport
+                      report={report()}
+                      onOpenSubject={(id, name) => {
+                        setActiveSubject({ id, name })
+                        setMemoriesTab("subjects")
+                      }}
+                    />
+
+                    <InsightHistoryList
+                      activeId={report().id}
+                      onSelect={(r) => setSelected(r)}
+                    />
+                  </Match>
+                </Switch>
               </div>
             )}
           </Show>

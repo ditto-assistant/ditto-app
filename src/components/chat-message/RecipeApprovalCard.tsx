@@ -1,0 +1,681 @@
+import {
+  AlertTriangle,
+  Check,
+  Loader2,
+  Pencil,
+  Workflow,
+  X,
+} from "lucide-solid"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
+import { z } from "zod"
+import {
+  EDGE_KINDS,
+  InputParamSchema,
+  NODE_KINDS,
+  NodeControlSchema,
+  type RecipeWriteSpec,
+  StepConditionSchema,
+} from "@/api/recipes"
+import { Button } from "@/components/ui/button"
+import { RecipeCanvas } from "@/components/recipes/RecipeCanvas"
+import { RecipeForm } from "@/components/recipes/RecipeForm"
+import {
+  isGraphSpec,
+  nodeSummary,
+  specToCanvas,
+} from "@/components/recipes/specCanvas"
+import {
+  useCreateRecipe,
+  useRecipeByKey,
+  useUpdateRecipe,
+} from "@/hooks/useRecipes"
+import {
+  useCreateAutomation,
+  useDeleteAutomation,
+  useUpdateAutomation,
+} from "@/hooks/useAutomations"
+import { planWorkflowSave } from "@/components/workflows/workflowSavePlan"
+import type { AutomationWriteSpec } from "@/api/automations"
+import { msg, Plural, T, useT } from "@/i18n"
+
+/**
+ * RecipeApprovalProposalSchema mirrors the backend recipeProposal emitted by the
+ * in-chat create_recipe tool (pkg/api/v2/chatv2-recipe-tool.go). The tool only
+ * PROPOSES; this card creates the recipe when the user clicks Apply
+ * (POST .../recipes).
+ */
+const RecipeStepSpecSchema = z.object({
+  name: z.string(),
+  // Every node kind the graph engine executes, not just the two linear ones —
+  // a proposal may be a graph with router/fanout/subrecipe control nodes.
+  kind: z.enum(NODE_KINDS),
+  // key correlates edges to steps before persisted ids exist.
+  key: z.string().optional(),
+  goal: z.string().optional(),
+  script: z.string().optional(),
+  model: z.string().optional(),
+  allowedTools: z
+    .array(z.string())
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+  autoApproveTools: z
+    .array(z.string())
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+  inputMapping: z.unknown().optional(),
+  outputKey: z.string().optional(),
+  outputSchema: z.unknown().optional(),
+  // control is kind-specific config for control nodes (fanout/subrecipe).
+  control: NodeControlSchema.nullish().transform((v) => v ?? null),
+  condition: StepConditionSchema.nullish().transform((v) => v ?? null),
+  onError: z.enum(["stop", "continue"]).optional(),
+})
+
+// One typed control-flow edge. from/to reference step keys.
+const RecipeEdgeSpecSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  kind: z.enum(EDGE_KINDS).default("seq"),
+  guard: StepConditionSchema.nullish().transform((v) => v ?? null),
+  ordinal: z
+    .number()
+    .nullish()
+    .transform((v) => v ?? 0),
+  maxIterations: z
+    .number()
+    .nullish()
+    .transform((v) => v ?? 0),
+})
+
+export const RecipeWriteSpecSchema = z.object({
+  name: z.string(),
+  description: z.string().optional(),
+  enabled: z.boolean().nullable().optional(),
+  steps: z
+    .array(RecipeStepSpecSchema)
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+  // Edges make the proposal graph-shaped; absent/empty = a linear chain. These
+  // MUST survive parsing — dropping them would silently flatten a branchy
+  // workflow into a straight line on Apply.
+  edges: z
+    .array(RecipeEdgeSpecSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  inputSchema: z
+    .array(InputParamSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+})
+
+/**
+ * A workflow runs manually or on a schedule, and the model proposes both halves
+ * on one card. When this is present, Apply creates the workflow AND the schedule
+ * row that triggers it — the same reconciliation the Workflows editor performs,
+ * so an in-chat scheduled workflow is indistinguishable from a hand-built one.
+ */
+const ProposalScheduleSchema = z.object({
+  runMode: z.enum(["cron", "once"]),
+  cronExpr: z.string().optional(),
+  runAt: z.string().optional(),
+  timezone: z.string().optional(),
+  summary: z.string().optional(),
+})
+
+export const RecipeApprovalProposalSchema = z.object({
+  // "recipe_update_proposal" is the same card editing a workflow that already
+  // exists: identical spec, but Apply PATCHes the recipeId instead of creating.
+  kind: z.enum(["recipe_proposal", "recipe_update_proposal"]),
+  status: z.string(),
+  spec: RecipeWriteSpecSchema,
+  schedule: ProposalScheduleSchema.nullable().optional(),
+  // Present only on an update proposal: the saved workflow being replaced.
+  recipeId: z.string().nullable().optional(),
+  // What the edit does to the workflow's schedule: "" leaves it exactly as it
+  // is, "set" applies `schedule`, "clear" makes it run on demand. Only an update
+  // carries this — on create, `schedule` alone says whether it is scheduled.
+  scheduleAction: z.enum(["", "set", "clear"]).nullish(),
+  // The row currently backing the schedule, so Apply knows whether to create,
+  // update, or delete it rather than guessing.
+  automationId: z.string().nullable().optional(),
+  // The tool-call id of an earlier proposal this one revises. Set when the user
+  // asked for a change before applying, so the thread keeps ONE live Apply
+  // button instead of stacking cards that each create a separate workflow.
+  supersedes: z.string().nullable().optional(),
+  stepSummary: z.array(z.string()).nullable().optional(),
+  implications: z.array(z.string()).nullable().optional(),
+})
+
+export type RecipeApprovalProposal = z.infer<
+  typeof RecipeApprovalProposalSchema
+>
+
+export function parseRecipeApprovalProposal(
+  value: unknown
+): RecipeApprovalProposal | null {
+  const result = RecipeApprovalProposalSchema.safeParse(value)
+  return result.success ? result.data : null
+}
+
+// Superseded proposals: when the user asks for a change before applying, the
+// model re-proposes and names the earlier card via `supersedes`. That card must
+// stop offering Apply, or the thread ends up with two buttons that each create a
+// separate workflow.
+//
+// The two cards live in different messages, so this is a module-level registry
+// rather than component state. Tool-call ids are globally unique, so an entry
+// can never collide with another thread's card and nothing needs clearing on
+// thread switch — an id that was superseded stays superseded.
+const [supersededIds, setSupersededIds] = createSignal<ReadonlySet<string>>(
+  new Set()
+)
+
+function markSuperseded(id: string) {
+  if (supersededIds().has(id)) return
+  setSupersededIds((prev) => new Set<string>(prev).add(id))
+}
+
+/** Exposed for tests: forget every recorded supersede. */
+export function __resetSupersededProposals() {
+  setSupersededIds(new Set<string>())
+}
+
+// Backend proposals are emitted with status "awaiting_confirmation". A persisted
+// applied/committed status means the user already created this recipe, so on a
+// chat reload the card should render terminal instead of a fresh Apply button.
+const APPLIED_PROPOSAL_STATUSES = new Set([
+  "applied",
+  "committed",
+  "created",
+  "confirmed",
+])
+
+export const RecipeApprovalCard: Component<{
+  proposal: RecipeApprovalProposal
+  // Stable tool-call id; stamped on Apply so a repeat create is a server-side
+  // no-op, and used to self-heal the card to its terminal state on reload.
+  idempotencyKey?: string
+}> = (props) => {
+  const t = useT()
+  const mutation = useCreateRecipe()
+  const updateMutation = useUpdateRecipe()
+  const createAutomation = useCreateAutomation()
+  const updateAutomation = useUpdateAutomation()
+  const deleteAutomation = useDeleteAutomation()
+  // An update proposal replaces a workflow that already exists; a create
+  // proposal makes a new one. Everything else about the card is identical.
+  const targetRecipeId = () => props.proposal.recipeId?.trim() || ""
+  const isUpdate = () => targetRecipeId() !== ""
+  // Register this card's supersede claim as soon as it renders, so the earlier
+  // card it replaces drops its Apply button.
+  createEffect(() => {
+    const prior = props.proposal.supersedes?.trim()
+    if (prior) markSuperseded(prior)
+  })
+  const isSuperseded = () => {
+    const own = props.idempotencyKey
+    return !!own && supersededIds().has(own)
+  }
+  // The proposal seed is inert on reload (the backend never persists an applied
+  // status), so treat it as one input and derive the real state below.
+  const seededApplied = () =>
+    APPLIED_PROPOSAL_STATUSES.has(props.proposal.status)
+  // Optimistic override for the in-flight click / dismiss; null = derive from
+  // seed + self-heal query.
+  const [override, setOverride] = createSignal<
+    "applying" | "applied" | "cancelled" | "error" | null
+  >(null)
+  const [editing, setEditing] = createSignal(false)
+  const [errorMsg, setErrorMsg] = createSignal("")
+
+  // Self-heal: if this card would show pending but the recipe was already
+  // created under this key (e.g. Apply clicked before a chat reload), the
+  // by-key lookup returns it and we render terminal instead of a fresh Apply
+  // button. Gated so the fetch fires only when actually needed.
+  const healEnabled = () =>
+    !!props.idempotencyKey &&
+    !isUpdate() &&
+    !seededApplied() &&
+    override() === null
+  const healed = useRecipeByKey(() => props.idempotencyKey, healEnabled)
+
+  const state = createMemo<
+    "pending" | "applying" | "applied" | "cancelled" | "error" | "superseded"
+  >(() => {
+    const o = override()
+    if (o) return o
+    if (seededApplied()) return "applied"
+    if (!healed.isPending && healed.data) return "applied"
+    // Only a still-pending card can be superseded: one the user already applied
+    // stays "applied", because the workflow it created really does exist.
+    if (isSuperseded()) return "superseded"
+    return "pending"
+  })
+  const setState = setOverride
+
+  const spec = () => props.proposal.spec
+  const steps = createMemo(() => spec().steps ?? [])
+  const summary = createMemo(() => props.proposal.stepSummary ?? [])
+  const implications = createMemo(() => props.proposal.implications ?? [])
+  const inputs = createMemo(() => spec().inputSchema ?? [])
+  // A branchy/parallel/looping proposal is shown as a read-only canvas — the
+  // shape IS the information, and a numbered list cannot express it. A linear
+  // proposal stays a numbered list, which reads better and costs less.
+  const isGraph = createMemo(() => isGraphSpec(spec() as RecipeWriteSpec))
+  const canvas = createMemo(() => specToCanvas(spec() as RecipeWriteSpec))
+  const schedule = () => props.proposal.schedule
+
+  // Tools the synthesizer proposes running WITHOUT asking each time. Gated tools
+  // (fetching a page, dispatching a coding job, sending) otherwise park the run
+  // mid-flight and wait for a human — which for a scheduled workflow means it
+  // quietly does nothing until someone notices. The user decides here, before
+  // anything is created, with the exact tool names in front of them.
+  const proposedAutoApprove = createMemo(() => {
+    const names = new Set<string>()
+    for (const st of steps())
+      for (const n of st.autoApproveTools ?? []) names.add(n)
+    return [...names].sort()
+  })
+  const [preauthorize, setPreauthorize] = createSignal(true)
+  // A scheduled workflow that pre-authorizes nothing will pause on its first
+  // gated call and stay paused between runs. Say so rather than let them find
+  // out from a run that reports "completed" having done nothing.
+  // A proposal only carries a schedule when it is actually scheduled; a manual
+  // workflow has none, and pausing for approval is expected when you are there.
+  const willPauseUnattended = () =>
+    !!schedule() && (proposedAutoApprove().length === 0 || !preauthorize())
+
+  // The spec actually sent on Apply: the proposal as-is, or with every step's
+  // pre-authorization stripped when the user declined it.
+  const specToApply = (): RecipeWriteSpec => {
+    const base = spec() as RecipeWriteSpec
+    if (preauthorize() || proposedAutoApprove().length === 0) return base
+    return {
+      ...base,
+      steps: (base.steps ?? []).map((st) => ({ ...st, autoApproveTools: [] })),
+    }
+  }
+
+  // Mirrors WorkflowEditor.scheduleSpec: the schedule row is an automation in
+  // "recipe" execution mode pointing at the workflow it triggers.
+  const scheduleSpec = (
+    recipeId: string,
+    s: NonNullable<ReturnType<typeof schedule>>
+  ): AutomationWriteSpec => ({
+    name: spec().name,
+    executionMode: "recipe",
+    recipeId,
+    goal: "",
+    script: "",
+    triggerType: s.runMode,
+    cronExpr: s.runMode === "cron" ? (s.cronExpr ?? "") : "",
+    runAt: s.runMode === "once" && s.runAt ? s.runAt : null,
+    timezone: s.timezone || "UTC",
+  })
+
+  const onApply = async () => {
+    setState("applying")
+    try {
+      const key = props.idempotencyKey
+      const body = specToApply()
+      // An edit replaces a workflow that already exists, so there is nothing to
+      // make idempotent by key — the PATCH is idempotent by target. A repeat
+      // Apply just writes the same spec again.
+      const created = isUpdate()
+        ? await updateMutation.mutateAsync({ id: targetRecipeId(), spec: body })
+        : await mutation.mutateAsync(
+            key ? { ...body, idempotencyKey: key } : body
+          )
+      // The schedule is one property of the workflow, but it is stored as a
+      // separate row, so Apply reconciles it here. The steps are already saved,
+      // so a failure now would leave the workflow running on the wrong
+      // cadence — report that precisely rather than as a blanket failure, since
+      // otherwise it reads as if nothing was saved at all.
+      try {
+        await reconcileSchedule(created.id)
+      } catch (e) {
+        setState("error")
+        const detail = e instanceof Error ? e.message : t(msg("unknown error"))
+        setErrorMsg(
+          isUpdate()
+            ? t(
+                msg(
+                  "Steps updated, but the schedule could not be changed: {{detail}}. Adjust it in Settings → Workflows."
+                ),
+                { detail }
+              )
+            : t(
+                msg(
+                  "Workflow created, but the schedule could not be set: {{detail}}. Add it in Settings → Workflows."
+                ),
+                { detail }
+              )
+        )
+        return
+      }
+      setState("applied")
+    } catch (e) {
+      setState("error")
+      setErrorMsg(
+        e instanceof Error
+          ? e.message
+          : isUpdate()
+            ? t(msg("Failed to update workflow"))
+            : t(msg("Failed to create workflow"))
+      )
+    }
+  }
+
+  // scheduleLine states when the workflow will run AFTER this card is applied —
+  // including when an edit leaves the schedule untouched, which the user should
+  // still see rather than having to remember.
+  const scheduleLine = () => {
+    const s = schedule()
+    if (isUpdate() && (props.proposal.scheduleAction ?? "") === "clear") {
+      return t(msg("Will run only when you start it"))
+    }
+    if (!s) return t(msg("Runs when you start it"))
+    const summary = s.summary ?? t(msg("Runs on a schedule"))
+    return isUpdate() && (props.proposal.scheduleAction ?? "") === ""
+      ? t(msg("{{summary}} (unchanged)"), { summary })
+      : summary
+  }
+
+  // reconcileSchedule brings the workflow's trigger row in line with what the
+  // proposal asked for. On a CREATE the proposed schedule is the whole story. On
+  // an UPDATE the action decides: "" leaves the existing schedule alone (so an
+  // unrelated edit can never silently unschedule a daily workflow), "set"
+  // points it at the new cadence, "clear" removes it. planWorkflowSave is the
+  // same helper the Workflows editor uses, so both paths agree on whether that
+  // means create, update, or delete.
+  const reconcileSchedule = async (recipeId: string) => {
+    const action = props.proposal.scheduleAction ?? ""
+    if (isUpdate() && action === "") return
+    const s = schedule()
+    const wantsSchedule = isUpdate() ? action === "set" && !!s : !!s
+    const automationId = props.proposal.automationId?.trim() || ""
+    const plan = planWorkflowSave({ recipeId, automationId }, wantsSchedule)
+    switch (plan.automation) {
+      case "create":
+        if (s) await createAutomation.mutateAsync(scheduleSpec(recipeId, s))
+        break
+      case "update":
+        if (s) {
+          await updateAutomation.mutateAsync({
+            id: automationId,
+            spec: scheduleSpec(recipeId, s),
+          })
+        }
+        break
+      case "delete":
+        await deleteAutomation.mutateAsync(automationId)
+        break
+    }
+  }
+
+  return (
+    <Show
+      when={!editing()}
+      fallback={
+        <div class="my-2 rounded-lg border border-border bg-card p-4">
+          <RecipeForm
+            initialSpec={spec() as RecipeWriteSpec}
+            autosave={false}
+            onCreated={() => setState("applied")}
+            onDone={() => setEditing(false)}
+          />
+        </div>
+      }
+    >
+      <div class="my-2 rounded-lg border border-border bg-card p-4">
+        <div class="flex items-start gap-3">
+          <Workflow size={18} class="mt-0.5 text-muted-foreground" />
+          <div class="min-w-0 flex-1">
+            <h3 class="font-medium">{spec().name}</h3>
+            <Show when={spec().description}>
+              <p class="text-sm text-muted-foreground">{spec().description}</p>
+            </Show>
+            <p class="mt-1 text-xs text-muted-foreground">
+              <Plural n={steps().length} one="1 step" other="{n} steps" />
+              {" · "}
+              {scheduleLine()}
+            </p>
+
+            {/* Declared inputs are the workflow's callable signature — show them
+                so it's clear what the user will be asked for on each run. */}
+            <Show when={inputs().length > 0}>
+              <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                <span class="text-xs text-muted-foreground">
+                  <T>Inputs:</T>
+                </span>
+                <For each={inputs()}>
+                  {(p) => (
+                    <span
+                      class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+                      title={p.description || undefined}
+                    >
+                      {p.name}
+                      <span class="opacity-60"> {p.type}</span>
+                      <Show when={p.required}>
+                        <span
+                          class="text-destructive"
+                          aria-label={t(msg("required"))}
+                        >
+                          {" "}
+                          *
+                        </span>
+                      </Show>
+                    </span>
+                  )}
+                </For>
+              </div>
+            </Show>
+
+            {/* Graph proposals render the flow itself, read-only: the user can
+                see the branches/loops before committing, and clicking Edit
+                below opens the same graph in the full editor. */}
+            <Show when={isGraph()}>
+              <div
+                class="mt-3 overflow-x-auto rounded-md border border-border bg-muted/30 p-2"
+                role="img"
+                aria-label={t(
+                  msg(
+                    "Workflow diagram: {{steps}} steps, {{edges}} connections"
+                  ),
+                  {
+                    steps: canvas().nodes.length,
+                    edges: canvas().edges.length,
+                  }
+                )}
+              >
+                <RecipeCanvas
+                  nodes={canvas().nodes}
+                  edges={canvas().edges}
+                  density="compact"
+                  readOnly
+                />
+              </div>
+              <p class="mt-1.5 text-xs text-muted-foreground">
+                <T>Click Edit to open this flow in the editor.</T>
+              </p>
+            </Show>
+
+            {/* Ordered step outline. Prefer the backend's summary lines; fall
+                back to the spec steps if absent. For a graph the summary lines
+                describe each step's routes, so they complement the canvas. */}
+            <ol class="mt-2 flex flex-col gap-1.5">
+              <Show
+                when={summary().length > 0}
+                fallback={
+                  <For each={steps()}>
+                    {(s, i) => (
+                      <li class="flex items-start gap-2 text-sm">
+                        <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
+                          {i() + 1}
+                        </span>
+                        <div class="min-w-0">
+                          <span class="font-medium">{s.name}</span>{" "}
+                          <span class="text-xs uppercase text-primary">
+                            {s.kind}
+                          </span>
+                          <p class="line-clamp-2 text-xs text-muted-foreground">
+                            {nodeSummary(s)}
+                          </p>
+                        </div>
+                      </li>
+                    )}
+                  </For>
+                }
+              >
+                <For each={summary()}>
+                  {(line) => (
+                    <li class="text-sm text-muted-foreground">{line}</li>
+                  )}
+                </For>
+              </Show>
+            </ol>
+
+            {/* Informed consent, before anything is created. The tools are named
+                explicitly: "runs destructive actions automatically" tells a user
+                nothing actionable, while "read_links, execute_agent_job" lets
+                them judge it. */}
+            <Show when={proposedAutoApprove().length > 0}>
+              <div class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
+                <label class="flex cursor-pointer items-start gap-2">
+                  <input
+                    type="checkbox"
+                    class="mt-0.5 size-4 shrink-0 accent-amber-600"
+                    checked={preauthorize()}
+                    disabled={state() !== "pending"}
+                    onChange={(e) => setPreauthorize(e.currentTarget.checked)}
+                  />
+                  <span class="min-w-0">
+                    <span class="block text-sm font-medium text-amber-700 dark:text-amber-300">
+                      <T>Let it run these without asking each time</T>
+                    </span>
+                    <span class="mt-0.5 block font-mono text-xs text-amber-700/90 dark:text-amber-300/90">
+                      {proposedAutoApprove().join(", ")}
+                    </span>
+                    <span class="mt-1 block text-xs text-muted-foreground">
+                      <T>
+                        Uncheck to approve each one by hand. A scheduled
+                        workflow will then pause and wait for you every run.
+                      </T>
+                    </span>
+                  </span>
+                </label>
+              </div>
+            </Show>
+
+            <Show when={willPauseUnattended()}>
+              <div class="mt-3 flex items-start gap-1.5 rounded-md border border-border bg-muted/40 p-2.5 text-xs text-muted-foreground">
+                <AlertTriangle size={14} class="mt-0.5 shrink-0" />
+                <span>
+                  <T>
+                    This runs on a schedule, and its steps need your approval,
+                    so each run will pause until you review it in Settings →
+                    Workflows.
+                  </T>
+                </span>
+              </div>
+            </Show>
+
+            <Show when={implications().length > 0}>
+              <div class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
+                <div class="flex items-center gap-1.5 text-sm font-medium text-amber-600 dark:text-amber-400">
+                  <AlertTriangle size={14} />
+                  <T>Runs destructive actions automatically</T>
+                </div>
+                <ul class="mt-1 space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
+                  <For each={implications()}>{(line) => <li>{line}</li>}</For>
+                </ul>
+              </div>
+            </Show>
+
+            <Show when={state() === "error"}>
+              <p class="mt-2 text-xs text-destructive" role="alert">
+                {errorMsg()}
+              </p>
+            </Show>
+
+            <div class="mt-3 flex flex-wrap gap-2" aria-live="polite">
+              <Show
+                when={
+                  state() !== "applied" &&
+                  state() !== "cancelled" &&
+                  state() !== "superseded"
+                }
+                fallback={
+                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                    <Check size={14} />
+                    {state() === "applied" ? (
+                      isUpdate() ? (
+                        <T>Workflow updated</T>
+                      ) : (
+                        <T>Workflow created</T>
+                      )
+                    ) : state() === "superseded" ? (
+                      <T>Replaced by a newer version below</T>
+                    ) : (
+                      <T>Dismissed</T>
+                    )}
+                  </span>
+                }
+              >
+                <Button
+                  size="sm"
+                  onClick={onApply}
+                  disabled={state() === "applying"}
+                >
+                  <Show
+                    when={state() === "applying"}
+                    fallback={
+                      <>
+                        {isUpdate() ? (
+                          <T>Update workflow</T>
+                        ) : schedule() ? (
+                          <T>Create and schedule</T>
+                        ) : (
+                          <T>Create workflow</T>
+                        )}
+                      </>
+                    }
+                  >
+                    <Loader2 size={14} class="animate-spin" />{" "}
+                    {isUpdate() ? <T>Updating…</T> : <T>Creating…</T>}
+                  </Show>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setEditing(true)}
+                  disabled={state() === "applying"}
+                >
+                  <Pencil size={14} /> <T>Edit</T>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setState("cancelled")}
+                  disabled={state() === "applying"}
+                >
+                  <X size={14} /> <T>Dismiss</T>
+                </Button>
+              </Show>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Show>
+  )
+}

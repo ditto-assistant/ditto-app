@@ -1,11 +1,18 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import {
+  browserOpen,
+  closeBrowser,
   mainSurface,
   normalizeSettingsSurfaceTab,
+  requestAgentTasks,
+  requestBrowser,
+  requestedFilesWorkspaceId,
   requestFiles,
+  requestMemories,
   requestNewChat,
   requestSettings,
   requestSubjectView,
+  returnFromFiles,
   returnFromSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
@@ -14,6 +21,8 @@ const resetHomeScreen = () => {
   setMainSurface("new-chat")
   requestSettings()
   returnFromSettings()
+  requestFiles()
+  returnFromFiles()
 }
 
 describe("useHomeScreen settings navigation", () => {
@@ -58,7 +67,99 @@ describe("useHomeScreen settings navigation", () => {
     expect(normalizeSettingsSurfaceTab("usage")).toBe("usage")
     expect(normalizeSettingsSurfaceTab("billing")).toBe("usage")
     expect(normalizeSettingsSurfaceTab("api-keys")).toBe("usage")
+    expect(normalizeSettingsSurfaceTab("hippius")).toBe("storage")
+    expect(normalizeSettingsSurfaceTab("private-storage")).toBe("storage")
     expect(normalizeSettingsSurfaceTab("account")).toBe("general")
+    expect(normalizeSettingsSurfaceTab("keyboard")).toBe("keyboard")
+    expect(normalizeSettingsSurfaceTab("groups")).toBe("groups")
+    expect(normalizeSettingsSurfaceTab("graphs")).toBe("groups")
     expect(normalizeSettingsSurfaceTab("unknown")).toBeNull()
+  })
+
+  it("redirects the retired Automations + Recipes tabs to Workflows", () => {
+    // Consolidated into one "Workflows" tab; old deep links (incl. the in-chat
+    // Apply cards' /settings/... paths) must still resolve.
+    expect(normalizeSettingsSurfaceTab("automations")).toBe("workflows")
+    expect(normalizeSettingsSurfaceTab("recipes")).toBe("workflows")
+    expect(normalizeSettingsSurfaceTab("workflows")).toBe("workflows")
+    // Code Mode stays its own tab.
+    expect(normalizeSettingsSurfaceTab("code-mode")).toBe("code-mode")
+  })
+
+  it("resolves the developer tab", () => {
+    expect(normalizeSettingsSurfaceTab("developer")).toBe("developer")
+  })
+})
+
+describe("useHomeScreen files navigation", () => {
+  beforeEach(() => {
+    resetHomeScreen()
+  })
+
+  it("returns from files to the surface that opened it", () => {
+    setMainSurface("chat")
+    requestFiles()
+    expect(mainSurface()).toBe("files")
+
+    returnFromFiles()
+    expect(mainSurface()).toBe("chat")
+
+    requestNewChat()
+    requestFiles()
+    returnFromFiles()
+    expect(mainSurface()).toBe("new-chat")
+
+    requestMemories()
+    requestFiles()
+    returnFromFiles()
+    expect(mainSurface()).toBe("memories")
+
+    requestAgentTasks()
+    requestFiles()
+    returnFromFiles()
+    expect(mainSurface()).toBe("agent-tasks")
+
+    requestSettings()
+    requestFiles()
+    returnFromFiles()
+    expect(mainSurface()).toBe("settings")
+  })
+
+  it("keeps the original return target when files is requested twice", () => {
+    setMainSurface("chat")
+    requestFiles()
+    requestFiles()
+
+    returnFromFiles()
+    expect(mainSurface()).toBe("chat")
+  })
+
+  it("records an explicit initial workspace for files when provided", () => {
+    requestFiles({ workspaceId: null })
+    expect(requestedFilesWorkspaceId()).toBeNull()
+
+    returnFromFiles()
+    requestFiles({ workspaceId: "thread-1" })
+    expect(requestedFilesWorkspaceId()).toBe("thread-1")
+
+    returnFromFiles()
+    requestFiles()
+    expect(requestedFilesWorkspaceId()).toBeUndefined()
+  })
+})
+
+describe("useHomeScreen browser navigation", () => {
+  it("opens and closes the browser independently from the main surface", () => {
+    setMainSurface("chat")
+    requestBrowser()
+    expect(browserOpen()).toBe(true)
+    expect(mainSurface()).toBe("chat")
+
+    setMainSurface("settings")
+    expect(browserOpen()).toBe(true)
+
+    closeBrowser()
+    expect(browserOpen()).toBe(false)
+    expect(mainSurface()).toBe("settings")
   })
 })

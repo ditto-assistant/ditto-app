@@ -1,19 +1,66 @@
-import { useNavigate } from "@solidjs/router"
-import { AlertTriangle, Bug, ExternalLink, Home } from "lucide-solid"
-import { createSignal, ErrorBoundary, For, JSX } from "solid-js"
+import { AlertTriangle, Bug, ExternalLink, Home, Loader2 } from "lucide-solid"
+import { createSignal, ErrorBoundary, For, JSX, onMount } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
+import { msg, T, useT, Var } from "@/i18n"
+import { applyUpdate, isOutdatedChunkError } from "@/lib/updateService"
 import { cn } from "@/lib/utils"
 
 interface RouterErrorBoundaryProps {
   children: JSX.Element
 }
 
-export function RouterErrorBoundary(props: RouterErrorBoundaryProps) {
-  const navigate = useNavigate()
+// Guards the auto-update reload against a loop: if a fresh load STILL throws a
+// chunk error within this window (a genuinely broken deploy / SW), we show the
+// error UI instead of reloading forever.
+const CHUNK_RELOAD_GUARD_KEY = "ditto:chunkAutoReloadAt"
+const CHUNK_RELOAD_WINDOW_MS = 15_000
 
-  const fallback = (error: Error, reset: () => void) => {
+function recentlyAutoReloaded(): boolean {
+  try {
+    const last = Number(sessionStorage.getItem(CHUNK_RELOAD_GUARD_KEY) || "0")
+    return Number.isFinite(last) && Date.now() - last < CHUNK_RELOAD_WINDOW_MS
+  } catch {
+    return false
+  }
+}
+
+// Shown briefly when a stale-chunk error is caught: pulls the new version in
+// place (clears build caches, activates the new service worker, reloads the
+// SAME URL so an in-progress OAuth / cursor-mcp flow survives) instead of
+// stranding the user on a dead-end "Something Went Wrong" page.
+function AppUpdatingScreen() {
+  onMount(() => {
+    try {
+      sessionStorage.setItem(CHUNK_RELOAD_GUARD_KEY, String(Date.now()))
+    } catch {
+      /* sessionStorage unavailable — applyUpdate still hard-reloads */
+    }
+    applyUpdate()
+  })
+  return (
+    <div class="min-h-screen flex flex-col items-center justify-center gap-3 p-4 bg-background text-center">
+      <Loader2 class="h-8 w-8 animate-spin text-primary" />
+      <p class="text-sm text-muted-foreground">
+        <T>Updating Ditto to the latest version…</T>
+      </p>
+    </div>
+  )
+}
+
+export function RouterErrorBoundary(props: RouterErrorBoundaryProps) {
+  const t = useT()
+  const fallback = (error: Error) => {
+    // A deploy rotates content-hashed chunk filenames, so a browser still on the
+    // old shell can't fetch a lazy route chunk ("Failed to fetch dynamically
+    // imported module"). There is nothing to retry — the chunk is gone — so pull
+    // the new version in place instead of showing a dead-end error. Guarded so a
+    // genuinely broken deploy falls through to the error UI, not a reload loop.
+    if (isOutdatedChunkError(error) && !recentlyAutoReloaded()) {
+      return <AppUpdatingScreen />
+    }
+
     const getErrorMessage = (): string => {
       if (error instanceof Error) {
         return error.message
@@ -21,7 +68,7 @@ export function RouterErrorBoundary(props: RouterErrorBoundaryProps) {
       if (typeof error === "string") {
         return error
       }
-      return "Unknown routing error"
+      return t(msg("Unknown routing error"))
     }
 
     const getErrorDetails = () => {
@@ -39,12 +86,19 @@ export function RouterErrorBoundary(props: RouterErrorBoundaryProps) {
     }
 
     const handleGoHome = () => {
-      reset()
-      navigate("/", { replace: true })
+      // Hard navigation so a stale shell fetches fresh assets for "/".
+      window.location.href = "/"
     }
 
     const handleReload = () => {
-      reset()
+      // A soft reset() just re-runs the same failed import. For a stale-chunk
+      // error pull the new version; otherwise hard-reload the SAME URL (which
+      // preserves query params like an in-progress OAuth flow).
+      if (isOutdatedChunkError(error)) {
+        applyUpdate()
+        return
+      }
+      window.location.reload()
     }
 
     const handleReportIssue = () => {
@@ -109,10 +163,13 @@ The routing failed with the error shown above.`
             {/* Error Title */}
             <div class="space-y-2">
               <h1 class="text-3xl font-bold text-foreground">
-                Something Went Wrong
+                <T>Something Went Wrong</T>
               </h1>
               <p class="text-lg text-muted-foreground max-w-md">
-                We encountered a navigation error. Let's get you back on track.
+                <T>
+                  We encountered a navigation error. Let's get you back on
+                  track.
+                </T>
               </p>
             </div>
 
@@ -126,7 +183,7 @@ The routing failed with the error shown above.`
             {/* Error Details (Collapsible) */}
             <details class="w-full max-w-lg">
               <summary class="cursor-pointer text-sm text-muted-foreground hover:text-foreground transition-colors">
-                View technical details
+                <T>View technical details</T>
               </summary>
               <div class="mt-3 p-4 bg-muted/50 rounded-md border text-left">
                 <div class="space-y-2 text-sm font-mono">
@@ -161,7 +218,7 @@ The routing failed with the error shown above.`
                 )}
               >
                 <Home class="h-4 w-4" />
-                Go Home
+                <T>Go Home</T>
               </Button>
 
               <Button
@@ -173,7 +230,7 @@ The routing failed with the error shown above.`
                 )}
               >
                 <AlertTriangle class="h-4 w-4" />
-                Retry
+                <T>Retry</T>
               </Button>
             </div>
 
@@ -182,7 +239,7 @@ The routing failed with the error shown above.`
             {/* Report Issue Section */}
             <div class="flex flex-col items-center space-y-3">
               <p class="text-sm text-muted-foreground">
-                Help us improve Ditto by reporting this routing error
+                <T>Help us improve Ditto by reporting this routing error</T>
               </p>
               <Button
                 onClick={handleReportIssue}
@@ -195,14 +252,16 @@ The routing failed with the error shown above.`
                 )}
               >
                 <Bug class="h-4 w-4" />
-                Report Issue
+                <T>Report Issue</T>
                 <ExternalLink class="h-3 w-3 ml-1 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:translate-y-[-0.5px]" />
               </Button>
             </div>
 
             {/* Footer */}
             <div class="text-xs text-muted-foreground/60 pt-4">
-              Error ID: {errorId()}
+              <T>
+                Error ID: <Var>{errorId()}</Var>
+              </T>
             </div>
           </div>
         </Card>

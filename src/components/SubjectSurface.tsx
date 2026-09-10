@@ -1,8 +1,17 @@
-import { type Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { useQuery } from "@tanstack/solid-query"
 import {
   ArrowLeft,
   Check,
+  FileText,
   Hash,
   Loader2,
   MessageSquare,
@@ -12,20 +21,29 @@ import {
 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
+import ErrorState from "@/components/ui/ErrorState"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
+import { patchSubject } from "@/api/kg"
 import {
-  getComprehensivePairDetails,
-  getPairIdsBySubjectId,
-  patchSubject,
-} from "@/api/kg"
+  fetchSubjectWithMemories,
+  type SubjectFilePreview,
+} from "@/api/getSubjectWithMemories"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { useAuth } from "@/hooks/useAuth"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import {
   type ActiveSubjectData,
   activeSubjectData,
   setActiveSubject,
+  setSubjectsFilter,
+  subjectsFilter,
 } from "@/hooks/useHomeScreen"
+import { Subject } from "@/types/common"
+import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
@@ -41,33 +59,111 @@ interface SubjectMemoryItem {
   timestampFormatted: string
 }
 
+/**
+ * One v5 subject read carries both halves of a subject's provenance. They ride
+ * in a single query because they come from a single request — splitting them
+ * into two queries would double the round-trips and let the two halves render
+ * out of sync.
+ */
+interface SubjectViewData {
+  memories: SubjectMemoryItem[]
+  files: SubjectFilePreview[]
+}
+
+export const SubjectRows: Component<{
+  subjects: Subject[]
+  selectedId?: string
+  onSelect: (subject: ActiveSubjectData) => void
+}> = (props) => {
+  const t = useT()
+  const keys = createMemo(() => props.subjects.map((subject) => subject.id))
+  const subjectsByKey = createMemo(
+    () => new Map(props.subjects.map((subject) => [subject.id, subject]))
+  )
+
+  return (
+    <ul class="space-y-1" role="list">
+      <For each={keys()}>
+        {(subjectId) => {
+          const subject = () => subjectsByKey().get(subjectId)!
+          const isSelected = () => props.selectedId === subjectId
+          return (
+            <li>
+              <button
+                type="button"
+                onClick={() =>
+                  props.onSelect({
+                    id: subject().id,
+                    name: subject().subjectText,
+                    description: subject().description,
+                    pairCount: subject().pairCount,
+                  })
+                }
+                class={cn(
+                  "group flex w-full items-center gap-2.5 rounded-lg px-3 py-2",
+                  "text-left text-sm transition-all",
+                  isSelected()
+                    ? "bg-muted text-foreground ring-1 ring-primary/50"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                )}
+                aria-current={isSelected() ? "page" : undefined}
+                aria-label={t(msg("View subject: {{name}}"), {
+                  name: subject().subjectText,
+                })}
+              >
+                <Hash class="h-3.5 w-3.5 shrink-0 text-primary/70" />
+                <span class="flex-1 min-w-0 truncate">
+                  {subject().subjectText}
+                </span>
+                <Show when={subject().pending}>
+                  <span
+                    class="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-medium text-amber-600 dark:text-amber-400"
+                    title={t(
+                      msg(
+                        "Waiting to connect into your atlas — finishes on your next message"
+                      )
+                    )}
+                  >
+                    <span class="h-1 w-1 animate-pulse rounded-full bg-amber-500" />
+                    <T>Ingesting</T>
+                  </span>
+                </Show>
+                <Show when={subject().pairCount != null}>
+                  <span class="shrink-0 text-[10px] text-muted-foreground/70">
+                    {subject().pairCount}
+                  </span>
+                </Show>
+              </button>
+            </li>
+          )
+        }}
+      </For>
+    </ul>
+  )
+}
+
 function truncate(text: string, max = HEADLINE_MAX_LEN): string {
   const trimmed = text.trim()
   return trimmed.length > max ? trimmed.slice(0, max) + "…" : trimmed
 }
 
+function formatTimestamp(iso: string): string {
+  if (!iso) return ""
+  const d = new Date(iso)
+  return isNaN(d.getTime()) ? "" : d.toLocaleString()
+}
+
+// Build the headline from the carved v5 fields (title, else preview, else
+// description).
 function getMemoryHeadline(detail: {
   title: string
   description: string
-  input?: unknown
+  preview: string
 }): string {
   const title = detail.title.trim()
   if (title && title !== TITLE_FALLBACK) return title
-
-  const input = detail.input as
-    | Array<{ type?: string; content?: string }>
-    | undefined
-  const textPart = input?.find(
-    (part) =>
-      part?.type === "text" &&
-      typeof part.content === "string" &&
-      part.content.trim().length > 0
-  )
-  if (textPart?.content) return truncate(textPart.content)
-
-  const description = detail.description.trim()
-  if (description) return truncate(description)
-
+  if (detail.preview.trim()) return truncate(detail.preview)
+  if (detail.description.trim()) return truncate(detail.description)
   return "Untitled memory"
 }
 
@@ -91,12 +187,12 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
         <div class="w-72 shrink-0 border-r border-border overflow-y-auto">
           <SubjectList />
         </div>
-        <div class="flex-1 min-w-0 overflow-y-auto">
+        <div class="native-bottom-reachability-scroll flex-1 min-w-0 overflow-y-auto">
           <Show
             when={hasSelectedSubject()}
             fallback={
               <div class="flex h-full items-center justify-center text-sm text-muted-foreground">
-                Select a subject to view its memories
+                <T>Select a subject to view its memories</T>
               </div>
             }
           >
@@ -106,7 +202,7 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
       </div>
 
       {/* Mobile: single panel */}
-      <div class="h-full overflow-y-auto md:hidden">
+      <div class="native-bottom-reachability-scroll h-full overflow-y-auto md:hidden">
         <Show when={hasSelectedSubject()} fallback={<SubjectList />}>
           <Show when={props.onBack}>
             <button
@@ -115,7 +211,7 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
               class="flex items-center gap-1 px-4 pt-3 text-sm text-muted-foreground hover:text-foreground"
             >
               <ArrowLeft class="h-4 w-4" />
-              All subjects
+              <T>All subjects</T>
             </button>
           </Show>
           <SubjectDetail subject={subject()!} />
@@ -130,102 +226,162 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
 // ---------------------------------------------------------------------------
 
 const SubjectList: Component = () => {
+  const t = useT()
   const topSubjects = useTopSubjects()
+  const atlas = useAtlasStatus()
   const [filterText, setFilterText] = createSignal("")
   const selected = activeSubjectData
 
+  // The authoritative pending set comes from the atlas status endpoint (newest
+  // first, capped), since a freshly-created subject has a low pair count and may
+  // not be on a loaded page of the top-subjects list. Where the subject IS
+  // already loaded we reuse its richer object (description, pairCount); otherwise
+  // we synthesize a minimal row from the status payload.
+  const ingestingSubjects = createMemo<Subject[]>(() => {
+    const pending = atlas.status()?.pendingSubjects ?? []
+    const loadedById = new Map(topSubjects.subjects().map((s) => [s.id, s]))
+    return pending.map(
+      (p): Subject =>
+        loadedById.get(p.id) ?? {
+          id: p.id,
+          subjectText: p.title,
+          pending: true,
+        }
+    )
+  })
+
+  const isIngesting = () => subjectsFilter() === "ingesting"
+
+  const baseSubjects = createMemo(() =>
+    isIngesting() ? ingestingSubjects() : topSubjects.subjects()
+  )
+
   const filteredSubjects = createMemo(() => {
     const term = filterText().trim().toLowerCase()
-    if (!term) return topSubjects.subjects()
-    return topSubjects
-      .subjects()
-      .filter((s) => s.subjectText.toLowerCase().includes(term))
+    const base = baseSubjects()
+    if (!term) return base
+    return base.filter((s) => s.subjectText.toLowerCase().includes(term))
   })
+
+  // In "all" mode the initial top-subjects fetch gates the loader; in
+  // "ingesting" mode the (fast) status poll does. Use isPending (not
+  // isLoading) so an idle-pending query under PersistQueryClientProvider
+  // (persist-cache rehydrate / re-key) shows the loader instead of flashing
+  // the empty state.
+  const isListLoading = () =>
+    isIngesting() ? atlas.isLoading() : topSubjects.isPending()
+
+  // Error gated on "nothing to show" so a failed background refetch
+  // (staleTime: 0 + refetchOnMount: "always") never blows away an
+  // already-rendered list.
+  const listError = () =>
+    !isIngesting() && topSubjects.subjects().length === 0
+      ? topSubjects.error()
+      : null
 
   return (
     <div class="flex h-full flex-col">
-      {/* Search filter */}
-      <div class="shrink-0 p-3">
+      {/* Search filter + view toggle */}
+      <div class="shrink-0 space-y-2 p-3">
         <div class="relative">
           <Search class="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
             type="text"
-            placeholder="Filter subjects..."
+            placeholder={t(msg("Filter subjects..."))}
             value={filterText()}
             onInput={(e) => setFilterText(e.currentTarget.value)}
             class={cn(
               "w-full rounded-lg border border-border bg-background py-1.5 pl-8 pr-3 text-sm",
               "placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
             )}
-            aria-label="Filter subjects"
+            aria-label={t(msg("Filter subjects"))}
           />
+        </div>
+        <div
+          role="group"
+          aria-label={t(msg("Filter subjects by ingestion state"))}
+          class="flex items-center gap-1 rounded-lg bg-muted/60 p-1 text-xs"
+        >
+          <button
+            type="button"
+            aria-pressed={!isIngesting()}
+            onClick={() => setSubjectsFilter("all")}
+            class={cn(
+              "flex-1 rounded-md px-2 py-1 font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+              !isIngesting()
+                ? "bg-background text-foreground shadow-sm ring-1 ring-border/70"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <T>All</T>
+          </button>
+          <button
+            type="button"
+            aria-pressed={isIngesting()}
+            onClick={() => setSubjectsFilter("ingesting")}
+            class={cn(
+              "flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1 font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+              isIngesting()
+                ? "bg-background text-amber-600 shadow-sm ring-1 ring-border/70 dark:text-amber-400"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <Show when={atlas.pendingCount() > 0}>
+              <span
+                class="h-1.5 w-1.5 animate-pulse rounded-full bg-amber-500"
+                aria-hidden="true"
+              />
+            </Show>
+            <T>Ingesting</T>
+            <Show when={atlas.pendingCount() > 0}>
+              <span class="tabular-nums">({atlas.pendingCount()})</span>
+            </Show>
+          </button>
         </div>
       </div>
 
-      <div class="flex-1 min-h-0 overflow-y-auto px-3 pb-3">
-        <Show
-          when={!topSubjects.isLoading()}
-          fallback={
+      <div class="native-bottom-reachability-scroll flex-1 min-h-0 overflow-y-auto px-3 pb-3">
+        <Switch>
+          <Match when={listError()}>
+            {(errMsg) => (
+              <ErrorState
+                title={t(msg("Couldn't load subjects"))}
+                message={errMsg()}
+                onRetry={() => topSubjects.refetch()}
+                class="py-6"
+              />
+            )}
+          </Match>
+          <Match when={isListLoading()}>
             <div class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" />
-              Loading…
+              <T>Loading…</T>
             </div>
-          }
-        >
-          <Show
-            when={filteredSubjects().length > 0}
-            fallback={
-              <div class="py-12 text-center text-sm text-muted-foreground">
-                {filterText().trim()
-                  ? "No subjects match your filter"
-                  : "No subjects yet. Start chatting to build your knowledge graph."}
-              </div>
-            }
-          >
-            <ul class="space-y-1" role="list">
-              <For each={filteredSubjects()}>
-                {(subject) => {
-                  const isSelected = () => selected()?.id === subject.id
+          </Match>
+          <Match when={filteredSubjects().length === 0}>
+            <div class="py-12 text-center text-sm text-muted-foreground">
+              {filterText().trim() ? (
+                <T>No subjects match your filter</T>
+              ) : isIngesting() ? (
+                <T>
+                  Nothing is ingesting right now — new subjects connect into
+                  your atlas after your next message.
+                </T>
+              ) : (
+                <T>
+                  No subjects yet. Start chatting to build your knowledge graph.
+                </T>
+              )}
+            </div>
+          </Match>
+          <Match when={true}>
+            <SubjectRows
+              subjects={filteredSubjects()}
+              selectedId={selected()?.id}
+              onSelect={setActiveSubject}
+            />
 
-                  return (
-                    <li>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setActiveSubject({
-                            id: subject.id,
-                            name: subject.subjectText,
-                            description: subject.description,
-                            pairCount: subject.pairCount,
-                          })
-                        }
-                        class={cn(
-                          "group flex w-full items-center gap-2.5 rounded-lg px-3 py-2",
-                          "text-left text-sm transition-all",
-                          isSelected()
-                            ? "bg-muted text-foreground ring-1 ring-primary/50"
-                            : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                        )}
-                        aria-current={isSelected() ? "page" : undefined}
-                        aria-label={`View subject: ${subject.subjectText}`}
-                      >
-                        <Hash class="h-3.5 w-3.5 shrink-0 text-primary/70" />
-                        <span class="flex-1 min-w-0 truncate">
-                          {subject.subjectText}
-                        </span>
-                        <Show when={subject.pairCount != null}>
-                          <span class="shrink-0 text-[10px] text-muted-foreground/70">
-                            {subject.pairCount}
-                          </span>
-                        </Show>
-                      </button>
-                    </li>
-                  )
-                }}
-              </For>
-            </ul>
-
-            <Show when={topSubjects.hasNextPage()}>
+            <Show when={!isIngesting() && topSubjects.hasNextPage()}>
               <div class="flex justify-center pt-3">
                 <Button
                   variant="ghost"
@@ -239,17 +395,17 @@ const SubjectList: Component = () => {
                     fallback={
                       <>
                         <Loader2 class="h-3 w-3 animate-spin mr-1.5" />
-                        Loading…
+                        <T>Loading…</T>
                       </>
                     }
                   >
-                    Load more
+                    <T>Load more</T>
                   </Show>
                 </Button>
               </div>
             </Show>
-          </Show>
-        </Show>
+          </Match>
+        </Switch>
       </div>
     </div>
   )
@@ -260,9 +416,15 @@ const SubjectList: Component = () => {
 // ---------------------------------------------------------------------------
 
 const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
+  const t = useT()
   const { user } = useAuth()
   const { viewMemory, isLoading: isMemoryLoading } = useMemoryViewer()
+  const { viewArtifact } = useArtifactViewer()
   const topSubjects = useTopSubjects()
+  // A subscribed graph is read-only — hide the edit affordances (the backend
+  // also rejects edits to a graph the caller doesn't own).
+  const writable = useSelectedKgWritable()
+  const activeKgID = useActiveGraphKgID()
 
   // Inline editing state
   const [editingName, setEditingName] = createSignal(false)
@@ -287,8 +449,8 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
     if (!value) {
       toast.error(
         field === "subjectText"
-          ? "Subject name cannot be empty"
-          : "Description cannot be empty"
+          ? t(msg("Subject name cannot be empty"))
+          : t(msg("Description cannot be empty"))
       )
       return
     }
@@ -298,9 +460,12 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
       const result = await patchSubject({
         subjectId: props.subject.id,
         updates: { [field]: value },
+        kg: activeKgID(),
       })
       if (result.err) {
-        toast.error(`Failed to update: ${result.err.message}`)
+        toast.error(
+          t(msg("Failed to update: {{error}}"), { error: result.err.message })
+        )
         return
       }
       // Update the active subject data so the UI reflects changes
@@ -316,9 +481,9 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
         subjectText: updated.subjectText,
         description: updated.description,
       })
-      toast.success("Subject updated")
+      toast.success(t(msg("Subject updated")))
     } catch (e) {
-      toast.error(`Failed to update: ${e}`)
+      toast.error(t(msg("Failed to update: {{error}}"), { error: String(e) }))
     } finally {
       setIsSaving(false)
       setEditingName(false)
@@ -326,45 +491,64 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
     }
   }
 
-  const memoriesQuery = useQuery<SubjectMemoryItem[]>(() => ({
-    queryKey: ["subject-memories", user()?.uid ?? "anon", props.subject.id],
+  // KG-aware single-subject read: one v5 call returns the subject's memories with
+  // firestore_pair_ids that open without a 404 in subscribed/ACL graphs (replaces
+  // the deprecated v4 getPairIdsBySubjectId + getComprehensivePairDetails chain).
+  // Keyed by the concrete kg_id (matching the ?graph viewMemory uses).
+  const memoriesQuery = useQuery<SubjectViewData>(() => ({
+    queryKey: [
+      "subject-memories",
+      user()?.uid ?? "anon",
+      activeKgID(),
+      props.subject.id,
+    ],
     queryFn: async () => {
-      const pairsResult = await getPairIdsBySubjectId(props.subject.id)
-      if ("err" in pairsResult) throw pairsResult.err
-      const pairIds = pairsResult.ok.pairIds.slice(0, MEMORY_LIMIT)
-      if (pairIds.length === 0) return []
-      const detailsResult = await getComprehensivePairDetails({
-        pairIDs: pairIds,
-      })
-      if ("err" in detailsResult) throw detailsResult.err
-      return Object.entries(detailsResult.ok)
-        .map(([pairId, d]) => {
-          const headline = getMemoryHeadline(d)
-          const description = d.description.trim()
+      const kg = activeKgID()
+      if (kg === undefined) return { memories: [], files: [] }
+      const res = await fetchSubjectWithMemories(props.subject.id, kg)
+      return {
+        memories: res.memories.slice(0, MEMORY_LIMIT).map((m) => {
+          const headline = getMemoryHeadline(m)
+          const description = m.description.trim()
           return {
-            pairId,
+            pairId: m.pairId,
             headline,
             description: description === headline ? "" : description,
-            timestamp: d.timestamp,
-            timestampFormatted: d.timestampFormatted,
+            timestamp: m.timestamp || null,
+            timestampFormatted: formatTimestamp(m.timestamp),
           }
-        })
-        .sort(
-          (a, b) =>
-            new Date(b.timestamp ?? 0).getTime() -
-            new Date(a.timestamp ?? 0).getTime()
-        )
+        }),
+        files: res.files,
+      }
     },
-    enabled: !!user()?.uid && !!props.subject.id,
+    enabled: activeKgID() !== undefined && !!user()?.uid && !!props.subject.id,
     staleTime: FIVE_MINUTES_MS,
   }))
 
-  // Guard .data access with .isLoading to prevent Suspense from
+  // Guard .data access with isPending to prevent Suspense from
   // blocking the entire layout (data-guard-suspense)
   const memories = createMemo((): SubjectMemoryItem[] => {
-    if (memoriesQuery.isLoading) return []
-    return memoriesQuery.data ?? []
+    if (memoriesQuery.isPending) return []
+    return memoriesQuery.data?.memories ?? []
   })
+
+  // Files that produced this subject. A subject extracted only from a document
+  // has no memory pairs, so this is the only thing that explains where it came
+  // from — without it the viewer just says "no memories" and looks broken.
+  const files = createMemo((): SubjectFilePreview[] => {
+    if (memoriesQuery.isPending) return []
+    return memoriesQuery.data?.files ?? []
+  })
+  const memoryKeys = createMemo(() => memories().map((memory) => memory.pairId))
+  const memoriesByKey = createMemo(
+    () => new Map(memories().map((memory) => [memory.pairId, memory]))
+  )
+  const fileKey = (file: SubjectFilePreview) =>
+    `${file.agentId || "main"}:${file.artifactId}`
+  const fileKeys = createMemo(() => files().map(fileKey))
+  const filesByKey = createMemo(
+    () => new Map(files().map((file) => [fileKey(file), file]))
+  )
 
   return (
     <div class="px-6 py-5">
@@ -378,14 +562,16 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
               <h2 class="font-serif text-xl font-semibold leading-tight text-foreground">
                 {props.subject.name}
               </h2>
-              <button
-                type="button"
-                onClick={startEditName}
-                class="opacity-0 group-hover:opacity-100 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
-                aria-label="Edit subject name"
-              >
-                <Pencil class="h-3.5 w-3.5" />
-              </button>
+              <Show when={writable()}>
+                <button
+                  type="button"
+                  onClick={startEditName}
+                  class="opacity-0 group-hover:opacity-100 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
+                  aria-label={t(msg("Edit subject name"))}
+                >
+                  <Pencil class="h-3.5 w-3.5" />
+                </button>
+              </Show>
             </div>
           }
         >
@@ -405,14 +591,14 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
                 "focus:outline-none focus:ring-2 focus:ring-primary/35"
               )}
               ref={(el) => requestAnimationFrame(() => el.focus())}
-              aria-label="Subject name"
+              aria-label={t(msg("Subject name"))}
             />
             <button
               type="button"
               onClick={() => saveField("subjectText")}
               disabled={isSaving()}
               class="p-1 rounded-md text-primary hover:bg-muted transition-colors disabled:opacity-50"
-              aria-label="Save name"
+              aria-label={t(msg("Save name"))}
             >
               <Check class="h-4 w-4" />
             </button>
@@ -421,7 +607,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
               onClick={() => setEditingName(false)}
               disabled={isSaving()}
               class="p-1 rounded-md text-muted-foreground hover:bg-muted transition-colors disabled:opacity-50"
-              aria-label="Cancel editing"
+              aria-label={t(msg("Cancel editing"))}
             >
               <X class="h-4 w-4" />
             </button>
@@ -437,13 +623,15 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
             <Show
               when={props.subject.description}
               fallback={
-                <button
-                  type="button"
-                  onClick={startEditDesc}
-                  class="text-sm italic text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  Add a description…
-                </button>
+                <Show when={writable()}>
+                  <button
+                    type="button"
+                    onClick={startEditDesc}
+                    class="text-sm italic text-muted-foreground hover:text-foreground transition-colors"
+                  >
+                    <T>Add a description…</T>
+                  </button>
+                </Show>
               }
             >
               <div class="flex items-start gap-2">
@@ -452,14 +640,16 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
                     {props.subject.description!}
                   </MarkdownRenderer>
                 </div>
-                <button
-                  type="button"
-                  onClick={startEditDesc}
-                  class="opacity-0 group-hover:opacity-100 mt-0.5 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all shrink-0"
-                  aria-label="Edit description"
-                >
-                  <Pencil class="h-3.5 w-3.5" />
-                </button>
+                <Show when={writable()}>
+                  <button
+                    type="button"
+                    onClick={startEditDesc}
+                    class="opacity-0 group-hover:opacity-100 mt-0.5 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all shrink-0"
+                    aria-label={t(msg("Edit description"))}
+                  >
+                    <Pencil class="h-3.5 w-3.5" />
+                  </button>
+                </Show>
               </div>
             </Show>
           </div>
@@ -482,7 +672,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
               "focus:outline-none focus:ring-2 focus:ring-primary/35"
             )}
             ref={(el) => requestAnimationFrame(() => el.focus())}
-            aria-label="Subject description"
+            aria-label={t(msg("Subject description"))}
           />
           <div class="flex items-center gap-1.5 mt-1.5">
             <Button
@@ -492,9 +682,9 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
               disabled={isSaving()}
               class="text-xs h-7"
             >
-              <Show when={isSaving()} fallback="Save">
+              <Show when={isSaving()} fallback={<T>Save</T>}>
                 <Loader2 class="h-3 w-3 animate-spin mr-1" />
-                Saving…
+                <T>Saving…</T>
               </Show>
             </Button>
             <Button
@@ -504,17 +694,20 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
               disabled={isSaving()}
               class="text-xs h-7 text-muted-foreground"
             >
-              Cancel
+              <T>Cancel</T>
             </Button>
             <span class="text-[10px] text-muted-foreground ml-auto">
-              {navigator.platform.includes("Mac") ? "⌘" : "Ctrl"}+Enter to save
+              <T>
+                <Var>{navigator.platform.includes("Mac") ? "⌘" : "Ctrl"}</Var>
+                +Enter to save
+              </T>
             </span>
           </div>
         </div>
       </Show>
 
       <div class="mb-3 mt-4 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-        Memories
+        <T>Memories</T>
         <Show when={!memoriesQuery.isLoading && memories().length > 0}>
           {" "}
           ({memories().length})
@@ -526,7 +719,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
         fallback={
           <div class="flex items-center gap-2 py-8 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
-            Loading memories…
+            <T>Loading memories…</T>
           </div>
         }
       >
@@ -537,62 +730,120 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
               when={!memoriesQuery.error}
               fallback={
                 <p class="py-8 text-sm text-destructive">
-                  Failed to load memories for this subject.
+                  <T>Failed to load memories for this subject.</T>
                 </p>
               }
             >
               <p class="py-8 text-sm italic text-muted-foreground">
-                No memories tagged with this subject yet.
+                <Show
+                  when={files().length === 0}
+                  fallback={
+                    <T>
+                      No conversations tagged with this subject — it came from
+                      your files.
+                    </T>
+                  }
+                >
+                  <T>No memories tagged with this subject yet.</T>
+                </Show>
               </p>
             </Show>
           }
         >
           <ul class="space-y-2" role="list">
-            <For each={memories()}>
-              {(memory) => (
+            <For each={memoryKeys()}>
+              {(pairId) => {
+                const memory = () => memoriesByKey().get(pairId)!
+                return (
+                  <li>
+                    <button
+                      type="button"
+                      disabled={isMemoryLoading(memory().pairId)}
+                      onClick={() => viewMemory(memory().pairId)}
+                      class={cn(
+                        "group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-4 py-3",
+                        "text-left transition-all hover:border-primary/30 hover:bg-muted",
+                        "disabled:cursor-wait disabled:opacity-60"
+                      )}
+                      aria-label={t(msg("View memory: {{headline}}"), {
+                        headline: memory().headline,
+                      })}
+                    >
+                      <div class="flex items-start gap-2">
+                        <Show
+                          when={isMemoryLoading(memory().pairId)}
+                          fallback={
+                            <MessageSquare class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary/70 group-hover:text-primary" />
+                          }
+                        >
+                          <Loader2 class="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
+                        </Show>
+                        <span class="line-clamp-2 text-sm font-medium text-foreground">
+                          {memory().headline}
+                        </span>
+                      </div>
+                      <Show when={memory().description}>
+                        <div class="line-clamp-2 pl-5.5 text-xs text-muted-foreground">
+                          <MarkdownRenderer>
+                            {memory().description}
+                          </MarkdownRenderer>
+                        </div>
+                      </Show>
+                      <Show when={memory().timestampFormatted}>
+                        <span class="pl-5.5 text-[10px] text-muted-foreground/80">
+                          {memory().timestampFormatted}
+                        </span>
+                      </Show>
+                    </button>
+                  </li>
+                )
+              }}
+            </For>
+          </ul>
+        </Show>
+      </Show>
+
+      {/* Files that produced this subject. Rendered as its own section rather
+          than mixed into Memories: a file and a conversation are different
+          kinds of evidence, and a subject can have only one of them. */}
+      <Show when={files().length > 0}>
+        <div class="mb-3 mt-6 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+          Files ({files().length})
+        </div>
+        <ul class="space-y-2" role="list">
+          <For each={fileKeys()}>
+            {(key) => {
+              const file = () => filesByKey().get(key)!
+              return (
                 <li>
                   <button
                     type="button"
-                    disabled={isMemoryLoading(memory.pairId)}
-                    onClick={() => viewMemory(memory.pairId)}
+                    onClick={() =>
+                      viewArtifact(file().artifactId, file().agentId)
+                    }
                     class={cn(
                       "group flex w-full flex-col gap-1 rounded-lg border border-border bg-card/30 px-4 py-3",
-                      "text-left transition-all hover:border-primary/30 hover:bg-muted",
-                      "disabled:cursor-wait disabled:opacity-60"
+                      "text-left transition-all hover:border-primary/30 hover:bg-muted"
                     )}
-                    aria-label={`View memory: ${memory.headline}`}
+                    aria-label={`Open file: ${file().title || file().path}`}
                   >
                     <div class="flex items-start gap-2">
-                      <Show
-                        when={isMemoryLoading(memory.pairId)}
-                        fallback={
-                          <MessageSquare class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary/70 group-hover:text-primary" />
-                        }
-                      >
-                        <Loader2 class="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-primary" />
-                      </Show>
+                      <FileText class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary/70 group-hover:text-primary" />
                       <span class="line-clamp-2 text-sm font-medium text-foreground">
-                        {memory.headline}
+                        {file().title || file().path}
                       </span>
                     </div>
-                    <Show when={memory.description}>
-                      <div class="line-clamp-2 pl-5.5 text-xs text-muted-foreground">
-                        <MarkdownRenderer>
-                          {memory.description}
-                        </MarkdownRenderer>
-                      </div>
-                    </Show>
-                    <Show when={memory.timestampFormatted}>
-                      <span class="pl-5.5 text-[10px] text-muted-foreground/80">
-                        {memory.timestampFormatted}
+                    <Show when={file().title && file().path !== file().title}>
+                      <span class="line-clamp-1 pl-5.5 font-mono text-[10px] text-muted-foreground">
+                        {file().path}
                       </span>
                     </Show>
                   </button>
                 </li>
-              )}
-            </For>
-          </ul>
-        </Show>
+              )
+            }}
+          </For>
+        </ul>
       </Show>
     </div>
   )

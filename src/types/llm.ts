@@ -1,6 +1,5 @@
 export type ModelPreferences = {
   mainModel: Model
-  memory: MemoryPreferences
   reasoningEffort: ReasoningEffort
 }
 
@@ -18,6 +17,7 @@ export type Vendor =
   | "openai"
   | "anthropic"
   | "google"
+  | "google-ai"
   | "mistral"
   | "meta"
   | "cerebras"
@@ -29,7 +29,7 @@ export type Vendor =
   | "bytedance"
   | "inception"
   | "zhipu"
-
-export type MemoryPreferences = {
-  shortTermMemoryCount: number
-}
+  | "gm"
+  | "chutes"
+  | "engy"
+  | "openrouter"

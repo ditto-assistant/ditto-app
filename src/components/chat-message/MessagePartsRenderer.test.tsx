@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ContentV2 } from "@/api/getMemories"
 import {
@@ -46,12 +47,85 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+}))
+
+vi.mock("@/api/composio", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/composio")>()
+  return {
+    ...actual,
+    getComposioActionProposal: vi.fn(async () => ({
+      ok: undefined,
+      err: undefined,
+    })),
+    approveComposioActionProposal: vi.fn(),
+    denyComposioActionProposal: vi.fn(),
+  }
+})
+
+vi.mock("@/hooks/useAutomations", () => ({
+  useAutomationByKey: () => ({ data: undefined, isPending: false }),
+  useCreateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useUpdateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useDeleteAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useSetAutomationEnabled: () => ({
+    isPending: false,
+    mutateAsync: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useRecipes", () => ({
+  useCreateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useRecipeByKey: () => ({ data: undefined, isPending: false }),
+  useRunRecipeNow: () => ({ isPending: false, mutateAsync: vi.fn() }),
+}))
+
+vi.mock("@/hooks/useFeedbackReports", () => ({
+  useCreateFeedbackReport: () => ({
+    isPending: false,
+    mutateAsync: vi.fn(),
+  }),
+  useFeedbackReportByToolCall: () => ({
+    data: undefined,
+    isPending: false,
+  }),
+}))
+
 vi.mock("@/lib/platform", () => ({
   getPlatformInfo: () => platformMock.info,
   isNativePlatform: () => platformMock.isNativePlatform,
 }))
 
-import MessagePartsRenderer from "./MessagePartsRenderer"
+vi.mock("@/lib/revenueCatPurchases", () => ({
+  getRevenueCatEntitlementId: () => "ditto",
+  hasRevenueCatCancelledRenewal: () => false,
+  isRevenueCatPurchaseCancelled: () => false,
+  loadRevenueCatCustomerInfo: vi.fn(),
+  loadRevenueCatPlans: vi.fn(),
+  purchaseRevenueCatPlan: vi.fn(),
+  restoreRevenueCatPurchases: vi.fn(),
+  syncRevenueCatCustomerInfo: vi.fn(),
+}))
+
+vi.mock("@revenuecat/purchases-capacitor", () => ({
+  LOG_LEVEL: { DEBUG: "DEBUG" },
+  PACKAGE_TYPE: {
+    ANNUAL: "ANNUAL",
+    CUSTOM: "CUSTOM",
+    MONTHLY: "MONTHLY",
+  },
+  PURCHASES_ERROR_CODE: {
+    LOG_OUT_ANONYMOUS_USER_ERROR: "22",
+    PURCHASE_CANCELLED_ERROR: "1",
+  },
+  Purchases: {},
+}))
+
+import MessagePartsRenderer, {
+  MAX_INLINE_TOOL_RESULT_CHARS,
+} from "./MessagePartsRenderer"
 
 beforeEach(() => {
   Object.assign(platformMock.info, {
@@ -89,13 +163,169 @@ const openActivity = () => {
   const activityToggle = screen.getByRole("button", {
     name: /Working|Worked/i,
   })
-  expect(activityToggle).toHaveAttribute("aria-expanded", "false")
-  fireEvent.click(activityToggle)
+  if (activityToggle.getAttribute("aria-expanded") === "false") {
+    fireEvent.click(activityToggle)
+  }
   expect(activityToggle).toHaveAttribute("aria-expanded", "true")
   return activityToggle
 }
 
 describe("MessagePartsRenderer activity grouping", () => {
+  it("renders every Code Mode destructive proposal as its own approval card", () => {
+    const parts: ContentV2[] = Array.from({ length: 10 }, (_, index) => ({
+      type: "tool_result" as const,
+      content: "",
+      toolCallResponse: {
+        id: `code:delete-batch:${index + 1}`,
+        output: JSON.stringify({
+          kind: "composio_action_proposal",
+          proposalId: `proposal-${index + 1}`,
+          status: "awaiting_confirmation",
+          message: "Review request created.",
+          spec: {
+            proposalId: `proposal-${index + 1}`,
+            appName: "Google Drive",
+            toolkitSlug: "googledrive",
+            actionName: `Delete file ${index + 1}`,
+            toolSlug: "GOOGLEDRIVE_DELETE_FILE",
+            arguments: { fileId: `file-${index + 1}` },
+            expiresAt: "2026-09-03T12:00:00Z",
+            ...(index === 0
+              ? {
+                  target: {
+                    id: "file-1",
+                    name: "Quarterly plan",
+                    kind: "file",
+                    mimeType: "application/vnd.google-apps.document",
+                  },
+                }
+              : {}),
+          },
+        }),
+      },
+    }))
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="delete-batch" />
+    ))
+
+    expect(screen.getAllByText(/confirmation required/i)).toHaveLength(10)
+    expect(screen.getAllByRole("button", { name: /^approve$/i })).toHaveLength(
+      10
+    )
+    expect(screen.getAllByRole("button", { name: /^reject$/i })).toHaveLength(
+      10
+    )
+    expect(
+      document.querySelectorAll("[data-composio-action-proposal]")
+    ).toHaveLength(10)
+    expect(screen.getByText("Quarterly plan")).toBeInTheDocument()
+  })
+
+  it("renders tool search results as a dedicated tool list", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-tool-search",
+          name: "search_tools",
+          args: JSON.stringify({ query: "calendar" }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-tool-search",
+          output: [
+            "2 tool(s). Call them from run_code, e.g. `const r = mcp.google_calendar.find_event(...)`.",
+            "",
+            "mcp.google_calendar.find_event({ query: string }): object",
+            "  // Find a calendar event by title or attendee.",
+            "mcp.google_calendar.create_event({ title: string, start: string }): object",
+            "  // Create an event on the connected calendar.",
+          ].join("\n"),
+        },
+      },
+    ]
+
+    render(() => <MessagePartsRenderer parts={parts} keyPrefix="tool-search" />)
+
+    openActivity()
+
+    expect(screen.getByTestId("tool-search-results")).toHaveTextContent(
+      "2 tools found"
+    )
+    expect(screen.getByText("“calendar”")).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "mcp.google_calendar.find_event({ query: string }): object"
+      )
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Create an event on the connected calendar.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Research Results")).not.toBeInTheDocument()
+  })
+
+  it("renders an empty tool search state", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-empty-tool-search",
+          name: "search_tools",
+          args: JSON.stringify({ query: "teleport" }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-empty-tool-search",
+          output:
+            'No tools matched. Try broader keywords, or call search_tools("") for an overview.',
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="empty-tool-search" />
+    ))
+
+    openActivity()
+
+    expect(screen.getByTestId("tool-search-results")).toHaveTextContent(
+      "0 tools found"
+    )
+    expect(screen.getByText("No matching tools")).toBeInTheDocument()
+    expect(screen.getByText("“teleport”")).toBeInTheDocument()
+  })
+
+  it("defers rendering oversized tool results until requested", async () => {
+    const output = "x".repeat(MAX_INLINE_TOOL_RESULT_CHARS + 1)
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: { id: "large-result", output },
+          },
+        ]}
+        keyPrefix="oversized-result"
+      />
+    ))
+
+    await fireEvent.click(screen.getByText("Worked"))
+    expect(screen.getByText(/Large tool result/)).toBeInTheDocument()
+    expect(screen.queryByText(output)).not.toBeInTheDocument()
+    await fireEvent.click(screen.getByText("Show full result"))
+    expect(screen.getByText(output)).toBeInTheDocument()
+  })
+
   it("collapses recalled memories, reasoning, and actions into one activity row", () => {
     const parts: ContentV2[] = [
       {
@@ -160,7 +390,10 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByText("Thought process")).toBeInTheDocument()
   })
 
-  it("labels pending activity as Working", () => {
+  it("opens pending activity and reveals arguments as they stream", () => {
+    const [streamingArgs, setStreamingArgs] = createSignal(
+      new Map([["call-search", `{"query":"dit`]])
+    )
     const parts: ContentV2[] = [
       {
         type: "tool_call",
@@ -174,13 +407,368 @@ describe("MessagePartsRenderer activity grouping", () => {
     ]
 
     render(() => (
-      <MessagePartsRenderer parts={parts} keyPrefix="working-activity" />
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="working-activity"
+        isMessageStreaming
+        streamingArgs={streamingArgs}
+      />
     ))
 
     const activityToggle = screen.getByRole("button", { name: /Working/i })
-    expect(activityToggle).toHaveAttribute("aria-expanded", "false")
-    expect(screen.getByText("Searching the web...")).toBeInTheDocument()
+    expect(activityToggle).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getAllByText("Searching the web...").length).toBeGreaterThan(
+      0
+    )
     expect(screen.getByText("1 action")).toBeInTheDocument()
+    expect(screen.getByText(`{"query":"dit`)).toBeInTheDocument()
+
+    setStreamingArgs(new Map([["call-search", `{"query":"ditto"}`]]))
+    expect(screen.getByText(`{"query":"ditto"}`)).toBeInTheDocument()
+  })
+
+  it.each([
+    {
+      name: "automation",
+      toolName: "create_automation",
+      buttonName: /^apply$/i,
+      proposal: {
+        kind: "automation_proposal",
+        status: "awaiting_confirmation",
+        scheduleSummary: "Every day at 9am",
+        implications: null,
+        spec: {
+          enabled: null,
+          name: "Morning digest",
+          description: "Review recent email",
+          triggerType: "cron",
+          cronExpr: "0 9 * * *",
+          timezone: "America/Chicago",
+          runAt: null,
+          executionMode: "agentic",
+          goal: "Review recent email",
+          allowedTools: null,
+          autoApproveTools: null,
+          startAt: null,
+          expiresAt: null,
+        },
+      },
+    },
+    {
+      name: "recipe",
+      toolName: "create_recipe",
+      buttonName: /create workflow/i,
+      proposal: {
+        kind: "recipe_proposal",
+        status: "awaiting_confirmation",
+        stepSummary: ["Summarize recent email"],
+        implications: null,
+        spec: {
+          enabled: null,
+          name: "Email summary",
+          steps: [
+            {
+              name: "Summarize",
+              kind: "agentic",
+              goal: "Summarize recent email",
+              allowedTools: null,
+              autoApproveTools: null,
+            },
+          ],
+        },
+      },
+    },
+    {
+      name: "recipe run",
+      toolName: "apply_recipe",
+      buttonName: /run now/i,
+      proposal: {
+        kind: "recipe_run_proposal",
+        status: "awaiting_confirmation",
+        recipeId: "recipe-1",
+        recipeName: "Email summary",
+        stepSummary: ["Summarize recent email"],
+      },
+    },
+    {
+      name: "feedback",
+      toolName: "file_feedback_for_team",
+      buttonName: /send to team/i,
+      proposal: {
+        kind: "feedback_proposal",
+        status: "awaiting_confirmation",
+        message: "Feedback drafted but not sent.",
+        spec: {
+          requestedFollowUp: null,
+          category: "bug",
+          title: "Missing proposal card",
+          summary: "The proposal card is hidden.",
+          userMessageQuote: "There is no Apply button.",
+          reproductionSteps: null,
+          conversationExcerpt: null,
+          attachmentMetadata: null,
+          metadata: null,
+        },
+      },
+    },
+  ])("opens the activity group for a $name proposal", (testCase) => {
+    const toolCallId = `call-${testCase.name}`
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: toolCallId,
+          name: testCase.toolName,
+          args: "{}",
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: toolCallId,
+          output: JSON.stringify(testCase.proposal),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix={`${testCase.name}-proposal`}
+      />
+    ))
+
+    expect(screen.getByRole("button", { name: /Worked/i })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    )
+    const actionButtons = screen.getAllByRole("button", {
+      name: testCase.buttonName,
+    })
+    expect(
+      actionButtons.some((button) => !button.hasAttribute("aria-expanded"))
+    ).toBe(true)
+  })
+
+  it.each([
+    {
+      name: "double-encoded JSON",
+      output: (proposal: Record<string, unknown>) =>
+        JSON.stringify(JSON.stringify(proposal)),
+    },
+    {
+      name: "a JSON code fence",
+      output: (proposal: Record<string, unknown>) =>
+        `Proposal ready:\n\`\`\`json\n${JSON.stringify(proposal)}\n\`\`\`\nClick Apply to save it.`,
+    },
+    {
+      name: "a wrapped output field",
+      output: (proposal: Record<string, unknown>) =>
+        JSON.stringify({ output: JSON.stringify(proposal) }),
+    },
+    {
+      name: "an already-decoded object",
+      output: (proposal: Record<string, unknown>) =>
+        proposal as unknown as string,
+    },
+  ])("renders an automation card from $name", (testCase) => {
+    const proposal = {
+      kind: "automation_proposal",
+      status: "awaiting_confirmation",
+      scheduleSummary: "Every day at 9am",
+      implications: null,
+      spec: {
+        enabled: null,
+        name: "Morning digest",
+        description: "Review recent email",
+        triggerType: "cron",
+        cronExpr: "0 9 * * *",
+        timezone: "America/Chicago",
+        runAt: null,
+        executionMode: "agentic",
+        goal: "Review recent email",
+        allowedTools: null,
+        autoApproveTools: null,
+        startAt: null,
+        expiresAt: null,
+      },
+    }
+    const toolCallId = `call-automation-${testCase.name}`
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: toolCallId,
+          name: "create_automation",
+          args: "{}",
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: toolCallId,
+          output: testCase.output(proposal),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix={`automation-${testCase.name}`}
+      />
+    ))
+
+    expect(screen.getByRole("button", { name: /Worked/i })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    )
+    expect(screen.getByRole("button", { name: /^apply$/i })).toBeInTheDocument()
+  })
+
+  it("renders the backend automation proposal when optional controls use zero values", () => {
+    const proposal = {
+      kind: "automation_proposal",
+      status: "awaiting_confirmation",
+      scheduleSummary: 'Runs on schedule "0 * * * *" (UTC)',
+      implications: ["This automation will run save_artifact automatically."],
+      spec: {
+        enabled: null,
+        name: "Hourly Market Prices Tracker",
+        kgId: "",
+        description: "Fetches current market prices every hour",
+        status: "",
+        triggerType: "cron",
+        cronExpr: "0 * * * *",
+        timezone: "UTC",
+        runAt: null,
+        executionMode: "agentic",
+        goal: "Fetch market prices and append them to an artifact",
+        script: "",
+        model: "",
+        recipeId: "",
+        startAt: null,
+        expiresAt: null,
+        idempotencyKey: "",
+        concurrencyPolicy: "",
+        allowedTools: null,
+        autoApproveTools: ["save_artifact"],
+        maxCostMillicents: 0,
+        budgetMillicents: 0,
+        maxRuns: 0,
+        disableOnFailureCount: 0,
+        timeoutSeconds: 0,
+        maxToolCalls: 0,
+        maxTurns: 0,
+      },
+    }
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-automation-backend-zero-values",
+          name: "create_automation",
+          args: "{}",
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-automation-backend-zero-values",
+          output: JSON.stringify(proposal),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="automation-backend-zero-values"
+      />
+    ))
+
+    expect(screen.getByRole("button", { name: /^apply$/i })).toBeInTheDocument()
+    expect(
+      screen.queryByText(/"kind": "automation_proposal"/i)
+    ).not.toBeInTheDocument()
+  })
+
+  it("keeps malformed proposal output in the collapsed generic result view", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-malformed-proposal",
+          name: "create_automation",
+          args: "{}",
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-malformed-proposal",
+          output: "automation proposal unavailable",
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="malformed-proposal" />
+    ))
+
+    const activityToggle = screen.getByRole("button", { name: /Worked/i })
+    expect(activityToggle).toHaveAttribute("aria-expanded", "false")
+
+    fireEvent.click(activityToggle)
+
+    const proposalButtons = screen.getAllByRole("button", {
+      name: /^Create automation$/i,
+    })
+    expect(
+      proposalButtons.every((button) => button.hasAttribute("aria-expanded"))
+    ).toBe(true)
+    fireEvent.click(proposalButtons[proposalButtons.length - 1])
+
+    expect(
+      screen.getByText("automation proposal unavailable")
+    ).toBeInTheDocument()
+  })
+
+  it("uses document-specific metadata for DOCX generation", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-docx",
+          name: "generate_docx",
+          args: `{"prompt":"Create a decision memo"}`,
+        },
+      },
+    ]
+
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="generate-docx"
+        isMessageStreaming
+      />
+    ))
+
+    openActivity()
+    expect(
+      screen.getAllByText("Generating Word document...").length
+    ).toBeGreaterThan(0)
+    expect(container.querySelector(".lucide-file-text")).toBeInTheDocument()
+    expect(container.querySelector(".lucide-plug")).not.toBeInTheDocument()
   })
 })
 
@@ -214,7 +802,7 @@ describe("MessagePartsRenderer Android explicit content placeholder", () => {
     ).toBeInTheDocument()
   })
 
-  it("hides flagged stored content on native Android", () => {
+  it("hides backend-flagged stored content on native Android", () => {
     platformMock.info.isAndroid = true
     platformMock.isNativePlatform = true
     const parts: ContentV2[] = [
@@ -251,7 +839,39 @@ describe("MessagePartsRenderer Android explicit content placeholder", () => {
     expect(screen.queryByRole("img")).not.toBeInTheDocument()
   })
 
-  it("hides explicit stored text on native Android even without safety metadata", () => {
+  it("hides backend-flagged user prompt attachments on native Android", () => {
+    platformMock.info.isAndroid = true
+    platformMock.isNativePlatform = true
+    const parts: ContentV2[] = [
+      {
+        type: "text",
+        content: "Unsafe prompt",
+        safety: {
+          flagged: true,
+          explicit: true,
+          androidDisplayBlocked: true,
+          code: "moderation_blocked",
+        },
+      },
+      {
+        type: "application/pdf",
+        content: "https://example.com/unsafe.pdf",
+        originalFilename: "unsafe.pdf",
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="android-explicit-input" />
+    ))
+
+    expect(
+      screen.getByTestId("android-explicit-message-placeholder")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Unsafe prompt")).not.toBeInTheDocument()
+    expect(screen.queryByText("unsafe.pdf")).not.toBeInTheDocument()
+  })
+
+  it("renders explicit-looking stored text on native Android without backend safety metadata", () => {
     platformMock.info.isAndroid = true
     platformMock.isNativePlatform = true
     const parts: ContentV2[] = [
@@ -266,11 +886,11 @@ describe("MessagePartsRenderer Android explicit content placeholder", () => {
     ))
 
     expect(
-      screen.getByTestId("android-explicit-message-placeholder")
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByText("He made her come twice before he fucked her.")
+      screen.queryByTestId("android-explicit-message-placeholder")
     ).not.toBeInTheDocument()
+    expect(
+      screen.getByText("He made her come twice before he fucked her.")
+    ).toBeInTheDocument()
   })
 
   it("renders flagged stored content outside native Android", () => {
@@ -345,6 +965,34 @@ describe("MessagePartsRenderer artifact tool labels", () => {
     expect(screen.getByText("Created artifact")).toBeInTheDocument()
     expect(screen.getAllByText("Presented artifact").length).toBeGreaterThan(0)
     expect(screen.queryByText("Updated artifacts")).not.toBeInTheDocument()
+  })
+
+  it("preserves the browser entry point for Code Mode screenshot attachments", () => {
+    render(() => (
+      <MessagePartsRenderer
+        keyPrefix="browser-code-image"
+        parts={[
+          {
+            type: "tool_result_image",
+            content: "https://images.example/browser.png",
+            toolCallResponse: {
+              id: "synthetic-browser-observe",
+              output: JSON.stringify({
+                id: "browser-session",
+                viewUrl: "/api/v5/browser/sessions/browser-session/view/",
+                page: { title: "Example Domain", url: "https://example.com" },
+              }),
+            },
+          },
+        ]}
+      />
+    ))
+    expect(screen.getByText("Open browser")).toBeInTheDocument()
+    expect(screen.getByAltText("Browser screenshot")).toHaveAttribute(
+      "src",
+      "https://images.example/browser.png"
+    )
+    expect(screen.queryByText("Image Generated")).not.toBeInTheDocument()
   })
 
   it("opens artifact results that only return artifact_id", () => {
@@ -467,6 +1115,80 @@ describe("MessagePartsRenderer artifact tool labels", () => {
   })
 })
 
+describe("MessagePartsRenderer tool call statuses", () => {
+  const mcpCall = (id: string): ContentV2 => ({
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id,
+      name: "github__pull_request_read",
+      args: `{"pullNumber":42}`,
+    },
+  })
+
+  it("shows the sibling message for boolean MCP error envelopes, never 'true'", () => {
+    const parts: ContentV2[] = [
+      mcpCall("call-mcp-err"),
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-mcp-err",
+          output: JSON.stringify({ error: true, message: "rate limited" }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="mcp-bool-error" />
+    ))
+    openActivity()
+
+    expect(
+      screen.getByText("Github: Pull Request Read error")
+    ).toBeInTheDocument()
+    expect(screen.getAllByText("rate limited").length).toBeGreaterThan(0)
+    expect(screen.queryByText("true")).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Failed")).toBeInTheDocument()
+  })
+
+  it("treats error:false payloads as successes", () => {
+    const parts: ContentV2[] = [
+      mcpCall("call-mcp-ok"),
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-mcp-ok",
+          output: JSON.stringify({ result: { error: false, state: "open" } }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="mcp-error-false" />
+    ))
+    openActivity()
+
+    expect(screen.getByLabelText("Completed")).toBeInTheDocument()
+    expect(
+      screen.queryByText("Github: Pull Request Read error")
+    ).not.toBeInTheDocument()
+  })
+
+  it("marks calls without results as 'no result' on finalized messages instead of running forever", () => {
+    const parts: ContentV2[] = [mcpCall("call-orphan")]
+
+    render(() => <MessagePartsRenderer parts={parts} keyPrefix="mcp-orphan" />)
+
+    // Finalized message: summary reads Worked, not Working.
+    expect(screen.getByRole("button", { name: /Worked/i })).toBeInTheDocument()
+    openActivity()
+    expect(screen.getByText("No result recorded")).toBeInTheDocument()
+    expect(screen.getByLabelText("No result")).toBeInTheDocument()
+  })
+})
+
 describe("MessagePartsRenderer attachments", () => {
   it("renders Markdown attachments as documents", () => {
     const parts: ContentV2[] = [
@@ -486,6 +1208,25 @@ describe("MessagePartsRenderer attachments", () => {
     expect(
       screen.getByLabelText("Open Markdown file: notes.md")
     ).toBeInTheDocument()
+  })
+
+  it("opens a Markdown attachment with an artifactId as an editable artifact", () => {
+    mockViewArtifact.mockClear()
+    const parts: ContentV2[] = [
+      {
+        type: "text/markdown",
+        content: "https://example.com/notes.md",
+        originalFilename: "notes.md",
+        artifactId: "art-123",
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="markdown-editable" />
+    ))
+
+    fireEvent.click(screen.getByLabelText("Open Markdown file: notes.md"))
+    expect(mockViewArtifact).toHaveBeenCalledWith("art-123")
   })
 
   it("reserves a fixed frame for single image attachments", () => {
@@ -543,5 +1284,91 @@ describe("MessagePartsRenderer attachments", () => {
     for (const image of screen.getAllByRole("img")) {
       expect(image).toHaveClass("h-full", "w-full", "object-contain")
     }
+  })
+})
+
+describe("MessagePartsRenderer run_code rendering", () => {
+  it("shows the code with a Code label and a labeled Output/Result/Console", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "rc-1",
+          name: "run_code",
+          args: JSON.stringify({ code: "return 6 * 7;" }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "rc-1",
+          output: JSON.stringify({
+            return: 42,
+            console: "hello from console",
+            tool_calls: 0,
+          }),
+        },
+      },
+    ]
+
+    render(() => <MessagePartsRenderer parts={parts} keyPrefix="run-code" />)
+
+    // Expand the activity group, then the individual run_code call.
+    openActivity()
+    const ranCodeButtons = screen.getAllByRole("button", { name: /Ran code/i })
+    // Click the inner run_code call toggle (not the outer activity row).
+    fireEvent.click(ranCodeButtons[ranCodeButtons.length - 1])
+
+    // The call renders the JS source under a "Code" label (not raw JSON args).
+    expect(screen.getByText("Code")).toBeInTheDocument()
+    expect(screen.getByText(/return 6 \* 7/)).toBeInTheDocument()
+
+    // The result (auto-open) distinguishes Output / Result / Console.
+    expect(screen.getByText("Output")).toBeInTheDocument()
+    expect(screen.getByText("Result")).toBeInTheDocument()
+    expect(screen.getByText("42")).toBeInTheDocument()
+    expect(screen.getByText("Console")).toBeInTheDocument()
+    expect(screen.getByText("hello from console")).toBeInTheDocument()
+  })
+
+  it("surfaces run_code errors", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "rc-2",
+          name: "run_code",
+          args: JSON.stringify({ code: "while(true){}" }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "rc-2",
+          output: JSON.stringify({
+            return: null,
+            console: "partial log before timeout",
+            error: "code execution timed out",
+          }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="run-code-err" />
+    ))
+    openActivity()
+
+    // run_code owns its error rendering, so the console output of a failed run
+    // is preserved (the generic error box would have dropped it).
+    expect(
+      screen.getAllByText(/code execution timed out/).length
+    ).toBeGreaterThan(0)
+    expect(screen.getByText("Console")).toBeInTheDocument()
+    expect(screen.getByText(/partial log before timeout/)).toBeInTheDocument()
   })
 })

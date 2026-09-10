@@ -1,0 +1,715 @@
+/// <reference lib="dom" />
+import { cleanup, render } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  ConversationProvider,
+  resolveVisibleMessagePages,
+  useConversationHistory,
+} from "./useConversationHistory"
+import type { MemoryUpdatedEventDetail } from "@/lib/memoryEvents"
+
+// Keep module-scope firebase/network inert; the query feeds off the mock below.
+vi.mock("@/firebaseConfig", () => ({
+  getAPIBaseURL: () => "https://staging-api.heyditto.ai",
+}))
+
+const fetchMock = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: fetchMock,
+  fetchDittoAPI: vi.fn(),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "user-1" }),
+    accountScopedStateVersion: () => 0,
+  }),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+
+vi.mock("./useThreads", () => ({
+  useThreads: () => ({
+    activeThreadId: () => "main",
+    touchSession: vi.fn(),
+  }),
+}))
+
+const chatScrollMocks = vi.hoisted(() => ({
+  capture: vi.fn(() => null as unknown),
+  restore: vi.fn(),
+}))
+
+// chat-scroll pokes the DOM for anchor capture/restore — no-op it in jsdom.
+vi.mock("@/lib/chat-scroll", () => ({
+  captureChatScrollState: chatScrollMocks.capture,
+  restoreChatScrollState: vi.fn(),
+  restoreReaderScrollAfterLayout: chatScrollMocks.restore,
+}))
+
+const memoryEventMock = vi.hoisted(() => ({
+  handler: undefined as
+    | ((event: CustomEvent<MemoryUpdatedEventDetail>) => void)
+    | undefined,
+}))
+vi.mock("@/lib/memoryEvents", () => ({
+  onMemoryUpdated: (
+    handler: (event: CustomEvent<MemoryUpdatedEventDetail>) => void
+  ) => {
+    memoryEventMock.handler = handler
+    return () => {
+      if (memoryEventMock.handler === handler)
+        memoryEventMock.handler = undefined
+    }
+  },
+}))
+
+vi.mock("@/api/LLM", () => ({
+  cancelPrompt: vi.fn(),
+}))
+
+type ConversationContext = ReturnType<typeof useConversationHistory>
+
+let queryClient: QueryClient
+
+function renderProvider() {
+  let ctx!: ConversationContext
+  const Harness = () => {
+    ctx = useConversationHistory()
+    return null
+  }
+  render(() => (
+    <QueryClientProvider client={queryClient}>
+      <ConversationProvider>
+        <Harness />
+      </ConversationProvider>
+    </QueryClientProvider>
+  ))
+  return () => ctx
+}
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+  chatScrollMocks.capture.mockReset()
+  chatScrollMocks.capture.mockReturnValue(null)
+  chatScrollMocks.restore.mockReset()
+  queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  })
+  memoryEventMock.handler = undefined
+})
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+})
+
+describe("memory deletion cache scope", () => {
+  it("removes a deleted pair from every thread in the event graph only", () => {
+    renderProvider()
+    const deletedPair = {
+      id: "pair-delete",
+      input: [],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    }
+    const retainedPair = { ...deletedPair, id: "pair-retained" }
+    const pages = (items: (typeof deletedPair)[]) => ({
+      pages: [{ items, nextCursor: "" }],
+      pageParams: [""],
+    })
+
+    queryClient.setQueryData(
+      ["conversations", "user-1", "app_company", "thread-a"],
+      pages([deletedPair, retainedPair])
+    )
+    queryClient.setQueryData(
+      ["conversations", "user-1", "app_company", "thread-b"],
+      pages([deletedPair])
+    )
+    queryClient.setQueryData(
+      ["conversations", "user-1", "app_other", "thread-a"],
+      pages([deletedPair])
+    )
+
+    memoryEventMock.handler?.(
+      new CustomEvent("memoryUpdated", {
+        detail: {
+          memoryId: "pair-delete",
+          action: "deleted",
+          kgID: "app_company",
+        },
+      })
+    )
+
+    expect(
+      queryClient
+        .getQueryData<ReturnType<typeof pages>>([
+          "conversations",
+          "user-1",
+          "app_company",
+          "thread-a",
+        ])
+        ?.pages[0]?.items.map((item) => item.id)
+    ).toEqual(["pair-retained"])
+    expect(
+      queryClient.getQueryData<ReturnType<typeof pages>>([
+        "conversations",
+        "user-1",
+        "app_company",
+        "thread-b",
+      ])?.pages[0]?.items
+    ).toEqual([])
+    expect(
+      queryClient
+        .getQueryData<ReturnType<typeof pages>>([
+          "conversations",
+          "user-1",
+          "app_other",
+          "thread-a",
+        ])
+        ?.pages[0]?.items.map((item) => item.id)
+    ).toEqual(["pair-delete"])
+  })
+})
+
+describe("remote stream ingestion", () => {
+  it("opens a live slot on start, appends deltas, and clears on terminal", async () => {
+    const get = renderProvider()
+    const scrollSnapshot = { anchor: { messageId: "pair-visible" } }
+    chatScrollMocks.capture.mockReturnValue(scrollSnapshot)
+
+    // start → a slot exists and renders through streamingAssistant()
+    get().startRemoteStream("main", "Queued question")
+    expect(get().streamingAssistant()).not.toBeNull()
+    expect(get().streamingAssistant()!.pendingMessageId).toMatch(/^remote-/)
+    expect(get().isSessionStreaming("main")).toBe(true)
+    expect(get().isAnySessionStreaming()).toBe(true)
+
+    // Retrieval context arrives before reasoning/content on queued WS turns.
+    const seedMemories = {
+      memories: [{ pairID: "memory-1", preview: "Relevant memory" }],
+    }
+    get().addRemoteSeedMemories("main", seedMemories)
+
+    // Reasoning deltas render while the model thinks, then settle before text.
+    get().appendRemoteReasoning("main", "Thinking")
+    get().appendRemoteReasoning("main", " aloud")
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "seed_memories", content: JSON.stringify(seedMemories) },
+      { type: "reasoning", content: "Thinking aloud", isStreaming: true },
+    ])
+    get().completeRemoteReasoning("main")
+
+    // Content deltas append into a single text block (mirrors the local turn).
+    get().appendRemoteStream("main", "Hello")
+    get().appendRemoteStream("main", " wor")
+    const usage = {
+      pairID: "pair-1",
+      model: "openai/gpt-4.1-nano",
+      agentTurns: 1,
+      inputTokens: 17,
+      outputTokens: 4,
+      costCredits: 23,
+      billed: true,
+      costAvailable: true,
+    }
+    get().setRemoteTokenUsage("main", usage)
+    // A replayed frame replaces the existing part instead of duplicating it.
+    get().setRemoteTokenUsage("main", { ...usage, costCredits: 24 })
+    // A late delta that completes a word still belongs to the response body,
+    // before terminal usage, rather than becoming a second Markdown block.
+    get().appendRemoteStream("main", "ld!")
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "seed_memories", content: JSON.stringify(seedMemories) },
+      { type: "reasoning", content: "Thinking aloud", isStreaming: false },
+      { type: "text", content: "Hello world!" },
+      {
+        type: "token_usage",
+        content: JSON.stringify({ ...usage, costCredits: 24 }),
+      },
+    ])
+
+    // The synthetic feed row renders the queued prompt immediately. An
+    // unfinished queued turn is not in the durable conversation feed yet, so
+    // waiting for a refetch leaves the user bubble blank until completion.
+    const pendingId = get().streamingAssistant()!.pendingMessageId
+    const syntheticRow = get()
+      .messages()
+      .find((m) => m.id === pendingId)
+    expect(syntheticRow).toBeDefined()
+    expect(syntheticRow!.input).toEqual([
+      { type: "text", content: "Queued question" },
+    ])
+
+    get().flagRemoteInputForAndroidModeration("main", {
+      code: "moderation_blocked",
+      blockedCategories: ["violence"],
+    })
+    expect(
+      get()
+        .messages()
+        .find((m) => m.id === pendingId)?.input?.[0]?.safety
+    ).toMatchObject({
+      flagged: true,
+      explicit: true,
+      blockedCategories: ["violence"],
+      androidDisplayBlocked: true,
+    })
+
+    // terminal → slot cleared, no lingering ghost assistant
+    get().clearRemoteStream("main")
+    expect(get().streamingAssistant()).toBeNull()
+    expect(get().isSessionStreaming("main")).toBe(false)
+    expect(get().isAnySessionStreaming()).toBe(false)
+    expect(chatScrollMocks.capture).toHaveBeenCalledOnce()
+    expect(chatScrollMocks.restore).toHaveBeenCalledWith(scrollSnapshot, {
+      frames: 2,
+    })
+    expect(
+      get()
+        .messages()
+        .some((m) => m.id === pendingId)
+    ).toBe(false)
+  })
+
+  it("isolates identical session IDs across graphs", () => {
+    const get = renderProvider()
+
+    get().startRemoteStream("main", "Main graph question", "")
+    get().appendRemoteStream("main", "Main answer", "")
+    get().startRemoteStream("main", "Company graph question", "app_company")
+    get().appendRemoteStream("main", "Company answer", "app_company")
+
+    expect(get().isSessionStreaming("main", "")).toBe(true)
+    expect(get().isSessionStreaming("main", "app_company")).toBe(true)
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: "Main answer" },
+    ])
+
+    get().clearRemoteStream("main", "app_company")
+    expect(get().isSessionStreaming("main", "app_company")).toBe(false)
+    expect(get().isSessionStreaming("main", "")).toBe(true)
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: "Main answer" },
+    ])
+  })
+
+  it("does not refetch the unfinished pair on start", () => {
+    const spy = vi.spyOn(queryClient, "invalidateQueries")
+    const get = renderProvider()
+    spy.mockClear()
+
+    get().startRemoteStream("main", "Queued question")
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it("preserves an existing remote slot when a later stream.start has no prompt text", () => {
+    const get = renderProvider()
+
+    get().startRemoteStream("main", "Queued question")
+    const pendingId = get().streamingAssistant()!.pendingMessageId
+    get().appendRemoteStream("main", "Hello")
+
+    get().startRemoteStream("main", "")
+
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: "Hello" },
+    ])
+    const syntheticRow = get()
+      .messages()
+      .find((m) => m.id === pendingId)
+    expect(syntheticRow!.input).toEqual([
+      { type: "text", content: "Queued question" },
+    ])
+  })
+
+  it("keeps optimistic attachments when the stream.start echo only has text", () => {
+    const get = renderProvider()
+    const sourceContext = JSON.stringify({ v: 1, kind: "tool_round" })
+    const identity = { turnID: "turn-with-image", sourceContext }
+    const optimisticInput = [
+      { type: "text" as const, content: "Describe this image" },
+      {
+        type: "image" as const,
+        content: "https://example.com/uploaded-image.png",
+      },
+    ]
+
+    get().startRemoteStream(
+      "main",
+      "Describe this image",
+      "",
+      identity,
+      optimisticInput
+    )
+    const pendingId = get().streamingAssistant()!.pendingMessageId
+
+    // The backend stream.start frame currently carries the prompt text, not the
+    // full attachment array. Its echo must not replace the richer local input.
+    get().startRemoteStream("main", "Describe this image", "", identity)
+
+    expect(
+      get()
+        .messages()
+        .find((message) => message.id === pendingId)?.input
+    ).toEqual(optimisticInput)
+    expect(
+      get()
+        .messages()
+        .find((message) => message.id === pendingId)?.sourceContext
+    ).toBe(sourceContext)
+  })
+
+  it("keeps three interleaved turns isolated and ignores late older frames", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const turn1 = { streamID: "stream-1", turnID: "turn-1" }
+    const turn2 = { streamID: "stream-2", turnID: "turn-2" }
+    const turn3 = { streamID: "stream-3", turnID: "turn-3" }
+
+    get().startRemoteStream("main", "first", "", turn1)
+    get().appendRemoteStream("main", "first answer", "", turn1)
+    const firstPendingID = get().streamingAssistant()!.pendingMessageId
+
+    // A new start may be delivered before the prior terminal when REST fallback
+    // streams/replays cross. Retire turn 1 into the cache instead of merging its
+    // output into turn 2.
+    get().startRemoteStream("main", "second", "", turn2)
+    expect(get().streamingAssistant()!.pendingMessageId).toBe("remote-turn-2")
+    expect(get().streamingAssistant()!.output).toEqual([])
+    await vi.waitFor(() => {
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === firstPendingID)
+      ).toBe(true)
+    })
+
+    get().appendRemoteStream("main", " late first", "", turn1)
+    get().finishRemoteStream("main", "pair-1", "", turn1)
+    expect(get().streamingAssistant()!.pendingMessageId).toBe("remote-turn-2")
+    get().appendRemoteStream("main", "second answer", "", turn2)
+
+    // Repeat the same boundary with a third queued turn. Turn 2 is retained,
+    // while its late terminal cannot clear or relabel turn 3.
+    get().startRemoteStream("main", "third", "", turn3)
+    expect(get().streamingAssistant()!.pendingMessageId).toBe("remote-turn-3")
+    expect(get().streamingAssistant()!.output).toEqual([])
+    get().finishRemoteStream("main", "pair-2", "", turn2)
+    get().appendRemoteStream("main", " late second", "", turn2)
+    get().appendRemoteStream("main", "third answer", "", turn3)
+
+    expect(get().streamingAssistant()!.pendingMessageId).toBe("remote-turn-3")
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: "third answer" },
+    ])
+    expect(
+      get()
+        .messages()
+        .find((message) => message.id === "remote-turn-3")?.input
+    ).toEqual([{ type: "text", content: "third" }])
+  })
+
+  it("finalizes a remote pair into the cache before clearing its live slot", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "stream-final", turnID: "turn-final" }
+
+    get().startRemoteStream("main", "question", "", identity)
+    get().appendRemoteStream("main", "answer", "", identity)
+    const pendingID = get().streamingAssistant()!.pendingMessageId
+    get().setRemotePairID("main", "pair-final", "", identity)
+    get().finishRemoteStream("main", undefined, "", identity)
+
+    expect(get().streamingAssistant()).toBeNull()
+    expect(get().messages()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: pendingID,
+          input: [{ type: "text", content: "question" }],
+          output: [{ type: "text", content: "answer" }],
+        }),
+      ])
+    )
+  })
+
+  it("does not append to a session with no live slot", () => {
+    const get = renderProvider()
+    get().appendRemoteStream("main", "orphan")
+    expect(get().streamingAssistant()).toBeNull()
+  })
+
+  it("renders remote tool progress, results, and progressive images", () => {
+    const get = renderProvider()
+    get().startRemoteStream("main", "Make an image")
+
+    get().addRemoteToolCallProgress("main", {
+      id: "image-tool",
+      name: "create_image",
+      arguments: '{"title":"Sunrise"}',
+    })
+    get().addRemoteToolCallCompleted("main", {
+      id: "image-tool",
+      name: "create_image",
+    })
+    get().setRemoteImagePartial("main", {
+      id: "image-tool",
+      b64: "cHJldmlldw==",
+    })
+    get().setRemoteImageCompleted("main", {
+      id: "image-tool",
+      url: "https://example.com/final.png",
+      alt: "Sunrise",
+    })
+
+    get().addRemoteToolCallProgress("main", {
+      id: "search-tool",
+      name: "search",
+      arguments: '{"q":"weather"}',
+    })
+    get().addRemoteToolCallCompleted("main", {
+      id: "search-tool",
+      name: "search",
+    })
+    get().addRemoteToolResult("main", {
+      id: "search-tool",
+      output: '{"result":"clear"}',
+    })
+
+    expect(get().streamingAssistant()!.output).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "tool_call",
+          toolCall: expect.objectContaining({ id: "image-tool" }),
+        }),
+        expect.objectContaining({
+          type: "tool_result_image",
+          content: "https://example.com/final.png",
+          toolCallResponse: expect.objectContaining({ id: "image-tool" }),
+        }),
+        expect.objectContaining({
+          type: "tool_result",
+          toolCallResponse: {
+            id: "search-tool",
+            output: '{"result":"clear"}',
+          },
+        }),
+      ])
+    )
+  })
+
+  it("keeps remote tool argument buffers isolated by session", () => {
+    const get = renderProvider()
+    get().startRemoteStream("main", "Visible turn")
+    get().addRemoteToolCallProgress("main", {
+      id: "visible-tool",
+      name: "search",
+      arguments: '{"q":"visible"}',
+    })
+
+    get().startRemoteStream("agent-b", "Background turn")
+    get().addRemoteToolCallProgress("agent-b", {
+      id: "background-tool",
+      name: "search",
+      arguments: '{"q":"background"}',
+    })
+
+    expect(get().streamingAssistant()!.streamingArgs()).toEqual(
+      new Map([["visible-tool", '{"q":"visible"}']])
+    )
+  })
+
+  it("appends every local tool argument delta, including repeated suffixes", () => {
+    const get = renderProvider()
+    get().addOptimisticMessage(
+      [{ type: "text", content: "Search twice" }],
+      "main"
+    )
+
+    get().addToolCallProgress({
+      id: "local-tool",
+      name: "search",
+      arguments: "",
+    })
+    for (const argumentsDelta of ['{"query":"', "t", "o", "o", "l", '"}']) {
+      get().addToolCallProgress({ arguments: argumentsDelta })
+    }
+
+    expect(get().streamingAssistant()!.streamingArgs()).toEqual(
+      new Map([["local-tool", '{"query":"tool"}']])
+    )
+  })
+
+  it("keeps remote tool deltas visible when continuation events omit identity", () => {
+    const get = renderProvider()
+    get().startRemoteStream("main", "Search twice")
+
+    get().addRemoteToolCallProgress("main", {
+      id: "remote-tool",
+      name: "search",
+      arguments: '{"query":"',
+    })
+    for (const argumentsDelta of ["t", "o", "o", "l", '"}']) {
+      get().addRemoteToolCallProgress("main", {
+        arguments: argumentsDelta,
+      })
+    }
+
+    expect(get().streamingAssistant()!.streamingArgs()).toEqual(
+      new Map([["remote-tool", '{"query":"tool"}']])
+    )
+  })
+
+  it("keeps interleaved remote tool argument buffers isolated by id", () => {
+    const get = renderProvider()
+    get().startRemoteStream("main", "Run two tools")
+
+    for (const [id, name, argumentsDelta] of [
+      ["tool-a", "search", '{"q":"'],
+      ["tool-b", "fetch", '{"url":"'],
+      ["tool-a", "", "ditto"],
+      ["tool-b", "", "example.com"],
+      ["tool-a", "", '"}'],
+      ["tool-b", "", '"}'],
+    ]) {
+      get().addRemoteToolCallProgress("main", {
+        id,
+        name,
+        arguments: argumentsDelta,
+      })
+    }
+
+    expect(get().streamingAssistant()!.streamingArgs()).toEqual(
+      new Map([
+        ["tool-a", '{"q":"ditto"}'],
+        ["tool-b", '{"url":"example.com"}'],
+      ])
+    )
+  })
+
+  it("does not clear a local optimistic SSE slot via remote cleanup", () => {
+    const get = renderProvider()
+
+    const pendingId = get().addOptimisticMessage(
+      [{ type: "text", content: "Local question" }],
+      "main",
+      "cm-local"
+    )
+    get().clearRemoteStream("main")
+
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
+  })
+})
+
+describe("Android moderation reveal", () => {
+  it("keeps terminal token usage after text that is still being revealed", () => {
+    vi.useFakeTimers()
+    const get = renderProvider()
+    const response =
+      "Hey Nick — good to hear from you again. Want another story tonight?"
+    const usage = {
+      pairID: "pair-1",
+      model: "openai/gpt-4.1-nano",
+      agentTurns: 1,
+      inputTokens: 17,
+      outputTokens: 14,
+      costCredits: 23,
+      billed: true,
+      costAvailable: true,
+    }
+
+    get().addOptimisticMessage(
+      [{ type: "text", content: "Just checking in" }],
+      "main"
+    )
+    get().addPendingModerationResponse(response)
+    get().approvePendingModerationResponse(response)
+
+    // Let the first moderation-safe chunk render, then deliver the terminal
+    // usage event while the rest of the response is still queued for reveal.
+    vi.advanceTimersByTime(45)
+    expect(get().streamingAssistant()!.output[0]?.content).not.toBe(response)
+    get().setTokenUsage(usage)
+    vi.advanceTimersByTime(1_000)
+
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: response },
+      { type: "token_usage", content: JSON.stringify(usage) },
+    ])
+  })
+})
+
+// #1779: on a first send into a cold conversation the query is still pending, so
+// reading query.data would suspend and the visible-message selector historically
+// returned [] — the empty-state then rendered over the just-sent message + reply.
+// The selector must instead fall back to the query-cache snapshot while pending.
+describe("resolveVisibleMessagePages (#1779 first-send visibility)", () => {
+  const pair = {
+    id: "pending-1",
+    timestamp: new Date(),
+    input: [{ type: "text" as const, content: "hello" }],
+    output: [],
+    score: 0,
+    vector_distance: 0,
+    depth: 0,
+  }
+  const pageWithPair = { items: [pair], nextCursor: "" }
+
+  it("falls back to the cache snapshot while pending (optimistic pair stays visible)", () => {
+    // Query pending → observer .data is off-limits (would suspend), so the caller
+    // passes undefined for observerPages and the cached optimistic pair instead.
+    const pages = resolveVisibleMessagePages(true, [pageWithPair], undefined)
+    expect(pages).toEqual([pageWithPair])
+    expect(pages.flatMap((p) => p.items)).toHaveLength(1)
+  })
+
+  it("stays empty while pending with no cached pair (genuine empty conversation)", () => {
+    expect(resolveVisibleMessagePages(true, undefined, undefined)).toEqual([])
+    expect(resolveVisibleMessagePages(true, [], undefined)).toEqual([])
+  })
+
+  it("uses the observer pages once the query has settled", () => {
+    expect(
+      resolveVisibleMessagePages(false, undefined, [pageWithPair])
+    ).toEqual([pageWithPair])
+    // Settled + empty → empty list, so the genuine empty-state still renders.
+    expect(resolveVisibleMessagePages(false, undefined, [])).toEqual([])
+  })
+})
+
+describe("first-send optimistic visibility (integration)", () => {
+  it("shows the optimistic pair in messages() after a send into a cold feed", () => {
+    // Cold feed: the fetch never resolves, so the conversation query starts out
+    // loading/pending — the exact window where the empty-state used to win.
+    fetchMock.mockReturnValue(new Promise(() => {}))
+    const get = renderProvider()
+
+    // Empty + no send in flight → empty list → empty-state renders. No regression.
+    expect(get().messages()).toHaveLength(0)
+
+    const pairId = get().addOptimisticMessage(
+      [{ type: "text", content: "hello" }],
+      "main"
+    )
+
+    // The just-sent message is now visible, so hasContent (messages().length > 0)
+    // is satisfied and ChatFeed renders the list instead of the empty-state.
+    const visible = get().messages()
+    expect(visible.length).toBeGreaterThan(0)
+    expect(visible.some((m) => m.id === pairId)).toBe(true)
+    const sent = visible.find((m) => m.id === pairId)
+    expect(sent?.input).toEqual([{ type: "text", content: "hello" }])
+  })
+})

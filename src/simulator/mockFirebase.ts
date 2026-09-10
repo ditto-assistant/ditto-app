@@ -62,3 +62,21 @@ export const auth = {
   updateCurrentUser: async () => {},
   setPersistence: async () => {},
 } as any
+
+// Mirrors lib/firebase's multi-account API: the simulator has exactly one
+// fake account, so the active auth is always the mock auth above.
+export function getActiveAuth() {
+  return auth
+}
+
+// The simulator's single fake account is never "another" account, so the
+// login screen never asks Google for its account chooser here.
+export function listAccountSessions(): Array<{ id: string; uid: string }> {
+  return []
+}
+
+export async function listSignedInUsers(): Promise<
+  Array<{ accountID: string; user: unknown }>
+> {
+  return []
+}

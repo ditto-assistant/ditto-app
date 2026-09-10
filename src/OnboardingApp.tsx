@@ -2,11 +2,18 @@ import { Route, Router } from "@solidjs/router"
 import { lazy, Suspense } from "solid-js"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
 import Layout from "@/components/ui/Layout"
+import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 
 const Login = lazy(() => import("@/components/Login"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
+const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
+const SlackLinkScreen = lazy(() => import("@/screens/SlackLinkScreen"))
+const ConnectorOAuthCallback = lazy(
+  () => import("@/screens/ConnectorOAuthCallback")
+)
+const DiscordLinkScreen = lazy(() => import("@/screens/DiscordLinkScreen"))
 
 /**
  * Hard-reload fallback for routes that aren't part of this onboarding tree.
@@ -65,7 +72,62 @@ const OnboardingApp = () => (
       )}
     />
     <Route
-      path="/login"
+      path="/connect/claude"
+      component={() => (
+        <Suspense fallback={<FullScreenSpinner />}>
+          <ClaudeConnect />
+        </Suspense>
+      )}
+    />
+    {/*
+     * The Slack account-link screen is entered at /connect/slack-link (the URL
+     * the bot DMs). It MUST be registered here: App.tsx routes every /connect/*
+     * path to this onboarding shell, so if the route lived only in FullApp it
+     * would fall through to the `*` HardReloadFallback below and hard-reload the
+     * same URL forever (a flickering, never-loading page). Wrapped in
+     * AuthenticatedRoute so a signed-out visitor round-trips through /login
+     * (which also lives in this shell) and returns here to finish linking.
+     */}
+    <Route
+      path="/connect/slack-link"
+      component={() => (
+        <Suspense fallback={<FullScreenSpinner />}>
+          <AuthenticatedRoute>
+            <SlackLinkScreen />
+          </AuthenticatedRoute>
+        </Suspense>
+      )}
+    />
+    {/* Chat-connector OAuth callback (Slack sync et al): the provider redirects
+     * here from OUTSIDE the app, so like the link routes above it must resolve
+     * in this shell or /connect/* falls through to HardReloadFallback and
+     * loops. AuthenticatedRoute so a session-expired callback round-trips
+     * through /login and still completes the exchange. */}
+    <Route
+      path="/connect/oauth/:provider"
+      component={() => (
+        <Suspense fallback={<FullScreenSpinner />}>
+          <AuthenticatedRoute>
+            <ConnectorOAuthCallback />
+          </AuthenticatedRoute>
+        </Suspense>
+      )}
+    />
+    {/* Same for Discord: the bot sends /connect/discord-link privately, so it is
+     * entered from outside the app and must resolve in this shell for the same
+     * reason as the Slack route above. */}
+    <Route
+      path="/connect/discord-link"
+      component={() => (
+        <Suspense fallback={<FullScreenSpinner />}>
+          <AuthenticatedRoute>
+            <DiscordLinkScreen />
+          </AuthenticatedRoute>
+        </Suspense>
+      )}
+    />
+    <Route
+      path={["/login", "/signup"]}
       component={() => (
         <Layout class="login-layout">
           <Suspense fallback={<FullScreenSpinner />}>

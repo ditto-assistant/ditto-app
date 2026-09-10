@@ -1,6 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/solid-query"
 import { InsightReport, listInsights } from "@/api/insights"
 import { useAuth } from "@/hooks/useAuth"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 
 const PAGE_SIZE = 5
 
@@ -12,11 +13,20 @@ const PAGE_SIZE = 5
  */
 export function useInsightHistory() {
   const { user } = useAuth()
+  // Scope to the RESOLVED kg_id (not the ?graph= alias) so history reads the
+  // active graph's owner namespace. See useAtlasStatus for the full rationale.
+  const activeKgID = useActiveGraphKgID()
 
   const query = useInfiniteQuery(() => ({
-    queryKey: ["insight-history", user()?.uid],
+    queryKey: ["insight-history", user()?.uid, activeKgID()],
     queryFn: async ({ pageParam = 0 }) => {
-      const res = await listInsights({ limit: PAGE_SIZE, offset: pageParam })
+      const kg = activeKgID()
+      if (kg === undefined) return { items: [], nextOffset: null }
+      const res = await listInsights({
+        limit: PAGE_SIZE,
+        offset: pageParam,
+        kg,
+      })
       if (res.err) throw res.err
       const items = res.ok ?? []
       return {
@@ -26,7 +36,7 @@ export function useInsightHistory() {
     },
     initialPageParam: 0,
     getNextPageParam: (last: { nextOffset: number | null }) => last.nextOffset,
-    enabled: !!user()?.uid,
+    enabled: !!user()?.uid && activeKgID() !== undefined,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
   }))
@@ -34,7 +44,8 @@ export function useInsightHistory() {
   return {
     reports: (): InsightReport[] =>
       query.isPending ? [] : (query.data?.pages.flatMap((p) => p.items) ?? []),
-    isLoading: () => query.isLoading,
+    isLoading: () => query.isPending,
+    isError: () => query.isError,
     isFetchingNextPage: () => query.isFetchingNextPage,
     hasNextPage: () => !!query.hasNextPage,
     fetchNextPage: () => query.fetchNextPage(),

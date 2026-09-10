@@ -3,6 +3,7 @@ import {
   getEffectiveFileType,
   inferMimeTypeFromFilename,
   isAudioFile,
+  isDocxFile,
   isImageFile,
   isMarkdownFile,
   isPDFFile,
@@ -228,6 +229,17 @@ describe("file type helpers", () => {
     const file = new File(["# Notes"], "notes", { type: "text/x-markdown" })
 
     expect(isMarkdownFile(file)).toBe(true)
+  })
+
+  it("detects DOCX by filename when the browser reports generic binary", () => {
+    const file = new File(["PK"], "report.docx", {
+      type: "application/octet-stream",
+    })
+
+    expect(getEffectiveFileType(file)).toBe(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    expect(isDocxFile(file)).toBe(true)
   })
 
   it("detects audio files by filename when MIME type is missing", () => {

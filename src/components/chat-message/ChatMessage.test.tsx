@@ -10,6 +10,13 @@ interface AvatarMockProps {
   alt?: string
 }
 
+interface MessageActionsMockProps {
+  canEdit?: boolean
+  canDelete?: boolean
+  onEdit?: () => void
+  onDelete?: () => void
+}
+
 vi.mock("@/components/ui/avatar", () => ({
   Avatar: (props: AvatarMockProps) => (
     <span data-testid="avatar" class={props.class}>
@@ -26,8 +33,22 @@ vi.mock("@/hooks/useFontSize", () => ({
   useFontSize: () => ({ fontSize: () => "medium" }),
 }))
 
+const confirmMemoryDeletionMock = vi.fn()
+
 vi.mock("@/hooks/useMemoryDeletion", () => ({
-  createMemoryDeletion: () => ({ confirmMemoryDeletion: vi.fn() }),
+  createMemoryDeletion: () => ({
+    confirmMemoryDeletion: confirmMemoryDeletionMock,
+  }),
+}))
+
+const beginMessageEditMock = vi.fn()
+const focusMainInputMock = vi.fn()
+
+vi.mock("@/contexts/ComposeContext", () => ({
+  useComposeContext: () => ({
+    beginMessageEdit: beginMessageEditMock,
+    focusMainInput: focusMainInputMock,
+  }),
 }))
 
 vi.mock("@/lib/haptics", () => ({
@@ -40,7 +61,20 @@ vi.mock("../MarkdownRenderer", () => ({
 }))
 
 vi.mock("./MessageActions", () => ({
-  default: () => <div data-testid="message-actions" />,
+  default: (props: MessageActionsMockProps) => (
+    <div data-testid="message-actions">
+      {props.canEdit && (
+        <button data-testid="edit-button" onClick={() => props.onEdit?.()}>
+          Edit
+        </button>
+      )}
+      {props.canDelete !== false && (
+        <button data-testid="delete-button" onClick={() => props.onDelete?.()}>
+          Delete
+        </button>
+      )}
+    </div>
+  ),
 }))
 
 vi.mock("./MessagePartsRenderer", () => ({
@@ -52,7 +86,10 @@ vi.mock("./TypingIndicator", () => ({
 }))
 
 describe("ChatMessage", () => {
-  afterEach(() => cleanup())
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
 
   it("uses the provided profile avatar for user messages", () => {
     render(() => (
@@ -69,5 +106,292 @@ describe("ChatMessage", () => {
       "src",
       "https://example.com/profile.png"
     )
+  })
+
+  it("decorates an agent-saved memory with a provenance banner naming the source", () => {
+    render(() => (
+      <ChatMessage
+        content="Completed hourly GitHub triage."
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isAgentSaved
+        source="claude-code"
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+
+    const banner = screen.getByTestId("agent-memory-banner")
+    expect(banner).toHaveTextContent("Saved to memory by claude-code")
+  })
+
+  it("labels a default 'mcp' source generically in the provenance banner", () => {
+    render(() => (
+      <ChatMessage
+        content="Research summary."
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isAgentSaved
+        source="mcp"
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+
+    expect(screen.getByTestId("agent-memory-banner")).toHaveTextContent(
+      "Saved to memory by an agent"
+    )
+  })
+
+  it("does not show the provenance banner on a typed user message", () => {
+    render(() => (
+      <ChatMessage
+        content="Hello"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+
+    expect(screen.queryByTestId("agent-memory-banner")).not.toBeInTheDocument()
+  })
+
+  it("does not offer Edit on an agent-saved memory, even when latest", () => {
+    render(() => (
+      <ChatMessage
+        content="Saved context."
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isAgentSaved
+        source="cursor"
+        isLatestMessagePair
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+
+    expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
+  })
+
+  it("does not offer Edit when the pair is not the latest message", () => {
+    render(() => (
+      <ChatMessage
+        content="Hello"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isLatestMessagePair={false}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+
+    expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
+  })
+
+  it("does not offer Edit on assistant messages, even if latest", () => {
+    render(() => (
+      <ChatMessage
+        content="Hello"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser={false}
+        isLatestMessagePair={true}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+
+    expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
+  })
+
+  it("does not offer Edit on an optimistic (in-flight) latest message", () => {
+    render(() => (
+      <ChatMessage
+        content="Hello"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isOptimistic
+        isLatestMessagePair={true}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+
+    expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
+  })
+
+  it("offers Edit on the latest user message pair", () => {
+    render(() => (
+      <ChatMessage
+        content="Hello"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isLatestMessagePair={true}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+
+    expect(screen.getByTestId("edit-button")).toBeInTheDocument()
+  })
+
+  it("offers Edit and Delete to the message author", () => {
+    render(() => (
+      <ChatMessage
+        content="My shared message"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        authorUID="member-a"
+        actorUID="member-a"
+        isLatestMessagePair
+        menuProps={{ id: "message-own" }}
+      />
+    ))
+
+    expect(screen.getByTestId("edit-button")).toBeInTheDocument()
+    expect(screen.getByTestId("delete-button")).toBeInTheDocument()
+  })
+
+  it("offers Delete but not Edit to an explicit company owner/admin", () => {
+    render(() => (
+      <ChatMessage
+        content="A member's shared message"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        authorUID="member-a"
+        actorUID="company-admin"
+        canModerate
+        isLatestMessagePair
+        menuProps={{ id: "message-moderated" }}
+      />
+    ))
+
+    expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
+    expect(screen.getByTestId("delete-button")).toBeInTheDocument()
+  })
+
+  it("hides Edit and Delete on a peer-authored message", () => {
+    render(() => (
+      <ChatMessage
+        content="A teammate's shared message"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        authorUID="member-a"
+        actorUID="member-b"
+        isLatestMessagePair
+        menuProps={{ id: "message-peer" }}
+      />
+    ))
+
+    expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("delete-button")).not.toBeInTheDocument()
+  })
+
+  it("keeps legacy rows without author identity mutable", () => {
+    render(() => (
+      <ChatMessage
+        content="Legacy message"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        actorUID="member-b"
+        isLatestMessagePair
+        menuProps={{ id: "message-legacy" }}
+      />
+    ))
+
+    expect(screen.getByTestId("edit-button")).toBeInTheDocument()
+    expect(screen.getByTestId("delete-button")).toBeInTheDocument()
+  })
+
+  it("forwards the concrete graph through Delete and Edit", () => {
+    render(() => (
+      <ChatMessage
+        content="Shared message"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        actorUID="member-a"
+        authorUID="member-a"
+        kgID="app_company_owner"
+        isLatestMessagePair
+        menuProps={{ id: "message-shared" }}
+      />
+    ))
+
+    screen.getByTestId("delete-button").click()
+    expect(confirmMemoryDeletionMock).toHaveBeenCalledWith("message-shared", {
+      kgID: "app_company_owner",
+    })
+
+    screen.getByTestId("edit-button").click()
+    expect(beginMessageEditMock).toHaveBeenCalledWith(
+      "message-shared",
+      "Shared message",
+      "app_company_owner"
+    )
+  })
+
+  it("starts a transactional edit and refocuses the input", () => {
+    render(() => (
+      <ChatMessage
+        content="Hello there"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isLatestMessagePair={true}
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+
+    screen.getByTestId("edit-button").click()
+
+    expect(beginMessageEditMock).toHaveBeenCalledWith(
+      "message-1",
+      "Hello there"
+    )
+    expect(focusMainInputMock).toHaveBeenCalled()
+  })
+
+  it("extracts text from inputParts for Edit when v2 parts are used", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isLatestMessagePair={true}
+        menuProps={{ id: "message-2" }}
+        inputParts={[
+          { type: "text", content: "Hello " },
+          { type: "text", content: "world" },
+        ]}
+      />
+    ))
+
+    screen.getByTestId("edit-button").click()
+
+    expect(beginMessageEditMock).toHaveBeenCalledWith(
+      "message-2",
+      "Hello world"
+    )
+  })
+
+  it("does not offer Edit for an empty user message", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isLatestMessagePair={true}
+        menuProps={{ id: "message-empty" }}
+        inputParts={[{ type: "text", content: "   " }]}
+      />
+    ))
+
+    expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
+  })
+
+  it("does not offer Edit when resending would drop an attachment", () => {
+    render(() => (
+      <ChatMessage
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isLatestMessagePair={true}
+        menuProps={{ id: "message-with-image" }}
+        inputParts={[
+          { type: "text", content: "Describe this" },
+          { type: "image", content: "https://example.com/image.png" },
+        ]}
+      />
+    ))
+
+    expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
   })
 })

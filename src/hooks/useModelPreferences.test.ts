@@ -15,6 +15,9 @@ function makeUser(overrides: Partial<User> = {}): User {
     subscriptionStatus: "active",
     cancelAtPeriodEnd: false,
     planTier: 1,
+    testBalance: 0,
+    testSubscriptionStatus: "none",
+    testPlanTier: 0,
     preferences: {
       preferredModels: {
         mainModel: "gpt-4o",
@@ -27,13 +30,13 @@ function makeUser(overrides: Partial<User> = {}): User {
         imageGeneration: true,
         googleSearch: true,
         readLinks: true,
-      },
-      memory: {
-        shortTermMemoryCount: 10,
+        githubTools: false,
+        githubReadOnly: false,
       },
       reasoningEffort: "",
     },
     ...overrides,
+    billingProvider: overrides.billingProvider ?? "none",
   }
 }
 

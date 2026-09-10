@@ -1,0 +1,227 @@
+import { AlertCircle, Loader2, Paperclip, RotateCcw, X } from "lucide-solid"
+import { type Component, createMemo, createSignal, For, Show } from "solid-js"
+import { toast } from "sonner-solid"
+import type { ChatSocketEvent } from "@/api/chatSocket"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent, CardFooter } from "@/components/ui/card"
+import { msg, T, useT } from "@/i18n"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { formatChatTimestamp } from "@/lib/time"
+
+interface FailedChatPromptProps {
+  message: ChatSocketEvent
+  retryAvailable: boolean
+  userAvatarSrc?: string
+  onRetry: () => Promise<void>
+  /**
+   * Clears the card for good by cancelling the queued turn server-side, so it
+   * stays cleared across reloads and devices. Without this a failed turn is
+   * permanent: it can only leave the feed by succeeding, and it keeps the
+   * new-chat home surface suppressed forever.
+   */
+  onDismiss: () => Promise<void>
+}
+
+interface FailedAttachment {
+  name: string
+}
+
+const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
+  const t = useT()
+  const [retrying, setRetrying] = createSignal(false)
+  const [dismissing, setDismissing] = createSignal(false)
+  const promptText = createMemo(() =>
+    props.message.content.replaceAll("\u200b", "").trim()
+  )
+  const attachments = createMemo<FailedAttachment[]>(() => {
+    const value = props.message.metadata?.attachments
+    if (!Array.isArray(value)) return []
+    return value.flatMap((item) => {
+      if (!item || typeof item !== "object" || Array.isArray(item)) return []
+      const name = (item as Record<string, unknown>).name
+      return typeof name === "string" && name.trim() ? [{ name }] : []
+    })
+  })
+  const timestamp = createMemo(() => {
+    const raw = props.message.createdAt || props.message.updatedAt
+    if (!raw) return ""
+    const date = new Date(raw)
+    return Number.isNaN(date.getTime()) ? "" : formatChatTimestamp(date)
+  })
+  const isProviderCreditFailure = createMemo(
+    () => props.message.code === "provider_insufficient_credits"
+  )
+  const manageProviderKeys = () => {
+    setSettingsSurfaceTab("models")
+    requestSettings()
+  }
+
+  const retry = async () => {
+    if (retrying() || !props.retryAvailable || !props.message.retryable) return
+    setRetrying(true)
+    try {
+      await props.onRetry()
+      toast.success(t(msg("Message queued")))
+    } catch (error) {
+      toast.error(t(msg("Couldn't retry this message")), {
+        description:
+          error instanceof Error
+            ? error.message
+            : t(msg("Try again in a moment.")),
+      })
+    } finally {
+      setRetrying(false)
+    }
+  }
+
+  const dismiss = async () => {
+    if (dismissing()) return
+    setDismissing(true)
+    try {
+      await props.onDismiss()
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(msg("Couldn't dismiss this message."))
+      )
+      setDismissing(false)
+    }
+    // On success the row leaves the feed, so the component unmounts — leaving
+    // `dismissing` true keeps the button inert during that gap.
+  }
+
+  return (
+    <article
+      class="flex w-full flex-col items-end"
+      data-testid="failed-chat-prompt"
+      data-message-id={props.message.messageID || props.message.id}
+      aria-label={t(msg("Failed message"))}
+    >
+      <div class="flex w-full max-w-[95%] items-end justify-end gap-2 pt-2 sm:max-w-[85%]">
+        <div class="min-w-0 max-w-full">
+          <Card class="gap-0 overflow-hidden rounded-2xl rounded-br-sm border-destructive/50 bg-destructive/[0.04] py-0 shadow-none">
+            <CardContent class="space-y-3 p-3 sm:p-4">
+              <div class="flex items-center gap-2 text-sm font-semibold text-destructive">
+                <AlertCircle aria-hidden="true" class="size-4 shrink-0" />
+                <T>Not sent</T>
+                <Show when={timestamp()}>
+                  <span class="ml-auto text-xs font-normal text-muted-foreground">
+                    {timestamp()}
+                  </span>
+                </Show>
+              </div>
+
+              <Show when={promptText()}>
+                <p class="whitespace-pre-wrap break-words text-base leading-relaxed text-foreground">
+                  {promptText()}
+                </p>
+              </Show>
+
+              <Show when={attachments().length > 0}>
+                <div class="flex flex-wrap gap-2">
+                  <For each={attachments()}>
+                    {(attachment) => (
+                      <span class="inline-flex max-w-full items-center gap-1.5 rounded-md border bg-background/80 px-2 py-1 text-xs text-muted-foreground">
+                        <Paperclip
+                          aria-hidden="true"
+                          class="size-3.5 shrink-0"
+                        />
+                        <span class="truncate">{attachment.name}</span>
+                      </span>
+                    )}
+                  </For>
+                </div>
+              </Show>
+
+              <p class="text-sm leading-relaxed text-muted-foreground">
+                {isProviderCreditFailure()
+                  ? t(
+                      msg(
+                        "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved."
+                      )
+                    )
+                  : props.message.error ||
+                    t(
+                      msg(
+                        "Ditto couldn't generate a response. Your message is saved and can be retried."
+                      )
+                    )}
+              </p>
+            </CardContent>
+
+            <CardFooter class="items-center justify-end gap-2 border-t border-destructive/20 bg-background/45 px-3 py-2.5 sm:px-4">
+              <Show when={isProviderCreditFailure()}>
+                <Button
+                  variant="outline"
+                  class="h-11"
+                  onClick={manageProviderKeys}
+                >
+                  <T>Manage API keys</T>
+                </Button>
+              </Show>
+              {/* Dismiss is always offered — a turn that cannot be retried is
+                  exactly the one a user most needs to be able to clear. */}
+              <Button
+                variant="ghost"
+                class="h-11 min-w-24 text-muted-foreground hover:text-foreground"
+                disabled={dismissing()}
+                aria-label={t(msg("Dismiss failed message"))}
+                onClick={() => void dismiss()}
+              >
+                <Show
+                  when={!dismissing()}
+                  fallback={
+                    <Loader2 aria-hidden="true" class="size-4 animate-spin" />
+                  }
+                >
+                  <X aria-hidden="true" class="size-4" />
+                </Show>
+                {dismissing() ? t(msg("Dismissing…")) : t(msg("Dismiss"))}
+              </Button>
+              <Show
+                when={props.message.retryable}
+                fallback={
+                  <span class="text-xs text-muted-foreground">
+                    <T>Retry unavailable</T>
+                  </span>
+                }
+              >
+                <Button
+                  variant="outline"
+                  class="h-11 min-w-24 border-destructive/40 bg-background text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  disabled={!props.retryAvailable || retrying()}
+                  aria-label={t(msg("Retry failed message"))}
+                  title={
+                    props.retryAvailable
+                      ? undefined
+                      : t(msg("Retry is available after chat reconnects."))
+                  }
+                  onClick={() => void retry()}
+                >
+                  <Show
+                    when={!retrying()}
+                    fallback={
+                      <Loader2 aria-hidden="true" class="size-4 animate-spin" />
+                    }
+                  >
+                    <RotateCcw aria-hidden="true" class="size-4" />
+                  </Show>
+                  {retrying() ? t(msg("Retrying…")) : t(msg("Retry"))}
+                </Button>
+              </Show>
+            </CardFooter>
+          </Card>
+        </div>
+
+        <Avatar class="size-8 shrink-0">
+          <AvatarImage src={props.userAvatarSrc} />
+          <AvatarFallback aria-hidden="true">U</AvatarFallback>
+        </Avatar>
+      </div>
+    </article>
+  )
+}
+
+export default FailedChatPrompt

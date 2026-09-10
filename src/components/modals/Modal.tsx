@@ -4,6 +4,7 @@ import { Portal } from "solid-js/web"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { DEFAULT_MODAL_STATE, ModalId, useModal } from "@/hooks/useModal"
+import { msg, T, useT, Var } from "@/i18n"
 import { useUser } from "@/hooks/useUser"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
@@ -31,6 +32,7 @@ interface ModalProps {
   icon?: JSX.Element
   useGradientTitle?: boolean
   headerLeftContent?: JSX.Element
+  headerAfterTitleContent?: JSX.Element
   headerRightContent?: JSX.Element
   notResizable?: boolean
   /** localStorage key for persisting the active tab across sessions */
@@ -48,6 +50,8 @@ interface ModalProps {
   backgroundInteractive?: boolean
   /** Render tabs as a persistent sidebar when viewport allows it. */
   sidebarTabs?: boolean
+  /** Optional modal-specific close routine used by every dismissal affordance. */
+  onRequestClose?: () => void
 }
 
 const MIN_WIDTH = 280
@@ -83,6 +87,7 @@ export default function Modal({
   icon,
   useGradientTitle = true,
   headerLeftContent,
+  headerAfterTitleContent,
   headerRightContent,
   notResizable = false,
   persistTabKey,
@@ -94,7 +99,9 @@ export default function Modal({
   dockBackgroundInteractive = false,
   backgroundInteractive = false,
   sidebarTabs = false,
+  onRequestClose,
 }: ModalProps) {
+  const t = useT()
   const {
     createBringToFrontHandler,
     createCloseHandler,
@@ -142,7 +149,8 @@ export default function Modal({
     string | undefined
   >(undefined)
 
-  const closeModal = createCloseHandler(id)
+  const defaultCloseModal = createCloseHandler(id)
+  const closeModal = onRequestClose ?? defaultCloseModal
   const bringToFront = createBringToFrontHandler(id)
   const modalState = getModalState(id)
   const zIndex = modalState?.zIndex ?? DEFAULT_MODAL_STATE.zIndex
@@ -320,16 +328,37 @@ export default function Modal({
   })
 
   createEffect(() => {
-    if (allowsBackgroundInteraction()) return
     if (!modalState || !modalRef) return
+    // Track allowsBackgroundInteraction() reactively so the trap's lifecycle
+    // stays correct: when the viewport crosses the dock breakpoint and the
+    // modal flips between trapping and background-interactive, the trap is torn
+    // down / recreated to match. Recreating used to steal focus from a field
+    // the user is typing in (e.g. ArtifactsModal rename) on resize/fullscreen;
+    // we now stop the steal at its source below instead of disabling tracking.
+    if (allowsBackgroundInteraction()) return
 
     const activeModalRef = modalRef
     const activeTabsContainerRef = tabsContainerRef
+    // If the user is mid-edit in an editable field inside this modal, point the
+    // trap's initial focus at that element so its focus step is a no-op instead
+    // of yanking the caret to the container/active tab.
+    const active = document.activeElement
+    const editableInModal =
+      active instanceof HTMLElement &&
+      activeModalRef.contains(active) &&
+      (active.isContentEditable ||
+        active instanceof HTMLInputElement ||
+        active instanceof HTMLTextAreaElement ||
+        active instanceof HTMLSelectElement)
+        ? active
+        : null
     const releaseFocusTrap = activateModalFocusTrap({
       initialFocusTarget:
+        editableInModal ??
         activeTabsContainerRef?.querySelector<HTMLElement>(
           "[data-state=active]"
-        ) ?? null,
+        ) ??
+        null,
       modalElement: activeModalRef,
       onClose: closeModal,
     })
@@ -343,9 +372,21 @@ export default function Modal({
   createEffect(() => {
     if (!modalState || !tabsContainerRef) return
     const activeTab = tabsContainerRef.querySelector(`[data-state=active]`)
-    if (activeTab instanceof HTMLElement) {
-      activeTab.focus()
-    }
+    if (!(activeTab instanceof HTMLElement)) return
+    // Don't steal focus from a field that's already focused inside this modal
+    // (e.g. an autofocused input in the first tab's content, or a rename field
+    // mid-edit). Only grab the tab container when focus isn't already on an
+    // editable element within this modal.
+    const active = document.activeElement
+    const focusIsOnEditableInModal =
+      active instanceof HTMLElement &&
+      !!modalRef?.contains(active) &&
+      (active.isContentEditable ||
+        active instanceof HTMLInputElement ||
+        active instanceof HTMLTextAreaElement ||
+        active instanceof HTMLSelectElement)
+    if (focusIsOnEditableInModal) return
+    activeTab.focus()
   })
 
   const handleTabChange = (tabId: string) => {
@@ -366,7 +407,7 @@ export default function Modal({
 
   const isTabLocked = (minimumTier?: number) => {
     if (!minimumTier) return false
-    const userTier = userQuery.isLoading ? 0 : userQuery.data?.planTier || 0
+    const userTier = userQuery.isPending ? 0 : userQuery.data?.planTier || 0
     return userTier < minimumTier
   }
 
@@ -516,6 +557,7 @@ export default function Modal({
             >
               {title}
             </h2>
+            {headerAfterTitleContent}
           </div>
 
           <div class="flex items-center gap-2" data-modal-control>
@@ -529,7 +571,9 @@ export default function Modal({
                 }}
                 class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors"
                 aria-label={
-                  isFullscreen() ? "Exit fullscreen" : "Enter fullscreen"
+                  isFullscreen()
+                    ? t(msg("Exit fullscreen"))
+                    : t(msg("Enter fullscreen"))
                 }
               >
                 <Show when={isFullscreen()} fallback={<Maximize2 size={18} />}>
@@ -540,7 +584,7 @@ export default function Modal({
             <button
               onClick={closeModal}
               class="text-muted-foreground hover:text-foreground p-2 rounded-md hover:bg-muted transition-colors"
-              aria-label="Close"
+              aria-label={t(msg("Close"))}
             >
               <X size={18} />
             </button>
@@ -642,14 +686,18 @@ export default function Modal({
                         <div class="absolute inset-0 flex items-center justify-center z-10 bg-background/60">
                           <div class="text-center p-8 space-y-4 max-w-lg">
                             <Crown class="h-12 w-12 mx-auto text-primary" />
-                            <h3 class="text-2xl font-bold">Premium Feature</h3>
+                            <h3 class="text-2xl font-bold">
+                              <T>Premium Feature</T>
+                            </h3>
                             {/* Custom sales pitch if provided */}
                             <Show
                               when={tab.salesPitch}
                               fallback={
                                 <p class="text-muted-foreground">
-                                  Unlock {tab.label} and other premium features
-                                  by upgrading your plan.
+                                  <T>
+                                    Unlock <Var>{tab.label}</Var> and other
+                                    premium features by upgrading your plan.
+                                  </T>
                                 </p>
                               }
                             >
@@ -662,7 +710,9 @@ export default function Modal({
                               class="mt-4"
                               onClick={() => createOpenHandler(id, "general")()}
                             >
-                              Upgrade to {tierName}
+                              <T>
+                                Upgrade to <Var>{tierName}</Var>
+                              </T>
                             </Button>
                           </div>
                         </div>

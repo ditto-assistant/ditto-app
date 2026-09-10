@@ -2,11 +2,14 @@ import type {
   AgentArtifact,
   AgentArtifactAttachment,
 } from "@/api/agentArtifacts"
+import { DOCX_CONTENT_TYPE } from "@/lib/docx"
 
 export type ArtifactDisplayKind =
   | "html"
   | "markdown"
+  | "csv"
   | "pdf"
+  | "document"
   | "image"
   | "audio"
   | "external"
@@ -15,7 +18,9 @@ export type ArtifactDisplayKind =
 export type ArtifactSourceKind =
   | "html"
   | "markdown"
+  | "csv"
   | "pdf"
+  | "document"
   | "image"
   | "audio"
   | "external"
@@ -35,6 +40,7 @@ export type ArtifactActionCapabilities = {
   canCopy: boolean
   canDownloadMarkdown: boolean
   canDownloadPdf: boolean
+  canDownloadCsv: boolean
   canPublish: boolean
 }
 
@@ -104,6 +110,15 @@ export const isPdfArtifact = (artifact: AgentArtifact) =>
   artifact.fileType.toLowerCase() === "pdf" ||
   artifactExtension(artifact) === "pdf"
 
+export const isDocxArtifact = (artifact: AgentArtifact) => {
+  const contentType = artifact.contentType.toLowerCase().split(";")[0]?.trim()
+  return (
+    contentType === DOCX_CONTENT_TYPE ||
+    artifact.fileType.toLowerCase() === "docx" ||
+    artifactExtension(artifact) === "docx"
+  )
+}
+
 export const isGeneratedPdfArtifact = (artifact: AgentArtifact) => {
   if (!isPdfArtifact(artifact)) return false
   const metadata = artifact.metadata as Record<string, unknown> | undefined
@@ -126,6 +141,24 @@ export const isAudioArtifact = (artifact: AgentArtifact) => {
 
 export const isMarkdownArtifact = (artifact: AgentArtifact) =>
   artifact.artifactType === "markdown" || artifact.fileType === "markdown"
+
+// Filename endings are included so `.csv` files stored under the markdown
+// file type still get the spreadsheet display route: Ditto Code outputs keep
+// the bare `.csv` name, and the artifacts tool wraps documents as `.csv.md`.
+export const isCsvArtifact = (artifact: AgentArtifact) => {
+  if (
+    artifact.contentType.toLowerCase().split(";")[0]?.trim() === "text/csv" ||
+    artifact.fileType.toLowerCase() === "csv"
+  ) {
+    return true
+  }
+  const source = (
+    artifact.originalFilename ||
+    artifact.path ||
+    artifact.title
+  ).toLowerCase()
+  return /\.csv(\.md)?(?:[?#].*)?$/.test(source)
+}
 
 export const isHtmlWrappedArtifact = (
   artifact: AgentArtifact,
@@ -177,8 +210,11 @@ export const artifactDisplayKind = (
   if (isHtmlWrappedArtifact(artifact, options.content ?? "")) return "html"
   if (isHtmlArtifact(artifact)) return "html"
   if (isPdfArtifact(artifact)) return "pdf"
+  if (isDocxArtifact(artifact)) return "document"
   if (isImageArtifact(artifact, options.attachment)) return "image"
   if (isAudioArtifact(artifact)) return "audio"
+  // CSV outranks markdown so legacy `.csv`-as-markdown rows display as tables.
+  if (isCsvArtifact(artifact)) return "csv"
   if (isMarkdownArtifact(artifact)) return "markdown"
   if (hasArtifactOpenURL(artifact, options.attachment)) return "external"
   return "unknown"
@@ -197,8 +233,10 @@ export const artifactSourceKind = (
   if (isGeneratedPdfArtifact(artifact)) return "html"
   if (isHtmlArtifact(artifact)) return "html"
   if (isPdfArtifact(artifact)) return "pdf"
+  if (isDocxArtifact(artifact)) return "document"
   if (isImageArtifact(artifact, options.attachment)) return "image"
   if (isAudioArtifact(artifact)) return "audio"
+  if (isCsvArtifact(artifact)) return "csv"
   if (isMarkdownArtifact(artifact)) return "markdown"
   if (hasArtifactOpenURL(artifact, options.attachment)) return "external"
   return "unknown"
@@ -220,10 +258,12 @@ export const artifactViewerCapabilities = (
   const displayKind = artifactDisplayKind(artifact, options)
   const sourceKind = artifactSourceKind(artifact, options)
   const markdownSource = sourceKind === "markdown"
-  const textSource = markdownSource || sourceKind === "html"
+  const textSource =
+    markdownSource || sourceKind === "html" || sourceKind === "csv"
   const documentSource = textSource && displayKind !== "pdf"
   const image = displayKind === "image"
-  const canReadContent = textSource
+  const document = displayKind === "document"
+  const canReadContent = textSource || document
   const readBusy = !!options.readLoading
   const readUnavailable = !!options.readError || !!options.truncated
   const assistantBusy = !!options.saving || !!options.assistantApplying
@@ -233,11 +273,15 @@ export const artifactViewerCapabilities = (
     canUseArtifactAssistant:
       !options.readerMode &&
       !assistantBusy &&
-      ((textSource && canReadContent && !readBusy && !readUnavailable) ||
+      (((textSource || document) &&
+        canReadContent &&
+        !readBusy &&
+        !readUnavailable) ||
         image),
-    shouldShowDocumentChrome: documentSource,
-    shouldShowLineCount: !isBookmarkArtifact(artifact) && documentSource,
-    shouldShowViewerPath: documentSource && !!artifact.path,
+    shouldShowDocumentChrome: documentSource || document,
+    shouldShowLineCount:
+      !document && !isBookmarkArtifact(artifact) && documentSource,
+    shouldShowViewerPath: (documentSource || document) && !!artifact.path,
   }
 }
 
@@ -251,16 +295,21 @@ export const artifactActionCapabilities = (
   const displayKind = artifactDisplayKind(artifact, options)
   const sourceKind = artifactSourceKind(artifact, options)
   const markdownSource = sourceKind === "markdown"
-  const textSource = markdownSource || sourceKind === "html"
+  const csvSource = sourceKind === "csv"
+  const textSource = markdownSource || sourceKind === "html" || csvSource
   const image = displayKind === "image"
+  const document = displayKind === "document"
 
   return {
-    canReadContent: textSource,
-    canEdit: textSource && artifact.editable,
+    canReadContent: textSource || document,
+    canEdit: document || (textSource && artifact.editable),
     canCopy: textSource,
     canDownloadMarkdown: markdownSource,
     canDownloadPdf: markdownSource,
-    canPublish: textSource || image,
+    canDownloadCsv: csvSource,
+    // Publishable source kinds: markdown, HTML, image, and CSV. The share flow
+    // renders CSV server-side as an HTML table (phase 3 of #1885).
+    canPublish: markdownSource || sourceKind === "html" || image || csvSource,
   }
 }
 

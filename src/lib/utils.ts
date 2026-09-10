@@ -6,6 +6,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   aac: "audio/aac",
   avif: "image/avif",
   bmp: "image/bmp",
+  csv: "text/csv",
   flac: "audio/flac",
   gif: "image/gif",
   heic: "image/heic",
@@ -21,6 +22,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   ogg: "audio/ogg",
   opus: "audio/opus",
   pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   png: "image/png",
   tif: "image/tiff",
   tiff: "image/tiff",
@@ -70,9 +72,21 @@ export function isPDFFile(file: File): boolean {
   return getEffectiveFileType(file) === "application/pdf"
 }
 
+export function isDocxFile(file: File): boolean {
+  return (
+    getEffectiveFileType(file) ===
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+    file.name.toLowerCase().endsWith(".docx")
+  )
+}
+
 export function isMarkdownFile(file: File): boolean {
   const type = getEffectiveFileType(file)
   return type === "text/markdown" || type === "text/x-markdown"
+}
+
+export function isCsvFile(file: File): boolean {
+  return getEffectiveFileType(file) === "text/csv"
 }
 
 export function isAudioFile(file: File): boolean {

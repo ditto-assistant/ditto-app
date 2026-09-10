@@ -46,15 +46,160 @@ const makeSimulatorPartsMemory = (
   output,
 })
 
+const usageFooterRaceResponse =
+  "Hey Nick — good to hear from you again. Want another story tonight?"
+
+const usageFooterRacePart: ContentV2 = {
+  type: "token_usage",
+  content: JSON.stringify({
+    pairID: "sim-usage-footer-history",
+    model: "simulator/usage-footer-race",
+    agentTurns: 1,
+    inputTokens: 17,
+    outputTokens: 14,
+    costCredits: 23,
+    billed: true,
+    costAvailable: true,
+  }),
+}
+
+const automationProposal = {
+  kind: "automation_proposal",
+  status: "awaiting_confirmation",
+  scheduleSummary: 'Runs on schedule "0 * * * *" (UTC)',
+  implications: ["This automation will run save_artifact automatically."],
+  spec: {
+    enabled: null,
+    name: "Hourly Market Prices Tracker",
+    kgId: "",
+    description: "Fetches current market prices every hour",
+    status: "",
+    triggerType: "cron",
+    cronExpr: "0 * * * *",
+    timezone: "UTC",
+    runAt: null,
+    executionMode: "agentic",
+    goal: "Fetch market prices and append them to an artifact",
+    script: "",
+    model: "",
+    recipeId: "",
+    idempotencyKey: "",
+    concurrencyPolicy: "",
+    allowedTools: null,
+    autoApproveTools: ["save_artifact"],
+    maxCostMillicents: 0,
+    budgetMillicents: 0,
+    maxRuns: 0,
+    disableOnFailureCount: 0,
+    timeoutSeconds: 0,
+    maxToolCalls: 0,
+    maxTurns: 0,
+    startAt: null,
+    expiresAt: null,
+  },
+}
+
+const automationProposalParts: ContentV2[] = [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "sim-automation-proposal-call",
+      name: "create_automation",
+      args: "{}",
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "sim-automation-proposal-call",
+      // Persisted tool output can retain a transport wrapper around the actual
+      // proposal. This fixture guards the chat-rehydration path that previously
+      // rendered the raw payload instead of the interactive card.
+      output: JSON.stringify({ output: JSON.stringify(automationProposal) }),
+    },
+  },
+]
+
+const workflowProposal = {
+  kind: "recipe_proposal",
+  status: "awaiting_confirmation",
+  spec: {
+    name: "Morning News Digest",
+    description:
+      "Fetches the latest headlines each morning and writes a concise digest with direct links.",
+    steps: [
+      {
+        name: "Build news search plan",
+        kind: "script",
+        script: "return { query: 'morning headlines' }",
+      },
+      {
+        name: "Draft morning digest",
+        kind: "agentic",
+        goal: "Write a concise morning news digest with direct links.",
+      },
+    ],
+    edges: [],
+    inputSchema: [],
+  },
+  schedule: {
+    runMode: "cron",
+    cronExpr: "0 8 * * *",
+    timezone: "America/Chicago",
+    summary: 'Runs on schedule "0 8 * * *" (America/Chicago)',
+  },
+  stepSummary: [
+    "1. Build news search plan (script)",
+    "2. Draft morning digest (agentic)",
+  ],
+  implications: [],
+}
+
+const workflowProposalParts: ContentV2[] = [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "sim-workflow-proposal-call",
+      name: "create_workflow",
+      args: "{}",
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "sim-workflow-proposal-call",
+      output: JSON.stringify({ output: JSON.stringify(workflowProposal) }),
+    },
+  },
+]
+
 const slowImage = (name: string, variant: string) =>
   `/assets/simulator/${name}.svg?variant=${variant}`
 
 export const simulatorSessions: Session[] = [
+  ...Array.from(
+    { length: 12 },
+    (_, index): Session => ({
+      id: `sim-archived-${index + 1}`,
+      type: "chat",
+      title: `Archive Audit ${String(index + 1).padStart(2, "0")}`,
+      status: "archived",
+      pinned: false,
+      metadata: null,
+      createdAt: `2026-04-${String(index + 1).padStart(2, "0")}T12:00:00.000Z`,
+      updatedAt: `2026-04-${String(index + 1).padStart(2, "0")}T12:00:00.000Z`,
+    })
+  ),
   {
     id: "main",
     type: "chat",
     title: "Founder Ops",
     status: "active",
+    pinned: false,
     metadata: null,
     createdAt: simulatorTimestamp,
     updatedAt: simulatorTimestamp,
@@ -64,6 +209,7 @@ export const simulatorSessions: Session[] = [
     type: "chat",
     title: "Image Gallery QA",
     status: "active",
+    pinned: false,
     metadata: null,
     createdAt: "2026-04-29T19:00:00.000Z",
     updatedAt: "2026-04-30T01:10:00.000Z",
@@ -73,16 +219,341 @@ export const simulatorSessions: Session[] = [
     type: "chat",
     title: "Launch",
     status: "active",
+    pinned: false,
     metadata: null,
     createdAt: "2026-04-29T18:00:00.000Z",
     updatedAt: "2026-04-30T01:00:00.000Z",
   },
+  {
+    id: "sim-usage-footer-race",
+    type: "chat",
+    title: "Usage Footer Race QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:15:00.000Z",
+    updatedAt: "2026-04-30T01:15:00.000Z",
+  },
+  {
+    id: "sim-automation-proposal",
+    type: "chat",
+    title: "Automation Proposal QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:20:00.000Z",
+    updatedAt: "2026-04-30T01:20:00.000Z",
+  },
+  {
+    id: "sim-workflow-proposal",
+    type: "chat",
+    title: "Workflow Proposal QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:25:00.000Z",
+    updatedAt: "2026-04-30T01:25:00.000Z",
+  },
+  // Connector-backed external threads (chatconnect). These carry provider/logoKey
+  // metadata, so the sidebar groups them under a collapsible per-service folder
+  // with the brand logo — several here because the grouping only earns its keep
+  // once one service contributes more than a couple of conversations. Kept ahead
+  // of the 96 filler agents so they land on the first page of the paginated
+  // session list (a freshly synced connector is recent anyway).
+  // 12 threads: above FOLDER_AUTO_COLLAPSE_ABOVE (8), so the sidebar's
+  // size-based default renders this folder COLLAPSED — the case that matters
+  // once a real Telegram account contributes a hundred conversations.
+  ...[
+    "Ditto Execs",
+    "Ditto Board",
+    "omar peyton jared",
+    "Jared <> Ditto",
+    "Ditto <> Nomad",
+    "Nomad <> Ditto",
+    "Peyton & Seby, Omar",
+    "Ditto Team",
+    "Leadpoet <> Ditto",
+    "Desearch <> Ditto",
+    "Affine <> Ditto",
+    "Stillcore <> Ditto",
+  ].map(
+    (chat, index): Session => ({
+      id: `external:telegram-sim-${index + 1}`,
+      type: "external",
+      title: chat,
+      status: "active",
+      pinned: false,
+      metadata: {
+        source: "telegram",
+        provider: "telegram",
+        logoKey: "telegram",
+        connector: "Telegram",
+        chat,
+      },
+      createdAt: "2026-04-30T09:00:00.000Z",
+      updatedAt: `2026-04-30T1${index}:30:00.000Z`,
+    })
+  ),
+  // An external thread with NO connector origin (an MCP-saved source): stays a
+  // loose row beneath the folders, since foldering a single thread adds nothing.
+  {
+    id: "external:claude-ai-sim",
+    type: "external",
+    title: "claude.ai",
+    status: "active",
+    pinned: false,
+    metadata: { source: "claude.ai" },
+    createdAt: "2026-04-30T08:00:00.000Z",
+    updatedAt: "2026-04-30T08:30:00.000Z",
+  },
+  // An inference endpoint (the OpenAI/Anthropic-compatible gateway) with the
+  // coding-agent sessions nested under it. Three title states the sidebar must
+  // render as plain thread names: one the auto-titler has already named, one
+  // still carrying the gateway's placeholder ("<harness> <tag>"), and one
+  // written before the gateway dropped the "<slug> · " prefix — that prefix
+  // must not show, since the row already sits under its endpoint.
+  {
+    id: "external:inference-sim-ep",
+    type: "external",
+    title: "inference:endpoint-2",
+    status: "active",
+    pinned: false,
+    metadata: {
+      kind: "inference_endpoint",
+      source: "inference:endpoint-2",
+      inference: {
+        endpointId: "sim-endpoint-2",
+        slug: "endpoint-2",
+        model: "openai/gpt-5.6-luna",
+        session: "",
+      },
+    },
+    threadKind: "main",
+    createdAt: "2026-04-30T07:00:00.000Z",
+    updatedAt: "2026-04-30T09:45:00.000Z",
+  },
+  ...(
+    [
+      [
+        "named",
+        "Fix the login redirect loop",
+        "9e9a93c3",
+        "claude-code",
+        "09:45",
+      ],
+      ["placeholder", "codex 5282a1f0", "5282a1f0", "codex", "09:20"],
+      [
+        "legacy",
+        "endpoint-2 · claude-code 0badf00d",
+        "0badf00d",
+        "claude-code",
+        "08:50",
+      ],
+    ] as const
+  ).map(
+    ([key, title, tag, harness, time]): Session => ({
+      id: `external:inference-sim-${key}`,
+      type: "external",
+      title,
+      status: "active",
+      pinned: false,
+      metadata: {
+        kind: "inference_endpoint",
+        source: "inference:endpoint-2",
+        inference: {
+          endpointId: "sim-endpoint-2",
+          slug: "endpoint-2",
+          model: "openai/gpt-5.6-luna",
+          session: `${tag}-8886-4f4e-9462-ca5a0978cc5b`,
+          harness,
+          parentThreadId: "external:inference-sim-ep",
+        },
+      },
+      agentId: "external:inference-sim-ep",
+      threadKind: "normal",
+      createdAt: "2026-04-30T07:30:00.000Z",
+      updatedAt: `2026-04-30T${time}:00.000Z`,
+    })
+  ),
+  ...Array.from(
+    { length: 96 },
+    (_, index): Session => ({
+      id: `sim-sidebar-agent-${index + 1}`,
+      type: "chat",
+      title: `Sidebar Agent ${String(index + 1).padStart(2, "0")}`,
+      status: "active",
+      pinned: false,
+      metadata: null,
+      createdAt: `2026-04-${String(28 - Math.floor(index / 12)).padStart(2, "0")}T12:00:00.000Z`,
+      updatedAt: `2026-04-${String(28 - Math.floor(index / 12)).padStart(2, "0")}T12:${String(index % 60).padStart(2, "0")}:00.000Z`,
+    })
+  ),
 ]
 
 export const simulatorConversationsBySession = new Map<string, Memory[]>([
   [
+    "external:inference-sim-named",
+    [
+      {
+        ...makeSimulatorMemory(
+          "sim-inference-turn",
+          "Find and fix the login redirect loop, then run the tests.",
+          "The redirect now preserves the destination. All 12 authentication tests passed.",
+          "2026-04-30T09:45:00.000Z"
+        ),
+        sourceContext: JSON.stringify({
+          v: 1,
+          kind: "tool_round",
+          model: "Claude Sonnet",
+          requestedModel: "claude-sonnet",
+          api: "anthropic",
+          traceId: "sim-trace-1",
+          sessionId: "sim-session-1",
+        }),
+        output: [
+          makeText("I’ll inspect the login callback and its tests."),
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: "read-1",
+              name: "Read",
+              args: '{"file_path":"src/auth/callback.ts"}',
+            },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: "read-1",
+              output:
+                "The callback redirects before the authentication state is ready.",
+            },
+          },
+          makeText(
+            "The callback runs before the session is ready. I’ll wait for authentication before redirecting."
+          ),
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: "test-1",
+              name: "Bash",
+              args: '{"command":"bun test auth"}',
+            },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: { id: "test-1", output: "12 tests passed" },
+          },
+          ...Array.from({ length: 998 }, (_, index): ContentV2[] => [
+            {
+              type: "tool_call",
+              content: "",
+              toolCall: {
+                id: `perf-${index}`,
+                name: index % 2 ? "Read" : "Bash",
+                args: JSON.stringify({ command: `inspect fixture ${index}` }),
+              },
+            },
+            {
+              type: "tool_result",
+              content: "",
+              toolCallResponse: {
+                id: `perf-${index}`,
+                output:
+                  `Fixture ${index} completed.\n` +
+                  "Bounded trace result.\n".repeat(100),
+              },
+            },
+          ]).flat(),
+          makeText(
+            "The redirect now preserves the destination. All 12 authentication tests passed."
+          ),
+        ],
+      },
+      {
+        ...makeSimulatorMemory(
+          "sim-inference-aside",
+          "Generate a short session title",
+          "Fix login redirect loop",
+          "2026-04-30T09:46:00.000Z"
+        ),
+        sourceContext: JSON.stringify({
+          v: 1,
+          kind: "aside",
+          model: "Claude Haiku",
+          api: "anthropic",
+          traceId: "sim-trace-2",
+          sessionId: "sim-session-1",
+        }),
+      },
+    ],
+  ],
+  [
+    "sim-workflow-proposal",
+    [
+      makeSimulatorPartsMemory(
+        "sim-workflow-proposal-memory",
+        [
+          makeText(
+            "Create a morning news digest workflow that runs every day at 8 AM Central."
+          ),
+        ],
+        workflowProposalParts,
+        "2026-04-30T01:25:00.000Z"
+      ),
+    ],
+  ],
+  [
+    "sim-automation-proposal",
+    [
+      makeSimulatorPartsMemory(
+        "sim-automation-proposal-memory",
+        [
+          makeText(
+            "Every hour, fetch market prices and append them to my artifact."
+          ),
+        ],
+        automationProposalParts,
+        "2026-04-30T01:20:00.000Z"
+      ),
+    ],
+  ],
+  [
+    "sim-usage-footer-race",
+    [
+      makeSimulatorPartsMemory(
+        "sim-usage-footer-history",
+        [makeText("Show the persisted usage footer race fixture.")],
+        [makeText(usageFooterRaceResponse), usageFooterRacePart],
+        "2026-04-30T01:15:00.000Z"
+      ),
+    ],
+  ],
+  [
     "main",
     [
+      // Agent-saved memory (MCP save_memory): the backend stamps agentSaved on
+      // the v2 conversations feed — exercises the provenance banner on the
+      // user bubble. Items are newest-first, so this renders at the bottom of
+      // the feed.
+      {
+        id: "sim-main-mcp-memory",
+        score: 1,
+        timestamp: new Date("2026-04-30T00:40:00.000Z"),
+        vector_distance: 0.82,
+        depth: 0,
+        source: "claude-code",
+        agentSaved: true,
+        input: [
+          makeText(
+            "Completed hourly GitHub triage for backend and ditto-app. No major newly opened issues; sent a digest covering high-impact stale and blocker issues."
+          ),
+        ],
+        output: [],
+      },
       makeSimulatorMemory(
         "sim-main-1",
         "Can you turn the Drive access research into a decision memo for tomorrow?",
@@ -256,10 +727,18 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
   ],
 ])
 
-export const listSimulatorSessions = () => ({
-  items: simulatorSessions.filter((session) => session.status === "active"),
-  nextCursor: "",
-})
+export const listSimulatorSessions = (params = new URLSearchParams()) => {
+  const status = params.get("status") ?? "active"
+  const limit = Math.max(Number(params.get("limit") ?? "50") || 50, 1)
+  const cursor = Math.max(Number(params.get("cursor") ?? "0") || 0, 0)
+  const items = simulatorSessions.filter((session) => session.status === status)
+  const pageItems = items.slice(cursor, cursor + limit)
+  const nextCursor =
+    cursor + pageItems.length < items.length
+      ? String(cursor + pageItems.length)
+      : ""
+  return { items: pageItems, nextCursor }
+}
 
 export const createSimulatorSession = (params: {
   title?: string
@@ -271,6 +750,7 @@ export const createSimulatorSession = (params: {
     type: "chat",
     title: params.title || "Untitled Agent",
     status: "active",
+    pinned: false,
     metadata: null,
     createdAt: now,
     updatedAt: now,
@@ -316,6 +796,19 @@ export const listSimulatorConversations = (
       ? String(cursor + pageItems.length)
       : ""
   return { items: pageItems, nextCursor }
+}
+
+export const deleteSimulatorConversation = (pairID: string) => {
+  for (const [sessionID, conversations] of simulatorConversationsBySession) {
+    const next = conversations.filter(
+      (conversation) => conversation.id !== pairID
+    )
+    if (next.length === conversations.length) continue
+    simulatorConversationsBySession.set(sessionID, next)
+    updateSimulatorSession(sessionID, {})
+    return true
+  }
+  return false
 }
 
 export const addSimulatorConversation = (
