@@ -1392,7 +1392,11 @@ async function runSettingsFriendsQueryStability(page: Page) {
 
 async function runSettingsUsageQueryStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("usage"))
-  const panel = page.locator(".settings-surface-scroll")
+  // Usage nests the whole settings surface inside its own `.v2-usage-page`
+  // scroller, which leaves `.settings-surface-scroll` inert at full content
+  // height. The page element is an ancestor, so it still holds every control
+  // this scenario drives — it is just the one that actually scrolls.
+  const panel = page.locator(".v2-usage-page")
   await panel.getByText("API Keys", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
@@ -5396,8 +5400,12 @@ async function runSettingsWorkflowsResetPreservesRows(page: Page) {
   await page.evaluate(() =>
     window.__dittoSimulator!.openSettingsTab("workflows")
   )
+  // Inside Settings the surface's own scroller is deliberately neutralised
+  // (v2.css: "Settings owns the only vertical scroller") because nesting it
+  // here would create two competing scroll containers. Measure the scroller
+  // the user actually scrolls, not the inert inner element.
   const panel = page.locator(
-    '[data-main-surface="workflows"] .native-bottom-reachability-scroll'
+    '.settings-surface-scroll[data-settings-tab="workflows"]'
   )
   await panel.waitFor({ state: "visible", timeout: 30_000 })
   const row = panel.getByRole("button", {
@@ -5699,7 +5707,11 @@ async function runSettingsCodeModeResetPreservesCatalog(page: Page) {
     window.__dittoSimulator!.openSettingsTab("code-mode")
   )
   const surface = page.locator('[data-main-surface="code-mode"]')
-  const scroller = surface.locator(".native-bottom-reachability-scroll")
+  // See the Workflows scenario: within Settings the inner scroller is
+  // intentionally inert, so the settings surface owns the scroll position.
+  const scroller = page.locator(
+    '.settings-surface-scroll[data-settings-tab="code-mode"]'
+  )
   await scroller.waitFor({ state: "visible", timeout: 30_000 })
   const signature = surface.getByText("tools.simulator_tool_70({ … })", {
     exact: true,
