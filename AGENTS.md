@@ -45,6 +45,9 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
 - Fix linting: `bun run lint:fix` (oxlint --fix)
 - Format: `bun run format` (oxfmt)
 - Format check: `bun run format:check` (oxfmt --check)
+- Typecheck: `bun run typecheck` (tsgo). Covers `src/` **and** `scripts/`
+  (including `scripts/tests/`), so a bun script with a missing import or wrong
+  signature fails CI instead of throwing at runtime.
 - Create release notes: Use the `/release-notes` slash command
 
 ## PR Preview Backend Pinning
