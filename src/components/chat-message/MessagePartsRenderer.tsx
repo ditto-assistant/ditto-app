@@ -1980,8 +1980,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const runErr =
             typeof parsedOutput?.error === "string" ? parsedOutput.error : ""
           // A script that drove the remote browser gets the same card a direct
-          // browser tool call does; the envelope stays below it.
-          const runBrowserSession = findBrowserSessionInToolResult(ret)
+          // browser tool call does; the envelope stays below it. Search the
+          // whole envelope, not just `return`: a script that replied with only
+          // a page title leaves the session in the backend's `browser` field
+          // (ditto-assistant/backend#2659).
+          const runBrowserSession = findBrowserSessionInToolResult(parsedOutput)
           const getRunOpen = () => collapsedStates()[toolResultKey] ?? true
           return (
             <div class="space-y-3">

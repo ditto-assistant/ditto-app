@@ -155,7 +155,9 @@ export default function BrowserSurface() {
 
   const windowStyle = (): JSX.CSSProperties => {
     const shadow = { "box-shadow": WINDOW_SHADOW }
-    if (maximized()) {
+    // Minimized wins: maximizing and then minimizing used to leave a full-bleed
+    // empty shell, because the maximized inset ignored the collapse.
+    if (maximized() && !minimized()) {
       return { ...shadow, inset: "1rem", width: "auto", height: "auto" }
     }
     const current = position()
@@ -175,7 +177,16 @@ export default function BrowserSurface() {
   const startDrag: JSX.EventHandlerUnion<HTMLDivElement, PointerEvent> = (
     event
   ) => {
-    if (maximized() || (event.target as HTMLElement).closest("button")) return
+    const target = event.target as HTMLElement
+    // The tab strip lives inside the drag rail now, so dragging its scrollable
+    // empty space would move the window instead of scrolling the tabs.
+    if (
+      maximized() ||
+      target.closest("button") ||
+      target.closest('[role="tablist"]')
+    ) {
+      return
+    }
     const windowElement = event.currentTarget.parentElement
     if (!windowElement) return
     const bounds = windowElement.getBoundingClientRect()
@@ -299,7 +310,7 @@ export default function BrowserSurface() {
       </div>
 
       <Show when={!minimized() && disconnected()}>
-        <div class="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 bg-destructive/5 px-3 py-1.5 text-xs">
+        <div class="flex shrink-0 items-center justify-between gap-3 bg-destructive/5 px-3 py-1.5 text-xs">
           <span>The live view disconnected. Your session is saved.</span>
           <Button variant="outline" size="sm" class="h-7" onClick={retry}>
             Reconnect

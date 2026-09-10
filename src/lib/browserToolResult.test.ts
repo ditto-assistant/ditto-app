@@ -89,6 +89,19 @@ describe("findBrowserSessionInToolResult", () => {
     ).toEqual(session)
   })
 
+  it("keeps walking past a wrapper that has no view of its own", () => {
+    // The outer object parses as a session but has nothing to open; the live
+    // one underneath it must still win.
+    expect(
+      findBrowserSessionInToolResult({
+        id: "outer",
+        viewUrl: "",
+        page: { title: "", url: "" },
+        browser: session,
+      })
+    ).toEqual(session)
+  })
+
   it("ignores a run that produced no session", () => {
     expect(
       findBrowserSessionInToolResult(

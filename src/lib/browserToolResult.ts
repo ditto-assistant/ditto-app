@@ -62,8 +62,10 @@ export function findBrowserSessionInToolResult(
   }
   if (typeof value !== "object") return null
 
+  // A session with a view URL is the answer. One without is not: keep walking,
+  // since a viewless wrapper can still hold the live session underneath it.
   const session = parseBrowserToolResult(value)
-  if (session) return session.viewUrl ? session : null
+  if (session?.viewUrl) return session
 
   for (const child of Object.values(value)) {
     const found = findBrowserSessionInToolResult(child, depth + 1)
