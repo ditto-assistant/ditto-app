@@ -91,6 +91,41 @@ describe("probePreviewDNS", () => {
     expect(describePreviewDNS(verdict)).not.toMatch(/not published/)
   })
 
+  // The path production actually takes: resolveAuthoritatively RETURNS an empty
+  // array for a name the authority does not have — it only throws when the
+  // question could not be put. A test that makes the dep throw ENOTFOUND
+  // exercises a contract the real dep never produces, and left the gate's
+  // headline verdict unpinned.
+  it("calls it absent when the authority answers with no records", async () => {
+    const d = deps({ authoritative: vi.fn(async () => []) })
+    const verdict = await probePreviewDNS(
+      "https://be-9-api.heyditto.ai",
+      d,
+      25_000
+    )
+    expect(verdict).toEqual({ kind: "absent", host: "be-9-api.heyditto.ai" })
+    expect(describePreviewDNS(verdict)).toMatch(/not published/)
+  })
+
+  // The authority having shown us the record is a fact that stands; a blip on
+  // the last poll must not downgrade it to "we could not tell".
+  it("keeps an authoritative sighting once it has one", async () => {
+    let calls = 0
+    const d = deps({
+      authoritative: vi.fn(async () => {
+        calls += 1
+        if (calls === 1) return ["104.21.71.156"]
+        throw code("ESERVFAIL")
+      }),
+    })
+    const verdict = await probePreviewDNS(
+      "https://be-2651-api.heyditto.ai",
+      d,
+      25_000
+    )
+    expect(verdict.kind).toBe("stale-cache")
+  })
+
   // The opposite case: the authority itself says no such name.
   it("calls it absent when the authority also says NXDOMAIN", async () => {
     const d = deps({

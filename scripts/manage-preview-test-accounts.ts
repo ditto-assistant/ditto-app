@@ -49,7 +49,13 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs"
-import { lookup, resolve4, resolveNs, Resolver } from "node:dns/promises"
+import {
+  lookup,
+  resolve4,
+  resolve6,
+  resolveNs,
+  Resolver,
+} from "node:dns/promises"
 import { homedir, userInfo } from "node:os"
 import { dirname, join } from "node:path"
 import { describePreviewDNS, probePreviewDNS } from "../src/lib/previewDNS"
@@ -230,21 +236,52 @@ function log(message: string) {
  */
 async function resolveAuthoritatively(host: string): Promise<string[]> {
   const labels = host.replace(/\.$/, "").split(".")
-  const zone = labels.slice(-2).join(".")
-  const nameservers = await resolveNs(zone)
+  // Walk up to the first zone that actually has nameservers, rather than
+  // assuming the last two labels are one. `slice(-2)` alone asks the registry
+  // servers for a multi-label suffix (co.uk) or a delegated subzone, and c-ares
+  // reports their referral as ENOTFOUND — which this function would then hand
+  // back as an authoritative "no such name". Confidently wrong is the one
+  // outcome this whole path exists to avoid.
+  let nameservers: string[] = []
+  // Most specific FIRST: the zone holding the record is the longest suffix that
+  // has nameservers. Walking from the two-label suffix upward finds co.uk (a
+  // registry) before bbc.co.uk, and a registry answers a referral, which
+  // c-ares reports as ENOTFOUND — a confident false "not published".
+  for (let i = 1; i <= labels.length - 2; i++) {
+    try {
+      const found = await resolveNs(labels.slice(i).join("."))
+      if (found.length > 0) {
+        nameservers = found
+        break
+      }
+    } catch {
+      // Not a zone cut; try one label up.
+    }
+  }
+  if (nameservers.length === 0)
+    throw Object.assign(new Error("no authoritative nameservers for " + host), {
+      code: "ESERVFAIL",
+    })
   const addresses: string[] = []
   for (const ns of nameservers) {
-    try {
-      addresses.push(...(await resolve4(ns)))
-    } catch {
-      // Try the next nameserver; one unreachable NS is not an answer.
+    // A and AAAA: collecting only A would strand an IPv6-only runner, the same
+    // family blindness this function fixes for the target host.
+    for (const lookup of [resolve4(ns), resolve6(ns)]) {
+      try {
+        addresses.push(...(await lookup))
+      } catch {
+        // One unreachable nameserver is not an answer; try the next.
+      }
     }
   }
   if (addresses.length === 0)
     throw Object.assign(new Error("no authoritative nameserver addresses"), {
       code: "ESERVFAIL",
     })
-  const resolver = new Resolver()
+  // Bounded explicitly: c-ares defaults let a set of unreachable servers burn
+  // over a minute per probe, which would blow the caller's whole budget in two
+  // polls and make its timeout meaningless.
+  const resolver = new Resolver({ timeout: 3_000, tries: 2 })
   resolver.setServers(addresses)
   const found: string[] = []
   const errors: string[] = []
@@ -255,18 +292,37 @@ async function resolveAuthoritatively(host: string): Promise<string[]> {
       errors.push((cause as NodeJS.ErrnoException).code ?? String(cause))
     }
   }
-  // Both families answering NOTFOUND is a real negative answer from the
-  // authority. Anything else means the question could not be put.
-  if (
-    found.length === 0 &&
-    errors.some((code) => code !== "ENOTFOUND" && code !== "ENODATA")
+  // ENOTFOUND/ENODATA from the authority is a real negative answer. Anything
+  // else means the question could not be put — and the code reported has to be
+  // THAT one, not whichever family happened to answer first: reporting a benign
+  // ENOTFOUND when the other family failed to ask turns "we do not know" into a
+  // confident "not published".
+  const blocking = errors.find(
+    (code) => code !== "ENOTFOUND" && code !== "ENODATA"
   )
-    throw Object.assign(new Error(errors.join("/")), { code: errors[0] })
+  if (found.length === 0 && blocking !== undefined)
+    throw Object.assign(new Error(errors.join("/")), { code: blocking })
   return found
 }
 
 /** The gate: diagnose, report, and let the caller carry on either way. */
 async function awaitPreviewDNS(apiURL: string) {
+  try {
+    await diagnosePreviewDNS(apiURL)
+  } catch (cause) {
+    // A diagnostic must never be the thing that fails the job. getaddrinfo can
+    // surface codes outside the retryable set (EAI_FAIL, EAI_SYSTEM), and
+    // letting one escape would kill seed() before the sticky comment — the
+    // exact regression this gate was written to remove.
+    log(
+      "preview-accounts: DNS pre-check could not run (" +
+        String(cause) +
+        "); continuing"
+    )
+  }
+}
+
+async function diagnosePreviewDNS(apiURL: string) {
   const verdict = await probePreviewDNS(apiURL, {
     lookup: (host) => lookup(host),
     authoritative: resolveAuthoritatively,

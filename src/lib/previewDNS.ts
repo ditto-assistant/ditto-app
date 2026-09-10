@@ -115,11 +115,15 @@ export async function probePreviewDNS(
       if (!RETRYABLE.has(code)) throw cause
     }
     try {
-      authoritativeAddresses = await deps.authoritative(host)
+      const answer = await deps.authoritative(host)
+      // Once the authority has shown us the record, that fact stands: a
+      // transient failure on the LAST of ~24 polls must not downgrade a known
+      // stale-cache to "we could not tell".
+      if (answer.length > 0) authoritativeAddresses = answer
       authoritativeError = ""
       probed = true
     } catch (cause) {
-      authoritativeAddresses = []
+      // Deliberately NOT clearing authoritativeAddresses: a sighting stands.
       authoritativeError =
         (cause as NodeJS.ErrnoException).code ?? String(cause)
       // Only a real negative answer counts as having asked. ENOTFOUND/ENODATA
