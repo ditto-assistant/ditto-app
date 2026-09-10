@@ -113,12 +113,18 @@ async function reauthenticate(user: User, input: ReauthInput): Promise<void> {
 }
 
 /**
- * Runs a credential operation, re-authenticating once if Firebase asks for a
- * recent login.
+ * Runs a credential operation, re-authenticating first or on demand.
  *
- * The reauth credential is resolved lazily: a password user has already typed
- * their password into the form, so nothing extra is shown, while an OAuth-only
- * user is prompted for a provider round-trip only when it is actually needed.
+ * A user who HAS a password is re-authenticated **before** the operation, every
+ * time. `updatePassword` and `verifyBeforeUpdateEmail` do not take the old
+ * password and succeed on their own inside Firebase's recent-login window, so
+ * checking only when Firebase complains left the "Current password" field
+ * decorative: a wrong value in it was ignored and the change went through
+ * anyway. Verified against the preview — the field must mean what it says, and
+ * a live session must not be enough to rotate a password.
+ *
+ * An OAuth-only user has no password to check and no field to fill, so their
+ * provider round-trip stays lazy: it happens only if Firebase asks.
  */
 export async function withReauth<T>(
   op: (user: User) => Promise<T>,
@@ -128,32 +134,30 @@ export async function withReauth<T>(
   const accountID = getActiveAccountID()
   const { uid } = user
 
+  const assertSameAccount = (): User => {
+    const current = getActiveAuth().currentUser
+    // The account can be switched while a popup or native flow is open. Acting
+    // on the stale user here would mutate the wrong account's credentials.
+    if (!current || current.uid !== uid || getActiveAccountID() !== accountID) {
+      throw new ActiveAccountChangedError()
+    }
+    return current
+  }
+
+  if (describeProviders(user).hasPassword) {
+    const input = await resolveReauth()
+    await reauthenticate(assertSameAccount(), input)
+    return await op(assertSameAccount())
+  }
+
   try {
     return await op(user)
   } catch (error) {
     if (firebaseErrorCode(error) !== "auth/requires-recent-login") throw error
 
     const input = await resolveReauth()
-
-    // The account can be switched while a popup or native flow is open. Acting
-    // on the stale user here would mutate the wrong account's credentials.
-    const current = getActiveAuth().currentUser
-    if (!current || current.uid !== uid || getActiveAccountID() !== accountID) {
-      throw new ActiveAccountChangedError()
-    }
-
-    await reauthenticate(current, input)
-
-    const afterReauth = getActiveAuth().currentUser
-    if (
-      !afterReauth ||
-      afterReauth.uid !== uid ||
-      getActiveAccountID() !== accountID
-    ) {
-      throw new ActiveAccountChangedError()
-    }
-
-    return await op(afterReauth)
+    await reauthenticate(assertSameAccount(), input)
+    return await op(assertSameAccount())
   }
 }
 

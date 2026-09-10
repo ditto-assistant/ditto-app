@@ -301,6 +301,7 @@ export const SignInSecuritySection: Component<{
                   }
                   autoComplete="current-password"
                   disabled={busy()}
+                  required
                   describedBy={formError() ? "credential-error" : undefined}
                 />
               </Show>

@@ -232,19 +232,67 @@ describe("changeEmail", () => {
 })
 
 describe("withReauth", () => {
-  it("does not re-authenticate when the operation succeeds", async () => {
-    signIn()
+  // A user who HAS a password is verified BEFORE the operation, every time.
+  // updatePassword/verifyBeforeUpdateEmail take no old password and succeed on
+  // their own inside Firebase's recent-login window, so checking only when
+  // Firebase complains left the "Current password" field decorative — a wrong
+  // value was ignored and the change went through. Confirmed on the preview.
+  it("verifies a password user before the operation, not only on demand", async () => {
+    const user = signIn({ providers: ["password"] })
     const resolveReauth = vi.fn(withPassword)
+    const op = vi.fn(async () => "done")
+
+    await expect(withReauth(op, resolveReauth)).resolves.toBe("done")
+    expect(resolveReauth).toHaveBeenCalledOnce()
+    expect(mocks.reauthenticateWithCredential).toHaveBeenCalledExactlyOnceWith(
+      user,
+      { kind: "email", email: "old@example.com", password: "current-pw" }
+    )
+    expect(op).toHaveBeenCalledOnce()
+  })
+
+  it("does not run the operation when the current password is wrong", async () => {
+    signIn({ providers: ["password"] })
+    const op = vi.fn(async () => "done")
+    mocks.reauthenticateWithCredential.mockRejectedValueOnce(
+      codedError("auth/invalid-credential")
+    )
+
+    await expect(withReauth(op, withPassword)).rejects.toMatchObject({
+      code: "auth/invalid-credential",
+    })
+    expect(op).not.toHaveBeenCalled()
+  })
+
+  it("refuses a password user who supplied no current password", async () => {
+    signIn({ providers: ["password"] })
+    const op = vi.fn(async () => "done")
+
+    await expect(
+      withReauth(op, async () => {
+        throw codedError("auth/missing-password")
+      })
+    ).rejects.toMatchObject({ code: "auth/missing-password" })
+    expect(op).not.toHaveBeenCalled()
+    expect(mocks.reauthenticateWithCredential).not.toHaveBeenCalled()
+  })
+
+  it("keeps an OAuth-only user's provider round-trip lazy", async () => {
+    // Nothing to verify and no field to fill, so do not force a popup when
+    // Firebase has not asked for one.
+    signIn({ providers: ["google.com"] })
+    const resolveReauth = vi.fn(withGoogle)
 
     await expect(withReauth(async () => "done", resolveReauth)).resolves.toBe(
       "done"
     )
     expect(resolveReauth).not.toHaveBeenCalled()
+    expect(mocks.reauthenticateWithPopup).not.toHaveBeenCalled()
   })
 
-  it("re-authenticates once and retries the operation exactly once", async () => {
-    const user = signIn()
-    const resolveReauth = vi.fn(withPassword)
+  it("re-authenticates an OAuth user on demand and retries exactly once", async () => {
+    const user = signIn({ providers: ["google.com"] })
+    const resolveReauth = vi.fn(withGoogle)
     const op = vi
       .fn()
       .mockRejectedValueOnce(codedError("auth/requires-recent-login"))
@@ -253,31 +301,25 @@ describe("withReauth", () => {
     await expect(withReauth(op, resolveReauth)).resolves.toBe("done")
     expect(resolveReauth).toHaveBeenCalledOnce()
     expect(op).toHaveBeenCalledTimes(2)
-    expect(mocks.emailCredential).toHaveBeenCalledExactlyOnceWith(
-      "old@example.com",
-      "current-pw"
-    )
-    expect(mocks.reauthenticateWithCredential).toHaveBeenCalledExactlyOnceWith(
-      user,
-      { kind: "email", email: "old@example.com", password: "current-pw" }
-    )
+    expect(mocks.reauthenticateWithPopup).toHaveBeenCalledOnce()
+    expect(mocks.reauthenticateWithPopup.mock.calls[0]?.[0]).toBe(user)
   })
 
   it("surfaces a second failure instead of looping", async () => {
-    signIn()
+    signIn({ providers: ["google.com"] })
     const op = vi
       .fn()
       .mockRejectedValue(codedError("auth/requires-recent-login"))
 
-    await expect(withReauth(op, withPassword)).rejects.toMatchObject({
+    await expect(withReauth(op, withGoogle)).rejects.toMatchObject({
       code: "auth/requires-recent-login",
     })
     expect(op).toHaveBeenCalledTimes(2)
   })
 
-  it("propagates any other error without re-authenticating", async () => {
-    signIn()
-    const resolveReauth = vi.fn(withPassword)
+  it("propagates an unrelated error without re-authenticating", async () => {
+    signIn({ providers: ["google.com"] })
+    const resolveReauth = vi.fn(withGoogle)
     const op = vi
       .fn()
       .mockRejectedValue(codedError("auth/email-already-in-use"))
@@ -290,7 +332,7 @@ describe("withReauth", () => {
   })
 
   it("propagates a cancelled reauth prompt", async () => {
-    signIn()
+    signIn({ providers: ["google.com"] })
     const op = vi
       .fn()
       .mockRejectedValue(codedError("auth/requires-recent-login"))
@@ -301,20 +343,6 @@ describe("withReauth", () => {
       })
     ).rejects.toBeInstanceOf(ReauthCancelledError)
     expect(op).toHaveBeenCalledOnce()
-  })
-
-  it("uses a popup to re-authenticate an OAuth user on the web", async () => {
-    const user = signIn({ providers: ["google.com"] })
-    const op = vi
-      .fn()
-      .mockRejectedValueOnce(codedError("auth/requires-recent-login"))
-      .mockResolvedValueOnce("done")
-
-    await expect(withReauth(op, withGoogle)).resolves.toBe("done")
-    expect(mocks.reauthenticateWithPopup).toHaveBeenCalledOnce()
-    expect(mocks.reauthenticateWithPopup.mock.calls[0]?.[0]).toBe(user)
-    expect(mocks.reauthenticateWithCredential).not.toHaveBeenCalled()
-    expect(mocks.nativeSignOut).not.toHaveBeenCalled()
   })
 
   it("bridges a native credential and resets the shared plugin session", async () => {
@@ -350,27 +378,23 @@ describe("withReauth", () => {
     expect(mocks.nativeSignOut).toHaveBeenCalledTimes(2)
   })
 
-  it("aborts without retrying when the signed-in user changed", async () => {
-    signIn({ uid: "uid-1" })
-    const op = vi
-      .fn()
-      .mockRejectedValue(codedError("auth/requires-recent-login"))
+  it("aborts without acting when the signed-in user changed", async () => {
+    signIn({ uid: "uid-1", providers: ["password"] })
+    const op = vi.fn(async () => "done")
 
     await expect(
       withReauth(op, async () => {
-        signIn({ uid: "uid-2" })
+        signIn({ uid: "uid-2", providers: ["password"] })
         return { kind: "password", password: "current-pw" }
       })
     ).rejects.toBeInstanceOf(ActiveAccountChangedError)
-    expect(op).toHaveBeenCalledOnce()
+    expect(op).not.toHaveBeenCalled()
     expect(mocks.reauthenticateWithCredential).not.toHaveBeenCalled()
   })
 
-  it("aborts without retrying when the active account slot changed", async () => {
-    signIn({ uid: "uid-1" })
-    const op = vi
-      .fn()
-      .mockRejectedValue(codedError("auth/requires-recent-login"))
+  it("aborts without acting when the active account slot changed", async () => {
+    signIn({ uid: "uid-1", providers: ["password"] })
+    const op = vi.fn(async () => "done")
 
     await expect(
       withReauth(op, async () => {
@@ -378,15 +402,12 @@ describe("withReauth", () => {
         return { kind: "password", password: "current-pw" }
       })
     ).rejects.toBeInstanceOf(ActiveAccountChangedError)
-    expect(op).toHaveBeenCalledOnce()
-    expect(mocks.reauthenticateWithCredential).not.toHaveBeenCalled()
+    expect(op).not.toHaveBeenCalled()
   })
 
   it("aborts when the user signs out during the reauth prompt", async () => {
-    signIn({ uid: "uid-1" })
-    const op = vi
-      .fn()
-      .mockRejectedValue(codedError("auth/requires-recent-login"))
+    signIn({ uid: "uid-1", providers: ["password"] })
+    const op = vi.fn(async () => "done")
 
     await expect(
       withReauth(op, async () => {
@@ -394,7 +415,7 @@ describe("withReauth", () => {
         return { kind: "password", password: "current-pw" }
       })
     ).rejects.toBeInstanceOf(ActiveAccountChangedError)
-    expect(op).toHaveBeenCalledOnce()
+    expect(op).not.toHaveBeenCalled()
   })
 
   it("fails when nobody is signed in", async () => {
@@ -520,6 +541,87 @@ describe("isCancelledCredentialError", () => {
       expect(isCancelledCredentialError(codedError(code))).toBe(false)
     }
   )
+})
+
+describe("credential redaction", () => {
+  const SECRET = "sup3r-secret-password"
+
+  it.each([
+    "auth/invalid-credential",
+    "auth/weak-password",
+    "auth/email-already-in-use",
+    "auth/too-many-requests",
+    "auth/some-unmapped-code",
+  ])("never echoes the attempted password for %s", (code) => {
+    // Messages come from a fixed catalogue and interpolate nothing, so a
+    // credential cannot reach a toast, an inline error or a log line.
+    const message = mapCredentialError(
+      Object.assign(new Error(`request failed for ${SECRET}`), { code })
+    )
+    expect(message).not.toContain(SECRET)
+  })
+
+  it("never echoes a rejected email address", () => {
+    const message = mapCredentialError(
+      Object.assign(new Error("nope"), {
+        code: "auth/email-already-in-use",
+        customData: { email: "victim@example.com" },
+      })
+    )
+    expect(message).not.toContain("victim@example.com")
+  })
+
+  it("does not put the new password in the rejection when there is no email", async () => {
+    signIn({ providers: ["twitter.com"], email: null })
+
+    await expect(createPassword(SECRET, withGoogle)).rejects.toThrow(
+      expect.objectContaining({
+        message: expect.not.stringContaining(SECRET),
+      })
+    )
+  })
+
+  it("does not put the requested address in an empty-email rejection", async () => {
+    signIn({ providers: ["password"] })
+    await expect(changeEmail("   ", withPassword)).rejects.toThrow(
+      /email address is required/i
+    )
+  })
+})
+
+describe("credential lifecycle", () => {
+  it("reports both providers once a password is linked", async () => {
+    signIn({ providers: ["google.com"] })
+    expect(describeProviders(mocks.state.currentUser as never)).toMatchObject({
+      hasPassword: false,
+      canSetPassword: true,
+    })
+
+    mocks.linkWithCredential.mockImplementation(async () => {
+      signIn({ providers: ["google.com", "password"] })
+      return {}
+    })
+    await createPassword("new-password", withGoogle)
+
+    expect(describeProviders(mocks.state.currentUser as never)).toMatchObject({
+      hasPassword: true,
+      federated: ["google.com"],
+      canSetPassword: false,
+    })
+  })
+
+  it("starts verifying the current password once one exists", async () => {
+    // Before linking, an OAuth-only user is not asked for a password. After
+    // linking they have one, so every later change must prove it.
+    signIn({ providers: ["google.com", "password"] })
+    const resolveReauth = vi.fn(withPassword)
+
+    await changePassword("another-password", resolveReauth)
+
+    expect(resolveReauth).toHaveBeenCalledOnce()
+    expect(mocks.reauthenticateWithCredential).toHaveBeenCalledOnce()
+    expect(mocks.updatePassword).toHaveBeenCalledOnce()
+  })
 })
 
 describe("mapCredentialError", () => {
