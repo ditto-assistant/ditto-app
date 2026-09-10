@@ -23,11 +23,13 @@ export type DevAPIBaseOption = {
 export const STAGING_LANE_COUNT = 16
 // Ephemeral previews on prod-2: `pr-N` is provisioned for frontend PR N and
 // compiled into that PR's Firebase preview; `be-N` is provisioned for backend
-// PR N alone and reached from the staging frontend through `?apiBase=`. Both
-// are accepted as query/localStorage overrides wherever the selector is
-// unlocked. Keep in sync with scripts/preview-backend.ts.
-const PREVIEW_API_HOST_PATTERN = /^(pr|be)-([1-9][0-9]*)-api\.heyditto\.ai$/
-const PREVIEW_SHARE_HOST_PATTERN = /^(pr|be)-([1-9][0-9]*)-share\.heyditto\.ai$/
+// PR N alone and `br-N` for Backroom PR N, both reached from the staging
+// frontend through `?apiBase=`. All are accepted as query/localStorage
+// overrides wherever the selector is unlocked. Keep in sync with
+// scripts/preview-backend.ts.
+const PREVIEW_API_HOST_PATTERN = /^(pr|be|br)-([1-9][0-9]*)-api\.heyditto\.ai$/
+const PREVIEW_SHARE_HOST_PATTERN =
+  /^(pr|be|br)-([1-9][0-9]*)-share\.heyditto\.ai$/
 // Lane used for frontend-preview QA: a PR with no [backend:...] marker builds
 // against it (alias `qa`) so its preview can mint test-account logins. Lane 1
 // is the canonical staging-api.heyditto.ai.
@@ -282,7 +284,12 @@ export function getDevAPIBaseOptionByURL(url: string) {
     const shareHost = `${kind}-${number}-share.heyditto.ai`
     return {
       id: `${kind}-${number}`,
-      label: kind === "be" ? `Backend PR ${number}` : `PR ${number}`,
+      label:
+        kind === "be"
+          ? `Backend PR ${number}`
+          : kind === "br"
+            ? `Backroom PR ${number}`
+            : `PR ${number}`,
       host,
       url: normalized,
       shareHost,

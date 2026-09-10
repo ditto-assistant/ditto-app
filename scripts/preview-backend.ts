@@ -131,7 +131,7 @@ export function previewAPIURL(pr: number) {
  * staging frontend with `?apiBase=<api url>` on first load. Keep the hostname
  * shapes in sync with src/lib/apiBase.ts, which must accept them as overrides.
  */
-export type PreviewKind = "frontend" | "backend"
+export type PreviewKind = "frontend" | "backend" | "backroom"
 
 export const STAGING_APP_URL = "https://staging-app.heyditto.ai"
 
@@ -146,6 +146,34 @@ export function backendPreviewAPIURL(pr: number) {
 
 export function backendPreviewShareURL(pr: number) {
   return "https://" + backendPreviewName(pr) + "-share.heyditto.ai"
+}
+
+/**
+ * Backroom-only previews. A Backroom PR N gets its own lane `br-N` on prod-2
+ * (backend `main` unless the Backroom PR title pins `[backend:<branch>]`) and
+ * that PR's immutable Cloudflare Worker version is routed at
+ * `https://br-N-backroom.heyditto.ai`. Sign-in happens on the Backroom login
+ * page itself with `br<N>-*` test accounts, so no ditto-app frontend is linked.
+ */
+export function backroomPreviewName(pr: number) {
+  assertPRNumber(pr)
+  return "br-" + pr
+}
+
+export function backroomPreviewAPIURL(pr: number) {
+  return "https://" + backroomPreviewName(pr) + "-api.heyditto.ai"
+}
+
+export function backroomPreviewShareURL(pr: number) {
+  return "https://" + backroomPreviewName(pr) + "-share.heyditto.ai"
+}
+
+export function backroomPreviewOrigin(pr: number) {
+  return "https://" + backroomPreviewName(pr) + "-backroom.heyditto.ai"
+}
+
+export function backroomPreviewLoginURL(pr: number) {
+  return backroomPreviewOrigin(pr) + "/login"
 }
 
 /**

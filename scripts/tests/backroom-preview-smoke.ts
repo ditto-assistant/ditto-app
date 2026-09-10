@@ -1,0 +1,204 @@
+/**
+ * Prove a Backroom-only preview (`br-N`) is sign-in-able: the staff-admin test
+ * account gets through the Backroom email/password form to the Feature access
+ * page, and the plain member account is told it has no team membership.
+ *
+ * Environment: PR_NUMBER (the Backroom PR), PREVIEW_TEST_ACCOUNT_SECRET,
+ * optional PR_BODY (roster override). Never prints credentials.
+ */
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { type BrowserContext, chromium } from "playwright"
+import {
+  backroomPreviewAPIURL,
+  backroomPreviewLoginURL,
+  backroomPreviewOrigin,
+} from "../preview-backend"
+import {
+  backroomPreviewScope,
+  deriveAccounts,
+  resolveRoster,
+} from "../preview-test-accounts"
+
+const pr = Number(process.env.PR_NUMBER)
+const scope = backroomPreviewScope(pr)
+const secret = process.env.PREVIEW_TEST_ACCOUNT_SECRET
+if (!secret) throw new Error("Missing preview test secret")
+const roster = resolveRoster(
+  JSON.parse(
+    readFileSync(
+      new URL("../preview-test-accounts.backroom.json", import.meta.url),
+      "utf8"
+    )
+  ),
+  process.env.PR_BODY
+)
+const accounts = deriveAccounts(roster, scope, secret)
+const staff =
+  accounts.find((account) => account.backroomRole === "admin") ??
+  accounts.find((account) => account.backroomRole === "viewer")
+const member = accounts.find((account) => !account.backroomRole)
+const api = backroomPreviewAPIURL(pr)
+const origin = backroomPreviewOrigin(pr)
+const loginURL = backroomPreviewLoginURL(pr)
+const output = "test-results/backroom-preview"
+mkdirSync(output, { recursive: true })
+const checks: Array<{ check: string; status: string; detail?: string }> = []
+
+if (!staff) {
+  const note =
+    "Backroom preview QA skipped: roster defines no account with a backroomRole."
+  console.log(note)
+  if (process.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, note + "\n")
+  process.exit(0)
+}
+
+const browser = await chromium.launch({ headless: true })
+let wrongBackend = false
+const sessionHTTP: string[] = []
+
+async function newContext(): Promise<BrowserContext> {
+  const context = await browser.newContext({
+    viewport: { width: 1280, height: 900 },
+    locale: "en-US",
+    serviceWorkers: "block",
+  })
+  context.on("response", (response) => {
+    if (response.url() === api + "/api/v5/auth/session") {
+      sessionHTTP.push(`${response.request().method()}:${response.status()}`)
+      if (sessionHTTP.length > 100) sessionHTTP.shift()
+    }
+  })
+  await context.route("**/*", async (route) => {
+    const url = new URL(route.request().url())
+    if (
+      url.hostname.endsWith("heyditto.ai") &&
+      url.pathname.startsWith("/api/") &&
+      url.origin !== api
+    ) {
+      wrongBackend = true
+      return route.abort()
+    }
+    return route.continue()
+  })
+  return context
+}
+
+async function signIn(
+  context: BrowserContext,
+  email: string,
+  password: string
+) {
+  const page = await context.newPage()
+  page.setDefaultTimeout(45_000)
+  const document = await page.goto(loginURL)
+  if (!document?.ok()) throw new Error("Backroom login document unavailable")
+  await page
+    .getByRole("heading", { name: "Sign in to Backroom", exact: true })
+    .waitFor()
+  await page.locator('input[type="email"]').fill(email)
+  await page.locator('input[type="password"]').fill(password)
+  await page.getByRole("button", { name: /sign in/i }).click()
+  return page
+}
+
+let stage = "staff sign-in"
+let lastPage: Awaited<ReturnType<BrowserContext["newPage"]>> | undefined
+try {
+  const staffContext = await newContext()
+  const staffPage = await signIn(staffContext, staff.email, staff.password)
+  lastPage = staffPage
+  await staffPage.waitForURL(
+    (url) => url.origin === origin && url.pathname === "/feature-flags"
+  )
+  await staffPage
+    .getByRole("heading", { name: "Feature access", exact: true })
+    .waitFor()
+  // The cookie session, not a bearer token, must be what authenticates.
+  const session = await staffContext.request.get(api + "/api/v5/auth/session")
+  const body = (await session.json().catch(() => ({}))) as { userID?: string }
+  if (!session.ok() || body.userID !== staff.uid)
+    throw new Error("Shared preview session did not identify the staff account")
+  const access = await staffContext.request.get(
+    api + "/api/v5/admin/backroom-access"
+  )
+  if (!access.ok())
+    throw new Error(
+      "Staff account was denied Backroom access by the preview API"
+    )
+  await staffPage.screenshot({ path: `${output}/staff.png` })
+  checks.push({
+    check: "staff sign-in",
+    status: "pass",
+    detail: `${staff.handle} reached Feature access through the email/password form on a shared cookie session`,
+  })
+  await staffContext.close()
+
+  if (member) {
+    stage = "member denial"
+    const memberContext = await newContext()
+    const memberPage = await signIn(
+      memberContext,
+      member.email,
+      member.password
+    )
+    lastPage = memberPage
+    await memberPage
+      .getByText("no Backroom team membership", { exact: false })
+      .waitFor()
+    if (new URL(memberPage.url()).pathname !== "/login")
+      throw new Error("Member account left the login page")
+    const access = await memberContext.request.get(
+      api + "/api/v5/admin/backroom-access"
+    )
+    if (access.status() !== 403)
+      throw new Error("Member account staff access was not denied")
+    await memberPage.screenshot({
+      path: `${output}/member.png`,
+      mask: [memberPage.locator('input[type="password"]')],
+    })
+    checks.push({
+      check: "member denial",
+      status: "pass",
+      detail: `${member.handle} signed in to Ditto but was refused Backroom membership`,
+    })
+    await memberContext.close()
+  } else {
+    checks.push({
+      check: "member denial",
+      status: "skipped",
+      detail: "roster has no account without a backroomRole",
+    })
+  }
+  if (wrongBackend) throw new Error("Cross-environment API request blocked")
+} catch {
+  checks.push({
+    check: stage,
+    status: "fail",
+    detail:
+      "UI/session assertion failed; session HTTP " +
+      sessionHTTP.join(", ") +
+      "; raw error suppressed to protect credentials",
+  })
+  await lastPage
+    ?.screenshot({
+      path: `${output}/failure.png`,
+      mask: [lastPage.locator('input[type="password"]')],
+    })
+    .catch(() => {})
+  process.exitCode = 1
+} finally {
+  await browser.close()
+  writeFileSync(
+    `${output}/report.json`,
+    JSON.stringify({ pr, preview: origin, checks }, null, 2) + "\n"
+  )
+  const summary =
+    "### Backroom preview QA\n" +
+    checks
+      .map((row) => `- ${row.check}: ${row.status} — ${row.detail ?? ""}`)
+      .join("\n")
+  console.log(summary)
+  if (process.env.GITHUB_STEP_SUMMARY)
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary + "\n")
+}
