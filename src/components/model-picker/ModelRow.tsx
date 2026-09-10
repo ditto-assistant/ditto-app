@@ -8,7 +8,8 @@ import {
   ShieldCheck,
   Star,
 } from "lucide-solid"
-import { Component, createMemo, For, onCleanup, Show } from "solid-js"
+import { Component, createMemo, onCleanup, Show } from "solid-js"
+import { Key } from "@solid-primitives/keyed"
 import { ModelProviderQuote, quoteTotalPerMillion } from "@/api/modelPolicy"
 import type { LLMModel } from "@/api/services"
 import { msg, useT } from "@/i18n"
@@ -428,8 +429,13 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
           role="radiogroup"
           aria-label={t(msg("{{name}} variants"), { name: props.family.name })}
         >
-          <For each={visibleFlavors()}>
-            {(flavor) => {
+          {/* Keyed by model name: a catalog refetch hands us fresh flavor
+              objects, and a plain <For> (which keys by reference) would
+              re-create every pill, dropping focus and the radio group's
+              keyboard position. */}
+          <Key each={visibleFlavors()} by="name">
+            {(flavorItem) => {
+              const flavor = flavorItem()
               const layout = () => proVariantLayout()
               const isSelected = () => {
                 const base = selectedBaseFlavor()
@@ -477,7 +483,7 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
                 </button>
               )
             }}
-          </For>
+          </Key>
           <Show when={proVariantLayout()}>
             <button
               type="button"

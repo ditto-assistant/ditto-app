@@ -9,18 +9,16 @@ import {
 } from "lucide-solid"
 import {
   Component,
-  createComputed,
   createEffect,
   createMemo,
   createSignal,
-  For,
   JSX,
   on,
   onCleanup,
   onMount,
   Show,
 } from "solid-js"
-import { createStore, reconcile } from "solid-js/store"
+import { Key } from "@solid-primitives/keyed"
 import { toast } from "sonner-solid"
 import {
   MAX_FUSION_PANEL_MODELS,
@@ -134,7 +132,7 @@ const DEFAULT_FEATURES: ModelPickerFeatures = {
 
 interface PickerSection {
   id: "starred" | "all"
-  /** Durable identity for `reconcile` (same as `id`). */
+  /** Durable identity for `<Key>` (same as `id`). */
   key: string
   title: string
   families: ModelFamily[]
@@ -143,7 +141,7 @@ interface PickerSection {
 /** One section of the line view: a family with each tier as its own row. */
 interface LineSection {
   id: string
-  /** Durable identity for `reconcile` (the family key). */
+  /** Durable identity for `<Key>` (the family key). */
   key: string
   familyKey: string
   title: string
@@ -387,27 +385,19 @@ const ModelPickerInner: Component<ModelPickerProps> = (props) => {
     }))
   )
 
-  // The rendered lists live in a store reconciled by durable keys (section
-  // `key`, then `ModelFamily.key` = `index.familyKey` or `provider:name`).
-  // `<For>` keys by object reference, and every catalog refetch allocates
-  // fresh family objects, so rendering the memos directly would tear down
-  // every row — losing an open details dialog, a focused star button or the
-  // keyboard highlight — on each background refresh. Reconciling instead
-  // keeps the same row proxies and pushes changed metadata (prices, flavors,
-  // titles) through them. Models inside `flavors` have no `key` and merge
-  // positionally, which is stable because flavors are sorted by tier.
-  const [listStore, setListStore] = createStore<{
-    sections: PickerSection[]
-    lineSections: LineSection[]
-  }>({ sections: [], lineSections: [] })
-  createComputed(() =>
-    setListStore("sections", reconcile(nextSections(), { key: "key" }))
-  )
-  createComputed(() =>
-    setListStore("lineSections", reconcile(nextLineSections(), { key: "key" }))
-  )
-  const sections = () => listStore.sections
-  const lineSections = () => listStore.lineSections
+  // `<For>` keys by object reference and every catalog refetch allocates fresh
+  // family objects, so a plain `<For>` would tear down every row (losing an
+  // open details dialog, a focused star button or the keyboard highlight) on
+  // each background refresh. `<Key>` keeps the row for an unchanged `key`
+  // (`index.familyKey`, else `provider:name`) and pushes new metadata through
+  // the item signal instead.
+  //
+  // This must NOT be a `createStore` + `reconcile`: the store would wrap the
+  // very catalog objects these memos read, so writing it invalidated the memos
+  // that produce it and the update queue looped until Solid threw its bare
+  // runaway-update Error (caught by the boundary as a blank picker).
+  const sections = nextSections
+  const lineSections = nextLineSections
 
   const selectedModel = createMemo(() =>
     findPolicyModel(promptModels(), props.value.model)
@@ -662,15 +652,17 @@ const ModelPickerInner: Component<ModelPickerProps> = (props) => {
     sections().length === 0 &&
     !isErrorPromptModels()
 
-  // Accessor params keep `id`/highlight reactive inside the JSX getters.
+  // Every param is an accessor: `<Key>` hands the row a signal, so reading it
+  // inside the JSX prop getters is what lets new catalog metadata (prices,
+  // flavors) reach a retained row instead of being frozen at first render.
   const renderRow = (
-    family: ModelFamily,
+    family: () => ModelFamily,
     id?: () => string,
     highlighted?: () => boolean
   ) => (
     <ModelRow
       id={id?.()}
-      family={family}
+      family={family()}
       keyboardHighlighted={highlighted?.()}
       isSelectedModel={isSelectedModel}
       fusionMode={() => features().fusion && fusionMode()}
@@ -873,37 +865,37 @@ const ModelPickerInner: Component<ModelPickerProps> = (props) => {
           data-model-list-scroll="true"
           data-scroll-reset-guard
         >
-          <For each={sections()}>
-            {(section) => (
+          <Key each={sections()} by="key">
+            {(sectionItem) => (
               <section
                 class="mb-2"
-                aria-labelledby={`${idPrefix()}-section-${section.id}`}
-                data-model-picker-section={section.id}
+                aria-labelledby={`${idPrefix()}-section-${sectionItem().id}`}
+                data-model-picker-section={sectionItem().id}
               >
                 <h3
-                  id={`${idPrefix()}-section-${section.id}`}
+                  id={`${idPrefix()}-section-${sectionItem().id}`}
                   class="sticky top-0 z-10 bg-background/95 px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground backdrop-blur"
                 >
-                  {section.title}
+                  {sectionItem().title}
                 </h3>
                 <div class="flex flex-col gap-0.5">
-                  <For each={section.families}>
-                    {(family) => {
+                  <Key each={sectionItem().families} by="key">
+                    {(familyItem) => {
                       const index = () =>
                         familyIndexById().get(
-                          `${section.id}:${familyId(family)}`
+                          `${sectionItem().id}:${familyId(familyItem())}`
                         ) ?? -1
                       return renderRow(
-                        family,
+                        familyItem,
                         () => keyboardFamilyId(index()),
                         () => keyboardIndex() === index()
                       )
                     }}
-                  </For>
+                  </Key>
                 </div>
               </section>
             )}
-          </For>
+          </Key>
 
           <Show when={isLoadingPromptModels() && sections().length === 0}>
             <div
@@ -979,31 +971,33 @@ const ModelPickerInner: Component<ModelPickerProps> = (props) => {
                   {line()}
                 </h3>
               </div>
-              <For each={lineSections()}>
-                {(section) => (
+              <Key each={lineSections()} by="key">
+                {(sectionItem) => (
                   <section
                     class="mb-2"
-                    aria-labelledby={`${idPrefix()}-line-${section.id}`}
-                    data-line-section={section.id}
-                    data-family-key={section.familyKey}
+                    aria-labelledby={`${idPrefix()}-line-${sectionItem().id}`}
+                    data-line-section={sectionItem().id}
+                    data-family-key={sectionItem().familyKey}
                   >
                     <h4
-                      id={`${idPrefix()}-line-${section.id}`}
+                      id={`${idPrefix()}-line-${sectionItem().id}`}
                       class="flex items-baseline gap-1.5 px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground"
                     >
-                      <span>{section.title}</span>
-                      <Show when={section.subtitle}>
+                      <span>{sectionItem().title}</span>
+                      <Show when={sectionItem().subtitle}>
                         <span class="font-medium normal-case tracking-normal text-foreground">
-                          {section.subtitle}
+                          {sectionItem().subtitle}
                         </span>
                       </Show>
                     </h4>
                     <div class="flex flex-col gap-0.5">
-                      <For each={section.rows}>{(row) => renderRow(row)}</For>
+                      <Key each={sectionItem().rows} by="key">
+                        {(rowItem) => renderRow(rowItem)}
+                      </Key>
                     </div>
                   </section>
                 )}
-              </For>
+              </Key>
               <Show when={lineSections().length === 0}>
                 <div
                   class="flex items-center justify-center gap-2 px-3 py-8 text-sm text-muted-foreground"
