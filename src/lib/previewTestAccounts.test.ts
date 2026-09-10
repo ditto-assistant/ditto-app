@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest"
+import backroomRoster from "../../scripts/preview-test-accounts.backroom.json"
 import defaultRoster from "../../scripts/preview-test-accounts.json"
 import {
   accountScope,
   backendPreviewScope,
+  backroomPreviewScope,
   decodeCommentState,
   deriveAccounts,
   derivePassword,
   isBackendPreviewScope,
+  isBackroomPreviewScope,
   parseRoster,
   prScope,
   renderComment,
@@ -229,5 +232,103 @@ describe("backend-only preview scope", () => {
       scope: "be2443",
       uids: ["preview-be2443-free"],
     })
+  })
+})
+
+describe("backroom-only previews", () => {
+  it("ships a default roster with staff and non-staff accounts", () => {
+    const roster = parseRoster(backroomRoster)
+    const roles = roster.accounts.map((a) => a.backroomRole)
+    expect(roles).toContain("admin")
+    expect(roles).toContain("viewer")
+    expect(roles).toContain(undefined)
+    expect(roster.accounts.map((a) => a.handle)).toEqual([
+      "staff-admin",
+      "staff-viewer",
+      "member",
+    ])
+  })
+  it("validates backroomRole and accepts any case", () => {
+    expect(
+      parseRoster({ accounts: [{ handle: "s", backroomRole: "Admin" }] })
+        .accounts[0].backroomRole
+    ).toBe("admin")
+    expect(() =>
+      parseRoster({ accounts: [{ handle: "s", backroomRole: "owner" }] })
+    ).toThrow(/backroomRole/)
+    expect(() =>
+      parseRoster({ accounts: [{ handle: "s", backroomRole: true }] })
+    ).toThrow(/backroomRole/)
+  })
+  it("scopes br<N> accounts apart from pr and be previews of the same number", () => {
+    expect(backroomPreviewScope(146)).toBe("br146")
+    expect(isBackroomPreviewScope("br146")).toBe(true)
+    expect(isBackroomPreviewScope("be146")).toBe(false)
+    expect(isBackendPreviewScope("br146")).toBe(false)
+    expect(() => backroomPreviewScope(0)).toThrow(/PR number/)
+    const [staff] = deriveAccounts(parseRoster(backroomRoster), "br146", secret)
+    expect(staff.uid).toBe("preview-br146-staff-admin")
+    expect(staff.email).toBe("br146-staff-admin@preview-test.heyditto.ai")
+    expect(staff.lastName).toBe("Backroom 146")
+    expect(staff.backroomRole).toBe("admin")
+    expect(staff.password).not.toBe(derivePassword(secret, prScope(146)))
+    expect(staff.password).not.toBe(
+      derivePassword(secret, backendPreviewScope(146))
+    )
+  })
+  it("adds a Backroom column to the comment only when a role was minted", () => {
+    const base = {
+      pr: 146,
+      scope: "br146",
+      apiURL: "https://br-146-api.heyditto.ai",
+      previewURL: "https://br-146-backroom.heyditto.ai",
+      backendBranch: "main",
+      password: "Pv-secret",
+      loginURL: "https://br-146-backroom.heyditto.ai/login",
+    }
+    const withRoles = renderComment({
+      ...base,
+      outcomes: [
+        {
+          handle: "staff-admin",
+          email: "br146-staff-admin@preview-test.heyditto.ai",
+          uid: "preview-br146-staff-admin",
+          planTier: "hero",
+          status: "ready",
+          backroomRole: "admin",
+        },
+        {
+          handle: "member",
+          email: "br146-member@preview-test.heyditto.ai",
+          uid: "preview-br146-member",
+          planTier: "free",
+          status: "ready",
+        },
+      ],
+    })
+    expect(withRoles).toContain(
+      "| Handle | Email | Plan | Balance | Memories | Backroom | Status |"
+    )
+    expect(withRoles).toContain("| none | admin | ready |")
+    expect(withRoles).toContain("| none | — | ready |")
+    expect(withRoles).toContain(
+      "Sign in at https://br-146-backroom.heyditto.ai/login"
+    )
+    const without = renderComment({
+      ...base,
+      outcomes: [
+        {
+          handle: "member",
+          email: "br146-member@preview-test.heyditto.ai",
+          uid: "preview-br146-member",
+          planTier: "free",
+          status: "ready",
+        },
+      ],
+    })
+    expect(without).toContain(
+      "| Handle | Email | Plan | Balance | Memories | Status |"
+    )
+    expect(without).not.toContain("Backroom |")
   })
 })
