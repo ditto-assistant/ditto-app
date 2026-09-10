@@ -64,6 +64,7 @@ import {
   type ProvisionOutcome,
   prScope,
   renderComment,
+  resolveRoster,
   type Roster,
   rosterFromPRBody,
   type RosterSource,
