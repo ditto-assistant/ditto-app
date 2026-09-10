@@ -697,10 +697,20 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
       exact: true,
     })
     .click()
-  await page.getByText("maya@omniaura.ai", { exact: true }).waitFor({
+  // Identify the dialog by the control this scenario drives rather than by its
+  // heading text, which differs between the V1 card and the V2 legacy entry
+  // point. Scoping matters for the teardown at the end: an unscoped wait would
+  // be satisfied by any dialog, including one a previous scenario left open.
+  const googleDialog = page.locator('[data-slot="dialog-content"]').filter({
+    has: page.locator('[role="group"][aria-label="Toggle Gmail"]'),
+  })
+  await googleDialog.getByText("maya@omniaura.ai", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
   })
+  if ((await googleDialog.getAttribute("role")) !== "dialog") {
+    throw new Error("Google Workspace Manage surface is missing role=dialog")
+  }
   const emptyCardCount = await page
     .locator(".settings-apps-content > [data-slot='card']")
     .evaluateAll(

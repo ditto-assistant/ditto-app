@@ -11060,7 +11060,19 @@ button.v2-search-result {
 }
 
 .v2-settings-route {
-  min-height: 100%;
+  /* A definite height here is load-bearing, not cosmetic. Every settings panel
+     below sizes its own scroller with `h-full` / `flex-1` + `min-h-0`, and a
+     percentage height only resolves against a parent whose height is definite.
+     `min-height` leaves `height: auto`, so the entire chain grew to content
+     height, each panel's internal scroller stopped scrolling, and the outer
+     surface scrolled instead — which is what broke scroll, focus and draft
+     preservation across the settings tabs on a query reset. Main has no
+     wrapper element here at all, so its panels size against the scroller
+     directly; this restores that geometry.
+
+     Content taller than the surface still scrolls: the route keeps
+     `overflow: visible`, so the surface scroller accounts for the overflow. */
+  height: 100%;
 }
 
 .v2-settings-panel-system

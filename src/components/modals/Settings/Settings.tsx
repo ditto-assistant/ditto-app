@@ -512,6 +512,13 @@ export function SettingsSurfaceContent(props: {
                 <Match when={activeTab() === "secrets"}>
                   {content.tabContent("secrets")}
                 </Match>
+                {/* settingsNav registers this tab as "Router" and tabContent()
+                    renders InferenceEndpointsSection for it, but without an arm
+                    here the Switch fell through to its "not available" state —
+                    a nav entry a user can reach that renders nothing. */}
+                <Match when={activeTab() === "endpoints"}>
+                  {content.tabContent("endpoints")}
+                </Match>
                 <Match when={activeTab() === "developer"}>
                   {content.tabContent("developer")}
                 </Match>
