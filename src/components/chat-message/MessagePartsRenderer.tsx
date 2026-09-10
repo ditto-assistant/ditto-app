@@ -75,14 +75,19 @@ import { ImageCarousel } from "./ImageCarousel"
 import { MemoryResultCard } from "./MemoryResultCard"
 import { SubjectResultCard } from "./SubjectResultCard"
 import {
-  BrowserSessionCard,
+  findBrowserSessionInToolResult,
   isBrowserToolName,
   parseBrowserToolResult,
-} from "./BrowserSessionCard"
+} from "@/lib/browserToolResult"
+import { BrowserSessionCard } from "./BrowserSessionCard"
 import {
   BrowserActionApprovalCard,
   parseBrowserActionProposal,
 } from "./BrowserActionApprovalCard"
+import {
+  FeedbackFollowUpCard,
+  parseFeedbackFollowUpProposal,
+} from "./FeedbackFollowUpCard"
 import {
   ArtifactDeleteApprovalCard,
   parseArtifactDeleteProposal,
@@ -557,6 +562,7 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "browser_action_proposal",
   "capability_walkthrough",
   "composio_action_proposal",
+  "feedback_followup_proposal",
   "feedback_proposal",
   "job_approval_proposal",
   "recipe_proposal",
@@ -1570,6 +1576,24 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
+        if (interactiveOutput?.kind === "feedback_proposal") {
+          const proposal = parseFeedbackApprovalProposal(interactiveOutput)
+          if (proposal) {
+            return (
+              <FeedbackApprovalCard
+                proposal={proposal}
+                idempotencyKey={part.toolCallResponse?.id}
+              />
+            )
+          }
+        }
+        if (interactiveOutput?.kind === "feedback_followup_proposal") {
+          const proposal = parseFeedbackFollowUpProposal(interactiveOutput)
+          if (proposal) {
+            return <FeedbackFollowUpCard proposal={proposal} />
+          }
+        }
+
         // Must stay ahead of the generic `artifacts` tool-result rendering
         // below — a delete proposal is an approval card, not an artifact
         // summary.
@@ -2039,68 +2063,84 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               : ""
           const runErr =
             typeof parsedOutput?.error === "string" ? parsedOutput.error : ""
+          // A script that drove the remote browser gets the same card a direct
+          // browser tool call does; the envelope stays below it. Search the
+          // whole envelope, not just `return`: a script that replied with only
+          // a page title leaves the session in the backend's `browser` field
+          // (ditto-assistant/backend#2659).
+          const runBrowserSession = findBrowserSessionInToolResult(parsedOutput)
           const getRunOpen = () => collapsedStates()[toolResultKey] ?? true
           return (
-            <Collapsible
-              open={getRunOpen()}
-              onOpenChange={(isOpen) => setOpenState(toolResultKey, isOpen)}
-            >
-              <div class="bg-muted/30 rounded-md border border-border">
-                <CollapsibleTrigger asChild>
-                  <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/50 transition-colors">
-                    <Terminal size={16} class="text-muted-foreground" />
-                    <div class="flex-1">
-                      <span class="text-sm font-medium text-muted-foreground">
-                        <T>Output</T>
-                      </span>
+            <div class="space-y-3">
+              <Show when={runBrowserSession} keyed>
+                {(browserSession) => (
+                  <BrowserSessionCard session={browserSession} />
+                )}
+              </Show>
+              <Collapsible
+                open={getRunOpen()}
+                onOpenChange={(isOpen) => setOpenState(toolResultKey, isOpen)}
+              >
+                <div class="bg-muted/30 rounded-md border border-border">
+                  <CollapsibleTrigger asChild>
+                    <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/50 transition-colors">
+                      <Terminal size={16} class="text-muted-foreground" />
+                      <div class="flex-1">
+                        <span class="text-sm font-medium text-muted-foreground">
+                          <T>Output</T>
+                        </span>
+                      </div>
+                      <Show
+                        when={getRunOpen()}
+                        fallback={
+                          <ChevronRight
+                            size={16}
+                            class="text-muted-foreground"
+                          />
+                        }
+                      >
+                        <ChevronDown size={16} class="text-muted-foreground" />
+                      </Show>
                     </div>
-                    <Show
-                      when={getRunOpen()}
-                      fallback={
-                        <ChevronRight size={16} class="text-muted-foreground" />
-                      }
-                    >
-                      <ChevronDown size={16} class="text-muted-foreground" />
+                  </CollapsibleTrigger>
+                  <CollapsibleContent class="px-3 pb-3 space-y-2">
+                    <Show when={runErr}>
+                      <div class="text-xs text-destructive">
+                        <span class="font-medium">
+                          <T>Error:</T>{" "}
+                        </span>
+                        {runErr}
+                      </div>
                     </Show>
-                  </div>
-                </CollapsibleTrigger>
-                <CollapsibleContent class="px-3 pb-3 space-y-2">
-                  <Show when={runErr}>
-                    <div class="text-xs text-destructive">
-                      <span class="font-medium">
-                        <T>Error:</T>{" "}
-                      </span>
-                      {runErr}
-                    </div>
-                  </Show>
-                  <Show when={hasReturn}>
-                    <div class="space-y-1">
-                      <div class="text-xs font-medium text-muted-foreground">
-                        <T>Result</T>
+                    <Show when={hasReturn}>
+                      <div class="space-y-1">
+                        <div class="text-xs font-medium text-muted-foreground">
+                          <T>Result</T>
+                        </div>
+                        <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
+                          {retText}
+                        </pre>
                       </div>
-                      <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
-                        {retText}
-                      </pre>
-                    </div>
-                  </Show>
-                  <Show when={consoleText}>
-                    <div class="space-y-1">
-                      <div class="text-xs font-medium text-muted-foreground">
-                        <T>Console</T>
+                    </Show>
+                    <Show when={consoleText}>
+                      <div class="space-y-1">
+                        <div class="text-xs font-medium text-muted-foreground">
+                          <T>Console</T>
+                        </div>
+                        <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
+                          {consoleText}
+                        </pre>
                       </div>
-                      <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
-                        {consoleText}
-                      </pre>
-                    </div>
-                  </Show>
-                  <Show when={!hasReturn && !consoleText && !runErr}>
-                    <div class="text-xs text-muted-foreground italic">
-                      <T>No output.</T>
-                    </div>
-                  </Show>
-                </CollapsibleContent>
-              </div>
-            </Collapsible>
+                    </Show>
+                    <Show when={!hasReturn && !consoleText && !runErr}>
+                      <div class="text-xs text-muted-foreground italic">
+                        <T>No output.</T>
+                      </div>
+                    </Show>
+                  </CollapsibleContent>
+                </div>
+              </Collapsible>
+            </div>
           )
         }
 
@@ -2321,7 +2361,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               if (editableArtifactId) {
                 viewArtifact(editableArtifactId)
               } else {
-                handleImageClick(part.content)
+                handleImageClick(part.content, {
+                  contentType: part.type,
+                  filename: part.originalFilename || fallbackFilename,
+                })
               }
             }}
             aria-label={t(msg("Open {{kind}}: {{name}}"), {

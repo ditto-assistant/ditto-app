@@ -6,6 +6,7 @@ import {
   backendPreviewScope,
   backroomPreviewScope,
   decodeCommentState,
+  defaultOrgSlug,
   deriveAccounts,
   derivePassword,
   isBackendPreviewScope,
@@ -330,5 +331,119 @@ describe("backroom-only previews", () => {
       "| Handle | Email | Plan | Balance | Memories | Status |"
     )
     expect(without).not.toContain("Backroom |")
+  })
+})
+
+describe("organization fixture (orgRole)", () => {
+  it("ships hero as owner and friend as member of the default org", () => {
+    const roster = parseRoster(defaultRoster)
+    const byHandle = Object.fromEntries(
+      roster.accounts.map((a) => [a.handle, a])
+    )
+    expect(byHandle.hero.orgRole).toBe("owner")
+    expect(byHandle.friend.orgRole).toBe("member")
+    expect(byHandle.hero.orgSlug).toBeUndefined()
+    expect(roster.accounts.filter((a) => a.orgRole).length).toBe(2)
+    expect(parseRoster(backroomRoster).accounts.some((a) => a.orgRole)).toBe(
+      false
+    )
+  })
+  it("derives one default org per scope", () => {
+    expect(defaultOrgSlug("pr2660")).toBe("pr2660-org")
+    expect(defaultOrgSlug("br147")).toBe("br147-org")
+    expect(defaultOrgSlug(prScope(12))).not.toBe(
+      defaultOrgSlug(backendPreviewScope(12))
+    )
+  })
+  it("validates orgRole and orgSlug", () => {
+    const parsed = parseRoster({
+      accounts: [{ handle: "o", orgRole: "Owner", orgSlug: " QA-Org " }],
+    }).accounts[0]
+    expect(parsed.orgRole).toBe("owner")
+    expect(parsed.orgSlug).toBe("qa-org")
+    expect(() =>
+      parseRoster({ accounts: [{ handle: "o", orgRole: "viewer" }] })
+    ).toThrow(/orgRole/)
+    expect(() =>
+      parseRoster({ accounts: [{ handle: "o", orgRole: true }] })
+    ).toThrow(/orgRole/)
+    expect(() =>
+      parseRoster({ accounts: [{ handle: "o", orgSlug: "Bad Slug" }] })
+    ).toThrow(/orgSlug/)
+    expect(() =>
+      parseRoster({ accounts: [{ handle: "o", orgSlug: "x" }] })
+    ).toThrow(/orgSlug/)
+  })
+  it("adds an Org column to the comment only when an org was seeded", () => {
+    const base = {
+      pr: 2660,
+      scope: "pr2660",
+      apiURL: "https://pr-2660-api.heyditto.ai",
+      previewURL: "https://ditto-app-dev--pr2660-x.web.app",
+      backendBranch: "claude/org-role-fixture",
+      password: "Pv-secret",
+    }
+    const withOrg = renderComment({
+      ...base,
+      outcomes: [
+        {
+          handle: "hero",
+          email: "pr2660-hero@preview-test.heyditto.ai",
+          uid: "preview-pr2660-hero",
+          planTier: "hero",
+          status: "ready",
+          orgRole: "owner",
+          orgSlug: "pr2660-org",
+        },
+        {
+          handle: "free",
+          email: "pr2660-free@preview-test.heyditto.ai",
+          uid: "preview-pr2660-free",
+          planTier: "free",
+          status: "ready",
+        },
+      ],
+    })
+    expect(withOrg).toContain(
+      "| Handle | Email | Plan | Balance | Memories | Org | Status |"
+    )
+    expect(withOrg).toContain("| --- | --- | --- | --- | --- | --- | --- |")
+    expect(withOrg).toContain("| none | @pr2660-org · owner | ready |")
+    expect(withOrg).toContain("| none | — | ready |")
+    const both = renderComment({
+      ...base,
+      outcomes: [
+        {
+          handle: "staff",
+          email: "pr2660-staff@preview-test.heyditto.ai",
+          uid: "preview-pr2660-staff",
+          planTier: "hero",
+          status: "ready",
+          backroomRole: "admin",
+          orgRole: "admin",
+          orgSlug: "pr2660-org",
+        },
+      ],
+    })
+    expect(both).toContain(
+      "| Handle | Email | Plan | Balance | Memories | Backroom | Org | Status |"
+    )
+    expect(both).toContain("| none | admin | @pr2660-org · admin | ready |")
+    const without = renderComment({
+      ...base,
+      outcomes: [
+        {
+          handle: "free",
+          email: "pr2660-free@preview-test.heyditto.ai",
+          uid: "preview-pr2660-free",
+          planTier: "free",
+          status: "ready",
+        },
+      ],
+    })
+    expect(without).toContain(
+      "| Handle | Email | Plan | Balance | Memories | Status |"
+    )
+    expect(without).not.toContain(" Org |")
   })
 })

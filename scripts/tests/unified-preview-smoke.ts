@@ -1,7 +1,15 @@
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
 import { chromium } from "playwright"
 import {
+  defaultOrgSlug,
   derivePassword,
+  parseRoster,
   previewTestEmail,
   previewTestUID,
   prScope,
@@ -18,18 +26,35 @@ const services = JSON.parse(readFileSync(manifestFile, "utf8")) as Record<
   string,
   { url: string; sha: string }
 >
-const roster = resolveRoster(
-  JSON.parse(
-    readFileSync(
-      new URL("../preview-test-accounts.json", import.meta.url),
-      "utf8"
-    )
-  ),
-  process.env.PR_BODY
-)
-const account =
-  roster.accounts.find((account) => account.handle === "hero")?.handle ??
-  roster.accounts[0]?.handle
+// Prefer the roster the mint step actually used (PREVIEW_ROSTER_OUT → this
+// file): the preview backend may serve a Backroom-managed roster that differs
+// from the repository default, and asserting against the wrong one produces
+// false failures. Fall back to the repository default plus any PR-body override.
+const rosterFile = process.env.PREVIEW_ROSTER_FILE
+const roster =
+  rosterFile && existsSync(rosterFile)
+    ? parseRoster(JSON.parse(readFileSync(rosterFile, "utf8")))
+    : resolveRoster(
+        JSON.parse(
+          readFileSync(
+            new URL("../preview-test-accounts.json", import.meta.url),
+            "utf8"
+          )
+        ),
+        process.env.PR_BODY
+      )
+const accountSpec =
+  roster.accounts.find((account) => account.handle === "hero") ??
+  roster.accounts[0]
+const account = accountSpec?.handle
+// When the signed-in account was seeded into an organization, the consoles
+// must list it in the workspace switcher with the seeded role.
+const org = accountSpec?.orgRole
+  ? {
+      slug: accountSpec.orgSlug ?? defaultOrgSlug(scope),
+      role: accountSpec.orgRole,
+    }
+  : null
 if (!account) {
   const note =
     "Unified preview QA skipped: preview account roster explicitly disabled."
@@ -146,11 +171,39 @@ try {
       await consolePage.getByTestId("context-switcher").waitFor()
     }
     await consolePage.screenshot({ path: `${output}/${service}.png` })
+    let orgDetail = ""
+    if (org) {
+      // The API is the authority on membership: the cookie session must list
+      // the seeded company with the seeded role. The switcher then has to show
+      // that company (by display name, falling back to @slug) with its role chip.
+      const companies = await context.request.get(api + "/api/v5/companies")
+      const listed = (
+        (await companies.json().catch(() => ({}))) as {
+          companies?: Array<{ slug?: string; name?: string; role?: string }>
+        }
+      ).companies?.find((company) => company.slug === org.slug)
+      if (!companies.ok() || !listed)
+        throw new Error("Seeded organization missing from /api/v5/companies")
+      if (listed.role !== org.role)
+        throw new Error(
+          `Seeded organization role is ${listed.role}, expected ${org.role}`
+        )
+      await consolePage.getByTestId("context-switcher").click()
+      const option = consolePage
+        .getByTestId("workspace-option")
+        .filter({ hasText: listed.name || "@" + org.slug })
+        .filter({ hasText: org.role })
+      await option.first().waitFor()
+      await consolePage.screenshot({ path: `${output}/${service}-org.png` })
+      await consolePage.keyboard.press("Escape")
+      orgDetail = `; org ${listed.name || "@" + org.slug} (@${org.slug}) as ${listed.role} per /api/v5/companies and the switcher`
+    }
     checks.push({
       service,
       status: "pass",
       detail:
-        "Shared identity on navigation and reload, no Firebase bearer injection",
+        "Shared identity on navigation and reload, no Firebase bearer injection" +
+        orgDetail,
     })
     await consolePage.close()
   }

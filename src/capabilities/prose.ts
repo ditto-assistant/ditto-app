@@ -136,6 +136,25 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     howTo: ["Open Settings → Dittos", "Create or manage Dittos"],
   },
   {
+    tab: "feedback",
+    category: "account",
+    summary:
+      "See every bug report, feature request and piece of feedback you've sent the Ditto team, its ticket number (FB-12), whether the team has triaged it and whether engineering has shipped it, and follow up with messages or files.",
+    exampleQueries: [
+      "has the ditto team looked at my feedback",
+      "what happened to FB-3",
+      "show my feedback tickets",
+      "add a screenshot to my bug report",
+      "follow up on the export bug I reported",
+    ],
+    howTo: [
+      "Open Settings → Feedback to list your tickets, filter by open, drafts or closed, and open one for its full thread",
+      "In chat, ask Ditto to file feedback; it drafts a report you review and send from the card — nothing reaches the team until you send",
+      'Ask Ditto to revise a draft ("make the title shorter", "leave out the screenshot") before sending; images in your message are proposed as attachments you can switch off',
+      'Ask "has the team addressed FB-12?" — Ditto reads the ticket\'s status and engineering state; use "send a follow-up on FB-12" to add a message',
+    ],
+  },
+  {
     tab: "usage",
     category: "account",
     summary:

@@ -2,6 +2,7 @@ import { type Accessor, createSignal } from "solid-js"
 import type { ChatSocketEvent } from "@/api/chatSocket"
 import {
   type CompactionLiveStatus,
+  type CompactionScope,
   CompactionStatusPayloadSchema,
   hasCompactedContent,
   isCompactionLiveStatus,
@@ -26,7 +27,16 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
  */
 export interface LiveCompaction {
   status: CompactionLiveStatus
-  /** Pairs distilled by this pass (completed) or waiting to be (pending/running). */
+  /**
+   * `thread` (default) or `turn` — a mid-turn working-context pass inside the
+   * running agent turn. Turn passes only drive this indicator; they never add
+   * a history entry or a timeline marker.
+   */
+  scope: CompactionScope
+  /**
+   * Thread scope: pairs distilled by this pass (completed) or waiting to be
+   * (pending/running). Turn scope: messages folded by the pass.
+   */
   pairs: number
   at: number
 }
@@ -90,15 +100,23 @@ export function handleCompactionStatusEvent(event: ChatSocketEvent) {
     return
   }
   const at = Date.now()
+  const scope: CompactionScope = payload?.scope ?? "thread"
   const pairs =
-    status === "completed"
+    status === "completed" || scope === "turn"
       ? (payload?.foldedPairs ?? 0)
       : (payload?.rawBufferCount ?? 0)
-  setLiveByThread((prev) => ({ ...prev, [threadId]: { status, pairs, at } }))
+  setLiveByThread((prev) => ({
+    ...prev,
+    [threadId]: { status, scope, pairs, at },
+  }))
 
   const terminal =
     status === "completed" || status === "skipped" || status === "failed"
   if (terminal) scheduleClear(threadId, at)
+
+  // A turn-scope pass changes nothing durable: no history entry, no marker,
+  // no refetch. The indicator above is the whole story.
+  if (scope === "turn") return
 
   if (status === "completed" && hasCompactedContent(payload?.compactedState)) {
     const entry: ThreadCompactionEntry = {
