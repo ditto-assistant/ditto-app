@@ -142,6 +142,12 @@ describe("useConnectorMessages send", () => {
       [],
       expect.objectContaining({
         message: "HTTP 422: Slack rejected this message",
+      }),
+      expect.objectContaining({
+        text: "doomed",
+        files: [],
+        replyToMessageId: "",
+        mentions: [],
       })
     )
   })
