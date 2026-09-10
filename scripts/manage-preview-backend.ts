@@ -10,7 +10,14 @@
  *       BACKEND_BRANCH (deploy), optional BACKEND_SHA. `PREVIEW_KIND=backend`
  *       is equivalent to `--kind backend`. There is no frontend to link.
  *
- * Both need DITTOBOX_SSH_KEY. Outputs go to GITHUB_OUTPUT when set.
+ *   bun scripts/manage-preview-backend.ts deploy|link|status|destroy --kind backroom
+ *       Backroom-only preview (`br-N`) for Backroom PR N: BACKROOM_PR,
+ *       BACKEND_BRANCH (deploy; defaults to main), optional BACKEND_SHA, and
+ *       PREVIEW_SERVICES_FILE (link; exactly the `backroom` artifact). The
+ *       Backroom Worker version is routed at br-N-backroom.heyditto.ai; no
+ *       ditto-app frontend is involved.
+ *
+ * All need DITTOBOX_SSH_KEY. Outputs go to GITHUB_OUTPUT when set.
  */
 import { spawnSync } from "node:child_process"
 import {
@@ -28,6 +35,11 @@ import {
   backendPreviewAPIURL,
   backendPreviewName,
   backendPreviewShareURL,
+  backroomPreviewAPIURL,
+  backroomPreviewLoginURL,
+  backroomPreviewName,
+  backroomPreviewOrigin,
+  backroomPreviewShareURL,
   type DatabaseMode,
   describeDatabaseMode,
   isValidBackendBranch,
@@ -40,7 +52,11 @@ import {
   stagingAppLoginURL,
 } from "./preview-backend"
 
-import { verifyUnifiedLink } from "./preview-services"
+import {
+  type ServiceArtifact,
+  verifyBackroomLink,
+  verifyUnifiedLink,
+} from "./preview-services"
 
 const action = process.argv[2]
 
@@ -49,7 +65,7 @@ function resolvePreviewKind(): PreviewKind {
   const kind =
     (flag >= 0 ? process.argv[flag + 1] : process.env.PREVIEW_KIND) ??
     "frontend"
-  if (kind !== "frontend" && kind !== "backend")
+  if (kind !== "frontend" && kind !== "backend" && kind !== "backroom")
     throw new Error("Unsupported preview kind: " + kind)
   return kind
 }
@@ -233,8 +249,131 @@ function runBackendPreview() {
   }
 }
 
-if (resolvePreviewKind() === "backend") {
+/**
+ * Backroom-only preview: `br-<Backroom PR>`. The lane itself is provisioned
+ * like `be-N`; `link` then routes the PR's immutable Worker version at
+ * `br-N-backroom.heyditto.ai` without touching APP_BASE_URL.
+ */
+function runBackroomPreview() {
+  if (
+    action !== "deploy" &&
+    action !== "link" &&
+    action !== "status" &&
+    action !== "destroy"
+  )
+    throw new Error(
+      "Unsupported backroom preview action (deploy|link|status|destroy)"
+    )
+  const pr = Number(process.env.BACKROOM_PR)
+  const name = backroomPreviewName(pr)
+  const expected = backroomPreviewAPIURL(pr)
+  const branch = process.env.BACKEND_BRANCH || "main"
+  const sha = process.env.BACKEND_SHA ?? ""
+  // Like be-N, a Backroom lane carries no title marker into this script; the
+  // dispatching workflow passes DATABASE_MODE=full for a full production clone.
+  const databaseMode: DatabaseMode =
+    (process.env.DATABASE_MODE ?? "trimmed").toLowerCase() === "full"
+      ? "full"
+      : "trimmed"
+  let artifact: ServiceArtifact | undefined
+  if (action === "deploy") {
+    if (!isValidBackendBranch(branch))
+      throw new Error("BACKEND_BRANCH must be a branch name")
+    if (sha && !/^[0-9a-f]{7,40}$/.test(sha))
+      throw new Error("BACKEND_SHA must be a hex commit id")
+  }
+  if (action === "link") {
+    if (!process.env.PREVIEW_SERVICES_FILE)
+      throw new Error("PREVIEW_SERVICES_FILE is required for link")
+    const services = JSON.parse(
+      readFileSync(process.env.PREVIEW_SERVICES_FILE, "utf8")
+    ) as Record<string, ServiceArtifact>
+    if (Object.keys(services).join(",") !== "backroom")
+      throw new Error(
+        "Backroom previews link exactly the backroom artifact; resolve it with PREVIEW_SERVICE_SELECTION"
+      )
+    artifact = services.backroom
+    if (
+      !artifact ||
+      !/^[a-f0-9]{40}$/.test(artifact.sha) ||
+      !/^https:\/\/[a-f0-9]{8}-backroom\.omni-aura\.workers\.dev$/.test(
+        artifact.url
+      )
+    )
+      throw new Error("Backroom artifact must be an exact immutable version")
+  }
+  const manifest = callPreviewHost({
+    action,
+    kind: "backroom",
+    pr,
+    ...(action === "deploy"
+      ? { branch, ...(sha ? { sha } : {}), ...databaseRequest(databaseMode) }
+      : {}),
+    ...(action === "link" ? { services: { backroom: artifact } } : {}),
+  })
+  if (action === "deploy") {
+    if (manifest.status !== "ready" || manifest.api_url !== expected)
+      throw new Error("Preview host did not return the expected healthy API")
+  }
+  if (action === "link" && artifact) verifyBackroomLink(pr, artifact, manifest)
+  const outputs = {
+    kind: "backroom",
+    preview: name,
+    backroom_pr: String(pr),
+    backend_branch: String(manifest.branch ?? branch),
+    backend_sha: String(manifest.sha ?? sha),
+    database_mode:
+      action === "deploy" ? reportedDatabaseMode(manifest, databaseMode) : "",
+    api_url: expected,
+    share_url: String(manifest.share_url ?? backroomPreviewShareURL(pr)),
+    backroom_url: backroomPreviewOrigin(pr),
+    login_url: backroomPreviewLoginURL(pr),
+    scope: "br" + pr,
+    status: String(
+      manifest.status ?? (action === "destroy" ? "destroyed" : "")
+    ),
+    mint: action === "deploy" ? "true" : "false",
+  }
+  if (process.env.GITHUB_OUTPUT) emitSelection(outputs)
+  if (action === "status") process.stdout.write(JSON.stringify(manifest) + "\n")
+  if (action === "deploy") {
+    summarize(
+      "Backroom preview " +
+        name +
+        ": " +
+        expected +
+        "\n\nBackend branch: " +
+        outputs.backend_branch +
+        "\n\nBackend commit: " +
+        outputs.backend_sha +
+        "\n\nShare: " +
+        outputs.share_url +
+        "\n\nSnapshot: " +
+        JSON.stringify(manifest.snapshot)
+    )
+  } else if (action === "link") {
+    summarize(
+      "Backroom preview " +
+        name +
+        " linked: " +
+        outputs.backroom_url +
+        "\n\nBackroom commit: " +
+        (artifact?.sha ?? "") +
+        "\n\nSign in: " +
+        outputs.login_url
+    )
+  } else {
+    summarize("Backroom preview " + name + " " + action + ": " + outputs.status)
+  }
+}
+
+const previewKind = resolvePreviewKind()
+if (previewKind === "backend") {
   runBackendPreview()
+  process.exit(0)
+}
+if (previewKind === "backroom") {
+  runBackroomPreview()
   process.exit(0)
 }
 

@@ -747,6 +747,70 @@ export const simulatorSessions: Session[] = [
   ),
 ]
 
+// A Claude Code question and the answers it collected, as an inference trace
+// records them: the questions ride on the tool call, and the whole answer is
+// one sentence of prose on the result.
+const askUserQuestionParts: ContentV2[] = [
+  makeText("Before I wire the preview, two calls are yours to make."),
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "ask-1",
+      name: "AskUserQuestion",
+      args: JSON.stringify({
+        questions: [
+          {
+            question:
+              "For a frontend-only PR, which backend should the preview point at so it can mint test accounts?",
+            header: "Backend target",
+            multiSelect: false,
+            options: [
+              {
+                label: "Shared QA staging lane (Recommended)",
+                description:
+                  "Reserve one prod-2 compatibility lane tracking backend main. Zero backend changes; the database is a shared prod snapshot clone.",
+              },
+              {
+                label: "Production, with guardrails",
+                description:
+                  "Highest fidelity, but reverses both prod locks and creates real users with real balances.",
+              },
+              {
+                label: "Ephemeral backend per PR",
+                description:
+                  "No new code paths at all, but every preview clones the whole database.",
+              },
+            ],
+          },
+          {
+            question: "Which harnesses should ship in the first cut?",
+            header: "Harnesses",
+            multiSelect: true,
+            options: [
+              { label: "Claude Code" },
+              { label: "Codex" },
+              { label: "opencode" },
+            ],
+          },
+        ],
+      }),
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "ask-1",
+      output:
+        'Your questions have been answered: "For a frontend-only PR, which backend should the preview point at so it can mint test accounts?"="Shared QA staging lane (Recommended)", "Which harnesses should ship in the first cut?"="Claude Code, opencode". You can now continue with these answers in mind.',
+    },
+  },
+  makeText(
+    "Going with the shared QA lane, and shipping Claude Code and opencode first."
+  ),
+]
+
 export const simulatorConversationsBySession = new Map<string, Memory[]>([
   [
     "sim-tool-status",
@@ -801,6 +865,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
           makeText(
             "The callback runs before the session is ready. I’ll wait for authentication before redirecting."
           ),
+          ...askUserQuestionParts.slice(1, 3),
           {
             type: "tool_call",
             content: "",
@@ -840,6 +905,27 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
             "The redirect now preserves the destination. All 12 authentication tests passed."
           ),
         ],
+      },
+      {
+        ...makeSimulatorPartsMemory(
+          "sim-inference-ask-user",
+          [
+            makeText(
+              "Set up preview test accounts for frontend PRs, asking me about anything ambiguous."
+            ),
+          ],
+          askUserQuestionParts,
+          "2026-04-30T09:44:00.000Z"
+        ),
+        sourceContext: JSON.stringify({
+          v: 1,
+          kind: "tool_round",
+          model: "Claude Sonnet",
+          requestedModel: "claude-sonnet",
+          api: "anthropic",
+          traceId: "sim-trace-3",
+          sessionId: "sim-session-2",
+        }),
       },
       {
         ...makeSimulatorMemory(

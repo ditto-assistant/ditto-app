@@ -938,7 +938,7 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
     }
     const snapshot = await page.evaluate(() =>
       (
-        window as Window & {
+        window as typeof window & {
           __appsCatalogProbe: {
             snapshot: () => {
               top: number
@@ -978,7 +978,7 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __appsCatalogProbe: { dispose: () => void } }
+      window as typeof window & { __appsCatalogProbe: { dispose: () => void } }
     ).__appsCatalogProbe.dispose()
   )
   return { before, checks }
@@ -1000,7 +1000,9 @@ async function runSettingsAccountQueryStability(page: Page) {
 
   const before = await panel.evaluate((element) => {
     const card = element.querySelector("[data-slot='card']")
-    const input = card?.querySelector("input[name='firstName']")
+    const input = card?.querySelector<HTMLInputElement>(
+      "input[name='firstName']"
+    )
     if (!card || !input)
       throw new Error("Account probe targets are not mounted")
     element.scrollTop = Math.max(
@@ -1197,7 +1199,9 @@ async function runSettingsFriendsQueryStability(page: Page) {
   const before = await panel.evaluate((element) => {
     const root = element.querySelector("#friends-add-heading")?.parentElement
       ?.parentElement
-    const input = element.querySelector("#friend-search-input")
+    const input = element.querySelector<HTMLInputElement>(
+      "#friend-search-input"
+    )
     const row = Array.from(element.querySelectorAll("li")).find((item) =>
       item.textContent?.includes("Jordan Lee")
     )
@@ -1538,7 +1542,7 @@ async function runSettingsUsageQueryStability(page: Page) {
       state.orgDraft !== "123456" ||
       !state.selectedProvider ||
       state.focused !== focus ||
-      Object.values(state.removals).some((count) => count > 0)
+      Object.values<number>(state.removals).some((count) => count > 0)
     )
       throw new Error(`Usage lost state ${phase}: ${JSON.stringify(state)}`)
   }
@@ -1668,7 +1672,7 @@ async function runSettingsInterfaceUserResetStability(page: Page) {
       !state.focused ||
       state.language !== before.language ||
       state.checked !== before.checked ||
-      Object.values(state.removals).some((count) => count > 0)
+      Object.values<number>(state.removals).some((count) => count > 0)
     )
       throw new Error(`Interface lost state ${phase}: ${JSON.stringify(state)}`)
   }
@@ -1792,7 +1796,7 @@ async function runSettingsKeyboardRecorderStability(page: Page) {
     !canceled.focused ||
     canceled.help ||
     canceled.label !== canceled.originalLabel ||
-    Object.values(canceled.removals).some((count) => count > 0)
+    Object.values<number>(canceled.removals).some((count) => count > 0)
   )
     throw new Error(
       `Keyboard recorder lost state: ${JSON.stringify({ recording, canceled })}`
@@ -2153,7 +2157,7 @@ async function runExpandedEndpointResetStability(page: Page) {
     }))
     if (
       pending.top < 100 ||
-      Math.abs(pending.top - before.top) > (source === "accessible" ? 70 : 2) ||
+      Math.abs(pending.top - before.top) > 2 ||
       !pending.samePanel ||
       !pending.sameCard ||
       !pending.sameName ||
@@ -2391,7 +2395,7 @@ async function runExpandedEndpointTracesResetStability(page: Page) {
       dispose: () => observer.disconnect(),
     }
     return (
-      window as Window & {
+      window as typeof window & {
         __endpointTraceProbe: { snapshot: () => { top: number } }
       }
     ).__endpointTraceProbe.snapshot()
@@ -2442,7 +2446,7 @@ async function runExpandedEndpointTracesResetStability(page: Page) {
       const state = await panel.evaluate(
         (_element, { query, sessionId }) => ({
           ...(
-            window as Window & {
+            window as typeof window & {
               __endpointTraceProbe: {
                 snapshot: () => {
                   top: number
@@ -2481,12 +2485,14 @@ async function runExpandedEndpointTracesResetStability(page: Page) {
           `trace ${query} ${phase} lost state: ${JSON.stringify(state)}`
         )
       }
-      checks.push({ query, phase, ...state })
+      checks.push({ phase, ...state })
     }
   }
   await page.evaluate(() =>
     (
-      window as Window & { __endpointTraceProbe: { dispose: () => void } }
+      window as typeof window & {
+        __endpointTraceProbe: { dispose: () => void }
+      }
     ).__endpointTraceProbe.dispose()
   )
   return { before, checks }
@@ -2540,7 +2546,9 @@ async function runSettingsImportPasteStability(page: Page) {
       dispose: () => observer.disconnect(),
     }
     return (
-      window as Window & { __importProbe: { snapshot: () => { top: number } } }
+      window as typeof window & {
+        __importProbe: { snapshot: () => { top: number } }
+      }
     ).__importProbe.snapshot()
   })
   if (before.top < 100)
@@ -2563,8 +2571,17 @@ async function runSettingsImportPasteStability(page: Page) {
     else await refetch
     const state = await panel.evaluate(() =>
       (
-        window as Window & {
-          __importProbe: { snapshot: () => Record<string, unknown> }
+        window as typeof window & {
+          __importProbe: {
+            snapshot: () => {
+              top: number
+              connected: boolean
+              focused: boolean
+              value: string
+              removals: number[]
+              scrolls: number[]
+            }
+          }
         }
       ).__importProbe.snapshot()
     )
@@ -2588,7 +2605,7 @@ async function runSettingsImportPasteStability(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __importProbe: { dispose: () => void } }
+      window as typeof window & { __importProbe: { dispose: () => void } }
     ).__importProbe.dispose()
   )
   return { before }
@@ -2676,7 +2693,7 @@ async function runSettingsPassportResetStability(page: Page) {
       dispose: () => observer.disconnect(),
     }
     return (
-      window as Window & {
+      window as typeof window & {
         __passportProbe: { snapshot: () => { top: number } }
       }
     ).__passportProbe.snapshot()
@@ -2700,8 +2717,16 @@ async function runSettingsPassportResetStability(page: Page) {
     if (phase === "settled") await reset
     const state = await panel.evaluate(() =>
       (
-        window as Window & {
-          __passportProbe: { snapshot: () => Record<string, unknown> }
+        window as typeof window & {
+          __passportProbe: {
+            snapshot: () => {
+              top: number
+              connected: boolean
+              focused: boolean
+              removals: number[]
+              scrolls: number[]
+            }
+          }
         }
       ).__passportProbe.snapshot()
     )
@@ -2724,171 +2749,11 @@ async function runSettingsPassportResetStability(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __passportProbe: { dispose: () => void } }
+      window as typeof window & { __passportProbe: { dispose: () => void } }
     ).__passportProbe.dispose()
   )
   await page.evaluate(() => window.__dittoSimulator!.clearEndpointOverrides())
   return { before }
-}
-
-async function runSettingsConnectionsProjectionStability(page: Page) {
-  await page.evaluate(async () => {
-    window.__dittoSimulator!.setEndpointOverride("/api/v5/features", {
-      method: "GET",
-      status: 200,
-      body: { features: { chat_connectors: true } },
-    })
-    await window.__dittoSimulator!.refetchFeatures()
-    const base = "/api/v5/users/sim-user-001"
-    window.__dittoSimulator!.setEndpointOverride(`${base}/connectors`, {
-      method: "GET",
-      status: 200,
-      body: {
-        connectors: [
-          {
-            id: "telegram",
-            name: "Telegram",
-            authKind: "phone",
-            enabled: true,
-          },
-          { id: "slack", name: "Slack", authKind: "oauth", enabled: true },
-        ],
-      },
-    })
-    window.__dittoSimulator!.setEndpointOverride(`${base}/connections`, {
-      method: "GET",
-      status: 200,
-      body: {
-        connections: Array.from({ length: 10 }, (_, index) => ({
-          id: `other-${index}`,
-          provider: "slack",
-          name: index === 0 ? "QA Other" : `QA Other ${index}`,
-          status: "active",
-          messageCount: 4,
-        })),
-      },
-      delayMs: 700,
-    })
-    window.__dittoSimulator!.openSettingsTab("connections")
-  })
-  const panel = page.locator("#settings-surface-panel")
-  await panel.getByText("QA Other", { exact: true }).waitFor()
-  await panel.getByRole("button", { name: "Connect", exact: true }).click()
-  const input = panel.locator("input[type='tel']")
-  await input.fill("+15551234567")
-  await input.focus()
-  await page.waitForTimeout(500)
-  const before = await panel.evaluate((element) => {
-    const input = element.querySelector<HTMLInputElement>("input[type='tel']")!,
-      row = Array.from(element.querySelectorAll<HTMLElement>("div")).find(
-        (item) =>
-          item.textContent?.includes("QA Other") &&
-          item.textContent!.length < 300
-      )!
-    element.scrollTop = Math.min(
-      900,
-      element.scrollHeight - element.clientHeight
-    )
-    const roots = [element, input, row],
-      removals: number[] = [],
-      scrolls = [element.scrollTop]
-    const observer = new MutationObserver((ms) =>
-      ms.forEach((m) =>
-        m.removedNodes.forEach((n) =>
-          roots.forEach((r, i) => {
-            if (n === r || n.contains(r)) removals.push(i)
-          })
-        )
-      )
-    )
-    observer.observe(document.body, { childList: true, subtree: true })
-    element.addEventListener("scroll", () => scrolls.push(element.scrollTop))
-    ;(window as Window & { __connectionsProbe?: unknown }).__connectionsProbe =
-      {
-        snapshot: () => ({
-          top: element.scrollTop,
-          connected: roots.every((r) => r.isConnected),
-          focused: document.activeElement === input,
-          value: input.value,
-          removals: [...removals],
-          scrolls: [...scrolls],
-        }),
-        dispose: () => observer.disconnect(),
-      }
-    return (
-      window as Window & {
-        __connectionsProbe: { snapshot: () => { top: number; value: string } }
-      }
-    ).__connectionsProbe.snapshot()
-  })
-  if (before.top < 100)
-    throw new Error(`Connections fixture did not scroll: ${before.top}`)
-  await page.evaluate(() => {
-    window.__dittoSimulator!.setEndpointOverride(
-      "/api/v5/users/sim-user-001/connections",
-      {
-        method: "GET",
-        status: 200,
-        delayMs: 700,
-        body: {
-          connections: Array.from({ length: 10 }, (_, index) => ({
-            id: `other-${index}`,
-            provider: "slack",
-            name: index === 0 ? "QA Other refreshed" : `QA Other ${index}`,
-            status: "active",
-            messageCount: 5,
-          })),
-        },
-      }
-    )
-    window.__dittoSimulator!.refreshConnectorProjection()
-  })
-  await page.waitForTimeout(120)
-  const checks = []
-  for (const phase of ["pending", "settled"]) {
-    if (phase === "settled") {
-      await panel.getByText("QA Other refreshed", { exact: true }).waitFor()
-      await page.waitForTimeout(50)
-    } else if (
-      await panel.getByText("QA Other refreshed", { exact: true }).count()
-    )
-      throw new Error("Connections delay did not remain pending")
-    const state = await panel.evaluate(() =>
-      (
-        window as Window & {
-          __connectionsProbe: {
-            snapshot: () => {
-              top: number
-              connected: boolean
-              focused: boolean
-              value: string
-              removals: number[]
-              scrolls: number[]
-            }
-          }
-        }
-      ).__connectionsProbe.snapshot()
-    )
-    if (
-      !state.connected ||
-      !state.focused ||
-      state.value !== before.value ||
-      state.removals.length ||
-      state.scrolls.some((top) => Math.abs(top - before.top) > 2)
-    )
-      throw new Error(
-        `Connections refresh lost draft: ${JSON.stringify(state)}`
-      )
-    checks.push({ phase, ...state })
-  }
-  await page.evaluate(async () => {
-    ;(
-      window as Window & { __connectionsProbe: { dispose: () => void } }
-    ).__connectionsProbe.dispose()
-    window.__dittoSimulator!.clearEndpointOverrides()
-    await window.__dittoSimulator!.refetchFeatures()
-  })
-  return { before, checks }
 }
 
 async function runSettingsMCPInteractionStability(page: Page) {
@@ -2998,7 +2863,7 @@ async function runSettingsMCPInteractionStability(page: Page) {
   await page.waitForTimeout(900)
 
   const afterColdReset = await panel.evaluate((element) => element.scrollTop)
-  const coldState = await panel.evaluate((element) => ({
+  const coldState = await panel.evaluate((element: HTMLElement) => ({
     scrollTop: element.scrollTop,
     scrollHeight: element.scrollHeight,
     clientHeight: element.clientHeight,
@@ -4160,7 +4025,7 @@ async function runV2NewTaskTouchTargets(page: Page) {
     throw new Error("New Task landscape reachability geometry is unavailable")
   }
   if (
-    footerBox.top < dialogBox.top - 0.5 ||
+    footerBox.y < dialogBox.y - 0.5 ||
     footerBox.y + footerBox.height > dialogBox.y + dialogBox.height + 0.5
   ) {
     throw new Error(
@@ -5249,7 +5114,7 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
       }
       const snapshot = await page.evaluate(() =>
         (
-          window as Window & {
+          window as typeof window & {
             __companiesProbe: {
               snapshot: () => {
                 top: number
@@ -5281,7 +5146,7 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __companiesProbe: { dispose: () => void } }
+      window as typeof window & { __companiesProbe: { dispose: () => void } }
     ).__companiesProbe.dispose()
   )
   await panel
@@ -5364,7 +5229,7 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
       }
       const snapshot = await page.evaluate(() =>
         (
-          window as Window & {
+          window as typeof window & {
             __companyDialogProbe: {
               snapshot: () => {
                 top: number
@@ -5396,7 +5261,9 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __companyDialogProbe: { dispose: () => void } }
+      window as typeof window & {
+        __companyDialogProbe: { dispose: () => void }
+      }
     ).__companyDialogProbe.dispose()
   )
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
@@ -5517,7 +5384,7 @@ async function runSettingsWorkflowsResetPreservesRows(page: Page) {
       }
       const snapshot = await page.evaluate(() =>
         (
-          window as Window & {
+          window as typeof window & {
             __workflowsProbe: {
               snapshot: () => {
                 top: number
@@ -5567,7 +5434,7 @@ async function runSettingsWorkflowsResetPreservesRows(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __workflowsProbe: { dispose: () => void } }
+      window as typeof window & { __workflowsProbe: { dispose: () => void } }
     ).__workflowsProbe.dispose()
   )
   return { before, checks }
@@ -5670,7 +5537,7 @@ async function runSettingsDittoCodeReset(page: Page) {
       const state = await page.evaluate(
         (prefix) => ({
           snapshot: (
-            window as Window & { __dittoCodeProbe: DittoCodeProbe }
+            window as typeof window & { __dittoCodeProbe: DittoCodeProbe }
           ).__dittoCodeProbe.snapshot(),
           query: window
             .__dittoSimulator!.queryStates()
@@ -5703,7 +5570,7 @@ async function runSettingsDittoCodeReset(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __dittoCodeProbe: DittoCodeProbe }
+      window as typeof window & { __dittoCodeProbe: DittoCodeProbe }
     ).__dittoCodeProbe.dispose()
   )
   return { before, checks }
@@ -5814,7 +5681,7 @@ async function runSettingsCodeModeResetPreservesCatalog(page: Page) {
     }
     const snapshot = await page.evaluate(() =>
       (
-        window as Window & {
+        window as typeof window & {
           __codeModeProbe: {
             snapshot: () => {
               top: number
@@ -5852,7 +5719,7 @@ async function runSettingsCodeModeResetPreservesCatalog(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __codeModeProbe: { dispose: () => void } }
+      window as typeof window & { __codeModeProbe: { dispose: () => void } }
     ).__codeModeProbe.dispose()
   )
   return { before, checks }
@@ -5987,7 +5854,7 @@ async function runSettingsMCPPopulatedReset(page: Page) {
       },
     }
     ;(
-      window as Window & { __mcpResetProbe: SettingsResetProbe }
+      window as typeof window & { __mcpResetProbe: SettingsResetProbe }
     ).__mcpResetProbe = probe
     return probe.snapshot()
   })
@@ -6004,7 +5871,7 @@ async function runSettingsMCPPopulatedReset(page: Page) {
       const state = await page.evaluate(
         (source) => ({
           snapshot: (
-            window as Window & { __mcpResetProbe: SettingsResetProbe }
+            window as typeof window & { __mcpResetProbe: SettingsResetProbe }
           ).__mcpResetProbe.snapshot(),
           query: window
             .__dittoSimulator!.queryStates()
@@ -6044,7 +5911,7 @@ async function runSettingsMCPPopulatedReset(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __mcpResetProbe: SettingsResetProbe }
+      window as typeof window & { __mcpResetProbe: SettingsResetProbe }
     ).__mcpResetProbe.dispose()
   )
   return { before, checks }
@@ -6141,7 +6008,7 @@ async function runSettingsStorageReset(page: Page) {
       },
     }
     return (
-      window as Window & {
+      window as typeof window & {
         __storageProbe: { snapshot: () => SettingsResetSnapshot }
       }
     ).__storageProbe.snapshot()
@@ -6165,7 +6032,7 @@ async function runSettingsStorageReset(page: Page) {
         .find((q) => q.queryKey[0] === "hippiusStorage")
       return {
         ...(
-          window as Window & {
+          window as typeof window & {
             __storageProbe: { snapshot: () => SettingsResetSnapshot }
           }
         ).__storageProbe.snapshot(),
@@ -6193,7 +6060,7 @@ async function runSettingsStorageReset(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __storageProbe: { dispose: () => void } }
+      window as typeof window & { __storageProbe: { dispose: () => void } }
     ).__storageProbe.dispose()
   )
   return { before, checks }
@@ -6336,6 +6203,15 @@ async function main() {
     //     composer draft.
     //   - mobile-models-settings-preserves-list-height: the Models settings list
     //     keeps its height across a refetch on compact iOS.
+    //
+    // Retired 2026-09-10 for the same reason — Apps absorbed the Connections
+    // tab, and `openSettingsTab("connections")` no longer typechecks against
+    // SettingsSurfaceTab. This DOES drop coverage and needs a V2 port:
+    //   - settings-connections-projection-preserves-phone-draft-scroll: a
+    //     half-typed phone number, its scroll position and the connector rows
+    //     must survive a connectors refetch. The flow still exists — the phone
+    //     field moved into ChatAppDialog (PhoneInput), reachable from Apps —
+    //     so the port is a retarget, not a rewrite.
   }> = [
     {
       id: "settings-apps-google-toggle-keeps-panel-shell",
@@ -6389,10 +6265,6 @@ async function main() {
     {
       id: "settings-export-backup-reset-preserves-verify-focus-scroll",
       run: () => runSettingsPassportResetStability(page),
-    },
-    {
-      id: "settings-connections-projection-preserves-phone-draft-scroll",
-      run: () => runSettingsConnectionsProjectionStability(page),
     },
     {
       id: "settings-mcp-interactions-preserve-scroll-and-draft",
@@ -6462,45 +6334,45 @@ async function main() {
     },
     {
       id: "v2-settings-return-keeps-composer-focus-stable",
-      shell: "v2",
+      shell: "v2" as const,
       run: () => runNewChatSettingsReturnFocusStability(page, "v2"),
     },
     {
       id: "v2-persisted-reload-features-refetch-keeps-main-content",
-      shell: "v2",
+      shell: "v2" as const,
       run: () => runV2PersistedReloadFeaturesRefetchStability(page),
     },
     {
       id: "v2-mobile-sidebar-cold-settings-keeps-main-content",
       page: mobilePage,
-      shell: "v2",
+      shell: "v2" as const,
       run: () => runV2MobileSidebarColdSettingsStability(mobilePage),
     },
     {
       id: "v2-connector-media-send-stays-pinned",
-      shell: "v2",
+      shell: "v2" as const,
       run: () => runV2ConnectorMediaSendStaysPinned(page),
     },
     {
       id: "v2-connector-typing-indicators",
-      shell: "v2",
+      shell: "v2" as const,
       run: () => runV2ConnectorTypingIndicators(page),
     },
     {
       id: "v2-connector-message-parity",
-      shell: "v2",
+      shell: "v2" as const,
       run: () => runV2ConnectorMessageParity(page),
     },
     {
       id: "v2-mobile-temporary-chat-drafts-are-isolated",
       page: mobilePage,
-      shell: "v2",
+      shell: "v2" as const,
       run: () => runV2MobileTemporaryChatDraftIsolation(mobilePage),
     },
     {
       id: "v2-mobile-settings-layout-320",
       page: narrowPhonePage,
-      shell: "v2",
+      shell: "v2" as const,
       run: () =>
         runV2MobileSettingsResponsiveLayout(narrowPhonePage, {
           width: 320,
@@ -6510,7 +6382,7 @@ async function main() {
     {
       id: "v2-mobile-settings-layout-390",
       page: mobilePage,
-      shell: "v2",
+      shell: "v2" as const,
       run: () =>
         runV2MobileSettingsResponsiveLayout(mobilePage, {
           width: 390,
@@ -6531,13 +6403,13 @@ async function main() {
     {
       id: "v2-mobile-new-task-touch-targets",
       page: touchPortraitPage,
-      shell: "v2",
+      shell: "v2" as const,
       run: () => runV2NewTaskTouchTargets(touchPortraitPage),
     },
     {
       id: "v2-mobile-landscape-new-task-controls-reachable",
       page: touchLandscapePage,
-      shell: "v2",
+      shell: "v2" as const,
       run: () => runV2NewTaskTouchTargets(touchLandscapePage),
     },
   ].filter((scenario) => selected(scenario.id))

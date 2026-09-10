@@ -29,6 +29,19 @@ import type { ContentSafety } from "@/types/memory"
 
 type TextCallback = (text: string) => void
 
+declare global {
+  interface Window {
+    /**
+     * Simulator-only override for the mocked stream shape. Set by the
+     * Playwright harnesses in scripts/tests before opening a thread.
+     */
+    __dittoSimulatorStreamConfig?: {
+      paragraphs?: number
+      chunkMs?: number
+    }
+  }
+}
+
 const ANDROID_APPROVED_STREAM_CHUNK_RUNES = 30
 const ANDROID_APPROVED_STREAM_CHUNK_MS = 150
 const ANDROID_STREAMING_MODERATION_OBFUSCATED_V1 = "obfuscated-v1"
@@ -850,14 +863,7 @@ export async function prompt(opts: {
     const simulatorStreamConfig =
       typeof window === "undefined"
         ? undefined
-        : (
-            window as typeof window & {
-              __dittoSimulatorStreamConfig?: {
-                paragraphs?: number
-                chunkMs?: number
-              }
-            }
-          ).__dittoSimulatorStreamConfig
+        : window.__dittoSimulatorStreamConfig
     // Longer, slower chunks so QA can toggle the Files sidebar mid-stream and
     // watch scroll via `window.__dittoReadChatScroll` / `__dittoSampleScroll`.
     const SIMULATOR_STREAM_PARAGRAPHS = simulatorStreamConfig?.paragraphs ?? 14

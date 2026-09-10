@@ -1612,3 +1612,78 @@ describe("MessagePartsRenderer run_code rendering", () => {
     expect(screen.getByText(/partial log before timeout/)).toBeInTheDocument()
   })
 })
+
+describe("MessagePartsRenderer AskUserQuestion", () => {
+  const askParts: ContentV2[] = [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: {
+        id: "ask-1",
+        name: "AskUserQuestion",
+        args: JSON.stringify({
+          questions: [
+            {
+              question: "Which backend should the preview point at?",
+              header: "Backend target",
+              multiSelect: false,
+              options: [
+                { label: "Shared QA staging lane (Recommended)" },
+                { label: "Production, with guardrails" },
+              ],
+            },
+          ],
+        }),
+      },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: {
+        id: "ask-1",
+        output:
+          'Your questions have been answered: "Which backend should the preview point at?"="Shared QA staging lane (Recommended)". You can now continue with these answers in mind.',
+      },
+    },
+  ]
+
+  it("renders the exchange once, without the JSON arguments or the answer prose", () => {
+    render(() => (
+      <MessagePartsRenderer parts={askParts} keyPrefix="ask-user-question" />
+    ))
+
+    // An answered question opens its activity group instead of hiding under
+    // "Worked" — seeing what you answered is the point of the trace.
+    expect(screen.getAllByTestId("ask-user-question")).toHaveLength(1)
+    expect(screen.getByTestId("ask-user-answer").textContent).toContain(
+      "Shared QA staging lane (Recommended)"
+    )
+    expect(screen.queryByText(/multiSelect/)).toBeNull()
+    expect(screen.queryByText(/Your questions have been answered/)).toBeNull()
+  })
+
+  it("leaves other tools alone", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: "read-1",
+              name: "Read",
+              args: '{"file_path":"src/auth/callback.ts"}',
+            },
+          },
+        ]}
+        keyPrefix="other-tool"
+      />
+    ))
+    openActivity()
+    expect(screen.queryByTestId("ask-user-question")).toBeNull()
+    fireEvent.click(screen.getAllByText("Read").at(-1)!)
+    expect(
+      screen.getByText('{"file_path":"src/auth/callback.ts"}')
+    ).toBeInTheDocument()
+  })
+})

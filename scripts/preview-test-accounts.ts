@@ -12,6 +12,9 @@ export interface MemoriesSpec {
   count: number
 }
 
+export const BACKROOM_ROLES = ["viewer", "admin"] as const
+export type BackroomRole = (typeof BACKROOM_ROLES)[number]
+
 export interface AccountSpec {
   handle: string
   planTier: PlanTier
@@ -19,6 +22,12 @@ export interface AccountSpec {
   memories?: MemoriesSpec
   firstName?: string
   lastName?: string
+  /**
+   * Active @omniaura company membership the preview backend grants the account
+   * (viewer = read-only Backroom, admin = write). Only honoured on ephemeral
+   * previews; production never provisions these accounts at all.
+   */
+  backroomRole?: BackroomRole
 }
 
 export interface Roster {
@@ -124,6 +133,18 @@ export function parseRoster(input: unknown): Roster {
     const lastName = optionalString(rec.lastName, handle + ".lastName")
     if (firstName !== undefined) spec.firstName = firstName
     if (lastName !== undefined) spec.lastName = lastName
+    if (rec.backroomRole !== undefined) {
+      const role =
+        typeof rec.backroomRole === "string"
+          ? rec.backroomRole.toLowerCase()
+          : rec.backroomRole
+      if (!BACKROOM_ROLES.includes(role as BackroomRole)) {
+        fail(
+          handle + ".backroomRole must be one of " + BACKROOM_ROLES.join(", ")
+        )
+      }
+      spec.backroomRole = role as BackroomRole
+    }
     return spec
   })
   return { accounts }
@@ -280,6 +301,20 @@ export function isBackendPreviewScope(scope: string): boolean {
   return /^be\d+$/.test(scope)
 }
 
+/**
+ * Backroom-only previews (`br-N` lanes for Backroom PR N) likewise get their
+ * own scope, so a Backroom PR never shares logins or a password with a frontend
+ * or backend PR of the same number.
+ */
+export function backroomPreviewScope(pr: number): string {
+  if (!Number.isSafeInteger(pr) || pr <= 0) fail("invalid PR number")
+  return "br" + pr
+}
+
+export function isBackroomPreviewScope(scope: string): boolean {
+  return /^br\d+$/.test(scope)
+}
+
 export function previewTestUID(scope: string, handle: string): string {
   return "preview-" + scope + "-" + handle
 }
@@ -322,7 +357,9 @@ export function deriveAccounts(
     ? "Preview " + scope.slice(2)
     : isBackendPreviewScope(scope)
       ? "Backend " + scope.slice(2)
-      : titleCase(scope)
+      : isBackroomPreviewScope(scope)
+        ? "Backroom " + scope.slice(2)
+        : titleCase(scope)
   return roster.accounts.map((spec) => {
     const firstName = spec.firstName ?? titleCase(spec.handle)
     const lastName = spec.lastName ?? defaultLastName
@@ -347,6 +384,8 @@ export interface ProvisionOutcome {
   balance?: number
   memoriesInserted?: number
   memoriesSkipped?: number
+  /** Backroom role the preview backend confirmed for this account, if any. */
+  backroomRole?: string
   error?: string
 }
 
@@ -415,11 +454,16 @@ export interface CommentInput {
   databaseMode?: string
 }
 
-function rosterSourceNote(source: RosterSource | undefined): string | null {
+function rosterSourceNote(
+  source: RosterSource | undefined,
+  scope: string
+): string | null {
   switch (source) {
     case "backroom":
       return "Roster: the preview backend's roster, edited in Backroom → Preview accounts."
     case "repo":
+      if (isBackroomPreviewScope(scope))
+        return "Roster: the staff roster `scripts/preview-test-accounts.backroom.json` (Backroom-only previews always use it)."
       return "Roster: the repository default `scripts/preview-test-accounts.json` (the backend served no roster)."
     case "pr-body":
       return "Roster: this PR's `<!-- preview-accounts -->` body block."
@@ -462,6 +506,7 @@ function sharedLaneNote(apiURL: string): string | null {
 
 /** Sticky PR comment body listing every credential the agent needs to log in. */
 export function renderComment(input: CommentInput): string {
+  const backroom = input.outcomes.some((o) => o.backroomRole !== undefined)
   const rows = input.outcomes.map((o) => {
     const memories =
       o.memoriesInserted === undefined && o.memoriesSkipped === undefined
@@ -487,6 +532,7 @@ export function renderComment(input: CommentInput): string {
       formatTokens(o.balance) +
       " | " +
       memories +
+      (backroom ? " | " + (o.backroomRole ?? "—") : "") +
       " | " +
       status +
       " |"
@@ -496,7 +542,7 @@ export function renderComment(input: CommentInput): string {
   const laneNote = sharedLaneNote(input.apiURL)
   const provenance = [
     databaseModeNote(input.databaseMode),
-    rosterSourceNote(input.rosterSource),
+    rosterSourceNote(input.rosterSource, input.scope),
   ].filter((line): line is string => line !== null)
   const lines = [
     COMMENT_MARKER,
@@ -533,8 +579,12 @@ export function renderComment(input: CommentInput): string {
     input.password,
     "```",
     "",
-    "| Handle | Email | Plan | Balance | Memories | Status |",
-    "| --- | --- | --- | --- | --- | --- |",
+    backroom
+      ? "| Handle | Email | Plan | Balance | Memories | Backroom | Status |"
+      : "| Handle | Email | Plan | Balance | Memories | Status |",
+    backroom
+      ? "| --- | --- | --- | --- | --- | --- | --- |"
+      : "| --- | --- | --- | --- | --- | --- |",
     ...rows,
     "",
     ...(laneNote ? [laneNote, ""] : []),

@@ -117,6 +117,10 @@ export const McpSettings = appIcon("mcp-settings")
 export const Models = appIcon("models")
 export const Mail = appIcon("chat")
 export const Menu = appIcon("more")
+// main #2647 introduced this for the AskUserQuestion tool card. The v2 glyph
+// set has no question mark, so it reuses the chat glyph; swap it the moment a
+// dedicated one exists.
+export const MessageCircleQuestion = appIcon("chat")
 export const MessageSquare = appIcon("chat")
 export const Mic = appIcon("mic")
 export const Minus = appIcon("minus")
