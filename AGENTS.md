@@ -145,7 +145,13 @@ Override the roster for one PR with a body block such as
 or disable minting with `<!-- preview-accounts none -->`, then edit the title to
 retrigger the preview. `handle` is lowercase kebab-case; `planTier` is free,
 spark, strong or hero; `balanceTokens` is an absolute balance; `memories` is
-`true` or `{"seed": 101, "count": 24}` (max 200). Accounts are deleted from
+`true` or `{"seed": 101, "count": 24}` (max 200); `orgRole` is `owner`, `admin`
+or `member` of a company the preview backend seeds (`orgSlug` names it, default
+`<scope>-org`, e.g. `pr2660-org`), so the admin and platform consoles can
+exercise org management with a test account — the default roster makes `hero`
+the owner and `friend` a member of that org, and the unified smoke asserts the
+consoles list it in the workspace switcher. A requested role the backend does
+not echo back fails the mint. Accounts are deleted from
 Firebase when the PR closes. The backend refuses this email domain on
 production, and the endpoint is a 404 outside preview-mode runtimes, so a
 backend branch without the endpoint still gets Firebase logins but reports

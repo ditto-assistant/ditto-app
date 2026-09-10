@@ -1,6 +1,7 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { chromium } from "playwright"
 import {
+  defaultOrgSlug,
   derivePassword,
   previewTestEmail,
   previewTestUID,
@@ -27,9 +28,18 @@ const roster = resolveRoster(
   ),
   process.env.PR_BODY
 )
-const account =
-  roster.accounts.find((account) => account.handle === "hero")?.handle ??
-  roster.accounts[0]?.handle
+const accountSpec =
+  roster.accounts.find((account) => account.handle === "hero") ??
+  roster.accounts[0]
+const account = accountSpec?.handle
+// When the signed-in account was seeded into an organization, the consoles
+// must list it in the workspace switcher with the seeded role.
+const org = accountSpec?.orgRole
+  ? {
+      slug: accountSpec.orgSlug ?? defaultOrgSlug(scope),
+      role: accountSpec.orgRole,
+    }
+  : null
 if (!account) {
   const note =
     "Unified preview QA skipped: preview account roster explicitly disabled."
@@ -146,11 +156,22 @@ try {
       await consolePage.getByTestId("context-switcher").waitFor()
     }
     await consolePage.screenshot({ path: `${output}/${service}.png` })
+    if (org) {
+      await consolePage.getByTestId("context-switcher").click()
+      const option = consolePage
+        .getByTestId("workspace-option")
+        .filter({ hasText: "@" + org.slug })
+        .filter({ hasText: org.role })
+      await option.first().waitFor()
+      await consolePage.screenshot({ path: `${output}/${service}-org.png` })
+      await consolePage.keyboard.press("Escape")
+    }
     checks.push({
       service,
       status: "pass",
       detail:
-        "Shared identity on navigation and reload, no Firebase bearer injection",
+        "Shared identity on navigation and reload, no Firebase bearer injection" +
+        (org ? `; org @${org.slug} as ${org.role}` : ""),
     })
     await consolePage.close()
   }
