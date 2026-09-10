@@ -386,6 +386,45 @@ This applies only to reads whose nearest boundary contains `#main-content`;
 surface-level consumers under their own inner `<Suspense>` keep using the
 normal `isPending`/`isSuccess` guards above.
 
+### Gate hooks above the shell must also LATCH their answer (mid-session reset)
+
+Untracking fixes the Suspense half of the problem. It does nothing for the
+other half, which is not a Suspense flip at all: a gate renders the shell from
+a plain `<Show>`/`<Switch>`, so if its accessor ever returns its _loading_ value
+again after having resolved, the shell is swapped for the fallback and rebuilt
+— `#main-content` detached, scroll, focus and any open panel gone. The
+`isSuccess` guard that makes untracking safe is exactly what causes this:
+`isSuccess` goes false again on a `resetQueries`, a re-key, or a gc eviction,
+so a straightforward `if (!q.isSuccess) return "resolving"` re-enters the
+loading arm mid-session.
+
+So for a gate above the shell, "loading" must mean **never known**, not
+**temporarily unknown**. Latch the last authoritative answer, keyed by whatever
+identity makes it valid (uid), so a different account still resolves from
+scratch:
+
+```typescript
+let latched: { uid: string | undefined; state: State } | null = null
+return () => {
+  const uid = user()?.uid
+  if (!q.isSuccess) {
+    return latched && latched.uid === uid ? latched.state : "loading"
+  }
+  void q.dataUpdatedAt
+  latched = { uid, state: derive(untrack(() => q.data)) }
+  return latched.state
+}
+```
+
+`useV2Access` (`src/hooks/useV2Waitlist.ts`) does this. Regression coverage:
+the stability-harness scenario
+`settings-ditto-code-reset-preserves-draft-focus-scroll` (which resets `user`,
+`keyStorage` and `features` under an open settings panel with a dirty draft),
+plus unit cases in `src/hooks/useV2Waitlist.test.ts`. When you see the
+`[REGRESSION] #main-content remounted` log, check the gates before hunting for
+an unguarded `.data` read: the pending query keys in that report name the query
+that reset, not necessarily anything that suspended.
+
 ### Every top-level surface MUST own its `<Suspense>` boundary (defense-in-depth)
 
 "Guard at the source" is necessary but **not sufficient by itself** — it demands perfect discipline across every shared hook forever, and a single unguarded `.data` read on a hot path silently regresses the **whole app**. This is not hypothetical: the app-wide scroll-reset + focus-loss bug was fixed and then **reintroduced 17 minutes later** by an unrelated "QA remediations" commit. The durable defense is structural, not vigilance.

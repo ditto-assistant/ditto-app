@@ -130,9 +130,15 @@ export function installDevMainContentGuard(): void {
         if (!Array.isArray(buffer[REPORT_BUFFER])) buffer[REPORT_BUFFER] = []
         ;(buffer[REPORT_BUFFER] as unknown[]).push(report)
         console.error(
-          "[REGRESSION] #main-content remounted — a descendant suspended the app-wide Suspense boundary. " +
-            "Find the unguarded cold query .data read (or the query that re-keyed into pending) and guard it " +
-            "at the source or add the missing inner <Suspense>. See AGENTS.md.",
+          "[REGRESSION] #main-content remounted while the shell was settled. " +
+            "Two causes produce this, and the pending queries below only hint at which: " +
+            "(1) a descendant suspended the app-wide <Suspense> — find the unguarded cold " +
+            "query .data read (or one that re-keyed into pending), guard it at the source, or " +
+            "add the missing inner boundary; (2) a gate above the shell swapped it out with a " +
+            "plain <Show>/<Switch> — e.g. useV2Access() answering 'resolving' again after a " +
+            "features reset. A gate must latch its last known answer rather than fall back to " +
+            "its loading arm mid-session; untracking a .data read does nothing for that case. " +
+            "See AGENTS.md.",
           report
         )
       }

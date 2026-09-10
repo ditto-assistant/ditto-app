@@ -6,6 +6,7 @@ import {
   joinV2Waitlist,
   V2WaitlistStatusSchema,
 } from "@/api/v2Waitlist"
+import { useAuth } from "@/hooks/useAuth"
 import { useFeatures } from "@/hooks/useFeatures"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -113,13 +114,29 @@ export function useV2Access(options?: {
   localDevBypass?: boolean
 }): Accessor<V2AccessState> {
   const features = useFeatures()
+  const { user } = useAuth()
   const localDevBypass = options?.localDevBypass ?? shouldBypassV2Access()
+  // "resolving" must mean NEVER known, not "temporarily unknown". V2AccessGate
+  // switches on this value with a plain <Switch>, and its "resolving" arm is
+  // <AppSkeleton/> — so any features reset or invalidate-to-pending mid-session
+  // unmounts the entire shell, `#main-content` included, and takes scroll,
+  // focus and any open panel with it. That is a straight <Switch> swap, not a
+  // Suspense flip, so no amount of guarding or untracking a `.data` read
+  // prevents it; the answer has to be latched.
+  //
+  // Latched per uid so logging in as a different account still resolves from
+  // scratch, and left null on a cold boot so the skeleton still shows once.
+  let latched: { uid: string | undefined; state: V2AccessState } | null = null
   return () => {
     if (localDevBypass) return "granted"
-    if (!features.isSuccess) return "resolving"
+    const uid = user()?.uid
+    if (!features.isSuccess) {
+      return latched && latched.uid === uid ? latched.state : "resolving"
+    }
     void features.dataUpdatedAt
     const granted = untrack(() => features.data?.features?.[FLAG_V2] === true)
-    return granted ? "granted" : "waitlisted"
+    latched = { uid, state: granted ? "granted" : "waitlisted" }
+    return latched.state
   }
 }
 
