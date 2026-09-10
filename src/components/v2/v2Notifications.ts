@@ -25,6 +25,11 @@ export type V2NotificationKind =
   | "share"
   | "memory"
   | "mcp"
+  // A destructive tool call is waiting for the user to allow or refuse it. Like
+  // "workflow" this is blocking rather than informational — nothing happens
+  // until they act — but it is answered IN the row rather than by navigating
+  // somewhere, so the panel needs to tell the two apart.
+  | "tool_approval"
   | "system"
 
 /**
@@ -54,6 +59,8 @@ export function v2KindFromServerKind(kind: string): V2NotificationKind {
     case "folder_merge_suggested":
     case "memory_merge_pending":
       return "memory"
+    case "tool_approval_requested":
+      return "tool_approval"
     default:
       return "system"
   }
@@ -95,6 +102,15 @@ export type V2Notification = {
    */
   thread?: { graphId: string; sessionId: string }
   severity?: "info" | "warning" | "critical"
+  /**
+   * The gated tool call this row is asking about. Its presence is what makes
+   * the row answerable in place: approve and decline are rendered inline
+   * because sending someone elsewhere to answer a blocking question is how a
+   * queue stops getting cleared.
+   */
+  approvalId?: string
+  /** The tool being asked about, for the row's buttons and confirmation copy. */
+  approvalTool?: string
 }
 
 const [entries, setEntries] = createSignal<ReadonlyMap<string, V2Notification>>(

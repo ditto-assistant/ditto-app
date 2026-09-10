@@ -16,6 +16,7 @@ import {
   Info,
   Link2,
   Share2,
+  ShieldAlert,
   Users,
   Workflow,
   X,
@@ -39,6 +40,10 @@ import {
   showV2Cards,
   v2CardSurfaceView,
 } from "@/components/v2/v2CardSurfaceState"
+import {
+  allowToolApproval,
+  declineToolApproval,
+} from "@/hooks/toolApprovalDecisions"
 
 const kindIcon = (entry: V2Notification) => {
   // A failure reads as a failure regardless of which family it came from —
@@ -62,6 +67,8 @@ const kindIcon = (entry: V2Notification) => {
       return FolderTree
     case "mcp":
       return Link2
+    case "tool_approval":
+      return ShieldAlert
     default:
       return Info
   }
@@ -85,6 +92,25 @@ export const V2NotificationList: Component<{
   const workspaceDirectory = useWorkspaceDirectory()
   const [pendingTaskEntry, setPendingTaskEntry] =
     createSignal<V2Notification | null>(null)
+  // Which approval this pane is currently deciding. Held locally so the two
+  // buttons on THAT row disable while it is in flight without freezing every
+  // other pending approval in the list.
+  const [decidingId, setDecidingId] = createSignal<string | null>(null)
+
+  const decide = (
+    entry: V2Notification,
+    action: "approve" | "reject"
+  ): void => {
+    const approvalId = entry.approvalId
+    if (!approvalId || decidingId()) return
+    setDecidingId(approvalId)
+    // Deciding IS reading it. Leaving the row unread after the user has
+    // answered leaves a badge for a question they already settled.
+    markV2NotificationSeen(entry.id)
+    const decision =
+      action === "approve" ? allowToolApproval : declineToolApproval
+    void decision(approvalId).finally(() => setDecidingId(null))
+  }
 
   const workspaceMatchesTaskScope = (
     workspace: ReturnType<typeof workspaceDirectory.activeWorkspace>,
@@ -183,7 +209,10 @@ export const V2NotificationList: Component<{
             return (
               <li
                 class="v2-notification-item"
-                classList={{ "is-dismissible": !!entry.serverId }}
+                classList={{
+                  "is-dismissible": !!entry.serverId,
+                  "has-actions": !!entry.approvalId,
+                }}
               >
                 <button
                   type="button"
@@ -212,6 +241,32 @@ export const V2NotificationList: Component<{
                     </span>
                   </Show>
                 </button>
+                {/* An approval is answered here, not somewhere else. The
+                    person who can allow a destructive call is usually not at
+                    the machine that made it, and a queue you have to navigate
+                    to is a queue that does not get cleared. */}
+                <Show when={entry.approvalId}>
+                  <div class="v2-notification-actions">
+                    <button
+                      type="button"
+                      class="v2-notification-action is-primary"
+                      disabled={!!decidingId()}
+                      aria-label={`Allow ${entry.approvalTool || entry.title}`}
+                      onClick={() => decide(entry, "approve")}
+                    >
+                      Allow
+                    </button>
+                    <button
+                      type="button"
+                      class="v2-notification-action"
+                      disabled={!!decidingId()}
+                      aria-label={`Don't run ${entry.approvalTool || entry.title}`}
+                      onClick={() => decide(entry, "reject")}
+                    >
+                      Don't run
+                    </button>
+                  </div>
+                </Show>
                 {/* Dismiss is only offered for durable rows: a local entry
                     (a Gen UI card awaiting an answer) is removed by answering
                     it, and a dismiss button there would look like a way to
