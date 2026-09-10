@@ -278,6 +278,9 @@ vi.mock("./V2FilePreview", () => ({
 
 vi.mock("./V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({
+    hasMoreFiles: () => false,
+    loadingMoreFiles: () => false,
+    loadMoreFiles: () => {},
     view: () => mocks.directoryView,
     previewTarget: () => mocks.previewTarget,
     category: () => "docs",

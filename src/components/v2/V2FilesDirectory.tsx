@@ -97,6 +97,12 @@ interface V2FilesDirectory {
   openProject: (project: V2ProjectSummary) => Promise<void>
   createDocument: () => Promise<void>
   openUploadPicker: () => void
+  /** True while more rows exist behind the cursor. */
+  hasMoreFiles: Accessor<boolean>
+  /** True while the next page is in flight. */
+  loadingMoreFiles: Accessor<boolean>
+  /** Fetches the next keyset page. */
+  loadMoreFiles: () => void
 }
 
 /**
@@ -162,10 +168,22 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   // agent in the sidebar for up to 1000 artifacts each — ~1000 requests in
   // bursts, most of them returning empty pages, all of them competing for the
   // browser's connection pool.
+  // Category and search are applied IN SQL. Filtering a keyset page
+  // client-side makes a full page look short and a category look empty while
+  // matching rows sit behind the cursor — an account whose newest 200 files
+  // are all text would see an empty Images tab despite owning hundreds.
   const artifactsQuery = useRecentArtifactsInfinite({
     enabled: () => directoryActive() && category() !== "projects",
-    pageSize: () =>
-      category() === "docs" || category() === "recents" ? 200 : 100,
+    pageSize: () => 100,
+    query: () => query().trim(),
+    kind: () =>
+      category() === "images"
+        ? "image"
+        : category() === "audio"
+          ? "audio"
+          : undefined,
+    // Docs/Images/Audio are loose files; Projects has its own query.
+    project: () => (category() === "projects" ? true : false),
   })
   const projectsQuery = useRecentProjects({
     enabled: () => directoryActive() && category() === "projects",
@@ -556,6 +574,19 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         openProject,
         createDocument,
         openUploadPicker,
+        hasMoreFiles: () => !!artifactsQuery.hasNextPage,
+        loadingMoreFiles: () => artifactsQuery.isFetchingNextPage,
+        // Explicit, not automatic. The old surface auto-paged to exhaustion,
+        // which is how a 1000-row page per agent turned into the burst this
+        // change exists to remove; the user asks for more rows instead.
+        loadMoreFiles: () => {
+          if (
+            artifactsQuery.hasNextPage &&
+            !artifactsQuery.isFetchingNextPage
+          ) {
+            void artifactsQuery.fetchNextPage()
+          }
+        },
       }}
     >
       {props.children}

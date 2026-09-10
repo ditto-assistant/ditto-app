@@ -46,8 +46,10 @@ import {
   type AgentArtifact,
   type AgentArtifactListResult,
   type AgentArtifactReadResult,
+  listAgentArtifactMentions,
   listRecentArtifactsPage,
   listRecentProjectsPage,
+  type MentionArtifact,
   type RecentArtifact,
 } from "@/api/agentArtifacts"
 
@@ -500,58 +502,98 @@ export function useAgentArtifactsInfinite(
   })
 }
 
+/**
+ * The composer's @mention catalog for one agent.
+ *
+ * Replaces draining that agent's ENTIRE artifact corpus page by page to
+ * fuzzy-match four fields in the browser. One request, narrow rows, and the
+ * fuzzy match still runs client-side over what it holds — which is what keeps
+ * typing responsive.
+ */
+export function useAgentMentionArtifacts(
+  agentId: Accessor<string>,
+  options: { enabled?: Accessor<boolean>; limit?: Accessor<number> } = {}
+) {
+  const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+
+  return useQuery<MentionArtifact[], Error>(() => {
+    const normalized = normalizedAgentId(agentId())
+    const userId = authUser()?.uid
+    const kg = activeKgID()
+    const limit = options.limit?.() ?? 200
+    return {
+      // Under the "agent-artifacts" prefix so a create/rename/delete
+      // refreshes the mention catalog too.
+      queryKey: [
+        "agent-artifacts",
+        "mentions",
+        normalized,
+        userId ?? "",
+        kg,
+        limit,
+      ],
+      queryFn: async () => {
+        const result = await listAgentArtifactMentions(normalized, {
+          limit,
+          kg: kg || undefined,
+        })
+        return result.items
+      },
+      enabled: !!userId && kg !== undefined && (options.enabled?.() ?? true),
+      staleTime: 30 * 1000,
+    }
+  })
+}
+
 export type AgentProjectWithAgent = AgentProject & { agentId: string }
 
 /**
- * One cross-agent page, adapted to the shape every existing consumer already
- * reads.
+ * One cross-agent page, adapted to the shape every existing consumer reads.
  *
  * The recents endpoint returns a narrow projection — no content, and no
  * metadata, because a materialized artifact embeds its whole parsed document
- * there. Consumers read `metadata.projectDir` and a preview URL, so those are
- * reconstructed here: `projectDir` is lifted back into metadata, and the row
- * renderer's existing `previewURL || fileURL || downloadURL` fallback lands on
- * downloadURL. The old all-agents path sent `compact: true` (it had to, to ask
- * for 1000 rows), which already suppressed preview presigning — so no
- * thumbnail is lost that was previously there.
+ * there. `projectDir` is the one metadata key consumers need, so it is lifted
+ * back in.
+ *
+ * CRITICAL: only fields the server actually sent may be set. Filling a
+ * "neutral" value for an absent field is not neutral — `v2ArtifactMatchesSource`
+ * classifies a row as shared-with-Ditto on
+ * `typeof artifact.sourceUserContentID === "number"`, so an invented `0` made
+ * EVERY row match, emptying the Generated filter and flooding Shared. The
+ * server omits that field (`omitempty`), and so must this adapter.
  */
-function recentArtifactToAgentArtifact(row: RecentArtifact): AgentArtifact {
-  return {
+export function recentArtifactToAgentArtifact(
+  row: RecentArtifact
+): AgentArtifact {
+  const artifact: Partial<AgentArtifact> = {
     id: row.id,
-    userId: row.userId,
     agentId: row.agentId,
-    kgId: row.kgId,
     path: row.path,
     title: row.title,
     artifactType: row.artifactType,
     fileType: row.fileType,
     contentType: row.contentType,
-    content: "",
-    originalFilename: row.originalFilename,
-    downloadURL: row.downloadURL,
-    fileURL: "",
-    previewURL: "",
-    contentURL: "",
-    storageKey: row.storageKey,
-    storageUid: row.storageUid,
-    fileID: row.fileId,
-    jobID: row.jobID,
-    sourcePairID: "",
-    messageRole: "",
-    lastEditorUID: "",
-    createdByUid: "",
-    createdByName: "",
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-    sourceUserContentID: 0,
     revision: row.revision,
-    previousRevision: 0,
     sizeBytes: row.sizeBytes,
     totalLines: row.totalLines,
     editable: row.editable,
-    contentIndex: 0,
     metadata: row.projectDir ? { projectDir: row.projectDir } : {},
-  } as AgentArtifact
+  }
+  // Each of these is meaningful by its ABSENCE somewhere in the UI, so set it
+  // only when the server sent it.
+  if (row.userId) artifact.userId = row.userId
+  if (row.kgId) artifact.kgId = row.kgId
+  if (row.originalFilename) artifact.originalFilename = row.originalFilename
+  if (row.downloadURL) artifact.downloadURL = row.downloadURL
+  if (row.previewURL) artifact.previewURL = row.previewURL
+  if (row.fileURL) artifact.fileURL = row.fileURL
+  if (row.storageKey) artifact.storageKey = row.storageKey
+  if (row.fileId) artifact.fileID = row.fileId
+  if (row.jobID) artifact.jobID = row.jobID
+  return artifact as AgentArtifact
 }
 
 /**
@@ -571,6 +613,10 @@ export function useRecentArtifactsInfinite(
     enabled?: Accessor<boolean>
     pageSize?: Accessor<number>
     query?: Accessor<string>
+    /** "image" | "audio" — applied in SQL, never after the page is cut. */
+    kind?: Accessor<"image" | "audio" | undefined>
+    /** true = project files only, false = loose files only, undefined = both. */
+    project?: Accessor<boolean | undefined>
     includeConnectorThreads?: Accessor<boolean>
   } = {}
 ) {
@@ -582,15 +628,25 @@ export function useRecentArtifactsInfinite(
     const kg = activeKgID()
     const limit = options.pageSize?.() ?? 100
     const query = options.query?.() ?? ""
+    const kind = options.kind?.()
+    const project = options.project?.()
     const includeConnectors = options.includeConnectorThreads?.() ?? true
 
     return {
+      // Nested under the "agent-artifacts" prefix ON PURPOSE: every mutation
+      // in this file invalidates that prefix, so a create/rename/save/delete
+      // refreshes the Files grid. A sibling top-level key was invalidated by
+      // nothing and left the grid stale behind a 30s staleTime with
+      // refetchOnWindowFocus disabled.
       queryKey: [
-        "recent-artifacts",
+        "agent-artifacts",
+        "recent",
         userId ?? "",
         kg,
         limit,
         query,
+        kind ?? "",
+        project === undefined ? "" : String(project),
         includeConnectors,
       ],
       queryFn: async ({ pageParam }) => {
@@ -599,6 +655,8 @@ export function useRecentArtifactsInfinite(
           cursor: cursor || undefined,
           limit,
           q: query || undefined,
+          kind,
+          project,
           kg: kg || undefined,
           includeConnectorThreads: includeConnectors,
         })
@@ -646,7 +704,8 @@ export function useRecentProjects(
     const userId = authUser()?.uid
     const kg = activeKgID()
     return {
-      queryKey: ["recent-projects", userId ?? "", kg],
+      // Under the "agent-projects" prefix for the same reason.
+      queryKey: ["agent-projects", "recent", userId ?? "", kg],
       queryFn: async () => {
         const result = await listRecentProjectsPage(kg || undefined)
         return result.projects as AgentProjectWithAgent[]
@@ -1337,3 +1396,6 @@ export function useRevokeShareAccess() {
     },
   }))
 }
+
+/** Test seam for the adapter's field-omission contract. */
+export { recentArtifactToAgentArtifact as __recentArtifactToAgentArtifactForTest }

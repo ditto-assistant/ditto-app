@@ -582,6 +582,10 @@ export const RecentArtifactSchema = z.object({
   contentType: z.string().optional().default(""),
   originalFilename: z.string().optional().default(""),
   downloadURL: z.string().optional().default(""),
+  // Re-presigned server-side for media rows, so a tile whose stored URL has
+  // expired still renders.
+  previewURL: z.string().optional().default(""),
+  fileURL: z.string().optional().default(""),
   storageKey: z.string().optional().default(""),
   storageUid: z.string().optional().default(""),
   fileId: z.string().optional().default(""),
@@ -612,6 +616,13 @@ export interface ListRecentArtifactsOptions {
   cursor?: string
   limit?: number
   q?: string
+  /**
+   * Category narrowing happens in SQL. Filtering a keyset page client-side
+   * makes a full page look short and a category look empty while matching
+   * rows sit behind the cursor.
+   */
+  kind?: "image" | "audio"
+  project?: boolean
   kg?: string
   /**
    * Connector-thread files are INCLUDED by default, which is parity with the
@@ -630,6 +641,9 @@ export function listRecentArtifactsPage(
   if (options.cursor) params.set("cursor", options.cursor)
   if (options.limit) params.set("limit", String(options.limit))
   if (options.q) params.set("q", options.q)
+  if (options.kind) params.set("kind", options.kind)
+  if (options.project !== undefined)
+    params.set("project", String(options.project))
   if (options.kg) params.set("kg", options.kg)
   if (options.includeConnectorThreads === false) {
     params.set("includeConnectorThreads", "false")

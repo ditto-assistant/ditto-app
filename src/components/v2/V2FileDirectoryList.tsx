@@ -629,6 +629,23 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
           </Show>
         </Match>
       </Switch>
+      {/*
+        Explicit paging. The feed is keyset-paginated, so without this only the
+        first page is ever reachable — an account with more files than one page
+        would silently lose the rest.
+      */}
+      <Show
+        when={directory.category() !== "projects" && directory.hasMoreFiles()}
+      >
+        <button
+          type="button"
+          class="v2-file-load-more"
+          disabled={directory.loadingMoreFiles()}
+          onClick={() => directory.loadMoreFiles()}
+        >
+          {directory.loadingMoreFiles() ? "Loading…" : "Load more files"}
+        </button>
+      </Show>
       <Show when={directory.projectError()}>
         <div class={`${stateClass()} is-error`} role="alert">
           {directory.projectError()}

@@ -187,6 +187,9 @@ vi.mock("@/lib/brand-icons", () => ({
 
 vi.mock("@/components/v2/V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({
+    hasMoreFiles: () => false,
+    loadingMoreFiles: () => false,
+    loadMoreFiles: () => {},
     openArtifact: mocks.openArtifact,
     selectSourceFilter: mocks.selectSourceFilter,
   }),

@@ -40,6 +40,9 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 
 vi.mock("@/components/v2/V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({
+    hasMoreFiles: () => false,
+    loadingMoreFiles: () => false,
+    loadMoreFiles: () => {},
     showCreate: mocks.showCreate,
     openUploadPicker: mocks.openUploadPicker,
   }),

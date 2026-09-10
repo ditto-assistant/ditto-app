@@ -216,6 +216,9 @@ vi.mock("./v2FilesState", () => ({
 
 vi.mock("./V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({
+    hasMoreFiles: () => false,
+    loadingMoreFiles: () => false,
+    loadMoreFiles: () => {},
     view: () => "list",
     category: () => mocks.fileCategory,
     sourceFilter: () => mocks.fileSource,
