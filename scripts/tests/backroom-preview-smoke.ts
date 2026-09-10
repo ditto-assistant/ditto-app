@@ -106,9 +106,20 @@ async function signIn(
   await page
     .getByRole("heading", { name: "Sign in to Backroom", exact: true })
     .waitFor()
-  await page.locator('input[type="email"]').fill(email)
-  await page.locator('input[type="password"]').fill(password)
-  await page.getByRole("button", { name: /sign in/i }).click()
+  // The server-rendered form arrives before React hydrates, and hydration
+  // resets the controlled inputs to empty, so a fill that lands too early
+  // leaves the submit button disabled forever. Refill until React has taken
+  // the values (the button enables only from React state).
+  const submit = page.getByRole("button", { name: /sign in/i })
+  for (let attempt = 0; attempt < 30; attempt++) {
+    await page.locator('input[type="email"]').fill(email)
+    await page.locator('input[type="password"]').fill(password)
+    if (await submit.isEnabled()) break
+    await page.waitForTimeout(500)
+  }
+  if (!(await submit.isEnabled()))
+    throw new Error("Sign-in form never accepted input (hydration?)")
+  await submit.click()
   return page
 }
 
