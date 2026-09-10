@@ -454,11 +454,16 @@ export interface CommentInput {
   databaseMode?: string
 }
 
-function rosterSourceNote(source: RosterSource | undefined): string | null {
+function rosterSourceNote(
+  source: RosterSource | undefined,
+  scope: string
+): string | null {
   switch (source) {
     case "backroom":
       return "Roster: the preview backend's roster, edited in Backroom → Preview accounts."
     case "repo":
+      if (isBackroomPreviewScope(scope))
+        return "Roster: the staff roster `scripts/preview-test-accounts.backroom.json` (Backroom-only previews always use it)."
       return "Roster: the repository default `scripts/preview-test-accounts.json` (the backend served no roster)."
     case "pr-body":
       return "Roster: this PR's `<!-- preview-accounts -->` body block."
@@ -537,7 +542,7 @@ export function renderComment(input: CommentInput): string {
   const laneNote = sharedLaneNote(input.apiURL)
   const provenance = [
     databaseModeNote(input.databaseMode),
-    rosterSourceNote(input.rosterSource),
+    rosterSourceNote(input.rosterSource, input.scope),
   ].filter((line): line is string => line !== null)
   const lines = [
     COMMENT_MARKER,
