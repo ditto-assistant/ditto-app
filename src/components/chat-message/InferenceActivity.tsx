@@ -1,5 +1,12 @@
 import { type Accessor, createMemo, createSignal, For, Show } from "solid-js"
 import type { ContentV2 } from "@/api/getMemories"
+import {
+  isAskUserQuestionTool,
+  parseAskUserQuestionExchange,
+  parseAskUserQuestions,
+  summarizeAskUserQuestion,
+} from "@/lib/askUserQuestion"
+import { AskUserQuestionCard } from "./AskUserQuestionCard"
 import MessagePartsRenderer from "./MessagePartsRenderer"
 import { TracePage, TraceText } from "./TraceNavigator"
 
@@ -46,6 +53,17 @@ export default function InferenceActivity(props: {
     (entry.part.type === "text"
       ? "Agent"
       : entry.part.type.replaceAll("_", " "))
+  // A question you answered is the one row worth reading as itself, not as
+  // arguments and a sentence of prose.
+  const askUserExchange = (entry: Entry) => {
+    const call = entry.part.toolCall
+    if (!call || !isAskUserQuestionTool(call.name)) return null
+    if (!parseAskUserQuestions(call.args)) return null
+    return parseAskUserQuestionExchange(
+      call.args,
+      entry.results[0]?.toolCallResponse?.output
+    )
+  }
   const filtered = createMemo(() => {
     const query = search().trim().toLowerCase()
     return query
@@ -86,7 +104,9 @@ export default function InferenceActivity(props: {
                   {entry.position}
                 </span>
                 <span class="min-w-0 flex-1 truncate">
-                  <strong class="font-medium">{label(entry)}</strong>
+                  <strong class="font-medium whitespace-nowrap">
+                    {label(entry)}
+                  </strong>
                   <Show when={!entry.part.toolCall}>
                     <span class="ml-2 text-muted-foreground">
                       {entry.part.content.slice(0, 120)}
@@ -94,12 +114,15 @@ export default function InferenceActivity(props: {
                   </Show>
                 </span>
                 <Show when={entry.part.toolCall}>
-                  <span class="shrink-0 text-muted-foreground">
-                    {entry.results.length
-                      ? "Result saved"
-                      : props.streaming
-                        ? "Pending"
-                        : "No result"}
+                  <span class="min-w-0 max-w-[55%] truncate text-muted-foreground">
+                    {askUserExchange(entry)
+                      ? summarizeAskUserQuestion(askUserExchange(entry)!) ||
+                        "Asked you"
+                      : entry.results.length
+                        ? "Result saved"
+                        : props.streaming
+                          ? "Pending"
+                          : "No result"}
                   </span>
                 </Show>
               </button>
@@ -132,40 +155,52 @@ export default function InferenceActivity(props: {
                     />
                   }
                 >
-                  <h5 class="my-2 text-xs text-muted-foreground">Arguments</h5>
-                  <TraceText
-                    value={
-                      props.streamingArgs?.()?.get(entry().part.toolCall!.id) ||
-                      entry().part.toolCall!.rawArguments ||
-                      entry().part.toolCall!.args
-                    }
-                  />
-                  <h5 class="my-2 text-xs text-muted-foreground">Result</h5>
-                  <For each={entry().results}>
-                    {(result) => (
-                      <Show
-                        when={result.type === "tool_result_image"}
-                        fallback={
-                          <TraceText
-                            value={
-                              result.toolCallResponse?.output || result.content
-                            }
-                          />
-                        }
-                      >
-                        <MessagePartsRenderer
-                          parts={[result]}
-                          keyPrefix="trace-result-image"
-                        />
-                      </Show>
+                  <Show when={askUserExchange(entry())}>
+                    {(exchange) => (
+                      <AskUserQuestionCard exchange={exchange()} />
                     )}
-                  </For>
-                  <Show when={!entry().results.length}>
-                    <p class="text-xs text-muted-foreground">
-                      {props.streaming
-                        ? "Waiting for result…"
-                        : "No result recorded."}
-                    </p>
+                  </Show>
+                  <Show when={!askUserExchange(entry())}>
+                    <h5 class="my-2 text-xs text-muted-foreground">
+                      Arguments
+                    </h5>
+                    <TraceText
+                      value={
+                        props
+                          .streamingArgs?.()
+                          ?.get(entry().part.toolCall!.id) ||
+                        entry().part.toolCall!.rawArguments ||
+                        entry().part.toolCall!.args
+                      }
+                    />
+                    <h5 class="my-2 text-xs text-muted-foreground">Result</h5>
+                    <For each={entry().results}>
+                      {(result) => (
+                        <Show
+                          when={result.type === "tool_result_image"}
+                          fallback={
+                            <TraceText
+                              value={
+                                result.toolCallResponse?.output ||
+                                result.content
+                              }
+                            />
+                          }
+                        >
+                          <MessagePartsRenderer
+                            parts={[result]}
+                            keyPrefix="trace-result-image"
+                          />
+                        </Show>
+                      )}
+                    </For>
+                    <Show when={!entry().results.length}>
+                      <p class="text-xs text-muted-foreground">
+                        {props.streaming
+                          ? "Waiting for result…"
+                          : "No result recorded."}
+                      </p>
+                    </Show>
                   </Show>
                 </Show>
               </>
