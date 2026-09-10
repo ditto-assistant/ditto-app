@@ -26,6 +26,7 @@ import {
 } from "@/api/LLM"
 import { Memory, MemorySchema } from "@/api/memories"
 import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration"
+import { findBrowserSessionInToolResult } from "@/lib/browserToolResult"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
   captureChatScrollState,
@@ -45,6 +46,7 @@ import {
   onMemoryUpdated,
 } from "@/lib/memoryEvents"
 import { useAuth } from "@/hooks/useAuth"
+import { autoOpenBrowser, rearmBrowserAutoOpen } from "@/hooks/useHomeScreen"
 import { useThreads } from "./useThreads"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 
@@ -1181,6 +1183,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // — it was already set via setRollbackData() and lives at the top level.
     setStreamingArgs(new Map())
     resetModerationRevealState()
+    // A new ask re-arms the live browser's auto-open, even if the user closed
+    // the window during the previous turn.
+    rearmBrowserAutoOpen()
     setStreamingStore("bySession", streamKey, {
       pendingMessageId: tempPairId,
       pendingSessionId: cacheSessionId,
@@ -1883,6 +1888,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         }
       }
     })
+
+    // A browser tool just handed back a live view; show it. Only live stream
+    // ingestion reaches this, so rendering history never pops the window open.
+    if (findBrowserSessionInToolResult(toolResult.output)) autoOpenBrowser()
   }
 
   // Refetch a single conversation feed (by resolved session id, "main" for the
@@ -2314,6 +2323,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       graphID,
       identity
     )
+
+    // A queued turn on some other thread still drives the shared browser, but
+    // only the thread on screen may throw a window over the user's work.
+    const isViewedThread =
+      getConversationStreamKey(sessionId, graphID) ===
+      getConversationStreamKey(currentConversationSessionId())
+    if (isViewedThread && findBrowserSessionInToolResult(output)) {
+      autoOpenBrowser()
+    }
   }
 
   const applyRemoteImage = (

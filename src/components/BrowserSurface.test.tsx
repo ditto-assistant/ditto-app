@@ -8,7 +8,7 @@ import {
 import { ErrorBoundary } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import BrowserSurface from "./BrowserSurface"
-import { createBrowserSession } from "@/api/browserSessions"
+import { createBrowserSession, listBrowserTabs } from "@/api/browserSessions"
 
 vi.mock("@/api/browserSessions", () => ({
   createBrowserSession: vi.fn(),
@@ -18,9 +18,16 @@ vi.mock("@/api/browserSessions", () => ({
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({ closeBrowser: vi.fn() }))
 
+const disconnectLiveView = () =>
+  fireEvent(
+    window,
+    new MessageEvent("message", { data: "browserbase-disconnected" })
+  )
+
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  vi.mocked(listBrowserTabs).mockResolvedValue([])
 })
 
 describe("BrowserSurface connection failures", () => {
@@ -73,8 +80,58 @@ describe("BrowserSurface connection failures", () => {
       .mockRejectedValueOnce(new Error("unavailable"))
     render(() => <BrowserSurface />)
     const iframe = await screen.findByTitle("Remote browser control")
-    fireEvent.click(screen.getByRole("button", { name: "Reconnect" }))
+    // Reconnect only exists where it is needed: the disconnected strip.
+    disconnectLiveView()
+    fireEvent.click(await screen.findByRole("button", { name: "Reconnect" }))
     await screen.findByText("Couldn’t open the remote browser")
     expect(screen.getByTitle("Remote browser control")).toBe(iframe)
+  })
+})
+
+describe("BrowserSurface chrome", () => {
+  it("carries no chrome beyond the window controls", async () => {
+    vi.mocked(createBrowserSession).mockResolvedValueOnce({
+      id: "qa",
+      viewUrl: "/view",
+      page: { url: "https://heyditto.ai", title: "Ditto" },
+    })
+    render(() => <BrowserSurface />)
+    await screen.findByTitle("Remote browser control")
+
+    expect(screen.queryByRole("button", { name: "Reconnect" })).toBeNull()
+    expect(
+      screen.queryByText(/Sign-ins stay inside your isolated browser profile/)
+    ).toBeNull()
+    expect(
+      screen.queryByText("Watch Ditto navigate, or take control at any time.")
+    ).toBeNull()
+    // A single page is not a choice, so the tab strip stays out of the way.
+    expect(screen.queryByRole("tablist")).toBeNull()
+
+    for (const control of [
+      "Minimize browser",
+      "Maximize browser",
+      "Close browser",
+    ]) {
+      expect(screen.getByRole("button", { name: control })).toBeInTheDocument()
+    }
+  })
+
+  it("names the held page once the window is collapsed", async () => {
+    vi.mocked(createBrowserSession).mockResolvedValueOnce({
+      id: "qa",
+      viewUrl: "/view",
+      page: { url: "https://heyditto.ai", title: "Ditto" },
+    })
+    render(() => <BrowserSurface />)
+    await screen.findByTitle("Remote browser control")
+    expect(screen.queryByText("Ditto")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Minimize browser" }))
+    expect(screen.getByText("Ditto")).toBeInTheDocument()
+    // Maximizing a collapsed window is meaningless, so that control is gone.
+    expect(
+      screen.queryByRole("button", { name: "Maximize browser" })
+    ).toBeNull()
   })
 })

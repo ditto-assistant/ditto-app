@@ -8,16 +8,7 @@ import {
   onMount,
   Show,
 } from "solid-js"
-import {
-  ExternalLink,
-  KeyRound,
-  Maximize2,
-  Minimize2,
-  Minus,
-  Monitor,
-  RefreshCw,
-  X,
-} from "lucide-solid"
+import { Maximize2, Minimize2, Minus, Monitor, X } from "lucide-solid"
 import {
   activateBrowserTab,
   type BrowserSession,
@@ -28,6 +19,13 @@ import {
 } from "@/api/browserSessions"
 import { Button } from "@/components/ui/button"
 import { closeBrowser } from "@/hooks/useHomeScreen"
+
+// A floating window earns its separation from the page with elevation, not a
+// frame: one hairline ring plus a soft drop, both mixed from the theme's own
+// ink so light and dark stay consistent.
+const WINDOW_SHADOW =
+  "0 12px 32px -8px color-mix(in oklch, var(--foreground) 18%, transparent)," +
+  " 0 2px 8px -2px color-mix(in oklch, var(--foreground) 10%, transparent)"
 
 export default function BrowserSurface() {
   let refreshingTabs = false
@@ -147,20 +145,30 @@ export default function BrowserSurface() {
 
   const viewURL = (value: BrowserSession) => browserViewURL(value.viewUrl)
 
+  // Only shown while the page itself is hidden, so a collapsed window still
+  // says which page it is holding.
+  const pageLabel = () => {
+    const tab = tabs().find((candidate) => candidate.id === selectedTabID())
+    const page = viewSession()?.page
+    return tab?.title || tab?.url || page?.title || page?.url || "Browser"
+  }
+
   const windowStyle = (): JSX.CSSProperties => {
+    const shadow = { "box-shadow": WINDOW_SHADOW }
     if (maximized()) {
-      return { inset: "1rem", width: "auto", height: "auto" }
+      return { ...shadow, inset: "1rem", width: "auto", height: "auto" }
     }
     const current = position()
     return {
+      ...shadow,
       left: current ? `${current.x}px` : undefined,
       top: current ? `${current.y}px` : undefined,
       right: current ? undefined : "1.5rem",
       bottom: current ? undefined : "1.5rem",
       width: minimized()
-        ? "min(24rem, calc(100vw - 2rem))"
+        ? "min(22rem, calc(100vw - 2rem))"
         : "min(60rem, calc(100vw - 3rem))",
-      height: minimized() ? "3.5rem" : "min(33.75rem, calc(100vh - 6rem))",
+      height: minimized() ? "2.25rem" : "min(33.75rem, calc(100vh - 6rem))",
     }
   }
 
@@ -198,117 +206,102 @@ export default function BrowserSurface() {
 
   return (
     <section
-      class="fixed z-[90] flex min-h-14 min-w-80 flex-col overflow-hidden rounded-xl border bg-background shadow-2xl"
+      class="fixed z-[90] flex min-h-9 min-w-56 flex-col overflow-hidden rounded-xl bg-background ring-1 ring-foreground/10"
       classList={{ resize: !maximized() && !minimized() }}
       style={windowStyle()}
       data-main-surface="browser"
       aria-label="Remote browser"
     >
+      {/* One rail carries the window: drag anywhere, tabs when there is a
+          choice to make, controls on the right. It has to stay visible — the
+          live view is a cross-origin iframe, so the page never sees a hover
+          over it. */}
       <div
-        class="flex min-h-14 cursor-move select-none items-center gap-3 border-b px-4"
+        class="flex h-9 shrink-0 cursor-move select-none items-center gap-1 pl-2 pr-1"
         onPointerDown={startDrag}
       >
-        <Monitor size={18} class="shrink-0 text-primary" />
-        <div class="min-w-0 flex-1">
-          <div class="flex items-center gap-2">
-            <h1 class="text-sm font-medium">Browser</h1>
-            <Show when={viewSession() && !disconnected()}>
-              <span class="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                <span class="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                Live
-              </span>
-            </Show>
-          </div>
-          <div class="truncate text-xs text-muted-foreground">
-            Watch Ditto navigate, or take control at any time.
-          </div>
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          class="gap-2"
-          onClick={retry}
-          disabled={session.loading}
-        >
-          <RefreshCw size={15} class={session.loading ? "animate-spin" : ""} />
-          Reconnect
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          class="h-8 w-8"
-          aria-label={minimized() ? "Restore browser" : "Minimize browser"}
-          onClick={() => setMinimized((value) => !value)}
-        >
-          <Minus size={15} />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          class="h-8 w-8"
-          aria-label={
-            maximized() ? "Restore browser window" : "Maximize browser"
+        <Show
+          when={!minimized() && tabs().length > 1}
+          fallback={
+            <div class="flex min-w-0 flex-1 items-center gap-2">
+              <Show when={minimized()}>
+                <Monitor size={14} class="shrink-0 text-muted-foreground" />
+                <span class="truncate text-xs text-muted-foreground">
+                  {pageLabel()}
+                </span>
+              </Show>
+            </div>
           }
-          onClick={() => {
-            setMinimized(false)
-            setMaximized((value) => !value)
-          }}
         >
-          <Show when={maximized()} fallback={<Maximize2 size={15} />}>
-            <Minimize2 size={15} />
+          <div
+            class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+            aria-label="Browser tabs"
+            role="tablist"
+          >
+            <For each={tabs()}>
+              {(tab) => (
+                <button
+                  type="button"
+                  id={`browser-tab-${tab.id}`}
+                  role="tab"
+                  aria-selected={tab.id === selectedTabID()}
+                  aria-controls="remote-browser-panel"
+                  class="max-w-48 shrink-0 truncate rounded-md px-2 py-1 text-left text-xs transition-colors hover:bg-muted disabled:opacity-60 motion-reduce:transition-none"
+                  classList={{
+                    "bg-muted text-foreground": tab.id === selectedTabID(),
+                    "text-muted-foreground": tab.id !== selectedTabID(),
+                  }}
+                  disabled={switchingTab()}
+                  onClick={() => switchToTab(tab.id)}
+                  title={tab.url}
+                >
+                  {tab.title || tab.url}
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
+        <div class="flex shrink-0 items-center text-muted-foreground/60 transition-colors hover:text-foreground motion-reduce:transition-none">
+          <Button
+            variant="ghost"
+            size="icon"
+            class="size-7 text-current"
+            aria-label={minimized() ? "Restore browser" : "Minimize browser"}
+            onClick={() => setMinimized((value) => !value)}
+          >
+            <Minus size={14} />
+          </Button>
+          <Show when={!minimized()}>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="size-7 text-current"
+              aria-label={
+                maximized() ? "Restore browser window" : "Maximize browser"
+              }
+              onClick={() => setMaximized((value) => !value)}
+            >
+              <Show when={maximized()} fallback={<Maximize2 size={14} />}>
+                <Minimize2 size={14} />
+              </Show>
+            </Button>
           </Show>
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          class="h-8 w-8"
-          aria-label="Close browser"
-          onClick={closeBrowser}
-        >
-          <X size={16} />
-        </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="size-7 text-current"
+            aria-label="Close browser"
+            onClick={closeBrowser}
+          >
+            <X size={15} />
+          </Button>
+        </div>
       </div>
 
-      <Show when={!minimized() && tabs().length > 0}>
-        <div
-          class="flex min-h-10 items-center gap-1 overflow-x-auto border-b bg-muted/20 px-2 py-1"
-          aria-label="Browser tabs"
-          role="tablist"
-        >
-          <For each={tabs()}>
-            {(tab) => (
-              <button
-                type="button"
-                id={`browser-tab-${tab.id}`}
-                role="tab"
-                aria-selected={tab.id === selectedTabID()}
-                aria-controls="remote-browser-panel"
-                class="flex max-w-64 shrink-0 items-center gap-2 rounded-md px-3 py-1.5 text-left text-xs transition-colors hover:bg-muted disabled:opacity-60"
-                classList={{
-                  "bg-background text-foreground shadow-sm":
-                    tab.id === selectedTabID(),
-                  "text-muted-foreground": tab.id !== selectedTabID(),
-                }}
-                disabled={switchingTab()}
-                onClick={() => switchToTab(tab.id)}
-                title={tab.url}
-              >
-                <span class="truncate">{tab.title || tab.url}</span>
-                <Show when={tab.id === selectedTabID()}>
-                  <ExternalLink size={12} class="shrink-0" />
-                </Show>
-              </button>
-            )}
-          </For>
-        </div>
-      </Show>
-
       <Show when={!minimized() && disconnected()}>
-        <div class="flex items-center justify-between gap-3 border-b bg-destructive/5 px-4 py-2 text-sm">
-          <span>
-            The live view disconnected. The browser session is still saved.
-          </span>
-          <Button variant="outline" size="sm" onClick={retry}>
+        <div class="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 bg-destructive/5 px-3 py-1.5 text-xs">
+          <span>The live view disconnected. Your session is saved.</span>
+          <Button variant="outline" size="sm" class="h-7" onClick={retry}>
             Reconnect
           </Button>
         </div>
@@ -335,7 +328,9 @@ export default function BrowserSurface() {
             style={{ display: minimized() ? "none" : undefined }}
             role="tabpanel"
             aria-labelledby={
-              selectedTabID() ? `browser-tab-${selectedTabID()}` : undefined
+              tabs().length > 1 && selectedTabID()
+                ? `browser-tab-${selectedTabID()}`
+                : undefined
             }
           >
             <iframe
@@ -346,14 +341,6 @@ export default function BrowserSurface() {
             />
           </div>
         )}
-      </Show>
-
-      <Show when={!minimized()}>
-        <div class="flex items-center gap-2 border-t bg-muted/30 px-4 py-2 text-xs text-muted-foreground">
-          <KeyRound size={14} class="shrink-0" />
-          Sign-ins stay inside your isolated browser profile, even when you
-          leave this view.
-        </div>
       </Show>
     </section>
   )

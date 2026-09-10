@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest"
+import {
+  findBrowserSessionInToolResult,
+  isBrowserToolName,
+  parseBrowserToolResult,
+} from "./browserToolResult"
+
+const session = {
+  id: "session-1",
+  viewUrl: "/api/v5/browser/sessions/session-1/view/",
+  page: { title: "Ditto", url: "https://app.heyditto.ai" },
+}
+
+describe("parseBrowserToolResult", () => {
+  it("parses browser metadata carried by an image tool result", () => {
+    expect(parseBrowserToolResult(JSON.stringify(session))).toEqual(session)
+  })
+})
+
+describe("isBrowserToolName", () => {
+  it.each([
+    "browser_navigate",
+    "browser_observe",
+    "browser_snapshot",
+    "browser_scroll",
+    "browser_interact",
+    "browser_wait",
+    "browser_tabs",
+    "browser_debug",
+    "browser_self_test",
+  ])("recognizes %s", (name) => {
+    expect(isBrowserToolName(name)).toBe(true)
+  })
+
+  it("does not claim non-browser image tools", () => {
+    expect(isBrowserToolName("create_image")).toBe(false)
+    expect(isBrowserToolName(undefined)).toBe(false)
+  })
+})
+
+describe("findBrowserSessionInToolResult", () => {
+  it("finds the session a direct browser tool returns at the root", () => {
+    expect(findBrowserSessionInToolResult(JSON.stringify(session))).toEqual(
+      session
+    )
+  })
+
+  it("finds the session a Code Mode script returned from run_code", () => {
+    expect(
+      findBrowserSessionInToolResult(
+        JSON.stringify({ return: session, console: "", error: "" })
+      )
+    ).toEqual(session)
+  })
+
+  it("finds a session nested inside the returned value", () => {
+    expect(
+      findBrowserSessionInToolResult({
+        return: { steps: [{ opened: session }] },
+      })
+    ).toEqual(session)
+  })
+
+  it("finds a session in a still-encoded nested payload", () => {
+    expect(
+      findBrowserSessionInToolResult({ return: JSON.stringify(session) })
+    ).toEqual(session)
+  })
+
+  it("ignores a run that produced no session", () => {
+    expect(
+      findBrowserSessionInToolResult(
+        JSON.stringify({ return: null, console: "opened\n", error: "" })
+      )
+    ).toBeNull()
+    expect(findBrowserSessionInToolResult("plain text output")).toBeNull()
+    expect(
+      findBrowserSessionInToolResult(JSON.stringify({ id: "img-1" }))
+    ).toBeNull()
+    expect(findBrowserSessionInToolResult(undefined)).toBeNull()
+  })
+
+  it("ignores a session with no view to open", () => {
+    expect(
+      findBrowserSessionInToolResult({ return: { ...session, viewUrl: "" } })
+    ).toBeNull()
+  })
+
+  it("stops searching past the depth cap", () => {
+    expect(
+      findBrowserSessionInToolResult({ a: { b: { c: { d: session } } } })
+    ).toEqual(session)
+    expect(
+      findBrowserSessionInToolResult({ a: { b: { c: { d: { e: session } } } } })
+    ).toBeNull()
+  })
+})
