@@ -1893,10 +1893,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // ingestion reaches this, so rendering history never pops the window open —
     // and, as on the remote path, a turn the user has navigated away from must
     // not throw a window over whatever they are looking at now.
-    const isViewedThread =
-      activeStreamKey() ===
-      getConversationStreamKey(currentConversationSessionId())
-    if (isViewedThread && findBrowserSessionInToolResult(toolResult.output)) {
+    //
+    // Compare the turn's own thread, not its stream key: the key carries the
+    // graph, which can resolve from the unresolved sentinel *during* a turn
+    // started right after load — a data race, not a navigation.
+    const activeKey = activeStreamKey()
+    const turnSessionId =
+      (activeKey == null
+        ? undefined
+        : streamingStore.bySession[activeKey]?.pendingSessionId) ??
+      currentConversationSessionId()
+    if (
+      turnSessionId === currentConversationSessionId() &&
+      findBrowserSessionInToolResult(toolResult.output)
+    ) {
       autoOpenBrowser()
     }
   }
