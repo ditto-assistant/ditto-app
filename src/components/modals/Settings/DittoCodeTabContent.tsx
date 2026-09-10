@@ -9,7 +9,16 @@ import {
   RotateCcw,
   Terminal,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  Show,
+  Suspense,
+} from "solid-js"
 import { DEFAULT_MODEL_POLICY, type ModelPolicy } from "@/api/modelPolicy"
 import type { LLMModel } from "@/api/services"
 import { ModelPicker } from "@/components/model-picker/ModelPicker"
@@ -131,7 +140,6 @@ const DittoCodeTabContent: Component = () => {
       setRetainedKeys(undefined)
       setMultiHarness(false)
       setDraftInstructions(null)
-      setSearch("")
     }
     retainedUID = uid
     if (!uid || denied) return
@@ -328,25 +336,30 @@ const DittoCodeTabContent: Component = () => {
                 </Show>
               </div>
 
+              {/* The picker owns its Suspense boundary (AGENTS.md): a cold
+                  catalog/index read must never blank the Settings surface and
+                  drop the instructions draft or harness controls. */}
               <div class="h-[30rem] max-h-[70vh] overflow-hidden rounded-md border border-border">
-                <ModelPicker
-                  variant="full"
-                  features={{
-                    fusion: false,
-                    keys: true,
-                    routing: false,
-                    reasoning: false,
-                  }}
-                  filterModel={isDittoCodeCompatible}
-                  value={modelPolicy()}
-                  onChange={() => {
-                    /* model writes go through onSelectModel to keep the catalog prefix */
-                  }}
-                  onSelectModel={selectModel}
-                  isSaving={dittoCode.isPending}
-                  idPrefix="ditto-code-model"
-                  scrollGuard
-                />
+                <Suspense fallback={<div class="h-full" />}>
+                  <ModelPicker
+                    variant="full"
+                    features={{
+                      fusion: false,
+                      keys: true,
+                      routing: false,
+                      reasoning: false,
+                    }}
+                    filterModel={isDittoCodeCompatible}
+                    value={modelPolicy()}
+                    onChange={() => {
+                      /* model writes go through onSelectModel to keep the catalog prefix */
+                    }}
+                    onSelectModel={selectModel}
+                    isSaving={dittoCode.isPending}
+                    idPrefix="ditto-code-model"
+                    scrollGuard
+                  />
+                </Suspense>
               </div>
             </div>
           </SettingsSection>

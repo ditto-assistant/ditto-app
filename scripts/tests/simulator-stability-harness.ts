@@ -5087,13 +5087,20 @@ async function runSettingsDittoCodeReset(page: Page) {
   const panel = page.locator("#settings-surface-panel")
   const input = panel.getByPlaceholder(/Always write tests/)
   await input.waitFor()
-  await panel.locator(".max-h-80 button").first().waitFor()
+  // The Ditto Code tab now embeds the unified ModelPicker; its list is the
+  // nested scroller this scenario guards (was the bespoke `.max-h-80` list).
+  await panel
+    .locator("[data-model-list-scroll] [data-testid='model-row']")
+    .first()
+    .waitFor()
   await input.fill("QA unsaved instructions")
   await page.waitForTimeout(500)
   const before = await panel.evaluate(async (element) => {
     await document.fonts.ready
     const input = element.querySelector("textarea")!
-    const nested = element.querySelector<HTMLElement>(".max-h-80")!
+    const nested = element.querySelector<HTMLElement>(
+      "[data-model-list-scroll]"
+    )!
     input.focus({ preventScroll: true })
     element.scrollTop = Math.min(
       350,
@@ -5108,7 +5115,7 @@ async function runSettingsDittoCodeReset(page: Page) {
       element,
       input,
       nested,
-      nested.querySelector("button")!,
+      nested.querySelector("[data-testid='model-row']")!,
     ]
     const removals: number[] = []
     const scrolls = [element.scrollTop],
