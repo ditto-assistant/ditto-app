@@ -18,6 +18,7 @@ import {
   Link,
   Loader2,
   Megaphone,
+  MessageCircleQuestion,
   Minus,
   Palette,
   Pause,
@@ -53,6 +54,11 @@ import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import type { TokenUsage } from "@/api/LLM"
 import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
+import {
+  isAskUserQuestionResult,
+  isAskUserQuestionTool,
+  parseAskUserQuestions,
+} from "@/lib/askUserQuestion"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -116,6 +122,7 @@ import {
   ToolSearchResultsCard,
 } from "./ToolSearchResultsCard"
 import { parseCapabilityWalkthrough, WalkthroughCard } from "./WalkthroughCard"
+import { AskUserQuestionToolCard } from "./AskUserQuestionCard"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
@@ -207,6 +214,13 @@ const TOOL_META: Record<
     icon: Wrench,
     activeLabel: msg("Finding tools..."),
     doneLabel: msg("Found tools"),
+  },
+  // Claude Code's own question tool, seen on inference traces. Without an entry
+  // it reads as an unknown MCP tool with a plug icon.
+  AskUserQuestion: {
+    icon: MessageCircleQuestion,
+    activeLabel: msg("Asking you a question..."),
+    doneLabel: msg("Asked you a question"),
   },
   file_feedback_for_team: {
     icon: Megaphone,
@@ -617,7 +631,8 @@ const isInteractiveToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
   return (
     !!getInteractiveToolResultRecord(part.toolCallResponse?.output) ||
-    !!parseBrowserToolResult(part.toolCallResponse?.output)
+    !!parseBrowserToolResult(part.toolCallResponse?.output) ||
+    isAskUserQuestionResult(part.toolCallResponse?.output)
   )
 }
 
@@ -952,6 +967,23 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       case "tool_call": {
         if (!part.toolCall) return null
         const { name } = part.toolCall
+        // Claude Code asked you something. Show the exchange itself — the
+        // paired result carries the answers, so this one card is the whole
+        // story and the result part below renders nothing.
+        if (
+          isAskUserQuestionTool(name) &&
+          parseAskUserQuestions(getToolCallArgsText(part))
+        ) {
+          return (
+            <AskUserQuestionToolCard
+              args={getToolCallArgsText(part)}
+              result={
+                toolResultPartsById().get(part.toolCall.id)?.toolCallResponse
+                  ?.output
+              }
+            />
+          )
+        }
         const toolCallKey = `${key}-tool-call`
         const meta = getToolMeta(name)
         const ToolIcon = meta.icon
@@ -1296,6 +1328,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const originToolName = part.toolCallResponse?.id
           ? toolCallNames().get(part.toolCallResponse.id)
           : undefined
+
+        // The answers already render on the question card at the tool call.
+        if (
+          isAskUserQuestionTool(originToolName) &&
+          parseAskUserQuestions(
+            toolCallArgsById().get(part.toolCallResponse.id)
+          )
+        )
+          return null
+
         const resultError = getToolResultError(parsedOutput, t, originToolName)
 
         if (resultError) {
