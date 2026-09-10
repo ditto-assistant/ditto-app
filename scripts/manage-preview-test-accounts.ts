@@ -7,7 +7,8 @@
  * `seed` creates or refreshes one Firebase Auth user per roster entry (verified
  * email, per-PR password), signs in as each user through the Identity Toolkit
  * REST API, and asks the preview backend to provision that user's plan tier,
- * balance and seeded memories via POST /api/v2/users/{uid}/preview-test-account.
+ * balance, seeded memories and organization membership (`orgRole`, default org
+ * `<scope>-org`) via POST /api/v2/users/{uid}/preview-test-account.
  * It then upserts a sticky PR comment with the credentials.
  *
  * Environment: PR_NUMBER, PR_BODY, API_URL (or API_BASE_URL), PREVIEW_URL,
@@ -55,6 +56,7 @@ import {
   accountScope,
   COMMENT_MARKER,
   decodeCommentState,
+  defaultOrgSlug,
   deriveAccounts,
   type DerivedAccount,
   fetchServerRoster,
@@ -396,13 +398,16 @@ interface ProvisionResponse {
   memoriesInserted: number
   memoriesSkipped: number
   backroomRole?: string
+  orgRole?: string
+  orgSlug?: string
 }
 
 async function provision(
   apiURL: string,
   idToken: string,
   uid: string,
-  account: DerivedAccount
+  account: DerivedAccount,
+  scope: string
 ): Promise<ProvisionResponse | "unsupported"> {
   const body: Record<string, unknown> = {
     planTier: account.planTier,
@@ -413,6 +418,16 @@ async function provision(
     body.balanceTokens = account.balanceTokens
   if (account.memories) body.memories = account.memories
   if (account.backroomRole) body.backroomRole = account.backroomRole
+  if (account.orgRole) {
+    body.orgRole = account.orgRole
+    // Every account of one scope joins the same default org unless the roster
+    // names one, so owner and members of a PR land in one organization.
+    body.orgSlug = account.orgSlug ?? defaultOrgSlug(scope)
+    if (!account.orgSlug) body.orgName = "Preview QA " + scope
+    // The backend verifies the scope against this account's uid and email and
+    // requires orgSlug to start with it, so previews cannot share an org.
+    body.scope = scope
+  }
   const response = await fetch(
     apiURL +
       "/api/v2/users/" +
@@ -586,6 +601,13 @@ async function seed() {
   const databaseMode = process.env.DATABASE_MODE || undefined
   const { roster, source: rosterSource } = await loadRoster(apiURL, scope)
   log("preview-accounts: roster source " + rosterSource)
+  // Hand the effective roster to later steps (the unified smoke) so they judge
+  // the accounts that were actually minted, not the repository default.
+  if (process.env.PREVIEW_ROSTER_OUT)
+    writeFileSync(
+      process.env.PREVIEW_ROSTER_OUT,
+      JSON.stringify({ source: rosterSource, ...roster }, null, 2) + "\n"
+    )
   if (roster.accounts.length === 0) {
     log("preview-accounts: roster is empty; nothing to mint")
     return
@@ -611,7 +633,7 @@ async function seed() {
       const uid = await ensureFirebaseUser(admin, account)
       outcome.uid = uid
       const idToken = await signIn(apiKey, account.email, account.password)
-      const result = await provision(apiURL, idToken, uid, account)
+      const result = await provision(apiURL, idToken, uid, account, scope)
       if (result === "unsupported") {
         outcome.status = "unsupported"
         log(
@@ -636,6 +658,17 @@ async function seed() {
           )
         }
         outcome.backroomRole = result.backroomRole
+      }
+      if (account.orgRole) {
+        // Org QA on the admin/platform consoles is the point of the role; a
+        // backend that ignored it would mint a plain personal account.
+        if (result.orgRole !== account.orgRole || !result.orgSlug) {
+          throw new Error(
+            "backend did not seed the organization; rebase the backend branch onto main"
+          )
+        }
+        outcome.orgRole = result.orgRole
+        outcome.orgSlug = result.orgSlug
       }
       log(
         account.handle +

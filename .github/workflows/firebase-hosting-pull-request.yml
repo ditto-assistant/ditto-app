@@ -148,6 +148,7 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          PREVIEW_ROSTER_OUT: ${{ runner.temp }}/preview-roster.json
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: bun scripts/manage-preview-test-accounts.ts seed
@@ -163,6 +164,7 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
           PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
+          PREVIEW_ROSTER_FILE: ${{ runner.temp }}/preview-roster.json
         run: bun scripts/tests/unified-preview-smoke.ts
 
       - name: Upload unified preview QA evidence
