@@ -171,22 +171,39 @@ try {
       await consolePage.getByTestId("context-switcher").waitFor()
     }
     await consolePage.screenshot({ path: `${output}/${service}.png` })
+    let orgDetail = ""
     if (org) {
+      // The API is the authority on membership: the cookie session must list
+      // the seeded company with the seeded role. The switcher then has to show
+      // that company (by display name, falling back to @slug) with its role chip.
+      const companies = await context.request.get(api + "/api/v5/companies")
+      const listed = (
+        (await companies.json().catch(() => ({}))) as {
+          companies?: Array<{ slug?: string; name?: string; role?: string }>
+        }
+      ).companies?.find((company) => company.slug === org.slug)
+      if (!companies.ok() || !listed)
+        throw new Error("Seeded organization missing from /api/v5/companies")
+      if (listed.role !== org.role)
+        throw new Error(
+          `Seeded organization role is ${listed.role}, expected ${org.role}`
+        )
       await consolePage.getByTestId("context-switcher").click()
       const option = consolePage
         .getByTestId("workspace-option")
-        .filter({ hasText: "@" + org.slug })
+        .filter({ hasText: listed.name || "@" + org.slug })
         .filter({ hasText: org.role })
       await option.first().waitFor()
       await consolePage.screenshot({ path: `${output}/${service}-org.png` })
       await consolePage.keyboard.press("Escape")
+      orgDetail = `; org ${listed.name || "@" + org.slug} (@${org.slug}) as ${listed.role} per /api/v5/companies and the switcher`
     }
     checks.push({
       service,
       status: "pass",
       detail:
         "Shared identity on navigation and reload, no Firebase bearer injection" +
-        (org ? `; org @${org.slug} as ${org.role}` : ""),
+        orgDetail,
     })
     await consolePage.close()
   }
