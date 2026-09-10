@@ -41,10 +41,12 @@ const mocks = vi.hoisted(() => ({
   messagesPending: false,
   messagesError: false,
   threadSending: false,
+  sendFlag: true,
   dittoSending: false,
   pendingExchange: null as ConnectorPrivateExchange | null,
   attachmentFetch: vi.fn(),
   setTyping: vi.fn(() => Promise.resolve({ ok: undefined })),
+  threadOnSendSuccess: undefined as ((sent: any) => void) | undefined,
   threadOnSendError: undefined as
     | ((
         text: string,
@@ -77,6 +79,7 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
   useConnectorMessages: (
     _sessionID: unknown,
     opts?: {
+      onSendSuccess?: (sent: any) => void
       onSendError?: (
         text: string,
         sessionID: string,
@@ -86,6 +89,7 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
       ) => unknown
     }
   ) => {
+    mocks.threadOnSendSuccess = opts?.onSendSuccess
     mocks.threadOnSendError = opts?.onSendError
     return {
       messages: () => mocks.messagesSource?.() ?? mocks.messages,
@@ -125,7 +129,8 @@ vi.mock("@/hooks/useConnectorDittoChat", () => ({
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
-  useFeature: () => () => true,
+  useFeature: (flag: string) => () =>
+    flag === "chat_connectors_send" ? mocks.sendFlag : true,
 }))
 
 // The surface opens media in the app's viewer (a modal over the thread) rather
@@ -228,6 +233,7 @@ beforeEach(() => {
     ok: new Blob(["photo"], { type: "image/jpeg" }),
   })
   mocks.connection.provider = "telegram"
+  mocks.sendFlag = true
   mocks.threadOnSendError = undefined
 })
 
@@ -689,7 +695,8 @@ describe("V2ConnectorChatSurface thread attachments", () => {
   }
 
   it("stages a pasted screenshot and sends it with the typed caption", () => {
-    render(() => <V2ConnectorChatSurface session={session()} />)
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
 
     pasteFiles([png()])
     const tray = screen.getByTestId("composer-attachments")
@@ -703,8 +710,16 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     expect(text).toBe("look at this")
     expect(options.files).toHaveLength(1)
     expect((options.files[0] as File).type).toBe("image/png")
-    // The tray empties with the send; the files are in flight, not staged.
+    expect(screen.getByTestId("composer-attachments")).toBeTruthy()
+    expect(field().value).toBe("look at this")
+    mocks.threadOnSendSuccess?.({
+      ...options,
+      text,
+      sessionID: active.id,
+      actionId: "sent-1",
+    })
     expect(screen.queryByTestId("composer-attachments")).toBeNull()
+    expect(field().value).toBe("")
   })
 
   it("sends an attachment with no text at all", () => {
@@ -778,6 +793,62 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     const [text, attached] = mocks.dittoSend.mock.calls[0] as [string, File[]]
     expect(text).toBe("")
     expect(attached).toHaveLength(1)
+  })
+
+  it("does not reuse a failed file-only receipt for a changed attachment batch", () => {
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+    pasteFiles([png("first.png")])
+    submitViaEnter()
+    const sentFiles = mocks.threadSend.mock.calls[0][1].files as File[]
+    mocks.threadOnSendError?.("", active.id, "file-action", sentFiles)
+    submitViaEnter()
+    expect(mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId).toBe(
+      "file-action"
+    )
+    pasteFiles([png("second.png")])
+    submitViaEnter()
+    expect(
+      mocks.threadSend.mock.calls.at(-1)?.[1].retryActionId
+    ).toBeUndefined()
+    expect(mocks.threadSend.mock.calls.at(-1)?.[1].files).toHaveLength(2)
+  })
+
+  it("preserves new content when an older send succeeds", () => {
+    const active = session()
+    render(() => <V2ConnectorChatSurface session={active} />)
+    pasteFiles([png("first.png")])
+    type("first caption")
+    submitViaEnter()
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    type("next caption")
+    pasteFiles([png("next.png")])
+    mocks.threadOnSendSuccess?.({
+      ...options,
+      text,
+      sessionID: active.id,
+      actionId: "first-action",
+    })
+    expect(field().value).toBe("next caption")
+    expect(screen.getByTestId("composer-attachments").textContent).toContain(
+      "next.png"
+    )
+    expect(
+      screen.getByTestId("composer-attachments").textContent
+    ).not.toContain("first.png")
+  })
+
+  it("keeps Slack Thread sending gated when the send flag is off", () => {
+    mocks.sendFlag = false
+    mocks.connection = { ...mocks.connection, provider: "slack" }
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    expect(
+      (screen.getByTestId("composer-mode-thread") as HTMLButtonElement).disabled
+    ).toBe(true)
+    pasteFiles([png("flag.png")])
+    type("private question")
+    submitViaEnter()
+    expect(mocks.threadSend).not.toHaveBeenCalled()
   })
 
   it("gives the files back when the platform send fails", () => {
@@ -997,9 +1068,8 @@ describe("V2ConnectorChatSurface message actions", () => {
       replyToMessageId: "500",
       mentions: [],
     })
-    // The reply target is consumed by the send: the next message is not a
-    // reply just because the last one was.
-    expect(screen.queryByTestId("composer-context")).toBeNull()
+    // The reply target stays available until the send is confirmed.
+    expect(screen.getByTestId("composer-context")).toBeTruthy()
   })
 
   it("cancels a reply without sending it", () => {

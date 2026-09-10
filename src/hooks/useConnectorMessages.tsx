@@ -188,8 +188,10 @@ export function useConnectorMessages(
       sessionID: string,
       actionId: string,
       files: File[],
-      error: unknown
+      error: unknown,
+      composed: ConnectorSendArgs
     ) => ConnectorSendErrorAction | undefined
+    onSendSuccess?: (sent: ConnectorSendVariables) => void
   }
 ): UseConnectorMessagesResult {
   const { user } = useAuth()
@@ -321,7 +323,10 @@ export function useConnectorMessages(
             message.clientActionId === variables.actionId
         )
       )
-      if (confirmed) return
+      if (confirmed) {
+        opts?.onSendSuccess?.(variables)
+        return
+      }
 
       // Roll back only this optimistic row. Restoring the whole pre-send
       // snapshot would discard unrelated socket messages received while the
@@ -351,14 +356,16 @@ export function useConnectorMessages(
         variables.sessionID,
         variables.actionId,
         variables.files,
-        error
+        error,
+        variables
       )
       toast.error(connectorSendErrorMessage(error), {
         duration: action ? 12_000 : undefined,
         action,
       })
     },
-    onSuccess: (message, _text, context) => {
+    onSuccess: (message, variables, context) => {
+      opts?.onSendSuccess?.(variables)
       // Reconcile: swap the optimistic row for the server's row in place, so
       // the bubble never flickers out and back in.
       queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
