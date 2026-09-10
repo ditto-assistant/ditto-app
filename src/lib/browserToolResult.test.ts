@@ -75,6 +75,20 @@ describe("findBrowserSessionInToolResult", () => {
     ).toEqual(session)
   })
 
+  it("finds the session the backend attaches to a run_code envelope", () => {
+    // ditto-assistant/backend#2659: a script that returns only a field still
+    // has to open the live view, so the envelope carries `browser`.
+    expect(
+      findBrowserSessionInToolResult(
+        JSON.stringify({
+          return: "DittoBench \u2014 Tools, Memory & Speed",
+          console: "",
+          browser: session,
+        })
+      )
+    ).toEqual(session)
+  })
+
   it("ignores a run that produced no session", () => {
     expect(
       findBrowserSessionInToolResult(
