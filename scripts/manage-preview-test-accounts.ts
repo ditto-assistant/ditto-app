@@ -49,6 +49,7 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs"
+import { lookup, resolve4 } from "node:dns/promises"
 import { homedir, userInfo } from "node:os"
 import { dirname, join } from "node:path"
 import { backroomPreviewLoginURL, stagingAppLoginURL } from "./preview-backend"
@@ -211,6 +212,70 @@ function required(name: string): string {
 
 function log(message: string) {
   process.stderr.write(message + "\n")
+}
+
+/**
+ * Waits until the preview hostname resolves the way `fetch` will resolve it.
+ *
+ * These jobs run on self-hosted macOS runners, where `fetch` goes through
+ * getaddrinfo and therefore through mDNSResponder. mDNSResponder caches
+ * NXDOMAIN for the zone's SOA minimum — 1800s on heyditto.ai — so ANY lookup of
+ * the preview hostname before Terraform creates the record (a person running
+ * curl, an earlier attempt at this same PR) makes the name unresolvable on that
+ * host for the next half hour, no matter what public DNS says.
+ *
+ * That failure is indistinguishable from "the preview is not up" unless you
+ * check both paths, which is why this checks both: `dns.resolve4` queries DNS
+ * directly and is unaffected by the OS cache, `dns.lookup` is the path fetch
+ * takes. When they disagree, the record exists and only this machine cannot see
+ * it — a stale negative cache, and the error says so and how to clear it,
+ * instead of reporting seven mysteriously failed accounts.
+ */
+async function awaitPreviewDNS(apiURL: string, timeoutMs = 240_000) {
+  const host = new URL(apiURL).hostname
+  if (host === "localhost" || host === "127.0.0.1") return
+  const deadline = Date.now() + timeoutMs
+  let lastDirect: string[] = []
+  for (;;) {
+    try {
+      return await lookup(host)
+    } catch (cause) {
+      if ((cause as NodeJS.ErrnoException).code !== "ENOTFOUND") throw cause
+    }
+    try {
+      lastDirect = await resolve4(host)
+    } catch {
+      lastDirect = []
+    }
+    if (Date.now() >= deadline) break
+    log(
+      "preview-accounts: " +
+        host +
+        " is not resolvable yet (direct DNS: " +
+        (lastDirect.length ? lastDirect.join(", ") : "no answer") +
+        "); waiting…"
+    )
+    await new Promise((done) => setTimeout(done, 10_000))
+  }
+  if (lastDirect.length === 0)
+    throw new Error(
+      "preview-accounts: " +
+        host +
+        " does not resolve, in DNS or on this host. The preview lane is not " +
+        "published yet — check the deploy step and Cloudflare before retrying."
+    )
+  throw new Error(
+    "preview-accounts: " +
+      host +
+      " resolves in DNS (" +
+      lastDirect.join(", ") +
+      ") but not through getaddrinfo on this runner. That is a stale NXDOMAIN " +
+      "in the OS resolver cache, left by a lookup made before the record " +
+      "existed; it clears itself after the zone's negative TTL (30 minutes on " +
+      "heyditto.ai) or immediately with:\n" +
+      "  sudo dscacheutil -flushcache && sudo killall -HUP mDNSResponder\n" +
+      "Then re-run this job. Nothing is wrong with the preview itself."
+  )
 }
 
 interface ServiceAccount {
@@ -599,6 +664,9 @@ async function seed() {
         : undefined)
   const backendBranch = process.env.BACKEND_BRANCH ?? "unknown"
   const databaseMode = process.env.DATABASE_MODE || undefined
+  // Before anything talks to the preview: a name this runner cannot resolve
+  // fails every account identically and says nothing about why.
+  await awaitPreviewDNS(apiURL)
   const { roster, source: rosterSource } = await loadRoster(apiURL, scope)
   log("preview-accounts: roster source " + rosterSource)
   // Hand the effective roster to later steps (the unified smoke) so they judge
