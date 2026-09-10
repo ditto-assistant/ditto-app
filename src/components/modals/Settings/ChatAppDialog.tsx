@@ -226,6 +226,60 @@ export const ChatAppDialog: Component<{
   )
 }
 
+/** Refresh the existing history connection through the same OAuth callback. */
+const ReconnectSlack: Component<{
+  onConnect: (
+    provider: string,
+    creds: ConnectorCredentials,
+    signal?: AbortSignal
+  ) => Promise<ConnectStep>
+}> = (props) => {
+  const [pending, setPending] = createSignal(false)
+  const [failed, setFailed] = createSignal(false)
+  let controller: AbortController | undefined
+  onCleanup(() => controller?.abort())
+  const reconnect = async () => {
+    if (pending()) return
+    setPending(true)
+    setFailed(false)
+    controller = new AbortController()
+    try {
+      await props.onConnect(
+        "slack",
+        { redirectUri: connectorOAuthRedirectUri("slack") },
+        controller.signal
+      )
+    } catch {
+      if (!controller.signal.aborted) setFailed(true)
+    } finally {
+      if (!controller.signal.aborted) setPending(false)
+    }
+  }
+  return (
+    <div class="space-y-1">
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={pending()}
+        aria-busy={pending()}
+        onClick={() => void reconnect()}
+      >
+        <RefreshCw
+          class="h-3.5 w-3.5"
+          classList={{ "animate-spin": pending() }}
+          aria-hidden="true"
+        />
+        <T>Reconnect Slack</T>
+      </Button>
+      <Show when={failed()}>
+        <p role="alert" class="text-xs text-destructive">
+          <T>Couldn't reconnect Slack. Try again.</T>
+        </p>
+      </Show>
+    </div>
+  )
+}
+
 /** The history half: connect once, then updates continue automatically. */
 const ConnectPanel: Component<{
   app: ChatApp
@@ -244,7 +298,7 @@ const ConnectPanel: Component<{
       </p>
     }
   >
-    {/* Connected: diagnostics and the one destructive action. */}
+    {/* Reauthorize in place without disconnecting or deleting history. */}
     <Match when={props.app.connection}>
       {(conn) => (
         <div class="space-y-3">
@@ -261,7 +315,10 @@ const ConnectPanel: Component<{
               {conn().lastError}
             </p>
           </Show>
-          <div class="flex justify-end">
+          <div class="flex flex-wrap justify-end gap-2">
+            <Show when={props.app.id === "slack"}>
+              <ReconnectSlack onConnect={props.onConnect} />
+            </Show>
             <Button
               size="sm"
               variant="ghost"
