@@ -136,3 +136,46 @@ export function verifyUnifiedLink(
     if (manifest.service_urls[service] !== canonical(service))
       throw new Error(`Unified link did not confirm canonical ${service}`)
 }
+
+/**
+ * Backroom-only previews link exactly one artifact and never an app. Fail
+ * closed when the controller predates the `backroom` kind, echoes a different
+ * revision or upstream, or routes anything but the canonical `br-N` hosts.
+ */
+export function verifyBackroomLink(
+  pr: number,
+  artifact: ServiceArtifact,
+  value: unknown
+): void {
+  const manifest = value as {
+    status?: string
+    api_url?: string
+    services?: Record<string, ServiceArtifact>
+    service_urls?: Record<string, string>
+  } | null
+  const canonical = (service: string) =>
+    `https://br-${pr}-${service}.heyditto.ai`
+  if (
+    !manifest ||
+    manifest.status !== "ready" ||
+    manifest.api_url !== canonical("api") ||
+    !manifest.services ||
+    !manifest.service_urls ||
+    Object.keys(manifest.services).join(",") !== "backroom"
+  )
+    throw new Error(
+      "Backroom link manifest is missing the expected canonical service; verify the installed preview controller"
+    )
+  const actual = manifest.services.backroom
+  if (
+    actual.sha !== artifact.sha ||
+    actual.url !== artifact.url ||
+    manifest.service_urls.backroom !== canonical("backroom")
+  )
+    throw new Error(
+      "Backroom link did not confirm the exact backroom revision and URL"
+    )
+  for (const service of ["api", "share"])
+    if (manifest.service_urls[service] !== canonical(service))
+      throw new Error(`Backroom link did not confirm canonical ${service}`)
+}
