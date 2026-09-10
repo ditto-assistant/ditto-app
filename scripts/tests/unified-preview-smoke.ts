@@ -1,8 +1,15 @@
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs"
 import { chromium } from "playwright"
 import {
   defaultOrgSlug,
   derivePassword,
+  parseRoster,
   previewTestEmail,
   previewTestUID,
   prScope,
@@ -19,15 +26,23 @@ const services = JSON.parse(readFileSync(manifestFile, "utf8")) as Record<
   string,
   { url: string; sha: string }
 >
-const roster = resolveRoster(
-  JSON.parse(
-    readFileSync(
-      new URL("../preview-test-accounts.json", import.meta.url),
-      "utf8"
-    )
-  ),
-  process.env.PR_BODY
-)
+// Prefer the roster the mint step actually used (PREVIEW_ROSTER_OUT → this
+// file): the preview backend may serve a Backroom-managed roster that differs
+// from the repository default, and asserting against the wrong one produces
+// false failures. Fall back to the repository default plus any PR-body override.
+const rosterFile = process.env.PREVIEW_ROSTER_FILE
+const roster =
+  rosterFile && existsSync(rosterFile)
+    ? parseRoster(JSON.parse(readFileSync(rosterFile, "utf8")))
+    : resolveRoster(
+        JSON.parse(
+          readFileSync(
+            new URL("../preview-test-accounts.json", import.meta.url),
+            "utf8"
+          )
+        ),
+        process.env.PR_BODY
+      )
 const accountSpec =
   roster.accounts.find((account) => account.handle === "hero") ??
   roster.accounts[0]

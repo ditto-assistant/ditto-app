@@ -598,6 +598,13 @@ async function seed() {
   const databaseMode = process.env.DATABASE_MODE || undefined
   const { roster, source: rosterSource } = await loadRoster(apiURL, scope)
   log("preview-accounts: roster source " + rosterSource)
+  // Hand the effective roster to later steps (the unified smoke) so they judge
+  // the accounts that were actually minted, not the repository default.
+  if (process.env.PREVIEW_ROSTER_OUT)
+    writeFileSync(
+      process.env.PREVIEW_ROSTER_OUT,
+      JSON.stringify({ source: rosterSource, ...roster }, null, 2) + "\n"
+    )
   if (roster.accounts.length === 0) {
     log("preview-accounts: roster is empty; nothing to mint")
     return
