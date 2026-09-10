@@ -44,6 +44,22 @@ export class ReauthCancelledError extends Error {
   }
 }
 
+/**
+ * Thrown when there is no way to re-authenticate this account: it has no
+ * password, and none of its providers is one we can drive.
+ *
+ * `describeProviders` only recognises google/apple/github/twitter, so an
+ * account on some other provider (microsoft.com, a generic OIDC tenant, phone)
+ * lands here. Distinct from a cancellation so the UI reports it instead of
+ * silently doing nothing.
+ */
+export class ReauthUnavailableError extends Error {
+  constructor() {
+    super("No usable re-authentication method for this account")
+    this.name = "ReauthUnavailableError"
+  }
+}
+
 /** Thrown when the active account changed mid-operation. */
 export class ActiveAccountChangedError extends Error {
   constructor() {
@@ -348,6 +364,11 @@ export function mapCredentialError(
 ): string {
   if (error instanceof ActiveAccountChangedError) {
     return msg("Your active account changed. Please try again.")
+  }
+  if (error instanceof ReauthUnavailableError) {
+    return msg(
+      "We can't confirm your identity for this sign-in method. Please contact support."
+    )
   }
   const code = firebaseErrorCode(error)
   if (code && CREDENTIAL_ERROR_MESSAGES[code]) {

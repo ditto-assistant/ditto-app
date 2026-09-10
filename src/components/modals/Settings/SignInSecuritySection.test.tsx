@@ -172,7 +172,10 @@ describe("SignInSecuritySection", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Change email" }))
     typeInto(screen.getByLabelText("New email address"), "New@Example.com")
-    typeInto(screen.getByLabelText("Current password"), "current-pw")
+    typeInto(
+      screen.getByLabelText("Current password", { exact: true }),
+      "current-pw"
+    )
     fireEvent.submit(
       screen.getByRole("button", { name: "Send confirmation link" })
     )
@@ -200,7 +203,10 @@ describe("SignInSecuritySection", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Change email" }))
     typeInto(screen.getByLabelText("New email address"), "new@example.com")
-    typeInto(screen.getByLabelText("Current password"), "current-pw")
+    typeInto(
+      screen.getByLabelText("Current password", { exact: true }),
+      "current-pw"
+    )
     fireEvent.submit(
       screen.getByRole("button", { name: "Send confirmation link" })
     )
@@ -215,8 +221,11 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Change password" }))
-    typeInto(screen.getByLabelText("New password"), "short")
-    typeInto(screen.getByLabelText("Confirm new password"), "short")
+    typeInto(screen.getByLabelText("New password", { exact: true }), "short")
+    typeInto(
+      screen.getByLabelText("Confirm new password", { exact: true }),
+      "short"
+    )
     fireEvent.submit(screen.getByRole("button", { name: "Update password" }))
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -230,8 +239,14 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Change password" }))
-    typeInto(screen.getByLabelText("New password"), "long-enough")
-    typeInto(screen.getByLabelText("Confirm new password"), "different-one")
+    typeInto(
+      screen.getByLabelText("New password", { exact: true }),
+      "long-enough"
+    )
+    typeInto(
+      screen.getByLabelText("Confirm new password", { exact: true }),
+      "different-one"
+    )
     fireEvent.submit(screen.getByRole("button", { name: "Update password" }))
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -245,9 +260,18 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Change password" }))
-    typeInto(screen.getByLabelText("Current password"), "current-pw")
-    typeInto(screen.getByLabelText("New password"), "new-password")
-    typeInto(screen.getByLabelText("Confirm new password"), "new-password")
+    typeInto(
+      screen.getByLabelText("Current password", { exact: true }),
+      "current-pw"
+    )
+    typeInto(
+      screen.getByLabelText("New password", { exact: true }),
+      "new-password"
+    )
+    typeInto(
+      screen.getByLabelText("Confirm new password", { exact: true }),
+      "new-password"
+    )
     fireEvent.submit(screen.getByRole("button", { name: "Update password" }))
 
     await waitFor(() => {
@@ -304,8 +328,14 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Set a password" }))
-    typeInto(screen.getByLabelText("New password"), "new-password")
-    typeInto(screen.getByLabelText("Confirm new password"), "new-password")
+    typeInto(
+      screen.getByLabelText("New password", { exact: true }),
+      "new-password"
+    )
+    typeInto(
+      screen.getByLabelText("Confirm new password", { exact: true }),
+      "new-password"
+    )
     fireEvent.submit(screen.getByRole("button", { name: "Set password" }))
 
     const confirm = await screen.findByRole("button", {
@@ -327,8 +357,14 @@ describe("SignInSecuritySection", () => {
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Set a password" }))
-    typeInto(screen.getByLabelText("New password"), "new-password")
-    typeInto(screen.getByLabelText("Confirm new password"), "new-password")
+    typeInto(
+      screen.getByLabelText("New password", { exact: true }),
+      "new-password"
+    )
+    typeInto(
+      screen.getByLabelText("Confirm new password", { exact: true }),
+      "new-password"
+    )
     fireEvent.submit(screen.getByRole("button", { name: "Set password" }))
 
     await screen.findByRole("button", { name: "Continue with Google" })
@@ -352,7 +388,10 @@ describe("SignInSecuritySection", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Change email" }))
     typeInto(screen.getByLabelText("New email address"), "taken@example.com")
-    typeInto(screen.getByLabelText("Current password"), "current-pw")
+    typeInto(
+      screen.getByLabelText("Current password", { exact: true }),
+      "current-pw"
+    )
     fireEvent.submit(
       screen.getByRole("button", { name: "Send confirmation link" })
     )
@@ -362,14 +401,89 @@ describe("SignInSecuritySection", () => {
     )
   })
 
+  it("reflects the new provider in the card once a password is set", async () => {
+    // Firebase mutates the SAME User instance on link and only notifies its
+    // auth listeners when the uid changes, so nothing re-emits. The card must
+    // still stop offering "Set a password" — otherwise a second attempt fails
+    // with provider-already-linked and points at a button that is not there.
+    signedInAs({ providers: ["google.com"] })
+    mocks.createPassword.mockImplementation(async () => {
+      const user = mocks.authUser as { providerData: { providerId: string }[] }
+      user.providerData = [
+        { providerId: "google.com" },
+        { providerId: "password" },
+      ]
+      return { needsEmailVerification: false }
+    })
+    renderSection()
+
+    fireEvent.click(screen.getByRole("button", { name: "Set a password" }))
+    typeInto(
+      screen.getByLabelText("New password", { exact: true }),
+      "new-password"
+    )
+    typeInto(
+      screen.getByLabelText("Confirm new password", { exact: true }),
+      "new-password"
+    )
+    fireEvent.submit(screen.getByRole("button", { name: "Set password" }))
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Change password" })
+      ).toBeInTheDocument()
+    })
+    expect(
+      screen.queryByRole("button", { name: "Set a password" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen
+        .getAllByText("Password")
+        .some((el) => el.matches('[data-slot="badge"]'))
+    ).toBe(true)
+  })
+
+  it("reports that it cannot confirm an unrecognised sign-in method", async () => {
+    // No password and no provider we can drive (microsoft.com, a generic OIDC
+    // tenant, phone). This used to reject with the cancellation sentinel, which
+    // run() swallows — the button stopped spinning and nothing happened.
+    signedInAs({ providers: ["microsoft.com"] })
+    mocks.createPassword.mockImplementation(async (_pw, resolveReauth) => {
+      await resolveReauth()
+      return { needsEmailVerification: false }
+    })
+    renderSection()
+
+    fireEvent.click(screen.getByRole("button", { name: "Set a password" }))
+    typeInto(
+      screen.getByLabelText("New password", { exact: true }),
+      "new-password"
+    )
+    typeInto(
+      screen.getByLabelText("Confirm new password", { exact: true }),
+      "new-password"
+    )
+    fireEvent.submit(screen.getByRole("button", { name: "Set password" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /can't confirm your identity/i
+    )
+  })
+
   it("tells the user when linking left the address unverified", async () => {
     signedInAs({ providers: ["google.com"] })
     mocks.createPassword.mockResolvedValue({ needsEmailVerification: true })
     renderSection()
 
     fireEvent.click(screen.getByRole("button", { name: "Set a password" }))
-    typeInto(screen.getByLabelText("New password"), "new-password")
-    typeInto(screen.getByLabelText("Confirm new password"), "new-password")
+    typeInto(
+      screen.getByLabelText("New password", { exact: true }),
+      "new-password"
+    )
+    typeInto(
+      screen.getByLabelText("Confirm new password", { exact: true }),
+      "new-password"
+    )
     fireEvent.submit(screen.getByRole("button", { name: "Set password" }))
 
     await waitFor(() => {

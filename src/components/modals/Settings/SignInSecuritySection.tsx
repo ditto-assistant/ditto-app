@@ -30,6 +30,7 @@ import {
   providerLabel,
   ReauthCancelledError,
   type ReauthInput,
+  ReauthUnavailableError,
   sendPasswordResetToSelf,
 } from "@/lib/authCredentials"
 import type { FederatedProviderID } from "@/lib/authProviders"
@@ -62,7 +63,19 @@ export const SignInSecuritySection: Component<{
   const t = useT()
   const { user: authUser } = useAuth()
 
-  const providers = createMemo(() => describeProviders(authUser()))
+  // Firebase mutates the SAME User instance on link/unlink and only notifies
+  // its auth listeners when the uid changes, so `authUser()` never re-emits
+  // after a credential change — and the signal's default equality would
+  // suppress a same-reference set anyway. The instance itself IS up to date, so
+  // bumping this after a successful operation re-reads it. Without this the
+  // card still offers "Set a password" after one succeeded, and a second
+  // attempt reports provider-already-linked while pointing at a "Change
+  // password" button that is not rendered.
+  const [credentialVersion, setCredentialVersion] = createSignal(0)
+  const providers = createMemo(() => {
+    credentialVersion()
+    return describeProviders(authUser())
+  })
   const email = () => providers().email || props.fallbackEmail?.() || ""
 
   const [mode, setMode] = createSignal<Mode>("idle")
@@ -117,7 +130,7 @@ export const SignInSecuritySection: Component<{
     }
 
     const providerID = summary.federated[0]
-    if (!providerID) return Promise.reject(new ReauthCancelledError())
+    if (!providerID) return Promise.reject(new ReauthUnavailableError())
 
     return new Promise<ReauthInput>((resolve, reject) => {
       setPendingReauth({ providerID, resolve, reject })
@@ -143,6 +156,8 @@ export const SignInSecuritySection: Component<{
     setFormError("")
     try {
       await action()
+      // Providers/email may have changed; see credentialVersion above.
+      setCredentialVersion((v) => v + 1)
     } catch (error) {
       setPendingReauth(null)
       if (isCancelledCredentialError(error)) return
