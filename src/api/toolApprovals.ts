@@ -52,11 +52,34 @@ const ToolApprovalSchema = z.object({
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>
 
-// No list function here on purpose. The notifications inbox IS this app's queue
-// — every pending approval arrives as a durable row with its id — so a second
-// fetch of `GET /api/v5/tool-approvals` would be a parallel source of truth for
-// the same thing. The console and the CLI, which have no inbox, list it
-// directly.
+const DecidableSchema = z.object({
+  approvals: z.array(ToolApprovalSchema).optional().default([]),
+  canDecide: z.boolean().optional().default(false),
+})
+
+/**
+ * GET /api/v5/tool-approvals — the calls this person can actually answer.
+ *
+ * The inbox row is NOT enough on its own, which is what this exists to fix. A
+ * notification is written once, when the call parks, and nothing rewrites it
+ * when the approval is answered — so a row whose approval has been approved, or
+ * rejected, or decided by a colleague in the console, still looks answerable.
+ * Before this, the pane offered Allow and "Don't run" on settled approvals
+ * indefinitely, including across a reload, and clicking them produced a 409.
+ *
+ * The server's default queue is exactly the right source: it returns the
+ * pending, unexpired rows the CALLER is entitled to decide — their own plus the
+ * organizations they manage — so intersecting the inbox with it resolves all
+ * three cases at once (answered here, answered elsewhere, never answerable by
+ * this person) in a single request.
+ */
+export async function listDecidableToolApprovals(): Promise<ToolApproval[]> {
+  const res = await fetchDittoAPIOrThrow(
+    () => "/api/v5/tool-approvals",
+    DecidableSchema
+  )
+  return res.approvals
+}
 
 /**
  * POST /api/v5/tool-approvals/{id}/approve — run this one tool now.

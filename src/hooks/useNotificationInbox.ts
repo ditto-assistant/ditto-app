@@ -9,6 +9,7 @@ import {
   normalizeInboxRow,
   putNotificationPreferences,
 } from "@/api/notifications"
+import { listDecidableToolApprovals } from "@/api/toolApprovals"
 import { FLAG_NOTIFICATIONS } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { useAuth } from "@/hooks/useAuth"
@@ -36,6 +37,12 @@ import {
  */
 
 export const notificationInboxKey = ["notifications", "inbox"] as const
+/**
+ * The approvals this person can still answer. Separate from the inbox because
+ * it answers a different question: the inbox says what happened, this says what
+ * is still open.
+ */
+export const decidableApprovalsKey = ["toolApprovals", "decidable"] as const
 const notificationPreferencesKey = ["notifications", "preferences"] as const
 
 /** The kinds the settings UI exposes, in the order it lists them. */
@@ -98,13 +105,31 @@ export const NOTIFICATION_KINDS = [
 ] as const
 
 /**
+ * Whether this row is an approval this person can still answer.
+ *
+ * Exported because it is the rule, not a detail: a notification is written once
+ * when a call parks and is never rewritten, so "still answerable" is only ever
+ * the intersection of the inbox with the server's open queue. `decidable ===
+ * null` (not resolved yet) is treated as not answerable, so a settled approval
+ * never renders live buttons even for one frame.
+ */
+export function isDecidableApproval(
+  row: ReturnType<typeof normalizeInboxRow>,
+  decidable: ReadonlySet<string> | null
+): boolean {
+  if (row.resourceType !== "tool_approval" || !row.resourceId) return false
+  return !!decidable && decidable.has(row.resourceId)
+}
+
+/**
  * Turn a durable row into a store entry. `done` carries the server's read
  * state, which is what keeps the badge honest across devices: a row read on
  * another device arrives already `done` and never lights the bell here.
  */
 function toStoreEntry(
   row: ReturnType<typeof normalizeInboxRow>,
-  userId: string
+  userId: string,
+  decidable: ReadonlySet<string> | null
 ): V2Notification {
   return {
     id: `srv:${row.notificationId}`,
@@ -122,8 +147,22 @@ function toStoreEntry(
     // An approval row is answerable in place, which is the whole reason it is
     // in the inbox: the person who can allow the call is usually not at the
     // machine that made it.
-    approvalId:
-      row.resourceType === "tool_approval" ? row.resourceId : undefined,
+    //
+    // But only while it is STILL answerable. The notification is written once,
+    // when the call parks, and nothing rewrites it when the approval is decided
+    // — so this is set only for ids the server currently reports as pending and
+    // decidable by this person. Without that intersection the pane kept
+    // offering Allow and "Don't run" on approvals that were already applied,
+    // including ones a colleague answered in the console, and clicking them
+    // produced a 409.
+    //
+    // `decidable === null` means the set has not resolved yet. Treated as "not
+    // answerable" rather than "answerable": a button that appears and then
+    // 409s is worse than one that appears a moment later, and both queries
+    // settle together anyway.
+    approvalId: isDecidableApproval(row, decidable)
+      ? row.resourceId
+      : undefined,
     approvalTool:
       row.resourceType === "tool_approval"
         ? ((row.metadata?.toolName as string | undefined) ?? "")
@@ -170,6 +209,20 @@ export function useNotificationInbox() {
     refetchOnWindowFocus: true,
   }))
 
+  // Which held calls are still open. Deliberately its own query rather than a
+  // field on the inbox row: the durable notification is written once and never
+  // rewritten, so "is this still waiting for me" can only be answered by the
+  // approvals queue. Same cadence as the inbox — the socket delivers new parks
+  // instantly and a decision invalidates both, so this poll is the backstop.
+  const decidable = useQuery(() => ({
+    queryKey: [...decidableApprovalsKey, authUser()?.uid ?? ""],
+    queryFn: () => listDecidableToolApprovals(),
+    enabled: enabled() && !!authUser()?.uid,
+    staleTime: 60_000,
+    refetchInterval: 5 * 60_000,
+    refetchOnWindowFocus: true,
+  }))
+
   const markRead = createMutation(() => ({
     mutationFn: async (serverIds: string[]) => {
       // read-all is one request instead of N; worth the branch because opening
@@ -207,9 +260,15 @@ export function useNotificationInbox() {
     // participate in suspense, so this cannot blank the shell.
     if (!enabled() || !query.isSuccess) return
     const rows = query.data?.items ?? []
+    // null until the approvals query resolves, which keeps a settled approval
+    // from rendering answerable for the moment before it does. Both queries are
+    // enabled together, so this window is one request long.
+    const open = decidable.isSuccess
+      ? new Set(decidable.data.map((approval) => approval.id))
+      : null
     replaceV2ServerNotifications(
       rows.map((row) =>
-        toStoreEntry(normalizeInboxRow(row), authUser()?.uid ?? "")
+        toStoreEntry(normalizeInboxRow(row), authUser()?.uid ?? "", open)
       )
     )
   })
@@ -227,6 +286,10 @@ export function useNotificationInbox() {
  */
 export function refreshNotificationInbox(): void {
   void queryClient.invalidateQueries({ queryKey: notificationInboxKey })
+  // The open-approvals set too: a decision does not change the notification
+  // row at all, only whether it is still answerable, so invalidating the inbox
+  // alone would re-render the same live buttons on a settled approval.
+  void queryClient.invalidateQueries({ queryKey: decidableApprovalsKey })
 }
 
 /**
