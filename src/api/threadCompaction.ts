@@ -43,13 +43,28 @@ export const ThreadCompactionsSchema = z.object({
 
 export type ThreadCompactions = z.infer<typeof ThreadCompactionsSchema>
 
+/**
+ * `thread`: the between-turns pass that folds whole user/assistant pairs into
+ * the durable compacted state (history rows, timeline markers).
+ * `turn`: a mid-turn working-context pass — the running agent turn cleared or
+ * folded its own older tool rounds to keep going. Event-only, nothing durable.
+ */
+export const COMPACTION_SCOPES = ["thread", "turn"] as const
+export type CompactionScope = (typeof COMPACTION_SCOPES)[number]
+
 export const CompactionStatusPayloadSchema = z.object({
   sessionID: z.string().optional().default(""),
   status: z.string().optional().default(""),
+  scope: z.enum(COMPACTION_SCOPES).catch("thread").default("thread"),
+  /** turn scope only: "microcompact" (tool results cleared) or "fold" (LLM note). */
+  stage: z.string().optional().default(""),
+  turn: z.number().optional().default(0),
+  charsBefore: z.number().optional().default(0),
+  charsAfter: z.number().optional().default(0),
   foldedPairs: z.number().optional().default(0),
   rawBufferCount: z.number().optional().default(0),
-  triggerThreshold: z.number().optional().default(12),
-  keepCount: z.number().optional().default(5),
+  triggerThreshold: z.number().optional().default(8),
+  keepCount: z.number().optional().default(3),
   compactionID: z.number().optional().default(0),
   anchorPairID: z.string().optional().default(""),
   anchorTimestamp: z.string().nullable().optional(),

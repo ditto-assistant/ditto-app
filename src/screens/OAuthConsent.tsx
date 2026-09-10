@@ -1,11 +1,16 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
+import { useQuery } from "@tanstack/solid-query"
 import { CheckCircle, ShieldCheck } from "lucide-solid"
-import { createEffect, createMemo, createSignal, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import {
   type ConnectionDuration,
   connectionDurationSeconds,
 } from "@/api/chatAgents"
-import { createOAuthAuthorize, type OAuthAuthorizeRequest } from "@/api/oauth"
+import {
+  createOAuthAuthorize,
+  getConsentProfile,
+  type OAuthAuthorizeRequest,
+} from "@/api/oauth"
 import {
   AgentConnectionForm,
   type AgentConnectionValue,
@@ -17,7 +22,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
 import { useChatAgents } from "@/hooks/useChatAgents"
-import { msg, T, useT } from "@/i18n"
+import { msg, T, useT, Var } from "@/i18n"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import {
   DEFAULT_DAILY_SPEND_TOKENS,
@@ -53,6 +58,58 @@ export function oauthClientDisplayName(id: string): string {
     return "Claude"
   }
   return id
+}
+
+/**
+ * Plain-language label for a requested scope on the consent screen. The app's
+ * own rationale (from its consent profile) is shown under it when present.
+ */
+export function consentScopeLabel(scope: string): string {
+  switch (scope) {
+    case "openid":
+      return msg("Confirm who you are (your Ditto account id)")
+    case "email":
+      return msg("See your email address")
+    case "profile":
+      return msg("See your name and profile picture")
+    case "credits:spend":
+      return msg("Spend your Ditto credits (up to a daily limit you set)")
+    case "memory:read":
+    case "mcp:read":
+      return msg("Read your memories")
+    case "memory:write":
+    case "mcp:write":
+      return msg("Save and edit memories")
+    case "memory:delete":
+      return msg("Delete memories")
+    case "memory:publish":
+      return msg("Publish memories")
+    case "offline_access":
+      return msg("Stay connected while you're away")
+    default:
+      return scope
+  }
+}
+
+/** Requested scopes in a stable, user-meaningful order. */
+export function consentScopes(scope?: string): string[] {
+  const order = [
+    "openid",
+    "email",
+    "profile",
+    "credits:spend",
+    "memory:read",
+    "mcp:read",
+    "memory:write",
+    "mcp:write",
+    "memory:delete",
+    "memory:publish",
+    "offline_access",
+  ]
+  const requested = new Set((scope ?? "").split(/\s+/).filter(Boolean))
+  const known = order.filter((s) => requested.has(s))
+  const unknown = [...requested].filter((s) => !order.includes(s))
+  return [...known, ...unknown]
 }
 
 /** Identity and spending grants do not write into an agent. Empty scopes retain legacy MCP behavior. */
@@ -135,6 +192,17 @@ export default function OAuthConsent() {
     agentsQuery.isSuccess ? agentsQuery.data?.agents : undefined
 
   const clientId = () => searchParams.client_id ?? ""
+  // Branding for registered apps (name, icon, per-scope rationale). A client
+  // that is not a registered app (a client-metadata URL, DCR) simply has none.
+  const profileQuery = useQuery(() => ({
+    queryKey: ["consent-profile", clientId()],
+    queryFn: () => getConsentProfile(clientId()),
+    enabled: !!clientId() && !/^https?:\/\//i.test(clientId()),
+    staleTime: 60_000,
+    retry: false,
+  }))
+  const profile = () => (profileQuery.isSuccess ? profileQuery.data : null)
+  const appName = () => profile()?.name || oauthClientDisplayName(clientId())
   const redirectUri = () => searchParams.redirect_uri ?? ""
   const state = () => searchParams.state ?? ""
   const nonce = () => searchParams.nonce ?? ""
@@ -241,22 +309,50 @@ export default function OAuthConsent() {
       <Card class="w-full max-w-md">
         <CardHeader class="text-center">
           <div class="flex justify-center mb-4">
-            <div class="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center">
-              <ShieldCheck class="h-8 w-8 text-primary" />
-            </div>
+            <Show
+              when={profile()?.iconUrl}
+              fallback={
+                <div class="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center">
+                  <ShieldCheck class="h-8 w-8 text-primary" />
+                </div>
+              }
+            >
+              {(icon) => (
+                <img
+                  src={icon()}
+                  alt=""
+                  class="h-16 w-16 rounded-2xl border border-border object-cover"
+                />
+              )}
+            </Show>
           </div>
           <CardTitle class="text-2xl">
-            <T>Authorize Application</T>
+            <Show when={profile()} fallback={<T>Authorize Application</T>}>
+              <T>
+                Sign in to <Var>{appName()}</Var> with Ditto
+              </T>
+            </Show>
           </CardTitle>
           <p class="text-sm text-muted-foreground mt-2">
             <Show
               when={hasValidParams()}
               fallback={<T>Invalid or missing OAuth parameters.</T>}
             >
-              <T>Allow</T> <strong>{oauthClientDisplayName(clientId())}</strong>{" "}
+              <T>Allow</T> <strong>{appName()}</strong>{" "}
               <T>to connect to your Ditto account?</T>
             </Show>
           </p>
+          <Show when={profile()?.ownerName || profile()?.description}>
+            <p class="mt-1 text-xs text-muted-foreground">
+              <Show when={profile()?.ownerName}>
+                <T>
+                  by <Var>{profile()!.ownerName}</Var>
+                </T>
+                <Show when={profile()?.description}>{" · "}</Show>
+              </Show>
+              {profile()?.description}
+            </p>
+          </Show>
         </CardHeader>
         <CardContent class="space-y-4">
           <Show when={!hasValidParams()}>
@@ -282,6 +378,28 @@ export default function OAuthConsent() {
                 <>
                   <Show when={consentState() === "error"}>
                     <p class="text-sm text-destructive">{errorMessage()}</p>
+                  </Show>
+                  <Show when={consentScopes(scope()).length > 0}>
+                    <ul
+                      class="space-y-2 rounded-lg border border-border p-3 text-sm"
+                      aria-label={t(msg("Requested permissions"))}
+                    >
+                      <For each={consentScopes(scope())}>
+                        {(s) => (
+                          <li>
+                            <p class="font-medium">{t(consentScopeLabel(s))}</p>
+                            <Show when={profile()?.rationale?.[s]}>
+                              <p class="text-xs text-muted-foreground">
+                                <T>
+                                  Why <Var>{appName()}</Var> asks:
+                                </T>{" "}
+                                {profile()!.rationale[s]}
+                              </p>
+                            </Show>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
                   </Show>
                   <Show when={requestsSpending(scope())}>
                     <fieldset
@@ -361,7 +479,7 @@ export default function OAuthConsent() {
                     showAgent={usesAgentConnection(scope())}
                     showCooldown={usesAgentConnection(scope())}
                     durations={CONSENT_DURATIONS}
-                    namePlaceholder={oauthClientDisplayName(clientId())}
+                    namePlaceholder={appName()}
                   />
                   <p class="text-xs leading-relaxed text-muted-foreground">
                     <Show
@@ -410,8 +528,7 @@ export default function OAuthConsent() {
                   <T>Authorization complete</T>
                 </h3>
                 <p class="text-sm text-muted-foreground">
-                  <T>You've authorized</T>{" "}
-                  <strong>{oauthClientDisplayName(clientId())}</strong>.{" "}
+                  <T>You've authorized</T> <strong>{appName()}</strong>.{" "}
                   <Show
                     when={isAppRedirect(redirectUri())}
                     fallback={<T>Redirecting you back…</T>}

@@ -38,6 +38,11 @@ const setMainSurface = (next: MainSurface): MainSurface => {
   }
   return setMainSurfaceSignal(next)
 }
+// Ditto pops the live browser open by itself when a browser tool runs. A user
+// who closes it mid-run means it, so a close suppresses further auto-opens
+// until they ask for something new; their next turn re-arms it.
+const [browserAutoOpenSuppressed, setBrowserAutoOpenSuppressed] =
+  createSignal(false)
 const [settingsReturnSurface, setSettingsReturnSurface] =
   createSignal<SettingsReturnSurface>("new-chat")
 const [filesReturnSurface, setFilesReturnSurface] =
@@ -55,8 +60,21 @@ const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
 const requestFriends = () => setMainSurface("friends")
 const requestTemporaryChats = () => setMainSurface("temporary")
-const requestBrowser = () => setBrowserOpen(true)
-const closeBrowser = () => setBrowserOpen(false)
+const requestBrowser = () => {
+  setBrowserAutoOpenSuppressed(false)
+  setBrowserOpen(true)
+}
+const closeBrowser = () => {
+  setBrowserAutoOpenSuppressed(true)
+  setBrowserOpen(false)
+}
+/** Open the live browser for an agent-driven browser tool call. */
+const autoOpenBrowser = () => {
+  if (browserAutoOpenSuppressed()) return
+  setBrowserOpen(true)
+}
+/** A new user turn earns a fresh auto-open. */
+const rearmBrowserAutoOpen = () => setBrowserAutoOpenSuppressed(false)
 const requestFiles = (options: RequestFilesOptions = {}) => {
   const currentSurface = mainSurface()
   if (currentSurface !== "files") {
@@ -167,6 +185,7 @@ export type SettingsSurfaceTab =
   | "friends"
   | "groups"
   | "usage"
+  | "feedback"
   | "apps"
   | "agents"
   | "workflows"
@@ -198,6 +217,7 @@ export const normalizeSettingsSurfaceTab = (
     case "friends":
     case "groups":
     case "usage":
+    case "feedback":
     case "apps":
     case "agents":
     case "workflows":
@@ -355,8 +375,10 @@ export {
   requestAgentTasks,
   requestAutomations,
   requestBrowser,
+  autoOpenBrowser,
   browserOpen,
   closeBrowser,
+  rearmBrowserAutoOpen,
   requestFiles,
   requestFriends,
   requestHome,

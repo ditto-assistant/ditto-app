@@ -45,6 +45,7 @@ vi.mock("lucide-solid", () => {
     KeyRound: Icon,
     LayoutGrid: Icon,
     Luggage: Icon,
+    Megaphone: Icon,
     Network: Icon,
     Palette: Icon,
     Plug: Icon,

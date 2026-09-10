@@ -15,6 +15,21 @@ export interface MemoriesSpec {
 export const BACKROOM_ROLES = ["viewer", "admin"] as const
 export type BackroomRole = (typeof BACKROOM_ROLES)[number]
 
+/** Company (organization) membership roles the preview backend can seed. */
+export const ORG_ROLES = ["owner", "admin", "member"] as const
+export type OrgRole = (typeof ORG_ROLES)[number]
+/** Company handle: lowercase, digits and dashes, 2-63 chars, like the backend's slugs. */
+export const ORG_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,62}$/
+
+/**
+ * The organization every account of one preview scope joins by default, so
+ * `hero` (owner) and `friend` (member) of the same PR share an org while two
+ * PRs sharing a lane never collide.
+ */
+export function defaultOrgSlug(scope: string): string {
+  return scope + "-org"
+}
+
 export interface AccountSpec {
   handle: string
   planTier: PlanTier
@@ -28,6 +43,14 @@ export interface AccountSpec {
    * previews; production never provisions these accounts at all.
    */
   backroomRole?: BackroomRole
+  /**
+   * Company membership the preview backend seeds for the account: `owner`
+   * creates (or joins) the org as its owner, `admin`/`member` join it. Only
+   * honoured on ephemeral previews.
+   */
+  orgRole?: OrgRole
+  /** Org handle to create or join; defaults to `defaultOrgSlug(scope)` when minted. */
+  orgSlug?: string
 }
 
 export interface Roster {
@@ -144,6 +167,24 @@ export function parseRoster(input: unknown): Roster {
         )
       }
       spec.backroomRole = role as BackroomRole
+    }
+    if (rec.orgRole !== undefined) {
+      const role =
+        typeof rec.orgRole === "string"
+          ? rec.orgRole.toLowerCase()
+          : rec.orgRole
+      if (!ORG_ROLES.includes(role as OrgRole)) {
+        fail(handle + ".orgRole must be one of " + ORG_ROLES.join(", "))
+      }
+      spec.orgRole = role as OrgRole
+    }
+    if (rec.orgSlug !== undefined) {
+      const slug =
+        typeof rec.orgSlug === "string" ? rec.orgSlug.trim().toLowerCase() : ""
+      if (!ORG_SLUG_PATTERN.test(slug)) {
+        fail(handle + ".orgSlug must match " + ORG_SLUG_PATTERN.source)
+      }
+      spec.orgSlug = slug
     }
     return spec
   })
@@ -386,6 +427,9 @@ export interface ProvisionOutcome {
   memoriesSkipped?: number
   /** Backroom role the preview backend confirmed for this account, if any. */
   backroomRole?: string
+  /** Organization role and handle the preview backend confirmed, if any. */
+  orgRole?: string
+  orgSlug?: string
   error?: string
 }
 
@@ -507,6 +551,7 @@ function sharedLaneNote(apiURL: string): string | null {
 /** Sticky PR comment body listing every credential the agent needs to log in. */
 export function renderComment(input: CommentInput): string {
   const backroom = input.outcomes.some((o) => o.backroomRole !== undefined)
+  const org = input.outcomes.some((o) => o.orgRole !== undefined)
   const rows = input.outcomes.map((o) => {
     const memories =
       o.memoriesInserted === undefined && o.memoriesSkipped === undefined
@@ -533,6 +578,10 @@ export function renderComment(input: CommentInput): string {
       " | " +
       memories +
       (backroom ? " | " + (o.backroomRole ?? "—") : "") +
+      (org
+        ? " | " +
+          (o.orgRole ? "@" + (o.orgSlug ?? "?") + " · " + o.orgRole : "—")
+        : "") +
       " | " +
       status +
       " |"
@@ -579,12 +628,14 @@ export function renderComment(input: CommentInput): string {
     input.password,
     "```",
     "",
-    backroom
-      ? "| Handle | Email | Plan | Balance | Memories | Backroom | Status |"
-      : "| Handle | Email | Plan | Balance | Memories | Status |",
-    backroom
-      ? "| --- | --- | --- | --- | --- | --- | --- |"
-      : "| --- | --- | --- | --- | --- | --- |",
+    "| Handle | Email | Plan | Balance | Memories |" +
+      (backroom ? " Backroom |" : "") +
+      (org ? " Org |" : "") +
+      " Status |",
+    "| --- | --- | --- | --- | --- |" +
+      (backroom ? " --- |" : "") +
+      (org ? " --- |" : "") +
+      " --- |",
     ...rows,
     "",
     ...(laneNote ? [laneNote, ""] : []),

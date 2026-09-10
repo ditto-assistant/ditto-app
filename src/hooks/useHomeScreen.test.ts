@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import {
   agentTasksReturnSurface,
+  autoOpenBrowser,
   browserOpen,
   closeBrowser,
   mainSurface,
   normalizeSettingsSurfaceTab,
+  rearmBrowserAutoOpen,
   requestAgentTasks,
   requestBrowser,
   requestedFilesWorkspaceId,
@@ -180,6 +182,7 @@ describe("useHomeScreen browser navigation", () => {
   beforeEach(() => {
     resetHomeScreen()
     closeBrowser()
+    rearmBrowserAutoOpen()
   })
 
   it("opens and closes the browser independently from the main surface", () => {
@@ -224,5 +227,34 @@ describe("useHomeScreen tasks navigation", () => {
 
     returnFromAgentTasks()
     expect(mainSurface()).toBe("files")
+describe("useHomeScreen browser auto-open", () => {
+  beforeEach(() => {
+    closeBrowser()
+    rearmBrowserAutoOpen()
+  })
+
+  it("opens the browser for an agent-driven browser tool call", () => {
+    autoOpenBrowser()
+    expect(browserOpen()).toBe(true)
+  })
+
+  it("stops reopening once the user closes it, until their next turn", () => {
+    autoOpenBrowser()
+    closeBrowser()
+    expect(browserOpen()).toBe(false)
+
+    autoOpenBrowser()
+    expect(browserOpen()).toBe(false)
+
+    rearmBrowserAutoOpen()
+    autoOpenBrowser()
+    expect(browserOpen()).toBe(true)
+  })
+
+  it("always honors an explicit request, even while suppressed", () => {
+    autoOpenBrowser()
+    closeBrowser()
+    requestBrowser()
+    expect(browserOpen()).toBe(true)
   })
 })

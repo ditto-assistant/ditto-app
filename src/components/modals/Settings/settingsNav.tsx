@@ -20,6 +20,7 @@ import {
   Lock,
   McpSettings,
   Models,
+  Megaphone,
   Server,
   UsageSettings,
   Users,
@@ -190,9 +191,21 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     ],
   },
   {
-    // Every integration lives here: chat apps, GitHub, Google Workspace. The
-    // separate "Connections" tab folded into this one, so its aliases have to
-    // keep resolving or search stops finding Slack/Telegram/etc.
+    id: "feedback",
+    label: msg("Feedback"),
+    icon: <Megaphone size={16} />,
+    section: "Account",
+    aliases: [
+      "feedback",
+      "bug report",
+      "feature request",
+      "ticket",
+      "tickets",
+      "support",
+      "report a bug",
+    ],
+  },
+  {
     id: "apps",
     label: msg("Apps"),
     icon: <LayoutGrid size={16} />,

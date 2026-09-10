@@ -44,6 +44,7 @@ import {
   V2SettingsPage,
   V2SettingsRow,
 } from "@/components/v2/V2SettingsPrimitives"
+import { SignInSecuritySection } from "@/components/modals/Settings/SignInSecuritySection"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
@@ -1038,6 +1039,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
           }
         />
       </V2SettingsGroup>
+      <SignInSecuritySection fallbackEmail={() => user()?.email} />
     </V2SettingsPage>
   )
 }
