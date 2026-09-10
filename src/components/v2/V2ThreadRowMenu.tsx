@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { V2Icon } from "@/components/v2/V2Brand"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
@@ -29,15 +30,47 @@ import { track } from "@/lib/analytics"
  * Archiving asks first. It removes a chat from the sidebar, and the row menu
  * sits directly under the pointer while scrolling a long list — an undo toast
  * alone puts the burden of noticing on the user, and it expires.
+ *
+ * Rename and Pin live here because this menu is now the ONLY per-chat menu in
+ * the app. Retiring the legacy shell (#2178) deleted TopBar and
+ * MenuPanelContent and left ThreadSidebarContent unrendered, which took both
+ * actions with it: `updateThread(..., { title })` lost every reachable caller,
+ * and nothing could set `pinned` even though the sidebar still sorts by it.
  */
 export default function V2ThreadRowMenu(props: {
   session: Session
   onArchived?: () => void
 }) {
   const t = useT()
-  const { activeThreadId, setActiveThreadId, updateThread } = useThreads()
+  const { activeThreadId, setActiveThreadId, updateThread, setEditingSession } =
+    useThreads()
+  const modal = useModal()
   const [confirming, setConfirming] = createSignal(false)
   const [archiving, setArchiving] = createSignal(false)
+
+  // NewThreadModal doubles as the editor when `editingSession` is set — the
+  // same pairing the legacy sidebar used before it stopped being rendered.
+  const rename = () => {
+    track("threads", { action: "open_edit", entry: "v2_sidebar" })
+    setEditingSession(props.session)
+    modal.createOpenHandler(ModalId.newThread)()
+  }
+
+  const togglePinned = async () => {
+    const pinned = !props.session.pinned
+    try {
+      await updateThread(props.session.id, { pinned })
+      track("threads", {
+        action: pinned ? "pin" : "unpin",
+        entry: "v2_sidebar",
+      })
+      toast.success(pinned ? t(msg("Chat pinned")) : t(msg("Chat unpinned")))
+    } catch {
+      toast.error(
+        pinned ? t(msg("Failed to pin chat")) : t(msg("Failed to unpin chat"))
+      )
+    }
+  }
 
   const title = () => props.session.title?.trim() || t(msg("this chat"))
 
@@ -101,6 +134,14 @@ export default function V2ThreadRowMenu(props: {
           <V2Icon name="more" />
         </DropdownMenuTrigger>
         <DropdownMenuContent>
+          <DropdownMenuItem onClick={rename}>
+            <T>Rename</T>
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => void togglePinned()}>
+            <Show when={props.session.pinned} fallback={<T>Pin</T>}>
+              <T>Unpin</T>
+            </Show>
+          </DropdownMenuItem>
           <DropdownMenuItem onClick={() => setConfirming(true)}>
             <T>Archive</T>
           </DropdownMenuItem>

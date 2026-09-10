@@ -46,6 +46,12 @@ vi.mock("@/hooks/useThreads", () => ({
   }),
 }))
 
+// V2ThreadRowMenu (rendered per row) opens the rename editor through the
+// modal registry; these tests mount it without a ModalProvider.
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { newThread: "newThread" },
+  useModal: () => ({ createOpenHandler: () => () => {} }),
+}))
 vi.mock("@/hooks/useThreadStreaming", () => ({
   useThreadStreaming: () => ({
     isThreadStreaming: (id: string) => mocks.streamingSessionIDs.includes(id),

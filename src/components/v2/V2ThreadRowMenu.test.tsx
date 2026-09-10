@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
   updateThread: vi.fn(async () => {}),
   setActiveThreadId: vi.fn(),
   activeThreadId: () => "thread-1",
+  setEditingSession: vi.fn(),
+  openNewThreadModal: vi.fn(),
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -12,7 +14,13 @@ vi.mock("@/hooks/useThreads", () => ({
     activeThreadId: mocks.activeThreadId,
     setActiveThreadId: mocks.setActiveThreadId,
     updateThread: mocks.updateThread,
+    setEditingSession: mocks.setEditingSession,
   }),
+}))
+// Rename hands the session to NewThreadModal through the modal registry.
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { newThread: "newThread" },
+  useModal: () => ({ createOpenHandler: () => mocks.openNewThreadModal }),
 }))
 vi.mock("sonner-solid", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
@@ -44,6 +52,45 @@ describe("V2ThreadRowMenu", () => {
     )
     return screen.findByRole("menuitem", { name: "Archive" })
   }
+
+  // Retiring the legacy shell (#2178) deleted TopBar and MenuPanelContent and
+  // left ThreadSidebarContent unrendered, which quietly took rename and pin
+  // with it: `updateThread(..., { title })` lost every caller, and nothing
+  // could set `pinned` even though the sidebar still sorts by it. This menu is
+  // now the only per-chat menu in the app, so assert the actions exist here.
+  it("offers rename and pin alongside archive", async () => {
+    render(() => <V2ThreadRowMenu session={session} />)
+    await openMenu()
+
+    expect(screen.getByRole("menuitem", { name: "Rename" })).toBeInTheDocument()
+    expect(screen.getByRole("menuitem", { name: "Unpin" })).toBeInTheDocument()
+  })
+
+  it("hands the session to the editor when renaming", async () => {
+    render(() => <V2ThreadRowMenu session={session} />)
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }))
+
+    expect(mocks.setEditingSession).toHaveBeenCalledWith(session)
+    expect(mocks.openNewThreadModal).toHaveBeenCalled()
+  })
+
+  it("toggles pinning against the session's current state", async () => {
+    render(() => <V2ThreadRowMenu session={session} />)
+    await openMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin" }))
+
+    expect(mocks.updateThread).toHaveBeenCalledWith("thread-1", {
+      pinned: false,
+    })
+  })
+
+  it("offers Pin for a chat that is not pinned", async () => {
+    render(() => <V2ThreadRowMenu session={{ ...session, pinned: false }} />)
+    await openMenu()
+
+    expect(screen.getByRole("menuitem", { name: "Pin" })).toBeInTheDocument()
+  })
 
   // Archiving removes a chat from the sidebar and the trigger sits under the
   // pointer while scrolling, so it must not fire straight from the menu.

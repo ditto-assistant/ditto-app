@@ -337,9 +337,38 @@
 
 .v2-chat-contact-group__head {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
+  /* chevron | row | new-thread */
+  grid-template-columns: 20px minmax(0, 1fr) 20px;
   align-items: center;
   gap: 2px;
+}
+
+/* Kept always visible rather than hover-revealed: a hover-only affordance is
+   unreachable on touch, and this is the only way to start a thread inside a
+   named agent. */
+.v2-chat-contact-group__new {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+}
+
+.v2-chat-contact-group__new svg {
+  width: 13px;
+  height: 13px;
+}
+
+.v2-chat-contact-group__new:hover,
+.v2-chat-contact-group__new:focus-visible {
+  background: var(--v2-hover);
+  color: var(--v2-text);
 }
 
 .v2-chat-contact-group__toggle {

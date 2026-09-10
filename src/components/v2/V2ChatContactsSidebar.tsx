@@ -25,6 +25,7 @@ import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useChatAgents } from "@/hooks/useChatAgents"
+import { startNewAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
@@ -451,6 +452,31 @@ export default function V2ChatContactsSidebar(props: {
                           </Show>
                         </button>
                         {row}
+                        {/* Aim the composer at this agent. No thread exists
+                            until the first message is sent — usePendingAgentThread
+                            holds the target, and NewChat/SendMessage already
+                            consume it. Retiring the legacy sidebar left
+                            startNewAgentThread with no caller, which is why
+                            every new chat landed on the Main agent. */}
+                        <Show when={contact.agentId}>
+                          {(agentId) => (
+                            <button
+                              type="button"
+                              class="v2-chat-contact-group__new"
+                              aria-label={`New thread in ${contact.name}`}
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                startNewAgentThread({
+                                  agentId: agentId(),
+                                  agentName: contact.name,
+                                })
+                                surfaces.openNewChat()
+                              }}
+                            >
+                              <V2Icon name="edit" />
+                            </button>
+                          )}
+                        </Show>
                       </div>
                       <Show when={open()}>
                         <div
