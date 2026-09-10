@@ -1293,12 +1293,12 @@ async function main() {
               return { left, right, top, bottom, width, height }
             }
             const actionRow = button.parentElement
-            const buttons = actionRow?.querySelectorAll("button") ?? []
+            const buttons = actionRow?.querySelectorAll("button")
             return {
               actionRow: rect(actionRow),
               approvalCard: rect(button.closest(".my-2")),
-              createButton: rect(buttons.item(0)),
-              editButton: rect(buttons.item(1)),
+              createButton: rect(buttons?.item(0) ?? null),
+              editButton: rect(buttons?.item(1) ?? null),
               dismissButton: rect(button),
             }
           })

@@ -23,6 +23,13 @@
  * stdout, the job summary (password redacted) and PREVIEW_ACCOUNTS_COMMENT_FILE
  * for upload as an artifact.
  *
+ * Backroom-only previews (`br-N` lanes, see .github/workflows/backroom-preview.yml)
+ * set PREVIEW_SCOPE=br<N>: the default roster is scripts/preview-test-accounts.backroom.json
+ * (staff accounts carry `backroomRole`, which the preview backend turns into an
+ * active @omniaura membership), LOGIN_URL defaults to
+ * https://br-N-backroom.heyditto.ai/login, and the comment goes to the Backroom
+ * PR through COMMENT_REPO/COMMENT_PR/COMMENT_TOKEN as above.
+ *
  *   bun run test-accounts:local      # == seed --local
  *
  * `--local` mints accounts scoped to this developer (`local-<user>`) against a
@@ -43,7 +50,7 @@ import {
 } from "node:fs"
 import { homedir, userInfo } from "node:os"
 import { dirname, join } from "node:path"
-import { stagingAppLoginURL } from "./preview-backend"
+import { backroomPreviewLoginURL, stagingAppLoginURL } from "./preview-backend"
 import {
   accountScope,
   COMMENT_MARKER,
@@ -52,10 +59,12 @@ import {
   type DerivedAccount,
   fetchServerRoster,
   isBackendPreviewScope,
+  isBackroomPreviewScope,
   parseRoster,
   type ProvisionOutcome,
   prScope,
   renderComment,
+  resolveRoster,
   type Roster,
   rosterFromPRBody,
   type RosterSource,
@@ -386,6 +395,7 @@ interface ProvisionResponse {
   balance: number
   memoriesInserted: number
   memoriesSkipped: number
+  backroomRole?: string
 }
 
 async function provision(
@@ -402,6 +412,7 @@ async function provision(
   if (account.balanceTokens !== undefined)
     body.balanceTokens = account.balanceTokens
   if (account.memories) body.memories = account.memories
+  if (account.backroomRole) body.backroomRole = account.backroomRole
   const response = await fetch(
     apiURL +
       "/api/v2/users/" +
@@ -523,27 +534,35 @@ function isAccessDenied(error: unknown): boolean {
   )
 }
 
-function loadDefaultRoster(): unknown {
-  return JSON.parse(
-    readFileSync(
-      new URL("./preview-test-accounts.json", import.meta.url),
-      "utf8"
-    )
-  )
+/**
+ * Backroom-only previews mint staff-capable accounts by default; every other
+ * scope gets the app roster. A PR-body block still overrides either.
+ */
+function loadDefaultRoster(scope: string): unknown {
+  const file = isBackroomPreviewScope(scope)
+    ? "./preview-test-accounts.backroom.json"
+    : "./preview-test-accounts.json"
+  return JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8"))
 }
 
 /**
  * Roster precedence: a PR-body override wins; otherwise the roster the preview
  * backend serves (maintained in Backroom); otherwise the checked-in file.
+ * Backroom-only (`br-N`) previews skip the served roster: it describes app QA
+ * personas, while a Backroom lane exists to sign staff in, so it takes the
+ * checked-in staff roster unless the PR body overrides it.
  */
 async function loadRoster(
-  apiURL: string
+  apiURL: string,
+  scope: string
 ): Promise<{ roster: Roster; source: RosterSource }> {
   const override = rosterFromPRBody(process.env.PR_BODY)
   if (override) return { roster: override, source: "pr-body" }
-  const served = await fetchServerRoster(apiURL)
-  if (served) return { roster: served, source: "backroom" }
-  return { roster: parseRoster(loadDefaultRoster()), source: "repo" }
+  if (!isBackroomPreviewScope(scope)) {
+    const served = await fetchServerRoster(apiURL)
+    if (served) return { roster: served, source: "backroom" }
+  }
+  return { roster: parseRoster(loadDefaultRoster(scope)), source: "repo" }
 }
 
 async function seed() {
@@ -558,10 +577,14 @@ async function seed() {
   // staging frontend with `?apiBase=<api url>` on the first navigation.
   const loginURL =
     process.env.LOGIN_URL ??
-    (isBackendPreviewScope(scope) ? stagingAppLoginURL(apiURL) : undefined)
+    (isBackendPreviewScope(scope)
+      ? stagingAppLoginURL(apiURL)
+      : isBackroomPreviewScope(scope)
+        ? backroomPreviewLoginURL(pr)
+        : undefined)
   const backendBranch = process.env.BACKEND_BRANCH ?? "unknown"
   const databaseMode = process.env.DATABASE_MODE || undefined
-  const { roster, source: rosterSource } = await loadRoster(apiURL)
+  const { roster, source: rosterSource } = await loadRoster(apiURL, scope)
   log("preview-accounts: roster source " + rosterSource)
   if (roster.accounts.length === 0) {
     log("preview-accounts: roster is empty; nothing to mint")
@@ -602,6 +625,17 @@ async function seed() {
       if (account.memories) {
         outcome.memoriesInserted = result.memoriesInserted
         outcome.memoriesSkipped = result.memoriesSkipped
+      }
+      if (account.backroomRole) {
+        // A staff account that cannot open Backroom is the one thing a Backroom
+        // preview exists to provide, so a backend that ignored the role fails
+        // the mint instead of quietly minting an ordinary user.
+        if (result.backroomRole !== account.backroomRole) {
+          throw new Error(
+            "backend did not grant the Backroom role; rebase the backend branch onto main"
+          )
+        }
+        outcome.backroomRole = result.backroomRole
       }
       log(
         account.handle +
@@ -693,7 +727,7 @@ async function destroy() {
     process.env.PREVIEW_TEST_ACCOUNT_SECRET ??
     "0123456789abcdef0123456789abcdef"
   for (const account of deriveAccounts(
-    resolveRoster(loadDefaultRoster(), process.env.PR_BODY),
+    resolveRoster(loadDefaultRoster(scope), process.env.PR_BODY),
     scope,
     secret
   )) {

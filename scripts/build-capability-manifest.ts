@@ -23,6 +23,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import {
   type Capability,
+  type CapabilityManifest,
   CapabilityManifestSchema,
   CapabilitySchema,
   MANIFEST_VERSION,
@@ -82,7 +83,7 @@ function uniq(values: string[]): string[] {
   return [...new Set(values.filter((v) => v && v.trim().length > 0))]
 }
 
-function build(): { manifest: unknown; errors: string[] } {
+function build(): { manifest: CapabilityManifest; errors: string[] } {
   const errors: string[] = []
   const nav = parseSettingsNav()
   const navById = new Map(nav.map((n) => [n.id, n]))
