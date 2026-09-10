@@ -2628,11 +2628,18 @@ async function runSettingsPassportResetStability(page: Page) {
     )
   })
   const before = await panel.evaluate((element) => {
-    const link = Array.from(
-      element.querySelectorAll<HTMLAnchorElement>("a")
-    ).find((item) =>
-      item.textContent?.includes("Verify a passport without signing in")
-    )!
+    // v2 renders this through V2SettingsActionRow, whose accessible name comes
+    // from `ariaLabel` and whose visible text sits in child <span>s — there is
+    // no <a> carrying the text any more, so a tag+text search found nothing and
+    // the probe blew up on `undefined.isConnected`. Match the accessible name,
+    // which is what the Playwright locator above already waits on.
+    const link = (element.querySelector<HTMLElement>(
+      '[aria-label="Verify a passport without signing in"]'
+    ) ??
+      Array.from(element.querySelectorAll<HTMLAnchorElement>("a")).find(
+        (item) =>
+          item.textContent?.includes("Verify a passport without signing in")
+      ))!
     const estimate = Array.from(
       element.querySelectorAll<HTMLElement>("div")
     ).find(
