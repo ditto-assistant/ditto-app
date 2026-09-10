@@ -1110,6 +1110,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     actionId: string
     sessionID: string
     text: string
+    files: File[]
+    replyToMessageId: string
+    mentions: ConnectorMention[]
   } | null>(null)
   const [discordPermissionError, setDiscordPermissionError] =
     createSignal(false)
@@ -1135,17 +1138,26 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     forSessionID: string,
     actionId: string,
     failedFiles: File[],
-    error?: unknown
-  ) => {
-    if (forSessionID === props.session.id && failedFiles.length > 0) {
-      setFiles((current) => (current.length > 0 ? current : [...failedFiles]))
+    error?: unknown,
+    composed?: {
+      replyToMessageId?: string
+      mentions?: readonly ConnectorMention[]
     }
-    const restored = restoreDraftAfterSendError(text, forSessionID)
-    if (restored) {
-      // Preserve the idempotency key alongside the restored text. If the
-      // provider accepted the send but the response was lost, submitting this
-      // unchanged draft again replays the receipt instead of double-posting.
-      setThreadRetry({ actionId, sessionID: forSessionID, text: text.trim() })
+  ) => {
+    // Thread drafts stay in the composer until delivery succeeds. Bind retries
+    // to every part of the failed message, never just its caption.
+    if (forSessionID === props.session.id && draft().trim() === text.trim()) {
+      setThreadRetry({
+        actionId,
+        sessionID: forSessionID,
+        text: text.trim(),
+        files: [...failedFiles],
+        replyToMessageId:
+          composed?.replyToMessageId ?? replyTo()?.messageId ?? "",
+        mentions: [
+          ...(composed?.mentions ?? activeConnectorMentions(text, mentions())),
+        ],
+      })
     }
     if (
       forSessionID !== props.session.id ||
@@ -1163,6 +1175,25 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   const thread = useConnectorMessages(() => props.session.id, {
     onSendError: restoreThreadDraftAfterSendError,
+    onSendSuccess: (sent) => {
+      if (sent.sessionID !== props.session.id) return
+      if (draft().trim() === sent.text) setDraft("")
+      setFiles((current) =>
+        current.filter((file) => !sent.files.includes(file))
+      )
+      if (replyTo()?.messageId === sent.replyToMessageId) setReplyTo(null)
+      setMentions((current) =>
+        current.filter(
+          (mention) =>
+            !sent.mentions.some(
+              (item) =>
+                item.userId === mention.userId && item.label === mention.label
+            )
+        )
+      )
+      setThreadRetry(null)
+      if (fieldRef && !draft()) fieldRef.style.height = ""
+    },
   })
   const connections = useConnectorConnections()
   useConnectorAutoSync(() => props.session)
@@ -1616,16 +1647,17 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // composer is a no-op.
       if (!text && attached.length === 0) return
       const retry = threadRetry()
+      const parent = replyTo()
+      const sentMentions = activeConnectorMentions(text, mentions())
       const retryActionId =
-        retry?.sessionID === props.session.id && retry.text === text
+        retry?.sessionID === props.session.id &&
+        retry.text === text &&
+        retry.files.length === attached.length &&
+        retry.files.every((file, index) => file === attached[index]) &&
+        retry.replyToMessageId === (parent?.messageId ?? "") &&
+        JSON.stringify(retry.mentions) === JSON.stringify(sentMentions)
           ? retry.actionId
           : undefined
-      setThreadRetry(null)
-      setFiles([])
-      const parent = replyTo()
-      setReplyTo(null)
-      const sentMentions = activeConnectorMentions(text, mentions())
-      setMentions([])
       thread.send(text, {
         files: attached,
         retryActionId,
@@ -1633,7 +1665,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         mentions: sentMentions,
       })
     }
-    setDraft("")
+    if (mode() === "ditto") setDraft("")
     // The message has landed, so the typing status must go with it — otherwise
     // the recipient sees "typing…" hanging under a message already sent.
     cancelTyping()
