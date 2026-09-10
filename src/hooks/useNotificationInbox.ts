@@ -35,7 +35,7 @@ import {
  * did before — which is the whole prod-safety story on the client side.
  */
 
-const notificationInboxKey = ["notifications", "inbox"] as const
+export const notificationInboxKey = ["notifications", "inbox"] as const
 const notificationPreferencesKey = ["notifications", "preferences"] as const
 
 /** The kinds the settings UI exposes, in the order it lists them. */
@@ -90,6 +90,11 @@ export const NOTIFICATION_KINDS = [
     label: "Workspace transfers",
     hint: "Someone offered you ownership of a workspace.",
   },
+  {
+    kind: "tool_approval_requested",
+    label: "Tool approvals",
+    hint: "A tool that changes or deletes things is waiting for you.",
+  },
 ] as const
 
 /**
@@ -114,6 +119,15 @@ function toStoreEntry(
         ? { jobId: row.resourceId, userId, kgID: row.kgId }
         : undefined,
     severity: row.severity,
+    // An approval row is answerable in place, which is the whole reason it is
+    // in the inbox: the person who can allow the call is usually not at the
+    // machine that made it.
+    approvalId:
+      row.resourceType === "tool_approval" ? row.resourceId : undefined,
+    approvalTool:
+      row.resourceType === "tool_approval"
+        ? ((row.metadata?.toolName as string | undefined) ?? "")
+        : undefined,
     threadKey:
       row.agentId || row.kgId ? `${row.kgId}:${row.agentId}` : undefined,
     // A turn notification is ABOUT a conversation, so the row should open it.
