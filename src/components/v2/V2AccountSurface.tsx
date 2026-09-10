@@ -14,10 +14,7 @@ import {
   getAgentDisplayName,
   useAgentAccountsList,
 } from "@/hooks/useAgentAccounts"
-import {
-  ALL_AGENT_ARTIFACTS_ID,
-  useAgentArtifactsInfinite,
-} from "@/hooks/useAgentArtifacts"
+import { useRecentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
 import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import { V2Icon } from "@/components/v2/V2Brand"
@@ -35,7 +32,6 @@ import { useHippiusStorage } from "@/hooks/useHippiusStorage"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSlackStatus } from "@/hooks/useSlack"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { localeEndonym, msg, useAppLocale, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
@@ -344,14 +340,15 @@ function V2AccountLanding(props: {
   const google = useGoogleStatus()
   const slack = useSlackStatus()
   const agentAccounts = useAgentAccountsList()
-  const { sessions } = useThreads()
   const files = useV2FilesDirectory()
-  const sharedArtifactsQuery = useAgentArtifactsInfinite(
-    () => ALL_AGENT_ARTIFACTS_ID,
-    () => ({ compact: true }),
-    () => 100,
-    { allAgentIds: () => sessions().map((session) => session.id) }
-  )
+  // "Shared with you" renders at most four filenames. This used to fan out one
+  // request per agent across ~1000 agents, with no `enabled` gate at all, so
+  // simply mounting the Account surface issued the whole burst. One request,
+  // and only while this surface is actually showing.
+  const sharedArtifactsQuery = useRecentArtifactsInfinite({
+    pageSize: () => 100,
+    enabled: () => surfaces.surface() === "settings",
+  })
   const accountFallback = (): string => t(msg("Ditto account"))
   const name = createMemo(() =>
     profileName(profile, user()?.displayName, t(msg("Your account")))

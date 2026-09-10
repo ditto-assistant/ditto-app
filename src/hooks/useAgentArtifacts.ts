@@ -46,6 +46,9 @@ import {
   type AgentArtifact,
   type AgentArtifactListResult,
   type AgentArtifactReadResult,
+  listRecentArtifactsPage,
+  listRecentProjectsPage,
+  type RecentArtifact,
 } from "@/api/agentArtifacts"
 
 export const ALL_AGENT_ARTIFACTS_ID = "__all_agent_artifacts__"
@@ -498,6 +501,166 @@ export function useAgentArtifactsInfinite(
 }
 
 export type AgentProjectWithAgent = AgentProject & { agentId: string }
+
+/**
+ * One cross-agent page, adapted to the shape every existing consumer already
+ * reads.
+ *
+ * The recents endpoint returns a narrow projection — no content, and no
+ * metadata, because a materialized artifact embeds its whole parsed document
+ * there. Consumers read `metadata.projectDir` and a preview URL, so those are
+ * reconstructed here: `projectDir` is lifted back into metadata, and the row
+ * renderer's existing `previewURL || fileURL || downloadURL` fallback lands on
+ * downloadURL. The old all-agents path sent `compact: true` (it had to, to ask
+ * for 1000 rows), which already suppressed preview presigning — so no
+ * thumbnail is lost that was previously there.
+ */
+function recentArtifactToAgentArtifact(row: RecentArtifact): AgentArtifact {
+  return {
+    id: row.id,
+    userId: row.userId,
+    agentId: row.agentId,
+    kgId: row.kgId,
+    path: row.path,
+    title: row.title,
+    artifactType: row.artifactType,
+    fileType: row.fileType,
+    contentType: row.contentType,
+    content: "",
+    originalFilename: row.originalFilename,
+    downloadURL: row.downloadURL,
+    fileURL: "",
+    previewURL: "",
+    contentURL: "",
+    storageKey: row.storageKey,
+    storageUid: row.storageUid,
+    fileID: row.fileId,
+    jobID: row.jobID,
+    sourcePairID: "",
+    messageRole: "",
+    lastEditorUID: "",
+    createdByUid: "",
+    createdByName: "",
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    sourceUserContentID: 0,
+    revision: row.revision,
+    previousRevision: 0,
+    sizeBytes: row.sizeBytes,
+    totalLines: row.totalLines,
+    editable: row.editable,
+    contentIndex: 0,
+    metadata: row.projectDir ? { projectDir: row.projectDir } : {},
+  } as AgentArtifact
+}
+
+/**
+ * The agent-agnostic Files feed: ONE keyset-paginated request whose cost does
+ * not grow with the number of agents.
+ *
+ * Replaces `useAgentArtifactsInfinite(ALL_AGENT_ARTIFACTS_ID, …)`, which issued
+ * one request per agent PER PAGE across ~1000 agents and merged them here.
+ * Production saw bursts of ~730 requests inside 3-4 seconds, saturating the
+ * browser's per-host connection pool and delaying everything else in flight.
+ *
+ * `q` is sent to the server. The old path downloaded the corpus and filtered in
+ * the browser, which is why search felt like it needed every file first.
+ */
+export function useRecentArtifactsInfinite(
+  options: {
+    enabled?: Accessor<boolean>
+    pageSize?: Accessor<number>
+    query?: Accessor<string>
+    includeConnectorThreads?: Accessor<boolean>
+  } = {}
+) {
+  const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+
+  return useInfiniteQuery<AgentArtifactListResult, Error>(() => {
+    const userId = authUser()?.uid
+    const kg = activeKgID()
+    const limit = options.pageSize?.() ?? 100
+    const query = options.query?.() ?? ""
+    const includeConnectors = options.includeConnectorThreads?.() ?? true
+
+    return {
+      queryKey: [
+        "recent-artifacts",
+        userId ?? "",
+        kg,
+        limit,
+        query,
+        includeConnectors,
+      ],
+      queryFn: async ({ pageParam }) => {
+        const cursor = typeof pageParam === "string" ? pageParam : ""
+        const page = await listRecentArtifactsPage({
+          cursor: cursor || undefined,
+          limit,
+          q: query || undefined,
+          kg: kg || undefined,
+          includeConnectorThreads: includeConnectors,
+        })
+        // Adapted into the page shape consumers already destructure. `total` is
+        // deliberately absent server-side (a cross-agent COUNT costs more than
+        // the page), so report what we have rather than inventing a number.
+        return {
+          items: page.items.map(recentArtifactToAgentArtifact),
+          page: 1,
+          pageSize: limit,
+          total: page.items.length,
+          nextCursor: page.nextCursor,
+          hasMore: page.hasMore,
+        } as AgentArtifactListResult & {
+          nextCursor: string
+          hasMore: boolean
+        }
+      },
+      initialPageParam: "",
+      getNextPageParam: (lastPage: unknown) => {
+        const page = lastPage as { nextCursor?: string; hasMore?: boolean }
+        return page?.hasMore && page.nextCursor ? page.nextCursor : undefined
+      },
+      enabled: !!userId && kg !== undefined && (options.enabled?.() ?? true),
+      staleTime: 30 * 1000,
+      refetchOnWindowFocus: false,
+    }
+  })
+}
+
+/**
+ * Every project across every agent, in one request.
+ *
+ * The per-agent projects endpoint exists precisely so the Projects grid does
+ * not page through file artifacts — but the grid is agent-agnostic, so it was
+ * still calling that endpoint once per agent.
+ */
+export function useRecentProjects(
+  options: { enabled?: Accessor<boolean> } = {}
+) {
+  const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+
+  return useQuery<AgentProjectWithAgent[], Error>(() => {
+    const userId = authUser()?.uid
+    const kg = activeKgID()
+    return {
+      queryKey: ["recent-projects", userId ?? "", kg],
+      queryFn: async () => {
+        const result = await listRecentProjectsPage(kg || undefined)
+        return result.projects as AgentProjectWithAgent[]
+      },
+      enabled: !!userId && kg !== undefined && (options.enabled?.() ?? true),
+      // Same stale-empty seed rationale as useAgentProjects: the V2 Files
+      // provider stays mounted above surface routing, so a re-keying observer
+      // must never expose `data: undefined` and suspend the shell.
+      initialData: EMPTY_AGENT_PROJECTS,
+      initialDataUpdatedAt: 0,
+      staleTime: 30 * 1000,
+    }
+  })
+}
 
 const EMPTY_AGENT_PROJECTS: AgentProjectWithAgent[] = []
 

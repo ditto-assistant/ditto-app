@@ -5629,6 +5629,132 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Cross-agent Files feed. The real endpoint replaced a client fan-out of one
+  // request per agent (~1000 of them); the simulator must serve it or the
+  // scroll/stability harnesses fall through to a real backend.
+  if (path.startsWith("/api/v5/artifacts/recent") && method === "GET") {
+    const url = new URL(path, "http://simulator.local")
+    const limit = Number(url.searchParams.get("limit") ?? "100") || 100
+    const q = (url.searchParams.get("q") ?? "").toLowerCase()
+    const includeConnectors =
+      url.searchParams.get("includeConnectorThreads") !== "false"
+    const cursor = url.searchParams.get("cursor") ?? ""
+    const matches = simulatorArtifacts
+      .filter((artifact) => {
+        if (!includeConnectors && artifact.agentId.startsWith("external:tele"))
+          return false
+        if (!q) return true
+        return `${artifact.title} ${artifact.path}`.toLowerCase().includes(q)
+      })
+      .slice()
+      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
+    // Keyset paging over an opaque cursor, same contract as the backend:
+    // base64("<updatedAt>|<id>") and a hasMore flag.
+    let start = 0
+    if (cursor) {
+      const decoded = atob(cursor.replace(/-/g, "+").replace(/_/g, "/"))
+      const lastID = decoded.split("|")[1] ?? ""
+      const index = matches.findIndex((artifact) => artifact.id === lastID)
+      start = index >= 0 ? index + 1 : 0
+    }
+    const pageItems = matches.slice(start, start + limit)
+    const hasMore = start + limit < matches.length
+    const last = pageItems.at(-1)
+    const nextCursor =
+      hasMore && last
+        ? btoa(`${last.updatedAt}|${last.id}`)
+            .replace(/\+/g, "-")
+            .replace(/\//g, "_")
+            .replace(/=+$/, "")
+        : ""
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        items: pageItems.map((artifact) => ({
+          ...artifact,
+          projectDir:
+            typeof (artifact.metadata as Record<string, unknown> | undefined)
+              ?.projectDir === "string"
+              ? (artifact.metadata as Record<string, string>).projectDir
+              : "",
+        })),
+        nextCursor,
+        hasMore,
+      },
+    }
+  }
+
+  // Cross-agent projects grid.
+  if (path.startsWith("/api/v5/artifacts/projects") && method === "GET") {
+    const byDir = new Map<string, Record<string, unknown>>()
+    for (const artifact of simulatorArtifacts) {
+      const meta = (artifact.metadata ?? {}) as Record<string, unknown>
+      const dir = typeof meta.projectDir === "string" ? meta.projectDir : ""
+      if (!dir) continue
+      const entry = byDir.get(dir) ?? {
+        projectDir: dir,
+        agentId: artifact.agentId,
+        name: typeof meta.project === "string" ? meta.project : dir,
+        description: "",
+        projectType: "app",
+        entrypoint: "index.html",
+        serviceURL: "",
+        repos: [],
+        fileCount: 0,
+        hasBackend: false,
+        createdAt: artifact.createdAt,
+        updatedAt: artifact.updatedAt,
+      }
+      entry.fileCount = (entry.fileCount as number) + 1
+      byDir.set(dir, entry)
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        projects: [...byDir.values()].filter(
+          (p) => (p.fileCount as number) >= 2
+        ),
+      },
+    }
+  }
+
+  // Per-agent @mention catalog: the narrow projection the composer needs, with
+  // server-side `q` instead of downloading the corpus to match in the browser.
+  const mentionsMatch = path.match(
+    /^\/api\/v5\/agents\/([^/]+)\/artifacts\/mentions(?:\?|$)/
+  )
+  if (mentionsMatch && method === "GET") {
+    const mentionAgentId = decodeURIComponent(mentionsMatch[1])
+    const url = new URL(path, "http://simulator.local")
+    const q = (url.searchParams.get("q") ?? "").toLowerCase()
+    const limit = Number(url.searchParams.get("limit") ?? "200") || 200
+    const items = simulatorArtifacts
+      .filter((artifact) => artifact.agentId === mentionAgentId)
+      .filter(
+        (artifact) =>
+          artifact.artifactType !== "bookmark" &&
+          artifact.artifactType !== "memory"
+      )
+      .filter((artifact) =>
+        q
+          ? `${artifact.title} ${artifact.path}`.toLowerCase().includes(q)
+          : true
+      )
+      .slice(0, limit)
+      .map((artifact) => ({
+        id: artifact.id,
+        path: artifact.path,
+        title: artifact.title,
+        fileType: artifact.fileType,
+        artifactType: artifact.artifactType,
+        originalFilename: artifact.originalFilename ?? "",
+        updatedAt: artifact.updatedAt,
+      }))
+    return { handled: true, status: 200, body: { items } }
+  }
+
   // Aggregated projects grid (mirrors backend ListProjects: one row per
   // metadata.projectDir for THIS agent, backend field name is serviceURL).
   const projectsMatch = path.match(

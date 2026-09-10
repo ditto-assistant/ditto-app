@@ -160,7 +160,7 @@ vi.mock("@/hooks/useAgentAccounts", () => ({
 
 vi.mock("@/hooks/useAgentArtifacts", () => ({
   ALL_AGENT_ARTIFACTS_ID: "all",
-  useAgentArtifactsInfinite: () => ({
+  useRecentArtifactsInfinite: () => ({
     data: {
       pages: [
         {

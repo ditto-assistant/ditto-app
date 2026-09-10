@@ -12,7 +12,6 @@ import {
   loadV2ProjectEntrypoint,
   V2_FILE_CATEGORIES,
   V2_FILE_SOURCE_FILTERS,
-  v2ArtifactFiltersForCategory,
   v2ArtifactMatchesCategory,
   v2ArtifactMatchesSource,
   type V2FileCategory,
@@ -26,9 +25,9 @@ import {
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import {
   ALL_AGENT_ARTIFACTS_ID,
-  useAgentArtifactsInfinite,
-  useAgentProjects,
   useCreateAgentArtifact,
+  useRecentArtifactsInfinite,
+  useRecentProjects,
 } from "@/hooks/useAgentArtifacts"
 import { useHippiusStorage } from "@/hooks/useHippiusStorage"
 import {
@@ -152,7 +151,6 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const directoryActive = () => mainSurface() === "files"
   const storageQuery = useHippiusStorage(directoryActive)
   const createArtifact = useCreateAgentArtifact()
-  const allAgentIds = () => sessions().map((session) => session.id)
   const recentFiles = createMemo(() => {
     recentRevision()
     const userId = user()?.uid
@@ -160,17 +158,16 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     return userId && kgID !== undefined ? readV2RecentFiles(userId, kgID) : []
   })
 
-  const artifactsQuery = useAgentArtifactsInfinite(
-    () => ALL_AGENT_ARTIFACTS_ID,
-    () => v2ArtifactFiltersForCategory(category()),
-    () => (category() === "docs" || category() === "recents" ? 1000 : 100),
-    {
-      allAgentIds,
-      enabled: () => directoryActive() && category() !== "projects",
-    }
-  )
-  const projectsQuery = useAgentProjects(() => ALL_AGENT_ARTIFACTS_ID, {
-    allAgentIds,
+  // One cross-agent request, not one per agent. This surface used to ask every
+  // agent in the sidebar for up to 1000 artifacts each — ~1000 requests in
+  // bursts, most of them returning empty pages, all of them competing for the
+  // browser's connection pool.
+  const artifactsQuery = useRecentArtifactsInfinite({
+    enabled: () => directoryActive() && category() !== "projects",
+    pageSize: () =>
+      category() === "docs" || category() === "recents" ? 200 : 100,
+  })
+  const projectsQuery = useRecentProjects({
     enabled: () => directoryActive() && category() === "projects",
   })
 
