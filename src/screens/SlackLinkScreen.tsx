@@ -1,5 +1,6 @@
 import { useNavigate, useSearchParams } from "@solidjs/router"
-import { CheckCircle2, Loader2, Slack, XCircle } from "lucide-solid"
+import { CheckCircle2, Loader2, XCircle } from "lucide-solid"
+import { SiSlack } from "@/lib/brand-icons"
 import { createEffect, createSignal, Match, Switch } from "solid-js"
 import { consumeIdentityLink } from "@/api/slack"
 import { Button } from "@/components/ui/button"
@@ -58,7 +59,7 @@ export default function SlackLinkScreen() {
       <Card class="w-full max-w-md">
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
-            <Slack class="h-5 w-5" />
+            <SiSlack class="h-5 w-5" />
             <T>Link your Slack account</T>
           </CardTitle>
         </CardHeader>

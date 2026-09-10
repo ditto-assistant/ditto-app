@@ -12,7 +12,6 @@ import {
   Plus,
   Search,
   Server,
-  Slack,
   Trash2,
   Unlink,
 } from "lucide-solid"
@@ -27,7 +26,7 @@ import {
   Show,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
-import { SiGithub } from "@/lib/brand-icons"
+import { SiGithub, SiSlack } from "@/lib/brand-icons"
 import {
   type AppInfo,
   GOOGLE_APP_ICONS,
@@ -1589,7 +1588,7 @@ const SlackInstallRow: Component<{
     <div class="space-y-3 rounded-lg border border-green-500/20 bg-green-500/5 p-3">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-3 min-w-0">
-          <Slack class="h-8 w-8 text-muted-foreground flex-shrink-0" />
+          <SiSlack class="h-8 w-8 text-muted-foreground flex-shrink-0" />
           <div class="min-w-0">
             <div class="flex items-center gap-2">
               <span class="text-sm font-medium truncate">
@@ -2317,7 +2316,7 @@ export const SlackSection: ParentComponent = (props) => {
       <Card>
         <CardHeader>
           <CardTitle class="flex items-center gap-2 text-base">
-            <Slack class="h-5 w-5" />
+            <SiSlack class="h-5 w-5" />
             Slack
           </CardTitle>
         </CardHeader>
@@ -2367,7 +2366,7 @@ export const SlackSection: ParentComponent = (props) => {
                     >
                       <Show
                         when={isConnecting()}
-                        fallback={<Slack class="h-4 w-4" />}
+                        fallback={<SiSlack class="h-4 w-4" />}
                       >
                         <Loader2 class="h-4 w-4 animate-spin" />
                       </Show>
