@@ -146,7 +146,7 @@ or disable minting with `<!-- preview-accounts none -->`, then edit the title to
 retrigger the preview. `handle` is lowercase kebab-case; `planTier` is free,
 spark, strong or hero; `balanceTokens` is an absolute balance; `memories` is
 `true` or `{"seed": 101, "count": 24}` (max 200); `orgRole` is `owner`, `admin`
-or `member` of a company the preview backend seeds (`orgSlug` names it, default
+or `member` of a company the preview backend seeds (`orgSlug` names it, default The backend requires `orgSlug` to start with `<scope>-` and refuses companies created outside the preview, so rosters cannot reach another preview's or a real company.
 `<scope>-org`, e.g. `pr2660-org`), so the admin and platform consoles can
 exercise org management with a test account — the default roster makes `hero`
 the owner and `friend` a member of that org, and the unified smoke asserts the

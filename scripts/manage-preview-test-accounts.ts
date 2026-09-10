@@ -424,6 +424,9 @@ async function provision(
     // names one, so owner and members of a PR land in one organization.
     body.orgSlug = account.orgSlug ?? defaultOrgSlug(scope)
     if (!account.orgSlug) body.orgName = "Preview QA " + scope
+    // The backend verifies the scope against this account's uid and email and
+    // requires orgSlug to start with it, so previews cannot share an org.
+    body.scope = scope
   }
   const response = await fetch(
     apiURL +
