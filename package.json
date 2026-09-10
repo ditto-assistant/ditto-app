@@ -147,7 +147,7 @@
     "vite": "8.0.16",
     "vite-env": "^1.0.0",
     "vite-plugin-solid": "2.11.12",
-    "vitest": "4.1.6"
+    "vitest": "5.0.0"
   },
   "peerDependencies": {
     "typescript": "^5.9.3"
