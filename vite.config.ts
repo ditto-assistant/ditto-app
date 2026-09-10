@@ -33,6 +33,14 @@ export default defineConfig(({ mode }) => ({
         },
       },
     },
+    // Brand icons import `.svg?raw` straight out of node_modules; without
+    // inlining, vite-node refuses to serve those ids ("Denied ID …") on CI,
+    // so any suite that renders a vendor icon fails to load.
+    server: {
+      deps: {
+        inline: [/@lobehub\/icons-static-svg/],
+      },
+    },
   },
   plugins: [
     tailwindcss(),
