@@ -2013,9 +2013,6 @@ const handleSimulatorRequest = (
   ) {
     return { handled: true, status: 200, body: { items: [] } }
   }
-  if (method === "GET" && /^\/api\/v5\/agents(?:\?|$)/.test(path)) {
-    return { handled: true, status: 200, body: { agents: [] } }
-  }
   // Thread compaction history (useThreadCompactions). Empty by default so the
   // scroll and stability harnesses see the same feed as before; inject a frame
   // with window.__dittoSimulator.emitChatFrame({type:"compaction.status", ...})
@@ -4450,7 +4447,10 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: { sessions: [] } }
   }
 
-  if (method === "GET" && path === "/api/v5/agents") {
+  // Matches the query-string form too: this used to be shadowed by an empty
+  // `{ agents: [] }` stub ~2400 lines earlier, which is why Settings -> Agents
+  // rendered "No agents yet" over a perfectly good fixture.
+  if (method === "GET" && /^\/api\/v5\/agents(?:\?|$)/.test(path)) {
     return {
       handled: true,
       status: 200,

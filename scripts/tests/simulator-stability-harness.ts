@@ -5914,7 +5914,11 @@ async function runSettingsMCPPopulatedReset(page: Page) {
     { keys, servers, tools }
   )
   const panel = page.locator("#settings-surface-panel")
-  await panel.getByText("Manage API Keys", { exact: true }).click()
+  // v2 promoted the card header from a clickable <div> to a real button with
+  // its own accessible name (MCPKeysTabContent.test.tsx drives the same one).
+  // Clicking the bare text no longer toggles anything, so the keys never
+  // expanded and every later step timed out.
+  await panel.getByRole("button", { name: "Toggle API key management" }).click()
   await page.evaluate(() => window.__dittoSimulator!.refetchMCPSettings())
   await panel.getByText("QA MCP key 0", { exact: true }).waitFor()
   await panel.getByRole("button", { name: /QA MCP server 0/ }).click()

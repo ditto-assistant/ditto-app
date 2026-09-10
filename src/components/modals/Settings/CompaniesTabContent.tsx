@@ -99,7 +99,20 @@ import UpgradeHandleSection from "./UpgradeHandleSection"
 import { FLAG_COMPANY_CREATION_WHITELIST } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 
-type RetainedQuery<D> = { isSuccess: boolean; data?: D; error?: unknown }
+type RetainedQuery<D> = {
+  isSuccess: boolean
+  data?: D
+  error?: unknown
+  /**
+   * Present when the query seeds `initialData` for its disabled key (see
+   * `useCompanyMembers`). Those seeds carry `initialDataUpdatedAt: 0`, which is
+   * how we tell "nothing has ever been fetched" apart from "the server really
+   * did return an empty list" — a distinction a plain `isSuccess` check cannot
+   * make, and the difference between retaining the visible rows and wiping
+   * them.
+   */
+  dataUpdatedAt?: number
+}
 
 function createRetainedQueryProjection<D>(
   query: RetainedQuery<D>,
@@ -118,7 +131,13 @@ function createRetainedQueryProjection<D>(
     // Read the query dependencies before a scope-change return so a delayed
     // response can still populate the new scope. Pending never replaces an
     // already-visible form with an empty list.
-    const data = query.isSuccess && userID ? query.data : undefined
+    // `dataUpdatedAt === 0` is the disabled-key seed, never a real response.
+    // Adopting it would replace an already-visible list with an empty one:
+    // resetting a live query restores that seed, so the members list, the
+    // expanded company form and any in-progress invite draft all disappeared
+    // mid-refetch.
+    const seeded = query.dataUpdatedAt === 0
+    const data = query.isSuccess && userID && !seeded ? query.data : undefined
     if (!userID || nextScope !== retainedScope) {
       retainedScope = nextScope
       clear()
