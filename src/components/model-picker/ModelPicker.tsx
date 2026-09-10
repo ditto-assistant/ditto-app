@@ -75,6 +75,7 @@ import {
   modelSlug,
   toggleFusionPanelModel,
 } from "./model-picker-utils"
+import { ModelPickerErrorBoundary } from "./ModelPickerErrorBoundary"
 import { ModelRow } from "./ModelRow"
 import { ReasoningControl } from "./ReasoningSlider"
 import { RoutingSpectrum } from "./RoutingSpectrum"
@@ -194,7 +195,7 @@ const controlButtonState = (active: boolean) =>
  * list. The line view overlays the main list (visibility, not unmount) so
  * going back lands on the same scroll position.
  */
-export const ModelPicker: Component<ModelPickerProps> = (props) => {
+const ModelPickerInner: Component<ModelPickerProps> = (props) => {
   const t = useT()
   const { isMobile } = getPlatformInfo()
   const variant = () => props.variant ?? "compact"
@@ -1036,5 +1037,17 @@ export const ModelPicker: Component<ModelPickerProps> = (props) => {
     </div>
   )
 }
+
+/**
+ * The one model picker. Wraps {@link ModelPickerInner} in its own error
+ * boundary so a render fault in the catalog tree stays inside the picker
+ * instead of reaching the host surface's boundary (the composer dialog is
+ * portalled, but Portal children stay in the owner tree).
+ */
+export const ModelPicker: Component<ModelPickerProps> = (props) => (
+  <ModelPickerErrorBoundary surface={props.variant ?? "compact"}>
+    <ModelPickerInner {...props} />
+  </ModelPickerErrorBoundary>
+)
 
 export default ModelPicker

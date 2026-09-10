@@ -322,7 +322,10 @@ export default defineConfig(({ mode }) => ({
   },
   build: {
     outDir: "build",
-    sourcemap: false,
+    // TEMPORARY (model-switcher RCA): sourcemaps so a preview crash frame can
+    // be mapped back to app source. Revert to false once the picker render
+    // fault is fixed.
+    sourcemap: true,
     cssMinify: "esbuild",
     rolldownOptions: {
       input: {
