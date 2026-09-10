@@ -511,6 +511,69 @@ try {
     }
   )
 
+  await step(
+    "Add key swaps the button for a focused input in the same row",
+    async () => {
+      const root = await openQuickPicker()
+      const trigger = root.locator("[data-key-selector-trigger]").first()
+      await trigger.click()
+      const pop = page.locator("[data-key-selector-popover]")
+      await pop.waitFor({ state: "visible", timeout: 8_000 })
+      await pop
+        .locator("[data-key-selector-provider]")
+        .first()
+        .waitFor({ timeout: 20_000 })
+      // The first row without a stored key: match the affordance by attribute
+      // or by its label, so the step works against either build.
+      const rowIndex = await pop.evaluate((el) => {
+        const rows = Array.from(
+          el.querySelectorAll("[data-key-selector-provider]")
+        )
+        return rows.findIndex(
+          (r) =>
+            r.querySelector("[data-provider-key-add]") ||
+            Array.from(r.querySelectorAll("button")).some((b) =>
+              /add key/i.test(b.textContent || "")
+            )
+        )
+      })
+      expect(rowIndex >= 0, "no provider row offers to add a key")
+      const row = pop.locator("[data-key-selector-provider]").nth(rowIndex)
+      const provider = (await row.innerText()).split("\n")[0]
+      const before = await row.boundingBox()
+      const addButton = row.locator("[data-provider-key-add]")
+      if (await addButton.count()) await addButton.click()
+      else await row.getByRole("button", { name: /add key/i }).click()
+      const input = row.locator("[data-provider-key-input]")
+      await input.waitFor({ timeout: 8_000 })
+      const focused = await input.evaluate(
+        (el) => el === document.activeElement
+      )
+      const addGone =
+        (await row.locator("[data-provider-key-add]").count()) === 0
+      const after = await row.boundingBox()
+      expect(focused, "the key input did not autofocus")
+      expect(addGone, "the Add key button was not replaced in place")
+      expect(
+        (await row.locator("[data-provider-key-enable]").count()) === 1,
+        "no enable checkbox next to the input"
+      )
+      expect(
+        (after?.height ?? 0) - (before?.height ?? 0) < 28,
+        `row grew by ${Math.round((after?.height ?? 0) - (before?.height ?? 0))}px`
+      )
+      await page.keyboard.press("Escape")
+      await page.waitForTimeout(500)
+      expect(
+        (await row.locator("[data-provider-key-add]").count()) === 1,
+        "Escape did not restore the Add key button"
+      )
+      await page.keyboard.press("Escape")
+      await page.waitForTimeout(300)
+      return `${provider}: inline, focused, +${Math.round((after?.height ?? 0) - (before?.height ?? 0))}px`
+    }
+  )
+
   await step("routing spectrum switches to Cheap", async () => {
     const root = await openQuickPicker()
     const cheap = root.locator('[data-routing-mode="cheap"]').first()
@@ -644,8 +707,15 @@ try {
         rowsAfter >= rowsBefore,
         `rows shrank ${rowsBefore} → ${rowsAfter}`
       )
+      // Compare against the row's CURRENT model: a background catalog page can
+      // change which flavor a family row shows between read and click, and the
+      // row selects exactly what it displays.
+      const nowShowing = await rowModelName(marked.first())
       const selected = await selectedFamilyName(root)
-      expect(selected === name, `selected ${selected}, clicked ${name}`)
+      expect(
+        selected === nowShowing,
+        `selected ${selected}, row shows ${nowShowing} (was ${name})`
+      )
       await page.screenshot({ path: `${shotDir}/03-selected-keeps-scroll.png` })
       return `picked ${name}; scrollTop ${scrollBefore} → ${scrollAfter}`
     }
