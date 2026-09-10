@@ -5,13 +5,23 @@ import {
   userEnabledProviderCatalogs,
 } from "@/lib/provider-catalogs"
 
+const key = (provider: string): KeyStorageStatus => ({
+  provider,
+  configured: true,
+  enabled: true,
+  id: "",
+  label: "",
+  modelAllow: [],
+  modelDeny: [],
+})
+
 const baseKeys: KeyStorageStatus[] = [
-  { provider: "gm", configured: true, enabled: true },
-  { provider: "openai", configured: true, enabled: true },
-  { provider: "claude", configured: true, enabled: true },
-  { provider: "chutes", configured: true, enabled: true },
-  { provider: "engy", configured: true, enabled: true },
-  { provider: "google-ai", configured: true, enabled: true },
+  key("gm"),
+  key("openai"),
+  key("claude"),
+  key("chutes"),
+  key("engy"),
+  key("google-ai"),
 ]
 
 describe("provider catalog visibility", () => {
