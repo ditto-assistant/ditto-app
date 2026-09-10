@@ -200,3 +200,46 @@ describe("ChatAppDialog connection flow", () => {
     expect(onConnect).toHaveBeenCalledWith(id, { start: "1" })
   })
 })
+
+describe("Slack reconnect", () => {
+  it("starts OAuth without removing the existing connection and prevents duplicate requests", async () => {
+    let finish!: (value: { kind: "error" }) => void
+    const onConnect = vi.fn(
+      () =>
+        new Promise<{ kind: "error" }>((resolve) => {
+          finish = resolve
+        })
+    )
+    const app = makeApp(makeConnection({ provider: "slack", name: "Slack" }))
+    renderDialog(() => app, vi.fn(), onConnect)
+    const button = screen.getByRole("button", { name: "Reconnect Slack" })
+    fireEvent.click(button)
+    expect(button).toBeDisabled()
+    expect(onConnect).toHaveBeenCalledWith(
+      "slack",
+      { redirectUri: expect.stringContaining("slack") },
+      expect.any(AbortSignal)
+    )
+    expect(screen.getByText("Messages imported")).toBeVisible()
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeVisible()
+    finish({ kind: "error" })
+    await waitFor(() => expect(button).not.toBeDisabled())
+    expect(screen.getByText("Messages imported")).toBeVisible()
+  })
+  it("does not show Slack reconnect on other providers", () => {
+    renderDialog(() => makeApp(makeConnection()))
+    expect(screen.queryByRole("button", { name: "Reconnect Slack" })).toBeNull()
+  })
+  it("aborts a pending reconnect when the dialog unmounts", () => {
+    const onConnect = vi.fn(() => new Promise<never>(() => {}))
+    const result = renderDialog(
+      () => makeApp(makeConnection({ provider: "slack", name: "Slack" })),
+      vi.fn(),
+      onConnect
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect Slack" }))
+    const signal = onConnect.mock.calls[0][2] as AbortSignal
+    result.unmount()
+    expect(signal.aborted).toBe(true)
+  })
+})
