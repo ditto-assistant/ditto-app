@@ -8,6 +8,12 @@ import {
   useConversationHistory,
 } from "./useConversationHistory"
 import type { MemoryUpdatedEventDetail } from "@/lib/memoryEvents"
+import {
+  autoOpenBrowser,
+  browserOpen,
+  closeBrowser,
+  rearmBrowserAutoOpen,
+} from "@/hooks/useHomeScreen"
 
 // Keep module-scope firebase/network inert; the query feeds off the mock below.
 vi.mock("@/firebaseConfig", () => ({
@@ -281,6 +287,70 @@ describe("remote stream ingestion", () => {
         .messages()
         .some((m) => m.id === pendingId)
     ).toBe(false)
+  })
+
+  it("re-arms the live browser for a queued turn the composer never touched", () => {
+    // A command-scheduled or dequeued turn never calls addOptimisticMessage, so
+    // without this the user's close during one turn would suppress auto-open
+    // for the rest of the session.
+    const get = renderProvider()
+    autoOpenBrowser()
+    closeBrowser()
+    autoOpenBrowser()
+    expect(browserOpen()).toBe(false)
+
+    get().startRemoteStream("main", "Queued question")
+    autoOpenBrowser()
+    expect(browserOpen()).toBe(true)
+
+    closeBrowser()
+    rearmBrowserAutoOpen()
+  })
+
+  it("does not re-arm on a repeated stream.start within one turn", () => {
+    // `stream.start` repeats for the same turn; re-arming on every frame would
+    // reopen a window the user just closed mid-run.
+    const get = renderProvider()
+    const identity = { turnID: "turn-1" }
+    get().startRemoteStream("main", "Queued question", undefined, identity)
+    autoOpenBrowser()
+    expect(browserOpen()).toBe(true)
+
+    closeBrowser()
+    get().startRemoteStream("main", "Queued question", undefined, identity)
+    autoOpenBrowser()
+    expect(browserOpen()).toBe(false)
+
+    rearmBrowserAutoOpen()
+  })
+
+  it("does not open the live browser for a turn on a thread you left", () => {
+    // The viewed thread is "main" (mocked useThreads). A turn that belongs to
+    // another thread must not throw the window over what the user is reading.
+    const get = renderProvider()
+    autoOpenBrowser()
+    closeBrowser()
+    rearmBrowserAutoOpen()
+
+    const session = {
+      id: "s-1",
+      viewUrl: "/api/v5/browser/sessions/s-1/view/",
+      page: { title: "Ditto", url: "https://heyditto.ai" },
+    }
+    get().addOptimisticMessage(
+      [{ type: "text", content: "browse for me" }],
+      "some-other-thread"
+    )
+    get().addToolResult({ id: "call-1", output: JSON.stringify(session) })
+    expect(browserOpen()).toBe(false)
+
+    // The same result on the thread being viewed does open it.
+    get().addOptimisticMessage([{ type: "text", content: "browse for me" }])
+    get().addToolResult({ id: "call-2", output: JSON.stringify(session) })
+    expect(browserOpen()).toBe(true)
+
+    closeBrowser()
+    rearmBrowserAutoOpen()
   })
 
   it("isolates identical session IDs across graphs", () => {
