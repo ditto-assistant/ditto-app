@@ -148,6 +148,16 @@ describe("renderComment provenance", () => {
     expect(text).toMatch(/preview-test-accounts\.json/)
   })
 
+  it("names the staff roster for Backroom-only lanes", () => {
+    const text = renderComment({
+      ...base,
+      scope: "br147",
+      rosterSource: "repo",
+    })
+    expect(text).toMatch(/preview-test-accounts\.backroom\.json/)
+    expect(text).not.toMatch(/served no roster/)
+  })
+
   it("omits provenance lines when unknown", () => {
     const text = renderComment(base)
     expect(text).not.toMatch(/^Roster:/m)
