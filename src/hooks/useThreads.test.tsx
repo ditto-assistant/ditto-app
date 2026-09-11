@@ -173,20 +173,29 @@ describe("ThreadProvider", () => {
     )
   })
 
-  it("projects session titles from the scoped query cache", async () => {
+  it("projects session titles when cache updates share a timestamp", async () => {
     const first = makeSession("thread-1")
-    queryClient.setQueryData(["sessions", "", "user-1"], {
-      pages: [{ items: [first], nextCursor: "" }],
-      pageParams: [""],
-    })
+    const updatedAt = Date.now()
+    queryClient.setQueryData(
+      ["sessions", "", "user-1"],
+      {
+        pages: [{ items: [first], nextCursor: "" }],
+        pageParams: [""],
+      },
+      { updatedAt }
+    )
     const threads = renderThreadProvider()
 
     await waitFor(() => expect(threads().sessions()[0]?.title).toBe("Work"))
 
-    queryClient.setQueryData(["sessions", "", "user-1"], {
-      pages: [{ items: [{ ...first, title: "Growth" }], nextCursor: "" }],
-      pageParams: [""],
-    })
+    queryClient.setQueryData(
+      ["sessions", "", "user-1"],
+      {
+        pages: [{ items: [{ ...first, title: "Growth" }], nextCursor: "" }],
+        pageParams: [""],
+      },
+      { updatedAt }
+    )
     await waitFor(() => expect(threads().sessions()[0]?.title).toBe("Growth"))
   })
 
