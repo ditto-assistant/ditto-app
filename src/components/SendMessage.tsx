@@ -4718,6 +4718,11 @@ export default function SendMessage(props: SendMessageProps) {
     liveMode.startLiveMode()
   }
 
+  const startMeetingMode = () => {
+    if (isSimulator) return gate()
+    liveMode.startMeetingMode()
+  }
+
   const handleVoiceAttachAudio = (audioFile: File) => {
     setIsVoiceRecording(false)
     if (rejectUnsupportedAudioInput()) return
@@ -6027,6 +6032,30 @@ export default function SendMessage(props: SendMessageProps) {
                                   <Button
                                     variant="ghost"
                                     size="icon"
+                                    onClick={startMeetingMode}
+                                    disabled={
+                                      isUploading() || isWaitingForResponse()
+                                    }
+                                    aria-label={t(msg("Meeting mode"))}
+                                    class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                    onPointerDown={vibrateLight}
+                                  >
+                                    <FileText class="h-5 w-5" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  {isUploading()
+                                    ? t(msg("Uploading files..."))
+                                    : isWaitingForResponse()
+                                      ? t(msg("Waiting for response..."))
+                                      : t(msg("Meeting mode"))}
+                                </TooltipContent>
+                              </Tooltip>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
                                     onClick={startVoiceRecording}
                                     disabled={isUploading()}
                                     aria-label={t(msg("Audio message"))}
@@ -6075,6 +6104,19 @@ export default function SendMessage(props: SendMessageProps) {
                                 <PhoneCall class="mr-2 h-4 w-4" />
                                 <span>
                                   <T>Live Mode</T>
+                                </span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={startMeetingMode}
+                                disabled={
+                                  isUploading() || isWaitingForResponse()
+                                }
+                                onPointerDown={vibrateLight}
+                                class="h-12"
+                              >
+                                <FileText class="mr-2 h-4 w-4" />
+                                <span>
+                                  <T>Meeting Mode</T>
                                 </span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
