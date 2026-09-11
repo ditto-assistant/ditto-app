@@ -147,3 +147,182 @@ export function installDevMainContentGuard(): void {
 
   observer.observe(root, { childList: true, subtree: true })
 }
+
+/**
+ * TEMPORARY DIAGNOSTIC — never merge.
+ *
+ * Names the code that detaches div.chat-feed-container. A MutationObserver
+ * cannot do this: its callback runs in a microtask, so the mutating caller is
+ * already off the stack. Patching the DOM mutators synchronously captures it.
+ *
+ * Why this is needed: settings-companies-reset reports chat-feed-container
+ * removed three times with every reference still connected, yet the fallback of
+ * the only <Suspense> that could detach it (V2Shell.tsx:740) never renders
+ * in-window — so either the detach is too brief for Solid to instantiate the
+ * fallback, or it is not a Suspense flip at all. This distinguishes them.
+ *
+ * console.error because the stability harness forwards page console messages
+ * only when type() === "error" (simulator-stability-harness.ts:6167). Console
+ * errors are not tracked by trackPageIssues, so this cannot fail a scenario.
+ */
+let sharedPageTag: string | undefined
+/** Shared page/load identity for the temporary diagnostics. Never merge. */
+export function diagPageTag(): string {
+  sharedPageTag ??= `${window.innerWidth}x${window.innerHeight}#${Math.random()
+    .toString(36)
+    .slice(2, 7)}`
+  return sharedPageTag
+}
+
+/**
+ * TEMPORARY DIAGNOSTIC — never merge. Emits the scenario's own start time in
+ * the page's clock, so an eviction can be placed INSIDE or OUTSIDE the
+ * measurement window on the same page load. Without this, eviction timestamps
+ * cannot be compared to anything: the scenario's before/snapshot samples are
+ * taken by Playwright and carry no page-side time.
+ *
+ * Derived from DOM the scenario itself creates ([data-companies-probe]), so it
+ * needs no harness change and cannot drift from what the scenario actually did.
+ */
+export function installScenarioMarkers() {
+  const seen = new Set<string>()
+  const mark = (what: string) => {
+    if (seen.has(what)) return
+    seen.add(what)
+    try {
+      console.error(
+        `[SCENARIO-MARK ${what} page=${diagPageTag()} ` +
+          `t=${Math.round(performance.now())}ms]`
+      )
+    } catch {
+      /* diagnostic only */
+    }
+  }
+  const scan = () => {
+    if (document.querySelector("[data-companies-probe]"))
+      mark("companies-probe")
+    if (document.querySelector("[data-workflows-probe]"))
+      mark("workflows-probe")
+    const tab = document
+      .querySelector(".settings-surface-scroll")
+      ?.getAttribute("data-settings-tab")
+    if (tab) mark(`settings-tab-${tab}`)
+  }
+  new MutationObserver(scan).observe(document.body, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: [
+      "data-companies-probe",
+      "data-workflows-probe",
+      "data-settings-tab",
+    ],
+  })
+  scan()
+}
+
+export function installFeedDetachTrace() {
+  // PAGE DISCRIMINATOR. The harness boots ~6 pages and forwards console from
+  // all of them into ONE stream, so any aggregate count is unattributable —
+  // a fix could take one page to zero and leave another untouched and the
+  // total would read as partial success. Viewport survives everything the DOM
+  // does (unlike data-main-surface, which a detach removes), and the random
+  // suffix groups lines from the same page across the run.
+  const pageTag = diagPageTag()
+  const touchesFeed = (node: Node): boolean => {
+    if (!(node instanceof Element)) return false
+    if (node.classList?.contains("chat-feed-container")) return true
+    return !!node.querySelector?.(".chat-feed-container")
+  }
+  const report = (op: string, node: Node, extra = "") => {
+    try {
+      if (!touchesFeed(node)) return
+      const stack = (new Error().stack ?? "")
+        .split("\n")
+        .slice(2, 12)
+        .map((line) => line.trim())
+        .join(" | ")
+      // t= separates boot hits from in-window ones. The lesson from the
+      // boundary probe: never classify by DOM state the operation itself
+      // destroys (a detach removes the very panel you would query), and never
+      // treat mere presence as the signal — boot produces hits on PASSING runs
+      // too, exactly as the 18 cold-boot shell flips did. Timing is the only
+      // discriminator that survives the operation being measured.
+      const self =
+        node instanceof Element &&
+        node.classList?.contains("chat-feed-container")
+      const el = node instanceof Element ? node : null
+      const parent = el?.parentElement
+      const ident = (e: Element | null | undefined) =>
+        !e
+          ? "none"
+          : `${e.tagName.toLowerCase()}${e.id ? "#" + e.id : ""}` +
+            (typeof e.className === "string" && e.className.trim()
+              ? "." + e.className.trim().split(/\s+/).slice(0, 2).join(".")
+              : "")
+      const idx = parent ? [...parent.children].indexOf(el) : -1
+      console.error(
+        `[FEED-DETACH ${op} page=${pageTag} t=${Math.round(performance.now())}ms self=${self}` +
+          ` parent=${ident(parent)} idx=${idx} connected=${el?.isConnected}` +
+          `${extra}] ${stack}`
+      )
+    } catch {
+      /* diagnostic only */
+    }
+  }
+  const originalRemoveChild = Node.prototype.removeChild
+  Node.prototype.removeChild = function <T extends Node>(child: T): T {
+    report("removeChild", child)
+    return originalRemoveChild.call(this, child) as T
+  }
+  const originalReplaceChild = Node.prototype.replaceChild
+  Node.prototype.replaceChild = function <T extends Node>(
+    node: Node,
+    child: T
+  ): T {
+    // THE decisive datum. Solid's insertExpression does
+    // `parent.replaceChild(value, parent.firstChild)` for a single-Node value,
+    // which fires even when `value` IS already that first child. Such a
+    // self-replacement detaches and re-inserts the same node synchronously,
+    // which is why the harness sees removals with every reference still
+    // connected, why no Suspense fallback ever renders, and why scroll and
+    // focus are lost anyway. same=true proves that is what happens here.
+    // Run the op FIRST, then report: `evictedConnectedAfter` is only meaningful
+    // post-swap, and the wrapper is still on the stack so the frames above
+    // (insertExpression, the render effect) are unchanged.
+    const result = originalReplaceChild.call(this, node, child) as T
+    report(
+      "replaceChild",
+      child,
+      ` same=${node === child}` +
+        ` arrivingIsFeed=${
+          node instanceof Element &&
+          node.classList?.contains("chat-feed-container")
+        }` +
+        ` evictedConnectedAfter=${child.isConnected}` +
+        ` arrivingConnectedAfter=${node.isConnected}`
+    )
+    return result
+  }
+  const originalRemove = Element.prototype.remove
+  Element.prototype.remove = function () {
+    report("remove", this)
+    return originalRemove.call(this)
+  }
+  // A Suspense flip re-inserts the SAME nodes, so the insert side proves a move
+  // rather than a recreation — and its stack names the inserting code too.
+  const originalAppendChild = Node.prototype.appendChild
+  Node.prototype.appendChild = function <T extends Node>(child: T): T {
+    const result = originalAppendChild.call(this, child) as T
+    report("appendChild", child, ` arrivingConnectedAfter=${child.isConnected}`)
+    return result
+  }
+  const originalInsertBefore = Node.prototype.insertBefore
+  Node.prototype.insertBefore = function <T extends Node>(
+    node: T,
+    ref: Node | null
+  ): T {
+    report("insertBefore", node)
+    return originalInsertBefore.call(this, node, ref) as T
+  }
+}

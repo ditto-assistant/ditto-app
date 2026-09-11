@@ -56,7 +56,11 @@ import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
 import ViewUrlSync from "@/components/ViewUrlSync"
-import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
+import {
+  installDevMainContentGuard,
+  installFeedDetachTrace,
+  installScenarioMarkers,
+} from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
 import { markAppRenderHealthy, queryClient } from "@/lib/queryClient"
 import { installSimulatorControls } from "@/simulator/simulatorControls"
@@ -305,6 +309,8 @@ const FullApp = () => {
     // tree-shake the call and the module.
     if (import.meta.env.DEV || import.meta.env.MODE === "simulator") {
       installDevMainContentGuard()
+      installFeedDetachTrace()
+      installScenarioMarkers()
     }
   })
 
