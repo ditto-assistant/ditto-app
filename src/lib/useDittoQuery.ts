@@ -1,6 +1,7 @@
 import {
   type QueryOptions,
   useQuery,
+  useQueryClient,
   UseQueryResult,
 } from "@tanstack/solid-query"
 import { Accessor } from "solid-js"
@@ -160,7 +161,9 @@ export function useDittoQuery<
   // Default requiresAuth to true
   const requiresAuth = options.requiresAuth !== false
 
-  return useQuery<TData, Error, TData, readonly unknown[]>(() => {
+  const diagQueryClient = useQueryClient()
+  let diagLastKey: readonly unknown[] = []
+  const diagResult = useQuery<TData, Error, TData, readonly unknown[]>(() => {
     const queryUser = authUser()
     const userId = queryUser?.uid
 
@@ -196,6 +199,7 @@ export function useDittoQuery<
         ? options.url(requiresAuth ? (userId ?? "") : "")
         : options.url
 
+    diagLastKey = queryKey
     return {
       queryKey,
       queryFn: async ({ signal }): Promise<TData> => {
@@ -241,4 +245,47 @@ export function useDittoQuery<
       retryDelay: options.retryDelay,
     }
   })
+
+  // TEMPORARY DIAGNOSTIC — never merge. Names the render-path `.data` read that
+  // actually suspends, instead of inferring it by elimination (four candidates
+  // excluded that way so far).
+  //
+  // solid-query's proxy (@tanstack/solid-query/build/dev.js:277) returns
+  // `queryResource.latest` when `state.data !== undefined` — which subscribes
+  // but does NOT suspend — and `queryResource()` when it is undefined, which
+  // DOES. The committed cache being empty is observable from out here, so a
+  // `.data` read while `getQueryData(key) === undefined` is exactly a read
+  // taking the suspending branch. useThreads.tsx:358 documents when that
+  // happens with a guard still passing: a reset clears data before Solid Query
+  // publishes its pending flag.
+  //
+  // console.error because the stability harness forwards page console only for
+  // type "error" (simulator-stability-harness.ts:6167); console errors are not
+  // tracked by trackPageIssues, so this cannot fail a scenario.
+  if (import.meta.env.DEV || import.meta.env.MODE === "simulator") {
+    return new Proxy(diagResult, {
+      get(target, prop, receiver) {
+        if (prop === "data") {
+          try {
+            if (diagQueryClient.getQueryData(diagLastKey) === undefined) {
+              const stack = (new Error().stack ?? "")
+                .split("\n")
+                .slice(2, 10)
+                .map((line) => line.trim())
+                .join(" | ")
+              console.error(
+                `[SUSPENDING-READ] key=${JSON.stringify(diagLastKey)} ` +
+                  `status=${Reflect.get(target, "status")} ` +
+                  `t=${Math.round(performance.now())}ms ${stack}`
+              )
+            }
+          } catch {
+            /* diagnostic only */
+          }
+        }
+        return Reflect.get(target, prop, receiver)
+      },
+    }) as typeof diagResult
+  }
+  return diagResult
 }
