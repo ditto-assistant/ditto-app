@@ -35,8 +35,6 @@ type LiveModeState =
 
 export type LiveSessionMode = "live" | "meeting"
 
-export const MEETING_MODE_INSTRUCTIONS = `Meeting Mode is active. Listen passively and act only as a meeting note-taker until the session ends. Never address the participants, answer their questions, speak aloud, call tools, or end the session. After each substantive stretch of speech, produce concise updated meeting notes that capture decisions, action items, owners, open questions, and important context. Use short plain-text bullets and do not repeat unchanged notes. Your output is shown silently in the Meeting notes pane.`
-
 interface Transcript {
   role: "user" | "assistant"
   text: string
@@ -176,6 +174,7 @@ interface LiveModeContextValue {
   mode: Accessor<LiveSessionMode>
   state: Accessor<LiveModeState>
   transcripts: Accessor<Transcript[]>
+  meetingSummary: Accessor<string>
   activeToolCall: Accessor<ToolCallInfo | null>
   pendingApproval: Accessor<PendingApproval | null>
   approvalResolution: Accessor<ApprovalResolution | null>
@@ -238,6 +237,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const [mode, setMode] = createSignal<LiveSessionMode>("live")
   const [state, setState] = createSignal<LiveModeState>("idle")
   const [transcripts, setTranscripts] = createSignal<Transcript[]>([])
+  const [meetingSummary, setMeetingSummary] = createSignal("")
   const [activeToolCall, setActiveToolCall] = createSignal<ToolCallInfo | null>(
     null
   )
@@ -313,16 +313,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           timestamp: Date.now() - 12_000,
         },
         {
-          role: "assistant",
-          text: "• Decision: Ship the private beta Friday.\n• Maya: finish the release checklist.\n• Omar: confirm the preview channel by Thursday afternoon.",
-          timestamp: Date.now() - 6_000,
-        },
-        {
           role: "user",
           text: "The open question is whether onboarding should include the import step in this first release.",
           timestamp: Date.now() - 2_000,
         },
       ])
+      setMeetingSummary(
+        "Summary\n- The team plans to ship the private beta on Friday.\n\nDecisions\n- Keep the first release focused.\n\nAction items\n- Maya: finish the release checklist.\n- Omar: confirm the preview channel by Thursday afternoon.\n\nOpen questions\n- Include the import step in first-release onboarding?"
+      )
       return
     }
     setTranscripts([
@@ -471,6 +469,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         token,
         session_id: config.threadId,
       })
+      if (config.mode === "meeting") {
+        wsParams.set("mode", "meeting")
+      }
       if (config.captureMode === "client_vad") {
         wsParams.set("activity_detection", "client_vad")
       }
@@ -576,14 +577,6 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         }
         sessionEstablished = true
         resumeReady = resumeToken !== ""
-        if (!isReconnect && currentConnection?.mode === "meeting") {
-          socket.send(
-            JSON.stringify({
-              type: "text",
-              text: MEETING_MODE_INSTRUCTIONS,
-            } satisfies LiveClientMessage)
-          )
-        }
         flushPendingClientMessages(socket)
         setState("listening")
         reconnectAttempts = 0
@@ -659,6 +652,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       case "transcript": {
         const role = data.role as "user" | "assistant"
         const text = data.text as string
+        if (mode() === "meeting" && role === "assistant") break
         if (role && text) {
           setTranscripts((prev) => [
             ...prev,
@@ -675,6 +669,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         }
         break
       }
+
+      case "meeting_summary":
+        if (mode() === "meeting" && typeof data.text === "string") {
+          setMeetingSummary(data.text.trim())
+        }
+        break
 
       case "tool_call":
         if (mode() === "meeting") break
@@ -831,6 +831,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setIsActive(true)
     sessionStartedAt = Date.now()
     setTranscripts([])
+    setMeetingSummary("")
     setActiveToolCall(null)
     setPendingApproval(null)
     setApprovalResolution(null)
@@ -1145,6 +1146,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     mode,
     state,
     transcripts,
+    meetingSummary,
     activeToolCall,
     pendingApproval,
     approvalResolution,

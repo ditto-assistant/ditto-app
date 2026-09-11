@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
     text: string
     timestamp: number
   }>,
+  meetingSummary: "",
   pendingApproval: null as PendingApproval | null,
   approvalResolution: null as ApprovalResolution | null,
   respondToApproval: vi.fn(),
@@ -26,6 +27,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     mode: () => mocks.mode,
     state: () => "listening",
     transcripts: () => mocks.transcripts,
+    meetingSummary: () => mocks.meetingSummary,
     activeToolCall: () => null,
     pendingApproval: () => mocks.pendingApproval,
     approvalResolution: () => mocks.approvalResolution,
@@ -46,6 +48,7 @@ describe("LiveMode feedback approval UI", () => {
   beforeEach(() => {
     mocks.mode = "live"
     mocks.transcripts = []
+    mocks.meetingSummary = ""
     mocks.pendingApproval = null
     mocks.approvalResolution = null
     mocks.respondToApproval.mockReset()
@@ -96,10 +99,12 @@ describe("LiveMode feedback approval UI", () => {
       },
       {
         role: "assistant",
-        text: "Decision: beta ships Friday.",
+        text: "Is there anything else you want to cover?",
         timestamp: 2,
       },
     ]
+    mocks.meetingSummary =
+      "## Summary\nThe team plans to ship the beta on Friday."
 
     render(() => <LiveMode />)
 
@@ -109,7 +114,10 @@ describe("LiveMode feedback approval UI", () => {
     ).toHaveTextContent("We will ship the beta on Friday.")
     expect(
       screen.getByRole("log", { name: "Meeting notes" })
-    ).toHaveTextContent("Decision: beta ships Friday.")
+    ).toHaveTextContent("The team plans to ship the beta on Friday.")
+    expect(
+      screen.queryByText("Is there anything else you want to cover?")
+    ).toBeNull()
     expect(screen.queryByText("Ditto:")).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: "End meeting" }))
