@@ -1,4 +1,4 @@
-import { type Accessor, createEffect, createMemo } from "solid-js"
+import { type Accessor, createEffect, createMemo, untrack } from "solid-js"
 import {
   findKnowledgeGraphByAlias,
   useAccessibleKnowledgeGraphs,
@@ -97,8 +97,18 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
     ) {
       return false
     }
+    // UNTRACKED: reactivity comes from dataUpdatedAt. ChatFeed calls
+    // useActiveGraphState (ChatFeed.tsx:313), so this memo's owner sits inside
+    // the shell Suspense at V2Shell.tsx:740 — the boundary that wraps the WHOLE
+    // feed. A *tracked* .data read registers it there, and a later transition
+    // of that query then evicts div.chat-feed-container, losing scroll and
+    // focus across every surface. The isPending guards below are correct and
+    // insufficient: with data present they pass and the tracked read still
+    // registers. AGENTS.md names this hook as an #1845 culprit for exactly
+    // this reason.
+    void accessible.dataUpdatedAt
     return !findKnowledgeGraphByAlias(
-      accessible.data?.knowledgeGraphs ?? [],
+      untrack(() => accessible.data)?.knowledgeGraphs ?? [],
       requested
     )
   }
@@ -144,7 +154,8 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
         ready: false,
       }
     }
-    const list = accessible.data?.knowledgeGraphs ?? []
+    void accessible.dataUpdatedAt
+    const list = untrack(() => accessible.data)?.knowledgeGraphs ?? []
     let match = findKnowledgeGraphByAlias(list, requestedAlias)
     if (!match && shouldResolveRedirect()) {
       if (redirected.isLoading || redirected.isPending) {
@@ -157,7 +168,8 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
           ready: false,
         }
       }
-      match = redirected.isSuccess ? redirected.data : undefined
+      void redirected.dataUpdatedAt
+      match = redirected.isSuccess ? untrack(() => redirected.data) : undefined
     }
     if (!match) {
       return {
