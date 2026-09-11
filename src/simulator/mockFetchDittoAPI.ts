@@ -3746,6 +3746,30 @@ const handleSimulatorRequest = (
     }
   }
   // --- Per-message operations: react, edit, delete, and the mention roster ---
+  const connectorReactionOptionsMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/reaction-options(?:\?|$)/
+  )
+  if (method === "GET" && connectorReactionOptionsMatch) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        reactions: [
+          { emoji: "👍", title: "Thumbs up" },
+          { emoji: "❤️", title: "Red heart" },
+          { emoji: "🔥", title: "Fire" },
+          { emoji: "🎉", title: "Party popper" },
+          { emoji: "😂", title: "Face with tears of joy" },
+          { emoji: "😮", title: "Surprised" },
+          { emoji: "😢", title: "Crying face" },
+          { emoji: "🙏", title: "Folded hands" },
+          { emoji: "🤝", title: "Handshake" },
+        ],
+        customAllowed: false,
+      },
+    }
+  }
+
   const connectorReactionMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/messages\/([^/?]+)\/reactions(?:\?|$)/
   )

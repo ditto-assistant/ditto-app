@@ -29,10 +29,13 @@ import {
   type ConnectorMessage,
   type ConnectorMessagesPage,
   type ConnectorParticipant,
+  type ConnectorReaction,
+  type ConnectorReactionOptions,
   deleteConnectorMessage,
   editConnectorMessage,
   listConnectorMessages,
   listConnectorParticipants,
+  listConnectorReactionOptions,
   reactToConnectorMessage,
   sendConnectorMessage,
   syncConnection,
@@ -116,6 +119,7 @@ export interface UseConnectorMessagesResult {
   send: (text: string, opts?: ConnectorSendArgs) => void
   /** Toggle this account's reaction on a message ("" clears it). */
   react: (messageID: string, emoji: string) => void
+  reactionOptions: Accessor<ConnectorReactionOptions>
   /** Rewrite one of the user's own messages. */
   edit: (messageID: string, text: string) => void
   /** Delete a message, optionally for everyone in the conversation. */
@@ -158,6 +162,33 @@ interface ConnectorMessageOpVariables {
 interface ConnectorReactVariables extends ConnectorMessageOpVariables {
   /** "" clears this account's reaction. */
   emoji: string
+}
+
+const reactionSignature = (reactions: readonly ConnectorReaction[]) =>
+  JSON.stringify(reactions)
+
+export function optimisticConnectorReactions(
+  reactions: readonly ConnectorReaction[],
+  emoji: string
+): ConnectorReaction[] {
+  const next = reactions.map((reaction) => ({ ...reaction }))
+  for (let index = next.length - 1; index >= 0; index--) {
+    if (!next[index].byMe) continue
+    next[index].byMe = false
+    next[index].count = Math.max(0, next[index].count - 1)
+    if (next[index].count === 0) next.splice(index, 1)
+  }
+  if (!emoji) return next
+  const existing = next.find(
+    (reaction) => reaction.emoji === emoji && !reaction.customEmojiId
+  )
+  if (existing) {
+    existing.count += 1
+    existing.byMe = true
+  } else {
+    next.push({ emoji, customEmojiId: "", count: 1, byMe: true })
+  }
+  return next
 }
 
 interface ConnectorEditVariables extends ConnectorMessageOpVariables {
@@ -235,6 +266,19 @@ export function useConnectorMessages(
       isError: query.isError,
       messageCount: query.isSuccess ? messages().length : 0,
     })
+
+  const reactionOptionsQuery = useQuery(() => ({
+    queryKey: ["connector-reaction-options", user()?.uid, sessionID()],
+    queryFn: async () => {
+      const id = sessionID()
+      if (!id) throw new Error("No connector thread selected")
+      const result = await listConnectorReactionOptions(id)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    enabled: !!user()?.uid && !!sessionID(),
+    staleTime: 5 * 60 * 1000,
+  }))
 
   // One logical send = {text, actionId}. The actionId is generated ONCE in
   // send() and rides the mutation variables, so any retry of that same message
@@ -444,8 +488,37 @@ export function useConnectorMessages(
       if (result.err) throw result.err
       return result.ok
     },
+    onMutate: (input) => {
+      const current = queryClient.getQueryData<
+        InfiniteData<ConnectorMessagesPage>
+      >(input.key)
+      const message = current?.pages
+        .flatMap((page) => page.messages)
+        .find((candidate) => candidate.messageId === input.messageID)
+      const previous = message?.reactions ?? []
+      const optimistic = optimisticConnectorReactions(previous, input.emoji)
+      if (message)
+        replaceMessage(input.key, { ...message, reactions: optimistic })
+      return { previous, optimisticSignature: reactionSignature(optimistic) }
+    },
     onSuccess: (message, input) => replaceMessage(input.key, message),
-    onError: (error) => toast.error(connectorSendErrorMessage(error)),
+    onError: (error, input, context) => {
+      const current = queryClient.getQueryData<
+        InfiniteData<ConnectorMessagesPage>
+      >(input.key)
+      const message = current?.pages
+        .flatMap((page) => page.messages)
+        .find((candidate) => candidate.messageId === input.messageID)
+      if (
+        message &&
+        context &&
+        reactionSignature(message.reactions) === context.optimisticSignature
+      ) {
+        replaceMessage(input.key, { ...message, reactions: context.previous })
+      }
+      void queryClient.invalidateQueries({ queryKey: input.key })
+      toast.error(connectorSendErrorMessage(error))
+    },
   }))
 
   const editMutation = useMutation(() => ({
@@ -517,6 +590,8 @@ export function useConnectorMessages(
         emoji,
       })
     },
+    reactionOptions: () =>
+      reactionOptionsQuery.data ?? { reactions: [], customAllowed: false },
     edit: (messageID: string, text: string) => {
       const id = sessionID()
       const trimmed = text.trim()
