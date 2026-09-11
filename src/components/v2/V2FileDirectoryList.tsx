@@ -20,7 +20,7 @@ import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import type { V2FileCategory } from "@/components/v2/v2FilesState"
 import V2FileRowMenu from "@/components/v2/V2FileRowMenu"
 import { useThreads } from "@/hooks/useThreads"
-import { useT } from "@/i18n"
+import { msg, useT } from "@/i18n"
 import {
   artifactExtension,
   isAudioArtifact,
@@ -643,7 +643,9 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
           disabled={directory.loadingMoreFiles()}
           onClick={() => directory.loadMoreFiles()}
         >
-          {directory.loadingMoreFiles() ? "Loading…" : "Load more files"}
+          {directory.loadingMoreFiles()
+            ? t(msg("Loading…"))
+            : t(msg("Load more files"))}
         </button>
       </Show>
       <Show when={directory.projectError()}>

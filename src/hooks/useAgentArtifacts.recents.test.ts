@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { v2ArtifactMatchesSource } from "@/components/v2/v2FilesState"
-import { __recentArtifactToAgentArtifactForTest as adapt } from "@/hooks/useAgentArtifacts"
+import { recentArtifactToAgentArtifact as adapt } from "@/hooks/useAgentArtifacts"
 
 const row = (over: Record<string, unknown> = {}) =>
   ({

@@ -1422,6 +1422,3 @@ export function useRevokeShareAccess() {
     },
   }))
 }
-
-/** Test seam for the adapter's field-omission contract. */
-export { recentArtifactToAgentArtifact as __recentArtifactToAgentArtifactForTest }
