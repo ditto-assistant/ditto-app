@@ -105,11 +105,14 @@ function titleCase(value: string) {
 
 /**
  * Total $/M the catalog charges for a model, or null when it has no price on
- * file. A catalog row with 0 + 0 is *unpriced*, not free: the provider simply
- * published no price, and ordering it as $0 is what pushed the unpriced
- * heavyweights ahead of the genuinely cheap tier in the variant pills.
- * `hasCatalogPricing` decides it outright where a catalog sets it (that flag
- * is how the BYOK catalogs mark a real $0 free model).
+ * file. A row priced 0 + 0 is *unpriced*, not free: the vendor catalogs merged
+ * into the picker's list (OpenAI, Anthropic, Google AI — see
+ * `useAllServices`/`provider-models.ts`) publish no prices at all and arrive as
+ * `hasCatalogPricing: false` with zeros. Ordering those as $0 is what pushed
+ * the unpriced heavyweights ahead of the genuinely cheap tier in the variant
+ * pills (GPT-5.6 read Terra · Sol · Luna). `hasCatalogPricing` decides it
+ * outright wherever a catalog sets it, which is also how a real $0 free model
+ * keeps its place at the front.
  */
 export function modelPriceTotal(model: LLMModel): number | null {
   const total =
