@@ -1,3 +1,4 @@
+import { diagPageTag } from "@/lib/devMainContentGuard"
 import { msg, useT } from "@/i18n"
 
 /**
@@ -6,6 +7,40 @@ import { msg, useT } from "@/i18n"
  * fallback intentionally avoids rendering any tab labels or icons.
  */
 export default function SettingsSkeleton() {
+  // TEMPORARY DIAGNOSTIC — never merge. Every render of this fallback is
+  // a Suspense boundary showing it. Correlate these lines with the
+  // FEED-DETACH lines by page= and t=: if a feed-evicting replaceChild
+  // carries a SKELETON-RENDER at the same t=, the eviction IS a fallback
+  // swap, and the arriving non-feed node is this skeleton.
+  //
+  // NOT classified by whether .chat-feed-container is present: this body
+  // runs BEFORE insertExpression swaps the DOM, so the feed is always
+  // still there and such a test mislabels every real shell flip. That
+  // error is why an earlier capture reported zero in-window shell flips.
+  try {
+    console.error(
+      `[SKELETON-RENDER which=settings page=${diagPageTag()} ` +
+        `t=${Math.round(performance.now())}ms busy=${
+          (
+            window as unknown as {
+              __dittoSimulator?: {
+                queryStates: () => Array<{
+                  queryKey: unknown[]
+                  status: string
+                  fetchStatus: string
+                }>
+              }
+            }
+          ).__dittoSimulator
+            ?.queryStates()
+            .filter((q) => q.status !== "success" || q.fetchStatus !== "idle")
+            .map((q) => `${String(q.queryKey[0])}:${q.status}/${q.fetchStatus}`)
+            .join(",") ?? "n/a"
+        }]`
+    )
+  } catch {
+    /* diagnostic only */
+  }
   const t = useT()
   return (
     <div
