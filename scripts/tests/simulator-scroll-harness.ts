@@ -1714,6 +1714,11 @@ async function main() {
           await page
             .getByRole("button", { name: /Filter and sort files\./ })
             .click()
+          // Agent choices arrive from the sessions query after the menu opens.
+          // Do not exercise arrow navigation against the initial partial list.
+          await page
+            .getByRole("radio", { name: "Launch" })
+            .waitFor({ state: "visible" })
           await page.getByRole("radio", { name: "All agents" }).focus()
           await page.keyboard.press("ArrowRight")
           await page.keyboard.press("ArrowRight")
