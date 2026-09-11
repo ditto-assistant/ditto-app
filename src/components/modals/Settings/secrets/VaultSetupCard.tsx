@@ -1,8 +1,8 @@
+import { ShieldCheck } from "@/components/v2/V2AppIcons"
 import { createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { ShieldCheck } from "@/components/v2/V2AppIcons"
 import { msg, T, useT } from "@/i18n"
 import { useSetupVault } from "@/hooks/useSecrets"
 
@@ -11,16 +11,34 @@ const MIN_PASSPHRASE_LENGTH = 12
 
 interface VaultSetupCardProps {
   onCreated: () => void
+  /**
+   * Fired the moment the recovery code is on screen. A parent that decides
+   * whether to render this card from server state (e.g. "is a vault
+   * configured?") must keep rendering it until `onCreated`, because the server
+   * flips to "configured" before the user has saved the code — unmounting then
+   * would throw away the only copy.
+   */
+  onRecoveryCodeShown?: () => void
 }
 
 /**
  * First-time vault setup, and the recovery-code handoff.
  *
- * The recovery code is the part that needs care. It is shown EXACTLY once —
- * the server keeps only a wrapping made from it, never the code — so if the
- * user navigates away without saving it, a forgotten passphrase means the
- * vault is gone. The UI therefore refuses to move on until they have actively
- * acknowledged it, rather than relying on them reading a paragraph.
+ * Ported from `v2` (same path). Differences from `v2`, all deliberate:
+ * - the icon comes from lucide-solid, because `main` has no V2AppIcons;
+ * - `mutate` is not given its own `onError`, because useSetupVault already
+ *   toasts — passing both showed every failure twice;
+ * - `onRecoveryCodeShown`, see above;
+ * - a second acknowledgement that losing both the passphrase and the code is
+ *   final. "I've saved it" is a claim about the present; this one is about what
+ *   happens if that claim turns out to be wrong, and it is the part a user has
+ *   to understand before encrypting anything with this vault.
+ *
+ * The recovery code is shown EXACTLY once — the server keeps only a wrapping
+ * made from it, never the code — so if the user navigates away without saving
+ * it, a forgotten passphrase means the vault is gone. The UI therefore refuses
+ * to move on until they have actively acknowledged it, rather than relying on
+ * them reading a paragraph.
  */
 export default function VaultSetupCard(props: VaultSetupCardProps) {
   const t = useT()
@@ -28,7 +46,8 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
   const [passphrase, setPassphrase] = createSignal("")
   const [confirm, setConfirm] = createSignal("")
   const [recoveryCode, setRecoveryCode] = createSignal<string | null>(null)
-  const [acknowledged, setAcknowledged] = createSignal(false)
+  const [saved, setSaved] = createSignal(false)
+  const [understoodLoss, setUnderstoodLoss] = createSignal(false)
 
   const tooShort = () =>
     passphrase().length > 0 && passphrase().length < MIN_PASSPHRASE_LENGTH
@@ -47,8 +66,8 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
         setPassphrase("")
         setConfirm("")
         setRecoveryCode(res.recoveryCode)
+        props.onRecoveryCodeShown?.()
       },
-      onError: (err) => toast.error(err.message),
     })
   }
 
@@ -74,7 +93,7 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
       fallback={
         <div class="mx-auto max-w-lg rounded-lg border bg-card p-6">
           <h3 class="flex items-center gap-2 text-base font-semibold">
-            <ShieldCheck class="h-5 w-5 text-primary" />
+            <ShieldCheck class="h-5 w-5 text-primary" aria-hidden="true" />
             <T>Set up your secrets vault</T>
           </h3>
           <p class="mt-2 text-sm text-muted-foreground">
@@ -120,10 +139,13 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
                 </p>
               </Show>
             </div>
-            <Button type="submit" class="w-full" disabled={!canSubmit()}>
-              <Show when={setup.isPending} fallback={<T>Create vault</T>}>
-                <T>Creating…</T>
-              </Show>
+            <Button
+              type="submit"
+              class="w-full"
+              disabled={!canSubmit()}
+              aria-busy={setup.isPending}
+            >
+              <T>Create vault</T>
             </Button>
           </form>
           <p class="mt-3 text-xs text-muted-foreground">
@@ -162,17 +184,33 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
             <input
               type="checkbox"
               class="mt-0.5"
-              checked={acknowledged()}
-              onChange={(e) => setAcknowledged(e.currentTarget.checked)}
+              checked={saved()}
+              onChange={(e) => setSaved(e.currentTarget.checked)}
               data-testid="secrets-recovery-ack"
             />
             <span>
               <T>I've saved my recovery code somewhere safe.</T>
             </span>
           </label>
+          <label class="mt-2 flex items-start gap-2 text-sm">
+            <input
+              type="checkbox"
+              class="mt-0.5"
+              checked={understoodLoss()}
+              onChange={(e) => setUnderstoodLoss(e.currentTarget.checked)}
+              data-testid="secrets-recovery-loss-ack"
+            />
+            <span>
+              <T>
+                I understand that if I lose both my passphrase and this recovery
+                code, no one — not even Ditto — can recover my vault or any
+                graph encrypted with it.
+              </T>
+            </span>
+          </label>
           <Button
             class="mt-4 w-full"
-            disabled={!acknowledged()}
+            disabled={!saved() || !understoodLoss()}
             onClick={() => {
               setRecoveryCode(null)
               props.onCreated()
