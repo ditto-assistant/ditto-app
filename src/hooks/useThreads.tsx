@@ -317,14 +317,36 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   // `sessions()` is consumed by always-mounted chrome such as TopBar. Do not
   // read the Solid Query resource there: a successful read registers the
   // app-root Suspense boundary, then a later sessions reset can remount the
-  // whole Settings shell. `dataUpdatedAt` keeps this cache projection reactive
-  // without touching the resource accessor. The cache's normal query lifecycle
-  // owns retention, and the exact uid + graph key prevents scope bleed.
+  // whole Settings shell. Subscribe to cache mutations instead: timestamps can
+  // collide when two updates land in the same millisecond. The exact uid +
+  // graph key keeps unrelated accounts and graphs out of this projection.
+  const [sessionsCacheVersion, setSessionsCacheVersion] = createSignal(0)
+  const unsubscribeSessionsCache = queryClient
+    .getQueryCache()
+    .subscribe((event) => {
+      if (event.type !== "updated" && event.type !== "removed") return
+      const key = event.query.queryKey
+      if (
+        key.length === 3 &&
+        key[0] === "sessions" &&
+        key[1] === activeKgID() &&
+        key[2] === user()?.uid
+      ) {
+        setSessionsCacheVersion((version) => version + 1)
+      }
+    })
+  onCleanup(unsubscribeSessionsCache)
+  let settledSessionScope = ""
+  let settledSessions: Session[] = []
   const sortedSessions = createMemo(() => {
     const uid = user()?.uid
     const kgID = activeKgID()
-    void sessionsQuery.dataUpdatedAt
-
+    void sessionsCacheVersion()
+    const scope = JSON.stringify([uid, kgID, accountScopedStateVersion()])
+    if (scope !== settledSessionScope) {
+      settledSessionScope = scope
+      settledSessions = []
+    }
     if (!uid || kgID === undefined) return []
 
     const cached = queryClient.getQueryData<InfiniteData<SessionList>>([
@@ -332,7 +354,14 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       kgID,
       uid,
     ])
-    if (!cached) return []
+    if (!cached) {
+      // Query reset clears data before Solid Query publishes its pending flag.
+      // Keep this scope's settled rows until the replacement result arrives.
+      const state = queryClient.getQueryState(["sessions", kgID, uid])
+      if (state?.status === "pending") return settledSessions
+      settledSessions = []
+      return settledSessions
+    }
 
     const seen = new Set<string>()
     const sessions: Session[] = []
@@ -348,6 +377,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         Number(b.pinned) - Number(a.pinned) ||
         new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
     )
+    settledSessions = sessions
     return sessions
   })
 
