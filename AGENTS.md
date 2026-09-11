@@ -433,6 +433,148 @@ source anchors and detectors rather than skipping them.
 - **No destructuring**: Query results are proxies. Access properties directly on the query object (`query.data`, not `const { data } = query`).
 - See `.claude/skills/solidjs-patterns/solid-query.md` for full patterns.
 
+### A guard fixes reading undefined data — it does NOT fix ancestor suspension
+
+These are two different failure modes and the fix for one does not address the
+other. Conflating them is a documented trap: an afternoon was spent applying
+guards and `untrack` to memos that were never the problem.
+
+**Mode 1 — reading undefined data.** An unguarded `.data` read on a pending
+query. This is the #1845 cascade described above, and an `isPending` /
+`isSuccess` guard genuinely fixes it.
+
+**Mode 2 — ancestor suspension by subscription.** Two independent reasons the
+guarded read is not enough here, the first of which needs no argument because
+it is already documented in the code:
+
+1. **The flag can be stale.** `useThreads.tsx:358`: _"Query reset clears data
+   before Solid Query publishes its pending flag."_ On a reset the query's own
+   `isPending` is still `false` while `.data` is already gone, so the guard is
+   not merely insufficient — it is **wrong about availability** at exactly the
+   moment it matters. That is why the reference implementation reads the status
+   from the cache too, not from the query.
+2. **The derivation is subscribed to the resource.** A transition re-runs it and
+   registers the nearest `<Suspense>` **whichever branch the guard takes**. The
+   guard is not the problem; touching the resource at all is.
+
+Symptom: a query reset or an `invalidateQueries` detaches a whole subtree —
+Solid's `insertExpression` replaces the boundary's child with the fallback — so
+scroll position, focus and unsaved drafts are lost, with every captured node
+re-attached by the time a `MutationObserver` callback runs.
+
+For Mode 2, read the cache directly and never touch the query proxy:
+
+```ts
+// ✅ Cannot suspend: getQueryData/getQueryState never touch the resource.
+const cached = queryClient.getQueryData<InfiniteData<SessionList>>([
+  "sessions",
+  kgID,
+  uid,
+])
+if (!cached) {
+  // A reset clears data BEFORE Solid Query publishes its pending flag, so the
+  // query's own isPending is stale here — read the status from the cache too.
+  const state = queryClient.getQueryState(["sessions", kgID, uid])
+  if (state?.status === "pending") return settledSessions
+}
+```
+
+`useThreads.tsx:352` is the reference implementation, and the invariant is
+enforced: the `ancestor-suspense-subscription` mutation in
+`scripts/tests/ui-stability-mutations.ts` rewrites that `getQueryData` call
+into `sessionsQuery.isPending ? undefined : sessionsQuery.data` — the exact
+form this file prescribes above — and
+`useThreads.test.tsx` then fails with the parent rendering "Suspended". So the
+guarded read is _proven_ insufficient for Mode 2 by a test in this repo.
+
+**`untrack` DOES prevent the registration — read the source, not the symptom.**
+`createResource`'s `read()` (`solid-js/dist/dev.js:337`) registers with a
+boundary only under three conditions:
+
+```js
+const c = SuspenseContext && useContext(SuspenseContext),
+  v = value()
+if (Listener && !Listener.user && c) {
+  createComputed(() => {
+    track()
+    if (pr) {
+      c.increment()
+      contexts.add(c)
+    }
+  })
+}
+return v
+```
+
+`untrack` sets `Listener = null` for the duration of its callback, so
+`untrack(() => query.data)` returns the identical `v` **and** takes that branch
+false: no `increment()`, no entry in the resource's `contexts` set, no
+suspension — whether or not the resource is resolved. It is therefore a genuine
+remedy, not a partial one, and it is what a6d18d35 relied on.
+
+Two consequences worth knowing. `!Listener.user` means a registration can never
+originate in a `createEffect` (`createComputation` sets `user = true` for those,
+`:246`), which is the mechanism behind the effects-never-suspend rule above.
+And the registration lives in `contexts`, a closure `Set` on the _resource_ —
+nothing is written to the owner, so owner-walking (`getOwner`, `owner.suspense`)
+cannot attribute a registration to a boundary. `owner.suspense` is assigned only
+in `createEffect` (`:241`) and `createReaction` (`:249`), never in `createMemo`,
+so it is empty for exactly the scopes that register.
+
+Its one real cost is that `untrack` also drops the reactive dependency, so the
+scope stops re-running when that data changes — which is why `dataUpdatedAt` is
+read alongside it in the pattern above.
+
+An earlier revision of this section claimed `untrack` "does not prevent a
+suspend if the memo re-runs while the resource is unresolved". That was wrong.
+Two `untrack`-based fixes were measured as no-ops for an unrelated reason — the
+sites they changed were not the registrant, which later cache-read conversions
+confirmed independently — and the no-op result was mistakenly attributed to the
+mechanism rather than to the choice of site.
+
+**Do not let this distinction distract you from the unguarded form.** The two
+modes above are both about _guarded_ reads, and an investigation that internalises
+"guards are insufficient" can spend a long time auditing guards while the actual
+registrant has no guard at all. `(query.data ?? [])` and `query.data?.x` are the
+same hazard as an unguarded read — the coalesce or the optional chain runs
+_after_ the `.data` access has already suspended, exactly as the `fallback` note
+above says. A real instance: `SendMessage`'s `chatApps` memo read
+`(connections.data ?? [])` on the render path, and because `SendMessage` is
+created as JSX in a prop its owner is the **creating** scope, so the composer's
+own `<Suspense>` was not its nearest boundary and the suspension reached the
+shell. When hunting a suspension, grep for `.data` first and only then ask what
+guards it.
+
+**Prefer seeding the query over fixing each call site.** `initialData` with
+`initialDataUpdatedAt: 0` makes `state.data` never-undefined, so **no** consumer
+— present or future — can reach the suspending branch, and `updatedAt: 0` keeps
+a real fetch mandatory. `useCompanyMembers` and `useConnectorConnections` both do
+this. A call-site `getQueryData` fix also works, but it only protects that one
+reader and it couples the fix to whatever a test suite mocks.
+
+**`getQueryData` is equivalent to `.data` across this codebase**, which is what
+makes it safe to substitute: `useDittoQuery` applies `transform` _inside_
+`queryFn` (`useDittoQuery.ts:220`), so the cache stores the transformed value,
+and the file uses no `select`. If either ever changes, cache reads and `.data`
+diverge silently — the value shape differs while the key stays correct, so no
+key-mismatch check would catch it.
+
+**Rule of thumb:** inside a component whose nearest boundary wraps
+always-mounted chrome — the shell `<Suspense>` at `V2Shell.tsx:740`, or the
+app-wide one — a guarded `.data` read is not enough. Any of three remedies
+works, in rough order of blast radius:
+
+1. **Seed the query** (`initialData` + `initialDataUpdatedAt: 0`) — protects
+   every consumer, present and future, and cannot be undone by a later reader.
+2. **`untrack(() => query.data)` with `void query.dataUpdatedAt`** — protects
+   that one read, preserves the exact value, and is the least invasive.
+3. **`getQueryData`/`getQueryState`** — also protects one read, but substitutes
+   the _value_, so it diverges wherever `placeholderData` is used (never
+   written to the cache) or where a reactive key changes before an observer
+   writes `initialData`. Prefer (2) unless you specifically want the cache.
+
+Reserve plain guards for reads whose blast radius is a single surface.
+
 ### Guard at the source: derived accessors are the worst landmine
 
 A hook that returns a **derived accessor reading `.data`** (e.g. `const status = () => q.data ?? EMPTY`, or `syncedAt: () => q.data?.syncedAt ?? 0`) suspends at the **consumer's** call site, inheriting whatever boundary the consumer sits under. The consumer can't see the hazard. **Fix it once, inside the hook**, so every consumer is safe:
