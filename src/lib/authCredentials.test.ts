@@ -480,8 +480,23 @@ describe("createPassword", () => {
   })
 
   it("refreshes the user and token so the route guard sees the new providers", async () => {
+    // Order matters: the gate is evaluated from the RELOADED user, so a reload
+    // after the check (or none at all) would judge the pre-link providers.
+    const order: string[] = []
     const user = signIn({ providers: ["google.com"] })
+    mocks.linkWithCredential.mockImplementation(async () => {
+      order.push("link")
+      return {}
+    })
+    user.reload.mockImplementation(async () => void order.push("reload"))
+    user.getIdToken.mockImplementation(async (force?: boolean) => {
+      order.push(force ? "getIdToken(force)" : "getIdToken")
+      return "token"
+    })
+
     await createPassword("new-password", withGoogle)
+
+    expect(order).toEqual(["link", "reload", "getIdToken(force)"])
     expect(user.reload).toHaveBeenCalledOnce()
     expect(user.getIdToken).toHaveBeenCalledWith(true)
   })

@@ -44,8 +44,15 @@ function isContinueURIError(error: unknown): boolean {
  *
  * Omitting the settings is valid and makes Firebase complete the action on its
  * own hosted handler, which is always on an authorized domain. This keeps an
- * origin that nobody authorized — a bare `127.0.0.1`, a new custom domain —
- * from failing the send outright instead of just losing the return trip.
+ * origin that nobody authorized from failing the send outright instead of just
+ * losing the return trip.
+ *
+ * `127.0.0.1` is the concrete case, measured against the live project:
+ * `localhost` is in `authorizedDomains` and `127.0.0.1` is not, so a dev server
+ * reached by IP gets `UNAUTHORIZED_DOMAIN` from Identity Toolkit — which the
+ * SDK's own table maps to `auth/unauthorized-continue-uri`, the code retried
+ * below. Verified 2026-09-11 by sending a PASSWORD_RESET oobCode with each
+ * origin: the IP was refused 400, `localhost` accepted.
  */
 export async function withActionCodeSettingsFallback<T>(
   send: (settings?: ActionCodeSettings) => Promise<T>
