@@ -7,7 +7,7 @@
  * defaults the composer to Ditto with the Thread toggle disabled-with-hint.
  */
 
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
@@ -17,6 +17,7 @@ import {
   resetConnectorTyping,
 } from "@/lib/connectorTyping"
 import V2ConnectorChatSurface, {
+  ConnectorAttachmentView,
   V2ConnectorChatSkeleton,
 } from "./V2ConnectorChatSurface"
 
@@ -238,6 +239,161 @@ beforeEach(() => {
 })
 
 describe("V2ConnectorChatSurface attachments", () => {
+  it("keeps an undecodable optimistic attachment downloadable", async () => {
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {})
+    const view = render(() => (
+      <ConnectorAttachmentView
+        attachment={{
+          type: "image",
+          name: "photo.heic",
+          url: "blob:optimistic",
+        }}
+      />
+    ))
+    fireEvent.error(await screen.findByRole("img", { name: "photo.heic" }))
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Download attachment: photo.heic",
+      })
+    )
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1))
+    expect(mocks.attachmentFetch).not.toHaveBeenCalled()
+    view.unmount()
+    click.mockRestore()
+  })
+
+  it("revokes the old fetched blob and loads a refreshed URL", async () => {
+    vi.spyOn(URL, "createObjectURL")
+      .mockReturnValueOnce("blob:old")
+      .mockReturnValueOnce("blob:new")
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+    const [url, setURL] = createSignal("/api/old")
+    const view = render(() => (
+      <ConnectorAttachmentView
+        attachment={{ type: "image", name: "photo.png", url: url() }}
+      />
+    ))
+    expect(
+      (await screen.findByRole("img", { name: "photo.png" })).getAttribute(
+        "src"
+      )
+    ).toBe("blob:old")
+    setURL("/api/new")
+    await waitFor(() =>
+      expect(
+        screen.getByRole("img", { name: "photo.png" }).getAttribute("src")
+      ).toBe("blob:new")
+    )
+    expect(revoke).toHaveBeenCalledWith("blob:old")
+    view.unmount()
+    expect(revoke).toHaveBeenCalledWith("blob:new")
+    vi.restoreAllMocks()
+  })
+
+  it.each([
+    ["image", "photo.heic"],
+    ["image", "scan.tiff"],
+    ["video", "movie.mkv"],
+    ["audio", "recording.flac"],
+  ] as const)(
+    "downloads undecodable %s files (%s) without fetching again",
+    async (type, name) => {
+      vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:original-file")
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(() => {})
+      const view = render(() => (
+        <ConnectorAttachmentView
+          attachment={{ type, name, url: "/api/attachment" }}
+        />
+      ))
+      await waitFor(() =>
+        expect(view.container.querySelector("img, video, audio")).toBeTruthy()
+      )
+      fireEvent.error(view.container.querySelector("img, video, audio")!)
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: `Download attachment: ${name}`,
+        })
+      )
+      await waitFor(() => expect(click).toHaveBeenCalledTimes(1))
+      const anchor = click.mock.instances[0] as HTMLAnchorElement
+      expect(anchor.download).toBe(name)
+      expect(anchor.href).toBe("blob:original-file")
+      expect(mocks.attachmentFetch).toHaveBeenCalledTimes(1)
+      view.unmount()
+      vi.restoreAllMocks()
+    }
+  )
+
+  it.each([
+    "report.pdf",
+    "sheet.xlsx",
+    "document.docx",
+    "slides.pptx",
+    "archive.zip",
+    "source.rs",
+    "unknown.custom",
+  ])("downloads %s as an ordinary file", async (name) => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:document")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {})
+    const view = render(() => (
+      <ConnectorAttachmentView
+        attachment={{ type: "file", name, url: "/api/document" }}
+      />
+    ))
+    expect(mocks.attachmentFetch).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name }))
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1))
+    expect((click.mock.instances[0] as HTMLAnchorElement).download).toBe(name)
+    view.unmount()
+    vi.restoreAllMocks()
+  })
+
+  it("discards an old request when reconciliation replaces the attachment URL", async () => {
+    const create = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:current")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {})
+    let finishOld!: (value: unknown) => void
+    mocks.attachmentFetch.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishOld = resolve
+        })
+    )
+    const [url, setURL] = createSignal("/api/old")
+    const view = render(() => (
+      <ConnectorAttachmentView
+        attachment={{ type: "image", name: "photo.png", url: url() }}
+      />
+    ))
+    await waitFor(() => expect(mocks.attachmentFetch).toHaveBeenCalledTimes(1))
+    const oldSignal = mocks.attachmentFetch.mock.calls[0][1] as AbortSignal
+    setURL("/api/new")
+    expect(
+      (await screen.findByRole("img", { name: "photo.png" })).getAttribute(
+        "src"
+      )
+    ).toBe("blob:current")
+    expect(oldSignal.aborted).toBe(true)
+    finishOld({ ok: new Blob(["old"]) })
+    await Promise.resolve()
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(mocks.attachmentFetch).toHaveBeenLastCalledWith(
+      "/api/new",
+      expect.any(AbortSignal)
+    )
+    view.unmount()
+    vi.restoreAllMocks()
+  })
+
   it("loads authenticated Telegram images and renders the actual media", async () => {
     const createObjectURL = vi
       .spyOn(URL, "createObjectURL")

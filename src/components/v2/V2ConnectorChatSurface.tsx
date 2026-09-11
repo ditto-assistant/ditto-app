@@ -262,9 +262,10 @@ type AttachmentLoadState = "idle" | "loading" | "ready" | "error"
  * default rendering of that is the browser's broken-image icon with the
  * filename beside it — which is what Slack attachments looked like in a Ditto
  * thread. Whatever the cause, media that fails to load becomes the same
- * retryable "unavailable" chip as a failed fetch.
+ * retryable "unavailable" chip as a failed fetch. Successfully fetched bytes
+ * remain downloadable even when the browser cannot decode their format.
  */
-const ConnectorAttachmentView: Component<{
+export const ConnectorAttachmentView: Component<{
   attachment: ConnectorAttachment
 }> = (props) => {
   const t = useT()
@@ -302,12 +303,15 @@ const ConnectorAttachmentView: Component<{
     if (state() === "loading") return ""
     controller?.abort()
     controller = new AbortController()
+    const request = controller
     setState("loading")
     setError("")
     const result = await fetchConnectorAttachment(
       props.attachment.url,
-      controller.signal
+      request.signal
     )
+    // A reconciled message may replace the URL while this request is pending.
+    if (request.signal.aborted || controller !== request) return ""
     if (result.err) {
       if (result.err.name !== "AbortError") {
         setError(result.err.message)
@@ -355,28 +359,40 @@ const ConnectorAttachmentView: Component<{
     anchor.click()
   }
 
-  onMount(() => {
-    if (props.attachment.type === "file") return
-    if (!isAuthenticated()) {
-      void load()
-      return
-    }
-    if (typeof IntersectionObserver === "undefined") {
-      void load()
-      return
-    }
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          observer.disconnect()
+  createEffect(
+    on(
+      () => [props.attachment.url, props.attachment.type] as const,
+      () => {
+        controller?.abort()
+        controller = undefined
+        if (objectURL) URL.revokeObjectURL(objectURL)
+        objectURL = ""
+        setLocalURL("")
+        setState("idle")
+        setError("")
+        if (props.attachment.type === "file") return
+        if (!isAuthenticated()) {
           void load()
+          return
         }
-      },
-      { rootMargin: "240px" }
+        if (typeof IntersectionObserver === "undefined") {
+          void load()
+          return
+        }
+        const observer = new IntersectionObserver(
+          (entries) => {
+            if (entries.some((entry) => entry.isIntersecting)) {
+              observer.disconnect()
+              void load()
+            }
+          },
+          { rootMargin: "240px" }
+        )
+        if (root) observer.observe(root)
+        onCleanup(() => observer.disconnect())
+      }
     )
-    if (root) observer.observe(root)
-    onCleanup(() => observer.disconnect())
-  })
+  )
 
   onCleanup(() => {
     controller?.abort()
@@ -452,6 +468,19 @@ const ConnectorAttachmentView: Component<{
           </button>
         </Match>
         <Match when={state() === "error"}>
+          <Show when={localURL().startsWith("blob:")}>
+            <button
+              type="button"
+              class="v2-connector-attachment-chip"
+              onClick={() => void download()}
+              title={t(msg("Preview unavailable. Download the original file."))}
+            >
+              <AttachmentIcon type={props.attachment.type} />
+              <span>
+                {t(msg("Download attachment"))}: {label()}
+              </span>
+            </button>
+          </Show>
           <button
             type="button"
             class="v2-connector-attachment-state is-error"

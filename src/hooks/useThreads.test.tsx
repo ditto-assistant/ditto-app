@@ -173,20 +173,29 @@ describe("ThreadProvider", () => {
     )
   })
 
-  it("projects session titles from the scoped query cache", async () => {
+  it("projects session titles when cache updates share a timestamp", async () => {
     const first = makeSession("thread-1")
-    queryClient.setQueryData(["sessions", "", "user-1"], {
-      pages: [{ items: [first], nextCursor: "" }],
-      pageParams: [""],
-    })
+    const updatedAt = Date.now()
+    queryClient.setQueryData(
+      ["sessions", "", "user-1"],
+      {
+        pages: [{ items: [first], nextCursor: "" }],
+        pageParams: [""],
+      },
+      { updatedAt }
+    )
     const threads = renderThreadProvider()
 
     await waitFor(() => expect(threads().sessions()[0]?.title).toBe("Work"))
 
-    queryClient.setQueryData(["sessions", "", "user-1"], {
-      pages: [{ items: [{ ...first, title: "Growth" }], nextCursor: "" }],
-      pageParams: [""],
-    })
+    queryClient.setQueryData(
+      ["sessions", "", "user-1"],
+      {
+        pages: [{ items: [{ ...first, title: "Growth" }], nextCursor: "" }],
+        pageParams: [""],
+      },
+      { updatedAt }
+    )
     await waitFor(() => expect(threads().sessions()[0]?.title).toBe("Growth"))
   })
 
@@ -218,8 +227,40 @@ describe("ThreadProvider", () => {
 
     await waitFor(() => {
       expect(screen.queryByText("Suspended")).toBeNull()
-      expect(screen.getByText("No session")).toBeInTheDocument()
+      expect(screen.getByText("Work")).toBeInTheDocument()
     })
+    queryClient.setQueryData(["sessions", "", "user-1"], {
+      pages: [{ items: [], nextCursor: "" }],
+      pageParams: [""],
+    })
+    await waitFor(() =>
+      expect(screen.getByText("No session")).toBeInTheDocument()
+    )
+  })
+
+  it("drops retained reset rows when the graph or account scope changes", async () => {
+    const [graph, setGraph] = createSignal<string | undefined>("")
+    threadMocks.activeKgID.mockImplementation(graph)
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      () => new Promise(() => {})
+    )
+    queryClient.setQueryData(["sessions", "", "user-1"], {
+      pages: [{ items: [makeSession("thread-1")], nextCursor: "" }],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider()
+    expect(threads().sessions()).toHaveLength(1)
+    void queryClient.resetQueries({ queryKey: ["sessions", "", "user-1"] })
+    await waitFor(() => expect(threads().sessions()).toHaveLength(1))
+    setAccountScopedStateVersion(1)
+    await waitFor(() => expect(threads().sessions()).toHaveLength(0))
+    queryClient.setQueryData(["sessions", "", "user-1"], {
+      pages: [{ items: [makeSession("thread-1")], nextCursor: "" }],
+      pageParams: [""],
+    })
+    await waitFor(() => expect(threads().sessions()).toHaveLength(1))
+    setGraph("another-graph")
+    await waitFor(() => expect(threads().sessions()).toHaveLength(0))
   })
 
   it("clears selected and edited thread state when account-scoped state resets", async () => {
