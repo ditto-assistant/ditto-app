@@ -873,12 +873,38 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
       alias,
     ]
     const removals: number[] = []
+    // What was removed, not just that something was. A bare index cannot tell a
+    // real remount from a re-parent: CI reports removals [1,2,3] with every
+    // captured reference still connected and scroll, focus, search, draft and
+    // dialog geometry all preserved, which is either a wrapper being moved or a
+    // genuine remount that happened to preserve state. Those need opposite
+    // fixes, and the index alone cannot choose between them.
+    //
+    // `self` separates "the target itself was removed" from "an ancestor was".
+    // `reconnected` is read INSIDE the mutation callback, so it distinguishes a
+    // move (insert-before-remove, still connected) from a real detach.
+    const removalDetail: string[] = []
+    const describe = (node: Node) => {
+      const el = node instanceof Element ? node : null
+      if (!el) return node.nodeName
+      const cls =
+        typeof el.className === "string" && el.className.trim()
+          ? "." + el.className.trim().split(/\s+/).slice(0, 3).join(".")
+          : ""
+      return `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}${cls}`
+    }
     const scrolls = [element.scrollTop]
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations)
         for (const node of mutation.removedNodes)
           targets.forEach((target, index) => {
-            if (node === target || node.contains(target)) removals.push(index)
+            if (node === target || node.contains(target)) {
+              removals.push(index)
+              if (removalDetail.length < 8)
+                removalDetail.push(
+                  `${index}:${describe(node)}|self=${node === target}|reconnected=${target.isConnected}`
+                )
+            }
           })
     })
     const onScroll = () => scrolls.push(element.scrollTop)
@@ -902,6 +928,7 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
         dialogTop: rect.top,
         dialogHeight: rect.height,
         removals: [...removals],
+        removalDetail: [...removalDetail],
         scrolls: [...scrolls],
         query: query
           ? { status: query.status, fetchStatus: query.fetchStatus }
@@ -949,6 +976,7 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
               dialogTop: number
               dialogHeight: number
               removals: number[]
+              removalDetail: string[]
               scrolls: number[]
               query: { status: string; fetchStatus: string } | null
             }
@@ -5358,12 +5386,30 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
       ...element.querySelectorAll("[data-companies-probe]"),
     ]
     const removals: number[] = []
+    // See the apps-catalog probe: an index alone cannot separate a real remount
+    // from a re-parent, and this scenario fails in CI the same way.
+    const removalDetail: string[] = []
+    const describe = (node: Node) => {
+      const el = node instanceof Element ? node : null
+      if (!el) return node.nodeName
+      const cls =
+        typeof el.className === "string" && el.className.trim()
+          ? "." + el.className.trim().split(/\s+/).slice(0, 3).join(".")
+          : ""
+      return `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}${cls}`
+    }
     const scrolls = [element.scrollTop]
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations)
         for (const node of mutation.removedNodes)
           targets.forEach((target, index) => {
-            if (node === target || node.contains(target)) removals.push(index)
+            if (node === target || node.contains(target)) {
+              removals.push(index)
+              if (removalDetail.length < 8)
+                removalDetail.push(
+                  `${index}:${describe(node)}|self=${node === target}|reconnected=${target.isConnected}`
+                )
+            }
           })
     })
     const onScroll = () => scrolls.push(element.scrollTop)
@@ -5376,6 +5422,7 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
       focused: document.activeElement === input,
       draft: input.value,
       removals: [...removals],
+      removalDetail: [...removalDetail],
       scrolls: [...scrolls],
     })
     ;(window as Window & { __companiesProbe?: unknown }).__companiesProbe = {
