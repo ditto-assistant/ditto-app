@@ -5,23 +5,26 @@ import { Result } from "@/types/common"
 /**
  * Memory content encryption (backend roadmap 2026-09-memory-encryption).
  *
- * A graph is enrolled once, and then has three INDEPENDENT dimensions, each
- * with a cost the user is meant to see before choosing it:
+ * A graph is enrolled once, and then has independent dimensions, each with a
+ * cost the user is meant to see before choosing it:
  *
- *   tier              standard | sealed      — sealed drops the server wrapping,
- *                                              so every unattended surface goes dark
  *   subjectTextMode   plaintext | encrypted  — seals the concept layer, costs
  *                                              indexed substring search over it
  *   embeddingMode     plaintext | encrypted  — seals the vectors, costs
  *                                              approximate nearest-neighbour search
  *
- * They are separate on purpose: enrolment protects the corpus, and each of the
- * other three trades a capability for a narrower threat model. Presenting them
- * as one switch would make a user accept costs they did not ask for.
+ * Enrolment and both modes are ONE-WAY from the app: the backend has no user
+ * un-enrol route and refuses to turn either mode back off (`mode_irreversible`).
+ *
+ * `tier` also exists. "sealed" is enforced as a POLICY check — the server keeps
+ * the wrapping it needs to decrypt and refuses to use it unless the owner is
+ * signed in and unlocked — and it is no longer offered: the backend refuses new
+ * seals (`sealed_tier_unavailable`, `sealedTierAvailable` is always false). The
+ * client still has to render a graph that is already sealed, and let its owner
+ * unseal it.
  */
 
-/** One capability sealing a graph turns off. The backend derives this list and
- * a CI check keeps it complete, so it is rendered rather than hardcoded here. */
+/** One capability sealing a graph turns off. Rendered, never hardcoded. */
 export const SealedTierConsequenceSchema = z.object({
   id: z.string(),
   capability: z.string(),
@@ -29,34 +32,105 @@ export const SealedTierConsequenceSchema = z.object({
 })
 export type SealedTierConsequence = z.infer<typeof SealedTierConsequenceSchema>
 
+export const EncryptionTierSchema = z.enum(["standard", "sealed"])
+export const EncryptionModeSchema = z.enum(["plaintext", "encrypted"])
+/** `decrypting` is an operator un-enrol in progress (there is no user route). */
+export const BackfillStateSchema = z.enum([
+  "",
+  "pending",
+  "running",
+  "done",
+  "failed",
+  "decrypting",
+])
+export type BackfillState = z.infer<typeof BackfillStateSchema>
+
+/**
+ * Why `canEnrol` is false. Kept a string rather than an enum on purpose: the
+ * gate is `canEnrol`, and a reason code this client does not know yet should
+ * still render the read-only block (with generic copy) rather than turn the
+ * whole panel into an error. Every code the contract names has specific copy.
+ */
+export const ENROL_BLOCKED_REASONS = [
+  "not_owner",
+  "company_graph",
+  "shared_graph",
+  "feature_disabled",
+  "vault_not_configured",
+  "unattended_unavailable",
+  "already_enrolled",
+] as const
+export type EnrolBlockedReason = (typeof ENROL_BLOCKED_REASONS)[number]
+
+/**
+ * The GET/POST response, parsed STRICTLY.
+ *
+ * Every field the panel decides on is required and every state field is an
+ * enum. An earlier version defaulted each field to its unencrypted value, so
+ * `{}` — a proxy error page, a wrong-route mock, a renamed key — parsed as
+ * "Not encrypted" and rendered a live "Turn on encryption" button. A shape this
+ * client does not understand now fails validation, and the panel renders the
+ * failure as an error, which is the one honest answer.
+ */
 export const GraphEncryptionSchema = z.object({
-  kgID: z.string().optional().default(""),
-  enrolled: z.boolean().optional().default(false),
-  tier: z.string().optional().default("standard"),
-  subjectTextMode: z.string().optional().default("plaintext"),
-  embeddingMode: z.string().optional().default("plaintext"),
-  /** pending | running | done | failed — "encrypted" is not one moment for a
-   * graph that already has memories in it. */
-  backfillState: z.string().optional().default(""),
-  backfillError: z.string().optional().default(""),
-  /** What encryption does NOT cover. Empty now that every derived sink is
-   * converted, and rendered whenever it is not: the backend adds an entry in
-   * the same change that opens a gap. */
+  kgId: z.string(),
+  enrolled: z.boolean(),
+  tier: EncryptionTierSchema,
+  subjectTextMode: EncryptionModeSchema,
+  embeddingMode: EncryptionModeSchema,
+  backfillState: BackfillStateSchema,
+  /** User-safe text explaining a `failed` backfill. */
+  backfillError: z.string(),
+  /** Above this many memories an encrypted-embedding graph loses vector search
+   * entirely. Positive by contract; a 0 would make every warning a lie. */
+  exhaustiveRescoreCap: z.number().int().positive(),
+  /** memory_pairs in this graph, compared against the cap. */
+  memoryCount: z.number().int().nonnegative(),
+  /** Memories not yet converted while enrolled; 0 otherwise. */
+  unencryptedMemories: z.number().int().nonnegative(),
+  /** Whether the CALLER has a secrets vault. */
+  vaultConfigured: z.boolean(),
+  /** Whether the caller could enrol this graph right now. */
+  canEnrol: z.boolean(),
+  /** "" when `canEnrol`; otherwise one of ENROL_BLOCKED_REASONS. */
+  enrolBlockedReason: z.string(),
+  /** Whether the caller may change this graph's settings (owner, enrolled). */
+  canManage: z.boolean(),
+  /** Always false today. The client never offers sealing when false. */
+  sealedTierAvailable: z.boolean(),
+  lexicalSearchDisabled: z.boolean(),
+  /** What encryption does NOT cover. Empty today; rendered whenever it is not. */
   notYetProtected: z.array(z.string()).nullish(),
-  lexicalSearchDisabled: z.boolean().optional().default(false),
+  /** Empty while sealing is not offered; used only to name what an unseal
+   * turns back on, when the server still sends it. */
   sealedTierConsequences: z.array(SealedTierConsequenceSchema).nullish(),
-  /** Above this many memories a sealed-embedding graph loses vector search
-   * entirely, so the warning can be specific rather than general. */
-  exhaustiveRescoreCap: z.number().optional().default(0),
 })
 export type GraphEncryption = z.infer<typeof GraphEncryptionSchema>
+
+/** States in which the server is still converting, so the client polls. */
+export function isEncryptionInFlight(state: BackfillState): boolean {
+  return state === "pending" || state === "running" || state === "decrypting"
+}
+
+/** How often to re-read state while the server is converting memories. */
+export const ENCRYPTION_POLL_MS = 3000
+
+/** The query's refetchInterval: poll only while the state moves on its own. */
+export function encryptionPollInterval(
+  data: GraphEncryption | undefined
+): number | false {
+  return data && isEncryptionInFlight(data.backfillState)
+    ? ENCRYPTION_POLL_MS
+    : false
+}
 
 const encryptionPath = (kgID: string) =>
   `/api/v5/graphs/${encodeURIComponent(kgID)}/encryption`
 
 /** Enrol a graph. The passphrase is not merely authorization: the graph's key is
  * wrapped under a key derived from the owner's DEK, and only the passphrase path
- * produces a DEK that is provably theirs. */
+ * produces a DEK that is provably theirs. No `tier` is sent: anything but the
+ * default is refused. */
 export function enrolGraphEncryption(
   kgID: string,
   passphrase: string
@@ -88,22 +162,17 @@ export function setGraphEmbeddingEncryption(
 }
 
 /**
- * Move a graph between the standard and sealed tiers.
+ * Move a sealed graph back to the standard tier.
  *
- * Sealing requires every consequence id, and that is not ceremony: the backend
- * refuses the request otherwise. A boolean "confirm" would be satisfied by a
- * client that never rendered the list, so passing the ids is what makes "the
- * user was shown what this turns off" true rather than assumed — and a NEW
- * consequence fails this call loudly instead of sealing a graph whose owner was
- * told something incomplete.
+ * The only tier change this client makes. Sealing is not offered, so the type
+ * does not allow asking for it; the backend needs no acknowledgement to unseal
+ * because it restores capability rather than removing it.
  */
-export function setGraphEncryptionTier(
-  kgID: string,
-  tier: "standard" | "sealed",
-  acknowledgedConsequences: string[]
+export function unsealGraphEncryption(
+  kgID: string
 ): Promise<Result<GraphEncryption>> {
   return fetchDittoAPI(`${encryptionPath(kgID)}/tier`, GraphEncryptionSchema, {
     method: "POST",
-    body: { tier, acknowledgedConsequences },
+    body: { tier: "standard", acknowledgedConsequences: [] },
   })
 }

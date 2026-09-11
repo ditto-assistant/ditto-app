@@ -1,173 +1,543 @@
 /// <reference lib="dom" />
-import { cleanup, render, screen } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { GraphEncryption } from "@/api/memoryEncryption"
 import { GraphEncryptionPanel } from "./GraphEncryptionPanel"
 
+type ConfirmConfig = {
+  title: string
+  content: unknown
+  confirmLabel?: string
+  onConfirm?: () => void
+}
+
+// Reactive, so a test can change what the server reports while mounted.
+const [serverState, setServerState] = createSignal<GraphEncryption | null>(null)
+
 const mocks = vi.hoisted(() => ({
-  state: null as GraphEncryption | null,
   isError: false,
-  setTier: vi.fn(),
+  pending: false,
+  enrol: vi.fn(),
+  sealSubjects: vi.fn(),
+  sealEmbeddings: vi.fn(),
+  unseal: vi.fn(),
+  invalidate: vi.fn(),
+  confirm: vi.fn(),
+  setupVault: vi.fn(),
 }))
 
 vi.mock("@/hooks/useMemoryEncryption", () => ({
   useGraphEncryption: () => ({
     get isSuccess() {
-      return mocks.state !== null
+      return serverState() !== null
     },
     get isError() {
       return mocks.isError
     },
     get data() {
-      return mocks.state ?? undefined
+      return serverState() ?? undefined
+    },
+    refetch: vi.fn(),
+  }),
+  useEnrolGraphEncryption: () => ({ mutate: mocks.enrol, isPending: false }),
+  useSealSubjectText: () => ({
+    mutate: mocks.sealSubjects,
+    get isPending() {
+      return mocks.pending
     },
   }),
-  useEnrolGraphEncryption: () => ({ mutate: vi.fn(), isPending: false }),
-  useSealSubjectText: () => ({ mutate: vi.fn(), isPending: false }),
-  useSealEmbeddings: () => ({ mutate: vi.fn(), isPending: false }),
-  useSetEncryptionTier: () => ({ mutate: mocks.setTier, isPending: false }),
+  useSealEmbeddings: () => ({ mutate: mocks.sealEmbeddings, isPending: false }),
+  useUnsealGraph: () => ({ mutate: mocks.unseal, isPending: false }),
+  useInvalidateGraphEncryption: () => mocks.invalidate,
 }))
 
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: mocks.confirm }),
+}))
+
+vi.mock("@/hooks/useSecrets", () => ({
+  useSetupVault: () => ({ mutate: mocks.setupVault, isPending: false }),
+}))
+
+const KG = "app_1_u1"
+
+/** An enrolled graph its owner manages, conversion finished. */
 function graph(overrides: Partial<GraphEncryption> = {}): GraphEncryption {
   return {
-    kgID: "user_memories_u1",
+    kgId: KG,
     enrolled: true,
     tier: "standard",
     subjectTextMode: "plaintext",
     embeddingMode: "plaintext",
     backfillState: "done",
     backfillError: "",
-    notYetProtected: [],
-    lexicalSearchDisabled: true,
-    sealedTierConsequences: [
-      {
-        id: "a",
-        capability: "Ingest stops",
-        detail: "Telegram will not sync.",
-      },
-      { id: "b", capability: "Graph stops", detail: "No new concepts." },
-    ],
     exhaustiveRescoreCap: 10000,
+    memoryCount: 1200,
+    unencryptedMemories: 0,
+    vaultConfigured: true,
+    canEnrol: false,
+    enrolBlockedReason: "already_enrolled",
+    canManage: true,
+    sealedTierAvailable: false,
+    lexicalSearchDisabled: true,
+    notYetProtected: [],
+    sealedTierConsequences: [],
     ...overrides,
   }
 }
 
+/** A graph the caller could enrol right now. */
+function enrollable(overrides: Partial<GraphEncryption> = {}) {
+  return graph({
+    enrolled: false,
+    backfillState: "",
+    lexicalSearchDisabled: false,
+    canEnrol: true,
+    enrolBlockedReason: "",
+    canManage: false,
+    ...overrides,
+  })
+}
+
+function renderPanel(kg: () => string = () => KG) {
+  return render(() => <GraphEncryptionPanel kg={kg} />)
+}
+
+/** The value next to a status label, e.g. rowValue("Memories"). */
+function rowValue(label: string): string {
+  const dt = screen.getAllByText(label).find((el) => el.tagName === "DT")
+  return dt?.nextElementSibling?.textContent?.replace(/\s+/g, " ").trim() ?? ""
+}
+
+function lastConfirm(): ConfirmConfig {
+  const call = mocks.confirm.mock.calls.at(-1)
+  if (!call) throw new Error("no confirmation dialog was opened")
+  return call[0] as ConfirmConfig
+}
+
+function confirmText(): string {
+  const { content } = lastConfirm()
+  return typeof content === "string"
+    ? content
+    : ((content as HTMLElement).textContent ?? "")
+}
+
+function typePassphrase(value: string) {
+  fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+    target: { value },
+  })
+}
+
 afterEach(() => {
   cleanup()
-  mocks.state = null
+  setServerState(null)
   mocks.isError = false
-  mocks.setTier.mockReset()
+  mocks.pending = false
+  for (const fn of [
+    mocks.enrol,
+    mocks.sealSubjects,
+    mocks.sealEmbeddings,
+    mocks.unseal,
+    mocks.invalidate,
+    mocks.confirm,
+    mocks.setupVault,
+  ]) {
+    fn.mockReset()
+  }
 })
 
-describe("GraphEncryptionPanel", () => {
-  it("offers to turn encryption on, and names what it costs, before enrolling", () => {
-    mocks.state = graph({ enrolled: false })
-    render(() => <GraphEncryptionPanel kg={() => "user_memories_u1"} />)
+describe("GraphEncryptionPanel — enrolment", () => {
+  it("offers enrolment when the server says this caller can, and names the cost", () => {
+    setServerState(enrollable())
+    renderPanel()
 
-    expect(screen.getByText(/Turn on encryption/i)).toBeTruthy()
-    // The cost has to be visible at the moment of the decision, not after.
+    const input = screen.getByLabelText("Vault passphrase")
+    // Deliberate: a password manager holding the vault passphrase is the
+    // likeliest defence against losing it.
+    expect(input.getAttribute("autocomplete")).toBe("current-password")
     expect(
       screen.getByText(/Keyword search over this graph stops working/i)
     ).toBeTruthy()
+    expect(
+      screen.getByText(/Encryption can't be turned off from the app/i)
+    ).toBeTruthy()
   })
 
-  // The button is the last line of defence: the backend refuses an unacknowledged
-  // seal outright, so a UI that enabled it would produce an error the user cannot
-  // act on. It stays disabled until every consequence is ticked.
-  it("will not let a graph be sealed until every consequence is acknowledged", () => {
-    mocks.state = graph()
-    render(() => <GraphEncryptionPanel kg={() => "user_memories_u1"} />)
+  // Enrolment cannot be undone from the app, so the passphrase submit opens
+  // the confirmation dialog and nothing reaches the server until it is
+  // accepted.
+  it("confirms before enrolling, then enrols the graph it was confirmed for", () => {
+    setServerState(enrollable())
+    renderPanel()
 
-    const seal = screen.getByRole("button", { name: /Seal this graph/i })
-    expect(seal.hasAttribute("disabled")).toBe(true)
-    expect(mocks.setTier).not.toHaveBeenCalled()
+    typePassphrase("correct horse battery")
+    fireEvent.click(screen.getByRole("button", { name: "Encrypt this graph" }))
+
+    expect(mocks.confirm).toHaveBeenCalledTimes(1)
+    expect(mocks.enrol).not.toHaveBeenCalled()
+    expect(confirmText()).toMatch(/Keyword search over this graph stops/)
+    expect(confirmText()).toMatch(/can't be turned off from the app/)
+
+    lastConfirm().onConfirm?.()
+    expect(mocks.enrol).toHaveBeenCalledWith(
+      { kgID: KG, passphrase: "correct horse battery" },
+      expect.anything()
+    )
   })
 
-  // The list is rendered from the SERVER's response. A capability added on the
-  // backend must appear here without a frontend change — that is the whole point
-  // of the backend's coverage test.
-  it("renders every consequence the server returned", () => {
-    mocks.state = graph()
-    render(() => <GraphEncryptionPanel kg={() => "user_memories_u1"} />)
+  it("clears the passphrase after a successful enrol", () => {
+    setServerState(enrollable())
+    renderPanel()
 
-    expect(screen.getByText("Ingest stops")).toBeTruthy()
-    expect(screen.getByText("Graph stops")).toBeTruthy()
-  })
-
-  // Sealing before conversion finishes leaves the memories a graph already had
-  // readable, permanently, because the backfill has no user present either.
-  it("blocks sealing while existing memories are still being converted", () => {
-    mocks.state = graph({ backfillState: "running" })
-    render(() => <GraphEncryptionPanel kg={() => "user_memories_u1"} />)
+    typePassphrase("correct horse battery")
+    fireEvent.click(screen.getByRole("button", { name: "Encrypt this graph" }))
+    lastConfirm().onConfirm?.()
+    const options = mocks.enrol.mock.calls[0][1] as { onSuccess: () => void }
+    options.onSuccess()
 
     expect(
-      screen.getByText(/Wait until this graph's existing memories finish/i)
-    ).toBeTruthy()
-    const seal = screen.getByRole("button", { name: /Seal this graph/i })
-    expect(seal.hasAttribute("disabled")).toBe(true)
+      (screen.getByLabelText("Vault passphrase") as HTMLInputElement).value
+    ).toBe("")
   })
 
-  // Empty today. Rendered when it is not, because the backend adds an entry in
-  // the same change that opens a gap — and a user opting in should see it.
+  it("clears the passphrase when the selected graph changes", () => {
+    setServerState(enrollable())
+    const [kg, setKg] = createSignal(KG)
+    renderPanel(kg)
+
+    typePassphrase("typed for graph A")
+    setKg("app_2_u1")
+
+    expect(
+      (screen.getByLabelText("Vault passphrase") as HTMLInputElement).value
+    ).toBe("")
+  })
+
+  // Non-owners, company graphs and shared graphs get a reason and no live
+  // control: a button that can only fail is worse than one that explains.
+  it.each([
+    ["not_owner", /Only this graph's owner/],
+    ["company_graph", /Only your own personal graphs can be encrypted/],
+    ["shared_graph", /Only your own personal graphs can be encrypted/],
+    ["feature_disabled", /isn't available on your account/],
+    ["some_future_reason", /can't be turned on for this graph right now/],
+  ])("renders %s read-only with its reason", (reason, expected) => {
+    setServerState(enrollable({ canEnrol: false, enrolBlockedReason: reason }))
+    renderPanel()
+
+    expect(screen.getByText(expected)).toBeTruthy()
+    expect(screen.queryByLabelText("Vault passphrase")).toBeNull()
+    expect(screen.queryAllByRole("button")).toHaveLength(0)
+  })
+})
+
+describe("GraphEncryptionPanel — the vault prerequisite", () => {
+  it("renders vault setup instead of a passphrase form the user cannot fill", () => {
+    setServerState(
+      enrollable({
+        vaultConfigured: false,
+        canEnrol: false,
+        enrolBlockedReason: "vault_not_configured",
+      })
+    )
+    renderPanel()
+
+    expect(screen.getByText("Set up your secrets vault")).toBeTruthy()
+    expect(screen.queryByLabelText("Vault passphrase")).toBeNull()
+  })
+
+  // The vault is only the answer when it is what stands in the way.
+  it("does not send someone who could never enrol through vault setup", () => {
+    setServerState(
+      enrollable({
+        vaultConfigured: false,
+        canEnrol: false,
+        enrolBlockedReason: "company_graph",
+      })
+    )
+    renderPanel()
+
+    expect(screen.queryByText("Set up your secrets vault")).toBeNull()
+    expect(
+      screen.getByText(/Only your own personal graphs can be encrypted/)
+    ).toBeTruthy()
+  })
+
+  // The server reports the vault as configured before the user has saved the
+  // recovery code. Unmounting the card then would discard the only copy.
+  it("keeps the recovery code on screen after the server says the vault exists", () => {
+    setServerState(
+      enrollable({
+        vaultConfigured: false,
+        canEnrol: false,
+        enrolBlockedReason: "vault_not_configured",
+      })
+    )
+    mocks.setupVault.mockImplementation(
+      (
+        _p: string,
+        opts?: { onSuccess?: (r: { recoveryCode: string }) => void }
+      ) => opts?.onSuccess?.({ recoveryCode: "RECOVERY-CODE-1" })
+    )
+    renderPanel()
+
+    const pass = "a long enough vault passphrase"
+    fireEvent.input(screen.getByLabelText(/Choose a passphrase/i), {
+      target: { value: pass },
+    })
+    fireEvent.input(screen.getByLabelText(/Confirm passphrase/i), {
+      target: { value: pass },
+    })
+    fireEvent.click(screen.getByRole("button", { name: /Create vault/i }))
+    expect(screen.getByTestId("secrets-recovery-code").textContent).toBe(
+      "RECOVERY-CODE-1"
+    )
+
+    // A refetch (window focus, say) now reports the vault.
+    setServerState(enrollable())
+    expect(screen.getByTestId("secrets-recovery-code").textContent).toBe(
+      "RECOVERY-CODE-1"
+    )
+    // And enrolment waits until the code has been dealt with.
+    expect(screen.queryByLabelText("Vault passphrase")).toBeNull()
+
+    fireEvent.click(screen.getByTestId("secrets-recovery-ack"))
+    fireEvent.click(screen.getByTestId("secrets-recovery-loss-ack"))
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }))
+
+    expect(mocks.invalidate).toHaveBeenCalledWith(KG)
+    expect(screen.queryByTestId("secrets-recovery-code")).toBeNull()
+    expect(screen.getByLabelText("Vault passphrase")).toBeTruthy()
+  })
+})
+
+describe("GraphEncryptionPanel — one-way controls", () => {
+  it("says on each opt-in that it cannot be turned off", () => {
+    setServerState(graph())
+    renderPanel()
+
+    expect(
+      screen.getAllByText(/This can't be turned off from the app/i)
+    ).toHaveLength(2)
+  })
+
+  it("confirms before encrypting concept names", () => {
+    setServerState(graph())
+    renderPanel()
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Encrypt concept names" })
+    )
+    expect(mocks.sealSubjects).not.toHaveBeenCalled()
+    expect(lastConfirm().title).toMatch(/Encrypt concept names/)
+    expect(confirmText()).toMatch(/can't be turned off from the app/)
+
+    lastConfirm().onConfirm?.()
+    expect(mocks.sealSubjects).toHaveBeenCalledWith({ kgID: KG })
+  })
+
+  it("confirms before encrypting embeddings, naming the cap and this graph's size", () => {
+    setServerState(graph({ memoryCount: 4321 }))
+    renderPanel()
+
+    fireEvent.click(screen.getByRole("button", { name: "Encrypt embeddings" }))
+    expect(mocks.sealEmbeddings).not.toHaveBeenCalled()
+    expect(confirmText()).toMatch(/10,000/)
+    expect(confirmText()).toMatch(/4,321/)
+    expect(confirmText()).toMatch(/can't be turned off from the app/)
+
+    lastConfirm().onConfirm?.()
+    expect(mocks.sealEmbeddings).toHaveBeenCalledWith({ kgID: KG })
+  })
+
+  // Above the cap this is not a slower search but no search by meaning at
+  // all, permanently — so it is not offered, and the reason is announced.
+  it("disables embedding encryption above the cap and says why", () => {
+    setServerState(graph({ memoryCount: 20000 }))
+    renderPanel()
+
+    const button = screen.getByRole("button", { name: "Encrypt embeddings" })
+    expect(button.hasAttribute("disabled")).toBe(true)
+
+    const reason = screen.getByText(/that encrypted embeddings can search/i)
+    expect(reason.textContent).toMatch(/20,000/)
+    expect(reason.textContent).toMatch(/10,000/)
+    const reasonEl = reason.closest("p")
+    expect(reasonEl?.id).toBeTruthy()
+    expect(button.getAttribute("aria-describedby")).toContain(reasonEl?.id)
+
+    fireEvent.click(button)
+    expect(mocks.confirm).not.toHaveBeenCalled()
+  })
+
+  it("offers embedding encryption at or below the cap", () => {
+    setServerState(graph({ memoryCount: 10000 }))
+    renderPanel()
+
+    const button = screen.getByRole("button", { name: "Encrypt embeddings" })
+    expect(button.hasAttribute("disabled")).toBe(false)
+    expect(
+      screen.queryByText(/that encrypted embeddings can search/i)
+    ).toBeNull()
+  })
+
+  it("keeps the button's name while working and marks it busy", () => {
+    mocks.pending = true
+    setServerState(graph())
+    renderPanel()
+
+    const button = screen.getByRole("button", { name: "Encrypt concept names" })
+    expect(button.getAttribute("aria-busy")).toBe("true")
+  })
+
+  it("shows an enrolled graph read-only to someone who cannot manage it", () => {
+    setServerState(graph({ canManage: false }))
+    renderPanel()
+
+    expect(
+      screen.getByText(/Only this graph's owner can change how it is stored/)
+    ).toBeTruthy()
+    expect(screen.queryAllByRole("button")).toHaveLength(0)
+  })
+})
+
+describe("GraphEncryptionPanel — status", () => {
+  it("says not encrypted for a graph that is not", () => {
+    setServerState(enrollable())
+    renderPanel()
+
+    expect(rowValue("Memories")).toBe("Not encrypted")
+  })
+
+  // Right after enrolment the old headline said "Encrypted" while the
+  // existing memories were still readable.
+  it("says encrypting, with what remains, while converting", () => {
+    setServerState(
+      graph({ backfillState: "running", unencryptedMemories: 12340 })
+    )
+    renderPanel()
+
+    expect(rowValue("Memories")).toBe("Encrypting… 12,340 remaining")
+  })
+
+  it("says encrypting before the conversion has a count", () => {
+    setServerState(graph({ backfillState: "pending", unencryptedMemories: 0 }))
+    renderPanel()
+
+    expect(rowValue("Memories")).toBe("Encrypting…")
+  })
+
+  it("says the conversion failed, and why", () => {
+    setServerState(
+      graph({
+        backfillState: "failed",
+        backfillError: "Ditto could not read 3 memories.",
+        unencryptedMemories: 3,
+      })
+    )
+    renderPanel()
+
+    expect(rowValue("Memories")).toBe("Encryption failed")
+    expect(screen.getByText("Ditto could not read 3 memories.")).toBeTruthy()
+    expect(screen.getByText(/Contact Ditto support/)).toBeTruthy()
+  })
+
+  it("says decrypting while an operator removes encryption", () => {
+    setServerState(graph({ backfillState: "decrypting" }))
+    renderPanel()
+
+    expect(rowValue("Memories")).toBe("Decrypting…")
+  })
+
+  it("says encrypted only once the conversion is done", () => {
+    setServerState(graph({ backfillState: "done" }))
+    renderPanel()
+
+    expect(rowValue("Memories")).toBe("Encrypted")
+  })
+
   it("shows what is not covered when the server says something is not", () => {
-    mocks.state = graph({ notYetProtected: ["agent chat messages"] })
-    render(() => <GraphEncryptionPanel kg={() => "user_memories_u1"} />)
+    setServerState(graph({ notYetProtected: ["agent chat messages"] }))
+    renderPanel()
 
     expect(screen.getByText(/Not covered yet/i)).toBeTruthy()
     expect(screen.getByText("agent chat messages")).toBeTruthy()
   })
 
   it("hides the not-covered block when everything is covered", () => {
-    mocks.state = graph()
-    render(() => <GraphEncryptionPanel kg={() => "user_memories_u1"} />)
+    setServerState(graph())
+    renderPanel()
 
     expect(screen.queryByText(/Not covered yet/i)).toBeNull()
   })
 
-  // A failed load must not render as "not encrypted": that reads as a state
-  // rather than a failure, and it is the one wrong answer here.
+  // A failed load — including a response the strict schema rejects — must not
+  // render as "not encrypted": that reads as a state, not a failure.
   it("reports a failed load rather than showing a default state", () => {
     mocks.isError = true
-    render(() => <GraphEncryptionPanel kg={() => "user_memories_u1"} />)
+    renderPanel()
 
     expect(screen.getByRole("alert")).toBeTruthy()
-    expect(screen.queryByText(/Turn on encryption/i)).toBeNull()
-  })
-
-  it("names the size above which encrypted embeddings lose search by meaning", () => {
-    mocks.state = graph()
-    render(() => <GraphEncryptionPanel kg={() => "user_memories_u1"} />)
-
-    expect(screen.getByText(/10,000 memories/i)).toBeTruthy()
+    expect(screen.queryByText("Not encrypted")).toBeNull()
+    expect(screen.queryByLabelText("Vault passphrase")).toBeNull()
   })
 })
 
-describe("GraphEncryptionPanel — the sealed tier offer", () => {
-  // An empty list is the server saying the tier is not on offer for this
-  // account. Rendering a permanently disabled section with no explanation would
-  // be worse than rendering nothing.
-  it("hides the sealed tier when the server offers no consequences", () => {
-    mocks.state = graph({ sealedTierConsequences: [] })
-    render(() => <GraphEncryptionPanel kg={() => "user_memories_u1"} />)
+describe("GraphEncryptionPanel — the sealed tier", () => {
+  // The backend refuses new seals. Nothing may offer one, even if a stale or
+  // staging response still carries the old consequence list.
+  it("never offers sealing", () => {
+    setServerState(
+      graph({
+        sealedTierConsequences: [
+          { id: "a", capability: "Ingest stops", detail: "No sync." },
+        ],
+      })
+    )
+    renderPanel()
 
-    expect(screen.queryByText(/Seal this graph/i)).toBeNull()
-    // The other opt-ins are unaffected — they are not gated. Matched on the
-    // heading specifically: the button carries the same words.
-    expect(
-      screen.getByRole("heading", { name: /Encrypt concept names/i })
-    ).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /^Seal/i })).toBeNull()
+    expect(screen.queryByText(/including Ditto's own servers/i)).toBeNull()
   })
 
-  // A graph someone already sealed must keep showing its state even if the
-  // offer is later withdrawn, or its owner cannot tell it is sealed — and
-  // cannot unseal it.
-  it("still shows an already-sealed graph when the offer is withdrawn", () => {
-    mocks.state = graph({ tier: "sealed", sealedTierConsequences: [] })
-    render(() => <GraphEncryptionPanel kg={() => "user_memories_u1"} />)
+  it("describes an already-sealed graph as a rule, not a lock", () => {
+    setServerState(graph({ tier: "sealed" }))
+    renderPanel()
 
-    expect(screen.getByText(/This graph is sealed/i)).toBeTruthy()
+    expect(screen.getByText("This graph is sealed")).toBeTruthy()
+    expect(screen.getByText(/not a lock they can't open/)).toBeTruthy()
+    expect(rowValue("Tier")).toBe("Sealed")
+  })
+
+  it("confirms before unsealing, naming what resumes", () => {
+    setServerState(
+      graph({
+        tier: "sealed",
+        sealedTierConsequences: [
+          { id: "a", capability: "Ingest stops", detail: "No sync." },
+        ],
+      })
+    )
+    renderPanel()
+
+    fireEvent.click(screen.getByRole("button", { name: "Unseal this graph" }))
+    expect(mocks.unseal).not.toHaveBeenCalled()
+    expect(confirmText()).toMatch(/starts reading it again/)
+    expect(confirmText()).toMatch(/Ingest stops/)
+    expect(confirmText()).toMatch(/can't seal this graph again/)
+
+    lastConfirm().onConfirm?.()
+    expect(mocks.unseal).toHaveBeenCalledWith({ kgID: KG })
+  })
+
+  it("does not let someone who cannot manage the graph unseal it", () => {
+    setServerState(graph({ tier: "sealed", canManage: false }))
+    renderPanel()
+
+    expect(screen.queryByRole("button", { name: /Unseal/i })).toBeNull()
     expect(
-      screen.getByRole("button", { name: /Unseal this graph/i })
+      screen.getByText(/Only this graph's owner can unseal it/)
     ).toBeTruthy()
   })
 })
