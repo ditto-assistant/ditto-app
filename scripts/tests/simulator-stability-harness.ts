@@ -5094,6 +5094,21 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
     observer.observe(document.body, { childList: true, subtree: true })
     element.addEventListener("scroll", onScroll)
     const snapshot = () => ({
+      // Window timestamp, from ditto-app#2669 (73a380d6). Containment — does
+      // an eviction land strictly between before.t and this snapshot's t on
+      // the SAME page load — is the only measurement that discriminates here;
+      // four different counts came out anti-correlated.
+      //
+      // `t` must be read in the SAME synchronous evaluate that reads the DOM
+      // below it. An await between them, or hoisting it out of the snapshot,
+      // makes the window wrong while the output still looks clean — biased
+      // toward a false negative. Keep it first and keep it inline.
+      //
+      // Correlating against the FEED-DETACH trace must restrict to the
+      // measuring LOAD, not just the viewport: `runScenario` re-navigates per
+      // scenario, so one page yields ~10 loads per suite, and aggregating
+      // across them produced two in-window timestamps on a PASSING run.
+      t: Math.round(performance.now()),
       top: element.scrollTop,
       marked: element.querySelectorAll("[data-companies-probe]").length,
       connected: targets.every((target) => target.isConnected),
