@@ -2,13 +2,18 @@ import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { Accessor } from "solid-js"
 import { toast } from "sonner-solid"
 import {
+  encryptionPollInterval,
   enrolGraphEncryption,
+  type GraphEncryption,
   GraphEncryptionSchema,
   setGraphEmbeddingEncryption,
-  setGraphEncryptionTier,
   setGraphSubjectTextEncryption,
+  unsealGraphEncryption,
 } from "@/api/memoryEncryption"
+import { memoryEncryptionErrorMessage } from "@/api/memoryEncryptionErrors"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import type { Result } from "@/types/common"
 
 /**
  * A graph's encryption state.
@@ -24,100 +29,82 @@ export function useGraphEncryption(kgID: Accessor<string>) {
     url: () => `/api/v5/graphs/${encodeURIComponent(kgID())}/encryption`,
     schema: GraphEncryptionSchema,
     enabled: () => kgID().length > 0,
-    // Short, because the backfill state moves on its own while the user is
-    // watching it. No fallback: this is a content surface, and "not enrolled"
-    // must not be indistinguishable from "the request failed" (see AGENTS.md).
+    // No fallback: this is a content surface, and "not enrolled" must not be
+    // indistinguishable from "the request failed" (see AGENTS.md).
     staleTime: 10 * 1000,
+    // The backfill moves on its own while the user watches, and the headline
+    // is driven by it — so poll while it does, and stop the moment it does not.
+    refetchInterval: (query) => encryptionPollInterval(query.state.data),
   })
 }
 
-/** Invalidate one graph's encryption state after a mutation. */
-function invalidate(
-  queryClient: ReturnType<typeof useQueryClient>,
-  kgID: string
-) {
-  void queryClient.invalidateQueries({ queryKey: ["graphEncryption", kgID] })
-}
-
-export function useEnrolGraphEncryption(kgID: Accessor<string>) {
+/** Re-read one graph's encryption state (e.g. after a vault is created). */
+export function useInvalidateGraphEncryption() {
   const queryClient = useQueryClient()
-  return useMutation(() => ({
-    mutationFn: async (passphrase: string) => {
-      const result = await enrolGraphEncryption(kgID(), passphrase)
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: () => {
-      invalidate(queryClient, kgID())
-      toast.success("Encryption is on for this graph")
-    },
-    onError: (error: Error) => toast.error(error.message),
-  }))
-}
-
-export function useSealSubjectText(kgID: Accessor<string>) {
-  const queryClient = useQueryClient()
-  return useMutation(() => ({
-    mutationFn: async () => {
-      const result = await setGraphSubjectTextEncryption(kgID())
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: () => {
-      invalidate(queryClient, kgID())
-      toast.success("Concept names are encrypted for this graph")
-    },
-    onError: (error: Error) => toast.error(error.message),
-  }))
-}
-
-export function useSealEmbeddings(kgID: Accessor<string>) {
-  const queryClient = useQueryClient()
-  return useMutation(() => ({
-    mutationFn: async () => {
-      const result = await setGraphEmbeddingEncryption(kgID())
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: () => {
-      invalidate(queryClient, kgID())
-      toast.success("Embeddings are encrypted for this graph")
-    },
-    onError: (error: Error) => toast.error(error.message),
-  }))
+  return (kgID: string) =>
+    void queryClient.invalidateQueries({ queryKey: ["graphEncryption", kgID] })
 }
 
 /**
- * Move the graph between tiers.
+ * One encryption mutation.
  *
- * The caller passes the consequence ids it actually rendered. Threading them
- * through rather than deriving them here is deliberate: the backend refuses the
- * request unless every id is present, so a screen that failed to show the list
- * cannot seal a graph by accident.
+ * The graph id is a mutation VARIABLE, captured when the user started the
+ * action, not read from the panel's accessor when the request fires. Every
+ * one-way action here goes through a confirmation dialog first; reading the
+ * accessor after the dialog would let a graph switch in between apply graph
+ * A's confirmed, irreversible choice to graph B.
  */
-export function useSetEncryptionTier(kgID: Accessor<string>) {
-  const queryClient = useQueryClient()
+function useEncryptionMutation<TVars extends { kgID: string }>(
+  run: (vars: TVars) => Promise<Result<GraphEncryption>>,
+  successMessage: () => string
+) {
+  const t = useT()
+  const invalidate = useInvalidateGraphEncryption()
   return useMutation(() => ({
-    mutationFn: async (input: {
-      tier: "standard" | "sealed"
-      acknowledged: string[]
-    }) => {
-      const result = await setGraphEncryptionTier(
-        kgID(),
-        input.tier,
-        input.acknowledged
-      )
+    mutationFn: async (vars: TVars) => {
+      const result = await run(vars)
       if (result.err) throw result.err
       return result.ok
     },
-    onSuccess: (_data, input) => {
-      invalidate(queryClient, kgID())
-      toast.success(
-        input.tier === "sealed"
-          ? "This graph is sealed. It can only be read while you are signed in."
-          : "This graph is back on the standard tier"
-      )
-    },
-    onError: (error: Error) => toast.error(error.message),
+    onSuccess: () => toast.success(successMessage()),
+    onError: (error: Error) =>
+      toast.error(memoryEncryptionErrorMessage(error, t)),
+    // Settled, not success: a refusal such as backfill_in_progress or
+    // already_enrolled means the state on screen is stale too.
+    onSettled: (_data, _error, vars) => invalidate(vars.kgID),
   }))
+}
+
+export function useEnrolGraphEncryption() {
+  const t = useT()
+  return useEncryptionMutation(
+    (vars: { kgID: string; passphrase: string }) =>
+      enrolGraphEncryption(vars.kgID, vars.passphrase),
+    () => t(msg("Encryption is on for this graph"))
+  )
+}
+
+export function useSealSubjectText() {
+  const t = useT()
+  return useEncryptionMutation(
+    (vars: { kgID: string }) => setGraphSubjectTextEncryption(vars.kgID),
+    () => t(msg("Concept names are encrypted for this graph"))
+  )
+}
+
+export function useSealEmbeddings() {
+  const t = useT()
+  return useEncryptionMutation(
+    (vars: { kgID: string }) => setGraphEmbeddingEncryption(vars.kgID),
+    () => t(msg("Embeddings are encrypted for this graph"))
+  )
+}
+
+/** Unseal only. Sealing is not offered, so there is no hook that asks for it. */
+export function useUnsealGraph() {
+  const t = useT()
+  return useEncryptionMutation(
+    (vars: { kgID: string }) => unsealGraphEncryption(vars.kgID),
+    () => t(msg("This graph is back on the standard tier"))
+  )
 }

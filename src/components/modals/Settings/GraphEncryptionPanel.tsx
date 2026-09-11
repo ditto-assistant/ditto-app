@@ -1,239 +1,518 @@
-import { Lock, LockKeyhole, ShieldCheck, TriangleAlert } from "lucide-solid"
 import {
-  Accessor,
-  Component,
+  Loader2,
+  Lock,
+  LockKeyhole,
+  ShieldCheck,
+  TriangleAlert,
+} from "lucide-solid"
+import {
+  type Accessor,
+  type Component,
+  createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   type JSX,
+  Match,
+  on,
   Show,
+  Switch,
 } from "solid-js"
 import type { GraphEncryption } from "@/api/memoryEncryption"
+import { enrolBlockedMessage } from "@/api/memoryEncryptionErrors"
+import VaultSetupCard from "@/components/modals/Settings/secrets/VaultSetupCard"
 import { Button } from "@/components/ui/button"
-import { Switch } from "@/components/ui/switch"
 import { Input } from "@/components/ui/input"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useEnrolGraphEncryption,
   useGraphEncryption,
+  useInvalidateGraphEncryption,
   useSealEmbeddings,
   useSealSubjectText,
-  useSetEncryptionTier,
+  useUnsealGraph,
 } from "@/hooks/useMemoryEncryption"
+import { msg, T, useAppLocale, useT, Var } from "@/i18n"
 
 /**
  * Memory encryption for one graph.
  *
- * The backend has four independent controls and each costs the user something
- * real. This panel's whole job is to make the cost visible BEFORE the choice,
- * which is why every switch here is a disclosure with a button under it rather
- * than a toggle:
+ * Every control here costs the user something real, and three of them cannot
+ * be undone from the app — enrolment, concept names, embeddings. This panel's
+ * job is to make the cost visible BEFORE the choice and to never offer a
+ * control that can only fail:
  *
- *   enrol            — protects the corpus; loses keyword search
- *   concept names    — loses indexed substring search over concepts
- *   embeddings       — loses approximate nearest-neighbour search
- *   sealed tier      — turns off every surface that runs without you present
+ * - What a caller may do comes from the SERVER (`canEnrol`,
+ *   `enrolBlockedReason`, `canManage`). A non-owner, a company graph or a
+ *   shared graph gets a read-only status and a reason, not buttons that 403.
+ * - Every one-way action goes through the confirmation dialog, restating what
+ *   is lost and that it cannot be turned off.
+ * - The headline is driven by the backfill, not by `enrolled`: a graph whose
+ *   existing memories are still converting, or failed to, is not "Encrypted".
+ * - Sealing is not offered (the backend refuses it). A graph that is already
+ *   sealed shows that honestly and can be unsealed, behind a confirmation.
  *
- * The consequence lists are rendered from the SERVER's response, never
- * hardcoded. A CI check on the backend keeps its list complete, so a capability
- * added there appears here without a frontend change — and, more to the point,
- * cannot be silently omitted from what a user is shown.
+ * Without a secrets vault there is no passphrase to enrol with, so the vault
+ * setup card is rendered here rather than leaving a dead-end form.
  */
 
-/** A row of state with a label, for the summary at the top. */
-const StateRow: Component<{ label: string; value: string; muted?: boolean }> = (
-  props
-) => (
+/** A labelled value in the status summary. */
+const StateRow: Component<{
+  label: JSX.Element
+  muted?: boolean
+  children: JSX.Element
+}> = (props) => (
   <div class="flex items-baseline justify-between gap-4 py-1.5">
-    <span class="text-sm text-muted-foreground">{props.label}</span>
-    <span
+    <dt class="text-sm text-muted-foreground">{props.label}</dt>
+    <dd
       class={
         props.muted
           ? "text-sm text-muted-foreground"
           : "text-sm font-medium text-foreground"
       }
     >
-      {props.value}
-    </span>
+      {props.children}
+    </dd>
   </div>
+)
+
+/** What a choice costs, in the warning colour. */
+const Cost: Component<{ id?: string; children: JSX.Element }> = (props) => (
+  <p
+    id={props.id}
+    class="mt-2 flex items-start gap-2 text-sm text-amber-600 dark:text-amber-500"
+  >
+    <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+    <span>{props.children}</span>
+  </p>
 )
 
 /** One opt-in: what it protects, what it costs, and the action. */
 const OptIn: Component<{
-  title: string
-  protects: string
-  costs: string
+  title: JSX.Element
+  protects: JSX.Element
+  costs: JSX.Element
   enabled: boolean
-  enabledLabel: string
-  actionLabel: string
-  disabled?: boolean
-  pending?: boolean
+  enabledLabel: JSX.Element
+  actionLabel: JSX.Element
+  /** Disables the action; `blockedReason` says why and is announced with it. */
+  blocked?: boolean
+  blockedReason?: JSX.Element
+  pending: boolean
   onEnable: () => void
-  children?: JSX.Element
-}> = (props) => (
-  <section class="rounded-lg border border-border p-4">
-    <h4 class="text-sm font-semibold text-foreground">{props.title}</h4>
-    <p class="mt-1 text-sm text-muted-foreground">{props.protects}</p>
-    <p class="mt-2 flex items-start gap-2 text-sm text-amber-600 dark:text-amber-500">
-      <TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <span>{props.costs}</span>
-    </p>
-    {props.children}
-    <Show
-      when={!props.enabled}
-      fallback={
-        <p class="mt-3 flex items-center gap-2 text-sm font-medium text-emerald-600 dark:text-emerald-500">
-          <ShieldCheck class="size-4" aria-hidden="true" />
-          {props.enabledLabel}
-        </p>
-      }
-    >
-      <Button
-        class="mt-3"
-        variant="outline"
-        size="sm"
-        disabled={props.disabled || props.pending}
-        onClick={() => props.onEnable()}
+}> = (props) => {
+  const costId = createUniqueId()
+  const reasonId = createUniqueId()
+  return (
+    <section class="rounded-lg border border-border p-4">
+      <h4 class="text-sm font-semibold text-foreground">{props.title}</h4>
+      <p class="mt-1 text-sm text-muted-foreground">{props.protects}</p>
+      <Cost id={costId}>{props.costs}</Cost>
+      <Show
+        when={!props.enabled}
+        fallback={
+          <p class="mt-3 flex items-center gap-2 text-sm font-medium text-emerald-600 dark:text-emerald-500">
+            <ShieldCheck class="size-4" aria-hidden="true" />
+            {props.enabledLabel}
+          </p>
+        }
       >
-        {props.pending ? "Working…" : props.actionLabel}
-      </Button>
-    </Show>
-  </section>
-)
+        <Show when={props.blocked}>
+          <p id={reasonId} class="mt-2 text-sm text-muted-foreground">
+            {props.blockedReason}
+          </p>
+        </Show>
+        {/* The accessible name stays the same while working; aria-busy says
+            it is busy instead of swapping the label mid-mutation. */}
+        <Button
+          class="mt-3"
+          variant="outline"
+          size="sm"
+          disabled={props.blocked || props.pending}
+          aria-busy={props.pending}
+          aria-describedby={props.blocked ? `${reasonId} ${costId}` : costId}
+          onClick={() => props.onEnable()}
+        >
+          <Show when={props.pending}>
+            <Loader2 class="mr-2 size-4 animate-spin" aria-hidden="true" />
+          </Show>
+          {props.actionLabel}
+        </Button>
+      </Show>
+    </section>
+  )
+}
+
+/** The summary at the top: what is true about this graph right now. */
+const EncryptionStatus: Component<{
+  s: Accessor<GraphEncryption>
+  count: (n: number) => string
+}> = (props) => {
+  const s = props.s
+  const notYetProtected = () => s().notYetProtected ?? []
+  const converting = () =>
+    s().backfillState === "pending" || s().backfillState === "running"
+  const failed = () => s().enrolled && s().backfillState === "failed"
+  const modeLabel = (mode: GraphEncryption["embeddingMode"]) =>
+    mode === "encrypted" ? <T>Encrypted</T> : <T>Not encrypted</T>
+
+  return (
+    <div class="rounded-lg border border-border p-4">
+      <dl>
+        <StateRow label={<T>Memories</T>} muted={!s().enrolled}>
+          <Switch fallback={<T>Encrypted</T>}>
+            <Match when={!s().enrolled}>
+              <T>Not encrypted</T>
+            </Match>
+            <Match when={converting()}>
+              <Show
+                when={s().unencryptedMemories > 0}
+                fallback={<T>Encrypting…</T>}
+              >
+                <T>
+                  Encrypting… <Var>{props.count(s().unencryptedMemories)}</Var>{" "}
+                  remaining
+                </T>
+              </Show>
+            </Match>
+            <Match when={failed()}>
+              <span class="text-destructive">
+                <T>Encryption failed</T>
+              </span>
+            </Match>
+            <Match when={s().backfillState === "decrypting"}>
+              <T>Decrypting…</T>
+            </Match>
+          </Switch>
+        </StateRow>
+        <Show when={s().enrolled}>
+          <StateRow
+            label={<T>Keyword search</T>}
+            muted={s().lexicalSearchDisabled}
+          >
+            {s().lexicalSearchDisabled ? <T>Off</T> : <T>On</T>}
+          </StateRow>
+          <StateRow
+            label={<T>Concept names</T>}
+            muted={s().subjectTextMode !== "encrypted"}
+          >
+            {modeLabel(s().subjectTextMode)}
+          </StateRow>
+          <StateRow
+            label={<T>Embeddings</T>}
+            muted={s().embeddingMode !== "encrypted"}
+          >
+            {modeLabel(s().embeddingMode)}
+          </StateRow>
+          <Show when={s().tier === "sealed"}>
+            <StateRow label={<T>Tier</T>}>
+              <T>Sealed</T>
+            </StateRow>
+          </Show>
+        </Show>
+      </dl>
+
+      {/* A parked backfill has no retry path the user can reach, so say what
+          is and is not protected and who can restart it — "wait" would be a
+          promise nothing keeps. */}
+      <Show when={failed()}>
+        <div class="mt-3 rounded-md bg-destructive/10 p-3 text-sm">
+          <p class="font-medium text-destructive">
+            <Show
+              when={s().backfillError}
+              fallback={<T>Ditto didn't record why the conversion stopped.</T>}
+            >
+              {s().backfillError}
+            </Show>
+          </p>
+          <p class="mt-1 text-muted-foreground">
+            <T>
+              New memories are encrypted. The{" "}
+              <Var>{props.count(s().unencryptedMemories)}</Var> this graph
+              already had are not yet. Contact Ditto support to restart the
+              conversion.
+            </T>
+          </p>
+        </div>
+      </Show>
+      <Show when={s().backfillState === "decrypting"}>
+        <p class="mt-3 text-sm text-muted-foreground">
+          <T>
+            Ditto support is removing encryption from this graph. Keyword search
+            comes back when it finishes.
+          </T>
+        </p>
+      </Show>
+
+      {/* Rendered only when the server says something is uncovered. It is
+          empty today; showing it when it is not is why the field exists. */}
+      <Show when={notYetProtected().length > 0}>
+        <div class="mt-3 rounded-md bg-amber-50 p-3 dark:bg-amber-950/40">
+          <p class="text-sm font-medium text-amber-900 dark:text-amber-200">
+            <T>Not covered yet</T>
+          </p>
+          <ul class="mt-1 list-inside list-disc text-sm text-amber-800 dark:text-amber-300">
+            <For each={notYetProtected()}>{(x) => <li>{x}</li>}</For>
+          </ul>
+        </div>
+      </Show>
+    </div>
+  )
+}
 
 export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
+  const t = useT()
+  const { locale } = useAppLocale()
+  const { showConfirmationDialog } = useConfirmationDialog()
   const query = useGraphEncryption(props.kg)
-  const enrol = useEnrolGraphEncryption(props.kg)
-  const sealSubjects = useSealSubjectText(props.kg)
-  const sealEmbeddings = useSealEmbeddings(props.kg)
-  const setTier = useSetEncryptionTier(props.kg)
+  const enrol = useEnrolGraphEncryption()
+  const sealSubjects = useSealSubjectText()
+  const sealEmbeddings = useSealEmbeddings()
+  const unseal = useUnsealGraph()
+  const invalidate = useInvalidateGraphEncryption()
+
+  const headingId = createUniqueId()
+  const passphraseId = createUniqueId()
+  const enrolCostId = createUniqueId()
+  const enrolNoteId = createUniqueId()
 
   const [passphrase, setPassphrase] = createSignal("")
-  const [acknowledged, setAcknowledged] = createSignal<Set<string>>(new Set())
+  // Per-USER, not per-graph: the vault card holds the only copy of the
+  // recovery code, so it stays up from the moment the code is shown until the
+  // user acknowledges it — through a refetch that reports the vault as
+  // configured, and through a graph switch.
+  const [holdVaultCard, setHoldVaultCard] = createSignal(false)
 
-  // Guarded on isSuccess before touching .data: this panel sits inside Settings,
-  // whose nearest Suspense boundary is high enough that an unguarded read blanks
-  // a whole surface. See AGENTS.md, "Solid Query".
+  // A passphrase typed for graph A must not be sitting in the field — or be
+  // submitted — for graph B.
+  createEffect(on(props.kg, () => setPassphrase(""), { defer: true }))
+
+  // Guarded on isSuccess before touching .data: this panel sits inside
+  // Settings, whose nearest Suspense boundary is high enough that an unguarded
+  // read blanks a whole surface. See AGENTS.md, "Solid Query".
   const state = createMemo<GraphEncryption | undefined>(() =>
     query.isSuccess ? query.data : undefined
   )
-  const consequences = createMemo(() => state()?.sealedTierConsequences ?? [])
-  const notYetProtected = createMemo(() => state()?.notYetProtected ?? [])
 
-  const backfillDone = createMemo(() => {
-    const s = state()?.backfillState ?? ""
-    return s === "" || s === "done"
+  const count = (n: number) => n.toLocaleString(locale())
+
+  // The vault is the prerequisite only when it is the thing standing in the
+  // way. A company graph's member with no vault cannot enrol either way, and
+  // sending them through vault setup would promise something it cannot give.
+  const needsVault = createMemo(() => {
+    const s = state()
+    return (
+      !!s &&
+      !s.enrolled &&
+      !s.vaultConfigured &&
+      (s.canEnrol || s.enrolBlockedReason === "vault_not_configured")
+    )
   })
+  const showVaultSetup = () => holdVaultCard() || needsVault()
 
-  // Every consequence must be ticked. The backend refuses the request otherwise,
-  // so this mirrors the server rule rather than inventing a client-side one.
-  const allAcknowledged = createMemo(() => {
-    const list = consequences()
-    return list.length > 0 && list.every((c) => acknowledged().has(c.id))
-  })
+  const aboveCap = (s: GraphEncryption) =>
+    s.memoryCount > s.exhaustiveRescoreCap
 
-  const toggle = (id: string, on: boolean) => {
-    const next = new Set(acknowledged())
-    if (on) next.add(id)
-    else next.delete(id)
-    setAcknowledged(next)
+  const irreversible = () =>
+    t(msg("This can't be turned off from the app once it's on."))
+
+  const confirmEnrol = () => {
+    const kgID = props.kg()
+    const pass = passphrase()
+    if (!kgID || pass.length === 0 || enrol.isPending) return
+    showConfirmationDialog({
+      title: t(msg("Encrypt this graph?")),
+      content: `${t(msg("Keyword search over this graph stops working. Search by meaning is unaffected."))} ${irreversible()}`,
+      confirmLabel: t(msg("Encrypt this graph")),
+      variant: "destructive",
+      onConfirm: () =>
+        enrol.mutate(
+          { kgID, passphrase: pass },
+          { onSuccess: () => setPassphrase("") }
+        ),
+    })
+  }
+
+  const confirmConceptNames = () => {
+    const kgID = props.kg()
+    if (!kgID || sealSubjects.isPending) return
+    showConfirmationDialog({
+      title: t(msg("Encrypt concept names?")),
+      content: `${t(msg("Searching this graph's concepts for part of a word stops using an index. On a large graph that search is turned off rather than made slow."))} ${irreversible()}`,
+      confirmLabel: t(msg("Encrypt concept names")),
+      variant: "destructive",
+      onConfirm: () => sealSubjects.mutate({ kgID }),
+    })
+  }
+
+  const confirmEmbeddings = (s: GraphEncryption) => {
+    const kgID = props.kg()
+    if (!kgID || sealEmbeddings.isPending || aboveCap(s)) return
+    showConfirmationDialog({
+      title: t(msg("Encrypt embeddings?")),
+      content: `${t(
+        msg(
+          "Search by meaning over this graph stops using an index and gets slower. If the graph grows past {{cap}} memories it turns off entirely; it has {{count}} now."
+        ),
+        { cap: count(s.exhaustiveRescoreCap), count: count(s.memoryCount) }
+      )} ${irreversible()}`,
+      confirmLabel: t(msg("Encrypt embeddings")),
+      variant: "destructive",
+      onConfirm: () => sealEmbeddings.mutate({ kgID }),
+    })
+  }
+
+  // Unsealing restores capability, so the backend asks nothing — but it turns
+  // back on every background reader the owner once agreed to stop, and since
+  // sealing is no longer offered it cannot be redone from the app. Both belong
+  // in front of the user before the click, not after.
+  const confirmUnseal = (s: GraphEncryption) => {
+    const kgID = props.kg()
+    if (!kgID || unseal.isPending) return
+    const resumes = t(
+      msg(
+        "Everything that runs in the background for this graph starts reading it again without you signed in."
+      )
+    )
+    const oneWay = t(
+      msg(
+        "Sealing is no longer offered, so you can't seal this graph again from the app."
+      )
+    )
+    // Plain values only: this JSX is built in an event handler, outside any
+    // reactive owner, so nothing in it may need tracking (hence no <For>).
+    const items: JSX.Element[] = []
+    for (const c of s.sealedTierConsequences ?? []) {
+      const capability = c.capability
+      items.push(<li>{capability}</li>)
+    }
+    const list =
+      items.length > 0 ? (
+        <ul class="list-inside list-disc">{items}</ul>
+      ) : undefined
+    showConfirmationDialog({
+      title: t(msg("Unseal this graph?")),
+      content: (
+        <div class="space-y-2 text-sm text-muted-foreground">
+          <p>{resumes}</p>
+          {list}
+          <p>{oneWay}</p>
+        </div>
+      ),
+      confirmLabel: t(msg("Unseal")),
+      variant: "destructive",
+      onConfirm: () => unseal.mutate({ kgID }),
+    })
   }
 
   return (
-    <div class="space-y-4">
+    <section aria-labelledby={headingId} class="space-y-4">
       <div>
-        <h3 class="flex items-center gap-2 text-base font-semibold text-foreground">
+        <h3
+          id={headingId}
+          class="flex items-center gap-2 text-base font-semibold text-foreground"
+        >
           <Lock class="size-4" aria-hidden="true" />
-          Encryption
+          <T>Encryption</T>
         </h3>
         <p class="mt-1 text-sm text-muted-foreground">
-          Encrypt this graph's memories so a copy of the database does not
-          contain them. Ditto still reads them for you; each option below trades
-          a way of searching for a narrower set of people who could read them.
+          <T>
+            Encrypt this graph's memories so a copy of Ditto's database doesn't
+            contain them in readable form. Ditto's servers still decrypt them to
+            answer you, so this protects against a leaked copy, not against
+            Ditto itself. Each option below costs a way of searching.
+          </T>
         </p>
       </div>
 
       <Show
         when={!query.isError}
         fallback={
-          <p role="alert" class="text-sm text-destructive">
-            Could not load this graph's encryption state.
-          </p>
+          <div role="alert" class="space-y-2">
+            <p class="text-sm text-destructive">
+              <T>Could not load this graph's encryption state.</T>
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void query.refetch()}
+            >
+              <T>Try again</T>
+            </Button>
+          </div>
         }
       >
-        <Show when={state()} keyed>
-          {(s) => (
-            <>
-              <div class="rounded-lg border border-border p-4">
-                <StateRow
-                  label="Memories"
-                  value={s.enrolled ? "Encrypted" : "Not encrypted"}
-                  muted={!s.enrolled}
-                />
-                <Show when={s.enrolled && !backfillDone()}>
-                  <StateRow
-                    label="Converting existing memories"
-                    value={s.backfillState}
-                  />
-                </Show>
-                <Show when={s.enrolled}>
-                  <StateRow
-                    label="Keyword search"
-                    value={s.lexicalSearchDisabled ? "Off" : "On"}
-                    muted={s.lexicalSearchDisabled}
-                  />
-                </Show>
-                {/* Rendered only when the server says something is uncovered.
-                    It is empty today; showing it when it is not is the whole
-                    reason the field exists. */}
-                <Show when={notYetProtected().length > 0}>
-                  <div class="mt-3 rounded-md bg-amber-50 p-3 dark:bg-amber-950/40">
-                    <p class="text-sm font-medium text-amber-900 dark:text-amber-200">
-                      Not covered yet
-                    </p>
-                    <ul class="mt-1 list-inside list-disc text-sm text-amber-800 dark:text-amber-300">
-                      <For each={notYetProtected()}>{(x) => <li>{x}</li>}</For>
-                    </ul>
-                  </div>
-                </Show>
-              </div>
+        <Show when={state()}>
+          {(s) => <EncryptionStatus s={s} count={count} />}
+        </Show>
+      </Show>
 
-              <Show
-                when={s.enrolled}
-                fallback={
+      {/* Outside the graph-state blocks on purpose: see holdVaultCard. */}
+      <Show when={showVaultSetup()}>
+        <section class="space-y-3">
+          <p class="text-sm text-muted-foreground">
+            <T>
+              Encrypting a graph needs a secrets vault: its passphrase is what
+              unlocks the graph's key. Set one up here, then come back to turn
+              encryption on.
+            </T>
+          </p>
+          <VaultSetupCard
+            onRecoveryCodeShown={() => setHoldVaultCard(true)}
+            onCreated={() => {
+              setHoldVaultCard(false)
+              invalidate(props.kg())
+            }}
+          />
+        </section>
+      </Show>
+
+      <Show when={!query.isError && state()}>
+        {(s) => (
+          <Show
+            when={s().enrolled}
+            fallback={
+              <Switch>
+                <Match when={s().canEnrol && !holdVaultCard()}>
                   <section class="rounded-lg border border-border p-4">
                     <h4 class="text-sm font-semibold text-foreground">
-                      Turn on encryption
+                      <T>Turn on encryption</T>
                     </h4>
                     <p class="mt-1 text-sm text-muted-foreground">
-                      Your vault passphrase unlocks the key this graph is
-                      encrypted with. Ditto cannot recover it for you.
+                      <T>
+                        Your vault passphrase unlocks the key this graph is
+                        encrypted with.
+                      </T>
                     </p>
-                    <p class="mt-2 flex items-start gap-2 text-sm text-amber-600 dark:text-amber-500">
-                      <TriangleAlert
-                        class="mt-0.5 size-4 shrink-0"
-                        aria-hidden="true"
-                      />
-                      <span>
+                    <Cost id={enrolCostId}>
+                      <T>
                         Keyword search over this graph stops working. Search by
-                        meaning is unaffected.
-                      </span>
-                    </p>
+                        meaning is unaffected. Encryption can't be turned off
+                        from the app once it's on.
+                      </T>
+                    </Cost>
                     <form
                       class="mt-3 flex flex-wrap items-center gap-2"
                       onSubmit={(e) => {
                         e.preventDefault()
-                        if (passphrase().length > 0) enrol.mutate(passphrase())
+                        confirmEnrol()
                       }}
                     >
-                      <label class="sr-only" for="memcrypt-passphrase">
-                        Vault passphrase
+                      <label class="sr-only" for={passphraseId}>
+                        <T>Vault passphrase</T>
                       </label>
+                      {/* current-password on purpose: a password manager
+                          holding the vault passphrase is the likeliest
+                          defence against losing it, and losing it with the
+                          recovery code is unrecoverable. */}
                       <Input
-                        id="memcrypt-passphrase"
+                        id={passphraseId}
                         type="password"
                         autocomplete="current-password"
                         class="max-w-xs"
-                        placeholder="Vault passphrase"
+                        placeholder={t(msg("Vault passphrase"))}
+                        aria-describedby={enrolNoteId}
                         value={passphrase()}
                         onInput={(e) => setPassphrase(e.currentTarget.value)}
                       />
@@ -241,118 +520,142 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                         type="submit"
                         size="sm"
                         disabled={passphrase().length === 0 || enrol.isPending}
+                        aria-busy={enrol.isPending}
+                        aria-describedby={enrolCostId}
                       >
-                        {enrol.isPending ? "Encrypting…" : "Encrypt this graph"}
+                        <Show when={enrol.isPending}>
+                          <Loader2
+                            class="mr-2 size-4 animate-spin"
+                            aria-hidden="true"
+                          />
+                        </Show>
+                        <T>Encrypt this graph</T>
                       </Button>
                     </form>
+                    <p
+                      id={enrolNoteId}
+                      class="mt-2 text-xs text-muted-foreground"
+                    >
+                      <T>
+                        If you lose both your vault passphrase and your recovery
+                        code, no one — not even Ditto — can recover this graph.
+                      </T>
+                    </p>
                   </section>
+                </Match>
+                <Match when={!s().canEnrol && !showVaultSetup()}>
+                  <p class="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+                    {enrolBlockedMessage(s().enrolBlockedReason, t)}
+                  </p>
+                </Match>
+              </Switch>
+            }
+          >
+            <Show
+              when={s().canManage}
+              fallback={
+                <p class="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+                  <T>Only this graph's owner can change how it is stored.</T>
+                </p>
+              }
+            >
+              <OptIn
+                title={<T>Encrypt concept names</T>}
+                protects={
+                  <T>
+                    The knowledge graph's subjects and their descriptions — the
+                    concepts Ditto has learned from this graph.
+                  </T>
                 }
-              >
-                <OptIn
-                  title="Encrypt concept names"
-                  protects="The knowledge graph's subjects and their descriptions — the concepts Ditto has learned from this graph."
-                  costs="Searching concepts for part of a word stops using an index. On a large graph that search is turned off rather than made slow."
-                  enabled={s.subjectTextMode === "encrypted"}
-                  enabledLabel="Concept names are encrypted"
-                  actionLabel="Encrypt concept names"
-                  pending={sealSubjects.isPending}
-                  onEnable={() => sealSubjects.mutate()}
-                />
+                costs={
+                  <T>
+                    Searching concepts for part of a word stops using an index.
+                    On a large graph that search is turned off rather than made
+                    slow. This can't be turned off from the app once it's on.
+                  </T>
+                }
+                enabled={s().subjectTextMode === "encrypted"}
+                enabledLabel={<T>Concept names are encrypted</T>}
+                actionLabel={<T>Encrypt concept names</T>}
+                pending={sealSubjects.isPending}
+                onEnable={confirmConceptNames}
+              />
 
-                <OptIn
-                  title="Encrypt embeddings"
-                  protects="The vectors Ditto searches by meaning. Left readable, a copy of the database is an approximate reconstruction of what this graph contains."
-                  costs={`Search by meaning stops using an index. Above ${s.exhaustiveRescoreCap.toLocaleString()} memories this graph loses search by meaning entirely, falling back to concepts and recency.`}
-                  enabled={s.embeddingMode === "encrypted"}
-                  enabledLabel="Embeddings are encrypted"
-                  actionLabel="Encrypt embeddings"
-                  pending={sealEmbeddings.isPending}
-                  onEnable={() => sealEmbeddings.mutate()}
-                />
+              <OptIn
+                title={<T>Encrypt embeddings</T>}
+                protects={
+                  <T>
+                    The vectors Ditto searches by meaning. Left readable, a copy
+                    of the database is an approximate reconstruction of what
+                    this graph contains.
+                  </T>
+                }
+                costs={
+                  <T>
+                    Search by meaning stops using an index and gets slower.
+                    Above <Var>{count(s().exhaustiveRescoreCap)}</Var> memories
+                    it turns off entirely, leaving concepts and recency. This
+                    can't be turned off from the app once it's on.
+                  </T>
+                }
+                enabled={s().embeddingMode === "encrypted"}
+                enabledLabel={<T>Embeddings are encrypted</T>}
+                actionLabel={<T>Encrypt embeddings</T>}
+                blocked={aboveCap(s())}
+                blockedReason={
+                  <T>
+                    This graph has <Var>{count(s().memoryCount)}</Var> memories,
+                    more than the <Var>{count(s().exhaustiveRescoreCap)}</Var>{" "}
+                    that encrypted embeddings can search. Encrypting them would
+                    turn search by meaning off for this graph entirely, so it
+                    isn't offered.
+                  </T>
+                }
+                pending={sealEmbeddings.isPending}
+                onEnable={() => confirmEmbeddings(s())}
+              />
+            </Show>
 
-                {/* The sealed tier is offered only when the server sends its
-                    consequence list. An empty list means the backend's
-                    memory_sealed_tier flag is off for this account — the tier
-                    exists and still enforces itself for any graph already
-                    sealed, but it is not on offer, and a permanently disabled
-                    section with no explanation would be worse than none. */}
-                <Show when={consequences().length > 0 || s.tier === "sealed"}>
-                  <OptIn
-                    title="Seal this graph"
-                    protects="Removes Ditto's ability to read this graph without you. Nothing can open it unless you are signed in and unlocked — including Ditto's own servers."
-                    costs="Everything that runs in the background for this graph stops. Each item below is turned off until you unseal it."
-                    enabled={s.tier === "sealed"}
-                    enabledLabel="This graph is sealed"
-                    actionLabel="Seal this graph"
-                    disabled={!allAcknowledged() || !backfillDone()}
-                    pending={setTier.isPending}
-                    onEnable={() =>
-                      setTier.mutate({
-                        tier: "sealed",
-                        acknowledged: consequences().map((c) => c.id),
-                      })
-                    }
+            {/* Sealing is not offered, whatever the response carries. A graph
+                already sealed keeps a truthful description and a way out. */}
+            <Show when={s().tier === "sealed"}>
+              <section class="rounded-lg border border-border p-4">
+                <h4 class="text-sm font-semibold text-foreground">
+                  <T>This graph is sealed</T>
+                </h4>
+                <p class="mt-1 text-sm text-muted-foreground">
+                  <T>
+                    Ditto won't read this graph unless you are signed in and
+                    have unlocked your vault, so features that run in the
+                    background for it are stopped. This is a rule Ditto's
+                    servers follow, not a lock they can't open.
+                  </T>
+                </p>
+                <Show
+                  when={s().canManage}
+                  fallback={
+                    <p class="mt-2 text-sm text-muted-foreground">
+                      <T>Only this graph's owner can unseal it.</T>
+                    </p>
+                  }
+                >
+                  <Button
+                    class="mt-3"
+                    variant="outline"
+                    size="sm"
+                    disabled={unseal.isPending}
+                    aria-busy={unseal.isPending}
+                    onClick={() => confirmUnseal(s())}
                   >
-                    <Show when={s.tier !== "sealed"}>
-                      {/* One checkbox per consequence, all required. The list comes
-                        from the server so a capability added there cannot be
-                        omitted from what the user confirms. */}
-                      <fieldset class="mt-3 space-y-2">
-                        <legend class="sr-only">
-                          Confirm what sealing turns off
-                        </legend>
-                        <For each={consequences()}>
-                          {(c) => (
-                            <div class="flex items-start gap-3">
-                              <Switch
-                                class="mt-0.5 shrink-0"
-                                aria-label={`I understand: ${c.capability}`}
-                                checked={acknowledged().has(c.id)}
-                                onChange={(on: boolean) => toggle(c.id, on)}
-                              />
-                              <span class="text-sm">
-                                <span class="font-medium text-foreground">
-                                  {c.capability}
-                                </span>
-                                <span class="block text-muted-foreground">
-                                  {c.detail}
-                                </span>
-                              </span>
-                            </div>
-                          )}
-                        </For>
-                      </fieldset>
-                      {/* Sealing before conversion finishes is refused by the
-                        backend, because the job that converts existing memories
-                        has no user present either — they would stay readable. */}
-                      <Show when={!backfillDone()}>
-                        <p class="mt-2 text-sm text-muted-foreground">
-                          Wait until this graph's existing memories finish
-                          encrypting. Sealing now would leave them readable.
-                        </p>
-                      </Show>
-                    </Show>
-                    <Show when={s.tier === "sealed"}>
-                      <Button
-                        class="mt-3"
-                        variant="outline"
-                        size="sm"
-                        disabled={setTier.isPending}
-                        onClick={() =>
-                          setTier.mutate({ tier: "standard", acknowledged: [] })
-                        }
-                      >
-                        <LockKeyhole class="mr-2 size-4" aria-hidden="true" />
-                        Unseal this graph
-                      </Button>
-                    </Show>
-                  </OptIn>
+                    <LockKeyhole class="mr-2 size-4" aria-hidden="true" />
+                    <T>Unseal this graph</T>
+                  </Button>
                 </Show>
-              </Show>
-            </>
-          )}
-        </Show>
+              </section>
+            </Show>
+          </Show>
+        )}
       </Show>
-    </div>
+    </section>
   )
 }
