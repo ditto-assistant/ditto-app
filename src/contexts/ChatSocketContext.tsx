@@ -26,6 +26,7 @@
 
 import {
   type InfiniteData,
+  type QueryClient,
   type QueryKey,
   useQueryClient,
 } from "@tanstack/solid-query"
@@ -106,6 +107,72 @@ export function useChatSocket(): ChatSocketContextValue {
 
 interface ChatSocketProviderProps {
   children: JSX.Element
+}
+
+/**
+ * Apply connector projection frames before the generic chat-event routing.
+ *
+ * Connector reaction/edit/delete events may be refresh-only (the durable row
+ * is already committed) or may carry canonical message rows. Keeping this
+ * path in one callable unit prevents an early connector-event return from
+ * bypassing both cache writes and REST recovery invalidations.
+ */
+export function applyConnectorRealtimeEvent(
+  event: ChatSocketEvent,
+  uid: string,
+  queryClient: Pick<
+    QueryClient,
+    "getQueryData" | "getQueryState" | "setQueryData"
+  >,
+  invalidations: Pick<
+    ReturnType<typeof createQueryInvalidationQueue>,
+    "enqueue"
+  >
+): boolean {
+  recordConnectorTyping(connectorTypingEventNotices(event, uid))
+
+  const pushedConnectorMessages = connectorMessageEventUpdates(event, uid)
+  const pendingMessageKeys: QueryKey[] = []
+  const messagesBySession = new Map<
+    string,
+    (typeof pushedConnectorMessages)[number]["message"][]
+  >()
+  for (const { sessionID, message } of pushedConnectorMessages) {
+    const messages = messagesBySession.get(sessionID) ?? []
+    messages.push(message)
+    messagesBySession.set(sessionID, messages)
+  }
+  for (const [sessionID, messages] of messagesBySession) {
+    const key = ["connector-messages", uid, sessionID] as const
+    const cached =
+      queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>(key)
+    if (cached) {
+      queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
+        key,
+        (current) =>
+          current ? mergeConnectorMessagePages(current, messages) : current
+      )
+    }
+    // A response already in flight could overwrite this write (or could have
+    // started before an empty cache existed). Refresh once after it settles so
+    // that race cannot drop a pushed row.
+    if (queryClient.getQueryState(key)?.fetchStatus === "fetching") {
+      pendingMessageKeys.push(key)
+    }
+  }
+  invalidations.enqueue([
+    ...connectorEventInvalidations(event, uid),
+    ...pendingMessageKeys,
+  ])
+
+  if (
+    event.type !== "connector.messages.updated" &&
+    event.type !== "connector.threads.updated"
+  ) {
+    return false
+  }
+  publishConnectorProjectionUpdated()
+  return true
 }
 
 export function ChatSocketProvider(props: ChatSocketProviderProps) {
@@ -298,14 +365,6 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // Socket callbacks run outside any reactive scope; these reads are
       // point-in-time snapshots, not subscriptions.
 
-      if (
-        event.type === "connector.messages.updated" ||
-        event.type === "connector.threads.updated"
-      ) {
-        publishConnectorProjectionUpdated()
-        return
-      }
-
       // 0. Error frames → surface the failure. Enqueue/update rejections for a
       // specific clientMessageID are also observed by the composer's own ack
       // listener (which rejects its pending promise); this toast covers the
@@ -346,51 +405,17 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // route their sessions refresh through the 1.5s queued-turn debounce:
       // delaying an initial socket rehydrate can land during unrelated composer
       // interaction and remount the shell well after connection setup.
-      // Typing is ephemeral and never touches the query cache: it lands in
-      // its own store and expires on a clock. Handled before the message
-      // plumbing because it shares none of it.
-      recordConnectorTyping(connectorTypingEventNotices(event, uid))
-
-      const pushedConnectorMessages = connectorMessageEventUpdates(event, uid)
-      const pendingMessageKeys: QueryKey[] = []
-      const messagesBySession = new Map<
-        string,
-        (typeof pushedConnectorMessages)[number]["message"][]
-      >()
-      for (const { sessionID, message } of pushedConnectorMessages) {
-        const messages = messagesBySession.get(sessionID) ?? []
-        messages.push(message)
-        messagesBySession.set(sessionID, messages)
-      }
-      for (const [sessionID, messages] of messagesBySession) {
-        const key = ["connector-messages", uid, sessionID] as const
-        const cached =
-          queryClient.getQueryData<InfiniteData<ConnectorMessagesPage>>(key)
-        if (cached) {
-          queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
-            key,
-            (current) =>
-              current ? mergeConnectorMessagePages(current, messages) : current
-          )
-        }
-        // A response already in flight could overwrite this write (or could
-        // have started before an empty cache existed). Refresh once after it
-        // settles so that race cannot drop a pushed row.
-        if (queryClient.getQueryState(key)?.fetchStatus === "fetching") {
-          pendingMessageKeys.push(key)
-        }
-      }
-      connectorInvalidations.enqueue([
-        ...connectorEventInvalidations(event, uid),
-        ...pendingMessageKeys,
-      ])
+      // Typing is ephemeral; connector projections either patch canonical
+      // rows directly or invalidate the exact durable REST projection.
       if (
-        event.type === "connector.messages.updated" ||
-        event.type === "connector.threads.updated"
-      ) {
-        publishConnectorProjectionUpdated()
+        applyConnectorRealtimeEvent(
+          event,
+          uid,
+          queryClient,
+          connectorInvalidations
+        )
+      )
         return
-      }
 
       if (event.type === "resume.miss" && event.threadID) {
         conversation.clearRemoteStream(event.threadID, event.graphID, {
