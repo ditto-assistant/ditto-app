@@ -7,6 +7,7 @@ import {
   For,
   onCleanup,
   Show,
+  untrack,
 } from "solid-js"
 import { toast } from "sonner-solid"
 import type { ComposioApp } from "@/api/composio"
@@ -54,13 +55,26 @@ export const useGoogleWorkspaceBundle = () => {
     slugs: [...GOOGLE_WORKSPACE_SLUGS],
     limit: GOOGLE_WORKSPACE_SLUGS.length,
   }))
-  const summary = createMemo(() =>
-    summarizeGoogleWorkspace(
-      catalog.isSuccess
-        ? (catalog.data?.pages.flatMap((p) => p.apps) ?? [])
-        : []
+  // This `.data` read is UNTRACKED on purpose; reactivity comes from
+  // `dataUpdatedAt`, a plain store prop. AppsTabContent calls this hook, so the
+  // memo lives inside the <Suspense fallback={<SettingsSkeleton/>}> ChatFeed
+  // puts around the whole Account surface. An isSuccess guard is the normal
+  // rule but is not sufficient here: with data already present the guard
+  // passes, so a *tracked* read goes through the solid-query resource's read()
+  // and permanently registers this memo with that boundary. A later refetch of
+  // the catalog then leaves the resource's promise unresolved for a microtask,
+  // flips the boundary to the skeleton, and detaches and re-inserts
+  // `settings-surface-content` — losing the Settings panel's scroll position,
+  // focus and any half-typed draft. Same shape, same fix as a6d18d35 did for
+  // V2UsageOverview; regression coverage is the stability-harness scenario
+  // settings-apps-catalog-reset-preserves-dialog-focus-scroll.
+  const summary = createMemo(() => {
+    if (!catalog.isSuccess) return summarizeGoogleWorkspace([])
+    void catalog.dataUpdatedAt
+    return summarizeGoogleWorkspace(
+      untrack(() => catalog.data)?.pages.flatMap((p) => p.apps) ?? []
     )
-  )
+  })
   return {
     summary,
     isPending: () => catalog.isPending,
