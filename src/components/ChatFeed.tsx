@@ -14,7 +14,6 @@ import {
   Show,
   Suspense,
   Switch,
-  untrack,
 } from "solid-js"
 import { Portal } from "solid-js/web"
 import { createHotkey } from "@tanstack/solid-hotkeys"
@@ -76,7 +75,7 @@ import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies } from "@/hooks/useCompanies"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
-import { useUser, useUserAvatarSource } from "@/hooks/useUser"
+import { userQueryKey, useUser, useUserAvatarSource } from "@/hooks/useUser"
 import {
   type StreamingAssistant,
   useConversationHistory,
@@ -312,6 +311,45 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // relies on to avoid labelling Personal Main data with a company's kgID.
   const activeGraph = useActiveGraphState()
   const queryClient = useQueryClient()
+  // Read COMMITTED CACHE rather than the query proxy. `getQueryData` never
+  // touches the solid-query resource, so it cannot register these memos with
+  // the shell <Suspense> at V2Shell.tsx:740 — the boundary that wraps the whole
+  // feed — nor suspend it when a query transitions. An `isPending`/`isSuccess`
+  // guard does NOT prevent that: the derivation is subscribed to the resource,
+  // so a transition re-runs it and registers the boundary whichever branch the
+  // guard takes. The `ancestor-suspense-subscription` mutation in
+  // scripts/tests/ui-stability-mutations.ts proves it, by rewriting exactly this
+  // pattern back into a guarded `.data` read and observing "Suspended".
+  //
+  // The fallback keeps behaviour identical if a key is ever wrong, and the
+  // dev-only report makes that loud instead of silent — a mis-keyed read would
+  // otherwise return undefined and look like "this site is not the registrant".
+  // NO FALLBACK on a miss, deliberately. An earlier revision fell back to
+  // `untrack(() => query.data)` "for safety", which ran precisely when the
+  // cache was empty — i.e. exactly when the resource is unresolved and the read
+  // suspends. It preserved behaviour by preserving the bug: measured on
+  // ditto-app#2683, chatQueue and accessibleKnowledgeGraphs took that path and
+  // were therefore never actually converted.
+  //
+  // Returning undefined is equivalent for every caller here, because each
+  // already handles absent data with the same empty value its guard produced.
+  // A committed cache miss cannot coexist with a settled query, so `settled`
+  // gates the report only — it is a genuine key error when it fires.
+  const cacheRead = <T,>(
+    key: readonly unknown[],
+    settled: boolean,
+    label: string
+  ): T | undefined => {
+    const cached = queryClient.getQueryData<T>(key)
+    if (cached !== undefined) return cached
+    if (
+      settled &&
+      (import.meta.env.DEV || import.meta.env.MODE === "simulator")
+    ) {
+      console.error(`[CACHE-KEY-MISS] ${label} ${JSON.stringify(key)}`)
+    }
+    return undefined
+  }
   const chatSocket = useChatSocket()
   const activeAgentID = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
   // Thread compaction: the history (markers in the timeline where each pass
@@ -354,8 +392,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     // div.chat-feed-container, losing scroll and focus across the surface. The
     // guards above are correct but insufficient on their own: with data
     // present they pass, and the tracked read still registers.
-    void chatQueueQuery.dataUpdatedAt
-    const state = untrack(() => chatQueueQuery.data)
+    const state = cacheRead<ChatQueueState>(
+      chatQueueKey(activeGraph().kgID, activeAgentID()),
+      chatQueueQuery.isSuccess,
+      "chatQueue"
+    )
     if (!state || (state.agentID && state.agentID !== activeAgentID()))
       return []
     const uid = authUser()?.uid ?? ""
@@ -560,14 +601,22 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     // registers the boundary that wraps the whole feed, so the reset detaches
     // div.chat-feed-container and the Companies panel loses its scroll
     // position, focus and expanded form.
-    void accessibleGraphs.dataUpdatedAt
-    void companies.dataUpdatedAt
+    const uid = authUser()?.uid
+    const graphsData = cacheRead<NonNullable<typeof accessibleGraphs.data>>(
+      ["accessibleKnowledgeGraphs", uid],
+      accessibleGraphs.isSuccess,
+      "accessibleKnowledgeGraphs"
+    )
+    const companiesData = cacheRead<NonNullable<typeof companies.data>>(
+      ["companies", uid],
+      companies.isSuccess,
+      "companies"
+    )
     const graph = (
-      (untrack(() => accessibleGraphs.data)?.knowledgeGraphs ??
-        []) as AccessibleKnowledgeGraph[]
+      (graphsData?.knowledgeGraphs ?? []) as AccessibleKnowledgeGraph[]
     ).find((candidate) => candidate.kgID === activeKgID())
     if (!graph?.companyID) return false
-    const company = (untrack(() => companies.data)?.companies ?? []).find(
+    const company = (companiesData?.companies ?? []).find(
       (candidate) => candidate.id === graph.companyID
     )
     return company?.role === "owner" || company?.role === "admin"
@@ -581,8 +630,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // .data while the query is pending (see AGENTS.md).
   const ownerName = createMemo(() => {
     if (!userQuery.isSuccess) return ""
-    void userQuery.dataUpdatedAt
-    const user = untrack(() => userQuery.data)
+    const user = cacheRead<NonNullable<typeof userQuery.data>>(
+      userQueryKey(authUser()?.uid),
+      userQuery.isSuccess,
+      "user"
+    )
     const full = [user?.firstName, user?.lastName].filter(Boolean).join(" ")
     return full || user?.username || user?.handle || ""
   })
