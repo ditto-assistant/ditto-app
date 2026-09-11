@@ -513,6 +513,10 @@ interface MessageRowActions {
   onReact: (message: ConnectorMessage, emoji: string) => void
   onEdit: (message: ConnectorMessage) => void
   onDelete: (message: ConnectorMessage, forEveryone: boolean) => void
+  reactionOptions: () => {
+    reactions: { emoji: string; title: string }[]
+    customAllowed: boolean
+  }
 }
 
 /**
@@ -609,19 +613,24 @@ const MessageActions: Component<{
   const t = useT()
   const allowed = createMemo(() => connectorMessageActions(props.message))
   const [pickerOpen, setPickerOpen] = createSignal(false)
+  const [fullPickerOpen, setFullPickerOpen] = createSignal(false)
+  const [reactionSearch, setReactionSearch] = createSignal("")
   const [menuOpen, setMenuOpen] = createSignal(false)
 
   let menu: HTMLDivElement | undefined = undefined
+  let picker: HTMLDivElement | undefined = undefined
+  let searchInput: HTMLInputElement | undefined = undefined
   let moreButton: HTMLButtonElement | undefined = undefined
   const close = (): void => {
     props.onCloseContext()
     setPickerOpen(false)
+    setFullPickerOpen(false)
+    setReactionSearch("")
     setMenuOpen(false)
   }
 
   createEffect(() => {
-    if (!props.contextPoint && !menuOpen()) return
-    setPickerOpen(false)
+    if (!props.contextPoint && !menuOpen() && !pickerOpen()) return
     const requestedPoint = props.contextPoint
     queueMicrotask(() => {
       const element = menu
@@ -638,6 +647,7 @@ const MessageActions: Component<{
     const dismiss = (event: Event): void => {
       if (
         menu?.contains(event.target as Node) ||
+        picker?.contains(event.target as Node) ||
         moreButton?.contains(event.target as Node)
       )
         return
@@ -652,6 +662,25 @@ const MessageActions: Component<{
       window.removeEventListener("resize", close)
     })
   })
+
+  const reactionChoices = createMemo(() => {
+    const query = reactionSearch().trim().toLocaleLowerCase()
+    const choices = props.actions.reactionOptions().reactions
+    return query
+      ? choices.filter(
+          (choice) =>
+            choice.emoji.includes(query) ||
+            choice.title.toLocaleLowerCase().includes(query)
+        )
+      : choices
+  })
+  const quickReactionChoices = createMemo(() =>
+    props.actions
+      .reactionOptions()
+      .reactions.filter((choice) =>
+        CONNECTOR_QUICK_REACTIONS.includes(choice.emoji as never)
+      )
+  )
 
   return (
     <Show when={allowed().canReply || allowed().canReact}>
@@ -674,6 +703,7 @@ const MessageActions: Component<{
             aria-expanded={pickerOpen()}
             onClick={() => {
               setMenuOpen(false)
+              setFullPickerOpen(false)
               setPickerOpen(!pickerOpen())
             }}
             data-testid="action-react"
@@ -717,26 +747,97 @@ const MessageActions: Component<{
         <Show when={pickerOpen()}>
           <div
             class="v2-connector-reaction-picker"
+            classList={{ "is-expanded": fullPickerOpen() }}
             role="menu"
             aria-label={t(msg("Add a reaction"))}
             data-testid="reaction-picker"
+            ref={(element) => {
+              picker = element
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape") return
+              event.preventDefault()
+              close()
+            }}
           >
-            <For each={CONNECTOR_QUICK_REACTIONS}>
-              {(emoji) => (
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="v2-connector-reaction-choice"
-                  aria-label={t(msg("React with {{emoji}}"), { emoji })}
-                  onClick={() => {
-                    close()
-                    props.actions.onReact(props.message, emoji)
+            <Show when={fullPickerOpen()}>
+              <label class="v2-connector-reaction-search">
+                <span class="sr-only">{t(msg("Search reactions"))}</span>
+                <input
+                  ref={(element) => {
+                    searchInput = element
                   }}
-                >
-                  <span aria-hidden="true">{emoji}</span>
-                </button>
-              )}
-            </For>
+                  value={reactionSearch()}
+                  onInput={(event) =>
+                    setReactionSearch(event.currentTarget.value)
+                  }
+                  placeholder={t(msg("Search reactions"))}
+                  data-testid="reaction-search"
+                />
+              </label>
+            </Show>
+            <div class="v2-connector-reaction-grid">
+              <For
+                each={
+                  fullPickerOpen() ? reactionChoices() : quickReactionChoices()
+                }
+              >
+                {(choice) => (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="v2-connector-reaction-choice"
+                    aria-label={t(msg("React with {{emoji}}"), {
+                      emoji: choice.emoji,
+                    })}
+                    title={choice.title}
+                    onClick={() => {
+                      close()
+                      props.actions.onReact(props.message, choice.emoji)
+                    }}
+                  >
+                    <span aria-hidden="true">{choice.emoji}</span>
+                  </button>
+                )}
+              </For>
+            </div>
+            <Show
+              when={
+                !fullPickerOpen() &&
+                props.actions.reactionOptions().reactions.length > 0
+              }
+            >
+              <button
+                type="button"
+                role="menuitem"
+                class="v2-connector-reaction-more"
+                onClick={() => {
+                  setFullPickerOpen(true)
+                  queueMicrotask(() => searchInput?.focus())
+                }}
+              >
+                {t(msg("More"))}
+              </button>
+            </Show>
+            <Show when={props.actions.reactionOptions().reactions.length === 0}>
+              <span class="v2-connector-reaction-empty">
+                {t(msg("Reactions unavailable"))}
+              </span>
+            </Show>
+            <Show
+              when={
+                fullPickerOpen() &&
+                props.actions.reactionOptions().customAllowed
+              }
+            >
+              <span class="v2-connector-reaction-note">
+                {t(
+                  msg(
+                    "Custom emoji are available in Telegram but are not supported here yet."
+                  )
+                )}
+              </span>
+            </Show>
           </div>
         </Show>
 
@@ -812,21 +913,36 @@ const MessageActions: Component<{
                   role="group"
                   aria-label={t(msg("Add a reaction"))}
                 >
-                  <For each={CONNECTOR_QUICK_REACTIONS}>
-                    {(emoji) => (
+                  <For each={quickReactionChoices()}>
+                    {(choice) => (
                       <button
                         type="button"
                         role="menuitem"
-                        aria-label={t(msg("React with {{emoji}}"), { emoji })}
+                        aria-label={t(msg("React with {{emoji}}"), {
+                          emoji: choice.emoji,
+                        })}
                         onClick={() => {
                           close()
-                          props.actions.onReact(props.message, emoji)
+                          props.actions.onReact(props.message, choice.emoji)
                         }}
                       >
-                        {emoji}
+                        {choice.emoji}
                       </button>
                     )}
                   </For>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false)
+                      props.onCloseContext()
+                      setPickerOpen(true)
+                      setFullPickerOpen(true)
+                      queueMicrotask(() => searchInput?.focus())
+                    }}
+                  >
+                    {t(msg("More"))}
+                  </button>
                 </div>
               </Show>
               <Show when={allowed().canEdit}>
@@ -901,7 +1017,7 @@ const PlatformMessageRow: Component<{
     // Keep browser link/image and text-editing menus available.
     if (
       (event.target as Element).closest(
-        "a, input, textarea, [contenteditable=true], img, video, audio"
+        "a, button, input, textarea, [contenteditable=true], [role=button], img, video, audio"
       )
     )
       return
@@ -1575,6 +1691,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     onEdit: beginEdit,
     onDelete: (message, forEveryone) =>
       thread.remove(message.messageId, forEveryone),
+    reactionOptions: thread.reactionOptions,
   }
 
   // ------------------------------------------------------------- @mentions

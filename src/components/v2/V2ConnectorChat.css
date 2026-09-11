@@ -594,6 +594,65 @@ button.v2-connector-attachment-state {
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
 }
 
+.v2-connector-reaction-picker.is-expanded {
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(360px, calc(100dvh - 24px));
+  flex-direction: column;
+  gap: 6px;
+}
+
+.v2-connector-reaction-search input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 14px;
+}
+
+.v2-connector-reaction-search input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.v2-connector-reaction-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(34px, 1fr));
+  overflow-y: auto;
+}
+
+.v2-connector-reaction-more {
+  min-height: 34px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.v2-connector-reaction-more:hover {
+  background: var(--muted);
+}
+
+.v2-connector-reaction-empty {
+  padding: 8px 10px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
+.v2-connector-reaction-note {
+  padding: 4px 6px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
 .v2-connector-message-menu {
   flex-direction: column;
   min-width: 168px;
