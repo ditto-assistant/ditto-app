@@ -5467,6 +5467,9 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
     )
 
   const checks: Record<string, unknown>[] = []
+  // The sample immediately preceding the one under test, so a failure can name
+  // its own one-phase window without borrowing timings from another run.
+  let prev = before
   const sources = [
     "companies",
     "invitations",
@@ -5507,12 +5510,14 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
           window as typeof window & {
             __companiesProbe: {
               snapshot: () => {
+                t: number
                 top: number
                 marked: number
                 connected: boolean
                 focused: boolean
                 draft: string
                 removals: number[]
+                removalDetail: string[]
                 scrolls: number[]
               }
             }
@@ -5529,9 +5534,20 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
         snapshot.scrolls.some((top) => Math.abs(top - before.top) > 2)
       )
         throw new Error(
-          `Companies lost its expanded form during ${source} ${phase}: ${JSON.stringify({ before, snapshot })}`
+          // `prev` is the point of this: removals are CUMULATIVE from `before`,
+          // so the assertion fires at the first phase that OBSERVES an
+          // eviction, and the eviction itself happened between the previous
+          // sample and this one. Reporting only {before, snapshot} makes the
+          // window look like the whole scenario — 2226->8318 in one CI failure,
+          // which I misread as a six-second stall when it was before->phase-10.
+          // Recovering the real window then required a median phase gap from a
+          // PASSING run, i.e. a cross-run join, which is not evidence. With
+          // `prev` the window is exact, self-contained, and immune to phase
+          // cost changing on a loaded runner.
+          `Companies lost its expanded form during ${source} ${phase}: ${JSON.stringify({ before, prev, snapshot })}`
         )
       checks.push({ source, phase, ...snapshot })
+      prev = snapshot
     }
   }
   await page.evaluate(() =>
