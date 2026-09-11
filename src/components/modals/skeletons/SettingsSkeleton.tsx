@@ -6,6 +6,42 @@ import { msg, useT } from "@/i18n"
  * fallback intentionally avoids rendering any tab labels or icons.
  */
 export default function SettingsSkeleton() {
+  // TEMPORARY LOCAL DIAGNOSTIC — never commit. Every render of this fallback is
+  // a flip of the Suspense boundary that wraps the Account surface, i.e. the
+  // event that detaches settings-surface-content. Log which queries are
+  // non-settled at that instant, including the idle-pending ones whose .data is
+  // undefined while isLoading is false.
+  //
+  // console.ERROR on purpose: the harness forwards page console messages only
+  // when message.type() === "error" (simulator-stability-harness.ts:6167), so a
+  // console.log here would be silently dropped and this probe would produce
+  // nothing in CI. Console errors are printed but NOT tracked by
+  // trackPageIssues, which records only pageerror and requestfailed, so this
+  // cannot fail a scenario by itself.
+  try {
+    const sim = (
+      window as unknown as {
+        __dittoSimulator?: {
+          queryStates: () => Array<{
+            queryKey: unknown[]
+            status: string
+            fetchStatus: string
+          }>
+        }
+      }
+    ).__dittoSimulator
+    if (sim)
+      console.error(
+        `[BOUNDARY-FLIP settings t=${Math.round(performance.now())}ms surface=${document.querySelector("[data-main-surface]")?.getAttribute("data-main-surface") ?? "none"} panel=${document.querySelector(".settings-surface-scroll") ? "yes" : "no"}] ` +
+          sim
+            .queryStates()
+            .filter((q) => q.status !== "success" || q.fetchStatus !== "idle")
+            .map((q) => `${String(q.queryKey[0])}:${q.status}/${q.fetchStatus}`)
+            .join(" ")
+      )
+  } catch {
+    /* diagnostic only */
+  }
   const t = useT()
   return (
     <div
