@@ -466,6 +466,19 @@ describe("createPassword", () => {
     expect(mocks.linkWithCredential).not.toHaveBeenCalled()
   })
 
+  it("refuses when the account already has a password", async () => {
+    // Answered from our own state, so a repeat submission cannot surface a
+    // backend code that reads as though someone else owns the address.
+    signIn({ providers: ["google.com", "password"] })
+
+    await expect(
+      createPassword("another-password", withGoogle)
+    ).rejects.toMatchObject({
+      code: "auth/provider-already-linked",
+    })
+    expect(mocks.linkWithCredential).not.toHaveBeenCalled()
+  })
+
   it("refreshes the user and token so the route guard sees the new providers", async () => {
     const user = signIn({ providers: ["google.com"] })
     await createPassword("new-password", withGoogle)
@@ -476,9 +489,11 @@ describe("createPassword", () => {
   it("keeps an unverified federated user authorized without emailing them", async () => {
     // Linking never drops the federated provider, so hasNonPasswordProvider
     // stays true and the email-verification gate cannot start applying.
-    signIn({
-      providers: ["google.com", "password"],
-      emailVerified: false,
+    signIn({ providers: ["google.com"], emailVerified: false })
+    mocks.linkWithCredential.mockImplementation(async () => {
+      // The realistic post-link state: the federated provider survives.
+      signIn({ providers: ["google.com", "password"], emailVerified: false })
+      return {}
     })
 
     await expect(createPassword("new-password", withGoogle)).resolves.toEqual({

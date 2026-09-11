@@ -231,11 +231,21 @@ export async function createPassword(
   newPassword: string,
   resolveReauth: ResolveReauth
 ): Promise<CreatePasswordResult> {
-  const email = requireActiveUser().email
+  const existing = requireActiveUser()
+  const email = existing.email
   if (!email) {
     throw new Error(
       "Add an email address to this account before setting a password"
     )
+  }
+  // Answer from our own state rather than letting Firebase decide. A repeat
+  // submission otherwise surfaces whichever code the backend picks for "that
+  // address is taken" — which, for the user's OWN account, reads as though
+  // someone else owns it.
+  if (describeProviders(existing).hasPassword) {
+    throw Object.assign(new Error("This account already has a password"), {
+      code: "auth/provider-already-linked",
+    })
   }
 
   await withReauth(
