@@ -460,6 +460,10 @@ describe("LiveModeProvider websocket setup", () => {
       JSON.stringify({ type: "stop_session" })
     )
     expect(liveMode().isSummarizing()).toBe(true)
+    expect(socket.close).not.toHaveBeenCalled()
+
+    receiveMessage(socket, { type: "session_ended" })
+    expect(socket.close).toHaveBeenCalledOnce()
   })
 
   it("declines approval requests without interrupting a meeting", async () => {

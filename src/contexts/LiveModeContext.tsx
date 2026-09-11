@@ -55,6 +55,7 @@ export const MAX_PENDING_CLIENT_MESSAGES = 240
 export const LIVE_MODE_MIN_RECONNECT_DELAY_MS = 250
 export const LIVE_MODE_MAX_RECONNECT_DELAY_MS = 30_000
 export const LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS = 5000
+const LIVE_MODE_STOP_ACK_TIMEOUT_MS = 60_000
 
 export function liveModeReconnectDelayMs(
   attempt: number,
@@ -303,6 +304,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   // Polling timer for summary generation detection
   let summaryPollTimer: ReturnType<typeof setInterval> | null = null
   let summaryPollTimeout: ReturnType<typeof setTimeout> | null = null
+  let stopAckTimer: ReturnType<typeof setTimeout> | null = null
 
   onMount(() => {
     if (!import.meta.env.VITE_SIMULATOR) return
@@ -923,11 +925,25 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function stopLiveMode() {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "stop_session" }))
+    const endingSocket = ws
+    const waitForServer =
+      endingSocket != null && endingSocket.readyState === WebSocket.OPEN
+    if (waitForServer) {
+      endingSocket.send(JSON.stringify({ type: "stop_session" }))
     }
     track(mode() === "meeting" ? "Meeting Mode Ended" : "Live Mode Ended")
-    cleanupSession()
+    cleanupSession({ preserveSocket: waitForServer })
+    if (waitForServer) {
+      stopAckTimer = setTimeout(() => {
+        if (ws !== endingSocket) return
+        endingSocket.onopen = null
+        endingSocket.onmessage = null
+        endingSocket.onerror = null
+        endingSocket.onclose = null
+        endingSocket.close()
+        ws = null
+      }, LIVE_MODE_STOP_ACK_TIMEOUT_MS)
+    }
   }
 
   async function restartLiveMode(): Promise<void> {
@@ -1001,7 +1017,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }, 30_000)
   }
 
-  function cleanupSession() {
+  function cleanupSession(options: { preserveSocket?: boolean } = {}) {
     const sessionDurationMs = sessionStartedAt
       ? Date.now() - sessionStartedAt
       : 0
@@ -1041,7 +1057,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       wakeLock = null
     }
 
-    if (ws) {
+    if (!options.preserveSocket && stopAckTimer) {
+      clearTimeout(stopAckTimer)
+      stopAckTimer = null
+    }
+
+    if (ws && !options.preserveSocket) {
       ws.onopen = null
       ws.onmessage = null
       ws.onerror = null
