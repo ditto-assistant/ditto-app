@@ -336,11 +336,17 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       }
     })
   onCleanup(unsubscribeSessionsCache)
+  let settledSessionScope = ""
+  let settledSessions: Session[] = []
   const sortedSessions = createMemo(() => {
     const uid = user()?.uid
     const kgID = activeKgID()
     void sessionsCacheVersion()
-
+    const scope = JSON.stringify([uid, kgID, accountScopedStateVersion()])
+    if (scope !== settledSessionScope) {
+      settledSessionScope = scope
+      settledSessions = []
+    }
     if (!uid || kgID === undefined) return []
 
     const cached = queryClient.getQueryData<InfiniteData<SessionList>>([
@@ -348,7 +354,14 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       kgID,
       uid,
     ])
-    if (!cached) return []
+    if (!cached) {
+      // Query reset clears data before Solid Query publishes its pending flag.
+      // Keep this scope's settled rows until the replacement result arrives.
+      const state = queryClient.getQueryState(["sessions", kgID, uid])
+      if (state?.status === "pending") return settledSessions
+      settledSessions = []
+      return settledSessions
+    }
 
     const seen = new Set<string>()
     const sessions: Session[] = []
@@ -364,6 +377,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         Number(b.pinned) - Number(a.pinned) ||
         new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
     )
+    settledSessions = sessions
     return sessions
   })
 

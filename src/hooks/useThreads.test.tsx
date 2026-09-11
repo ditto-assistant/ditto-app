@@ -227,8 +227,15 @@ describe("ThreadProvider", () => {
 
     await waitFor(() => {
       expect(screen.queryByText("Suspended")).toBeNull()
-      expect(screen.getByText("No session")).toBeInTheDocument()
+      expect(screen.getByText("Work")).toBeInTheDocument()
     })
+    queryClient.setQueryData(["sessions", "", "user-1"], {
+      pages: [{ items: [], nextCursor: "" }],
+      pageParams: [""],
+    })
+    await waitFor(() =>
+      expect(screen.getByText("No session")).toBeInTheDocument()
+    )
   })
 
   it("clears selected and edited thread state when account-scoped state resets", async () => {
