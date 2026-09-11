@@ -21,12 +21,18 @@ import {
 const mocks = vi.hoisted(() => ({
   sendConnectorMessage: vi.fn(),
   listConnectorMessages: vi.fn(),
+  reactToConnectorMessage: vi.fn(),
+  listConnectorReactionOptions: vi.fn(() =>
+    Promise.resolve({ ok: { reactions: [], customAllowed: false } })
+  ),
 }))
 
 vi.mock("@/api/connectors", () => ({
   ConnectionListSchema: {},
   listConnectorMessages: mocks.listConnectorMessages,
   sendConnectorMessage: mocks.sendConnectorMessage,
+  reactToConnectorMessage: mocks.reactToConnectorMessage,
+  listConnectorReactionOptions: mocks.listConnectorReactionOptions,
   syncConnection: vi.fn(),
 }))
 
@@ -45,6 +51,7 @@ vi.mock("sonner-solid", () => ({
 import {
   CONNECTOR_MESSAGES_RECOVERY_POLL_MS,
   connectorMessagesRecoveryInterval,
+  optimisticConnectorReactions,
   useConnectorMessages,
 } from "./useConnectorMessages"
 
@@ -55,6 +62,30 @@ const emptyPage: ConnectorMessagesPage = {
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+describe("optimisticConnectorReactions", () => {
+  it("adds, replaces, removes, and preserves other people's totals", () => {
+    const initial = [
+      { emoji: "👍", customEmojiId: "", count: 3, byMe: true },
+      { emoji: "🔥", customEmojiId: "", count: 2, byMe: false },
+    ]
+    expect(optimisticConnectorReactions(initial, "🎉")).toEqual([
+      { emoji: "👍", customEmojiId: "", count: 2, byMe: false },
+      { emoji: "🔥", customEmojiId: "", count: 2, byMe: false },
+      { emoji: "🎉", customEmojiId: "", count: 1, byMe: true },
+    ])
+    expect(optimisticConnectorReactions(initial, "")).toEqual([
+      { emoji: "👍", customEmojiId: "", count: 2, byMe: false },
+      { emoji: "🔥", customEmojiId: "", count: 2, byMe: false },
+    ])
+    expect(initial[0]).toEqual({
+      emoji: "👍",
+      customEmojiId: "",
+      count: 3,
+      byMe: true,
+    })
+  })
+})
 
 describe("useConnectorMessages send", () => {
   let queryClient: QueryClient
@@ -243,6 +274,63 @@ describe("useConnectorMessages send", () => {
       "same-logical-send",
       { files: [], replyToMessageId: "", mentions: [] }
     )
+  })
+})
+
+describe("useConnectorMessages reactions", () => {
+  it("renders optimistically before the provider responds and rolls back a rejection", async () => {
+    let rejectReaction: (value: unknown) => void = () => {}
+    mocks.reactToConnectorMessage.mockImplementation(
+      () => new Promise((resolve) => (rejectReaction = resolve))
+    )
+    mocks.listConnectorMessages.mockResolvedValue({
+      ok: {
+        ...emptyPage,
+        messages: [
+          {
+            id: "row-1",
+            messageId: "500",
+            clientActionId: "",
+            senderId: "u2",
+            senderName: "Maya",
+            text: "Ship it",
+            sentAt: new Date().toISOString(),
+            editedAt: "",
+            replyToMessageId: "",
+            reactions: [],
+            isFromSelf: false,
+            attachments: [],
+          },
+        ],
+      },
+    })
+    const queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const [sessionID] = createSignal<string | null>("thread-reaction")
+    const { result } = renderHook(() => useConnectorMessages(sessionID), {
+      wrapper,
+    })
+    await waitFor(() => expect(result.messages()).toHaveLength(1))
+
+    result.react("500", "👍")
+    await waitFor(() =>
+      expect(result.messages()[0].reactions).toEqual([
+        { emoji: "👍", customEmojiId: "", count: 1, byMe: true },
+      ])
+    )
+    expect(mocks.reactToConnectorMessage).toHaveBeenCalledTimes(1)
+
+    rejectReaction({ err: new Error("HTTP 422: reaction not allowed") })
+    await waitFor(() => expect(result.messages()[0].reactions).toEqual([]))
   })
 })
 

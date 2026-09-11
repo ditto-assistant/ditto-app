@@ -279,6 +279,16 @@ export const ConnectorReactionSchema = z.object({
 })
 export type ConnectorReaction = z.infer<typeof ConnectorReactionSchema>
 
+export const ConnectorReactionOptionsSchema = z.object({
+  reactions: z.array(
+    z.object({ emoji: z.string(), title: z.string().optional().default("") })
+  ),
+  customAllowed: z.boolean().optional().default(false),
+})
+export type ConnectorReactionOptions = z.infer<
+  typeof ConnectorReactionOptionsSchema
+>
+
 export const ConnectorMessageSchema = z.object({
   id: z.string(),
   messageId: z.string().optional().default(""),
@@ -530,6 +540,15 @@ export function reactToConnectorMessage(
     ConnectorMessageEnvelopeSchema,
     { method: "POST", body: { emoji } }
   ).then((r) => (r.err ? r : { ok: r.ok.message }))
+}
+
+export function listConnectorReactionOptions(
+  sessionID: string
+): Promise<Result<ConnectorReactionOptions>> {
+  return fetchDittoAPI(
+    (uid) => `${connectorThreadURL(uid, sessionID)}/reaction-options`,
+    ConnectorReactionOptionsSchema
+  )
 }
 
 /** Rewrites one of the user's own messages at the provider. */
