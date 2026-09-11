@@ -29,10 +29,12 @@ interface VaultSetupCardProps {
  * - `mutate` is not given its own `onError`, because useSetupVault already
  *   toasts — passing both showed every failure twice;
  * - `onRecoveryCodeShown`, see above;
- * - a second acknowledgement that losing both the passphrase and the code is
- *   final. "I've saved it" is a claim about the present; this one is about what
- *   happens if that claim turns out to be wrong, and it is the part a user has
- *   to understand before encrypting anything with this vault.
+ * - a second acknowledgement of what losing both the passphrase and the code
+ *   actually costs. "I've saved it" is a claim about the present; this one is
+ *   about what happens if that claim turns out to be wrong. It must not
+ *   overstate: the keyring keeps a server wrapping of the DEK, so standard-tier
+ *   encrypted memories stay readable through Ditto. What is lost is the user's
+ *   own ability to unlock the vault — and with it anything sealed in it.
  *
  * The recovery code is shown EXACTLY once — the server keeps only a wrapping
  * made from it, never the code — so if the user navigates away without saving
@@ -203,8 +205,9 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
             <span>
               <T>
                 I understand that if I lose both my passphrase and this recovery
-                code, no one — not even Ditto — can recover my vault or any
-                graph encrypted with it.
+                code, I can't unlock my vault again. Encrypted memories stay
+                readable in Ditto, but anything I sealed in my vault is gone for
+                good.
               </T>
             </span>
           </label>

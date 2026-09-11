@@ -162,6 +162,12 @@ describe("GraphEncryptionPanel — enrolment", () => {
     expect(
       screen.getByText(/Encryption can't be turned off from the app/i)
     ).toBeTruthy()
+    // Losing passphrase and recovery code locks the USER out of the vault;
+    // the server's wrapping keeps a standard graph readable. Say exactly that.
+    const note = screen.getByText(/you can't unlock your vault again/i)
+    expect(note.textContent).toMatch(/memories stay readable in Ditto/)
+    expect(input.getAttribute("aria-describedby")).toBe(note.id)
+    expect(screen.queryByText(/not even Ditto/i)).toBeNull()
   })
 
   // Enrolment cannot be undone from the app, so the passphrase submit opens
@@ -178,6 +184,9 @@ describe("GraphEncryptionPanel — enrolment", () => {
     expect(mocks.enrol).not.toHaveBeenCalled()
     expect(confirmText()).toMatch(/Keyword search over this graph stops/)
     expect(confirmText()).toMatch(/can't be turned off from the app/)
+    expect(confirmText()).toMatch(/you can't unlock your vault again/)
+    expect(confirmText()).toMatch(/This graph stays readable in Ditto/)
+    expect(confirmText()).not.toMatch(/not even Ditto/)
 
     lastConfirm().onConfirm?.()
     expect(mocks.enrol).toHaveBeenCalledWith(

@@ -323,7 +323,10 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
     if (!kgID || pass.length === 0 || enrol.isPending) return
     showConfirmationDialog({
       title: t(msg("Encrypt this graph?")),
-      content: `${t(msg("Keyword search over this graph stops working. Search by meaning is unaffected."))} ${irreversible()}`,
+      // The recovery sentence must not overstate: the keyring's server
+      // wrapping keeps a standard graph readable in Ditto even if the user
+      // loses both passphrase and recovery code. What they lose is the vault.
+      content: `${t(msg("Keyword search over this graph stops working. Search by meaning is unaffected."))} ${irreversible()} ${t(msg("If you lose both your vault passphrase and your recovery code, you can't unlock your vault again. This graph stays readable in Ditto, but anything you sealed in your vault is gone for good."))}`,
       confirmLabel: t(msg("Encrypt this graph")),
       variant: "destructive",
       onConfirm: () =>
@@ -538,7 +541,11 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                     >
                       <T>
                         If you lose both your vault passphrase and your recovery
-                        code, no one — not even Ditto — can recover this graph.
+                        code, you can't unlock your vault again. This graph's
+                        memories stay readable in Ditto, but you can't do
+                        anything that needs your passphrase, like encrypting
+                        another graph, and anything you sealed in your vault is
+                        gone for good.
                       </T>
                     </p>
                   </section>

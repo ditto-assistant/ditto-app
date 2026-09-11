@@ -56,8 +56,8 @@ describe("VaultSetupCard", () => {
   })
 
   // The recovery code is shown exactly once. Continue stays disabled until the
-  // user has said BOTH that they saved it and that losing it with the
-  // passphrase is final — either alone is not informed consent.
+  // user has said BOTH that they saved it and that they understand what losing
+  // it with the passphrase costs — either alone is not informed consent.
   it("will not continue past the recovery code until both acknowledgements are ticked", () => {
     const onCreated = vi.fn()
     const onShown = vi.fn()
@@ -70,9 +70,14 @@ describe("VaultSetupCard", () => {
       "RECOVER-ME-1234"
     )
     expect(onShown).toHaveBeenCalledTimes(1)
-    expect(
-      screen.getByText(/no one — not even Ditto — can recover/i)
-    ).toBeTruthy()
+    // Says what is really lost — the ability to unlock the vault, and what is
+    // sealed in it — without claiming encrypted memories become unreadable.
+    const loss = screen.getByText(/can't unlock my vault again/i)
+    expect(loss.textContent).toMatch(
+      /Encrypted memories stay readable in Ditto/
+    )
+    expect(loss.textContent).toMatch(/anything I sealed in my vault is gone/)
+    expect(screen.queryByText(/not even Ditto/i)).toBeNull()
 
     const next = screen.getByRole("button", { name: /Continue/i })
     expect(next.hasAttribute("disabled")).toBe(true)
