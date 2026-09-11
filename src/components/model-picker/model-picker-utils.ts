@@ -5,6 +5,7 @@ import {
   getBestFlavor,
   ModelFamily,
   modelFamilyDefaultFlavors,
+  mostCapableFlavor,
 } from "@/lib/model-families"
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
 import type { ReasoningEffort } from "@/types/llm"
@@ -263,7 +264,7 @@ export function getBestAccessibleFlavor(
   const accessible = defaultFlavors.filter(isModelAccessible)
   if (accessible.length === 0) return getBestFlavor(family, userTier)
   const affordable = accessible.filter((flavor) => !isExpensiveModel(flavor))
-  if (affordable.length > 0) return affordable[affordable.length - 1]
+  if (affordable.length > 0) return mostCapableFlavor(affordable)
   return accessible[0]
 }
 

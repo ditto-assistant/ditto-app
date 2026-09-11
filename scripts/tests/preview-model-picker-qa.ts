@@ -389,9 +389,58 @@ try {
         labels.some((label) => label === "GPT"),
         `GPT chip should read exactly "GPT": ${labels.join(" | ")}`
       )
+      // One chip per line: a maker's sub-brands are consolidated, and two
+      // vendors never produce two chips with the same name.
+      const lineLabels = labels.filter((label, i) =>
+        ids[i]?.startsWith("line:")
+      )
+      const duplicates = lineLabels.filter(
+        (label, i) => lineLabels.indexOf(label) !== i
+      )
+      expect(
+        duplicates.length === 0,
+        `duplicate line chips: ${duplicates.join(", ")}`
+      )
+      for (const dropped of ["Mixtral", "Ministral", "Magistral", "o-series"]) {
+        expect(
+          !lineLabels.includes(dropped),
+          `"${dropped}" should be folded into its maker's chip: ${lineLabels.join(" | ")}`
+        )
+      }
       return ids.join(", ")
     }
   )
+
+  await step("every line chip has models behind it", async () => {
+    // The index is built from every catalog the platform can see, so a chip
+    // taken from it alone could open onto an empty list.
+    const root = await openQuickPicker()
+    await waitForRowsToSettle(root)
+    const lineIds = await root
+      .locator("[data-easy-mode-chip]")
+      .evaluateAll((els) =>
+        els
+          .map((el) => el.getAttribute("data-easy-mode-chip") ?? "")
+          .filter((id) => id.startsWith("line:"))
+      )
+    expect(lineIds.length > 0, "no line chips at all")
+    const empty: string[] = []
+    for (const id of lineIds) {
+      const line = id.slice("line:".length)
+      await root.locator(`[data-easy-mode-chip="${id}"]`).click()
+      const view = root.locator(`[data-line-view="${line}"]`)
+      await view.waitFor({ state: "visible", timeout: 10_000 })
+      const rows = await view
+        .locator('[data-testid="model-row"]')
+        .count()
+        .catch(() => 0)
+      if (rows === 0) empty.push(line)
+      await view.locator("[data-line-back]").click()
+      await page.waitForTimeout(120)
+    }
+    expect(empty.length === 0, `dead chips with no models: ${empty.join(", ")}`)
+    return `${lineIds.length} line chips, all non-empty`
+  })
 
   await step("line view shows the latest family first", async () => {
     const root = await openQuickPicker()
@@ -511,68 +560,243 @@ try {
     }
   )
 
-  await step(
-    "Add key swaps the button for a focused input in the same row",
-    async () => {
-      const root = await openQuickPicker()
-      const trigger = root.locator("[data-key-selector-trigger]").first()
-      await trigger.click()
-      const pop = page.locator("[data-key-selector-popover]")
-      await pop.waitFor({ state: "visible", timeout: 8_000 })
-      await pop
-        .locator("[data-key-selector-provider]")
-        .first()
-        .waitFor({ timeout: 20_000 })
-      // The first row without a stored key: match the affordance by attribute
-      // or by its label, so the step works against either build.
-      const rowIndex = await pop.evaluate((el) => {
-        const rows = Array.from(
-          el.querySelectorAll("[data-key-selector-provider]")
-        )
-        return rows.findIndex(
-          (r) =>
-            r.querySelector("[data-provider-key-add]") ||
-            Array.from(r.querySelectorAll("button")).some((b) =>
-              /add key/i.test(b.textContent || "")
-            )
-        )
-      })
-      expect(rowIndex >= 0, "no provider row offers to add a key")
-      const row = pop.locator("[data-key-selector-provider]").nth(rowIndex)
-      const provider = (await row.innerText()).split("\n")[0]
-      const before = await row.boundingBox()
-      const addButton = row.locator("[data-provider-key-add]")
-      if (await addButton.count()) await addButton.click()
-      else await row.getByRole("button", { name: /add key/i }).click()
-      const input = row.locator("[data-provider-key-input]")
-      await input.waitFor({ timeout: 8_000 })
-      const focused = await input.evaluate(
-        (el) => el === document.activeElement
+  await step("Add key gives the whole row to a focused paste box", async () => {
+    const root = await openQuickPicker()
+    const trigger = root.locator("[data-key-selector-trigger]").first()
+    await trigger.click()
+    const pop = page.locator("[data-key-selector-popover]")
+    await pop.waitFor({ state: "visible", timeout: 8_000 })
+    await pop
+      .locator("[data-key-selector-provider]")
+      .first()
+      .waitFor({ timeout: 20_000 })
+    // The first row without a stored key: match the affordance by attribute
+    // or by its label, so the step works against either build.
+    const rowIndex = await pop.evaluate((el) => {
+      const rows = Array.from(
+        el.querySelectorAll("[data-key-selector-provider]")
       )
-      const addGone =
-        (await row.locator("[data-provider-key-add]").count()) === 0
-      const after = await row.boundingBox()
-      expect(focused, "the key input did not autofocus")
-      expect(addGone, "the Add key button was not replaced in place")
-      expect(
-        (await row.locator("[data-provider-key-enable]").count()) === 1,
-        "no enable checkbox next to the input"
+      return rows.findIndex(
+        (r) =>
+          r.querySelector("[data-provider-key-add]") ||
+          Array.from(r.querySelectorAll("button")).some((b) =>
+            /add key/i.test(b.textContent || "")
+          )
       )
-      expect(
-        (after?.height ?? 0) - (before?.height ?? 0) < 28,
-        `row grew by ${Math.round((after?.height ?? 0) - (before?.height ?? 0))}px`
+    })
+    expect(rowIndex >= 0, "no provider row offers to add a key")
+    const row = pop.locator("[data-key-selector-provider]").nth(rowIndex)
+    const provider = (await row.innerText()).split("\n")[0]
+    const before = await row.boundingBox()
+    const addButton = row.locator("[data-provider-key-add]")
+    if (await addButton.count()) await addButton.click()
+    else await row.getByRole("button", { name: /add key/i }).click()
+    const input = row.locator("[data-provider-key-input]")
+    await input.waitFor({ timeout: 8_000 })
+    const focused = await input.evaluate((el) => el === document.activeElement)
+    const addGone = (await row.locator("[data-provider-key-add]").count()) === 0
+    const after = await row.boundingBox()
+    expect(focused, "the key input did not autofocus")
+    expect(addGone, "the Add key button was not replaced in place")
+    // A pasted key is assumed to be wanted, so the row is only the paste
+    // box: no "Use" checkbox and no provider name competing for width.
+    expect(
+      (await row.locator("[data-provider-key-enable]").count()) === 0,
+      "the removed Use checkbox is still rendered"
+    )
+    const rowText = (await row.innerText()).trim()
+    expect(
+      !/no key yet/i.test(rowText),
+      `the editing row still shows its status text: ${rowText}`
+    )
+    const placeholder = await input.getAttribute("placeholder")
+    expect(
+      /^Paste .+ key$/.test(placeholder ?? ""),
+      `paste box placeholder = ${placeholder}`
+    )
+    const inputBox = await input.boundingBox()
+    const widthShare = (inputBox?.width ?? 0) / (after?.width ?? 1)
+    expect(
+      widthShare > 0.7,
+      `paste box only spans ${Math.round(widthShare * 100)}% of the row`
+    )
+    expect(
+      (after?.height ?? 0) - (before?.height ?? 0) < 28,
+      `row grew by ${Math.round((after?.height ?? 0) - (before?.height ?? 0))}px`
+    )
+    await page.keyboard.press("Escape")
+    await page.waitForTimeout(500)
+    expect(
+      (await row.locator("[data-provider-key-add]").count()) === 1,
+      "Escape did not restore the Add key button"
+    )
+    await page.keyboard.press("Escape")
+    await page.waitForTimeout(300)
+    return `${provider}: inline, focused, ${Math.round(widthShare * 100)}% of the row, +${Math.round((after?.height ?? 0) - (before?.height ?? 0))}px`
+  })
+
+  await step("All keys toggles in place and costs one request", async () => {
+    // The toggle is controlled by the agent policy, so a slow or duplicated
+    // save shows up as a switch that lags the tap. One tap must flip the
+    // label immediately and cost exactly one PUT (no confirming GET).
+    const root = await openQuickPicker()
+    const trigger = root.locator("[data-key-selector-trigger]").first()
+    const labelBefore = (await trigger.innerText()).trim()
+    await trigger.click()
+    const pop = page.locator("[data-key-selector-popover]")
+    await pop.waitFor({ state: "visible", timeout: 8_000 })
+    const master = pop
+      .locator(
+        "[data-key-selector-all] [role='switch'], [data-key-selector-all] input"
       )
-      await page.keyboard.press("Escape")
-      await page.waitForTimeout(500)
-      expect(
-        (await row.locator("[data-provider-key-add]").count()) === 1,
-        "Escape did not restore the Add key button"
-      )
-      await page.keyboard.press("Escape")
-      await page.waitForTimeout(300)
-      return `${provider}: inline, focused, +${Math.round((after?.height ?? 0) - (before?.height ?? 0))}px`
+      .first()
+    await master.waitFor({ timeout: 8_000 })
+
+    const policyRequests: string[] = []
+    const record = (method: string, url: string) => {
+      if (url.includes("/model-policy")) policyRequests.push(method)
     }
-  )
+    const onRequest = (request: { method: () => string; url: () => string }) =>
+      record(request.method(), request.url())
+    page.on("request", onRequest)
+    const started = Date.now()
+    await master.click()
+    let labelAfter = labelBefore
+    while (Date.now() - started < 5_000) {
+      labelAfter = (await trigger.innerText()).trim()
+      if (labelAfter !== labelBefore) break
+      await page.waitForTimeout(16)
+    }
+    const flipMs = Date.now() - started
+    await page.waitForTimeout(1_500)
+    page.off("request", onRequest)
+
+    expect(
+      labelAfter !== labelBefore,
+      `the Keys button still reads "${labelBefore}" after toggling All keys`
+    )
+    expect(flipMs < 500, `the toggle took ${flipMs}ms to show its new state`)
+    const puts = policyRequests.filter((method) => method === "PUT").length
+    const gets = policyRequests.filter((method) => method === "GET").length
+    expect(puts === 1, `one tap sent ${puts} policy PUTs`)
+    expect(gets === 0, `one tap also refetched the policy ${gets} time(s)`)
+
+    // Put it back, and leave the popover closed.
+    await master.click()
+    await page.waitForTimeout(600)
+    await page.keyboard.press("Escape")
+    await page.waitForTimeout(300)
+    return `"${labelBefore}" → "${labelAfter}" in ${flipMs}ms, ${puts} PUT / ${gets} GET`
+  })
+
+  await step("tier pills run cheapest → most expensive", async () => {
+    const root = await openQuickPicker()
+    await waitForRowsToSettle(root)
+    // The first family with more than one tier pill; its pills must be
+    // ordered by what they cost, which is only readable one at a time from
+    // the row's own price line.
+    const rowIndex = await root
+      .locator('[data-testid="model-row"]')
+      .evaluateAll((els) =>
+        els.findIndex(
+          (el) => el.querySelectorAll("[data-model-flavor]").length > 1
+        )
+      )
+    expect(rowIndex >= 0, "no family row has more than one tier pill")
+    const row = root.locator('[data-testid="model-row"]').nth(rowIndex)
+    const family = await row.getAttribute("data-family-id")
+    const pills = row.locator("[data-model-flavor]")
+    const count = await pills.count()
+    const totals: Array<{ label: string; total: number | null }> = []
+    for (let i = 0; i < count; i += 1) {
+      const pill = pills.nth(i)
+      const label = (await pill.innerText()).trim()
+      await pill.click()
+      await page.waitForTimeout(700)
+      const quote = (await row.locator("[data-model-row-quote]").innerText())
+        .replace(/\s+/g, " ")
+        .trim()
+      const prices = [...quote.matchAll(/\$([\d.]+)/g)].map((m) =>
+        Number.parseFloat(m[1])
+      )
+      totals.push({
+        label,
+        total: prices.length >= 2 ? prices[0] + prices[1] : null,
+      })
+    }
+    const priced = totals.filter(
+      (entry): entry is { label: string; total: number } => entry.total !== null
+    )
+    for (let i = 1; i < priced.length; i += 1) {
+      expect(
+        priced[i].total >= priced[i - 1].total,
+        `${family} pills are out of order: ${priced
+          .map((entry) => `${entry.label} $${entry.total}`)
+          .join(" → ")}`
+      )
+    }
+    return `${family}: ${totals
+      .map(
+        (entry) =>
+          `${entry.label} ${entry.total === null ? "unpriced" : `$${entry.total}`}`
+      )
+      .join(" → ")}`
+  })
+
+  await step("the star belongs to the family", async () => {
+    const root = await openQuickPicker()
+    await waitForRowsToSettle(root)
+    const rowIndex = await root
+      .locator('[data-testid="model-row"]')
+      .evaluateAll((els) =>
+        els.findIndex(
+          (el) => el.querySelectorAll("[data-model-flavor]").length > 1
+        )
+      )
+    expect(rowIndex >= 0, "no family row has more than one tier pill")
+    const row = root.locator('[data-testid="model-row"]').nth(rowIndex)
+    const family = (await row.getAttribute("data-family-id")) ?? ""
+    const pillCount = await row.locator("[data-model-flavor]").count()
+    const star = row.locator("[data-model-row-star]").first()
+    const starLabel = (await star.getAttribute("aria-label")) ?? ""
+    const wasStarred = (await star.getAttribute("aria-pressed")) === "true"
+    if (wasStarred) {
+      await star.click()
+      await page.waitForTimeout(1_200)
+    }
+    await row.locator("[data-model-row-star]").first().click()
+
+    const starredRow = root.locator(
+      `[data-model-picker-section="starred"] [data-family-id="${family}"]`
+    )
+    await starredRow.waitFor({ timeout: 15_000 })
+    const starredPills = await starredRow.locator("[data-model-flavor]").count()
+    expect(
+      starredPills === pillCount,
+      `Starred shows ${starredPills} of the family's ${pillCount} tiers`
+    )
+    expect(
+      (await starredRow
+        .locator("[data-model-row-star]")
+        .first()
+        .getAttribute("aria-pressed")) === "true",
+      "the starred row's star does not read as on"
+    )
+    // The label names the family, not one tier of it.
+    expect(/favorites$/.test(starLabel), `unexpected star label: ${starLabel}`)
+
+    // Un-star and the section drops the family again.
+    await starredRow.locator("[data-model-row-star]").first().click()
+    await starredRow.waitFor({ state: "detached", timeout: 15_000 })
+    if (wasStarred) {
+      await root
+        .locator(`[data-family-id="${family}"] [data-model-row-star]`)
+        .first()
+        .click()
+      await page.waitForTimeout(1_000)
+    }
+    return `${family}: ${pillCount} tiers in Starred, label "${starLabel}"`
+  })
 
   await step("routing spectrum switches to Cheap", async () => {
     const root = await openQuickPicker()

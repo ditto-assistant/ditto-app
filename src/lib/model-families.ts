@@ -103,10 +103,52 @@ function titleCase(value: string) {
     .join(" ")
 }
 
+/**
+ * Total $/M the catalog charges for a model, or null when it has no price on
+ * file. A catalog row with 0 + 0 is *unpriced*, not free: the provider simply
+ * published no price, and ordering it as $0 is what pushed the unpriced
+ * heavyweights ahead of the genuinely cheap tier in the variant pills.
+ * `hasCatalogPricing` decides it outright where a catalog sets it (that flag
+ * is how the BYOK catalogs mark a real $0 free model).
+ */
+export function modelPriceTotal(model: LLMModel): number | null {
+  const total =
+    model.costPerMillionInputTokens + model.costPerMillionOutputTokens
+  if (model.hasCatalogPricing !== undefined) {
+    return model.hasCatalogPricing ? total : null
+  }
+  return total > 0 ? total : null
+}
+
+/**
+ * Cheapest first, which is the order every list of models inside a family is
+ * shown in. Unpriced rows sort after every priced one (we cannot claim they
+ * are cheap) and fall back to the vendor's own tier ladder among themselves.
+ */
+export function compareModelsCheapestFirst(a: LLMModel, b: LLMModel) {
+  const priceA = modelPriceTotal(a)
+  const priceB = modelPriceTotal(b)
+  if (priceA !== null && priceB !== null && priceA !== priceB) {
+    return priceA - priceB
+  }
+  if ((priceA === null) !== (priceB === null)) return priceA === null ? 1 : -1
+  const rankA = a.index?.tierRank ?? 0
+  const rankB = b.index?.tierRank ?? 0
+  if (rankA !== rankB) return rankA - rankB
+  if (a.costPerMillionOutputTokens !== b.costPerMillionOutputTokens) {
+    return a.costPerMillionOutputTokens - b.costPerMillionOutputTokens
+  }
+  return 0
+}
+
 function compareIndexedFlavors(a: LLMModel, b: LLMModel) {
   const ai = a.index!
   const bi = b.index!
-  if (ai.tierRank !== bi.tierRank) return ai.tierRank - bi.tierRank
+  // Price leads (CONTRACT R2.2: cheapest → most expensive); the ladder only
+  // breaks ties, so a family reads the same way whether or not the catalog
+  // priced every tier.
+  const byPrice = compareModelsCheapestFirst(a, b)
+  if (byPrice !== 0) return byPrice
   if (ai.variants.length !== bi.variants.length) {
     return ai.variants.length - bi.variants.length
   }
@@ -455,7 +497,7 @@ export function getModelFamilyProLayout(
   return {
     baseFlavors: baseFlavors
       .map(({ flavor }) => flavor)
-      .sort(compareModelPrice),
+      .sort(compareModelsCheapestFirst),
     proFlavorByBaseName,
     baseFlavorByProName,
   }
@@ -492,9 +534,9 @@ function createFamily(
   inferredFlavorLabels?: Record<string, string>
 ): ModelFamily {
   const sortedFlavors = [...flavors].sort((a, b) => {
+    const priceOrder = compareModelsCheapestFirst(a, b)
+    if (priceOrder !== 0) return priceOrder
     if (inferredFlavorLabels) {
-      const priceOrder = compareModelPrice(a, b)
-      if (priceOrder !== 0) return priceOrder
       return (inferredFlavorLabels[a.name] || a.displayName).localeCompare(
         inferredFlavorLabels[b.name] || b.displayName
       )
@@ -581,27 +623,31 @@ export function getBestFlavor(family: ModelFamily, userTier: number): LLMModel {
   const accessible = defaultFlavors.filter((f) => f.minimumTier <= userTier)
   if (accessible.length === 0) return defaultFlavors[0]
 
-  // Prefer the best non-expensive accessible flavor
+  // Prefer the most capable non-expensive accessible flavor
   const affordable = accessible.filter(
     (f) => f.costPerMillionOutputTokens < EXPENSIVE_OUTPUT_COST_THRESHOLD
   )
-  if (affordable.length > 0) return affordable[affordable.length - 1]
+  if (affordable.length > 0) return mostCapableFlavor(affordable)
 
   // All accessible flavors are expensive — return the cheapest accessible
   return accessible[0]
 }
 
-function compareModelPrice(a: LLMModel, b: LLMModel) {
-  const totalPriceA = a.costPerMillionInputTokens + a.costPerMillionOutputTokens
-  const totalPriceB = b.costPerMillionInputTokens + b.costPerMillionOutputTokens
-  if (totalPriceA !== totalPriceB) return totalPriceA - totalPriceB
-  if (a.costPerMillionOutputTokens !== b.costPerMillionOutputTokens) {
-    return a.costPerMillionOutputTokens - b.costPerMillionOutputTokens
-  }
-  if (a.costPerMillionInputTokens !== b.costPerMillionInputTokens) {
-    return a.costPerMillionInputTokens - b.costPerMillionInputTokens
-  }
-  return 0
+/**
+ * The heaviest flavor of a set. Lists are ordered cheapest-first, but an
+ * unpriced row sorts last there, so "the last one" is not the capable one —
+ * rank by the vendor's ladder and use price only to break its ties.
+ */
+export function mostCapableFlavor(flavors: LLMModel[]): LLMModel {
+  return flavors.reduce((best, flavor) => {
+    const bestRank = best.index?.tierRank ?? 0
+    const rank = flavor.index?.tierRank ?? 0
+    if (rank !== bestRank) return rank > bestRank ? flavor : best
+    const bestPrice = modelPriceTotal(best)
+    const price = modelPriceTotal(flavor)
+    if (price === null || bestPrice === null) return best
+    return price > bestPrice ? flavor : best
+  })
 }
 
 /**

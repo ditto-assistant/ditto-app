@@ -244,7 +244,14 @@ const ModelPickerInner: Component<ModelPickerProps> = (props) => {
     const resolve = resolveCanonical()
     return new Set(ids.map((id) => resolve(id)))
   })
-  const isStarred = (model: LLMModel) => starredIds().has(canonicalOf(model))
+  /**
+   * A star belongs to the family, not to one tier of it (R2.2): starring
+   * "Claude 5" must not split Sonnet away from Opus in the Starred section,
+   * and the star on a row has to read back as filled whichever tier the row
+   * happens to display. Any starred flavor marks the whole family.
+   */
+  const isFamilyStarred = (family: ModelFamily) =>
+    family.flavors.some((flavor) => starredIds().has(canonicalOf(flavor)))
 
   const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -254,7 +261,11 @@ const ModelPickerInner: Component<ModelPickerProps> = (props) => {
   // -------------------------------------------------------------------------
   const [search, setSearch] = createSignal("")
   const needle = () => search().trim().toLowerCase()
-  const fusionMode = () => props.value.mode === "fusion"
+  // A memo, not a plain accessor: `catalogModels` reads it, so a bare
+  // accessor made every policy change (a key toggle, the reasoning slider)
+  // re-run the catalog filter, allocate a new array and re-group the whole
+  // catalog — ~45ms per tap in the Fusion/Ditto Code variants that filter.
+  const fusionMode = createMemo(() => props.value.mode === "fusion")
 
   const catalogModels = createMemo(() => {
     let models = promptModels()
@@ -280,14 +291,12 @@ const ModelPickerInner: Component<ModelPickerProps> = (props) => {
     return groupIntoFamiliesNewestFirst(searchedModels(), { search: query })
   })
 
+  // Whole families, not just the starred tier: the Starred section shows the
+  // same row (all its tier pills) the model list shows.
   const starredFamilies = createMemo(() => {
     if (!features().stars) return []
-    const ids = starredIds()
-    if (ids.size === 0) return []
-    const models = searchedModels().filter((model) =>
-      ids.has(canonicalOf(model))
-    )
-    return groupIntoFamiliesNewestFirst(models, { search: needle() })
+    if (starredIds().size === 0) return []
+    return allFamilies().filter(isFamilyStarred)
   })
 
   const nextSections = createMemo<PickerSection[]>(() => {
@@ -530,10 +539,22 @@ const ModelPickerInner: Component<ModelPickerProps> = (props) => {
     emit({ mode: fusionMode() ? "single" : "fusion" })
   }
 
-  const toggleStar = (model: LLMModel) => {
-    const canonical = canonicalOf(model)
-    if (isStarred(model)) unstarModel.mutate(canonical)
-    else starModel.mutate(canonical)
+  // Stars are stored per model id, so un-starring a family clears every
+  // flavor of it that was starred (including ones starred before stars became
+  // family-wide); starring records the flavor the row is showing.
+  const toggleStar = (family: ModelFamily) => {
+    const starred = family.flavors.filter((flavor) =>
+      starredIds().has(canonicalOf(flavor))
+    )
+    if (starred.length > 0) {
+      for (const flavor of starred) unstarModel.mutate(canonicalOf(flavor))
+      return
+    }
+    starModel.mutate(
+      canonicalOf(
+        getBestAccessibleFlavor(family, accessTier(), isModelAccessible)
+      )
+    )
   }
 
   const handleLocked = () => {
@@ -668,7 +689,7 @@ const ModelPickerInner: Component<ModelPickerProps> = (props) => {
       fusionMode={() => features().fusion && fusionMode()}
       isInPanel={isInPanel}
       isPendingModel={isPendingModel}
-      isStarred={isStarred}
+      isStarred={isFamilyStarred}
       showStar={features().stars}
       userTier={accessTier()}
       isModelAccessible={isModelAccessible}

@@ -65,33 +65,20 @@ interface LineDescriptor {
 }
 
 /**
- * Product lines to offer as chips: the backend index order when loaded, else
- * derived from the loaded families (pinned lines first, then newest release).
+ * Product lines to offer as chips: every line the loaded catalog actually has
+ * a family for, ordered by the backend index when it is loaded (pinned lines
+ * first, then the index's own recency order) and by release recency otherwise.
+ *
+ * The catalog — not the index — decides which chips exist. The index is built
+ * from every catalog the platform can see, so trusting it alone offered chips
+ * for lines with nothing to pick behind them ("Ornith", "L", one-off
+ * re-uploads). Lines that share a chip name after the backend's grouping
+ * (a maker's sub-brands) collapse into one chip here too.
  */
 function computeLines(
   families: readonly ModelFamily[],
   index: ModelIndexResponse | undefined
 ): LineDescriptor[] {
-  if (index && index.lines.length > 0) {
-    // Pinned lines keep the backend order; the (long) open-weights tail is
-    // sorted by recency so the freshest lines sit nearest the pinned ones.
-    return index.lines
-      .map((line, position) => ({
-        line: line.line,
-        vendor: line.vendor,
-        openWeights: line.openWeights,
-        latestRelease: line.latestRelease ?? 0,
-        position,
-      }))
-      .sort((a, b) => {
-        const aPin = pinRank(a.line)
-        const bPin = pinRank(b.line)
-        if (aPin !== bPin) return aPin - bPin
-        if (aPin < PINNED_LINES.length) return a.position - b.position
-        return b.latestRelease - a.latestRelease || a.position - b.position
-      })
-      .map(({ position: _position, ...line }) => line)
-  }
   const byLine = new Map<string, LineDescriptor>()
   for (const family of families) {
     const line = lineOfFamily(family)
@@ -115,17 +102,40 @@ function computeLines(
       })
     }
   }
-  return [...byLine.values()].sort(
-    (a, b) =>
-      pinRank(a.line) - pinRank(b.line) || b.latestRelease - a.latestRelease
-  )
+
+  const position = new Map<string, number>()
+  index?.lines.forEach((line, order) => {
+    const descriptor = byLine.get(line.line)
+    if (!descriptor) return
+    if (!position.has(line.line)) position.set(line.line, order)
+    descriptor.openWeights = descriptor.openWeights || line.openWeights
+    descriptor.latestRelease = Math.max(
+      descriptor.latestRelease,
+      line.latestRelease ?? 0
+    )
+  })
+  const orderOf = (line: string) =>
+    position.get(line) ?? Number.MAX_SAFE_INTEGER
+
+  return [...byLine.values()].sort((a, b) => {
+    const aPin = pinRank(a.line)
+    const bPin = pinRank(b.line)
+    if (aPin !== bPin) return aPin - bPin
+    if (aPin < PINNED_LINES.length) return orderOf(a.line) - orderOf(b.line)
+    if (a.latestRelease !== b.latestRelease) {
+      return b.latestRelease - a.latestRelease
+    }
+    const byIndex = orderOf(a.line) - orderOf(b.line)
+    return byIndex !== 0 ? byIndex : a.line.localeCompare(b.line)
+  })
 }
 
 /**
  * The quick picks shown above the list (CONTRACT R2.2): Ditto's default, then
  * one chip per product line ("GPT", "Claude", "Gemini", then open-weights
- * lines). Lines come from `/api/v5/models/index`; nothing is hardcoded beyond
- * the app default and the pinned order.
+ * lines) that the catalog can actually offer. Line names and order come from
+ * `/api/v5/models/index`; nothing is hardcoded beyond the app default and the
+ * pinned order.
  */
 export function computeEasyModeChips(
   models: readonly LLMModel[],

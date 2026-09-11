@@ -455,6 +455,75 @@ describe("groupIntoFamilies with a backend index", () => {
     expect(modelFamilyFlavorLabel(qwen, qwen.flavors[0])).toBe("35B-A3B")
   })
 
+  it("orders tiers cheapest first, with unpriced rows after the priced ones", () => {
+    // Live GPT-5.6 prices ($/M in + out): Luna 0.115/0.69, Sol 1.15/5.75,
+    // Terra 1.15/6.9. The pills used to read Terra · Sol · Luna because the
+    // ladder came first; cheapest-first is Luna · Sol · Terra.
+    const tier = (
+      name: string,
+      tierLabel: string,
+      tierRank: number,
+      input: number,
+      output: number
+    ) =>
+      indexed(
+        `openai/gpt-5.6-${name}`,
+        {
+          familyKey: "openai/gpt-5.6",
+          familyLabel: "GPT-5.6",
+          canonicalId: `openai/gpt-5.6-${name}`,
+          tierLabel,
+          tierRank,
+        },
+        {
+          costPerMillionInputTokens: input,
+          costPerMillionOutputTokens: output,
+        }
+      )
+    const family = groupIntoFamilies([
+      tier("terra", "Terra", 2, 1.15, 6.9),
+      tier("luna", "Luna", 1, 0.115, 0.69),
+      tier("sol", "Sol", 3, 1.15, 5.75),
+    ])[0]
+    expect(
+      family.flavors.map((flavor) => modelFamilyFlavorLabel(family, flavor))
+    ).toEqual(["Luna", "Sol", "Terra"])
+
+    // A catalog row with no price on file is unpriced, not free: it must not
+    // jump ahead of the model that really is the cheap one.
+    const unpriced = groupIntoFamilies([
+      tier("terra", "Terra", 2, 0, 0),
+      tier("luna", "Luna", 1, 0.115, 0.69),
+      tier("sol", "Sol", 3, 0, 0),
+    ])[0]
+    expect(
+      unpriced.flavors.map((flavor) => modelFamilyFlavorLabel(unpriced, flavor))
+    ).toEqual(["Luna", "Terra", "Sol"])
+
+    // A catalog that marks a model genuinely free still sorts it first.
+    const free = groupIntoFamilies([
+      tier("terra", "Terra", 2, 1.15, 6.9),
+      indexed(
+        "openai/gpt-5.6-luna:free",
+        {
+          familyKey: "openai/gpt-5.6",
+          familyLabel: "GPT-5.6",
+          canonicalId: "openai/gpt-5.6-luna",
+          tierLabel: "Luna",
+          tierRank: 1,
+        },
+        {
+          costPerMillionInputTokens: 0,
+          costPerMillionOutputTokens: 0,
+          hasCatalogPricing: true,
+        }
+      ),
+    ])[0]
+    expect(
+      free.flavors.map((flavor) => modelFamilyFlavorLabel(free, flavor))
+    ).toEqual(["Luna", "Terra"])
+  })
+
   it("folds dated snapshots into the base model unless the search matches", () => {
     const base = indexed("openai/gpt-5.5-pro", {
       familyKey: "openai/gpt-5.5",

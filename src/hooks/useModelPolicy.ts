@@ -124,10 +124,31 @@ export function useModelPolicy(
     queryClient.invalidateQueries({ queryKey: ["fusion-models", userId] })
   }
 
+  /**
+   * The parts of a policy the legacy `user` / `fusion-models` caches mirror.
+   * Key selection, routing mode and the rest live only in the policy row, so
+   * changing them must not invalidate (and refetch) the user profile: that
+   * round trip re-rendered the whole picker a second time per tap.
+   */
+  const legacyFingerprint = (policy: ModelPolicy | undefined) =>
+    policy
+      ? [
+          policy.mode,
+          policy.model,
+          policy.reasoningEffort,
+          policy.fusionModels.join(","),
+        ].join("|")
+      : ""
+
   // Rapid successive updates (slider drags, chip taps) overlap; only let the
   // last one to settle refetch so an early response never clobbers a newer
   // optimistic state.
   let inflight = 0
+  // Set when the PUT's own response was stored, so the settle handler can
+  // skip the confirmation refetch.
+  let settledFromResponse = false
+  // Set when a mutation changed something the legacy caches mirror.
+  let legacyDirty = false
 
   const mutation = useMutation(() => ({
     mutationFn: async (next: ModelPolicy) => {
@@ -137,8 +158,15 @@ export function useModelPolicy(
     onMutate: async (next: ModelPolicy) => {
       inflight += 1
       const key = queryKey()
-      await queryClient.cancelQueries({ queryKey: key })
+      // Write the optimistic policy BEFORE awaiting anything: the picker's
+      // switches and sliders are controlled by this value, so awaiting
+      // `cancelQueries` first left them showing the old state for a tick (and
+      // for as long as an in-flight refetch took to abort) — the lag Peyton
+      // hit on the "All keys" toggle.
       const previous = queryClient.getQueryData<ModelPolicyResponse>(key)
+      legacyDirty =
+        legacyDirty ||
+        legacyFingerprint(previous?.policy) !== legacyFingerprint(next)
       const previousUser = isMain()
         ? queryClient.getQueryData<User>(["user", uid()])
         : undefined
@@ -152,7 +180,11 @@ export function useModelPolicy(
         policy: next,
         inherited: false,
       }))
-      mirrorIntoLegacyCaches(next)
+      // Mirroring writes new cache objects, so every `useUser` consumer
+      // re-renders: only do it when the mirrored fields actually moved.
+      if (legacyDirty) mirrorIntoLegacyCaches(next)
+      // Now stop any refetch that could land on top of what we just wrote.
+      await queryClient.cancelQueries({ queryKey: key })
       return { previous, previousUser, previousFusion }
     },
     onError: (error: unknown, _next: ModelPolicy, context) => {
@@ -174,13 +206,24 @@ export function useModelPolicy(
       console.error("Model policy update error:", error)
     },
     onSuccess: (data: ModelPolicyResponse) => {
-      if (inflight <= 1) queryClient.setQueryData(queryKey(), data)
+      if (inflight <= 1) {
+        queryClient.setQueryData(queryKey(), data)
+        // The PUT answered with the stored policy, so there is nothing left
+        // to learn from a refetch. Skipping it keeps a run of taps to one
+        // request each instead of two, and keeps the next tap's
+        // `cancelQueries` from having a live fetch to abort.
+        settledFromResponse = true
+      }
     },
     onSettled: () => {
       inflight = Math.max(0, inflight - 1)
       if (inflight > 0) return
-      queryClient.invalidateQueries({ queryKey: queryKey() })
-      invalidateLegacyCaches()
+      if (!settledFromResponse) {
+        queryClient.invalidateQueries({ queryKey: queryKey() })
+      }
+      settledFromResponse = false
+      if (legacyDirty) invalidateLegacyCaches()
+      legacyDirty = false
     },
   }))
 

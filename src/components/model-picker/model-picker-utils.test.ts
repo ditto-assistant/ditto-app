@@ -159,45 +159,101 @@ describe("computeEasyModeChips", () => {
   })
 
   it("takes line order and open-weights lines from the backend index", () => {
-    const chips = computeEasyModeChips(catalog, [], {
-      lines: [
-        {
-          line: "GPT",
-          vendor: "openai",
-          openWeights: false,
-          latestRelease: 30,
-          families: [],
-        },
-        {
-          line: "Claude",
-          vendor: "anthropic",
-          openWeights: false,
-          latestRelease: 6,
-          families: [],
-        },
-        {
-          line: "Gemini",
-          vendor: "google",
-          openWeights: false,
-          latestRelease: 7,
-          families: [],
-        },
-        {
-          line: "Kimi",
+    const withOpenWeights = [
+      ...catalog,
+      model({
+        name: "moonshotai/kimi-k2.6",
+        displayName: "Kimi K2.6",
+        provider: "moonshotai",
+        releaseTimestamp: 50,
+        index: {
+          canonicalId: "moonshotai/kimi-k2.6",
           vendor: "moonshotai",
+          line: "Kimi",
+          familyKey: "moonshotai/kimi-k2.6",
+          familyLabel: "Kimi K2.6",
+          generation: "k2.6",
+          tier: "",
+          tierLabel: "",
+          tierRank: 3,
+          variants: [],
+          size: "",
+          snapshot: "",
+          confidential: false,
           openWeights: true,
-          latestRelease: 50,
-          families: [],
+          displayName: "Kimi K2.6",
         },
-        {
-          line: "Qwen",
+      }),
+      model({
+        name: "qwen/qwen3.8",
+        displayName: "Qwen3.8",
+        provider: "qwen",
+        releaseTimestamp: 40,
+        index: {
+          canonicalId: "qwen/qwen3.8",
           vendor: "qwen",
+          line: "Qwen",
+          familyKey: "qwen/qwen-3.8",
+          familyLabel: "Qwen3.8",
+          generation: "3.8",
+          tier: "",
+          tierLabel: "",
+          tierRank: 3,
+          variants: [],
+          size: "",
+          snapshot: "",
+          confidential: false,
           openWeights: true,
-          latestRelease: 40,
-          families: [],
+          displayName: "Qwen3.8",
         },
-      ],
-    })
+      }),
+    ]
+    const chips = computeEasyModeChips(
+      withOpenWeights,
+      groupIntoFamiliesNewestFirst(withOpenWeights),
+      {
+        lines: [
+          {
+            line: "GPT",
+            vendor: "openai",
+            openWeights: false,
+            latestRelease: 30,
+            families: [],
+          },
+          {
+            line: "Claude",
+            vendor: "anthropic",
+            openWeights: false,
+            latestRelease: 6,
+            families: [],
+          },
+          {
+            line: "Gemini",
+            vendor: "google",
+            openWeights: false,
+            latestRelease: 7,
+            families: [],
+          },
+          {
+            line: "Kimi",
+            vendor: "moonshotai",
+            openWeights: true,
+            latestRelease: 50,
+            families: [],
+          },
+          {
+            line: "Qwen",
+            vendor: "qwen",
+            openWeights: true,
+            latestRelease: 40,
+            families: [],
+          },
+        ],
+      }
+    )
+    // Only lines the catalog carries: the index orders them, and the
+    // un-indexed Gemma row falls back to the name heuristics, which cover
+    // the three pinned lines only.
     expect(chips.map((chip) => chip.id)).toEqual([
       "ditto-default",
       "line:GPT",
@@ -206,8 +262,38 @@ describe("computeEasyModeChips", () => {
       "line:Kimi",
       "line:Qwen",
     ])
-    const kimi = chips[4]
+    const kimi = chips.find((chip) => chip.id === "line:Kimi")!
     expect(kimi.kind === "line" && kimi.openWeights).toBe(true)
+  })
+
+  it("drops index lines the loaded catalog cannot offer", () => {
+    // The index is built from every catalog the platform can see, so it
+    // carries lines with nothing pickable behind them; those must not
+    // become dead chips.
+    const chips = computeEasyModeChips(
+      catalog,
+      groupIntoFamiliesNewestFirst(catalog),
+      {
+        lines: [
+          {
+            line: "GPT",
+            vendor: "openai",
+            openWeights: false,
+            latestRelease: 30,
+            families: [],
+          },
+          {
+            line: "Ornith",
+            vendor: "unknown",
+            openWeights: false,
+            latestRelease: 90,
+            families: [],
+          },
+        ],
+      }
+    )
+    expect(chips.map((chip) => chip.id)).not.toContain("line:Ornith")
+    expect(chips.map((chip) => chip.id)).toContain("line:GPT")
   })
 
   it("omits lines missing from the catalog when no index is loaded", () => {

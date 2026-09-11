@@ -777,6 +777,37 @@ describe("ModelPicker", () => {
     expect(mocks.starMutate).toHaveBeenCalledWith("anthropic/claude-opus-5")
   })
 
+  it("stars the family, not one tier of it", () => {
+    mocks.promptModels = indexedCatalog()
+    mocks.modelIndex = indexedTree()
+    // One tier of GPT-5.6 is starred: the Starred section must show the whole
+    // family (every tier pill), and the star must read as on whichever tier
+    // the row displays.
+    mocks.starredModelIds = ["openai/gpt-5.6-terra"]
+    const { container } = render(() => <Harness />)
+    const starred = container.querySelector<HTMLElement>(
+      "[data-model-picker-section='starred']"
+    )!
+    expect(
+      rows(starred).map((row) => row.getAttribute("data-family-id"))
+    ).toEqual(["openai/gpt-5.6"])
+    const row = rows(starred)[0]
+    expect(
+      Array.from(row.querySelectorAll("[data-model-flavor]")).map(
+        (pill) => pill.textContent
+      )
+    ).toEqual(["Luna", "Terra", "Sol"])
+    const star = row.querySelector("[data-model-row-star]")!
+    expect(star).toHaveAttribute("aria-pressed", "true")
+    expect(star).toHaveAttribute("aria-label", "Remove GPT-5.6 from favorites")
+
+    // Un-starring the family clears every starred tier of it.
+    fireEvent.click(star)
+    expect(mocks.unstarMutate).toHaveBeenCalledTimes(1)
+    expect(mocks.unstarMutate).toHaveBeenCalledWith("openai/gpt-5.6-terra")
+    expect(mocks.starMutate).not.toHaveBeenCalled()
+  })
+
   it("line view lists the newest family first with one row per tier", () => {
     mocks.promptModels = indexedCatalog()
     mocks.modelIndex = indexedTree()
@@ -784,13 +815,9 @@ describe("ModelPicker", () => {
     const chips = Array.from(
       container.querySelectorAll<HTMLElement>("[data-easy-mode-chip]")
     ).map((chip) => chip.getAttribute("data-easy-mode-chip"))
-    // Lines come from the index tree, open-weights lines after the pinned ones.
-    expect(chips).toEqual([
-      "ditto-default",
-      "line:GPT",
-      "line:Claude",
-      "line:DeepSeek",
-    ])
+    // The index tree orders the chips, but only lines the catalog can
+    // actually offer get one: its DeepSeek line has no model behind it.
+    expect(chips).toEqual(["ditto-default", "line:GPT", "line:Claude"])
     fireEvent.click(
       container.querySelector("[data-easy-mode-chip='line:GPT']")!
     )

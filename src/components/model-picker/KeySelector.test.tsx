@@ -105,13 +105,12 @@ describe("KeySelector inline add-key", () => {
     cleanup()
   })
 
-  it("replaces the Add key button with a focused input in the same row", async () => {
+  it("gives the whole row to a focused paste box", async () => {
     const { container } = render(() => <Harness />)
     await openPopover(container)
     const row = anthropicRow()
     const addButton = row.querySelector<HTMLElement>("[data-provider-key-add]")!
     expect(addButton).toHaveTextContent("Add key")
-    const rowLine = addButton.parentElement!
 
     fireEvent.click(addButton)
     await flush()
@@ -120,14 +119,15 @@ describe("KeySelector inline add-key", () => {
     const input = row.querySelector<HTMLInputElement>(
       "[data-provider-key-input]"
     )!
-    // Same flex line as the button it replaced, next to the provider name.
-    expect(rowLine.contains(input)).toBe(true)
-    expect(rowLine).toHaveTextContent("Anthropic")
+    // The whole row is the paste box: the provider name is in the
+    // placeholder, so nothing competes with it for width.
+    expect(input).toHaveAttribute("placeholder", "Paste Anthropic key")
+    expect(row.textContent).not.toContain("No key yet")
+    expect(row.textContent).not.toContain("Anthropic")
     expect(document.activeElement).toBe(input)
     expect(row).toHaveAttribute("data-key-selector-editing", "true")
-    expect(
-      row.querySelector<HTMLInputElement>("[data-provider-key-enable]")!.checked
-    ).toBe(true)
+    // Pasting a key means using it, so there is no "Use" question here.
+    expect(row.querySelector("[data-provider-key-enable]")).toBeNull()
     expect(row.querySelector("[data-provider-key-confirm]")).toHaveAttribute(
       "aria-label",
       "Save key"
@@ -162,18 +162,20 @@ describe("KeySelector inline add-key", () => {
     expect(row.querySelector("[data-provider-key-add]")).not.toBeNull()
   })
 
-  it("stores the key without touching the policy when Use is unchecked", async () => {
+  it("turns the provider on when the confirm button saves the key", async () => {
     const onChange = vi.fn()
     const { container } = render(() => <Harness onChangeSpy={onChange} />)
     const { row, input } = await startAdding(container)
 
-    fireEvent.click(row.querySelector("[data-provider-key-enable]")!)
     fireEvent.input(input, { target: { value: "sk-ant-secret" } })
     fireEvent.click(row.querySelector("[data-provider-key-confirm]")!)
     await flush()
 
     expect(mocks.upsertMutateAsync).toHaveBeenCalledTimes(1)
-    expect(onChange).not.toHaveBeenCalled()
+    expect(onChange).toHaveBeenLastCalledWith({
+      keyMode: "custom",
+      keyProviders: ["openai", "anthropic"],
+    })
     expect(row.querySelector("[data-provider-key-add]")).not.toBeNull()
   })
 

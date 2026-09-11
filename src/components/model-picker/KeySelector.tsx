@@ -113,13 +113,13 @@ export const KeySelector: Component<KeySelectorProps> = (props) => {
   }
 
   /**
-   * After a key is stored, honour the "Use" checkbox: enable the provider for
-   * this agent (no-op in ALL mode, which already covers it) or leave the
-   * policy alone when the user only wanted to store the key.
+   * A pasted key is meant to be used: saving it turns the provider on for this
+   * agent and the row comes back as a switch that is already ON (a no-op in
+   * ALL mode, which covers every configured key anyway).
    */
-  const handleSaved = (providerID: string, enable: boolean) => {
+  const handleSaved = (providerID: string) => {
     setAddingProvider(null)
-    if (!enable || allEnabled()) return
+    if (allEnabled()) return
     if (props.value.keyProviders.includes(providerID)) return
     props.onChange({
       keyMode: "custom",
@@ -127,14 +127,14 @@ export const KeySelector: Component<KeySelectorProps> = (props) => {
     })
   }
 
-  const saveKey = async (row: ProviderKeyRow, key: string, enable: boolean) => {
+  const saveKey = async (row: ProviderKeyRow, key: string) => {
     await upsert.mutateAsync([
       { provider: row.provider.id, key, enabled: true },
     ])
     toast.success(
       t(msg("{{name}} key saved"), { name: row.provider.displayName })
     )
-    handleSaved(row.provider.id, enable)
+    handleSaved(row.provider.id)
   }
 
   return (
@@ -214,70 +214,63 @@ export const KeySelector: Component<KeySelectorProps> = (props) => {
                       data-key-selector-provider={row.provider.id}
                       data-key-selector-editing={editing() ? "true" : undefined}
                     >
-                      <div class="flex min-h-7 items-center justify-between gap-2">
-                        <div
-                          class={cn(
-                            "flex min-w-0 flex-col",
-                            editing() && "max-w-[38%] shrink-0"
-                          )}
-                        >
-                          <span class="truncate text-sm">
-                            {row.provider.displayName}
-                          </span>
-                          <span class="truncate text-[11px] text-muted-foreground">
-                            {row.status?.configured
-                              ? (row.status.keyHint ?? t(msg("Connected")))
-                              : t(msg("No key yet"))}
-                          </span>
-                        </div>
-                        <Show
-                          when={row.status?.configured}
-                          fallback={
-                            <Show
-                              when={editing()}
-                              fallback={
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  class="h-7 gap-1 px-2 text-xs"
-                                  disabled={props.disabled}
-                                  data-provider-key-add={row.provider.id}
-                                  onClick={() =>
-                                    setAddingProvider(row.provider.id)
-                                  }
-                                >
-                                  <Plus
-                                    class="h-3.5 w-3.5"
-                                    aria-hidden="true"
-                                  />
-                                  {t(msg("Add key"))}
-                                </Button>
-                              }
-                            >
-                              <InlineProviderKeyForm
-                                provider={row.provider}
-                                isSaving={upsert.isPending}
-                                onCancel={() => setAddingProvider(null)}
-                                onSubmit={(key, enable) =>
-                                  saveKey(row, key, enable)
-                                }
-                              />
-                            </Show>
-                          }
-                        >
-                          <Switch
-                            checked={providerEnabled(row.provider.id)}
-                            onChange={(checked) =>
-                              toggleProvider(row.provider.id, checked)
-                            }
-                            disabled={props.disabled}
-                            aria-label={t(msg("Use {{name}} key"), {
-                              name: row.provider.displayName,
-                            })}
+                      {/* While pasting, the form owns the whole row: the name
+                          is already in the placeholder, so giving the input
+                          the full width is what makes paste ergonomic. */}
+                      <Show
+                        when={!editing()}
+                        fallback={
+                          <InlineProviderKeyForm
+                            provider={row.provider}
+                            isSaving={upsert.isPending}
+                            onCancel={() => setAddingProvider(null)}
+                            onSubmit={(key) => saveKey(row, key)}
                           />
-                        </Show>
-                      </div>
+                        }
+                      >
+                        <div class="flex min-h-7 items-center justify-between gap-2">
+                          <div class="flex min-w-0 flex-col">
+                            <span class="truncate text-sm">
+                              {row.provider.displayName}
+                            </span>
+                            <Show when={row.status?.configured}>
+                              <span class="truncate text-[11px] text-muted-foreground">
+                                {row.status?.keyHint ?? t(msg("Connected"))}
+                              </span>
+                            </Show>
+                          </div>
+                          <Show
+                            when={row.status?.configured}
+                            fallback={
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                class="h-7 gap-1 px-2 text-xs"
+                                disabled={props.disabled}
+                                data-provider-key-add={row.provider.id}
+                                onClick={() =>
+                                  setAddingProvider(row.provider.id)
+                                }
+                              >
+                                <Plus class="h-3.5 w-3.5" aria-hidden="true" />
+                                {t(msg("Add key"))}
+                              </Button>
+                            }
+                          >
+                            <Switch
+                              checked={providerEnabled(row.provider.id)}
+                              onChange={(checked) =>
+                                toggleProvider(row.provider.id, checked)
+                              }
+                              disabled={props.disabled}
+                              aria-label={t(msg("Use {{name}} key"), {
+                                name: row.provider.displayName,
+                              })}
+                            />
+                          </Show>
+                        </div>
+                      </Show>
                     </div>
                   )
                 }}
@@ -298,22 +291,22 @@ export const KeySelector: Component<KeySelectorProps> = (props) => {
 interface InlineProviderKeyFormProps {
   provider: KeyStorageProvider
   isSaving: boolean
-  onSubmit: (key: string, enable: boolean) => Promise<void>
+  onSubmit: (key: string) => Promise<void>
   onCancel: () => void
 }
 
 /**
- * In-row add-key control: an autofocused paste box, a "Use" checkbox that
- * enables the key for this agent on save, and an icon-only confirm button.
- * Enter saves, Escape hands the row back to "+ Add key". Key only; params and
- * base URL live in Settings.
+ * In-row add-key control: an autofocused paste box across the whole row and an
+ * icon-only confirm. A pasted key is assumed to be one you want, so there is
+ * no "use it" question here — confirming saves it and the row comes back as a
+ * switch that is already on. Enter saves, Escape hands the row back to
+ * "+ Add key". Key only; params and base URL live in Settings.
  */
 const InlineProviderKeyForm: Component<InlineProviderKeyFormProps> = (
   props
 ) => {
   const t = useT()
   const [draft, setDraft] = createSignal("")
-  const [enable, setEnable] = createSignal(true)
   const [submitError, setSubmitError] = createSignal<string | null>(null)
   let inputRef: HTMLInputElement | undefined
 
@@ -341,7 +334,7 @@ const InlineProviderKeyForm: Component<InlineProviderKeyFormProps> = (
     if (!canSubmit()) return
     setSubmitError(null)
     try {
-      await props.onSubmit(draft().trim(), enable())
+      await props.onSubmit(draft().trim())
     } catch (error) {
       const message =
         error instanceof Error ? error.message : t(msg("Failed to save key"))
@@ -394,20 +387,6 @@ const InlineProviderKeyForm: Component<InlineProviderKeyFormProps> = (
             }
           }}
         />
-        <label
-          class="flex shrink-0 cursor-pointer items-center gap-1 text-[11px] text-muted-foreground"
-          title={t(msg("Let this agent use the key right away"))}
-        >
-          <input
-            type="checkbox"
-            class="h-3.5 w-3.5 rounded border-border accent-primary"
-            checked={enable()}
-            disabled={props.isSaving}
-            data-provider-key-enable={props.provider.id}
-            onChange={(event) => setEnable(event.currentTarget.checked)}
-          />
-          {t(msg("Use"))}
-        </label>
         <Button
           type="submit"
           size="sm"

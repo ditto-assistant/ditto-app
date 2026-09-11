@@ -47,14 +47,15 @@ export interface ModelRowProps {
   isInPanel: (model: LLMModel) => boolean
   /** True while a save for this model (or an alias of it) is in flight. */
   isPendingModel: (model: LLMModel) => boolean
-  isStarred: (model: LLMModel) => boolean
+  /** Stars belong to the family, so the row asks about the family. */
+  isStarred: (family: ModelFamily) => boolean
   showStar: boolean
   userTier: number
   isModelAccessible: (model: LLMModel) => boolean
   quotesFor: (slug: string) => ModelProviderQuote[]
   onSelect: (model: LLMModel) => void
   onTogglePanel: (model: LLMModel) => void
-  onToggleStar: (model: LLMModel) => void
+  onToggleStar: (family: ModelFamily) => void
   onLocked: (model: LLMModel) => void
   onShowDetails: (model: LLMModel, anchor: HTMLElement | null) => void
 }
@@ -377,27 +378,26 @@ export const ModelRow: Component<ModelRowProps> = (props) => {
                 "flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               )}
-              aria-pressed={props.isStarred(displayModel())}
+              aria-pressed={props.isStarred(props.family)}
               aria-label={
-                props.isStarred(displayModel())
+                props.isStarred(props.family)
                   ? t(msg("Remove {{name}} from favorites"), {
-                      name: displayModel().displayName,
+                      name: props.family.name,
                     })
                   : t(msg("Add {{name}} to favorites"), {
-                      name: displayModel().displayName,
+                      name: props.family.name,
                     })
               }
               data-model-row-star="true"
               onClick={(event) => {
                 event.stopPropagation()
-                props.onToggleStar(displayModel())
+                props.onToggleStar(props.family)
               }}
             >
               <Star
                 class={cn(
                   "h-4 w-4",
-                  props.isStarred(displayModel()) &&
-                    "fill-current text-amber-500"
+                  props.isStarred(props.family) && "fill-current text-amber-500"
                 )}
                 aria-hidden="true"
               />

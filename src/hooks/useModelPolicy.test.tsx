@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   DEFAULT_MODEL_POLICY,
+  type ModelPolicy,
   type ModelPolicyResponse,
 } from "@/api/modelPolicy"
 import { modelPolicyQueryKey } from "./modelPolicyKeys"
@@ -128,6 +129,45 @@ describe("useModelPolicy", () => {
     await waitFor(() => expect(hook().isPending()).toBe(false))
     expect(hook().policy().model).toBe("openai/gpt-5.5")
     expect(mocks.fetchModelPolicy).toHaveBeenCalledWith("main")
+  })
+
+  it("keeps a key-only change to the policy row: no refetch, no legacy churn", async () => {
+    // Every extra round trip and cache write re-renders the picker, which is
+    // what made the "All keys" toggle feel laggy: one tap used to cost a PUT,
+    // a confirming GET and a user-profile refetch.
+    mocks.fetchModelPolicy.mockResolvedValue(response("main"))
+    const user = {
+      preferences: {
+        preferredModels: { mainModel: "openai/gpt-5.5" },
+        reasoningEffort: "medium",
+      },
+    }
+    queryClient.setQueryData(["user", "user-1"], user)
+    mocks.putModelPolicy.mockImplementation(
+      async (_agentId: string, policy: ModelPolicy) => response("main", policy)
+    )
+    const hook = renderHook()
+    await waitFor(() => expect(hook().isPending()).toBe(false))
+    const fetchesAfterLoad = mocks.fetchModelPolicy.mock.calls.length
+
+    hook().update({ keyMode: "custom", keyProviders: ["openai"] })
+    await waitFor(() => expect(hook().isSaving()).toBe(false))
+    await waitFor(() =>
+      expect(hook().policy().keyProviders).toEqual(["openai"])
+    )
+
+    expect(mocks.putModelPolicy).toHaveBeenCalledTimes(1)
+    expect(mocks.fetchModelPolicy.mock.calls.length).toBe(fetchesAfterLoad)
+    expect(queryClient.getQueryData(["user", "user-1"])).toBe(user)
+
+    // A model change still mirrors and revalidates the legacy caches.
+    hook().update({ model: "openai/gpt-6-astra" })
+    await waitFor(() =>
+      expect(
+        (queryClient.getQueryData(["user", "user-1"]) as typeof user)
+          .preferences.preferredModels.mainModel
+      ).toBe("openai/gpt-6-astra")
+    )
   })
 
   it("updates optimistically, PUTs the whole policy and mirrors Main into the legacy caches", async () => {
