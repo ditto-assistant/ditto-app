@@ -87,6 +87,29 @@ export function useConnectorConnections(enabled?: Accessor<boolean>) {
     schema: ConnectionListSchema,
     transform: (data) => data.connections,
     fallback: [] as Connection[],
+    // Seed the key so a render-time `.data` read can never suspend. `fallback`
+    // does NOT do this — per AGENTS.md it only substitutes on error or 204,
+    // while suspension happens on the read itself. solid-query's proxy
+    // (dev.js:277) returns the suspending `queryResource()` only when
+    // `state.data === undefined`; with data seeded it always takes the
+    // non-suspending `.latest` branch.
+    //
+    // This matters because SendMessage's `chatApps` memo reads `.data` with no
+    // guard at all — just `?? []` — and SendMessage is created as JSX in a
+    // prop, so its owner is the CREATING scope rather than the composer
+    // <Suspense> it is inserted into. The suspension therefore reached the
+    // shell boundary at V2Shell.tsx:740, whose flip evicts
+    // div.chat-feed-container and takes the settings panel's scroll, focus and
+    // unsaved draft with it.
+    //
+    // Measured on ditto-app#2688: a render-path read of
+    // ["connector-connections", uid] with status=pending at t=7124ms, inside
+    // the scenario's window (before.t 2419 .. snapshot.t 7854), 562ms before
+    // the three in-window evictions at 7686/7693/7694. Same remedy and same
+    // reasoning as useCompanyMembers, which seeds its disabled key for exactly
+    // this hazard. updatedAt=0 keeps a real fetch mandatory.
+    initialData: [] as Connection[],
+    initialDataUpdatedAt: 0,
     enabled,
     staleTime: 60 * 1000,
   })
