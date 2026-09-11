@@ -78,3 +78,49 @@ describe("recents adapter source classification", () => {
     expect(artifact.metadata?.projectDir).toBe("apps/site")
   })
 })
+
+describe("artifact list cache updaters tolerate non-page entries", () => {
+  // The @mention catalog caches a bare ARRAY under the same
+  // ["agent-artifacts"] prefix these updaters sweep. Treating it as a page
+  // dereferenced `page.items` on an array and threw inside setQueriesData,
+  // which has no try/catch — so opening a file or saving one FAILED after the
+  // server write had already succeeded.
+  it("leaves an array cache entry untouched instead of throwing", async () => {
+    const { QueryClient } = await import("@tanstack/solid-query")
+    const { acknowledgeAgentArtifactSave } =
+      await import("@/hooks/useAgentArtifacts")
+    const client = new QueryClient()
+    const mentionKey = [
+      "agent-artifacts",
+      "mentions",
+      "main",
+      "u1",
+      "",
+      200,
+      "",
+    ]
+    const mentions = [{ id: "m1", path: "notes/a.md", title: "A" }]
+    client.setQueryData(mentionKey, mentions)
+    // A real list page alongside it, so the sweep is still proven to work.
+    const pageKey = ["agent-artifacts", "main", "infinite"]
+    client.setQueryData(pageKey, {
+      items: [{ id: "a1", agentId: "main", title: "old", updatedAt: "" }],
+      page: 1,
+      pageSize: 10,
+      total: 1,
+    })
+
+    const artifact = adapt(row({ id: "a1", title: "new" })) as AgentArtifact
+
+    expect(() =>
+      acknowledgeAgentArtifactSave(client, artifact, "u1", "")
+    ).not.toThrow()
+    // The array survived verbatim...
+    expect(client.getQueryData(mentionKey)).toEqual(mentions)
+    // ...and the genuine page was still updated in place.
+    const updated = client.getQueryData(pageKey) as {
+      items: { title: string }[]
+    }
+    expect(updated.items[0].title).toBe("new")
+  })
+})

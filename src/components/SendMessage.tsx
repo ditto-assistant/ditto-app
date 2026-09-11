@@ -1369,7 +1369,13 @@ export default function SendMessage(props: SendMessageProps) {
   // paged to exhaustion. Bookmarks/memories are excluded server-side.
   const mentionFiles = useAgentMentionArtifacts(
     () => activeThreadId() ?? MAIN_SESSION_ID,
-    { enabled: () => mentionActive() && !pendingAgentThread() }
+    {
+      enabled: () => mentionActive() && !pendingAgentThread(),
+      // The typed term goes to the server, so a file older than the newest
+      // page is still findable. The client-side fuzzy rank still runs over
+      // whatever comes back, which is what keeps typing responsive.
+      query: () => mentionQuery(),
+    }
   )
   // No paging effect: the mention catalog is a single bounded request now,
   // so there is nothing to drain.

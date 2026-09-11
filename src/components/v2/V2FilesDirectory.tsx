@@ -176,14 +176,36 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     enabled: () => directoryActive() && category() !== "projects",
     pageSize: () => 100,
     query: () => query().trim(),
-    kind: () =>
-      category() === "images"
-        ? "image"
-        : category() === "audio"
-          ? "audio"
-          : undefined,
-    // Docs/Images/Audio are loose files; Projects has its own query.
-    project: () => (category() === "projects" ? true : false),
+    // Mirrors v2ArtifactMatchesCategory exactly. "doc" is the server's name
+    // for that function's default branch: not an image, not audio, not a
+    // bookmark or memory.
+    kind: () => {
+      switch (category()) {
+        case "images":
+          return "image"
+        case "audio":
+          return "audio"
+        case "docs":
+          return "doc"
+        default:
+          return undefined
+      }
+    },
+    // Docs/Images/Audio are loose files only — the matcher returns false for a
+    // projectDir row. Recents deliberately does NOT exclude project files, so
+    // it must send nothing: sending false made a file opened inside a project
+    // permanently unable to appear in Recents, and emptied the Projects folder
+    // thumbnail, which is fed from this same query.
+    project: () => {
+      switch (category()) {
+        case "projects":
+          return true
+        case "recents":
+          return undefined
+        default:
+          return false
+      }
+    },
   })
   const projectsQuery = useRecentProjects({
     enabled: () => directoryActive() && category() === "projects",

@@ -301,6 +301,11 @@ const updateArtifactListCaches = (
     AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
   >({ queryKey: ["agent-artifacts"], exact: false }, (current) => {
     if (!current) return current
+    // Not every cache entry under this prefix is a list page — the @mention
+    // catalog is a bare array — and dereferencing a non-page as one throws
+    // inside setQueriesData, which has no try/catch. That surfaced as a file
+    // open or a save FAILING after the server write had already succeeded.
+    if (Array.isArray(current)) return current
     if ("pages" in current) {
       return {
         ...current,
@@ -309,6 +314,7 @@ const updateArtifactListCaches = (
         ),
       }
     }
+    if (!("items" in current)) return current
     return replaceArtifactInPage(current, artifact)
   })
 }
@@ -358,8 +364,12 @@ const removeArtifactFromListCaches = (
     AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
   >({ queryKey: ["agent-artifacts"], exact: false }, (current) => {
     if (!current) return current
-    if (!("pages" in current))
+    // Same shape guard as updateArtifactListCaches above.
+    if (Array.isArray(current)) return current
+    if (!("pages" in current)) {
+      if (!("items" in current)) return current
       return removeArtifactFromPage(current, artifactId, agentId)
+    }
 
     let removedCount = 0
     const pages = current.pages.map((page) => {
@@ -512,7 +522,17 @@ export function useAgentArtifactsInfinite(
  */
 export function useAgentMentionArtifacts(
   agentId: Accessor<string>,
-  options: { enabled?: Accessor<boolean>; limit?: Accessor<number> } = {}
+  options: {
+    enabled?: Accessor<boolean>
+    limit?: Accessor<number>
+    /**
+     * The term the user is typing. Sent to the server so a file older than the
+     * newest `limit` rows is still mentionable — without it the catalog is a
+     * hard window over the most recently updated files and anything behind it
+     * simply cannot be found.
+     */
+    query?: Accessor<string>
+  } = {}
 ) {
   const { user: authUser } = useAuth()
   const activeKgID = useActiveGraphKgID()
@@ -522,6 +542,7 @@ export function useAgentMentionArtifacts(
     const userId = authUser()?.uid
     const kg = activeKgID()
     const limit = options.limit?.() ?? 200
+    const query = options.query?.().trim() ?? ""
     return {
       // Under the "agent-artifacts" prefix so a create/rename/delete
       // refreshes the mention catalog too.
@@ -532,10 +553,12 @@ export function useAgentMentionArtifacts(
         userId ?? "",
         kg,
         limit,
+        query,
       ],
       queryFn: async () => {
         const result = await listAgentArtifactMentions(normalized, {
           limit,
+          q: query || undefined,
           kg: kg || undefined,
         })
         return result.items
@@ -613,8 +636,11 @@ export function useRecentArtifactsInfinite(
     enabled?: Accessor<boolean>
     pageSize?: Accessor<number>
     query?: Accessor<string>
-    /** "image" | "audio" — applied in SQL, never after the page is cut. */
-    kind?: Accessor<"image" | "audio" | undefined>
+    /**
+     * "image" | "audio" | "doc" — applied in SQL, never after the page is
+     * cut. "doc" mirrors v2ArtifactMatchesCategory's default branch.
+     */
+    kind?: Accessor<"image" | "audio" | "doc" | undefined>
     /** true = project files only, false = loose files only, undefined = both. */
     project?: Accessor<boolean | undefined>
     includeConnectorThreads?: Accessor<boolean>
