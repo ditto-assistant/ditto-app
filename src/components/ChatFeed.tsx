@@ -14,6 +14,7 @@ import {
   Show,
   Suspense,
   Switch,
+  untrack,
 } from "solid-js"
 import { Portal } from "solid-js/web"
 import { createHotkey } from "@tanstack/solid-hotkeys"
@@ -346,7 +347,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     ) {
       return []
     }
-    const state = chatQueueQuery.data
+    // UNTRACKED: reactivity comes from dataUpdatedAt. ChatFeed's body renders
+    // inside the shell boundary at V2Shell.tsx:740, so a *tracked* .data read
+    // here registers this memo with the boundary that wraps the WHOLE feed —
+    // and a later transition of that query then detaches
+    // div.chat-feed-container, losing scroll and focus across the surface. The
+    // guards above are correct but insufficient on their own: with data
+    // present they pass, and the tracked read still registers.
+    void chatQueueQuery.dataUpdatedAt
+    const state = untrack(() => chatQueueQuery.data)
     if (!state || (state.agentID && state.agentID !== activeAgentID()))
       return []
     const uid = authUser()?.uid ?? ""
@@ -545,12 +554,20 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     ) {
       return false
     }
+    // UNTRACKED for the same reason as failedPrompts above: this memo lives in
+    // ChatFeed's body, inside the shell boundary, and it reads `companies` —
+    // the query the settings-companies-reset scenario resets. A tracked read
+    // registers the boundary that wraps the whole feed, so the reset detaches
+    // div.chat-feed-container and the Companies panel loses its scroll
+    // position, focus and expanded form.
+    void accessibleGraphs.dataUpdatedAt
+    void companies.dataUpdatedAt
     const graph = (
-      (accessibleGraphs.data?.knowledgeGraphs ??
+      (untrack(() => accessibleGraphs.data)?.knowledgeGraphs ??
         []) as AccessibleKnowledgeGraph[]
     ).find((candidate) => candidate.kgID === activeKgID())
     if (!graph?.companyID) return false
-    const company = (companies.data?.companies ?? []).find(
+    const company = (untrack(() => companies.data)?.companies ?? []).find(
       (candidate) => candidate.id === graph.companyID
     )
     return company?.role === "owner" || company?.role === "admin"
@@ -564,7 +581,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // .data while the query is pending (see AGENTS.md).
   const ownerName = createMemo(() => {
     if (!userQuery.isSuccess) return ""
-    const user = userQuery.data
+    void userQuery.dataUpdatedAt
+    const user = untrack(() => userQuery.data)
     const full = [user?.firstName, user?.lastName].filter(Boolean).join(" ")
     return full || user?.username || user?.handle || ""
   })
