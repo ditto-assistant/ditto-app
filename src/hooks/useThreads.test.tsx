@@ -238,6 +238,31 @@ describe("ThreadProvider", () => {
     )
   })
 
+  it("drops retained reset rows when the graph or account scope changes", async () => {
+    const [graph, setGraph] = createSignal<string | undefined>("")
+    threadMocks.activeKgID.mockImplementation(graph)
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      () => new Promise(() => {})
+    )
+    queryClient.setQueryData(["sessions", "", "user-1"], {
+      pages: [{ items: [makeSession("thread-1")], nextCursor: "" }],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider()
+    expect(threads().sessions()).toHaveLength(1)
+    void queryClient.resetQueries({ queryKey: ["sessions", "", "user-1"] })
+    await waitFor(() => expect(threads().sessions()).toHaveLength(1))
+    setAccountScopedStateVersion(1)
+    await waitFor(() => expect(threads().sessions()).toHaveLength(0))
+    queryClient.setQueryData(["sessions", "", "user-1"], {
+      pages: [{ items: [makeSession("thread-1")], nextCursor: "" }],
+      pageParams: [""],
+    })
+    await waitFor(() => expect(threads().sessions()).toHaveLength(1))
+    setGraph("another-graph")
+    await waitFor(() => expect(threads().sessions()).toHaveLength(0))
+  })
+
   it("clears selected and edited thread state when account-scoped state resets", async () => {
     const threads = renderThreadProvider()
 
