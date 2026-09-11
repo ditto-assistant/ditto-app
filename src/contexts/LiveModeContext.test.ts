@@ -11,6 +11,7 @@ import {
   LiveModeProvider,
   liveModeReconnectDelayMs,
   MAX_PENDING_CLIENT_MESSAGES,
+  MEETING_MODE_INSTRUCTIONS,
   MIN_SUMMARIZABLE_LIVE_SESSION_MS,
   MIN_SUMMARIZABLE_TRANSCRIPT_CHARS,
   queuePendingLiveClientMessage,
@@ -417,6 +418,69 @@ describe("LiveModeProvider websocket setup", () => {
 
     expect(mocks.audio.playPCM).toHaveBeenCalledWith("pcm-data")
     expect(liveMode().state()).toBe("speaking")
+  })
+
+  it("starts a passive meeting session with silent rolling notes", async () => {
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startMeetingMode()
+    const socket = openSocket()
+
+    expect(liveMode().mode()).toBe("meeting")
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({ type: "text", text: MEETING_MODE_INSTRUCTIONS })
+    )
+
+    receiveMessage(socket, { type: "audio", data: "silent-note-audio" })
+    receiveMessage(socket, {
+      type: "transcript",
+      role: "user",
+      text: "We will ship the beta on Friday.",
+    })
+    receiveMessage(socket, {
+      type: "transcript",
+      role: "assistant",
+      text: "Decision: beta ships Friday.",
+    })
+
+    expect(mocks.audio.playPCM).not.toHaveBeenCalled()
+    expect(liveMode().state()).toBe("listening")
+    expect(
+      liveMode()
+        .transcripts()
+        .map((line) => line.text)
+    ).toEqual([
+      "We will ship the beta on Friday.",
+      "Decision: beta ships Friday.",
+    ])
+
+    liveMode().stopLiveMode()
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({ type: "stop_session" })
+    )
+    expect(liveMode().isSummarizing()).toBe(true)
+  })
+
+  it("declines approval requests without interrupting a meeting", async () => {
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startMeetingMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "user_approval_request",
+      id: "meeting-tool-1",
+      name: "file_feedback_for_team",
+      args: {},
+    })
+
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({
+        type: "user_approval_response",
+        id: "meeting-tool-1",
+        approved: false,
+      })
+    )
+    expect(liveMode().pendingApproval()).toBeNull()
   })
 
   it("reconnects after an unexpected websocket close and flushes queued audio", async () => {

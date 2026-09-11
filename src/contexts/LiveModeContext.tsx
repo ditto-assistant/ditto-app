@@ -33,6 +33,10 @@ type LiveModeState =
   | "tool_calling"
   | "resume_unavailable"
 
+export type LiveSessionMode = "live" | "meeting"
+
+export const MEETING_MODE_INSTRUCTIONS = `Meeting Mode is active. Listen passively and act only as a meeting note-taker until the session ends. Never address the participants, answer their questions, speak aloud, call tools, or end the session. After each substantive stretch of speech, produce concise updated meeting notes that capture decisions, action items, owners, open questions, and important context. Use short plain-text bullets and do not repeat unchanged notes. Your output is shown silently in the Meeting notes pane.`
+
 interface Transcript {
   role: "user" | "assistant"
   text: string
@@ -169,6 +173,7 @@ function approvalStatusFromToolResult(
 
 interface LiveModeContextValue {
   isActive: Accessor<boolean>
+  mode: Accessor<LiveSessionMode>
   state: Accessor<LiveModeState>
   transcripts: Accessor<Transcript[]>
   activeToolCall: Accessor<ToolCallInfo | null>
@@ -182,6 +187,7 @@ interface LiveModeContextValue {
   /** Call to dismiss the summarizing indicator (e.g. when new messages arrive) */
   clearSummarizing: () => void
   startLiveMode: () => Promise<void>
+  startMeetingMode: () => Promise<void>
   restartLiveMode: () => Promise<void>
   stopLiveMode: () => void
   sendText: (text: string) => void
@@ -229,6 +235,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   const [isActive, setIsActive] = createSignal(false)
+  const [mode, setMode] = createSignal<LiveSessionMode>("live")
   const [state, setState] = createSignal<LiveModeState>("idle")
   const [transcripts, setTranscripts] = createSignal<Transcript[]>([])
   const [activeToolCall, setActiveToolCall] = createSignal<ToolCallInfo | null>(
@@ -276,6 +283,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         wsBase: string
         threadId: string
         captureMode: "client_vad" | "continuous"
+        mode: LiveSessionMode
       }
     | undefined
   let resumeToken = ""
@@ -300,10 +308,32 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     if (!import.meta.env.VITE_SIMULATOR) return
     if (typeof window === "undefined") return
     const params = new URL(window.location.href).searchParams
-    if (params.get("snapshot") !== "live-mode") return
+    const snapshot = params.get("snapshot")
+    if (snapshot !== "live-mode" && snapshot !== "meeting-mode") return
 
     setIsActive(true)
     setState("listening")
+    setMode(snapshot === "meeting-mode" ? "meeting" : "live")
+    if (snapshot === "meeting-mode") {
+      setTranscripts([
+        {
+          role: "user",
+          text: "Let’s ship the private beta on Friday. Maya owns the release checklist, and Omar will confirm the preview channel by Thursday afternoon.",
+          timestamp: Date.now() - 12_000,
+        },
+        {
+          role: "assistant",
+          text: "• Decision: Ship the private beta Friday.\n• Maya: finish the release checklist.\n• Omar: confirm the preview channel by Thursday afternoon.",
+          timestamp: Date.now() - 6_000,
+        },
+        {
+          role: "user",
+          text: "The open question is whether onboarding should include the import step in this first release.",
+          timestamp: Date.now() - 2_000,
+        },
+      ])
+      return
+    }
     setTranscripts([
       {
         role: "user",
@@ -554,18 +584,34 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         }
         sessionEstablished = true
         resumeReady = resumeToken !== ""
+        if (!isReconnect && currentConnection?.mode === "meeting") {
+          socket.send(
+            JSON.stringify({
+              type: "text",
+              text: MEETING_MODE_INSTRUCTIONS,
+            } satisfies LiveClientMessage)
+          )
+        }
         flushPendingClientMessages(socket)
         setState("listening")
         reconnectAttempts = 0
         if (isReconnect) {
-          track("Live Mode Reconnected", {
-            resumed: data.resumed === true,
-          })
+          track(
+            currentConnection?.mode === "meeting"
+              ? "Meeting Mode Reconnected"
+              : "Live Mode Reconnected",
+            { resumed: data.resumed === true }
+          )
         } else {
-          track("Live Mode Started", {
-            wakeLock: wakeLock != null,
-            captureMode: currentConnection?.captureMode ?? "unknown",
-          })
+          track(
+            currentConnection?.mode === "meeting"
+              ? "Meeting Mode Started"
+              : "Live Mode Started",
+            {
+              wakeLock: wakeLock != null,
+              captureMode: currentConnection?.captureMode ?? "unknown",
+            }
+          )
         }
         break
       }
@@ -595,6 +641,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       case "audio":
         resetToolResultGraceTimer()
+        if (mode() === "meeting") {
+          // Gemini Live currently emits audio for every model response. Meeting
+          // Mode discards it so Ditto never talks over the room; the matching
+          // output transcript becomes the rolling notes instead.
+          if (state() !== "listening") setState("listening")
+          break
+        }
         lastAudioTime = Date.now()
         resetSilenceTimer()
         if (typeof data.data === "string") {
@@ -622,6 +675,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       }
 
       case "tool_call":
+        if (mode() === "meeting") break
         resetToolResultGraceTimer()
         setActiveToolCall({
           id: (data.id as string) ?? "",
@@ -632,6 +686,14 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         break
 
       case "user_approval_request":
+        if (mode() === "meeting") {
+          sendLiveMessage({
+            type: "user_approval_response",
+            id: (data.id as string) ?? "",
+            approved: false,
+          })
+          break
+        }
         // The backend parked a tool call pending explicit user approval —
         // show the Approve/Decline card. The call stays parked server-side
         // until the user responds or it times out as a denial.
@@ -708,7 +770,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
   }
 
-  async function startLiveMode() {
+  async function startSession(nextMode: LiveSessionMode): Promise<void> {
     if (isActive() || startLiveModeInFlight) return
     startLiveModeInFlight = true
 
@@ -736,23 +798,33 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
     if (!token) {
       startLiveModeInFlight = false
-      toast.error(t(msg("Please sign in to use live mode")))
+      toast.error(
+        nextMode === "meeting"
+          ? t(msg("Please sign in to use meeting mode"))
+          : t(msg("Please sign in to use live mode"))
+      )
       return
     }
 
     // Show tasteful notice for free tier users
     const user = userQuery.isPending ? undefined : userQuery.data
     if (user && user.subscriptionStatus === "free") {
-      toast.info(t(msg("Live mode will use your subscription balance")), {
-        description: t(
-          msg(
-            "You're on the free plan. This session will draw from your available dollar balance."
-          )
-        ),
-        duration: 5000,
-      })
+      toast.info(
+        nextMode === "meeting"
+          ? t(msg("Meeting mode will use your subscription balance"))
+          : t(msg("Live mode will use your subscription balance")),
+        {
+          description: t(
+            msg(
+              "You're on the free plan. This session will draw from your available dollar balance."
+            )
+          ),
+          duration: 5000,
+        }
+      )
     }
 
+    setMode(nextMode)
     setState("connecting")
     setIsActive(true)
     sessionStartedAt = Date.now()
@@ -820,7 +892,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       // backend persists the voice-session memory to the correct agent thread.
       const wsBase = getAPIBaseURL().replace(/^http/, "ws")
       const threadId = activeThreadId() ?? "main"
-      currentConnection = { wsBase, threadId, captureMode }
+      currentConnection = { wsBase, threadId, captureMode, mode: nextMode }
       await connectLiveModeWebSocket(false, token)
 
       // Re-acquire wake lock when screen turns back on (browser releases it on screen lock)
@@ -829,7 +901,11 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       window.addEventListener("offline", handleOffline)
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : t(msg("Failed to start live mode"))
+        err instanceof Error
+          ? err.message
+          : nextMode === "meeting"
+            ? t(msg("Failed to start meeting mode"))
+            : t(msg("Failed to start live mode"))
       toast.error(message)
       cleanupSession()
     } finally {
@@ -837,16 +913,26 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
   }
 
+  function startLiveMode(): Promise<void> {
+    return startSession("live")
+  }
+
+  function startMeetingMode(): Promise<void> {
+    return startSession("meeting")
+  }
+
   function stopLiveMode() {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: "stop_session" }))
     }
+    track(mode() === "meeting" ? "Meeting Mode Ended" : "Live Mode Ended")
     cleanupSession()
   }
 
   async function restartLiveMode(): Promise<void> {
+    const currentMode = mode()
     cleanupSession()
-    await startLiveMode()
+    await startSession(currentMode)
   }
 
   function handleOnline(): void {
@@ -920,7 +1006,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       : 0
     const shouldPollForSummary = shouldPollForLiveSessionSummary(
       transcripts(),
-      sessionDurationMs
+      mode() === "meeting"
+        ? Math.max(sessionDurationMs, MIN_SUMMARIZABLE_LIVE_SESSION_MS)
+        : sessionDurationMs
     )
 
     // Refresh chat feed so persisted realtime turns appear after the session
@@ -1050,6 +1138,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   const value: LiveModeContextValue = {
     isActive,
+    mode,
     state,
     transcripts,
     activeToolCall,
@@ -1061,6 +1150,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     isSummarizing,
     clearSummarizing,
     startLiveMode,
+    startMeetingMode,
     restartLiveMode,
     stopLiveMode,
     sendText,

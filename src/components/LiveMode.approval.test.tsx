@@ -6,9 +6,16 @@ import type {
 } from "@/contexts/LiveModeContext"
 
 const mocks = vi.hoisted(() => ({
+  mode: "live" as "live" | "meeting",
+  transcripts: [] as Array<{
+    role: "user" | "assistant"
+    text: string
+    timestamp: number
+  }>,
   pendingApproval: null as PendingApproval | null,
   approvalResolution: null as ApprovalResolution | null,
   respondToApproval: vi.fn(),
+  stopLiveMode: vi.fn(),
 }))
 
 vi.mock("@/components/LiveModeFace", () => ({ default: () => null }))
@@ -16,8 +23,9 @@ vi.mock("@/components/VideoPreview", () => ({ default: () => null }))
 vi.mock("@/contexts/LiveModeContext", () => ({
   useLiveMode: () => ({
     isActive: () => true,
+    mode: () => mocks.mode,
     state: () => "listening",
-    transcripts: () => [],
+    transcripts: () => mocks.transcripts,
     activeToolCall: () => null,
     pendingApproval: () => mocks.pendingApproval,
     approvalResolution: () => mocks.approvalResolution,
@@ -29,7 +37,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     cameraOn: () => false,
     toggleCamera: vi.fn(),
     getVideoElement: () => null,
-    stopLiveMode: vi.fn(),
+    stopLiveMode: mocks.stopLiveMode,
   }),
 }))
 
@@ -37,9 +45,12 @@ import LiveMode from "./LiveMode"
 
 describe("LiveMode feedback approval UI", () => {
   beforeEach(() => {
+    mocks.mode = "live"
+    mocks.transcripts = []
     mocks.pendingApproval = null
     mocks.approvalResolution = null
     mocks.respondToApproval.mockReset()
+    mocks.stopLiveMode.mockReset()
   })
 
   afterEach(() => cleanup())
@@ -74,5 +85,35 @@ describe("LiveMode feedback approval UI", () => {
     expect(screen.getByText("Your report was filed successfully.")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Decline" })).toBeNull()
+  })
+
+  it("renders the passive meeting workspace and ends from one clear action", () => {
+    mocks.mode = "meeting"
+    mocks.transcripts = [
+      {
+        role: "user",
+        text: "We will ship the beta on Friday.",
+        timestamp: 1,
+      },
+      {
+        role: "assistant",
+        text: "Decision: beta ships Friday.",
+        timestamp: 2,
+      },
+    ]
+
+    render(() => <LiveMode />)
+
+    expect(screen.getByRole("heading", { name: "Meeting Mode" })).toBeTruthy()
+    expect(
+      screen.getByRole("log", { name: "Live transcript" })
+    ).toHaveTextContent("We will ship the beta on Friday.")
+    expect(
+      screen.getByRole("log", { name: "Meeting notes" })
+    ).toHaveTextContent("Decision: beta ships Friday.")
+    expect(screen.queryByText("Ditto:")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "End meeting" }))
+    expect(mocks.stopLiveMode).toHaveBeenCalledOnce()
   })
 })
