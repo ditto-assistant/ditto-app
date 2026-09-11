@@ -708,10 +708,13 @@ try {
     const pills = row.locator("[data-model-flavor]")
     const count = await pills.count()
     const totals: Array<{ label: string; total: number | null }> = []
+    const restoreTo = await selectedFamilyName(root)
     for (let i = 0; i < count; i += 1) {
       const pill = pills.nth(i)
       const label = (await pill.innerText()).trim()
       await pill.click()
+      // A pricey tier asks for confirmation before it is selected.
+      await acceptModelConfirmations()
       await page.waitForTimeout(700)
       const quote = (await row.locator("[data-model-row-quote]").innerText())
         .replace(/\s+/g, " ")
@@ -734,6 +737,17 @@ try {
           .map((entry) => `${entry.label} $${entry.total}`)
           .join(" → ")}`
       )
+    }
+    // Leave the agent on whatever it was using before this step.
+    if (restoreTo) {
+      const restore = root.locator(
+        `[data-testid="model-row"] [data-model-name="${restoreTo}"]`
+      )
+      if (await restore.count()) {
+        await restore.first().click()
+        await acceptModelConfirmations()
+        await page.waitForTimeout(500)
+      }
     }
     return `${family}: ${totals
       .map(
