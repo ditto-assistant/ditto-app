@@ -28,6 +28,20 @@ const mocks = vi.hoisted(() => ({
   threadReact: vi.fn(),
   threadEdit: vi.fn(),
   threadRemove: vi.fn(),
+  reactionOptions: {
+    reactions: [
+      { emoji: "👍", title: "Thumbs up" },
+      { emoji: "❤️", title: "Red heart" },
+      { emoji: "🔥", title: "Fire" },
+      { emoji: "🎉", title: "Party" },
+      { emoji: "😂", title: "Joy" },
+      { emoji: "😮", title: "Surprised" },
+      { emoji: "😢", title: "Sad" },
+      { emoji: "🙏", title: "Thanks" },
+      { emoji: "🤝", title: "Handshake" },
+    ],
+    customAllowed: false,
+  },
   participants: [] as Array<Record<string, unknown>>,
   dittoSend: vi.fn(),
   connection: {
@@ -102,6 +116,7 @@ vi.mock("@/hooks/useConnectorMessages", () => ({
       decision: () => "native" as const,
       send: mocks.threadSend,
       react: mocks.threadReact,
+      reactionOptions: () => mocks.reactionOptions,
       edit: mocks.threadEdit,
       remove: mocks.threadRemove,
       isSending: () => mocks.threadSending,
@@ -1269,6 +1284,37 @@ describe("V2ConnectorChatSurface message actions", () => {
       .querySelectorAll("button")[0]
     fireEvent.click(choice)
     expect(mocks.threadReact).toHaveBeenLastCalledWith("500", "👍")
+  })
+
+  it("hands off from the context menu to a searchable full reaction picker", async () => {
+    mocks.messages = [theirMessage]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = document.querySelector<HTMLElement>('[data-message-id="500"]')!
+    fireEvent.contextMenu(row, { clientX: 120, clientY: 140 })
+    await Promise.resolve()
+    const menu = screen.getByTestId("message-menu")
+    const more = [...menu.querySelectorAll("button")].find(
+      (button) => button.textContent === "More"
+    )!
+    fireEvent.click(more)
+    await Promise.resolve()
+    const search = screen.getByTestId("reaction-search") as HTMLInputElement
+    expect(document.activeElement).toBe(search)
+    search.value = "hand"
+    fireEvent.input(search)
+    expect(search.value).toBe("hand")
+    await waitFor(() =>
+      expect(
+        screen
+          .getByTestId("reaction-picker")
+          .querySelector('[title="Handshake"]')
+      ).toBeTruthy()
+    )
+    const picker = screen.getByTestId("reaction-picker")
+    expect(picker.querySelector('[title="Thumbs up"]')).toBeNull()
+    fireEvent.click(picker.querySelector('[title="Handshake"]')!)
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "🤝")
+    expect(screen.queryByTestId("reaction-picker")).toBeNull()
   })
 
   it("offers edit and delete only where the platform allows them", () => {
