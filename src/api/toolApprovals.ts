@@ -74,8 +74,13 @@ const DecidableSchema = z.object({
  * this person) in a single request.
  */
 export async function listDecidableToolApprovals(): Promise<ToolApproval[]> {
+  // The server's maximum, not its default of 50. This list is used to decide
+  // whether an inbox row is still answerable, so a row omitted by paging would
+  // silently lose its buttons rather than merely being absent from a listing —
+  // the failure would look like the bug this function exists to fix. 200 also
+  // comfortably exceeds the inbox's own 50-row window.
   const res = await fetchDittoAPIOrThrow(
-    () => "/api/v5/tool-approvals",
+    () => "/api/v5/tool-approvals?limit=200",
     DecidableSchema
   )
   return res.approvals

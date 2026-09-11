@@ -260,10 +260,19 @@ export function useNotificationInbox() {
     // participate in suspense, so this cannot blank the shell.
     if (!enabled() || !query.isSuccess) return
     const rows = query.data?.items ?? []
-    // null until the approvals query resolves, which keeps a settled approval
-    // from rendering answerable for the moment before it does. Both queries are
-    // enabled together, so this window is one request long.
-    const open = decidable.isSuccess
+    // null until the approvals query has EVER resolved, which keeps a settled
+    // approval from rendering answerable for the moment before it does. Both
+    // queries are enabled together, so this window is one request long.
+    //
+    // Keyed on `.data`, not `.isSuccess`: `isSuccess` means "the last fetch
+    // succeeded", and TanStack keeps the previous data while flipping status to
+    // "error". So a single failed background poll would flip this to null and
+    // strip Allow / "Don't run" off approvals that are genuinely pending, with
+    // no error shown, until the next successful refetch up to five minutes
+    // later. Keeping the last known answer is both the honest reading and what
+    // this repo's stability contract asks for — settled content stays mounted
+    // when a background refresh fails (docs/ui-stability-ci.md).
+    const open = decidable.data
       ? new Set(decidable.data.map((approval) => approval.id))
       : null
     replaceV2ServerNotifications(
