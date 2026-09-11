@@ -1824,16 +1824,50 @@ async function main() {
             .click()
           // Agent choices arrive from the sessions query after the menu opens.
           // Do not exercise arrow navigation against the initial partial list.
+          // "Launch" is a safe anchor here because the shell-mount assertion
+          // below selects it directly, so the fixture always provides it.
           await page
             .getByRole("radio", { name: "Launch" })
             .waitFor({ state: "visible" })
+          // Arrow navigation moves the selection one step. Asserted against
+          // the SECOND option rather than a hard-coded agent name: the agent
+          // list is derived from the artifacts actually loaded, and the
+          // cross-agent Files feed surfaces files for agents that are not in
+          // the sidebar session list, so its length is fixture-dependent.
           await page.getByRole("radio", { name: "All agents" }).focus()
           await page.keyboard.press("ArrowRight")
-          await page.keyboard.press("ArrowRight")
+          await page.waitForTimeout(150)
+          const secondAgent = await page.evaluate(() => {
+            const group = document.querySelector(".v2-file-filter-agent-list")
+            const labels = group ? [...group.querySelectorAll("label")] : []
+            const checked = labels.find(
+              (l) => l.querySelector<HTMLInputElement>("input")?.checked
+            )
+            return {
+              checked: checked?.textContent?.trim() ?? null,
+              second: labels[1]?.textContent?.trim() ?? null,
+            }
+          })
+          if (
+            !secondAgent.checked ||
+            secondAgent.checked !== secondAgent.second
+          ) {
+            throw new Error(
+              `ArrowRight did not move the agent selection: ${JSON.stringify(secondAgent)}`
+            )
+          }
+          // Then select Launch directly for the shell-mount assertion below,
+          // which is what this scenario actually guards. Click the label: the
+          // input itself is visually covered by its own <span>.
+          await page
+            .locator(".v2-file-filter-agent-list label", { hasText: "Launch" })
+            .first()
+            .click()
+          await page.waitForTimeout(150)
           if (
             !(await page.getByRole("radio", { name: "Launch" }).isChecked())
           ) {
-            throw new Error("Arrow keys did not select the Launch agent filter")
+            throw new Error("Could not select the Launch agent filter")
           }
           const menuLayout = await page.evaluate(() => {
             const menu = document.querySelector<HTMLElement>(
