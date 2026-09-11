@@ -5416,6 +5416,33 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
     observer.observe(document.body, { childList: true, subtree: true })
     element.addEventListener("scroll", onScroll)
     const snapshot = () => ({
+      // The sample's own position on THIS page's clock, so the failure payload
+      // carries the measurement window instead of leaving it to be inferred.
+      //
+      // Every count we tried as a discriminator came out anti-correlated —
+      // eviction count, eviction/skeleton coincidences, evictions after the
+      // scenario's first action — because each measures how much boot-and-reset
+      // churn happened, and the churn is background on passing runs too. What
+      // separates a failure is CONTAINMENT: whether a feed eviction falls
+      // strictly between `before.t` and a phase's snapshot `t`, which is a much
+      // narrower interval than "after the scenario started". These timestamps
+      // share a clock with the eviction trace, so that question is answerable
+      // from the payload alone.
+      //
+      // Correlating these against a per-page trace matches on VIEWPORT plus
+      // this clock, not a load id, and that is exact only because the runner
+      // loop is sequential (`for (const scenario of scenarios) { await
+      // runScenario(...) }`) — no second load of the same viewport is ever
+      // live at once. If that loop is ever parallelised, the correlation
+      // weakens silently rather than failing, so change this comment with it.
+      //
+      // `t` must be read in the SAME synchronous evaluate that reads the DOM
+      // below it. If anything ever puts an await between them, or hoists this
+      // timestamp out of the snapshot, the window is wrong and the correlation
+      // still looks clean — this is the only field here whose breakage is
+      // silent and biased toward a false negative (an in-window eviction
+      // attributed outside the window). Keep it first and keep it inline.
+      t: Math.round(performance.now()),
       top: element.scrollTop,
       marked: element.querySelectorAll("[data-companies-probe]").length,
       connected: targets.every((target) => target.isConnected),
