@@ -121,15 +121,6 @@ function MeetingModeView(props: { liveMode: ReturnType<typeof useLiveMode> }) {
   const transcript = createMemo(() =>
     props.liveMode.transcripts().filter((line) => line.role === "user")
   )
-  const notes = createMemo(() => {
-    const lines = props.liveMode.transcripts()
-    const firstSpokenLine = lines.findIndex((line) => line.role === "user")
-    if (firstSpokenLine === -1) return []
-    return lines
-      .slice(firstSpokenLine + 1)
-      .filter((line) => line.role === "assistant")
-  })
-
   createEffect(() => {
     if (!props.liveMode.isActive()) return
     const startedAt = Date.now()
@@ -146,7 +137,7 @@ function MeetingModeView(props: { liveMode: ReturnType<typeof useLiveMode> }) {
   })
 
   createEffect(() => {
-    notes()
+    props.liveMode.meetingSummary()
     if (notesRef) notesRef.scrollTop = notesRef.scrollHeight
   })
 
@@ -225,7 +216,7 @@ function MeetingModeView(props: { liveMode: ReturnType<typeof useLiveMode> }) {
               <T>Meeting notes</T>
             </h2>
             <p class="mt-1 text-xs text-muted-foreground">
-              <T>Updated as the conversation develops</T>
+              <T>Refreshed about every two minutes of conversation</T>
             </p>
           </div>
           <div
@@ -236,26 +227,21 @@ function MeetingModeView(props: { liveMode: ReturnType<typeof useLiveMode> }) {
             class="min-h-0 flex-1 overflow-y-auto px-4 pb-6 sm:px-6"
           >
             <Show
-              when={notes().length > 0}
+              when={props.liveMode.meetingSummary()}
               fallback={
                 <p class="max-w-prose pt-8 text-sm leading-6 text-muted-foreground">
                   <T>
-                    Key points, decisions, and action items will collect here.
+                    Your first summary will appear after about two minutes of
+                    conversation.
                   </T>
                 </p>
               }
             >
-              <div class="space-y-5">
-                <For each={notes()}>
-                  {(line) => (
-                    <div class="border-t border-border pt-4 first:border-t-0 first:pt-0">
-                      <p class="whitespace-pre-wrap text-sm leading-6">
-                        {line.text}
-                      </p>
-                    </div>
-                  )}
-                </For>
-              </div>
+              {(summary) => (
+                <p class="max-w-[72ch] whitespace-pre-wrap text-sm leading-6">
+                  {summary()}
+                </p>
+              )}
             </Show>
           </div>
         </section>

@@ -11,7 +11,6 @@ import {
   LiveModeProvider,
   liveModeReconnectDelayMs,
   MAX_PENDING_CLIENT_MESSAGES,
-  MEETING_MODE_INSTRUCTIONS,
   MIN_SUMMARIZABLE_LIVE_SESSION_MS,
   MIN_SUMMARIZABLE_TRANSCRIPT_CHARS,
   queuePendingLiveClientMessage,
@@ -427,9 +426,7 @@ describe("LiveModeProvider websocket setup", () => {
     const socket = openSocket()
 
     expect(liveMode().mode()).toBe("meeting")
-    expect(socket.send).toHaveBeenCalledWith(
-      JSON.stringify({ type: "text", text: MEETING_MODE_INSTRUCTIONS })
-    )
+    expect(new URL(socket.url).searchParams.get("mode")).toBe("meeting")
 
     receiveMessage(socket, { type: "audio", data: "silent-note-audio" })
     receiveMessage(socket, {
@@ -440,7 +437,11 @@ describe("LiveModeProvider websocket setup", () => {
     receiveMessage(socket, {
       type: "transcript",
       role: "assistant",
-      text: "Decision: beta ships Friday.",
+      text: "Is there anything else you want to cover?",
+    })
+    receiveMessage(socket, {
+      type: "meeting_summary",
+      text: "Summary\n- The beta ships Friday.",
     })
 
     expect(mocks.audio.playPCM).not.toHaveBeenCalled()
@@ -449,10 +450,10 @@ describe("LiveModeProvider websocket setup", () => {
       liveMode()
         .transcripts()
         .map((line) => line.text)
-    ).toEqual([
-      "We will ship the beta on Friday.",
-      "Decision: beta ships Friday.",
-    ])
+    ).toEqual(["We will ship the beta on Friday."])
+    expect(liveMode().meetingSummary()).toBe(
+      "Summary\n- The beta ships Friday."
+    )
 
     liveMode().stopLiveMode()
     expect(socket.send).toHaveBeenCalledWith(
