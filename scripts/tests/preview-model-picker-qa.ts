@@ -645,35 +645,53 @@ try {
     await trigger.click()
     const pop = page.locator("[data-key-selector-popover]")
     await pop.waitFor({ state: "visible", timeout: 8_000 })
+    // Kobalte keeps the real <input role="switch"> visually hidden (1px, clipped)
+    // and paints `<div id="switch-*-control">` beside it, so clicking the input
+    // times out — drive the control and read the state off the input.
     const master = pop
-      .locator(
-        "[data-key-selector-all] [role='switch'], [data-key-selector-all] input"
-      )
+      .locator('[data-key-selector-all] [id$="-control"]')
       .first()
-    await master.waitFor({ timeout: 8_000 })
+    await master.waitFor({ state: "visible", timeout: 8_000 })
+    const switchState = () =>
+      pop
+        .locator("[data-key-selector-all] [role='switch']")
+        .first()
+        .getAttribute("aria-checked")
+    const checkedBefore = await switchState()
 
     const policyRequests: string[] = []
-    const record = (method: string, url: string) => {
-      if (url.includes("/model-policy")) policyRequests.push(method)
+    const onRequest = (request: {
+      method: () => string
+      url: () => string
+    }) => {
+      if (request.url().includes("/model-policy")) {
+        policyRequests.push(request.method())
+      }
     }
-    const onRequest = (request: { method: () => string; url: () => string }) =>
-      record(request.method(), request.url())
     page.on("request", onRequest)
-    const started = Date.now()
-    await master.click()
+    let flipMs = 0
     let labelAfter = labelBefore
-    while (Date.now() - started < 5_000) {
-      labelAfter = (await trigger.innerText()).trim()
-      if (labelAfter !== labelBefore) break
-      await page.waitForTimeout(16)
+    try {
+      const started = Date.now()
+      await master.click()
+      while (Date.now() - started < 5_000) {
+        labelAfter = (await trigger.innerText()).trim()
+        if (labelAfter !== labelBefore) break
+        await page.waitForTimeout(16)
+      }
+      flipMs = Date.now() - started
+      await page.waitForTimeout(1_500)
+    } finally {
+      page.off("request", onRequest)
     }
-    const flipMs = Date.now() - started
-    await page.waitForTimeout(1_500)
-    page.off("request", onRequest)
 
     expect(
       labelAfter !== labelBefore,
       `the Keys button still reads "${labelBefore}" after toggling All keys`
+    )
+    expect(
+      (await switchState()) !== checkedBefore,
+      `the All keys switch stayed aria-checked=${checkedBefore}`
     )
     expect(flipMs < 500, `the toggle took ${flipMs}ms to show its new state`)
     const puts = policyRequests.filter((method) => method === "PUT").length

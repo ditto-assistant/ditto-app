@@ -94,6 +94,57 @@ async function startAdding(container: HTMLElement) {
   return { row, input }
 }
 
+describe("KeySelector All keys toggle", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.isPending = false
+  })
+  afterEach(() => cleanup())
+
+  it("emits exactly one policy change per tap", async () => {
+    // The master toggle sits inside a <label>, so a click on it used to reach
+    // the label's activation behavior and fire a second change with the old
+    // value — one tap, two saves, and the switch snapped back.
+    const onChange = vi.fn()
+    const { container } = render(() => (
+      <Harness
+        initial={{ keyMode: "all", keyProviders: [] }}
+        onChangeSpy={onChange}
+      />
+    ))
+    await openPopover(container)
+    const tapMaster = () => {
+      document
+        .querySelector<HTMLElement>("[data-key-selector-all] [id$='-control']")!
+        .dispatchEvent(
+          new MouseEvent("click", {
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+          })
+        )
+    }
+
+    tapMaster()
+    await flush()
+    expect(onChange).toHaveBeenCalledTimes(1)
+    // ALL → the configured keys, individually selectable.
+    expect(onChange).toHaveBeenLastCalledWith({
+      keyMode: "custom",
+      keyProviders: ["openai"],
+    })
+
+    // And back, still one change per tap and no value bouncing.
+    tapMaster()
+    await flush()
+    expect(onChange).toHaveBeenCalledTimes(2)
+    expect(onChange).toHaveBeenLastCalledWith({
+      keyMode: "all",
+      keyProviders: [],
+    })
+  })
+})
+
 describe("KeySelector inline add-key", () => {
   beforeEach(() => {
     vi.clearAllMocks()

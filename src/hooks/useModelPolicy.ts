@@ -161,8 +161,8 @@ export function useModelPolicy(
       // Write the optimistic policy BEFORE awaiting anything: the picker's
       // switches and sliders are controlled by this value, and every await
       // here is a frame in which they still show the old state. (Measured at
-      // ~1ms either way — the "All keys" lag was the catalog regroup and the
-      // extra round trips below, not this — but the write has no reason to
+      // ~1ms either way — the "All keys" toggle's real problem was a double
+      // change per tap, see ui/switch.tsx — but the write has no reason to
       // wait on a cancellation.)
       const previous = queryClient.getQueryData<ModelPolicyResponse>(key)
       legacyDirty =
