@@ -5647,7 +5647,17 @@ const handleSimulatorRequest = (
         return `${artifact.title} ${artifact.path}`.toLowerCase().includes(q)
       })
       .slice()
-      .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
+      // Mirror the backend's ORDER BY updated_at DESC, id DESC exactly. A
+      // comparator that returns -1 for ties is not a total order, and the
+      // fixtures all share one timestamp — so the feed order (and therefore
+      // the Files agent-filter option order, which is derived from it) came
+      // out different run to run.
+      .sort((a, b) => {
+        if (a.updatedAt !== b.updatedAt)
+          return a.updatedAt < b.updatedAt ? 1 : -1
+        if (a.id === b.id) return 0
+        return a.id < b.id ? 1 : -1
+      })
     // Keyset paging over an opaque cursor, same contract as the backend:
     // base64("<updatedAt>|<id>") and a hasMore flag.
     let start = 0
@@ -5655,7 +5665,9 @@ const handleSimulatorRequest = (
       const decoded = atob(cursor.replace(/-/g, "+").replace(/_/g, "/"))
       const lastID = decoded.split("|")[1] ?? ""
       const index = matches.findIndex((artifact) => artifact.id === lastID)
-      start = index >= 0 ? index + 1 : 0
+      // An unknown cursor must end the walk, not silently restart it: serving
+      // page 1 again with hasMore:true is an endless duplicate-page loop.
+      start = index >= 0 ? index + 1 : matches.length
     }
     const pageItems = matches.slice(start, start + limit)
     const hasMore = start + limit < matches.length
