@@ -1,4 +1,4 @@
-import { type Accessor } from "solid-js"
+import { type Accessor, untrack } from "solid-js"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { FeaturesResponseSchema } from "@/api/features"
 
@@ -23,7 +23,26 @@ export function useFeatures() {
 export function useFeature(key: string): Accessor<boolean> {
   const q = useFeatures()
   return () => {
+    // REACTIVITY WITHOUT REGISTRATION. The guards below are correct and still
+    // insufficient on their own: a reset clears `data` before Solid Query
+    // publishes its pending flag, so for that window both guards pass while
+    // `data` is undefined — and solid-query's proxy returns the SUSPENDING
+    // `queryResource()` exactly then, rather than the `.latest` form it returns
+    // whenever data is present. A tracked read there calls `c.increment()` on
+    // the nearest Suspense owner, and `increment` is
+    // `if (++counter === 1) setFallback(true)`, so the registration IS the
+    // fallback: the app-root boundary swaps content for the skeleton and
+    // `insertExpression`'s `replaceChild` destroys the subtree, losing scroll,
+    // focus and drafts across the surface.
+    //
+    // `untrack` sets `Listener = null`, and `read()` gates registration on
+    // `if (Listener && !Listener.user && c)`, so the read cannot register.
+    // Reactivity is preserved separately by `dataUpdatedAt`, a plain store
+    // read that subscribes and never suspends, and which changes on every data
+    // change including the reset that zeroes it. Value is identical: this hook
+    // has no `select` and no `transform`, so nothing is projected.
+    void q.dataUpdatedAt
     if (q.isLoading || q.isPending) return false
-    return q.data?.features?.[key] === true
+    return untrack(() => q.data)?.features?.[key] === true
   }
 }
