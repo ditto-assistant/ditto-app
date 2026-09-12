@@ -3777,6 +3777,14 @@ const handleSimulatorRequest = (
     const sessionId = decodeURIComponent(connectorReactionMatch[1])
     const messageId = decodeURIComponent(connectorReactionMatch[2])
     const body = (options.body ?? {}) as { emoji?: string }
+    // Deliberately model Telegram's observed ordering: the provider mutation
+    // commits, but the HTTP projection can lag behind the later socket/refetch.
+    // Browser parity must prove that this stale response never flickers the
+    // optimistic pill away (or back on during a removal).
+    const staleMessage = listSimulatorConnectorMessages(
+      sessionId,
+      new URLSearchParams({ limit: "50" })
+    ).messages.find((candidate) => candidate.messageId === messageId)
     const message = reactToSimulatorConnectorMessage(
       sessionId,
       messageId,
@@ -3789,7 +3797,12 @@ const handleSimulatorRequest = (
         body: { error: "Message not found" },
       }
     }
-    return { handled: true, status: 200, body: { message } }
+    return {
+      handled: true,
+      status: 200,
+      body: { message: staleMessage ?? message },
+      delayMs: 300,
+    }
   }
 
   const connectorMessageMatch = path.match(
