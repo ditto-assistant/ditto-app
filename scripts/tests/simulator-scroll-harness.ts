@@ -600,10 +600,106 @@ async function main() {
       run: () => Promise<Record<string, unknown> | void>
     }> = [
       {
-        // One-list is the compatibility default. Opt into By agent here so the
-        // hierarchy itself remains covered: an agent row opens its detail and
-        // the chevron beside it expands that agent's threads in place. A busy
-        // agent stays collapsed so it cannot bury the rest of the rail.
+        id: "compaction-summary-routes-to-notifications-bell",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only notification bell" }
+          }
+
+          await page.waitForFunction(
+            () =>
+              window
+                .__dittoSimulator!.queryStates()
+                .some(
+                  (query) =>
+                    query.queryKey[0] === "notifications" &&
+                    query.queryKey[1] === "inbox" &&
+                    query.status === "success"
+                ),
+            undefined,
+            { timeout: 15_000 }
+          )
+          const bell = page.locator(".v2-card-indicator-toggle")
+          await bell.waitFor({ state: "visible", timeout: 15_000 })
+          const unreadCount = async (): Promise<number> => {
+            const label = (await bell.getAttribute("aria-label")) ?? ""
+            return Number(label.match(/(\d+) unread/)?.[1] ?? 0)
+          }
+          const unreadBefore = await unreadCount()
+          const before = await setScrollFraction(page, 0.45)
+
+          const emitted = await page.evaluate(() =>
+            window.__dittoSimulator!.emitChatFrame({
+              type: "compaction.status",
+              topic: "user:simulator-user",
+              eventID: "compaction-summary-notification-901",
+              graphID: "",
+              threadID: "sim-history-long",
+              agentID: "sim-history-long",
+              status: "completed",
+              createdAt: "2026-09-11T15:00:00Z",
+              data: {
+                sessionID: "sim-history-long",
+                status: "completed",
+                foldedPairs: 12,
+                compactionID: 901,
+                anchorPairID: "sim-long-20",
+                anchorTimestamp: "2025-01-01T12:20:00Z",
+                lastCompactedAt: "2026-09-11T15:00:00Z",
+                compactedState: {
+                  currentObjective: "Keep the reader's place",
+                  knowledgeDiff: "Summary updates now land in Notifications",
+                  activeConstraints: "Do not cover the conversation",
+                  summary: "The earlier conversation was compacted safely.",
+                },
+              },
+            })
+          )
+          if (!emitted) throw new Error("simulator chat socket was not ready")
+
+          await page.waitForFunction(
+            (expected) => {
+              const label =
+                document
+                  .querySelector(".v2-card-indicator-toggle")
+                  ?.getAttribute("aria-label") ?? ""
+              return Number(label.match(/(\d+) unread/)?.[1] ?? 0) === expected
+            },
+            unreadBefore + 1,
+            { timeout: 15_000 }
+          )
+
+          if ((await page.getByTestId("compaction-scroll-pill").count()) > 0) {
+            throw new Error("conversation summary still mounted a top pill")
+          }
+          const after = await readScroll(page)
+          assertAnchorPreserved(before, after)
+
+          await bell.click()
+          const notification = page
+            .locator(".v2-notification-row")
+            .filter({ hasText: "Conversation summarized" })
+          await notification.waitFor({ state: "visible", timeout: 15_000 })
+          if (
+            !(await notification.innerText()).includes(
+              "Ditto folded 12 earlier turns into a working summary."
+            )
+          ) {
+            throw new Error("bell entry is missing the compaction summary copy")
+          }
+
+          return {
+            unreadBefore,
+            unreadAfter: await unreadCount(),
+            scrollDelta: Math.abs(after.scrollTop - before.scrollTop),
+          }
+        },
+      },
+      {
+        // Threads belong to agents, so the rail is two layers: an agent row
+        // that opens its detail, and a chevron beside it that expands that
+        // agent's threads in place. A busy agent stays collapsed so it cannot
+        // bury the rest of the rail.
         id: "v2-desktop-chats-agent-hierarchy",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }
