@@ -57,6 +57,45 @@ export interface UpdateOAuthGrantInput {
   agentId?: string | null
 }
 
+/**
+ * What the consent screen may show about a registered app: its name, icon,
+ * links, the app's own reason per requested scope, and the Router endpoints
+ * it exposes. Public (no auth); GET /api/v5/consent-profile/{app_id}.
+ */
+export const ConsentProfileSchema = z.object({
+  appID: z.string(),
+  name: z.string().default(""),
+  iconUrl: z.string().optional(),
+  description: z.string().optional(),
+  landingURL: z.string().optional(),
+  appURL: z.string().optional(),
+  ownerName: z.string().optional(),
+  enabled: z.boolean().default(true),
+  rationale: z.record(z.string(), z.string()).default({}),
+  endpoints: z
+    .array(
+      z.object({
+        slug: z.string(),
+        name: z.string(),
+        model: z.string().optional(),
+        billing: z.string().optional(),
+      })
+    )
+    .default([]),
+})
+export type ConsentProfile = z.infer<typeof ConsentProfileSchema>
+
+export async function getConsentProfile(
+  clientId: string
+): Promise<ConsentProfile | null> {
+  const res = await fetchDittoAPI(
+    `/api/v5/consent-profile/${encodeURIComponent(clientId)}`,
+    ConsentProfileSchema
+  )
+  if (res.err) return null
+  return res.ok ?? null
+}
+
 export function updateOAuthGrant(
   grantId: string,
   input: UpdateOAuthGrantInput
