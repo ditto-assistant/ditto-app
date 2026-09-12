@@ -54,13 +54,35 @@ export const useGoogleWorkspaceBundle = () => {
     slugs: [...GOOGLE_WORKSPACE_SLUGS],
     limit: GOOGLE_WORKSPACE_SLUGS.length,
   }))
-  const summary = createMemo(() =>
-    summarizeGoogleWorkspace(
+  // CANDIDATE (diagnostic): read `.data` inside a createEffect instead of a
+  // createMemo, so the read cannot register the apps-surface Suspense boundary.
+  //
+  // Why the `isSuccess` guard does not already prevent this. `read()` creates
+  // its registering `createComputed` whenever `Listener && !Listener.user && c`
+  // — BEFORE and independently of the `if (pr)` test inside it — and that
+  // computed is STANDING: it re-runs on the resource's track signal and
+  // increments the boundary the next time a promise is in flight. So a tracked
+  // read taken earlier, while `isSuccess` was true, arms registration
+  // permanently; the reset's refetch then sets `pr` and the boundary flips even
+  // though no read happens in that window. That matches the failure snapshot,
+  // which shows `status: "pending"` (so `isSuccess` is false and `.data` is not
+  // read) while three DOM removals still occur.
+  //
+  // `createEffect` sets `c.user = true` before `updateComputation`, and
+  // registration is gated on `!Listener.user`, so an effect read cannot arm it.
+  // This is the pattern the sibling consumer of the same query already uses
+  // (AppCatalog.tsx:335), so it needs no query-key reconstruction — which
+  // matters here because the key is six parts wide and AppCatalog holds a
+  // different one.
+  const [workspaceApps, setWorkspaceApps] = createSignal<ComposioApp[]>([])
+  createEffect(() => {
+    setWorkspaceApps(
       catalog.isSuccess
         ? (catalog.data?.pages.flatMap((p) => p.apps) ?? [])
         : []
     )
-  )
+  })
+  const summary = createMemo(() => summarizeGoogleWorkspace(workspaceApps()))
   return {
     summary,
     isPending: () => catalog.isPending,
