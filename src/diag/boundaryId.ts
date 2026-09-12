@@ -143,7 +143,28 @@ export function cacheOnly(key: unknown): boolean {
   return (CACHE_ONLY as readonly string[]).includes(head)
 }
 
-/** ROUTE 2 scope — Group A's ten keys, the set step 6 localized to. */
+/**
+ * ROUTE 2 scope — step 5's 21 shell keys, the widest group that produced a
+ * clean green on the `untrack` instrument.
+ *
+ * Run in parallel with the Group A route-2 check (#2697) because it is
+ * informative under BOTH of that run's outcomes:
+ *  - #2697 red  -> the untrack descent was reactivity-driven and has to be
+ *                  redone with route 2 throughout. This IS that redo's first
+ *                  step, so no cycle is lost.
+ *  - #2697 green -> superset consistency check: A's ten are a subset of these
+ *                  21, so this must also be green. A red here against a green
+ *                  there would mean one of the extra eleven keys carries a
+ *                  route-2-specific side effect, which is itself worth knowing
+ *                  before trusting any further route-2 result.
+ *
+ * Route 2 removes registration WITHOUT removing reactivity, and that is a
+ * property of the source rather than of ordering: `readSignal` creates the
+ * dependency on `if (Listener)` alone, while `read()` gates registration on
+ * `if (Listener && !Listener.user && c)`. Two independent predicates, and only
+ * the second tests `user` — so a read inside a `createEffect` (Listener set,
+ * user true) subscribes and cannot register. The mirror sits in that gap.
+ */
 export const MIRROR_KEYS: readonly string[] = [
   "accessibleKnowledgeGraphs",
   "accessibleKnowledgeGraphAlias",
@@ -155,6 +176,17 @@ export const MIRROR_KEYS: readonly string[] = [
   "threadCompactions",
   "notifications",
   "llmModel",
+  "fusion-models",
+  "termsOfService",
+  "tosStatus",
+  "whatsNewDismissedVersions",
+  "hippiusStorage",
+  "keyStorage",
+  "keyStorageProviders",
+  "friends",
+  "friend-requests",
+  "agent-jobs",
+  "aiDataConsent",
 ]
 
 export function mirrorKey(key: unknown): boolean {
