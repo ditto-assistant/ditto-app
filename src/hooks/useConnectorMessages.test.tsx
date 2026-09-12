@@ -472,6 +472,22 @@ describe("connector message list is derived once per change", () => {
     expect(state?.status).toBe("success")
   })
 
+  it("stays pending with no session, so a disabled connector path is inert", async () => {
+    // What ChatFeed sees when the connectors flag is off: the shared query is
+    // disabled, so this must report "pending" exactly as the old full hook did
+    // — ChatFeed returns null before reading it, and the surface never mounts.
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page(["m1"]) })
+    const { result } = renderHook(
+      () => useConnectorSurfaceDecision(() => null),
+      {
+        wrapper,
+      }
+    )
+    await flush()
+    expect(result()).toBe("pending")
+    expect(mocks.listConnectorMessages).not.toHaveBeenCalled()
+  })
+
   it("falls back to the legacy surface for an empty thread", async () => {
     mocks.listConnectorMessages.mockResolvedValue({ ok: page([]) })
     const { result } = renderHook(
