@@ -42,6 +42,7 @@ import {
   Show,
   Suspense,
   Switch,
+  untrack,
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
@@ -1527,6 +1528,49 @@ export default function SendMessage(props: SendMessageProps) {
               },
             }
           })
+    // DIAGNOSTIC — never merge. Two oracles in one line each.
+    //
+    // (1) READ/REGISTRATION: does this tracked `.data` read happen, and is it
+    //     in the stale window that takes solid-query's suspending branch?
+    //     `status` is a store property that can lag `data`, so the guard above
+    //     can pass while data is undefined — the criterion this whole effort
+    //     established. Logged with whether data was actually present.
+    // (2) COMPOSER IDENTITY: a stable id for the textarea node, so a focus
+    //     loss can be attributed to the node being REPLACED rather than merely
+    //     blurred. Focus loss without replacement is a different bug.
+    try {
+      const st = mentionFiles.status
+      const pend = pendingAgentThread()
+      const present = untrack(() => mentionFiles.data) !== undefined
+      const el = document.querySelector<HTMLElement>(
+        '[data-testid="chat-composer-textarea"]'
+      )
+      const w = window as unknown as {
+        __cid?: WeakMap<object, number>
+        __cidN?: number
+      }
+      w.__cid ||= new WeakMap()
+      w.__cidN ||= 1
+      let cid = "none"
+      if (el) {
+        let n = w.__cid.get(el)
+        if (n === undefined) {
+          n = w.__cidN!++
+          w.__cid.set(el, n)
+        }
+        cid = String(n)
+      }
+      console.error(
+        `[MENTIONFILES status=${String(st)} pending=${String(pend)} ` +
+          `dataPresent=${String(present)} willRead=${String(
+            st === "success" && !pend
+          )} composerNode=${cid} composerFocused=${String(
+            document.activeElement === el
+          )} t=${Math.round(performance.now())}ms]`
+      )
+    } catch {
+      /* diagnostic only */
+    }
     const files: MentionOption[] =
       mentionFiles.status !== "success" || pendingAgentThread()
         ? []
