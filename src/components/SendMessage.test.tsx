@@ -188,6 +188,7 @@ const mockTrack = vi.fn()
 const mockTriggerHaptic = vi.fn()
 const mockDispatchMemoryUpdated = vi.fn()
 const mockStartLiveMode = vi.fn()
+const mockStartMeetingMode = vi.fn()
 const mockCreateHotkey = vi.hoisted(() => vi.fn())
 
 function matchesMockHotkey(
@@ -445,6 +446,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     activeToolCall: () => null,
     amplitude: () => 0,
     startLiveMode: mockStartLiveMode,
+    startMeetingMode: mockStartMeetingMode,
     stopLiveMode: vi.fn(),
     sendText: vi.fn(),
     isMuted: () => false,
@@ -2225,6 +2227,7 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       expect(screen.getByLabelText("Live mode")).toBeInTheDocument()
+      expect(screen.getByLabelText("Meeting mode")).toBeInTheDocument()
       expect(screen.getByLabelText("Audio message")).toBeInTheDocument()
       expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
     })
@@ -2635,10 +2638,11 @@ describe("SendMessage", () => {
   // Voice Options
   // --------------------------------------------------------------------------
   describe("voice options", () => {
-    it("shows separate live mode and audio message buttons on desktop web", () => {
+    it("shows separate live, meeting, and audio buttons on desktop web", () => {
       renderSendMessage()
 
       const liveMode = screen.getByLabelText("Live mode")
+      const meetingMode = screen.getByLabelText("Meeting mode")
       const audioMessage = screen.getByLabelText("Audio message")
 
       expect(liveMode.firstElementChild).toHaveAttribute(
@@ -2648,6 +2652,10 @@ describe("SendMessage", () => {
       expect(audioMessage.firstElementChild).toHaveAttribute(
         "data-testid",
         "icon-mic"
+      )
+      expect(meetingMode.firstElementChild).toHaveAttribute(
+        "data-testid",
+        "icon-filetext"
       )
       expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
     })
@@ -2665,6 +2673,7 @@ describe("SendMessage", () => {
       expect(screen.getByLabelText("Voice options")).toBeInTheDocument()
       expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
       expect(screen.getByRole("button", { name: "Live Mode" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Meeting Mode" })).toBeEnabled()
       expect(
         screen.getByRole("button", { name: "Audio message" })
       ).toBeEnabled()
@@ -2676,6 +2685,17 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Live mode"))
 
       expect(mockStartLiveMode).toHaveBeenCalledOnce()
+      expect(
+        screen.queryByTestId("inline-voice-recorder")
+      ).not.toBeInTheDocument()
+    })
+
+    it("starts meeting mode from the desktop button", () => {
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Meeting mode"))
+
+      expect(mockStartMeetingMode).toHaveBeenCalledOnce()
       expect(
         screen.queryByTestId("inline-voice-recorder")
       ).not.toBeInTheDocument()
