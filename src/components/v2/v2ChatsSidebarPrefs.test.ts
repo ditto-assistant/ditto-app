@@ -48,7 +48,7 @@ describe("resolveV2ChatsSidebarPrefs", () => {
         cached: {},
         device: null,
       })
-    ).toEqual({ organize: "by-agent", sort: "updated" })
+    ).toEqual({ organize: "one-list", sort: "updated" })
   })
 
   it("prefers the account over the local cache once it settles", () => {
