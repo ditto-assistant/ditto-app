@@ -1,3 +1,4 @@
+import { nearestBoundary } from "@/diag/boundaryId"
 import { diagPageTag } from "@/lib/devMainContentGuard"
 export default function V2SurfaceSkeleton() {
   // TEMPORARY DIAGNOSTIC — never merge.
@@ -20,7 +21,7 @@ export default function V2SurfaceSkeleton() {
   // error is why an earlier capture reported zero in-window shell flips.
   try {
     console.error(
-      `[SKELETON-RENDER which=v2surface page=${diagPageTag()} ` +
+      `[SKELETON-RENDER which=v2surface ${nearestBoundary()} page=${diagPageTag()} ` +
         `t=${Math.round(performance.now())}ms busy=${
           (
             window as unknown as {

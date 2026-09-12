@@ -1,3 +1,4 @@
+import { nearestBoundary } from "@/diag/boundaryId"
 import { diagPageTag } from "@/lib/devMainContentGuard"
 import { msg, useT } from "@/i18n"
 
@@ -19,7 +20,7 @@ export default function SettingsSkeleton() {
   // error is why an earlier capture reported zero in-window shell flips.
   try {
     console.error(
-      `[SKELETON-RENDER which=settings page=${diagPageTag()} ` +
+      `[SKELETON-RENDER which=settings ${nearestBoundary()} page=${diagPageTag()} ` +
         `t=${Math.round(performance.now())}ms busy=${
           (
             window as unknown as {

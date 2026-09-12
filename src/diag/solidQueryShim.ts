@@ -48,6 +48,8 @@ try {
   /* diagnostic only */
 }
 
+import { allow, nearestBoundary } from "./boundaryId"
+
 const report = (kind: string, key: unknown, status: unknown) => {
   try {
     const raw = new Error().stack ?? ""
@@ -57,13 +59,20 @@ const report = (kind: string, key: unknown, status: unknown) => {
       !frames.some((f) => f.includes("runUserEffects"))
         ? "render"
         : "effect"
+    // useDittoQuery calls the shimmed useQuery internally, so its reads pass
+    // through BOTH wrappers. Its own detector already reports them with richer
+    // context; skip them here rather than double-logging.
+    if (frames.some((f) => f.includes("useDittoQuery"))) return
     const site =
       frames
         .find((f) => f.includes("/src/") && !f.includes("solidQueryShim"))
         ?.trim()
         .replace(/^at\s+/, "") ?? "?"
+    const boundary = nearestBoundary()
+    if (!allow(`dir|${kind}|${JSON.stringify(key)}|${boundary}|${scope}`))
+      return
     console.error(
-      `[DIRECT-SUSPENDING-READ ${kind} scope=${scope}] key=${JSON.stringify(key)} ` +
+      `[DIRECT-QUERY-READ ${kind} scope=${scope} ${boundary}] key=${JSON.stringify(key)} ` +
         `status=${String(status)} t=${Math.round(performance.now())}ms ${site} | ` +
         frames
           .map((f) => f.trim())
@@ -86,8 +95,16 @@ const instrument = <T extends object>(
       if (prop === "data") {
         try {
           const key = keyOf() as readonly unknown[] | undefined
-          if (key && client.getQueryData(key) === undefined) {
-            report(kind, key, Reflect.get(target, "status"))
+          if (key) {
+            // Registrations (data present, `.latest` form) matter as much as
+            // suspends: the subscription is what re-suspends the boundary on a
+            // later transition.
+            const committed = client.getQueryData(key)
+            report(
+              committed === undefined ? `${kind}/susp` : `${kind}/reg`,
+              key,
+              Reflect.get(target, "status")
+            )
           }
         } catch {
           /* diagnostic only */

@@ -7,6 +7,7 @@ import {
 import { Accessor } from "solid-js"
 import { z, ZodType } from "zod"
 import { useAuth } from "@/hooks/useAuth"
+import { allow, nearestBoundary } from "@/diag/boundaryId"
 import { fetchDittoAPIOrThrow } from "./fetchDittoAPI"
 
 /**
@@ -267,7 +268,36 @@ export function useDittoQuery<
       get(target, prop, receiver) {
         if (prop === "data") {
           try {
-            if (diagQueryClient.getQueryData(diagLastKey) === undefined) {
+            // Log EVERY render-path read, not only the suspending ones. A read
+            // with data PRESENT takes `queryResource.latest` — it subscribes
+            // without suspending, and that subscription is what re-suspends the
+            // boundary on a LATER transition. Filtering those out is why five
+            // candidates were chased while the actual registration went
+            // unlogged. `reg=` marks the subscribing form, `susp=` the
+            // suspending one.
+            const committed = diagQueryClient.getQueryData(diagLastKey)
+            const kind = committed === undefined ? "susp" : "reg"
+            const stackNow = (new Error().stack ?? "")
+              .split("\n")
+              .slice(2, 10)
+              .map((line) => line.trim())
+            const isRender =
+              stackNow.some((f) => f.includes("createMemo")) ||
+              !stackNow.some((f) => f.includes("runUserEffects"))
+            const boundary = nearestBoundary()
+            if (
+              isRender &&
+              allow(`dq|${kind}|${JSON.stringify(diagLastKey)}|${boundary}`)
+            ) {
+              console.error(
+                `[QUERY-READ ${kind} scope=render ${boundary}] ` +
+                  `key=${JSON.stringify(diagLastKey)} ` +
+                  `status=${Reflect.get(target, "status")} ` +
+                  `t=${Math.round(performance.now())}ms ` +
+                  stackNow.join(" | ").slice(0, 300)
+              )
+            }
+            if (committed === undefined) {
               const stack = (new Error().stack ?? "")
                 .split("\n")
                 .slice(2, 10)
