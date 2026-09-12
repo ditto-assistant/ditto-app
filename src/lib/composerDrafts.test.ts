@@ -105,6 +105,18 @@ describe("resolveDraftHydration precedence", () => {
     expect(resolved.prompt).toBe("")
   })
 
+  it("never lets a CLEARED server draft beat live local text", () => {
+    // A deleted row comes back from GET as ErrNoRows, which the schema parses
+    // to updatedAt 0. It must therefore lose to any local edit regardless of
+    // clocks — otherwise a draft cleared on one device would wipe what the
+    // user is typing on another.
+    const resolved = resolveDraftHydration(
+      { prompt: "text being typed right now", updatedAt: 5 },
+      { prompt: "", updatedAt: 0 }
+    )
+    expect(resolved.prompt).toBe("text being typed right now")
+  })
+
   it("prefers the local copy on an exact timestamp tie", () => {
     const resolved = resolveDraftHydration(
       { prompt: "local", updatedAt: 42 },

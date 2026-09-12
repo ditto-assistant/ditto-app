@@ -87,6 +87,22 @@ export interface DraftScope {
  * trip through the server cannot silently reshape it.
  */
 export type DraftMeta = AgentDraftMetadata
+
+/**
+ * Whether a draft's metadata is worth keeping on its own, with no text.
+ *
+ * A reply target IS content: the user picked a message to answer, and losing
+ * that banner is a visible loss even when the textarea was still empty —
+ * reported live on 2026-09-12, where the "Replying to …" banner vanished
+ * together with the input. `composerMode` deliberately does NOT count; it is a
+ * UI preference, not something the user composed.
+ */
+export const hasRestorableMeta = (meta?: DraftMeta): boolean =>
+  !!meta &&
+  (!!meta.replyTo ||
+    (meta.attachments?.length ?? 0) > 0 ||
+    (meta.mentions?.length ?? 0) > 0 ||
+    !!meta.editingMessageId)
 export type DraftAttachmentRef = NonNullable<DraftMeta["attachments"]>[number]
 
 export interface DraftRecord {
@@ -165,6 +181,7 @@ export const readLocalDraft = (scope: DraftScope): DraftRecord | null => {
   // job was to outlive a stale server copy, and it has.
   if (
     record.prompt === "" &&
+    !hasRestorableMeta(record.meta) &&
     Date.now() - record.updatedAt > DRAFT_TOMBSTONE_TTL_MS
   ) {
     clearLocalDraft(scope)
@@ -332,6 +349,8 @@ export const resolveDraftHydration = (
       updatedAt: local.updatedAt,
     }
   }
+  // Identical text on both sides still has to pick the richer metadata: a
+  // reply-only draft has prompt "" on both and differs only in its meta.
   const localRecord = local as DraftRecord
   const serverDraft = server as ServerDraft
   if (localRecord.prompt === serverDraft.prompt) {
@@ -395,9 +414,12 @@ const runWrite = async (key: string): Promise<void> => {
   // before the timer fired, drop it rather than writing A's text as B.
   if (writeGuard && !writeGuard(scope)) return
   const result =
-    record.prompt === ""
+    record.prompt === "" && !hasRestorableMeta(record.meta)
       ? await deleteAgentDraft(scope.agentID, scope.kgID)
-      : await saveAgentDraft(
+      : // An empty prompt with a reply target is still a draft: the v5
+        // endpoint stores `metadata`, so PATCH it rather than deleting the row
+        // and losing the target.
+        await saveAgentDraft(
           scope.agentID,
           scope.kgID,
           record.prompt,
