@@ -274,6 +274,12 @@ export default defineConfig(({ mode }) => ({
       // In simulator mode, swap Firebase/auth/API helpers before the broad @ alias.
       ...(isSimulator
         ? [
+            // TEMPORARY DIAGNOSTIC — never merge. EXACT find, so the shim's own
+            // deep import of build/dev.js is not rewritten (no circularity).
+            {
+              find: /^@tanstack\/solid-query$/,
+              replacement: resolve(__dirname, "src/diag/solidQueryShim.ts"),
+            },
             {
               find: "@/lib/firebase",
               replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
@@ -399,7 +405,15 @@ export default defineConfig(({ mode }) => ({
     chunkSizeWarningLimit: 1100,
   },
   optimizeDeps: {
+    // TEMPORARY DIAGNOSTIC — never merge. Pre-bundling resolves the
+    // package from .vite-simulator/deps and bypasses resolve.alias, so the
+    // shim would silently never load. Excluding it keeps the alias in play.
+    // TEMPORARY DIAGNOSTIC — never merge. In simulator mode the package must be
+    // neither pre-bundled nor included, or the optimizer resolves it from
+    // .vite-simulator/deps and resolve.alias never applies — the shim would
+    // silently never load and its silence would be meaningless.
+    ...(isSimulator ? { exclude: ["@tanstack/solid-query"] } : {}),
     // Include all primary Solid dependencies for consistent optimization
-    include: ["debug", "@tanstack/solid-query"],
+    include: isSimulator ? ["debug"] : ["debug", "@tanstack/solid-query"],
   },
 }))
