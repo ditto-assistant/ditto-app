@@ -135,23 +135,25 @@ export function allow(signature: string, cap = 3): boolean {
 // are unchanged, and nothing outside the companies surface is affected — the
 // run-wide FAIL list is the guard that this holds.
 export const CACHE_ONLY: "all" | readonly string[] = [
-  // STEP 5 — step 4's group minus the connector keys.
+  // STEP 6 — GROUP A, the first half of the confirmed 21.
   //
-  // Step 4 (untrack, 25-key complement group) passed the scenario with zero
-  // in-window evictions AND zero value divergences — the instrument swap did
-  // what it promised, since untrack returns the identical value and only skips
-  // c.increment(). But v2-connector-message-parity regressed exactly as it did
-  // in step 3, so clause 2 was still violated and the green still not
-  // attributable.
+  // Step 5 was the bisection's first fully clean result: companies-reset PASS
+  // with zero in-window evictions on the measuring load, Result 38/38 (only the
+  // knownFailing account-reset), zero value divergences, and the production job
+  // also clean. On a dev job where this scenario has failed 6/6 across six
+  // unrelated PRs. So the culprit is inside those 21 keys.
   //
-  // With values provably identical, that regression can only come from the
-  // other thing untrack removes: the reactive dependency. connector-messages,
-  // connector-connections, connector-attention and connector-thread-read-states
-  // were all in the group, and message parity depends on reactive updates. So
-  // they come out — which fixes clause 2 and narrows the group in one step.
+  // Splitting them. Group A is these 10; Group B is the other 11
+  // (fusion-models, termsOfService, tosStatus, whatsNewDismissedVersions,
+  // hippiusStorage, keyStorage, keyStorageProviders, friends, friend-requests,
+  // agent-jobs, aiDataConsent).
   //
-  // If this lands a clean green (zero evictions, no unrelated regression), the
-  // culprit is in these 21 keys and the next split is A/B inside them.
+  //   green -> culprit in A, split again
+  //   red   -> culprit in B, split that instead
+  //
+  // `features` is in A and is one of the four queries from the earlier
+  // pairing-test registered set, so either outcome is informative rather than
+  // merely halving.
   "accessibleKnowledgeGraphs",
   "accessibleKnowledgeGraphAlias",
   "features",
@@ -162,17 +164,6 @@ export const CACHE_ONLY: "all" | readonly string[] = [
   "threadCompactions",
   "notifications",
   "llmModel",
-  "fusion-models",
-  "termsOfService",
-  "tosStatus",
-  "whatsNewDismissedVersions",
-  "hippiusStorage",
-  "keyStorage",
-  "keyStorageProviders",
-  "friends",
-  "friend-requests",
-  "agent-jobs",
-  "aiDataConsent",
 ]
 
 export function cacheOnly(key: unknown): boolean {
