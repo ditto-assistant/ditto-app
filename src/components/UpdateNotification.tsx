@@ -128,6 +128,8 @@ const UpdateNotification = () => {
     <Show when={visible() && updateState().needsRefresh}>
       <div
         data-testid="update-notification"
+        role="status"
+        aria-live="polite"
         class={cn(
           "fixed z-150 rounded-lg shadow-lg transition-all",
           updateState().status === "outdated"

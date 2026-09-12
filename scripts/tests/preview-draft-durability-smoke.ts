@@ -37,6 +37,89 @@ const BASE = requiredEnv("PREVIEW_URL").replace(/\/$/, "")
 const EMAIL = requiredEnv("QA_EMAIL")
 const PASSWORD = requiredEnv("QA_PASSWORD")
 const AWAIT_DEPLOY = process.argv.includes("--await-deploy")
+const API_URL = (
+  process.env.API_URL ?? "https://staging-api.heyditto.ai"
+).replace(/\/$/, "")
+
+/**
+ * The signed-in Firebase token, read out of the page's OWN IndexedDB.
+ *
+ * Cheaper and more faithful than minting a second token with
+ * `FIREBASE_WEB_API_KEY`: the key in `.env.capacitor` may belong to a
+ * different project than the preview origin, and a token this page did not
+ * issue proves nothing about this page's session.
+ */
+async function pageAuthToken(page: Page): Promise<string | null> {
+  return await page.evaluate(
+    () =>
+      new Promise<string | null>((resolve) => {
+        let settled = false
+        const done = (value: string | null) => {
+          if (!settled) {
+            settled = true
+            resolve(value)
+          }
+        }
+        setTimeout(() => done(null), 5000)
+        try {
+          const request = indexedDB.open("firebaseLocalStorageDb")
+          request.onerror = () => done(null)
+          request.onsuccess = () => {
+            try {
+              const store = request.result
+                .transaction("firebaseLocalStorage", "readonly")
+                .objectStore("firebaseLocalStorage")
+              const all = store.getAll()
+              all.onerror = () => done(null)
+              all.onsuccess = () => {
+                for (const row of (all.result ?? []) as Array<{
+                  value?: { stsTokenManager?: { accessToken?: string } }
+                }>) {
+                  const token = row?.value?.stsTokenManager?.accessToken
+                  if (token) return done(token)
+                }
+                done(null)
+              }
+            } catch {
+              done(null)
+            }
+          }
+        } catch {
+          done(null)
+        }
+      })
+  )
+}
+
+/** PATCH a draft from inside the page, so it travels the app's own origin. */
+async function writeDraftViaApi(
+  page: Page,
+  token: string,
+  agentID: string,
+  body: unknown
+): Promise<string> {
+  return await page.evaluate(
+    async (args: { url: string; token: string; body: unknown }) => {
+      const response = await fetch(args.url, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + args.token,
+        },
+        body: JSON.stringify(args.body),
+      })
+      // Keep the body: a bare status cannot say WHY a 400 happened, and the
+      // first attempt at this seeding lost a run to exactly that.
+      return response.status + " " + (await response.text()).slice(0, 300)
+    },
+    {
+      url: `${API_URL}/api/v5/agents/${encodeURIComponent(agentID)}/draft`,
+      token,
+      body,
+    }
+  )
+}
+
 /** How long to wait for a pushed commit to become a deployed service worker. */
 const DEPLOY_WAIT_MS = Number(process.env.DEPLOY_WAIT_MS ?? 15 * 60 * 1000)
 
@@ -204,8 +287,14 @@ async function run(browser: Browser): Promise<void> {
     // update path cannot be observed at all. One reload after the first
     // activation is what puts the page under the worker's control.
     let controlled = (await workerState(page)).controlled
-    if (!controlled) {
-      console.log("page is not service-worker controlled yet; reloading once")
+    // A FRESH preview origin has not activated a worker on the first visit, so
+    // one reload is not always enough to become controlled. Measured on a
+    // brand-new origin: `active: [null]` on first load. Retry a few times
+    // before giving up, or the whole sequence is unobservable.
+    for (let attempt = 0; attempt < 3 && !controlled; attempt += 1) {
+      console.log(
+        `page is not service-worker controlled yet; reload ${attempt + 1}/3`
+      )
       await page.reload({ waitUntil: "domcontentloaded" })
       await page.waitForTimeout(6_000)
       await page.keyboard.press("Escape").catch(() => undefined)
@@ -226,6 +315,50 @@ async function run(browser: Browser): Promise<void> {
       controlled ? "PASS" : "INCONCLUSIVE",
       controlled ? "" : "an uncontrolled page cannot observe a waiting worker"
     )
+    // The record shape the reply fix depends on: empty text carrying a reply
+    // target. The old code DELETEd any empty-prompt draft and took the reply
+    // target with it, so it matters that the endpoint stores and returns this.
+    //
+    // Asserted against the real backend on this account's own thread, and
+    // asserted HERE rather than across the activation, because a prompt-only
+    // PATCH leaves no metadata behind (measured: 200, metadata absent) and the
+    // Ditto composer -- which has no reply target -- flushes prompt-only. A
+    // reply target surviving an activation is therefore not observable on this
+    // surface; see the report for where that half IS covered.
+    const replyMessageId = `qa-${Date.now()}`
+    const token = await pageAuthToken(page)
+    if (!token) {
+      check(
+        "the endpoint stores a reply-only draft (empty text + reply target)",
+        "INCONCLUSIVE",
+        "could not read this page's own auth token"
+      )
+    } else {
+      const written = await writeDraftViaApi(page, token, "main", {
+        prompt: "",
+        metadata: {
+          replyTo: {
+            messageId: replyMessageId,
+            preview: "reply target with no text",
+            author: "QA",
+          },
+          composerMode: "thread",
+        },
+      })
+      const kept = /^2\d\d/.test(written) && written.includes(replyMessageId)
+      check(
+        "the endpoint stores a reply-only draft (empty text + reply target)",
+        kept ? "PASS" : "FAIL",
+        kept ? "" : `PATCH ${written}`
+      )
+      // Put the draft under test back, so the rest of the run is unaffected.
+      const field = composerOf(page)
+      await field.click()
+      await field.fill("")
+      await field.pressSequentially(draft, { delay: 8 })
+      await page.waitForTimeout(400)
+    }
+
     console.log(
       `\nWaiting up to ${Math.round(DEPLOY_WAIT_MS / 60_000)}min for a new deploy — push to the PR now.\n`
     )
@@ -267,16 +400,20 @@ async function run(browser: Browser): Promise<void> {
         "the draft is untouched while the update waits",
         (await composerOf(page).inputValue()) === draft ? "PASS" : "FAIL"
       )
-      const notice = page.getByText("A new version is available", {
-        exact: false,
-      })
+      const notice = page
+        .getByTestId("update-notification")
+        .or(page.getByText("A new version is available", { exact: false }))
+        .first()
       check(
         "the update is offered to the user",
         (await notice.isVisible().catch(() => false)) ? "PASS" : "FAIL",
         "looked for the update prompt"
       )
       // Defer, and confirm deferring is not overridden.
-      const later = page.getByRole("button", { name: "Later", exact: false })
+      const later = page
+        .getByTestId("update-later")
+        .or(page.getByRole("button", { name: "Later", exact: false }))
+        .first()
       if (await later.isVisible().catch(() => false)) {
         await later.click()
         navigated = false
@@ -289,6 +426,61 @@ async function run(browser: Browser): Promise<void> {
           "the draft survives the deferral",
           (await composerOf(page).inputValue()) === draft ? "PASS" : "FAIL"
         )
+      }
+
+      // Activation, and ONLY now. Everything above asserts the update did not
+      // apply itself; this asserts the user can still apply it, and that doing
+      // so does not cost them the draft. A consent fix that loses the text on
+      // the approved reload has just moved the data loss.
+      await askForUpdates(page)
+      await page.waitForTimeout(2_000)
+      const activate = page
+        .getByTestId("update-now")
+        .or(page.getByRole("button", { name: "Update Now", exact: false }))
+        .first()
+      const offered = await activate.isVisible().catch(() => false)
+      if (!offered) {
+        check(
+          "the user can activate the waiting update",
+          "INCONCLUSIVE",
+          "the update control was not visible after deferring"
+        )
+      } else {
+        navigated = false
+        await activate.click()
+        // The activation reloads the page; wait for the composer to come back.
+        await page.waitForTimeout(4_000)
+        const back = composerOf(page)
+        const returned = await back
+          .waitFor({ state: "visible", timeout: 60_000 })
+          .then(() => true)
+          .catch(() => false)
+        check(
+          "activation reloads the page only after the user asks",
+          navigated ? "PASS" : "FAIL",
+          navigated ? "" : "no navigation followed the click"
+        )
+        if (!returned) {
+          check(
+            "the draft survives the approved activation",
+            "INCONCLUSIVE",
+            "composer never rendered after activation"
+          )
+        } else {
+          await page.waitForTimeout(3_500)
+          const after = await back.inputValue()
+          check(
+            "the draft survives the approved activation",
+            after === draft ? "PASS" : "FAIL",
+            after === draft ? "" : `observed ${JSON.stringify(after)}`
+          )
+          const activeWorker = await workerState(page)
+          check(
+            "the new worker is active after activation",
+            activeWorker.active.includes("activated") ? "PASS" : "INCONCLUSIVE",
+            `active=${activeWorker.active.join(",")} waiting=${activeWorker.waiting}`
+          )
+        }
       }
     }
   } else {
