@@ -1,4 +1,5 @@
-import { type Accessor, untrack } from "solid-js"
+import { type Accessor, createSignal, onCleanup, untrack } from "solid-js"
+import { useQueryClient } from "@tanstack/solid-query"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { FeaturesResponseSchema } from "@/api/features"
 
@@ -62,47 +63,76 @@ export function readFeatureFlag(
     readonly data?: { features?: Record<string, boolean> }
     readonly isLoading: boolean
     readonly isPending: boolean
-    readonly dataUpdatedAt?: number
-    readonly fetchStatus?: string
+    readonly dataUpdatedAt: number
   },
   key: string
 ): boolean {
-  // Covers transitions the branch below cannot see on its own.
+  // Reactivity comes from the caller's subscription, not from here; see
+  // `useFeature`. `dataUpdatedAt` is read so that a caller WITHOUT one still
+  // re-runs on the common transitions, but it is explicitly not relied on as
+  // the sole dependency: it is `Date.now()` on success, so two updates inside
+  // one millisecond share a value, and `setQueryData` accepts an explicit
+  // `updatedAt` that can repeat.
   void q.dataUpdatedAt
   if (q.isLoading || q.isPending) return false
-
-  // WHICH READS CAN REGISTER. `read()` (solid-js/dist/dev.js:342) reaches
-  // `c.increment()` only inside `if (pr)` — an IN-FLIGHT PROMISE. So the
-  // discriminator is not whether data is present, it is whether a fetch is
-  // running. `fetchStatus` is a plain store read: it subscribes and never
-  // suspends.
-  //
-  // Do not be tempted by `state.data !== undefined` as the safety test. That
-  // is what solid-query's proxy uses to return `queryResource.latest` instead
-  // of `queryResource()`, but `latest` is NOT unconditionally safe — its
-  // getter is `if (!resolved) return read()`, so it falls through to the same
-  // registering path whenever the RESOURCE is unresolved, which is not the
-  // same condition as the STORE holding data. An earlier revision of this
-  // function assumed otherwise and reintroduced the defect; the simulator
-  // scenario caught it.
-  const fetching = q.fetchStatus !== undefined && q.fetchStatus !== "idle"
-  if (!fetching) {
-    // Nothing in flight, so `pr` is falsy and a tracked read cannot register.
-    // Tracking here is what gives reactivity on the DATA NODE rather than on a
-    // timestamp — `dataUpdatedAt` repeats within a millisecond and can be set
-    // explicitly, so it cannot be the only dependency. A bare state object
-    // (no `fetchStatus`) also lands here, which is what keeps plain
-    // `{data,isLoading,isPending}` callers reactive.
-    return q.data?.features?.[key] === true
-  }
-  // A fetch is in flight, so a tracked read could register and flip the
-  // boundary. Read untracked: `untrack` sets `Listener = null` and `read()`
-  // gates on `Listener && ...`, so registration is impossible. `fetchStatus`
-  // above is the subscription that re-runs this once the fetch settles.
+  // ALWAYS UNTRACKED, and it has to be. `read()` creates its registering
+  // `createComputed` whenever `Listener && !Listener.user && c`, BEFORE and
+  // independently of the `if (pr)` test inside it. That computed is standing:
+  // it re-runs on the resource's track signal and increments the boundary the
+  // next time a promise is in flight. So a tracked read arms registration
+  // permanently, and gating on the CURRENT fetch state does not help — two
+  // earlier revisions of this function tried exactly that (`state.data !==
+  // undefined`, then `fetchStatus === "idle"`) and both re-broke the scenario.
+  // `untrack` sets `Listener = null`, which is the only thing that stops the
+  // computed being created at all.
   return untrack(() => q.data)?.features?.[key] === true
 }
 
+/**
+ * Reactive single-flag accessor.
+ *
+ * Reads the flag from the query CACHE and takes its notification from the same
+ * place, which is what makes this both non-registering and correctly reactive:
+ *
+ *  - value: `queryCache.findAll({ queryKey: ["features"] })[0].state.data`.
+ *    Never touches the resource, so `read()` is never called and no Suspense
+ *    boundary can be registered — not even the standing `createComputed` that
+ *    a tracked `.data` read arms. A prefix key is used so the uid-scoped tail
+ *    that `useDittoQuery` appends does not have to be reconstructed here.
+ *  - notification: a cache subscription. The cache emits on EVERY write to the
+ *    key, including two inside one millisecond and writes carrying an explicit
+ *    `updatedAt`, so reactivity does not depend on timestamp uniqueness.
+ *
+ * Value equality with `.data` holds because this query has no `select` and no
+ * `transform` — `useDittoQuery` applies transforms inside `queryFn` before
+ * storing — so the cache holds exactly what `.data` would return.
+ *
+ * Subscribing to the cache while READING the store was tried and is wrong: the
+ * cache event fires before solid-query's store has settled, so the read
+ * returned the previous value and nothing re-ran afterwards. Notification and
+ * value must come from the same source.
+ */
 export function useFeature(key: string): Accessor<boolean> {
   const q = useFeatures()
-  return () => readFeatureFlag(q, key)
+  const client = useQueryClient()
+  const [revision, setRevision] = createSignal(0)
+  onCleanup(
+    client.getQueryCache().subscribe((event) => {
+      const head = (
+        event.query?.queryKey as readonly unknown[] | undefined
+      )?.[0]
+      if (head === "features") setRevision((n) => n + 1)
+    })
+  )
+  return () => {
+    void revision()
+    // Guards stay: plain store reads, tracked, never suspending. They keep the
+    // fail-closed behaviour while the query is genuinely pending.
+    if (q.isLoading || q.isPending) return false
+    const entry = client.getQueryCache().findAll({ queryKey: ["features"] })[0]
+    const data = entry?.state.data as
+      | { features?: Record<string, boolean> }
+      | undefined
+    return data?.features?.[key] === true
+  }
 }

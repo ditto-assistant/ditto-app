@@ -88,10 +88,17 @@ export interface SettingsNavFeatureState {
   // preserves reactivity once the `.data` read is untracked; when a caller
   // omits it the default `featureOn` still returns the right value, it just
   // re-runs on whatever else the caller tracks.
-  readonly dataUpdatedAt?: number
-  // Absent on a plain snapshot object, which readFeatureFlag treats as "not
-  // fetching" so such callers keep a tracked dependency on `data`.
-  readonly fetchStatus?: string
+  // REQUIRED, not optional. `readFeatureFlag` must read `.data` untracked to
+  // avoid registering a Suspense boundary, so this timestamp is the only
+  // dependency a caller of the DEFAULT `featureOn` gets. When it was optional a
+  // caller could pass `{data,isLoading,isPending}` and silently get no data
+  // dependency at all — a permanently stale nav that type-checked. Making it
+  // required turns that into a compile error.
+  //
+  // Callers needing reactivity that does not depend on timestamp uniqueness
+  // should inject `featureOn` instead; both production callers already do,
+  // reading the query cache directly (Settings.tsx, V2SidebarContext.tsx).
+  readonly dataUpdatedAt: number
 }
 
 const SETTINGS_TAB_FEATURE_FLAGS: Partial<
