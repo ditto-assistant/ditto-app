@@ -3,6 +3,7 @@ import { Component } from "solid-js"
 import APIKeysTabContent from "@/components/modals/Settings/APIKeysTabContent"
 import BillingTabContent from "@/components/modals/Settings/BillingTabContent"
 import OrgUsageSection from "@/components/modals/Settings/OrgUsageSection"
+import ReceiptsSection from "@/components/modals/Settings/ReceiptsSection"
 import { T } from "@/i18n"
 
 const UsageTabContent: Component = () => (
@@ -34,6 +35,7 @@ const UsageTabContent: Component = () => (
     <APIKeysTabContent embedded />
     <OrgUsageSection />
     <BillingTabContent embedded />
+    <ReceiptsSection />
   </div>
 )
 

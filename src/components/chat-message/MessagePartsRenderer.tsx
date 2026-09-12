@@ -110,6 +110,10 @@ import {
   parseFeedbackApprovalProposal,
 } from "./FeedbackApprovalCard"
 import {
+  FeedbackFollowUpCard,
+  parseFeedbackFollowUpProposal,
+} from "./FeedbackFollowUpCard"
+import {
   ArtifactDeleteApprovalCard,
   parseArtifactDeleteProposal,
 } from "./ArtifactDeleteApprovalCard"
@@ -592,6 +596,7 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "browser_action_proposal",
   "capability_walkthrough",
   "composio_action_proposal",
+  "feedback_followup_proposal",
   "feedback_proposal",
   "job_approval_proposal",
   "recipe_proposal",
@@ -1486,6 +1491,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 idempotencyKey={part.toolCallResponse?.id}
               />
             )
+          }
+        }
+        if (interactiveOutput?.kind === "feedback_followup_proposal") {
+          const proposal = parseFeedbackFollowUpProposal(interactiveOutput)
+          if (proposal) {
+            return <FeedbackFollowUpCard proposal={proposal} />
           }
         }
 

@@ -6,7 +6,18 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import type { JSX } from "solid-js"
 import OAuthConsent from "./OAuthConsent"
+
+const withQuery = (ui: () => JSX.Element) => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return () => (
+    <QueryClientProvider client={queryClient}>{ui()}</QueryClientProvider>
+  )
+}
 
 const mocks = vi.hoisted(() => ({
   authorize: vi.fn(),
@@ -35,6 +46,7 @@ vi.mock("@/hooks/useChatAgents", () => ({
 }))
 vi.mock("@/api/oauth", () => ({
   createOAuthAuthorize: (...args: unknown[]) => mocks.authorize(...args),
+  getConsentProfile: () => Promise.resolve(null),
 }))
 
 describe("OAuth spending consent UI", () => {
@@ -47,7 +59,7 @@ describe("OAuth spending consent UI", () => {
   })
   afterEach(cleanup)
   it("starts unchecked and completes the sign-in request when spending is declined", async () => {
-    render(() => <OAuthConsent />)
+    render(withQuery(() => <OAuthConsent />))
     expect(
       screen.getByRole("checkbox", { name: "Spend your Ditto credits" })
     ).not.toBeChecked()
@@ -67,7 +79,7 @@ describe("OAuth spending consent UI", () => {
   })
   it("submits the cap selected after an explicit spending opt-in", async () => {
     mocks.params.scope = "openid credits:spend"
-    render(() => <OAuthConsent />)
+    render(withQuery(() => <OAuthConsent />))
     fireEvent.click(
       screen.getByRole("checkbox", { name: "Spend your Ditto credits" })
     )
