@@ -3,7 +3,6 @@ import { Capacitor } from "@capacitor/core"
 import { useLocation, useNavigate, useSearchParams } from "@solidjs/router"
 import { FirebaseError } from "firebase/app"
 import {
-  type ActionCodeSettings,
   type AuthProvider,
   createUserWithEmailAndPassword,
   GithubAuthProvider,
@@ -23,8 +22,6 @@ import {
   AlertCircle,
   ArrowLeft,
   CheckCircle,
-  Eye,
-  EyeOff,
   Mail,
   MailCheck,
 } from "lucide-solid"
@@ -49,6 +46,7 @@ import { getUser } from "@/api/getUser"
 import { LanguageMenu } from "@/components/LanguageMenu"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { PasswordInput } from "@/components/ui/password-input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { DITTO_AVATAR } from "@/constants"
 import { useAuth } from "@/hooks/useAuth"
@@ -56,6 +54,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import { deviceFunnelLabel } from "@/lib/deviceFunnel"
 import { track } from "@/lib/analytics"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import { withActionCodeSettingsFallback } from "@/lib/authActionCodeSettings"
 import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { auth, listAccountSessions } from "@/lib/firebase"
@@ -76,7 +75,6 @@ const VERIFICATION_MESSAGES = {
   ),
 } as const
 
-const HOSTED_LOGIN_URL = "https://assistant.heyditto.ai/login"
 const EMAIL_VERIFICATION_RESEND_COOLDOWN_MS = 60_000
 const EMAIL_VERIFICATION_RATE_LIMIT_COOLDOWN_MS = 5 * 60_000
 
@@ -128,60 +126,6 @@ const getProviderErrorMessage = (
 
 const getProviderErrorDebugText = (code?: string) =>
   isAndroidCertHashError(code) ? ANDROID_CERT_HASH_DEBUG_TEXT : ""
-
-type PasswordInputProps = {
-  id: string
-  label: string
-  value: string
-  onInput: (e: InputEvent & { currentTarget: HTMLInputElement }) => void
-  placeholder: string
-  showPassword: boolean
-  togglePasswordVisibility: () => void
-  autoComplete?: string
-  disabled?: boolean
-  required?: boolean
-}
-
-const PasswordInput = (props: PasswordInputProps) => {
-  const t = useT()
-  return (
-    <div class="space-y-2">
-      <label for={props.id} class="text-sm font-medium text-foreground">
-        {props.label}
-      </label>
-      <div class="relative w-full">
-        <Input
-          id={props.id}
-          type={props.showPassword ? "text" : "password"}
-          placeholder={props.placeholder}
-          value={props.value}
-          onInput={props.onInput}
-          autocomplete={props.autoComplete}
-          disabled={props.disabled}
-          class="h-11 rounded-md bg-input px-3 pr-10 shadow-none"
-          required={props.required}
-        />
-        <button
-          type="button"
-          onClick={props.togglePasswordVisibility}
-          disabled={props.disabled}
-          class="absolute right-2 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
-          aria-label={
-            props.showPassword
-              ? t(msg("Hide password"))
-              : t(msg("Show password"))
-          }
-          aria-controls={props.id}
-          aria-pressed={props.showPassword}
-        >
-          <Show when={props.showPassword} fallback={<Eye class="h-4 w-4" />}>
-            <EyeOff class="h-4 w-4" />
-          </Show>
-        </button>
-      </div>
-    </div>
-  )
-}
 
 const Login = () => {
   const t = useT()
@@ -302,15 +246,10 @@ const Login = () => {
     }
   })
 
-  const getAuthActionCodeSettings = (): ActionCodeSettings => ({
-    url: Capacitor.isNativePlatform()
-      ? HOSTED_LOGIN_URL
-      : new URL("/login", window.location.origin).toString(),
-    handleCodeInApp: false,
-  })
-
   const sendVerificationEmail = async (targetUser: User) => {
-    await sendEmailVerification(targetUser, getAuthActionCodeSettings())
+    await withActionCodeSettingsFallback((settings) =>
+      sendEmailVerification(targetUser, settings)
+    )
     startVerificationResendCooldown()
   }
 
@@ -1010,7 +949,9 @@ const Login = () => {
 
     setIsSubmitting(true)
     try {
-      await sendPasswordResetEmail(auth, email(), getAuthActionCodeSettings())
+      await withActionCodeSettingsFallback((settings) =>
+        sendPasswordResetEmail(auth, email(), settings)
+      )
       setResetEmailSent(true)
       toast.success(t(msg("Password reset email sent! Check your inbox.")))
     } catch (error) {

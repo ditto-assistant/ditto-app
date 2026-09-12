@@ -18,6 +18,18 @@ const simulatorEmail = () => {
   return localStorage.getItem("ditto-simulator-email") || SIMULATOR_EMAIL
 }
 
+const simulatorProviders = () => {
+  const fallback = [{ providerId: "password", email: simulatorEmail() }]
+  if (typeof window === "undefined") return fallback
+  const raw = localStorage.getItem("ditto-simulator-providers")
+  if (!raw) return fallback
+  return raw
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean)
+    .map((providerId) => ({ providerId, email: simulatorEmail() }))
+}
+
 const fakeUser = {
   uid: SIMULATOR_USER_ID,
   get email() {
@@ -28,7 +40,9 @@ const fakeUser = {
   photoURL: null,
   isAnonymous: false,
   metadata: {},
-  providerData: [],
+  get providerData() {
+    return simulatorProviders()
+  },
   refreshToken: "",
   tenantId: null,
   delete: async () => {},
@@ -94,6 +108,7 @@ export const EmailAuthProvider = {
   credentialWithLink: () => ({}),
 }
 export const reauthenticateWithCredential = async () => ({ user: fakeUser })
+export const reauthenticateWithPopup = async () => ({ user: fakeUser })
 export const GithubAuthProvider = class {
   static credentialFromResult() {
     return null
