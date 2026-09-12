@@ -8140,3 +8140,45 @@ describe("local provider context races", () => {
     }
   )
 })
+
+/**
+ * Typing while an earlier send is still in flight.
+ *
+ * Reported live on 2026-09-12: text vanished from a Telegram reply composer
+ * with NO reload and no navigation. Consent, uploads and the workspace
+ * re-check are all awaited between capturing the submitted text and clearing
+ * the composer, so anything typed in that window was blanked.
+ */
+describe("SendMessage type-during-send", () => {
+  it("keeps a message typed while an earlier send was still in flight", async () => {
+    let releaseConsent: (granted: boolean) => void = () => {}
+    mockEnsureAIDataConsent.mockImplementationOnce(
+      () =>
+        new Promise<boolean>((resolve) => {
+          releaseConsent = resolve
+        })
+    )
+    renderSendMessage()
+    const textarea = screen.getByTestId("chat-composer-textarea")
+    fireEvent.input(textarea, { target: { value: "the first message" } })
+    fireEvent.click(screen.getByLabelText("Send message"))
+
+    // The send is parked on consent. The user keeps typing.
+    fireEvent.input(textarea, {
+      target: { value: "a second message typed while the first was sending" },
+    })
+    releaseConsent(true)
+
+    // Load-bearing: the case is only meaningful if a send ACTUALLY happened
+    // and therefore reached the post-await clear. Without this the composer
+    // keeps its text because nothing ran, and the test passes even with the
+    // guard removed — which is what it did on first write.
+    await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(
+        (screen.getByTestId("chat-composer-textarea") as HTMLTextAreaElement)
+          .value
+      ).toBe("a second message typed while the first was sending")
+    )
+  })
+})
