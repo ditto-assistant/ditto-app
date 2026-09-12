@@ -138,6 +138,56 @@ describe("v2Notifications", () => {
     })
   })
 
+  it("routes completed conversation summaries into the bell once", () => {
+    setV2NotificationScope("user-1")
+    const compactedState = {
+      currentObjective: "Ship the notification change",
+      knowledgeDiff: "The sticky pill is being retired",
+      activeConstraints: "Keep the timeline marker",
+      summary: "Compaction remains available from conversation history.",
+    }
+    const completed = {
+      type: "compaction.status",
+      eventID: "event-17",
+      graphID: "app_graph_owner",
+      agentID: "thread-7",
+      status: "completed",
+      createdAt: "2026-09-11T15:00:00Z",
+      data: {
+        sessionID: "thread-7",
+        status: "completed",
+        compactionID: 17,
+        foldedPairs: 12,
+        lastCompactedAt: "2026-09-11T14:59:00Z",
+        compactedState,
+      },
+    }
+
+    ingestV2SocketNotification({
+      ...completed,
+      status: "running",
+      data: { ...completed.data, status: "running" },
+    })
+    expect(v2Notifications()).toHaveLength(0)
+
+    ingestV2SocketNotification(completed)
+    ingestV2SocketNotification(completed)
+
+    expect(v2Notifications()).toEqual([
+      expect.objectContaining({
+        id: "compaction:app_graph_owner:thread-7:17",
+        kind: "memory",
+        serverKind: "thread_compacted",
+        title: "Conversation summarized",
+        body: "Ditto folded 12 earlier turns into a working summary.",
+        threadKey: "app_graph_owner:thread-7",
+        thread: { graphId: "app_graph_owner", sessionId: "thread-7" },
+        timestamp: Date.parse("2026-09-11T14:59:00Z"),
+      }),
+    ])
+    expect(v2UnreadNotificationCount()).toBe(1)
+  })
+
   it("only scopes live task navigation with an authoritative graph id", () => {
     setV2NotificationScope("user-1")
     ingestV2SocketNotification(
