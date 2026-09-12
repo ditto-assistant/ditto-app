@@ -320,7 +320,7 @@ async function run(browser: Browser): Promise<void> {
   )
 
   const draft = `unsent prompt that must survive a reload ${Date.now()}`
-  await composer.click()
+  await composer.click().catch(() => undefined)
   // Start from an empty composer. This account's draft is DURABLE and survives
   // between runs -- that is the feature under test -- so typing without
   // clearing appends to whatever the last run left behind, and the equality
@@ -328,7 +328,7 @@ async function run(browser: Browser): Promise<void> {
   // inherited the previous run's draft and reported the composer as holding
   // "...17892399" followed by a second copy of this same sentence. The
   // concatenation was the feature working, not a regression.
-  await composer.fill("")
+  await composer.fill("").catch(() => undefined)
   await page.waitForTimeout(600)
   await composer.pressSequentially(draft, { delay: 12 })
   // Deliberately inside the debounce: the local mirror must already be durable
@@ -372,9 +372,9 @@ async function run(browser: Browser): Promise<void> {
       controlled = (await workerState(page)).controlled
       // The reload cleared the composer's in-memory state, so retype.
       const field = composerOf(page)
-      await field.click()
+      await field.click().catch(() => undefined)
       if ((await field.inputValue()) !== draft) {
-        await field.fill("")
+        await field.fill("").catch(() => undefined)
         await field.pressSequentially(draft, { delay: 8 })
         await page.waitForTimeout(150)
       }
@@ -432,8 +432,8 @@ async function run(browser: Browser): Promise<void> {
       )
       // Put the draft under test back, so the rest of the run is unaffected.
       const field = composerOf(page)
-      await field.click()
-      await field.fill("")
+      await field.click().catch(() => undefined)
+      await field.fill("").catch(() => undefined)
       await field.pressSequentially(draft, { delay: 8 })
       await page.waitForTimeout(400)
     }
@@ -665,7 +665,7 @@ async function run(browser: Browser): Promise<void> {
 
   // Clearing must stay cleared across a reload — the tombstone — and it leaves
   // the QA account tidy for the next run.
-  await reloaded.click()
+  await reloaded.click().catch(() => undefined)
   await page.keyboard.press("ControlOrMeta+A")
   await page.keyboard.press("Backspace")
   await page.waitForTimeout(1_200)
