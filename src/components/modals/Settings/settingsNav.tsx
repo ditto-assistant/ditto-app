@@ -26,7 +26,6 @@ import {
   VoiceSettings,
 } from "@/components/v2/V2AppIcons"
 import {
-  type FeaturesResponse,
   FLAG_APPS,
   FLAG_CHAT_CONNECTORS,
   FLAG_COMPANIES,
@@ -76,12 +75,6 @@ export interface SettingsNavItem {
    * cover synonyms and common alternative names.
    */
   aliases?: string[]
-}
-
-export interface SettingsNavFeatureState {
-  readonly data?: FeaturesResponse
-  readonly isLoading: boolean
-  readonly isPending: boolean
 }
 
 const SETTINGS_TAB_FEATURE_FLAGS: Partial<
@@ -426,18 +419,22 @@ export const settingsNavItems = (): SettingsNavItem[] => [
 ]
 
 /**
- * `featureOn` is injectable because Settings itself reads the flags off the
- * query CACHE rather than `features.data`: a tracked `.data` read during a
- * features reset registers the nav with the app-root Suspense owner and
- * remounts the shell (#2628). Callers that are already inside a surface-level
- * boundary can rely on the default guarded read.
+ * `featureOn` is REQUIRED, and deliberately so.
+ *
+ * There used to be a default that read a passed-in query result's `.data`. Any
+ * such default is a trap: the read has to be untracked to avoid registering the
+ * app-root Suspense owner and remounting the shell (#2628), and once untracked
+ * its only dependency is whatever else the caller happens to track — so the nav
+ * could go permanently stale while type-checking cleanly. Making the predicate
+ * required moves that decision to the caller, where the reactive source is
+ * known.
+ *
+ * Both production callers pass a cache-backed predicate: `Settings.tsx` and
+ * `V2SidebarContext.tsx` each read `getQueryData` at the uid-scoped key, which
+ * never touches the query resource and so cannot suspend.
  */
 export const visibleSettingsNavItems = (
-  features: SettingsNavFeatureState,
-  featureOn: (flag: string) => boolean = (flag) =>
-    features.isLoading || features.isPending
-      ? false
-      : features.data?.features?.[flag] === true
+  featureOn: (flag: string) => boolean
 ): SettingsNavItem[] =>
   settingsNavItems().filter((item) => {
     const flags = SETTINGS_TAB_FEATURE_FLAGS[item.id]

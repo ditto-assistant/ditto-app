@@ -40,14 +40,13 @@ describe("settingsNavTitleForTab", () => {
   })
 })
 
-const featureState = (
-  features: Record<string, boolean>,
-  state: { isLoading?: boolean; isPending?: boolean } = {}
-) => ({
-  data: { features },
-  isLoading: state.isLoading ?? false,
-  isPending: state.isPending ?? false,
-})
+// `visibleSettingsNavItems` now takes the predicate directly: there is no
+// default reading a query result, because any such default is untracked and so
+// silently stale. Tests supply the predicate the same way production does.
+const featureOn =
+  (features: Record<string, boolean>) =>
+  (flag: string): boolean =>
+    features[flag] === true
 
 describe("visibleSettingsNavItems", () => {
   it.each([
@@ -58,7 +57,7 @@ describe("visibleSettingsNavItems", () => {
     "shows Apps when either owning feature is enabled: %o",
     (features, expected) => {
       expect(
-        visibleSettingsNavItems(featureState(features)).some(
+        visibleSettingsNavItems(featureOn(features)).some(
           (item) => item.id === "apps"
         )
       ).toBe(expected)
@@ -67,30 +66,25 @@ describe("visibleSettingsNavItems", () => {
 
   it("shows Notifications only when its feature is enabled", () => {
     expect(
-      visibleSettingsNavItems(featureState({ apps: true })).some(
+      visibleSettingsNavItems(featureOn({ apps: true })).some(
         (item) => item.id === "notifications"
       )
     ).toBe(false)
     expect(
-      visibleSettingsNavItems(featureState({ notifications: true })).some(
+      visibleSettingsNavItems(featureOn({ notifications: true })).some(
         (item) => item.id === "notifications"
       )
     ).toBe(true)
   })
 
   it("fails closed for gated destinations while flags are unresolved", () => {
-    const ids = visibleSettingsNavItems(
-      featureState(
-        {
-          apps: true,
-          chat_connectors: true,
-          companies: true,
-          dedicated_graphs: true,
-          notifications: true,
-        },
-        { isPending: true }
-      )
-    ).map((item) => item.id)
+    // Fail-closed is now the CALLER's contract: whoever builds the predicate
+    // decides what "unresolved" means. `useFeature` returns false while the
+    // query is pending, and that behaviour is covered in
+    // useFeatures.reactivity.test.tsx against a real query client. Here the
+    // nav's own obligation is asserted: given a predicate that reports nothing
+    // on, every gated destination is hidden and ungated ones remain.
+    const ids = visibleSettingsNavItems(() => false).map((item) => item.id)
 
     expect(ids).not.toContain("apps")
     expect(ids).not.toContain("developer")
@@ -104,7 +98,7 @@ describe("visibleSettingsNavItems", () => {
     mocks.isNative = true
 
     expect(
-      visibleSettingsNavItems(featureState({})).map((item) => item.id)
+      visibleSettingsNavItems(featureOn({})).map((item) => item.id)
     ).not.toContain("dev")
   })
 })
