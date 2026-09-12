@@ -44,6 +44,18 @@ function flushNextRaf() {
   callback?.(performance.now())
 }
 
+function dispatchTouchMove(
+  element: HTMLElement,
+  type: "touchstart" | "touchmove",
+  clientY: number
+) {
+  const event = new Event(type, { bubbles: true })
+  Object.defineProperty(event, "touches", {
+    value: [{ clientY }],
+  })
+  element.dispatchEvent(event)
+}
+
 describe("CustomScrollToBottom", () => {
   beforeEach(() => {
     rafQueue.length = 0
@@ -256,9 +268,9 @@ describe("CustomScrollToBottom", () => {
     expect(state.scrollTop).toBe(1800)
   })
 
-  it("hands the jump affordance to an external owner without duplicating it", async () => {
+  it("hands the jump affordance off only after the reader scrolls back down", async () => {
     const state = {
-      scrollTop: 500,
+      scrollTop: 1800,
       scrollHeight: 2400,
       clientHeight: 600,
     }
@@ -284,10 +296,27 @@ describe("CustomScrollToBottom", () => {
     setScrollGeometry(scrollView!, state)
 
     scrollView!.dispatchEvent(new Event("scroll"))
+    dispatchTouchMove(scrollView!, "touchstart", 200)
+    state.scrollTop = 900
+    dispatchTouchMove(scrollView!, "touchmove", 260)
+    scrollView!.dispatchEvent(new Event("scroll"))
+    await Promise.resolve()
+
+    expect(controls.at(-1)?.visible).toBe(false)
+    expect(container.querySelector(".follow-button")).toBeNull()
+
+    state.scrollTop = 1020
+    dispatchTouchMove(scrollView!, "touchmove", 200)
+    scrollView!.dispatchEvent(new Event("scroll"))
     await Promise.resolve()
 
     expect(controls.at(-1)?.visible).toBe(true)
     expect(container.querySelector(".follow-button")).toBeNull()
+
+    dispatchTouchMove(scrollView!, "touchmove", 260)
+    await Promise.resolve()
+
+    expect(controls.at(-1)?.visible).toBe(false)
   })
 
   it("reports the oldest edge for an external header control", async () => {
