@@ -89,6 +89,9 @@ export interface SettingsNavFeatureState {
   // omits it the default `featureOn` still returns the right value, it just
   // re-runs on whatever else the caller tracks.
   readonly dataUpdatedAt?: number
+  // Absent on a plain snapshot object, which readFeatureFlag treats as "not
+  // fetching" so such callers keep a tracked dependency on `data`.
+  readonly fetchStatus?: string
 }
 
 const SETTINGS_TAB_FEATURE_FLAGS: Partial<
