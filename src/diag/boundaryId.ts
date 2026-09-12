@@ -135,35 +135,34 @@ export function allow(signature: string, cap = 3): boolean {
 // are unchanged, and nothing outside the companies surface is affected — the
 // run-wide FAIL list is the guard that this holds.
 export const CACHE_ONLY: "all" | readonly string[] = [
-  // STEP 6 — GROUP A, the first half of the confirmed 21.
+  // STEP 7 — A1, half of the confirmed Group A.
   //
-  // Step 5 was the bisection's first fully clean result: companies-reset PASS
-  // with zero in-window evictions on the measuring load, Result 38/38 (only the
-  // knownFailing account-reset), zero value divergences, and the production job
-  // also clean. On a dev job where this scenario has failed 6/6 across six
-  // unrelated PRs. So the culprit is inside those 21 keys.
+  // Step 6 (Group A, 10 keys) came back fully clean: companies-reset PASS, zero
+  // in-window evictions, Result 38/38, zero divergences. That is DECISIVE for
+  // the whole group rather than merely suggestive, because the Suspense counter
+  // is additive per boundary — increment is
+  // `if (++counter === 1) setFallback(true)` (dev.js:1701). Untracking A drove
+  // the counter to zero, so EVERY registrant is inside A. The staged Group B
+  // run is therefore redundant: it would only confirm the complement.
   //
-  // Splitting them. Group A is these 10; Group B is the other 11
-  // (fusion-models, termsOfService, tosStatus, whatsNewDismissedVersions,
-  // hippiusStorage, keyStorage, keyStorageProviders, friends, friend-requests,
-  // agent-jobs, aiDataConsent).
+  // A also happened to be the less likely half on the available prior — it held
+  // one of the four queries from the pairing-test registered set (features)
+  // against B's three — so this is the more informative outcome.
   //
-  //   green -> culprit in A, split again
-  //   red   -> culprit in B, split that instead
+  // Splitting A. A1 is these five; A2 is chatAgents,
+  // chat-sidebar-connections, threadCompactions, notifications, llmModel.
   //
-  // `features` is in A and is one of the four queries from the earlier
-  // pairing-test registered set, so either outcome is informative rather than
-  // merely halving.
+  //   green           -> registrants within A1
+  //   red             -> registrants within A2
+  //   both red        -> two or more registrants split across A1/A2, at which
+  //                      point stop partitioning and switch to leave-one-out:
+  //                      untrack all ten minus one key at a time, and the
+  //                      first red names a necessary member.
   "accessibleKnowledgeGraphs",
   "accessibleKnowledgeGraphAlias",
   "features",
   "agent-artifacts",
   "chatQueue",
-  "chatAgents",
-  "chat-sidebar-connections",
-  "threadCompactions",
-  "notifications",
-  "llmModel",
 ]
 
 export function cacheOnly(key: unknown): boolean {
