@@ -23,6 +23,10 @@ describe("V2 composer context style contract", () => {
       styles.slice(0, desktopStart),
       ".v2-composer-context-deck"
     )
+    const floatingDeck = ruleBody(
+      styles.slice(0, desktopStart),
+      '.v2-composer-context-deck[data-layout="scroll"]'
+    )
     const desktopStyles = styles.slice(
       desktopStart,
       styles.indexOf("\n.v2-composer-context-menu,", desktopStart)
@@ -42,12 +46,19 @@ describe("V2 composer context style contract", () => {
     expect(deck).toContain("border-radius: 28px 28px 0 0")
     expect(deck).toContain("padding: 5px 7px 11px")
     expect(deck).toContain("background: var(--v2-surface)")
-    expect(desktopStyles).not.toContain("right: auto")
-    expect(desktopStyles).not.toContain("bottom: calc(100% + 8px)")
+    expect(floatingDeck).toContain("right: auto")
+    expect(floatingDeck).toContain("bottom: calc(100% + 8px)")
+    expect(floatingDeck).toContain("width: max-content")
+    expect(floatingDeck).toContain("border: 0")
+    expect(floatingDeck).toContain("background: transparent")
+    expect(floatingDeck).toContain("translate3d(-50%, 0, 0)")
     expect(desktopStyles).not.toContain("width: fit-content")
     expect(desktopStyles).not.toContain(".v2-composer-model-chip")
     expect(desktopStyles).toMatch(
-      /\.composer-form-body:is\([\s\S]*?data-v2-composer-layout="context"[\s\S]*?data-v2-composer-layout="scroll"[\s\S]*?border-top-color: transparent;[\s\S]*?border-radius: 0 0 28px 28px;/
+      /\.composer-form-body:is\([\s\S]*?data-v2-composer-layout="context"[\s\S]*?data-v2-composer-layout="model"[\s\S]*?border-top-color: transparent;[\s\S]*?border-radius: 0 0 28px 28px;/
+    )
+    expect(desktopStyles).toMatch(
+      /\.composer-form-body\[data-v2-composer-layout="scroll"\][\s\S]*?> \.v2-composer-context-deck\[data-layout="scroll"\] \{[\s\S]*?bottom: calc\(100% \+ 8px\);[\s\S]*?height: 44px;/
     )
     expect(desktopStyles).toMatch(
       /\.v2-composer-context-deck\[data-layout="model"\] \{[\s\S]*?height: min\(236px, 52vh\);[\s\S]*?grid-template-rows: minmax\(0, 1fr\) var\(--v2-target-min\);/
@@ -60,7 +71,7 @@ describe("V2 composer context style contract", () => {
     )
   })
 
-  it("preserves the inline mobile command-region treatment", () => {
+  it("keeps context inline but floats the mobile jump control", () => {
     const mobile = ruleBody(
       styles,
       ".v2-product-shell .v2-mobile-command-region .v2-composer-context-deck"
@@ -70,11 +81,20 @@ describe("V2 composer context style contract", () => {
     expect(mobile).toContain("border: 0")
     expect(mobile).toContain("border-radius: 0")
     expect(mobile).toContain("background: transparent")
+    expect(styles).toMatch(
+      /\.composer-form-body\[data-v2-composer-layout="scroll"\] \{[\s\S]*?min-height: 48px !important;[\s\S]*?grid-template-rows: 0 auto;/
+    )
+    expect(styles).toMatch(
+      /\.v2-composer-context-deck\[data-layout="scroll"\] \{[\s\S]*?position: absolute;[\s\S]*?bottom: calc\(100% \+ 8px\);[\s\S]*?width: max-content;/
+    )
   })
 
-  it("centers the shared history pill inside the full model-context shelf", () => {
+  it("keeps the floating history pill compact and touch accessible", () => {
     const historyPill = ruleBody(styles, ".v2-product-shell .chat-history-pill")
-    const scrollChip = ruleBody(styles, ".v2-composer-scroll-chip")
+    const scrollChip = ruleBody(
+      styles,
+      ".v2-product-shell .v2-composer-scroll-chip"
+    )
 
     expect(historyPill).toContain("min-height: var(--v2-target-min)")
     expect(historyPill).toContain("border-radius: var(--v2-radius-pill)")
@@ -85,7 +105,9 @@ describe("V2 composer context style contract", () => {
     expect(historyPill).toContain("font-size: var(--v2-font-control)")
     expect(historyPill).toContain("font-weight: 500")
     expect(scrollChip).toContain("width: auto")
-    expect(scrollChip).toContain("max-width: calc(100% - 16px)")
+    expect(scrollChip).toContain("max-width: none")
+    expect(scrollChip).toContain("gap: 6px")
+    expect(scrollChip).toContain("padding-inline: 8px")
     expect(styles).toMatch(
       // Idle joins the list: with no control on offer the scroll panel used to
       // stay in flow as a dimmed, unclickable pill.
