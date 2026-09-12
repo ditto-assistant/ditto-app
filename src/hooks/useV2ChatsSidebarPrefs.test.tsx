@@ -98,10 +98,10 @@ describe("useV2ChatsSidebarPrefs", () => {
     return () => prefs
   }
 
-  it("defaults to agent grouping sorted by last activity", () => {
+  it("defaults to one list sorted by last activity", () => {
     const prefs = renderPrefs()
 
-    expect(prefs().organize()).toBe("by-agent")
+    expect(prefs().organize()).toBe("one-list")
     expect(prefs().sort()).toBe("updated")
     expect(prefs().deviceOnly()).toBe(false)
   })

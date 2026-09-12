@@ -703,6 +703,15 @@ async function main() {
         id: "v2-desktop-chats-agent-hierarchy",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }
+          await page
+            .getByRole("button", { name: "Chats sidebar options" })
+            .click()
+          await page.getByRole("menuitem", { name: /Organize sidebar/ }).click()
+          await page.getByRole("menuitemradio", { name: "By agent" }).click()
+          // Kobalte keeps the submenu and its parent menu open after a radio
+          // choice. Close both overlays before asserting on the rail behind it.
+          await page.keyboard.press("Escape")
+          await page.keyboard.press("Escape")
           const research = page.getByRole("button", {
             name: "Research agent threads",
             exact: true,

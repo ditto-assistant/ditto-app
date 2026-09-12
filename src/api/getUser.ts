@@ -103,7 +103,7 @@ export const ProfileLinkSchema = z.object({
 // parses fine, and a value from a newer build degrades to "no opinion" instead
 // of failing the whole UserSchema (which would blank the account surface).
 const SidebarPreferencesSchema = z.object({
-  organize: z.enum(["by-agent", "one-list"]).catch("by-agent").optional(),
+  organize: z.enum(["by-agent", "one-list"]).catch("one-list").optional(),
   sort: z.enum(["priority", "updated", "manual"]).catch("updated").optional(),
 })
 
