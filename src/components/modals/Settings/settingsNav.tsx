@@ -34,7 +34,7 @@ import {
   FLAG_NOTIFICATIONS,
 } from "@/api/features"
 import { V2Glyph } from "@/components/v2/V2Brand"
-import { JSX } from "solid-js"
+import { JSX, untrack } from "solid-js"
 import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
@@ -82,6 +82,12 @@ export interface SettingsNavFeatureState {
   readonly data?: FeaturesResponse
   readonly isLoading: boolean
   readonly isPending: boolean
+  // Optional so existing callers and test doubles that pass a bare
+  // {data,isLoading,isPending} object keep type-checking. Reading it is what
+  // preserves reactivity once the `.data` read is untracked; when a caller
+  // omits it the default `featureOn` still returns the right value, it just
+  // re-runs on whatever else the caller tracks.
+  readonly dataUpdatedAt?: number
 }
 
 const SETTINGS_TAB_FEATURE_FLAGS: Partial<
@@ -434,10 +440,17 @@ export const settingsNavItems = (): SettingsNavItem[] => [
  */
 export const visibleSettingsNavItems = (
   features: SettingsNavFeatureState,
-  featureOn: (flag: string) => boolean = (flag) =>
-    features.isLoading || features.isPending
-      ? false
-      : features.data?.features?.[flag] === true
+  featureOn: (flag: string) => boolean = (flag) => {
+    // Same non-registering read as useFeature. The previous default assumed a
+    // caller inside a surface-level boundary could rely on a guarded `.data`
+    // read; it cannot. During a features reset both guards pass while `data`
+    // is undefined, and the read then takes solid-query's suspending branch
+    // and registers the nav with whichever boundary owns it. `dataUpdatedAt`
+    // keeps the reactivity; `untrack` drops only the registration.
+    void features.dataUpdatedAt
+    if (features.isLoading || features.isPending) return false
+    return untrack(() => features.data)?.features?.[flag] === true
+  }
 ): SettingsNavItem[] =>
   settingsNavItems().filter((item) => {
     const flags = SETTINGS_TAB_FEATURE_FLAGS[item.id]
