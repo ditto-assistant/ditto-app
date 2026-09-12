@@ -40,7 +40,6 @@ import {
 import {
   CompactionLiveIndicator,
   CompactionMarker,
-  CompactionScrollPill,
   CompactionSummaryDialog,
 } from "@/components/chat/ThreadCompactionGhost"
 import {
@@ -2025,11 +2024,6 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       <CompactionLiveIndicator
         live={props.liveCompaction ?? null}
         latest={props.compactions?.[0] ?? null}
-        onOpen={setOpenCompactionKey}
-      />
-      <CompactionScrollPill
-        entries={props.compactions ?? []}
-        list={() => containerRef}
         onOpen={setOpenCompactionKey}
       />
       <CompactionSummaryDialog
