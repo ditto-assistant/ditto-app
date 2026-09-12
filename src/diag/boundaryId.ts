@@ -143,18 +143,34 @@ export function cacheOnly(key: unknown): boolean {
   return (CACHE_ONLY as readonly string[]).includes(head)
 }
 
-/** ROUTE 2 scope — Group A's ten keys, the set step 6 localized to. */
+/**
+ * ROUTE 2 — LEAVE-ONE-OUT, live key: features
+ *
+ * Mirrored (registration removed): accessibleKnowledgeGraphs, accessibleKnowledgeGraphAlias
+ * Left LIVE (can still register): features
+ *
+ * Complete, not merely necessary-member-naming. The Suspense counter flips on
+ * the 0->1 transition (`if (++counter === 1) setFallback(true)`), so ANY single
+ * registrant is sufficient to flip the boundary. With every other candidate
+ * neutralised and exactly one key live:
+ *   red   -> features IS a registrant
+ *   green -> features is NOT a registrant
+ * regardless of how many registrants exist in total. The red set across the
+ * pass is therefore the complete registrant set.
+ *
+ * Candidate set is the ROUTE-2-REACHABLE subset of Group A, which is three
+ * keys, not ten. Route 2 lives in the useDittoQuery proxy; the simulator shim
+ * covering the 47 direct useQuery/useInfiniteQuery sites implements only the
+ * `untrack` path, so route 2 cannot reach a directly-owned key. Of Group A:
+ * agent-artifacts (useQuery/useInfiniteQuery, useAgentArtifacts.ts:401,445)
+ * and llmModel (useQuery, useModelDetails.ts:14) are direct, and chatQueue's
+ * ChatFeed read is ALREADY untracked on this base via `cacheRead` (214588ec).
+ * #2697 neutralised only the reachable keys and was green anyway, which
+ * EXCLUDES every unreachable key as a registrant rather than leaving it open.
+ */
 export const MIRROR_KEYS: readonly string[] = [
   "accessibleKnowledgeGraphs",
   "accessibleKnowledgeGraphAlias",
-  "features",
-  "agent-artifacts",
-  "chatQueue",
-  "chatAgents",
-  "chat-sidebar-connections",
-  "threadCompactions",
-  "notifications",
-  "llmModel",
 ]
 
 export function mirrorKey(key: unknown): boolean {
