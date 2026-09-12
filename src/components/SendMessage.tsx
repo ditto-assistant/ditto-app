@@ -3164,7 +3164,10 @@ export default function SendMessage(props: SendMessageProps) {
           ),
         },
       })
-      setMessage("")
+      // Same rule as the main send path: consent, uploads and the enqueue
+      // above are awaited, so only clear while the composer still holds the
+      // text that was queued.
+      if (currentComposerMessage() === messageText) setMessage("")
       setComposerMentions([])
       blobUrlsRef.forEach((url) => {
         URL.revokeObjectURL(url)
@@ -4131,8 +4134,15 @@ export default function SendMessage(props: SendMessageProps) {
           messageEditDeleted = true
         }
 
-        // Clear local message state (backend will clear draft automatically after prompt send)
-        setMessage("")
+        // Clear the composer ONLY while it still holds what we sent.
+        //
+        // Consent, uploads and the workspace re-check above are all awaited,
+        // so the user may have typed a NEW message in the meantime. Blanking
+        // it here loses that text with no reload and no navigation — reported
+        // live on 2026-09-12 as "lost typing, no refresh feeling". The sent
+        // message is already on its way; the newer text is the only copy of
+        // something the user still intends to send.
+        if (currentComposerMessage() === submittedMessageText) setMessage("")
         setComposerMentions([])
         // Clean up blob URLs before clearing images
         blobUrlsRef.forEach((url) => {
