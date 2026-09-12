@@ -51,31 +51,16 @@ const pwaManifest = {
       purpose: "any",
     },
     {
-      src: "icons/round/android-chrome-192x192.png?v=wavegrid-1",
+      src: "icons/round/ditto-pwa-avatar-192x192.png?v=avatar-1",
       sizes: "192x192",
       type: "image/png",
       purpose: "any",
     },
     {
-      src: "icons/round/ditto-icon-512x512.png?v=wavegrid-1",
+      src: "icons/round/ditto-pwa-avatar-512x512.png?v=avatar-1",
       sizes: "512x512",
       type: "image/png",
       purpose: "any",
-    },
-    {
-      src: "icons/square/ditto-icon-maskable-512x512.png?v=wavegrid-1",
-      sizes: "512x512",
-      type: "image/png",
-      purpose: "maskable",
-    },
-    // Android reads the largest maskable it can find when it bakes
-    // the launcher icon at install time; without a 1024 it upscales
-    // the 512.
-    {
-      src: "icons/square/ditto-icon-maskable-1024x1024.png?v=wavegrid-1",
-      sizes: "1024x1024",
-      type: "image/png",
-      purpose: "maskable",
     },
   ],
 }
