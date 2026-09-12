@@ -28,8 +28,19 @@ export function useFeature(key: string): Accessor<boolean> {
     // publishes its pending flag, so for that window both guards pass while
     // `data` is undefined — and solid-query's proxy returns the SUSPENDING
     // `queryResource()` exactly then, rather than the `.latest` form it returns
-    // whenever data is present. A tracked read there calls `c.increment()` on
-    // the nearest Suspense owner, and `increment` is
+    // whenever data is present.
+    //
+    // Registration needs one more condition than the guards suggest, and it is
+    // why the window is so narrow: `read()` (solid-js/dist/dev.js:342) gates on
+    // `if (Listener && !Listener.user && c)` and then on `if (pr)` — an
+    // in-flight promise. So the read registers only while the post-reset
+    // refetch is actually running. That is also why the damage looked
+    // invisible: `completeLoad` decrements every registered boundary and
+    // clears the set the moment the refetch resolves, so the fallback exists
+    // for well under a millisecond (measured: flip and un-flip share a
+    // timestamp) while `replaceChild` has already destroyed the subtree.
+    //
+    // `increment` is
     // `if (++counter === 1) setFallback(true)`, so the registration IS the
     // fallback: the app-root boundary swaps content for the skeleton and
     // `insertExpression`'s `replaceChild` destroys the subtree, losing scroll,
