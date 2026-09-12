@@ -3689,6 +3689,20 @@ async function runV2ConnectorMediaSendStaysPinned(page: Page) {
   await page.keyboard.press("Enter")
   await page.waitForTimeout(2_500)
 
+  // MUTATION — diagnostic branch only, never merged. Re-snapshot AFTER the
+  // send and use that as the "pre-send" set. Every blob present is then
+  // classified as pre-existing, which is exactly what the assertion sees when
+  // the new image never renders while an older local preview is still on
+  // screen. That is the false pass the old `images.find(blob:)` allowed, so
+  // this run must FAIL with the fail-control message. If it passes, the guard
+  // is inert and #2668's assertion is not actually bound to a new preview.
+  const mutatedPre = await page.evaluate(() =>
+    [...document.querySelectorAll(".v2-connector-attachment-image")]
+      .map((image) => (image as HTMLImageElement).src)
+      .filter((src) => src.startsWith("blob:"))
+  )
+  void preSendBlobs
+
   const state = await page.evaluate((pre: string[]) => {
     const scroller = document.querySelector(
       ".v2-connector-chat-scroll"
@@ -3735,7 +3749,7 @@ async function runV2ConnectorMediaSendStaysPinned(page: Page) {
         "[data-testid=composer-attachments]"
       ),
     }
-  }, preSendBlobs)
+  }, mutatedPre)
 
   // FAIL CONTROL. This branch is the false pass the previous assertion allowed:
   // blobs present, but none of them new. Reported distinctly so a reviewer can
