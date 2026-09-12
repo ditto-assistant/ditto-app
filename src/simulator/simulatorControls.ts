@@ -1,7 +1,10 @@
 import type { QueryClient } from "@tanstack/solid-query"
 import type { ConnectorTypingAction } from "@/api/connectors"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
-import { simulatorTypingPingsFor } from "@/simulator/mockChatState"
+import {
+  seedSimulatorConnectorThread,
+  simulatorTypingPingsFor,
+} from "@/simulator/mockChatState"
 import { requestArtifactWorkspaceMode } from "@/hooks/useArtifactViewer"
 import {
   requestAgentTasks,
@@ -211,6 +214,13 @@ declare global {
        * indicator — and the indicator is precisely the thing that is hard to
        * eyeball without a second Telegram account.
        */
+      /**
+       * Replace one connector thread with `count` deterministic synthetic
+       * messages. The shipped fixture is small so it stays readable; a real
+       * group is not, and transcript size is what the surface's per-keystroke
+       * and per-update costs scale with. Returns the new row count.
+       */
+      seedConnectorThread: (sessionId: string, count: number) => Promise<number>
       /** Outbound typing pings the composer has sent for one thread. */
       connectorTypingPings: (sessionId: string) => {
         typing: number
@@ -1122,6 +1132,13 @@ export function installSimulatorControls(
     },
     refetchFeatures: async () => {
       await queryClient.refetchQueries({ queryKey: ["features"] })
+    },
+    seedConnectorThread: async (sessionId: string, count: number) => {
+      const seeded = seedSimulatorConnectorThread(sessionId, count)
+      await queryClient.invalidateQueries({
+        queryKey: ["connector-messages", SIMULATOR_USER_ID, sessionId],
+      })
+      return seeded
     },
     connectorTypingPings: (sessionId: string) =>
       simulatorTypingPingsFor(sessionId),

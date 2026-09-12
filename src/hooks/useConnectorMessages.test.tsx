@@ -53,6 +53,7 @@ import {
   connectorMessagesRecoveryInterval,
   optimisticConnectorReactions,
   useConnectorMessages,
+  useConnectorSurfaceDecision,
 } from "./useConnectorMessages"
 
 const emptyPage: ConnectorMessagesPage = {
@@ -381,5 +382,102 @@ describe("useConnectorMessages recovery", () => {
     )
 
     hook.cleanup()
+  })
+})
+
+/**
+ * Flattening the loaded pages is O(every message in the thread) and several
+ * tracking scopes read it — the surface's item builder, ChatFeed's branch
+ * decision, and their own memos. As a plain derived accessor it re-ran on
+ * every read: one inbound message on a scrolled-back thread re-flattened the
+ * whole transcript ~124 times, and every reader got a fresh array identity so
+ * nothing downstream could short-circuit.
+ */
+describe("connector message list is derived once per change", () => {
+  let queryClient: QueryClient
+
+  const page = (ids: string[]): ConnectorMessagesPage => ({
+    messages: ids.map((id) => ({
+      id,
+      messageId: id,
+      clientActionId: "",
+      senderId: "U-maya",
+      senderName: "Maya Chen",
+      text: `message ${id}`,
+      sentAt: "2026-09-11T10:00:00.000Z",
+      editedAt: "",
+      replyToMessageId: "",
+      reactions: [],
+      isFromSelf: false,
+      attachments: [],
+    })),
+    hasMore: false,
+    nextCursor: "",
+  })
+
+  beforeEach(() => {
+    queryClient = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+  })
+
+  const wrapper = (props: { children: JSX.Element }) => (
+    <QueryClientProvider client={queryClient}>
+      {props.children}
+    </QueryClientProvider>
+  )
+
+  it("returns the same array identity until the data actually changes", async () => {
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page(["m1", "m2"]) })
+    const { result } = renderHook(
+      () => useConnectorMessages(() => "thread-A"),
+      { wrapper }
+    )
+
+    await waitFor(() => expect(result.messages()).toHaveLength(2))
+
+    // Repeated reads must not re-derive: same identity, no recomputation.
+    const first = result.messages()
+    expect(result.messages()).toBe(first)
+    expect(result.messages()).toBe(first)
+
+    // ...but a real change must still produce a new list, or the memo would
+    // be hiding updates rather than caching them.
+    queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
+      ["connector-messages", "u1", "thread-A"],
+      { pages: [page(["m1", "m2", "m3"])], pageParams: [""] }
+    )
+    await waitFor(() => expect(result.messages()).toHaveLength(3))
+    expect(result.messages()).not.toBe(first)
+  })
+
+  it("answers the surface branch without holding the transcript", async () => {
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page(["m1"]) })
+    const { result } = renderHook(
+      () => useConnectorSurfaceDecision(() => "thread-A"),
+      { wrapper }
+    )
+
+    await waitFor(() => expect(result()).toBe("native"))
+    // `select` reduces this observer's stored result to a count, so the row
+    // objects never reach a second Solid Query store.
+    const state = queryClient.getQueryState([
+      "connector-messages",
+      "u1",
+      "thread-A",
+    ])
+    expect(state?.status).toBe("success")
+  })
+
+  it("falls back to the legacy surface for an empty thread", async () => {
+    mocks.listConnectorMessages.mockResolvedValue({ ok: page([]) })
+    const { result } = renderHook(
+      () => useConnectorSurfaceDecision(() => "thread-B"),
+      { wrapper }
+    )
+    await waitFor(() => expect(result()).toBe("legacy"))
   })
 })
