@@ -559,6 +559,50 @@ and the file uses no `select`. If either ever changes, cache reads and `.data`
 diverge silently — the value shape differs while the key stays correct, so no
 key-mismatch check would catch it.
 
+**Never "check, then conditionally track". It cannot be made sound on this
+proxy.** The tempting shape — probe whether data is present, and take a tracked
+read only when it is — fails because the proxy's branch condition and its return
+value come from two different objects (`@tanstack/solid-query/build/dev.js`):
+
+```js
+get(target, prop) {
+  if (prop === "data") {
+    if (state.data !== void 0) {        // the reconciled STORE
+      return queryResource.latest?.data // the RESOURCE
+    }
+    return queryResource()?.data        // the RESOURCE — suspends
+  }
+  return Reflect.get(target, prop)
+}
+```
+
+The store is written by `setStateWithReconciliation(obs.getOptimisticResult(…))`
+and the resource by `refetch()` → `loadEnd` → `setValue`. Separate paths, no
+ordering guarantee. So when the store has been cleared while the resource still
+holds the old value, a probe reports "present" and the very next read takes
+`queryResource()` anyway. **No probe of `.data` can predict which branch a
+subsequent `.data` read will take** — including a probe on `data` itself, since
+the two reads are separate proxy gets with a window between them.
+
+Two revisions of a real fix were written this way (`state.data !== undefined`,
+then `fetchStatus === "idle"`) and both re-broke the scenario they were meant to
+fix. The remedies below work because none of them takes a tracked `.data` read
+at all, so the branch is irrelevant.
+
+**Why a status guard is exposed, mechanically.** The suspending branch is taken
+exactly when `state.data === undefined`, and `status` is _also_ a store
+property. So the hazard window is `state.status === "success"` while
+`state.data === undefined` — two properties of one store transiently
+disagreeing while `reconcile` propagates per property and dependent
+computations run between the writes. The guard and the branch condition are
+different store properties updated in sequence, not one atomic state. That
+gives the audit criterion a mechanical form: **a tracked `.data` read guarded by
+any store property other than the data it is guarding is exposed.** It covers
+`isSuccess`, `status === "success"`, `isLoading`, `isPending` and `isFetching`
+alike, and it explains why searching for an offending read _inside_ the observed
+window keeps coming up empty — the read that registers ran earlier, in the
+window where the two properties disagreed.
+
 **Rule of thumb:** inside a component whose nearest boundary wraps
 always-mounted chrome — the shell `<Suspense>` at `V2Shell.tsx:740`, or the
 app-wide one — a guarded `.data` read is not enough. Any of three remedies
@@ -566,8 +610,16 @@ works, in rough order of blast radius:
 
 1. **Seed the query** (`initialData` + `initialDataUpdatedAt: 0`) — protects
    every consumer, present and future, and cannot be undone by a later reader.
-2. **`untrack(() => query.data)` with `void query.dataUpdatedAt`** — protects
-   that one read, preserves the exact value, and is the least invasive.
+2. **`untrack(() => query.data)`** — protects that one read, preserves the
+   exact value, and is the least invasive. Pair it with a subscription, and
+   pick the subscription deliberately: `void query.dataUpdatedAt` is enough for
+   absent→present transitions (an empty query reports `0`), but it is
+   `Date.now()` on success, so two writes inside one millisecond share a value
+   and `setQueryData` accepts an explicit `updatedAt` that can repeat. Where a
+   flag must reflect _every_ write, subscribe to the query cache and read the
+   value from the cache too — notification and value must come from the same
+   source, or the notification arrives before the store settles and the read
+   returns the previous value.
 3. **`getQueryData`/`getQueryState`** — also protects one read, but substitutes
    the _value_, so it diverges wherever `placeholderData` is used (never
    written to the cache) or where a reactive key changes before an observer
@@ -736,15 +788,16 @@ export function useMemorySearch(searchTerm: Accessor<string>) {
 ```
 
 **Options Reference:**
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `queryKey` | `string \| unknown[]` | required | Cache key (userId auto-appended if auth required) |
-| `url` | `string \| (userId) => string` | required | API endpoint (relative paths prefixed with BASE_URL) |
-| `schema` | `ZodSchema` | required | Response validation schema |
-| `requiresAuth` | `boolean` | `true` | Whether to require authentication |
-| `enabled` | `boolean \| Accessor<boolean>` | auto | Additional enable condition |
-| `fallback` | `TData` | - | Value to return on validation failure |
-| `staleTime`, `gcTime`, etc. | - | - | Standard solid-query options |
+
+| Option                      | Type                           | Default  | Description                                          |
+| --------------------------- | ------------------------------ | -------- | ---------------------------------------------------- |
+| `queryKey`                  | `string \| unknown[]`          | required | Cache key (userId auto-appended if auth required)    |
+| `url`                       | `string \| (userId) => string` | required | API endpoint (relative paths prefixed with BASE_URL) |
+| `schema`                    | `ZodSchema`                    | required | Response validation schema                           |
+| `requiresAuth`              | `boolean`                      | `true`   | Whether to require authentication                    |
+| `enabled`                   | `boolean \| Accessor<boolean>` | auto     | Additional enable condition                          |
+| `fallback`                  | `TData`                        | -        | Value to return on validation failure                |
+| `staleTime`, `gcTime`, etc. | -                              | -        | Standard solid-query options                         |
 
 ### Query Hook Decision Tree
 
