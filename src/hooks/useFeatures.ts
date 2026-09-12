@@ -63,18 +63,43 @@ export function readFeatureFlag(
     readonly isLoading: boolean
     readonly isPending: boolean
     readonly dataUpdatedAt?: number
+    readonly fetchStatus?: string
   },
   key: string
 ): boolean {
-  // Covers absent -> present. Deliberately not the only subscription.
+  // Covers transitions the branch below cannot see on its own.
   void q.dataUpdatedAt
   if (q.isLoading || q.isPending) return false
-  // Untracked probe: cannot register whichever branch the proxy takes, because
-  // `untrack` sets `Listener = null` and `read()` gates on `Listener && ...`.
-  if (untrack(() => q.data) === undefined) return false
-  // Data is present, so this tracked read is on the `.latest` branch. It
-  // subscribes to the data node and provably cannot suspend.
-  return q.data?.features?.[key] === true
+
+  // WHICH READS CAN REGISTER. `read()` (solid-js/dist/dev.js:342) reaches
+  // `c.increment()` only inside `if (pr)` — an IN-FLIGHT PROMISE. So the
+  // discriminator is not whether data is present, it is whether a fetch is
+  // running. `fetchStatus` is a plain store read: it subscribes and never
+  // suspends.
+  //
+  // Do not be tempted by `state.data !== undefined` as the safety test. That
+  // is what solid-query's proxy uses to return `queryResource.latest` instead
+  // of `queryResource()`, but `latest` is NOT unconditionally safe — its
+  // getter is `if (!resolved) return read()`, so it falls through to the same
+  // registering path whenever the RESOURCE is unresolved, which is not the
+  // same condition as the STORE holding data. An earlier revision of this
+  // function assumed otherwise and reintroduced the defect; the simulator
+  // scenario caught it.
+  const fetching = q.fetchStatus !== undefined && q.fetchStatus !== "idle"
+  if (!fetching) {
+    // Nothing in flight, so `pr` is falsy and a tracked read cannot register.
+    // Tracking here is what gives reactivity on the DATA NODE rather than on a
+    // timestamp — `dataUpdatedAt` repeats within a millisecond and can be set
+    // explicitly, so it cannot be the only dependency. A bare state object
+    // (no `fetchStatus`) also lands here, which is what keeps plain
+    // `{data,isLoading,isPending}` callers reactive.
+    return q.data?.features?.[key] === true
+  }
+  // A fetch is in flight, so a tracked read could register and flip the
+  // boundary. Read untracked: `untrack` sets `Listener = null` and `read()`
+  // gates on `Listener && ...`, so registration is impossible. `fetchStatus`
+  // above is the subscription that re-runs this once the fetch settles.
+  return untrack(() => q.data)?.features?.[key] === true
 }
 
 export function useFeature(key: string): Accessor<boolean> {
