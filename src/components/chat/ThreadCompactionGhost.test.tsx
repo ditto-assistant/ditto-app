@@ -126,7 +126,7 @@ describe("CompactionLiveIndicator", () => {
   it("shows progress while a pass is running", () => {
     render(() => (
       <CompactionLiveIndicator
-        live={{ status: "running", pairs: 12, at: Date.now() }}
+        live={{ status: "running", scope: "thread", pairs: 12, at: Date.now() }}
         latest={null}
         onOpen={() => {}}
       />
@@ -140,7 +140,12 @@ describe("CompactionLiveIndicator", () => {
     const onOpen = vi.fn()
     render(() => (
       <CompactionLiveIndicator
-        live={{ status: "completed", pairs: 12, at: Date.now() }}
+        live={{
+          status: "completed",
+          scope: "thread",
+          pairs: 12,
+          at: Date.now(),
+        }}
         latest={newer}
         onOpen={onOpen}
       />
@@ -153,11 +158,37 @@ describe("CompactionLiveIndicator", () => {
     cleanup()
     render(() => (
       <CompactionLiveIndicator
-        live={{ status: "skipped", pairs: 0, at: Date.now() }}
+        live={{ status: "skipped", scope: "thread", pairs: 0, at: Date.now() }}
         latest={null}
         onOpen={() => {}}
       />
     ))
     expect(screen.queryByTestId("compaction-live")).toBeNull()
+  })
+
+  it("describes a mid-turn working-context pass without turn counts or a summary link", () => {
+    render(() => (
+      <CompactionLiveIndicator
+        live={{ status: "running", scope: "turn", pairs: 4, at: Date.now() }}
+        latest={newer}
+        onOpen={() => {}}
+      />
+    ))
+    const row = screen.getByTestId("compaction-live")
+    expect(row.getAttribute("data-scope")).toBe("turn")
+    expect(row.textContent).toContain("working context")
+    expect(row.textContent).not.toContain("folding 4 turns")
+    cleanup()
+    render(() => (
+      <CompactionLiveIndicator
+        live={{ status: "completed", scope: "turn", pairs: 4, at: Date.now() }}
+        latest={newer}
+        onOpen={() => {}}
+      />
+    ))
+    expect(screen.getByTestId("compaction-live").textContent).toMatch(
+      /continuing/i
+    )
+    expect(screen.queryByRole("button", { name: /view summary/i })).toBeNull()
   })
 })
