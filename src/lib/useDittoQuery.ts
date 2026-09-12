@@ -7,7 +7,7 @@ import {
 import { Accessor } from "solid-js"
 import { z, ZodType } from "zod"
 import { useAuth } from "@/hooks/useAuth"
-import { allow, nearestBoundary } from "@/diag/boundaryId"
+import { allow, cacheOnly, nearestBoundary } from "@/diag/boundaryId"
 import { fetchDittoAPIOrThrow } from "./fetchDittoAPI"
 
 /**
@@ -312,6 +312,11 @@ export function useDittoQuery<
           } catch {
             /* diagnostic only */
           }
+        }
+        if (prop === "data" && cacheOnly(diagLastKey)) {
+          // Bisection: serve from committed cache so this read cannot
+          // subscribe. Same value; no resource access.
+          return diagQueryClient.getQueryData(diagLastKey)
         }
         return Reflect.get(target, prop, receiver)
       },

@@ -48,7 +48,7 @@ try {
   /* diagnostic only */
 }
 
-import { allow, nearestBoundary } from "./boundaryId"
+import { allow, cacheOnly, nearestBoundary } from "./boundaryId"
 
 const report = (kind: string, key: unknown, status: unknown) => {
   try {
@@ -106,6 +106,14 @@ const instrument = <T extends object>(
               Reflect.get(target, "status")
             )
           }
+        } catch {
+          /* diagnostic only */
+        }
+      }
+      if (prop === "data") {
+        try {
+          const key = keyOf() as readonly unknown[] | undefined
+          if (key && cacheOnly(key)) return client.getQueryData(key)
         } catch {
           /* diagnostic only */
         }

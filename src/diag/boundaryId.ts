@@ -103,3 +103,30 @@ export function allow(signature: string, cap = 3): boolean {
   counts.set(signature, n)
   return n <= cap
 }
+
+/**
+ * BISECTION SWITCH — diagnostic only, never shipped.
+ *
+ * Which query keys are served from committed cache instead of the query proxy's
+ * `.data`. `getQueryData` never touches the resource, so a key listed here
+ * cannot subscribe a reading memo and therefore cannot re-suspend a boundary on
+ * a later transition — while returning the same value, because useDittoQuery
+ * applies `transform` inside `queryFn` before storing (useDittoQuery.ts:220)
+ * and uses no `select`.
+ *
+ * This bisects subscriptions WITHOUT deleting hook calls. Deleting them risks a
+ * green produced by breaking the scenario's action or assertion rather than by
+ * removing the cause; here every hook still mounts, every query still fetches,
+ * and the scenario's resets still find their observers.
+ *
+ *   "all"  — broadest split: no query read can subscribe
+ *   []     — baseline: unchanged behaviour
+ *   [...]  — narrow to a group after a discriminating result
+ */
+export const CACHE_ONLY: "all" | readonly string[] = "all"
+
+export function cacheOnly(key: unknown): boolean {
+  if (CACHE_ONLY === "all") return true
+  const head = Array.isArray(key) ? String(key[0]) : String(key)
+  return (CACHE_ONLY as readonly string[]).includes(head)
+}
