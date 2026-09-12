@@ -123,7 +123,31 @@ export function allow(signature: string, cap = 3): boolean {
  *   []     — baseline: unchanged behaviour
  *   [...]  — narrow to a group after a discriminating result
  */
-export const CACHE_ONLY: "all" | readonly string[] = "all"
+// STEP 2 — narrowed. Step 1 used "all" and broke three unrelated scenarios
+// (settings-apps-google-toggle timed out at 38.5s, repo-mention-keeps-composer,
+// v2-connector-message-parity), so its companies-reset green was not
+// attributable: the intervention changed behaviour. Cause identified —
+// placeholderData is NOT written to the query cache, so a cache-only read
+// returns undefined exactly where `.data` would have returned the placeholder.
+//
+// This group is the scenario's OWN reset sources plus the company-scoped
+// queries read around that panel. None of them uses placeholderData, so values
+// are unchanged, and nothing outside the companies surface is affected — the
+// run-wide FAIL list is the guard that this holds.
+export const CACHE_ONLY: "all" | readonly string[] = [
+  "companies",
+  "companyMembers",
+  "companyDomains",
+  "companyMetrics",
+  "companyInvitations",
+  "companyJoinOptions",
+  "companyInviteLinks",
+  "companyMCPConnectionRequests",
+  "companyCredits",
+  "companyUsage",
+  "companyLifecycle",
+  "entitlements",
+]
 
 export function cacheOnly(key: unknown): boolean {
   if (CACHE_ONLY === "all") return true
