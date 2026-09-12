@@ -553,6 +553,9 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: mockAuthUser[0],
     isLoading: mockIsAuthLoading[0],
+    // The composer's durable Temporary Chats draft is account-scoped, so this
+    // mock has to answer the same shape the real hook does.
+    accountScopedStateVersion: () => 0,
   }),
 }))
 
