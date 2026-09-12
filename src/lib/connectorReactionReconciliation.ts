@@ -163,7 +163,11 @@ export function failConnectorReactionIntent(
   const key = scopeKey(scope)
   const intent = intents.get(key)
   if (!intent || intent.sequence !== sequence) return null
-  intents.delete(key)
+  // A matching socket frame proves the provider accepted the reaction even if
+  // the HTTP response was lost. Keep that acknowledged intent until the
+  // existing TTL so the invalidation triggered by the transport error cannot
+  // let an older refetch or socket projection flicker it away.
+  if (!intent.acknowledged) intents.delete(key)
   log(
     scope,
     intent,

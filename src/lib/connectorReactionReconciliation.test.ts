@@ -203,7 +203,7 @@ describe("connector reaction reconciliation", () => {
     ).toEqual(original)
   })
 
-  it("keeps a socket-acknowledged reaction when the HTTP response is lost", () => {
+  it("keeps a socket-acknowledged reaction through HTTP failure and stale projections until expiry", () => {
     const pending = beginConnectorReactionIntent(
       scope,
       message([]),
@@ -225,6 +225,40 @@ describe("connector reaction reconciliation", () => {
         rollback: null,
       }
     )
+    expect(
+      reconcileConnectorReactionMessage(
+        scope,
+        message([]),
+        "refetch",
+        undefined,
+        1_300
+      )?.reactions
+    ).toEqual(mine("👍"))
+    expect(
+      reconcileConnectorReactionMessage(
+        scope,
+        message([]),
+        "socket",
+        undefined,
+        1_400
+      )?.reactions
+    ).toEqual(mine("👍"))
+    expect(
+      expireConnectorReactionIntent(
+        scope,
+        pending.sequence,
+        1_000 + CONNECTOR_REACTION_INTENT_TTL_MS
+      )
+    ).toBe(true)
+    expect(
+      reconcileConnectorReactionMessage(
+        scope,
+        message([]),
+        "refetch",
+        undefined,
+        1_000 + CONNECTOR_REACTION_INTENT_TTL_MS + 1
+      )?.reactions
+    ).toEqual([])
   })
 
   it("stops masking an authoritative removal after the bounded TTL", () => {
