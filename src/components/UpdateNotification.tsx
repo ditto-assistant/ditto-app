@@ -141,7 +141,7 @@ const UpdateNotification = () => {
         }}
       >
         <div class="flex items-center justify-between px-4 py-3 space-x-4">
-          <div class="text-xl">
+          <div class="text-xl" aria-hidden="true">
             {updateState().status === "outdated" ? "⚠️" : "🔄"}
           </div>
           <div class="flex-1 text-sm">{getMessage()}</div>

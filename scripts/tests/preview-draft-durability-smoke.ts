@@ -141,6 +141,31 @@ const check = (name: string, state: State, detail = ""): void => {
   console.log(`${state.padEnd(13)} ${name}${detail ? " — " + detail : ""}`)
 }
 
+/** Clear whatever modal is on top; each is optional by design. */
+async function dismissOverlays(page: Page): Promise<void> {
+  await page.keyboard.press("Escape").catch(() => undefined)
+  await page.waitForTimeout(600)
+  for (const label of ["Close", "Got it", "Continue", "Dismiss"]) {
+    const button = page
+      .getByRole("button", { name: label, exact: false })
+      .first()
+    if (await button.isVisible().catch(() => false)) {
+      await button.click().catch(() => undefined)
+      await page.waitForTimeout(500)
+    }
+  }
+}
+
+/**
+ * A composer value that cannot abort the run. An absent or covered textarea is
+ * a finding to report, not a reason to lose every later check.
+ */
+async function valueOf(
+  locator: ReturnType<typeof composerOf>
+): Promise<string> {
+  return await locator.inputValue().catch(() => "")
+}
+
 const composerOf = (page: Page) =>
   page.locator('[data-testid="chat-composer-textarea"]').first()
 
@@ -240,6 +265,50 @@ async function run(browser: Browser): Promise<void> {
     `${api.length} /api/ responses, hosts ${[...new Set(api.map((e) => e.split(" ")[1]))].join(", ")}`
   )
 
+  // V2 ACCESS FIRST. Everything below needs the V2 shell, and when `v2` is
+  // off the early-access waitlist screen replaces the app -- so the composer is
+  // simply absent. A missing composer looks identical whether the app is
+  // broken, the surface is gated, or a dialog is covering it, and a run that
+  // discovers the difference by timing out has already spent its window.
+  //
+  // Measured: a shared-lane redeploy dropped the pinned `v2` override for every
+  // preview account, and a run spent 60s timing out on the composer before
+  // anything said why. `GET /api/v5/features` answers it in one request.
+  const accessToken = await pageAuthToken(page)
+  if (!accessToken) {
+    check(
+      "the test account has V2 access",
+      "INCONCLUSIVE",
+      "could not read this page's own auth token"
+    )
+  } else {
+    const features = await page.evaluate(
+      async (args: { url: string; token: string }) => {
+        const response = await fetch(args.url, {
+          headers: { Authorization: "Bearer " + args.token },
+        })
+        return response.ok ? await response.text() : `HTTP ${response.status}`
+      },
+      { url: `${API_URL}/api/v5/features`, token: accessToken }
+    )
+    const hasV2 = /"v2"\s*:\s*true/.test(features)
+    check(
+      "the test account has V2 access",
+      hasV2 ? "PASS" : "FAIL",
+      hasV2
+        ? ""
+        : `v2 is not enabled for this account — ${features.slice(0, 200)}`
+    )
+    if (!hasV2) {
+      console.log(
+        "\nSTOPPING: without `v2` this account gets the early-access waitlist, " +
+          "not the app. Re-provision the preview accounts (edit the PR title) " +
+          "and re-read the password, then run again.\n"
+      )
+      return
+    }
+  }
+
   const composer = composerOf(page)
   await composer.waitFor({ state: "visible", timeout: 60_000 })
 
@@ -315,6 +384,16 @@ async function run(browser: Browser): Promise<void> {
       controlled ? "PASS" : "INCONCLUSIVE",
       controlled ? "" : "an uncontrolled page cannot observe a waiting worker"
     )
+    // Becoming controlled REQUIRED reloading this page, and that reload is a
+    // navigation like any other -- so the flag is already set before the
+    // interesting part begins. Clear it here, or "the page did not reload
+    // itself when the update arrived" reports the harness's own reload as a
+    // product failure. Measured: that check failed on a run where the page had
+    // demonstrably not reloaded itself, because control took one reload.
+    //
+    // The deferral and activation checks below clear it again for the same
+    // reason: each one asks whether a navigation happened in ITS window.
+    navigated = false
     // The record shape the reply fix depends on: empty text carrying a reply
     // target. The old code DELETEd any empty-prompt draft and took the reply
     // target with it, so it matters that the endpoint stores and returns this.
@@ -460,25 +539,60 @@ async function run(browser: Browser): Promise<void> {
           navigated ? "PASS" : "FAIL",
           navigated ? "" : "no navigation followed the click"
         )
-        if (!returned) {
+        // Durability has to be answerable even when something covers the
+        // composer. Measured: the composer never became visible within 60s of
+        // activation, which left the only question that matters -- did the
+        // text survive? -- unanswered. `handleUpdate` writes
+        // `show-whats-new-version`, which HomeScreen turns into a What's New
+        // dialog, so an overlay after activation is EXPECTED. The store is the
+        // authority; the textarea is one view of it.
+        const mirrorAfter = await page.evaluate(() => {
+          const out: Record<string, string> = {}
+          for (let i = 0; i < localStorage.length; i += 1) {
+            const key = localStorage.key(i)
+            if (key && key.startsWith("ditto:composer-draft"))
+              out[key] = localStorage.getItem(key) ?? ""
+          }
+          return out
+        })
+        const inMirror = Object.values(mirrorAfter).some((value) =>
+          value.includes(draft)
+        )
+        check(
+          "the draft survives the approved activation (durable store)",
+          inMirror ? "PASS" : "FAIL",
+          inMirror
+            ? `composer was visible=${returned}`
+            : `mirror after activation: ${JSON.stringify(mirrorAfter).slice(0, 200)}`
+        )
+        const activeWorker = await workerState(page)
+        check(
+          "the new worker is active after activation",
+          activeWorker.active.includes("activated") ? "PASS" : "INCONCLUSIVE",
+          `active=${activeWorker.active.join(",")} waiting=${activeWorker.waiting}`
+        )
+        // Then the view. Clear whatever is on top first.
+        await dismissOverlays(page)
+        const visibleNow = await back
+          .waitFor({ state: "visible", timeout: 30_000 })
+          .then(() => true)
+          .catch(() => false)
+        if (!visibleNow) {
+          await page
+            .screenshot({ path: "/tmp/after-activation.png", fullPage: true })
+            .catch(() => undefined)
           check(
-            "the draft survives the approved activation",
+            "the composer shows the draft after activation",
             "INCONCLUSIVE",
-            "composer never rendered after activation"
+            "not visible even after dismissing overlays; screenshot /tmp/after-activation.png"
           )
         } else {
           await page.waitForTimeout(3_500)
-          const after = await back.inputValue()
+          const after = await valueOf(back)
           check(
-            "the draft survives the approved activation",
+            "the composer shows the draft after activation",
             after === draft ? "PASS" : "FAIL",
             after === draft ? "" : `observed ${JSON.stringify(after)}`
-          )
-          const activeWorker = await workerState(page)
-          check(
-            "the new worker is active after activation",
-            activeWorker.active.includes("activated") ? "PASS" : "INCONCLUSIVE",
-            `active=${activeWorker.active.join(",")} waiting=${activeWorker.waiting}`
           )
         }
       }
@@ -500,12 +614,27 @@ async function run(browser: Browser): Promise<void> {
   await page.waitForTimeout(6_000)
   await page.keyboard.press("Escape").catch(() => undefined)
   const reloaded = composerOf(page)
-  await reloaded.waitFor({ state: "visible", timeout: 60_000 })
+  // Do NOT throw here. An overlay leaves the composer hidden -- the What's New
+  // dialog that an approved activation opens, for one -- and a throw at this
+  // point discards every remaining check AND the summary. That is exactly how
+  // one run ended with no tally: the activation was inconclusive, this line
+  // timed out, and the reload-recovery, server round-trip and tombstone checks
+  // never ran. Dismiss what is on top, then let the checks below report what
+  // they actually observe.
+  await dismissOverlays(page)
+  const reloadedVisible = await reloaded
+    .waitFor({ state: "visible", timeout: 60_000 })
+    .then(() => true)
+    .catch(() => false)
+  if (!reloadedVisible)
+    console.log(
+      "composer not visible after reload; the checks below still report"
+    )
   await page.waitForTimeout(3_500)
   check(
     "exact draft recovered after a real page reload",
-    (await reloaded.inputValue()) === draft ? "PASS" : "FAIL",
-    (await reloaded.inputValue()).slice(0, 50)
+    (await valueOf(reloaded)) === draft ? "PASS" : "FAIL",
+    (await valueOf(reloaded)).slice(0, 50)
   )
 
   // A second browser context has no local mirror, so anything it shows came
@@ -529,8 +658,8 @@ async function run(browser: Browser): Promise<void> {
     await second.waitForTimeout(4_000)
     check(
       "draft reached the server (second context, no local mirror)",
-      (await secondComposer.inputValue()) === draft ? "PASS" : "FAIL",
-      (await secondComposer.inputValue()).slice(0, 50)
+      (await valueOf(secondComposer)) === draft ? "PASS" : "FAIL",
+      (await valueOf(secondComposer)).slice(0, 50)
     )
   }
 
@@ -548,8 +677,8 @@ async function run(browser: Browser): Promise<void> {
   await page.waitForTimeout(3_000)
   check(
     "a cleared draft stays cleared across a reload",
-    (await cleared.inputValue()) === "" ? "PASS" : "FAIL",
-    (await cleared.inputValue()).slice(0, 40)
+    (await valueOf(cleared)) === "" ? "PASS" : "FAIL",
+    (await valueOf(cleared)).slice(0, 40)
   )
 }
 
