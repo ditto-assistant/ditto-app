@@ -127,6 +127,7 @@ const UpdateNotification = () => {
   return (
     <Show when={visible() && updateState().needsRefresh}>
       <div
+        data-testid="update-notification"
         class={cn(
           "fixed z-150 rounded-lg shadow-lg transition-all",
           updateState().status === "outdated"
@@ -143,11 +144,15 @@ const UpdateNotification = () => {
           </div>
           <div class="flex-1 text-sm">{getMessage()}</div>
           <div class="flex items-center space-x-2">
-            <Button onClick={handleUpdate}>
+            <Button data-testid="update-now" onClick={handleUpdate}>
               <T>Update Now</T>
             </Button>
             <Show when={updateState().status !== "outdated"}>
-              <Button variant="outline" onClick={handleDismiss}>
+              <Button
+                data-testid="update-later"
+                variant="outline"
+                onClick={handleDismiss}
+              >
                 <T>Later</T>
               </Button>
             </Show>
