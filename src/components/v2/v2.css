@@ -13119,6 +13119,27 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   transition-delay: 0s, 0s, var(--v2-motion-state);
 }
 
+/* Jump to latest is a transient shortcut, not composer context. Keep the
+   button floating on its own so browsing history does not grow a full-width
+   shelf across the feed. */
+.v2-composer-context-deck[data-layout="scroll"] {
+  right: auto;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  height: var(--v2-target-min);
+  min-height: var(--v2-target-min);
+  max-height: var(--v2-target-min);
+  overflow: visible;
+  border: 0;
+  border-radius: var(--v2-radius-pill);
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  transform: translate3d(-50%, 0, 0) scale(1);
+}
+
 .v2-composer-deck-panel {
   grid-area: 1 / 1;
   display: flex;
@@ -13143,9 +13164,8 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   transition-delay: 0s;
 }
 
-/* The model context and jump controls share one physical shelf. When ownership
-   swaps between them, hide the outgoing panel immediately so the two controls
-   never crossfade over each other. The incoming panel still grows into place. */
+/* Context and the floating jump control occupy mutually exclusive deck states.
+   Hide the outgoing panel immediately so they never crossfade over each other. */
 .v2-composer-context-deck[data-layout="scroll"] .v2-composer-context-panel,
 .v2-composer-context-deck[data-layout="context"] .v2-composer-scroll-panel,
 .v2-composer-context-deck[data-layout="model"] .v2-composer-scroll-panel,
@@ -13288,15 +13308,16 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   opacity: 0.5;
 }
 
-.v2-composer-scroll-chip {
+.v2-product-shell .v2-composer-scroll-chip {
   width: auto;
-  max-width: calc(100% - 16px);
+  max-width: none;
+  gap: 6px;
+  padding-inline: 8px;
 }
 
 @media (min-width: 1024px) {
-  /* Desktop reveals the model or history control as the upper half of the
-     composer card. The 6px overlap hides the meeting edge, so the shelf grows
-     out of the 28px composer pill instead of appearing as a second pill. */
+  /* Desktop reveals model context as the upper half of the composer card. The
+     scroll state overrides this with its standalone floating pill above. */
   .v2-composer-context-deck {
     right: -1px;
     bottom: calc(100% - 6px);
@@ -13314,10 +13335,18 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-product-shell
+    .composer-form-body[data-v2-composer-layout="scroll"]
+    > .v2-composer-context-deck[data-layout="scroll"] {
+    bottom: calc(100% + 8px);
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+
+  .v2-product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ) {
     border-top-color: transparent;
     border-radius: 0 0 28px 28px;
@@ -13966,6 +13995,14 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     transition-delay: 0ms;
   }
 
+  .v2-product-shell
+    .v2-mobile-command-region
+    .composer-form-body[data-v2-composer-layout="scroll"] {
+    min-height: 48px !important;
+    grid-template-rows: 0 auto;
+    row-gap: 0;
+  }
+
   .v2-product-shell .v2-mobile-command-region .v2-composer-context-deck {
     position: static;
     z-index: 2;
@@ -14006,6 +14043,22 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     opacity: 1;
     transform: none;
     transition-delay: 0ms;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .v2-composer-context-deck[data-layout="scroll"] {
+    position: absolute;
+    right: auto;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    grid-column: auto;
+    grid-row: auto;
+    width: max-content;
+    max-width: calc(100% - 16px);
+    overflow: visible;
+    padding: 0;
+    transform: translate3d(-50%, 0, 0);
   }
 
   .v2-product-shell .v2-mobile-command-region .v2-composer-deck-panel {
@@ -17047,15 +17100,13 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   .v2-product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ),
   html:not(.dark)
     .v2-product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ) {
     border-top-color: transparent;
     border-radius: 0 0 28px 28px;
@@ -17084,8 +17135,7 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   .v2-product-shell
     .composer-form-body:focus-within:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"],
-      [data-v2-composer-layout="scroll"]
+      [data-v2-composer-layout="model"]
     ) {
     border-top-color: transparent;
   }
