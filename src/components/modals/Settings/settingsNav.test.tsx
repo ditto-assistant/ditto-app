@@ -47,6 +47,9 @@ const featureState = (
   data: { features },
   isLoading: state.isLoading ?? false,
   isPending: state.isPending ?? false,
+  // Required since readFeatureFlag reads `.data` untracked: it is the only
+  // dependency a default-featureOn caller has.
+  dataUpdatedAt: 1,
 })
 
 describe("visibleSettingsNavItems", () => {
