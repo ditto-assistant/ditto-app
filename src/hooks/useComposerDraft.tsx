@@ -154,15 +154,9 @@ export function useComposerDraft(
    * what makes a reload restore instantly, and what makes it restore even
    * when the network never answers.
    */
-  const [localRevision, setLocalRevision] = createSignal(0)
-  const localRecord = createMemo<DraftRecord | null>(() => {
-    const current = scope()
-    if (!current) return null
-    // Depend on the save counter so a fresh mirror is observed after a write.
-    localRevision()
-    return readLocalDraft(current)
-  })
-
+  // Declared BEFORE the mirror memo below, which reads `dataUpdatedAt`.
+  // A memo that references a `const` declared later throws TDZ the first
+  // time it runs, and typecheck cannot see it through the closure.
   const query = useDittoQuery({
     queryKey: () => {
       const current = scope()
@@ -180,6 +174,27 @@ export function useComposerDraft(
     enabled: () => enabled() && scope() !== null && !options.localOnly,
     staleTime: 60 * 1000, // 60s — prevent a refetch while the user is typing
     refetchOnMount: false, // only fetch on initial load per composer
+  })
+
+  const [localRevision, setLocalRevision] = createSignal(0)
+  const localRecord = createMemo<DraftRecord | null>(() => {
+    const current = scope()
+    if (!current) return null
+    // Depend on the save counter so a fresh mirror is observed after a write.
+    localRevision()
+    // And re-read when fresh server data arrives. A successful server write
+    // clears the record's `dirty` flag in STORAGE, from `runWrite`, which has
+    // no reactivity — so without this the memo keeps the unsynced copy until
+    // the next keystroke, and an update from another device would lose to a
+    // stale local record for that window.
+    //
+    // `dataUpdatedAt` only, never `.data`: this memo is read where a Suspense
+    // registration would evict the composer, and that is the whole point of
+    // the pattern documented on `serverDraft` below. This adds no invalidation
+    // that did not already happen — server data changing already recomputes
+    // hydration — so it costs no extra churn.
+    void query.dataUpdatedAt
+    return readLocalDraft(current)
   })
 
   /**
