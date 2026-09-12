@@ -113,9 +113,7 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
       ])?.features[flag] === true
     )
   }
-  const visibleItems = createMemo(() =>
-    visibleSettingsNavItems(features, featureOn)
-  )
+  const visibleItems = createMemo(() => visibleSettingsNavItems(featureOn))
   const activeSection = createMemo<SettingsSection>(() => {
     const active = visibleItems().find(
       (item) => item.id === settingsSurfaceTab()
