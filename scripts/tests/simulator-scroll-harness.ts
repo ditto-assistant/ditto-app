@@ -1278,9 +1278,20 @@ async function main() {
           if (!modelShelfBox) throw new Error("model context shelf is missing")
 
           await textarea.blur()
+          await page
+            .locator(".messages-scroll-view")
+            .dispatchEvent("wheel", { deltaY: -120 })
           await setScrollFraction(page, 0.35)
 
           const jumpControl = page.getByTestId("composer-scroll-to-bottom")
+          if (await jumpControl.isVisible()) {
+            throw new Error("jump to latest appeared while scrolling up")
+          }
+
+          await page
+            .locator(".messages-scroll-view")
+            .dispatchEvent("wheel", { deltaY: 120 })
+          await setScrollFraction(page, 0.4)
           await jumpControl.waitFor({ state: "visible", timeout: 15_000 })
           await page.waitForFunction(
             () => {
@@ -1343,12 +1354,18 @@ async function main() {
               shelfBottomBorder: Number.parseFloat(
                 shelfStyle.borderBottomWidth
               ),
+              shelfTopBorder: Number.parseFloat(shelfStyle.borderTopWidth),
               shelfTopRadius: shelfStyle.borderTopLeftRadius,
               formTopRadius: formStyle.borderTopLeftRadius,
               formBottomRadius: formStyle.borderBottomLeftRadius,
               formTopBorderColor: formStyle.borderTopColor,
               formTopBorderAlpha: colorAlpha(formStyle.borderTopColor),
               shelfBackground: shelfStyle.backgroundColor,
+              shelfBackgroundAlpha: colorAlpha(shelfStyle.backgroundColor),
+              shelfComputedHeight: shelfStyle.height,
+              shelfPaddingTop: shelfStyle.paddingTop,
+              shelfPaddingBottom: shelfStyle.paddingBottom,
+              shelfBoxSizing: shelfStyle.boxSizing,
               formBackground: formStyle.backgroundColor,
               jumpBottom: jumpBox.bottom,
               jump: {
@@ -1357,6 +1374,10 @@ async function main() {
                 height: jumpBox.height,
                 minHeight: Number.parseFloat(jumpStyle.minHeight),
                 borderRadius: Number.parseFloat(jumpStyle.borderRadius),
+                paddingInlineStart: Number.parseFloat(
+                  jumpStyle.paddingInlineStart
+                ),
+                paddingInlineEnd: Number.parseFloat(jumpStyle.paddingInlineEnd),
                 backgroundColor: jumpStyle.backgroundColor,
                 color: jumpStyle.color,
               },
@@ -1374,23 +1395,6 @@ async function main() {
             }
           })
 
-          const assertNear = (
-            actual: number,
-            expected: number,
-            label: string
-          ) => {
-            if (Math.abs(actual - expected) > 1) {
-              throw new Error(
-                `${label} moved ${Math.abs(actual - expected).toFixed(1)}px between model and scroll states`
-              )
-            }
-          }
-
-          assertNear(metrics.shelf.left, modelShelfBox.x, "shelf left edge")
-          assertNear(metrics.shelf.top, modelShelfBox.y, "shelf top edge")
-          assertNear(metrics.shelf.width, modelShelfBox.width, "shelf width")
-          assertNear(metrics.shelf.height, modelShelfBox.height, "shelf height")
-
           if (metrics.contextActive || metrics.modelVisible) {
             throw new Error(
               "model context remained visible with jump to latest"
@@ -1404,37 +1408,30 @@ async function main() {
           if (!metrics.jumpOwnedByShelf) {
             throw new Error("jump to latest is not owned by the composer shelf")
           }
-          // The shelf and the composer read as ONE continuous card only on
-          // desktop. The mobile composer is a standalone 22px-rounded field
-          // inside the command drawer, so a shared square joint and a 4-8px
-          // overlap describe a layout it no longer has. Everything else in
-          // this scenario — the shelf occupying the same box in both states,
-          // the centred pill, its touch target, and there being exactly one
-          // jump control — still applies on every viewport.
-          const shelfOverlap = metrics.shelfBottom - metrics.formTop
+          const jumpGap = metrics.formTop - metrics.jumpBottom
           if (
-            viewport.id === "desktop" &&
-            (shelfOverlap < 4 ||
-              shelfOverlap > 8 ||
-              metrics.shelfBottomBorder !== 0 ||
-              Math.abs(metrics.shelf.width - metrics.formWidth) > 1 ||
-              metrics.shelfTopRadius !== metrics.formBottomRadius ||
-              metrics.formTopRadius !== "0px" ||
-              metrics.formTopBorderAlpha > 0.01 ||
-              metrics.shelfBackground !== metrics.formBackground)
+            metrics.shelf.width > metrics.jump.width + 1 ||
+            metrics.shelf.height > metrics.jump.height + 1 ||
+            metrics.shelf.width >= modelShelfBox.width * 0.75 ||
+            metrics.shelfTopBorder !== 0 ||
+            metrics.shelfBottomBorder !== 0 ||
+            metrics.shelfBackgroundAlpha > 0.01 ||
+            jumpGap < 6 ||
+            jumpGap > 10
           ) {
             throw new Error(
-              `composer shelf is detached: ${JSON.stringify({
-                overlap: shelfOverlap,
-                shelfWidth: metrics.shelf.width,
-                formWidth: metrics.formWidth,
-                shelfTopRadius: metrics.shelfTopRadius,
-                formTopRadius: metrics.formTopRadius,
-                formBottomRadius: metrics.formBottomRadius,
-                formTopBorderColor: metrics.formTopBorderColor,
-                shelfBackground: metrics.shelfBackground,
-                formBackground: metrics.formBackground,
+              `jump control still owns a backing shelf: ${JSON.stringify({
+                modelShelfWidth: modelShelfBox.width,
+                shelf: metrics.shelf,
+                jump: metrics.jump,
+                jumpGap,
+                shelfTopBorder: metrics.shelfTopBorder,
                 shelfBottomBorder: metrics.shelfBottomBorder,
+                shelfBackground: metrics.shelfBackground,
+                shelfComputedHeight: metrics.shelfComputedHeight,
+                shelfPaddingTop: metrics.shelfPaddingTop,
+                shelfPaddingBottom: metrics.shelfPaddingBottom,
+                shelfBoxSizing: metrics.shelfBoxSizing,
               })}`
             )
           }
@@ -1442,11 +1439,16 @@ async function main() {
           const shelfCenter = metrics.shelf.left + metrics.shelf.width / 2
           if (Math.abs(jumpCenter - shelfCenter) > 1) {
             throw new Error(
-              `jump pill is not centered in footer shelf: ${Math.abs(jumpCenter - shelfCenter).toFixed(1)}px off center`
+              `jump pill is not centered in its floating wrapper: ${Math.abs(jumpCenter - shelfCenter).toFixed(1)}px off center`
             )
           }
-          if (metrics.jump.width >= metrics.shelf.width - 16) {
-            throw new Error("jump control still fills the footer shelf")
+          if (
+            metrics.jump.paddingInlineStart > 8 ||
+            metrics.jump.paddingInlineEnd > 8
+          ) {
+            throw new Error(
+              `jump pill still has excessive side padding: ${metrics.jump.paddingInlineStart}px / ${metrics.jump.paddingInlineEnd}px`
+            )
           }
           if (metrics.jump.minHeight < 44 || metrics.jump.height < 43.5) {
             throw new Error(
@@ -1508,7 +1510,8 @@ async function main() {
           return {
             shelf: `${metrics.shelf.width}×${metrics.shelf.height}`,
             jumpPill: `${metrics.jump.width}×${metrics.jump.height}`,
-            jumpAboveComposer: metrics.jumpBottom <= metrics.messageTop + 1,
+            jumpAboveComposer: jumpGap >= 6,
+            floating: metrics.shelfBackgroundAlpha <= 0.01,
             centered: Math.abs(jumpCenter - shelfCenter) <= 1,
             mutuallyExclusive: !metrics.contextActive && !metrics.modelVisible,
           }
@@ -3021,6 +3024,9 @@ async function main() {
             .locator('.v2-shell-header[data-header-drawer-layout="history"]')
             .waitFor({ state: "attached", timeout: 15_000 })
 
+          await page
+            .locator(".messages-scroll-view")
+            .dispatchEvent("wheel", { deltaY: 120 })
           await page.getByTestId("composer-scroll-to-bottom").click()
           const textarea = page.getByTestId("chat-composer-textarea")
           await textarea.fill("Drawer regression")
