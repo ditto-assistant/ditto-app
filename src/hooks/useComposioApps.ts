@@ -32,6 +32,8 @@ export interface UseComposioAppsOptions extends Omit<
   "cursor"
 > {
   enabled?: boolean
+  /** Poll only while this surface has a hosted connection flow open. */
+  pollConnections?: boolean
 }
 
 export function useComposioApps(
@@ -81,15 +83,20 @@ export function useComposioApps(
       enabled: !!userId && current.enabled !== false,
       staleTime: 5 * 60_000,
       refetchInterval: (catalogQuery) =>
+        current.pollConnections &&
         catalogQuery.state.data?.pages.some((page) =>
           page.apps.some((app) => app.connectionStatus === "connecting")
         )
-          ? 3_000
+          ? 15_000
           : false,
       // Returning from Composio's hosted connection flow is the primary status
-      // refresh path. The backend owns account polling; the browser only
-      // refreshes this catalog and consumes its normalized connection status.
-      refetchOnWindowFocus: true,
+      // refresh path, including a still-fresh catalog with a pending account.
+      refetchOnWindowFocus: (catalogQuery) =>
+        catalogQuery.state.data?.pages.some((page) =>
+          page.apps.some((app) => app.connectionStatus === "connecting")
+        )
+          ? "always"
+          : true,
     }
   })
 }

@@ -62,6 +62,7 @@ describe("useComposioApps", () => {
   afterEach(() => {
     cleanup()
     queryClient.clear()
+    vi.useRealTimers()
   })
 
   function renderWithClient<T>(useValue: () => T) {
@@ -132,6 +133,25 @@ describe("useComposioApps", () => {
 
     await waitFor(() => expect(catalog().isError).toBe(true))
     expect(catalog().error).toBe(failure)
+  })
+
+  it("polls pending accounts only while the hosted connection is open", async () => {
+    mocks.listComposioApps.mockResolvedValue({
+      ok: { ...firstPage, apps: [{ connectionStatus: "connecting" }] },
+    })
+    const [options, setOptions] = createSignal<UseComposioAppsOptions>({})
+    const catalog = renderWithClient(() => useComposioApps(options))
+    await waitFor(() => expect(catalog().isPlaceholderData).toBe(false))
+
+    vi.useFakeTimers()
+    await vi.advanceTimersByTimeAsync(45_000)
+    expect(mocks.listComposioApps).toHaveBeenCalledTimes(1)
+    setOptions({ pollConnections: true })
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(mocks.listComposioApps).toHaveBeenCalledTimes(2)
+    setOptions({ pollConnections: false })
+    await vi.advanceTimersByTimeAsync(45_000)
+    expect(mocks.listComposioApps).toHaveBeenCalledTimes(2)
   })
 
   it("connects and invalidates every catalog that exposes app tools", async () => {

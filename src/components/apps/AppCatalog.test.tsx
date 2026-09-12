@@ -8,6 +8,7 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ComposioApp } from "@/api/composio"
 import AppCatalog from "./AppCatalog"
 
 const mocks = vi.hoisted(() => ({
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   refetch: vi.fn(),
   fetchNextPage: vi.fn(),
   options: undefined as undefined | (() => Record<string, unknown>),
+  additionalApps: [] as ComposioApp[],
 }))
 
 const apps = [
@@ -97,7 +99,11 @@ vi.mock("@/hooks/useComposioApps", () => ({
     return {
       data: {
         pages: [
-          { apps, total: 1432, categories: ["Communication", "Productivity"] },
+          {
+            apps: [...apps, ...mocks.additionalApps],
+            total: 1432,
+            categories: ["Communication", "Productivity"],
+          },
         ],
       },
       isPending: false,
@@ -147,9 +153,52 @@ describe("AppCatalog", () => {
     mocks.refetch.mockReset()
     mocks.fetchNextPage.mockReset()
     mocks.options = undefined
+    mocks.additionalApps = []
   })
 
   afterEach(cleanup)
+
+  it("keeps a pending connection manageable after its popup is lost", () => {
+    mocks.additionalApps = [
+      {
+        ...apps[2],
+        slug: "typefully",
+        name: "Typefully",
+        connectionStatus: "connecting",
+        connections: [
+          { id: "pending-account", status: "INITIATED", alias: "Demo" },
+        ],
+      },
+    ]
+    const popup = {
+      opener: window,
+      closed: false,
+      close: vi.fn(),
+      location: { href: "about:blank" },
+    }
+    const open = vi
+      .spyOn(window, "open")
+      .mockReturnValue(popup as unknown as Window)
+    render(() => <AppCatalog />)
+
+    expect(mocks.options?.().pollConnections).toBe(false)
+    const row = screen.getByText("Typefully").closest("article")!
+    const manage = within(row).getByRole("button", { name: "Manage" })
+    expect(manage).toBeEnabled()
+    fireEvent.click(manage)
+    const dialog = screen.getByRole("dialog", {
+      name: "Manage Typefully accounts",
+    })
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Connect another account" })
+    )
+    expect(mocks.connect).toHaveBeenCalledWith(
+      { slug: "typefully" },
+      expect.objectContaining({ onSuccess: expect.any(Function) })
+    )
+    expect(mocks.disconnect).not.toHaveBeenCalled()
+    open.mockRestore()
+  })
 
   it("defaults to a dense list and persists the optional card view", () => {
     render(() => <AppCatalog />)
@@ -286,6 +335,11 @@ describe("AppCatalog", () => {
       expect(popup.location.href).toBe("https://connect.composio.dev/session")
     )
     expect(popup.opener).toBeNull()
+    expect(mocks.options?.().pollConnections).toBe(true)
+    popup.closed = true
+    await waitFor(() => expect(mocks.options?.().pollConnections).toBe(false))
+    expect(mocks.refetch).toHaveBeenCalled()
+    expect(mocks.disconnect).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole("button", { name: "Manage" }))
     expect(

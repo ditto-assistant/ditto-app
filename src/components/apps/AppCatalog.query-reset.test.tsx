@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import AppCatalog from "./AppCatalog"
 
@@ -19,6 +20,7 @@ function deferred<T>(): Deferred<T> {
 
 const state = vi.hoisted(() => ({
   pending: undefined as Deferred<unknown> | undefined,
+  user: () => ({ uid: "catalog-user" }) as { uid: string } | undefined,
 }))
 const googleDrive = {
   slug: "googledrive",
@@ -50,7 +52,7 @@ const response = {
 }
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "catalog-user" }) }),
+  useAuth: () => ({ user: () => state.user() }),
 }))
 vi.mock("@/api/composio", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/composio")>()
@@ -89,11 +91,43 @@ async function waitForQuery(
 
 beforeEach(() => {
   state.pending = undefined
+  state.user = () => ({ uid: "catalog-user" })
   localStorage.clear()
 })
 afterEach(() => cleanup())
 
 describe("AppCatalog query resets", () => {
+  it("shows fetched apps when authentication finishes after the catalog mounts", async () => {
+    const [user, setUser] = createSignal<{ uid: string }>()
+    state.user = user
+    const pending = deferred<unknown>()
+    state.pending = pending
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppCatalog />
+      </QueryClientProvider>
+    ))
+
+    setUser({ uid: "catalog-user" })
+    await waitForQuery(client, "pending", "fetching")
+    expect(screen.getByText("Loading app catalog…")).toBeInTheDocument()
+    pending.resolve(response)
+    await waitForQuery(client, "success", "idle")
+    expect(await screen.findByText("Google Drive")).toBeInTheDocument()
+
+    const next = deferred<unknown>()
+    state.pending = next
+    setUser({ uid: "another-user" })
+    await waitFor(() => expect(screen.queryByText("Google Drive")).toBeNull())
+    next.resolve({ apps: [], total: 0, categories: [] })
+    expect(
+      await screen.findByText("No apps match these filters.")
+    ).toBeInTheDocument()
+  })
+
   it("retains the filtered row and account-label editor through reset and refetch", async () => {
     const client = new QueryClient({
       defaultOptions: {

@@ -312,6 +312,7 @@ export const AppCatalog: Component<{
   const [featured, setFeatured] = createSignal(false)
   const [view, setViewSignal] = createSignal<CatalogView>(readView())
   const [managedAppSlug, setManagedAppSlug] = createSignal<string>()
+  const [connectionPopupOpen, setConnectionPopupOpen] = createSignal(false)
 
   createEffect(() => {
     const value = searchInput()
@@ -326,6 +327,7 @@ export const AppCatalog: Component<{
     featured: featured() || undefined,
     sort: sort(),
     limit: PAGE_SIZE,
+    pollConnections: connectionPopupOpen(),
   }))
   const { user: authUser } = useAuth()
   const [catalogData, setCatalogData] = createSignal<typeof catalog.data>()
@@ -369,6 +371,7 @@ export const AppCatalog: Component<{
         if (activeConnectionPopup) {
           window.clearInterval(activeConnectionPopup.pollTimer)
           activeConnectionPopup = undefined
+          setConnectionPopupOpen(false)
         }
         void catalog.refetch()
         if (
@@ -414,9 +417,12 @@ export const AppCatalog: Component<{
     void catalog.refetch()
   })
 
-  const pages = createMemo(() =>
-    authUser()?.uid === catalogDataUID ? (catalogData()?.pages ?? []) : []
-  )
+  const pages = createMemo(() => {
+    // Subscribe before checking the owner. Auth can finish after mount; the
+    // owner is assigned by the retention effect when real data arrives.
+    const data = catalogData()
+    return authUser()?.uid === catalogDataUID ? (data?.pages ?? []) : []
+  })
   const appCache = new Map<string, ReturnType<typeof presentComposioApp>>()
   let appCacheUID = authUser()?.uid
   const apps = createMemo(() => {
@@ -489,7 +495,9 @@ export const AppCatalog: Component<{
     ]
   })
   const visibleCount = createMemo(() => total() + nativeApps().length)
-  const catalogPending = () => catalogData() === undefined && catalog.isPending
+  const catalogPending = () =>
+    catalogData() === undefined &&
+    (catalog.isPending || catalog.isPlaceholderData)
   const catalogError = () => catalogData() === undefined && catalog.isError
 
   const setView = (next: CatalogView) => {
@@ -531,22 +539,29 @@ export const AppCatalog: Component<{
         onSuccess: ({ redirectUrl }) => {
           popup.location.href = redirectUrl
 
+          if (activeConnectionPopup) {
+            window.clearInterval(activeConnectionPopup.pollTimer)
+          }
+          setConnectionPopupOpen(true)
+          const startedAt = Date.now()
+
           const flow: ActiveConnectionPopup = {
             slug: app.slug,
             pollTimer: 0,
           }
           flow.pollTimer = window.setInterval(() => {
-            if (!popup.closed) return
+            if (!popup.closed && Date.now() - startedAt < 15 * 60_000) return
 
             window.clearInterval(flow.pollTimer)
             if (activeConnectionPopup === flow) {
               activeConnectionPopup = undefined
+              setConnectionPopupOpen(false)
             }
             // A successful provider callback can close the hosted window before
             // its same-origin storage event reaches this tab. Never delete the
             // new account based only on popup closure: doing so can revoke a
-            // completed connection. Refresh status instead; the backend hides
-            // genuinely abandoned pending accounts after its bounded timeout.
+            // completed connection. Refresh status instead; pending accounts
+            // remain manageable even when the hosted flow is abandoned.
             void catalog.refetch()
           }, 250)
           activeConnectionPopup = flow
@@ -937,8 +952,7 @@ const CatalogApp: Component<{
   const busy = () => props.connecting || props.disconnecting
   const actionLabel = () => {
     if (props.disconnecting) return "Updating…"
-    if (props.connecting || props.app.connectionStatus === "connecting")
-      return "Connecting…"
+    if (props.connecting) return "Connecting…"
     if (props.app.connections.length > 0) return "Manage"
     return "Connect"
   }
@@ -1017,7 +1031,7 @@ const CatalogApp: Component<{
                 : "h-8 rounded-full px-3 text-xs shadow-none",
               props.app.connections.length > 0 && "text-foreground"
             )}
-            disabled={busy() || props.app.connectionStatus === "connecting"}
+            disabled={busy()}
             onClick={() =>
               props.app.connections.length > 0
                 ? props.onManage()
