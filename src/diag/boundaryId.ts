@@ -143,19 +143,15 @@ export function cacheOnly(key: unknown): boolean {
   return (CACHE_ONLY as readonly string[]).includes(head)
 }
 
-/** ROUTE 2 scope — Group A's ten keys, the set step 6 localized to. */
-export const MIRROR_KEYS: readonly string[] = [
-  "accessibleKnowledgeGraphs",
-  "accessibleKnowledgeGraphAlias",
-  "features",
-  "agent-artifacts",
-  "chatQueue",
-  "chatAgents",
-  "chat-sidebar-connections",
-  "threadCompactions",
-  "notifications",
-  "llmModel",
-]
+/**
+ * BASELINE — nothing neutralised. Both instruments off: CACHE_ONLY = [] and
+ * MIRROR_KEYS = []. This run is SUPPOSED to fail companies-reset; a green here
+ * would mean the reproducer is gone and the measurement is void.
+ *
+ * Purpose is not bisection. It is to measure the flip -> un-flip interval on a
+ * reproducing load, which needs the failure present.
+ */
+export const MIRROR_KEYS: readonly string[] = []
 
 export function mirrorKey(key: unknown): boolean {
   const head = Array.isArray(key) ? String(key[0]) : String(key)

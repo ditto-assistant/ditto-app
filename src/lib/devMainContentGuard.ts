@@ -229,6 +229,42 @@ export function installFeedDetachTrace() {
   // does (unlike data-main-surface, which a detach removes), and the random
   // suffix groups lines from the same page across the run.
   const pageTag = diagPageTag()
+  // STABLE NODE IDENTITY. Three evictions of "a .chat-feed-container" do not
+  // establish three evictions of the SAME element, and the same-boundary
+  // premise is what the churn reading rests on: the Suspense counter flips only
+  // on 0->1, so three flips on ONE boundary require two returns to 0, while
+  // three flips across different boundaries — or a subtree recreated by a
+  // non-boundary path — require none. The existing log cannot tell these apart,
+  // because replaceChild reports post-op and the evicted node is already
+  // detached (every line reads parent=none idx=-1).
+  // Arriving-node identity, recorded UNCONDITIONALLY on a flip. This is the
+  // field that says whether a Suspense boundary was involved at all:
+  //   div.v2-surface-skeleton -> the shell fallback (V2SurfaceSkeleton.tsx:47),
+  //                              so a real boundary flip
+  //   anything else           -> the subtree was rebuilt by a non-boundary
+  //                              path, and no boundary need have flipped
+  // It cannot come from `report`, which gates on the node it is handed touching
+  // the feed: on a flip the arriving node is the skeleton, which does not, so
+  // that gate discards precisely the case being discriminated. The existing
+  // `arrivingIsFeed` boolean is not a substitute — it was false on all three
+  // evictions, which distinguishes "not a feed" from nothing else.
+  const identify = (n: unknown): string => {
+    if (!(n instanceof Element)) return n instanceof Node ? "#text" : "none"
+    const cls =
+      typeof n.className === "string" && n.className.trim()
+        ? "." + n.className.trim().split(/\s+/).slice(0, 2).join(".")
+        : ""
+    return `${n.tagName.toLowerCase()}${n.id ? "#" + n.id : ""}${cls}`
+  }
+  const nodeIds = new WeakMap<object, number>()
+  let nextNodeId = 1
+  const nodeId = (n: unknown): string => {
+    if (!n || typeof n !== "object") return "?"
+    const existing = nodeIds.get(n as object)
+    if (existing !== undefined) return String(existing)
+    nodeIds.set(n as object, nextNodeId)
+    return String(nextNodeId++)
+  }
   const touchesFeed = (node: Node): boolean => {
     if (!(node instanceof Element)) return false
     if (node.classList?.contains("chat-feed-container")) return true
@@ -290,16 +326,59 @@ export function installFeedDetachTrace() {
     // Run the op FIRST, then report: `evictedConnectedAfter` is only meaningful
     // post-swap, and the wrapper is still on the stack so the frames above
     // (insertExpression, the render effect) are unchanged.
+    const preParent = child instanceof Element ? child.parentElement : null
+    const preIdx = preParent
+      ? [...preParent.children].indexOf(child as unknown as Element)
+      : -1
+    const preParentId = nodeId(preParent)
     const result = originalReplaceChild.call(this, node, child) as T
     report(
       "replaceChild",
       child,
-      ` same=${node === child}` +
+      ` arriving=${identify(node)} evicted=${identify(child)}` +
+        ` evictedNode=${nodeId(child)} arrivingNode=${nodeId(node)}` +
+        ` preParent=${
+          preParent
+            ? preParent.tagName.toLowerCase() +
+              (preParent.id ? "#" + preParent.id : "")
+            : "none"
+        }#${preParentId} preIdx=${preIdx}` +
+        ` same=${node === child}` +
         ` arrivingIsFeed=${
           node instanceof Element &&
           node.classList?.contains("chat-feed-container")
         }` +
         ` evictedConnectedAfter=${child.isConnected}` +
+        ` arrivingConnectedAfter=${node.isConnected}`
+    )
+    // UN-FLIP side. `report` gates on the node it is handed touching the feed
+    // and inspects only that node, so the call above — handed the EVICTED
+    // child — logs feed->fallback and is structurally blind to
+    // fallback->feed: the evicted node is then the fallback, which does not
+    // touch the feed, so nothing is logged. Handing it the ARRIVING node
+    // catches exactly the complement, and the op name carries a suffix so the
+    // containment oracle's `FEED-DETACH replaceChild page=` pattern does not
+    // match it and the eviction count is unchanged.
+    //
+    // The interval between a flip and its un-flip discriminates the two live
+    // readings of the mechanism, which no count can:
+    //   ~1ms apart      -> `completeLoad` churn. It calls `c.decrement()` over
+    //                      every registered boundary and clears the set, and
+    //                      this query's store is rewritten ~1000x/s, so the
+    //                      fallback exists for about a millisecond while the
+    //                      `replaceChild` damage is already permanent. Then
+    //                      stopping the churn is itself a candidate remedy.
+    //   tens of ms apart -> an ordinary suspend held until data arrives, and
+    //                      seeding the query is sufficient.
+    report(
+      "replaceChild-in",
+      node,
+      ` arrivingNode=${nodeId(node)} evictedNode=${nodeId(child)}` +
+        ` preParent#${preParentId} preIdx=${preIdx}` +
+        ` evictedIsFeed=${
+          child instanceof Element &&
+          child.classList?.contains("chat-feed-container")
+        }` +
         ` arrivingConnectedAfter=${node.isConnected}`
     )
     return result
