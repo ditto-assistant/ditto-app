@@ -134,26 +134,17 @@ export function allow(signature: string, cap = 3): boolean {
 // queries read around that panel. None of them uses placeholderData, so values
 // are unchanged, and nothing outside the companies surface is affected — the
 // run-wide FAIL list is the guard that this holds.
-export const CACHE_ONLY: "all" | readonly string[] = [
-  // STEP 6 — GROUP A, the first half of the confirmed 21.
-  //
-  // Step 5 was the bisection's first fully clean result: companies-reset PASS
-  // with zero in-window evictions on the measuring load, Result 38/38 (only the
-  // knownFailing account-reset), zero value divergences, and the production job
-  // also clean. On a dev job where this scenario has failed 6/6 across six
-  // unrelated PRs. So the culprit is inside those 21 keys.
-  //
-  // Splitting them. Group A is these 10; Group B is the other 11
-  // (fusion-models, termsOfService, tosStatus, whatsNewDismissedVersions,
-  // hippiusStorage, keyStorage, keyStorageProviders, friends, friend-requests,
-  // agent-jobs, aiDataConsent).
-  //
-  //   green -> culprit in A, split again
-  //   red   -> culprit in B, split that instead
-  //
-  // `features` is in A and is one of the four queries from the earlier
-  // pairing-test registered set, so either outcome is informative rather than
-  // merely halving.
+// Untrack path OFF: route 2 is the only intervention in this run.
+export const CACHE_ONLY: "all" | readonly string[] = []
+
+export function cacheOnly(key: unknown): boolean {
+  if (CACHE_ONLY === "all") return true
+  const head = Array.isArray(key) ? String(key[0]) : String(key)
+  return (CACHE_ONLY as readonly string[]).includes(head)
+}
+
+/** ROUTE 2 scope — Group A's ten keys, the set step 6 localized to. */
+export const MIRROR_KEYS: readonly string[] = [
   "accessibleKnowledgeGraphs",
   "accessibleKnowledgeGraphAlias",
   "features",
@@ -166,8 +157,7 @@ export const CACHE_ONLY: "all" | readonly string[] = [
   "llmModel",
 ]
 
-export function cacheOnly(key: unknown): boolean {
-  if (CACHE_ONLY === "all") return true
+export function mirrorKey(key: unknown): boolean {
   const head = Array.isArray(key) ? String(key[0]) : String(key)
-  return (CACHE_ONLY as readonly string[]).includes(head)
+  return MIRROR_KEYS.includes(head)
 }

@@ -4,10 +4,10 @@ import {
   useQueryClient,
   UseQueryResult,
 } from "@tanstack/solid-query"
-import { Accessor, untrack } from "solid-js"
+import { Accessor, createEffect, createSignal, untrack } from "solid-js"
 import { z, ZodType } from "zod"
 import { useAuth } from "@/hooks/useAuth"
-import { allow, cacheOnly, nearestBoundary } from "@/diag/boundaryId"
+import { allow, cacheOnly, mirrorKey, nearestBoundary } from "@/diag/boundaryId"
 import { fetchDittoAPIOrThrow } from "./fetchDittoAPI"
 
 /**
@@ -163,6 +163,27 @@ export function useDittoQuery<
   const requiresAuth = options.requiresAuth !== false
 
   const diagQueryClient = useQueryClient()
+  // ROUTE 2 — validity check on the localization, not just a mechanism proof.
+  //
+  // untrack removes registration AND reactivity, and reactivity loss CASCADES:
+  // if untracking X stops a memo re-running, a dependent query may never be
+  // created or never change its key, and so never enter the pending state that
+  // would have registered. Then the green is real and the attribution is not —
+  // the registrant could be a query outside the untracked set entirely. Every
+  // split below Group A inherits whichever reading is true, and no downstream
+  // step can distinguish them because they all use the same instrument.
+  //
+  // This holds value and reactivity constant and removes only registration:
+  // createEffect sets c.user = true BEFORE updateComputation (dev.js:246), so
+  // `!Listener.user` is false on the very first run — no first-run hole — while
+  // the effect body tracks normally. Seeding from an untracked read avoids a
+  // frame of undefined.
+  //
+  //   green -> registration is the mechanism and the registrant is in A;
+  //            steps 5-7 are validated
+  //   red   -> step 6's green was reactivity-driven; A1/A2 rest on a cascade
+  const [diagMirror, setDiagMirror] = createSignal<unknown>(undefined)
+  let diagMirrorArmed = false
   let diagLastKey: readonly unknown[] = []
   const diagResult = useQuery<TData, Error, TData, readonly unknown[]>(() => {
     const queryUser = authUser()
@@ -312,6 +333,17 @@ export function useDittoQuery<
           } catch {
             /* diagnostic only */
           }
+        }
+        if (prop === "data" && mirrorKey(diagLastKey)) {
+          if (!diagMirrorArmed) {
+            diagMirrorArmed = true
+            setDiagMirror(() => untrack(() => Reflect.get(target, "data")))
+            createEffect(() => {
+              const next = Reflect.get(target, "data")
+              setDiagMirror(() => next)
+            })
+          }
+          return diagMirror()
         }
         if (prop === "data" && cacheOnly(diagLastKey)) {
           // STEP 4 — untrack instead of a cache read. This changes ONLY the
