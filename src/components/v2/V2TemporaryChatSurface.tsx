@@ -6,6 +6,7 @@ import {
   on,
   onCleanup,
   Show,
+  type JSX,
 } from "solid-js"
 import ChatMessage from "@/components/chat-message/ChatMessage"
 import CustomScrollToBottom from "@/components/CustomScrollToBottom"
@@ -30,10 +31,52 @@ import {
 } from "@/lib/temporaryChats"
 
 const STARTERS = [
-  "Think through something with me without saving it",
-  "What do my memories say about…",
-  "Draft a message I don't want on the record",
+  "Think through something privately",
+  "Ask what my memories say about…",
+  "Draft something off the record",
 ]
+
+export function V2TemporaryChatEmptyState(props: {
+  onSelectStarter: (starter: string) => void
+}): JSX.Element {
+  return (
+    <section
+      class="v2-temporary-empty"
+      aria-labelledby="v2-temporary-empty-heading"
+    >
+      <div class="v2-temporary-empty-copy">
+        <h1 id="v2-temporary-empty-heading">
+          Talk it through. Nothing sticks.
+        </h1>
+        <p>
+          Ditto can use your memories to help, but nothing from this chat is
+          saved. It stays on this device and disappears after 24 hours.
+        </p>
+      </div>
+      <div
+        class="v2-temporary-starters"
+        role="group"
+        aria-labelledby="v2-temporary-starters-label"
+      >
+        <p id="v2-temporary-starters-label" class="v2-temporary-starters-label">
+          Try a starting point
+        </p>
+        <For each={STARTERS}>
+          {(starter) => (
+            <button
+              type="button"
+              class="v2-temporary-starter"
+              onClick={() => props.onSelectStarter(starter)}
+            >
+              <span>{starter}</span>
+              <V2Icon name="forward" />
+            </button>
+          )}
+        </For>
+      </div>
+    </section>
+  )
+}
 
 /**
  * A Temporary Chat: a real conversation with Ditto that is never saved.
@@ -131,6 +174,15 @@ export default function V2TemporaryChatSurface() {
     surfaces.openTemporaryChats({ focus: true })
   }
 
+  const selectStarter = (starter: string): void => {
+    if (starter.endsWith("…")) {
+      surfaces.setTemporaryChatDraft(starter.slice(0, -1))
+      surfaces.openTemporaryChats({ focus: true })
+      return
+    }
+    requestV2TemporaryChatSend(starter)
+  }
+
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let surfaceRef!: HTMLElement
   return (
@@ -155,31 +207,28 @@ export default function V2TemporaryChatSurface() {
         role="log"
         aria-label="Temporary chat messages"
       >
-        <header class="v2-temporary-header">
-          <span class="v2-temporary-badge" aria-hidden="true">
-            <V2Icon name="clock" />
-          </span>
-          <span class="v2-temporary-heading">
-            <p class="v2-files-eyebrow">Temporary chat</p>
-            <h1>{chat()?.title || "New temporary chat"}</h1>
-            <p class="v2-temporary-meta" role="status">
-              <strong>Not saved to memory.</strong>{" "}
-              <Show
-                when={chat()}
-                fallback={<>Deletes itself 24 hours after the first message.</>}
-              >
-                {(current) => (
-                  <>
-                    Deletes itself in{" "}
-                    {formatTemporaryChatTimeLeft(current().expiresAt, now())}.
-                  </>
-                )}
-              </Show>{" "}
-              Ditto can still read your memories to help.
-            </p>
-          </span>
-          <span class="v2-temporary-actions">
-            <Show when={chat()}>
+        <Show when={chat()}>
+          <header class="v2-temporary-header">
+            <span class="v2-temporary-badge" aria-hidden="true">
+              <V2Icon name="clock" />
+            </span>
+            <span class="v2-temporary-heading">
+              <p class="v2-files-eyebrow">Temporary chat</p>
+              <h1>{chat()?.title || "New temporary chat"}</h1>
+              <p class="v2-temporary-meta" role="status">
+                <strong>Not saved to memory.</strong>{" "}
+                <Show when={chat()}>
+                  {(current) => (
+                    <>
+                      Deletes itself in{" "}
+                      {formatTemporaryChatTimeLeft(current().expiresAt, now())}.
+                    </>
+                  )}
+                </Show>{" "}
+                Ditto can still read your memories to help.
+              </p>
+            </span>
+            <span class="v2-temporary-actions">
               <button
                 type="button"
                 class="v2-temporary-action"
@@ -196,70 +245,14 @@ export default function V2TemporaryChatSurface() {
                 <V2Icon name="chat-plus" />
                 New
               </button>
-            </Show>
-          </span>
-        </header>
+            </span>
+          </header>
+        </Show>
 
         <Show
           when={messages().length > 0}
           fallback={
-            <section
-              class="v2-temporary-empty"
-              aria-labelledby="v2-temporary-empty-heading"
-            >
-              <h2 id="v2-temporary-empty-heading">
-                Talk it through. Nothing sticks.
-              </h2>
-              <p class="v2-temporary-empty-lede">
-                Temporary chats work like any other chat with Ditto, with two
-                differences: nothing you say here is saved to your memories, and
-                the whole chat is deleted from this device after 24 hours.
-              </p>
-              <ul class="v2-temporary-facts">
-                <li>
-                  <strong>Reads memory, never writes it</strong>
-                  <small>
-                    Ditto still recalls what it knows about you to help. It just
-                    won't remember this conversation afterwards.
-                  </small>
-                </li>
-                <li>
-                  <strong>Only on this device</strong>
-                  <small>
-                    The transcript lives in this browser, not on Ditto's
-                    servers. Reload and it's still here; other devices never see
-                    it.
-                  </small>
-                </li>
-                <li>
-                  <strong>Gone in a day</strong>
-                  <small>
-                    Each chat deletes itself 24 hours after it starts. Delete
-                    one sooner from the list, or all of them at once.
-                  </small>
-                </li>
-              </ul>
-              <div class="v2-temporary-starters">
-                <For each={STARTERS}>
-                  {(starter) => (
-                    <button
-                      type="button"
-                      class="v2-temporary-starter"
-                      onClick={() => {
-                        if (starter.endsWith("…")) {
-                          surfaces.setTemporaryChatDraft(starter.slice(0, -1))
-                          surfaces.openTemporaryChats({ focus: true })
-                          return
-                        }
-                        requestV2TemporaryChatSend(starter)
-                      }}
-                    >
-                      {starter}
-                    </button>
-                  )}
-                </For>
-              </div>
-            </section>
+            <V2TemporaryChatEmptyState onSelectStarter={selectStarter} />
           }
         >
           <div class="v2-temporary-messages">
