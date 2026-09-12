@@ -3183,8 +3183,8 @@ describe("SendMessage", () => {
         "Mic01Icon"
       )
       expect(meetingMode.firstElementChild).toHaveAttribute(
-        "data-testid",
-        "icon-filetext"
+        "data-v2-icon",
+        "doc"
       )
       expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
     })

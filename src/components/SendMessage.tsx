@@ -6829,6 +6829,15 @@ export default function SendMessage(props: SendMessageProps) {
                               <span>Live mode</span>
                             </DropdownMenuItem>
                             <DropdownMenuItem
+                              onClick={startMeetingMode}
+                              disabled={isUploading() || isWaitingForResponse()}
+                              onPointerDown={vibrateLight}
+                              class="v2-composer-menu-item"
+                            >
+                              <FileText class="v2-icon" />
+                              <span>Meeting mode</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
                               onClick={startVoiceRecording}
                               disabled={isUploading()}
                               onPointerDown={vibrateLight}
