@@ -1,17 +1,5 @@
 import { Check, ChevronLeft, ChevronRight, Layers, Loader2 } from "lucide-solid"
-import {
-  type Accessor,
-  type Component,
-  createEffect,
-  createMemo,
-  createSignal,
-  Match,
-  onCleanup,
-  onMount,
-  Show,
-  Switch,
-} from "solid-js"
-import { Portal } from "solid-js/web"
+import { type Component, createMemo, Match, Show, Switch } from "solid-js"
 import {
   compactionEntryKey,
   hasCompactedContent,
@@ -34,9 +22,6 @@ import { cn } from "@/lib/utils"
  *
  * - `CompactionMarker` is a dashed "ghost" pill that lives IN the timeline at
  *   the point where a pass folded the older conversation (one per pass).
- * - `CompactionScrollPill` floats at the top edge of the feed while the user
- *   scrolls, naming the most recent marker that is above the viewport, and
- *   fades out once scrolling stops — a transient aid, not a fixture.
  * - `CompactionLiveIndicator` sits at the bottom of the feed while a pass is
  *   pending/running, then lingers briefly on completion.
  * - `CompactionSummaryDialog` shows one summary and lets the user step through
@@ -45,8 +30,6 @@ import { cn } from "@/lib/utils"
  * None of these carry the `message-pair` class: the scroll machinery and the
  * simulator probe treat that class as an anchor row.
  */
-
-export const COMPACTION_SCROLL_PILL_HIDE_MS = 1_800
 
 export function formatCompactedAt(
   iso: string | null | undefined,
@@ -258,141 +241,6 @@ export const CompactionMarker: Component<CompactionMarkerProps> = (props) => {
         </Show>
       </button>
     </div>
-  )
-}
-
-interface CompactionScrollPillProps {
-  entries: ThreadCompactionEntry[]
-  /** The `.messages-list` element; the scroll view is found from it. */
-  list: Accessor<HTMLElement | undefined>
-  onOpen: (key: string) => void
-}
-
-/**
- * Transient floating pill: while the user scrolls, names the most recent
- * compaction marker that has scrolled above the viewport ("the conversation
- * above here is summarized"), then fades out after a short pause. Hidden when
- * no marker is above the viewport, and never a permanent fixture.
- */
-export const CompactionScrollPill: Component<CompactionScrollPillProps> = (
-  props
-) => {
-  const t = useT()
-  const [mountNode, setMountNode] = createSignal<HTMLElement | null>(null)
-  const [currentKey, setCurrentKey] = createSignal<string | null>(null)
-  const [visible, setVisible] = createSignal(false)
-  const [hovered, setHovered] = createSignal(false)
-  let hideTimer: ReturnType<typeof setTimeout> | undefined
-
-  const entryByKey = createMemo(
-    () => new Map(props.entries.map((e) => [compactionEntryKey(e), e]))
-  )
-  const current = () => {
-    const key = currentKey()
-    return key ? (entryByKey().get(key) ?? null) : null
-  }
-  const shown = () => visible() && current() !== null
-
-  const scheduleHide = () => {
-    if (hideTimer) clearTimeout(hideTimer)
-    hideTimer = setTimeout(() => {
-      if (!hovered()) setVisible(false)
-    }, COMPACTION_SCROLL_PILL_HIDE_MS)
-  }
-
-  onMount(() => {
-    const list = props.list()
-    const scrollView = list?.closest<HTMLElement>(".messages-scroll-view")
-    if (!list || !scrollView) return
-    setMountNode(scrollView.parentElement)
-    let frame = 0
-    const update = () => {
-      frame = 0
-      const viewTop = scrollView.getBoundingClientRect().top
-      let found: string | null = null
-      for (const marker of list.querySelectorAll<HTMLElement>(
-        "[data-compaction-key]"
-      )) {
-        // "Scrolled past" means the whole marker is above the viewport; a
-        // marker touching the top edge is still the user's own view of it.
-        if (marker.getBoundingClientRect().bottom <= viewTop + 1) {
-          found = marker.dataset.compactionKey ?? null
-        }
-      }
-      setCurrentKey(found)
-      if (found) {
-        setVisible(true)
-        scheduleHide()
-      } else {
-        setVisible(false)
-      }
-    }
-    const onScroll = () => {
-      if (frame) return
-      frame = requestAnimationFrame(update)
-    }
-    scrollView.addEventListener("scroll", onScroll, { passive: true })
-    onCleanup(() => {
-      scrollView.removeEventListener("scroll", onScroll)
-      if (frame) cancelAnimationFrame(frame)
-      if (hideTimer) clearTimeout(hideTimer)
-    })
-  })
-
-  // A marker that disappears (thread switch) must not leave a stale pill.
-  createEffect(() => {
-    const key = currentKey()
-    if (key && !entryByKey().has(key)) {
-      setCurrentKey(null)
-      setVisible(false)
-    }
-  })
-
-  return (
-    <Show when={mountNode()}>
-      {(node) => (
-        <Portal mount={node()}>
-          <div
-            class={cn(
-              "pointer-events-none absolute left-1/2 top-2 z-20 -translate-x-1/2 transition-opacity duration-300",
-              shown() ? "opacity-100" : "opacity-0"
-            )}
-            data-testid="compaction-scroll-pill"
-            data-visible={shown() ? "true" : "false"}
-            aria-hidden={!shown()}
-          >
-            <Show when={current()}>
-              {(entry) => (
-                <button
-                  type="button"
-                  tabIndex={shown() ? 0 : -1}
-                  class={cn(
-                    ghostPillClass,
-                    shown() ? "pointer-events-auto" : "pointer-events-none"
-                  )}
-                  onMouseEnter={() => setHovered(true)}
-                  onMouseLeave={() => {
-                    setHovered(false)
-                    scheduleHide()
-                  }}
-                  onClick={() => props.onOpen(compactionEntryKey(entry()))}
-                  title={t(msg("View the summary Ditto produced"))}
-                >
-                  <Layers class="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>
-                    <T>Conversation above is summarized</T>
-                  </span>
-                  <Show when={entry().createdAt}>
-                    <span aria-hidden="true">·</span>
-                    <span>{formatCompactedAt(entry().createdAt)}</span>
-                  </Show>
-                </button>
-              )}
-            </Show>
-          </div>
-        </Portal>
-      )}
-    </Show>
   )
 }
 
