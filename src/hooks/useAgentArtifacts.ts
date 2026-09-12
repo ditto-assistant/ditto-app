@@ -46,6 +46,11 @@ import {
   type AgentArtifact,
   type AgentArtifactListResult,
   type AgentArtifactReadResult,
+  listAgentArtifactMentions,
+  listRecentArtifactsPage,
+  listRecentProjectsPage,
+  type MentionArtifact,
+  type RecentArtifact,
 } from "@/api/agentArtifacts"
 
 export const ALL_AGENT_ARTIFACTS_ID = "__all_agent_artifacts__"
@@ -296,6 +301,11 @@ const updateArtifactListCaches = (
     AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
   >({ queryKey: ["agent-artifacts"], exact: false }, (current) => {
     if (!current) return current
+    // Not every cache entry under this prefix is a list page — the @mention
+    // catalog is a bare array — and dereferencing a non-page as one throws
+    // inside setQueriesData, which has no try/catch. That surfaced as a file
+    // open or a save FAILING after the server write had already succeeded.
+    if (Array.isArray(current)) return current
     if ("pages" in current) {
       return {
         ...current,
@@ -304,6 +314,7 @@ const updateArtifactListCaches = (
         ),
       }
     }
+    if (!("items" in current)) return current
     return replaceArtifactInPage(current, artifact)
   })
 }
@@ -353,8 +364,12 @@ const removeArtifactFromListCaches = (
     AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
   >({ queryKey: ["agent-artifacts"], exact: false }, (current) => {
     if (!current) return current
-    if (!("pages" in current))
+    // Same shape guard as updateArtifactListCaches above.
+    if (Array.isArray(current)) return current
+    if (!("pages" in current)) {
+      if (!("items" in current)) return current
       return removeArtifactFromPage(current, artifactId, agentId)
+    }
 
     let removedCount = 0
     const pages = current.pages.map((page) => {
@@ -497,7 +512,240 @@ export function useAgentArtifactsInfinite(
   })
 }
 
+/**
+ * The composer's @mention catalog for one agent.
+ *
+ * Replaces draining that agent's ENTIRE artifact corpus page by page to
+ * fuzzy-match four fields in the browser. One request, narrow rows, and the
+ * fuzzy match still runs client-side over what it holds — which is what keeps
+ * typing responsive.
+ */
+export function useAgentMentionArtifacts(
+  agentId: Accessor<string>,
+  options: {
+    enabled?: Accessor<boolean>
+    limit?: Accessor<number>
+    /**
+     * The term the user is typing. Sent to the server so a file older than the
+     * newest `limit` rows is still mentionable — without it the catalog is a
+     * hard window over the most recently updated files and anything behind it
+     * simply cannot be found.
+     */
+    query?: Accessor<string>
+  } = {}
+) {
+  const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+
+  return useQuery<MentionArtifact[], Error>(() => {
+    const normalized = normalizedAgentId(agentId())
+    const userId = authUser()?.uid
+    const kg = activeKgID()
+    const limit = options.limit?.() ?? 200
+    const query = options.query?.().trim() ?? ""
+    return {
+      // Under the "agent-artifacts" prefix so a create/rename/delete
+      // refreshes the mention catalog too.
+      queryKey: [
+        "agent-artifacts",
+        "mentions",
+        normalized,
+        userId ?? "",
+        kg,
+        limit,
+        query,
+      ],
+      queryFn: async () => {
+        const result = await listAgentArtifactMentions(normalized, {
+          limit,
+          q: query || undefined,
+          kg: kg || undefined,
+        })
+        return result.items
+      },
+      enabled: !!userId && kg !== undefined && (options.enabled?.() ?? true),
+      staleTime: 30 * 1000,
+    }
+  })
+}
+
 export type AgentProjectWithAgent = AgentProject & { agentId: string }
+
+/**
+ * One cross-agent page, adapted to the shape every existing consumer reads.
+ *
+ * The recents endpoint returns a narrow projection — no content, and no
+ * metadata, because a materialized artifact embeds its whole parsed document
+ * there. `projectDir` is the one metadata key consumers need, so it is lifted
+ * back in.
+ *
+ * CRITICAL: only fields the server actually sent may be set. Filling a
+ * "neutral" value for an absent field is not neutral — `v2ArtifactMatchesSource`
+ * classifies a row as shared-with-Ditto on
+ * `typeof artifact.sourceUserContentID === "number"`, so an invented `0` made
+ * EVERY row match, emptying the Generated filter and flooding Shared. The
+ * server omits that field (`omitempty`), and so must this adapter.
+ */
+export function recentArtifactToAgentArtifact(
+  row: RecentArtifact
+): AgentArtifact {
+  const artifact: Partial<AgentArtifact> = {
+    id: row.id,
+    agentId: row.agentId,
+    path: row.path,
+    title: row.title,
+    artifactType: row.artifactType,
+    fileType: row.fileType,
+    contentType: row.contentType,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    revision: row.revision,
+    sizeBytes: row.sizeBytes,
+    totalLines: row.totalLines,
+    editable: row.editable,
+    metadata: row.projectDir ? { projectDir: row.projectDir } : {},
+  }
+  // Each of these is meaningful by its ABSENCE somewhere in the UI, so set it
+  // only when the server sent it.
+  if (row.userId) artifact.userId = row.userId
+  if (row.kgId) artifact.kgId = row.kgId
+  if (row.originalFilename) artifact.originalFilename = row.originalFilename
+  if (row.downloadURL) artifact.downloadURL = row.downloadURL
+  if (row.previewURL) artifact.previewURL = row.previewURL
+  if (row.fileURL) artifact.fileURL = row.fileURL
+  if (row.storageKey) artifact.storageKey = row.storageKey
+  if (row.fileId) artifact.fileID = row.fileId
+  if (row.jobID) artifact.jobID = row.jobID
+  return artifact as AgentArtifact
+}
+
+/**
+ * The agent-agnostic Files feed: ONE keyset-paginated request whose cost does
+ * not grow with the number of agents.
+ *
+ * Replaces `useAgentArtifactsInfinite(ALL_AGENT_ARTIFACTS_ID, …)`, which issued
+ * one request per agent PER PAGE across ~1000 agents and merged them here.
+ * Production saw bursts of ~730 requests inside 3-4 seconds, saturating the
+ * browser's per-host connection pool and delaying everything else in flight.
+ *
+ * `q` is sent to the server. The old path downloaded the corpus and filtered in
+ * the browser, which is why search felt like it needed every file first.
+ */
+export function useRecentArtifactsInfinite(
+  options: {
+    enabled?: Accessor<boolean>
+    pageSize?: Accessor<number>
+    query?: Accessor<string>
+    /**
+     * "image" | "audio" | "doc" — applied in SQL, never after the page is
+     * cut. "doc" mirrors v2ArtifactMatchesCategory's default branch.
+     */
+    kind?: Accessor<"image" | "audio" | "doc" | undefined>
+    /** true = project files only, false = loose files only, undefined = both. */
+    project?: Accessor<boolean | undefined>
+    includeConnectorThreads?: Accessor<boolean>
+  } = {}
+) {
+  const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+
+  return useInfiniteQuery<AgentArtifactListResult, Error>(() => {
+    const userId = authUser()?.uid
+    const kg = activeKgID()
+    const limit = options.pageSize?.() ?? 100
+    const query = options.query?.() ?? ""
+    const kind = options.kind?.()
+    const project = options.project?.()
+    const includeConnectors = options.includeConnectorThreads?.() ?? true
+
+    return {
+      // Nested under the "agent-artifacts" prefix ON PURPOSE: every mutation
+      // in this file invalidates that prefix, so a create/rename/save/delete
+      // refreshes the Files grid. A sibling top-level key was invalidated by
+      // nothing and left the grid stale behind a 30s staleTime with
+      // refetchOnWindowFocus disabled.
+      queryKey: [
+        "agent-artifacts",
+        "recent",
+        userId ?? "",
+        kg,
+        limit,
+        query,
+        kind ?? "",
+        project === undefined ? "" : String(project),
+        includeConnectors,
+      ],
+      queryFn: async ({ pageParam }) => {
+        const cursor = typeof pageParam === "string" ? pageParam : ""
+        const page = await listRecentArtifactsPage({
+          cursor: cursor || undefined,
+          limit,
+          q: query || undefined,
+          kind,
+          project,
+          kg: kg || undefined,
+          includeConnectorThreads: includeConnectors,
+        })
+        // Adapted into the page shape consumers already destructure. `total` is
+        // deliberately absent server-side (a cross-agent COUNT costs more than
+        // the page), so report what we have rather than inventing a number.
+        return {
+          items: page.items.map(recentArtifactToAgentArtifact),
+          page: 1,
+          pageSize: limit,
+          total: page.items.length,
+          nextCursor: page.nextCursor,
+          hasMore: page.hasMore,
+        } as AgentArtifactListResult & {
+          nextCursor: string
+          hasMore: boolean
+        }
+      },
+      initialPageParam: "",
+      getNextPageParam: (lastPage: unknown) => {
+        const page = lastPage as { nextCursor?: string; hasMore?: boolean }
+        return page?.hasMore && page.nextCursor ? page.nextCursor : undefined
+      },
+      enabled: !!userId && kg !== undefined && (options.enabled?.() ?? true),
+      staleTime: 30 * 1000,
+      refetchOnWindowFocus: false,
+    }
+  })
+}
+
+/**
+ * Every project across every agent, in one request.
+ *
+ * The per-agent projects endpoint exists precisely so the Projects grid does
+ * not page through file artifacts — but the grid is agent-agnostic, so it was
+ * still calling that endpoint once per agent.
+ */
+export function useRecentProjects(
+  options: { enabled?: Accessor<boolean> } = {}
+) {
+  const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+
+  return useQuery<AgentProjectWithAgent[], Error>(() => {
+    const userId = authUser()?.uid
+    const kg = activeKgID()
+    return {
+      // Under the "agent-projects" prefix for the same reason.
+      queryKey: ["agent-projects", "recent", userId ?? "", kg],
+      queryFn: async () => {
+        const result = await listRecentProjectsPage(kg || undefined)
+        return result.projects as AgentProjectWithAgent[]
+      },
+      enabled: !!userId && kg !== undefined && (options.enabled?.() ?? true),
+      // Same stale-empty seed rationale as useAgentProjects: the V2 Files
+      // provider stays mounted above surface routing, so a re-keying observer
+      // must never expose `data: undefined` and suspend the shell.
+      initialData: EMPTY_AGENT_PROJECTS,
+      initialDataUpdatedAt: 0,
+      staleTime: 30 * 1000,
+    }
+  })
+}
 
 const EMPTY_AGENT_PROJECTS: AgentProjectWithAgent[] = []
 

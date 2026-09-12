@@ -109,11 +109,11 @@ vi.mock("@/hooks/useAgentArtifacts", () => {
     ALL_AGENT_ARTIFACTS_ID: "all",
     useAgentArtifactRead: emptyQuery,
     useAgentArtifactShare: emptyQuery,
-    useAgentArtifactsInfinite: () => ({
+    useRecentArtifactsInfinite: () => ({
       ...emptyQuery(),
       data: { pages: [{ items: mocks.searchArtifacts }] },
     }),
-    useAgentProjects: () => ({
+    useRecentProjects: () => ({
       data: [],
       isError: false,
       isLoading: false,
@@ -278,6 +278,9 @@ vi.mock("./V2FilePreview", () => ({
 
 vi.mock("./V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({
+    hasMoreFiles: () => false,
+    loadingMoreFiles: () => false,
+    loadMoreFiles: () => {},
     view: () => mocks.directoryView,
     previewTarget: () => mocks.previewTarget,
     category: () => "docs",

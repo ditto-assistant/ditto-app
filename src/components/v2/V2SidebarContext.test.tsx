@@ -151,13 +151,13 @@ const artifact = {
 
 vi.mock("@/hooks/useAgentArtifacts", () => ({
   ALL_AGENT_ARTIFACTS_ID: "all",
-  useAgentArtifactsInfinite: () => ({
+  useRecentArtifactsInfinite: () => ({
     data: { pages: [{ items: [artifact] }] },
     isError: false,
     isLoading: false,
     isPending: false,
   }),
-  useAgentProjects: () => ({
+  useRecentProjects: () => ({
     data: [],
     isError: false,
     isLoading: false,
@@ -216,6 +216,9 @@ vi.mock("./v2FilesState", () => ({
 
 vi.mock("./V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({
+    hasMoreFiles: () => false,
+    loadingMoreFiles: () => false,
+    loadMoreFiles: () => {},
     view: () => "list",
     category: () => mocks.fileCategory,
     sourceFilter: () => mocks.fileSource,

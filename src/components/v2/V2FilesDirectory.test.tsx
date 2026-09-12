@@ -111,7 +111,9 @@ vi.mock("@/hooks/useHippiusStorage", () => ({
 
 vi.mock("@/hooks/useAgentArtifacts", () => ({
   ALL_AGENT_ARTIFACTS_ID: "all",
-  useAgentArtifactsInfinite: (...args: unknown[]) => {
+  // The Files surface now reads ONE cross-agent feed instead of fanning out a
+  // request per agent, so these are the cross-agent hooks.
+  useRecentArtifactsInfinite: (...args: unknown[]) => {
     mocks.useArtifacts(...args)
     return {
       data: { pages: [{ items: [artifact, otherArtifact, sharedArtifact] }] },
@@ -120,7 +122,7 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
       isPending: false,
     }
   },
-  useAgentProjects: (...args: unknown[]) => {
+  useRecentProjects: (...args: unknown[]) => {
     mocks.useProjects(...args)
     return {
       data: [],

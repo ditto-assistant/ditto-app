@@ -12,7 +12,6 @@ import {
   loadV2ProjectEntrypoint,
   V2_FILE_CATEGORIES,
   V2_FILE_SOURCE_FILTERS,
-  v2ArtifactFiltersForCategory,
   v2ArtifactMatchesCategory,
   v2ArtifactMatchesSource,
   type V2FileCategory,
@@ -26,9 +25,9 @@ import {
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import {
   ALL_AGENT_ARTIFACTS_ID,
-  useAgentArtifactsInfinite,
-  useAgentProjects,
   useCreateAgentArtifact,
+  useRecentArtifactsInfinite,
+  useRecentProjects,
 } from "@/hooks/useAgentArtifacts"
 import { useHippiusStorage } from "@/hooks/useHippiusStorage"
 import {
@@ -98,6 +97,12 @@ interface V2FilesDirectory {
   openProject: (project: V2ProjectSummary) => Promise<void>
   createDocument: () => Promise<void>
   openUploadPicker: () => void
+  /** True while more rows exist behind the cursor. */
+  hasMoreFiles: Accessor<boolean>
+  /** True while the next page is in flight. */
+  loadingMoreFiles: Accessor<boolean>
+  /** Fetches the next keyset page. */
+  loadMoreFiles: () => void
 }
 
 /**
@@ -152,7 +157,6 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const directoryActive = () => mainSurface() === "files"
   const storageQuery = useHippiusStorage(directoryActive)
   const createArtifact = useCreateAgentArtifact()
-  const allAgentIds = () => sessions().map((session) => session.id)
   const recentFiles = createMemo(() => {
     recentRevision()
     const userId = user()?.uid
@@ -160,17 +164,50 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     return userId && kgID !== undefined ? readV2RecentFiles(userId, kgID) : []
   })
 
-  const artifactsQuery = useAgentArtifactsInfinite(
-    () => ALL_AGENT_ARTIFACTS_ID,
-    () => v2ArtifactFiltersForCategory(category()),
-    () => (category() === "docs" || category() === "recents" ? 1000 : 100),
-    {
-      allAgentIds,
-      enabled: () => directoryActive() && category() !== "projects",
-    }
-  )
-  const projectsQuery = useAgentProjects(() => ALL_AGENT_ARTIFACTS_ID, {
-    allAgentIds,
+  // One cross-agent request, not one per agent. This surface used to ask every
+  // agent in the sidebar for up to 1000 artifacts each — ~1000 requests in
+  // bursts, most of them returning empty pages, all of them competing for the
+  // browser's connection pool.
+  // Category and search are applied IN SQL. Filtering a keyset page
+  // client-side makes a full page look short and a category look empty while
+  // matching rows sit behind the cursor — an account whose newest 200 files
+  // are all text would see an empty Images tab despite owning hundreds.
+  const artifactsQuery = useRecentArtifactsInfinite({
+    enabled: () => directoryActive() && category() !== "projects",
+    pageSize: () => 100,
+    query: () => query().trim(),
+    // Mirrors v2ArtifactMatchesCategory exactly. "doc" is the server's name
+    // for that function's default branch: not an image, not audio, not a
+    // bookmark or memory.
+    kind: () => {
+      switch (category()) {
+        case "images":
+          return "image"
+        case "audio":
+          return "audio"
+        case "docs":
+          return "doc"
+        default:
+          return undefined
+      }
+    },
+    // Docs/Images/Audio are loose files only — the matcher returns false for a
+    // projectDir row. Recents deliberately does NOT exclude project files, so
+    // it must send nothing: sending false made a file opened inside a project
+    // permanently unable to appear in Recents, and emptied the Projects folder
+    // thumbnail, which is fed from this same query.
+    project: () => {
+      switch (category()) {
+        case "projects":
+          return true
+        case "recents":
+          return undefined
+        default:
+          return false
+      }
+    },
+  })
+  const projectsQuery = useRecentProjects({
     enabled: () => directoryActive() && category() === "projects",
   })
 
@@ -559,6 +596,19 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         openProject,
         createDocument,
         openUploadPicker,
+        hasMoreFiles: () => !!artifactsQuery.hasNextPage,
+        loadingMoreFiles: () => artifactsQuery.isFetchingNextPage,
+        // Explicit, not automatic. The old surface auto-paged to exhaustion,
+        // which is how a 1000-row page per agent turned into the burst this
+        // change exists to remove; the user asks for more rows instead.
+        loadMoreFiles: () => {
+          if (
+            artifactsQuery.hasNextPage &&
+            !artifactsQuery.isFetchingNextPage
+          ) {
+            void artifactsQuery.fetchNextPage()
+          }
+        },
       }}
     >
       {props.children}
