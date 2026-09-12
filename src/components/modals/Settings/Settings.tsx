@@ -286,9 +286,7 @@ export function SettingsSurfaceContent(props: {
       ])?.features[flag] === true
     )
   }
-  const visibleNavItems = createMemo(() =>
-    visibleSettingsNavItems(features, featureOn)
-  )
+  const visibleNavItems = createMemo(() => visibleSettingsNavItems(featureOn))
   const activeTabIsVisible = (): boolean =>
     visibleNavItems().some((item) => item.id === activeTab())
   let settingsScrollRef: HTMLDivElement | undefined

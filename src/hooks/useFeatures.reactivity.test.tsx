@@ -1,63 +1,70 @@
 /// <reference lib="dom" />
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createMemo, createSignal } from "solid-js"
+import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { useFeature } from "@/hooks/useFeatures"
-import { visibleSettingsNavItems } from "@/components/modals/Settings/settingsNav"
-import type { FeaturesResponse } from "@/api/features"
+import { featuresQueryKey, useFeature } from "@/hooks/useFeatures"
 
 /**
- * Reactivity guards for the non-registering flag read.
+ * Guards for `useFeature`'s two non-obvious obligations:
  *
- * Both cases below are ones a timestamp-only design gets WRONG, which is what
- * makes them worth having: each fails if `readFeatureFlag` subscribes solely to
- * `dataUpdatedAt` instead of to the data node.
+ *  1. it must react to EVERY cache write, not only to ones that move
+ *     `dataUpdatedAt` — that field is `Date.now()` on success, so writes inside
+ *     one millisecond share a value, and `setQueryData` takes an explicit
+ *     `updatedAt` that can repeat outright;
+ *  2. it must read the CURRENT user's entry. A prefix lookup over
+ *     `["features"]` matches every uid and returns cache insertion order, so
+ *     with a previous account's entry inserted first it would report that
+ *     account's flags as the current user's.
  */
 
-const uid = "features-user"
-const key = ["features", uid] as const
+const OLD_UID = "user-old"
+const NEW_UID = "user-new"
+
+const [uid, setUID] = createSignal<string | undefined>(NEW_UID)
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     isLoading: () => false,
-    user: () => ({ uid, providerData: [] }),
+    user: () => (uid() ? { uid: uid(), providerData: [] } : null),
   }),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: vi.fn(async () => ({ features: { apps: true } })),
 }))
-vi.mock("@/lib/platform", () => ({ isNativePlatform: () => false }))
+
+const Probe = () => {
+  const appsOn = useFeature("apps")
+  return <div data-testid="flag">{String(appsOn())}</div>
+}
+
+const mount = () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <Probe />
+    </QueryClientProvider>
+  ))
+  return client
+}
 
 afterEach(() => {
   cleanup()
+  setUID(NEW_UID)
   vi.clearAllMocks()
 })
 
-describe("readFeatureFlag reactivity", () => {
-  it("re-runs when successive updates carry the SAME dataUpdatedAt", async () => {
-    // `dataUpdatedAt` is Date.now() on success, so two updates inside one
-    // millisecond share a timestamp — and setQueryData takes an explicit
-    // `updatedAt` that can repeat outright. Pinning it here reproduces that
-    // deterministically rather than racing the clock.
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-    const Probe = () => {
-      const appsOn = useFeature("apps")
-      return <div data-testid="flag">{String(appsOn())}</div>
-    }
-    render(() => (
-      <QueryClientProvider client={client}>
-        <Probe />
-      </QueryClientProvider>
-    ))
-
+describe("useFeature reactivity", () => {
+  it("re-runs when successive writes carry the SAME dataUpdatedAt", async () => {
+    const client = mount()
     await waitFor(() =>
       expect(screen.getByTestId("flag").textContent).toBe("true")
     )
 
     const pinned = 1_760_000_000_000
+    const key = featuresQueryKey(NEW_UID)
     client.setQueryData(
       key,
       { features: { apps: false } },
@@ -67,7 +74,8 @@ describe("readFeatureFlag reactivity", () => {
       expect(screen.getByTestId("flag").textContent).toBe("false")
     )
 
-    // The discriminating step: identical timestamp, changed value.
+    // Identical timestamp, changed value. A timestamp-only subscription misses
+    // this entirely.
     client.setQueryData(
       key,
       { features: { apps: true } },
@@ -77,35 +85,69 @@ describe("readFeatureFlag reactivity", () => {
       expect(screen.getByTestId("flag").textContent).toBe("true")
     )
   })
+})
 
-  it("reacts for a default-featureOn caller when dataUpdatedAt changes", () => {
-    // `readFeatureFlag` reads `.data` UNTRACKED, because a tracked read arms
-    // Solid's registering computed permanently. So for a caller using the
-    // default `featureOn`, `dataUpdatedAt` is the dependency — which is why the
-    // field is required rather than optional. This guards against someone
-    // dropping that read and leaving such callers permanently stale.
-    const [data, setData] = createSignal<FeaturesResponse | undefined>({
-      features: {},
+describe("useFeature account scoping", () => {
+  it("reads the current uid's entry, not the first ['features'] match", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
     })
-    const [stamp, setStamp] = createSignal(1)
-    const state = {
-      get data() {
-        return data()
-      },
-      isLoading: false,
-      isPending: false,
-      get dataUpdatedAt() {
-        return stamp()
-      },
-    }
 
-    const hasCompanies = createMemo(() =>
-      visibleSettingsNavItems(state).some((item) => item.id === "companies")
+    // The PREVIOUS account's entry goes in FIRST, so it is the one a prefix
+    // lookup would return, and it carries the OPPOSITE flag value.
+    client.setQueryData(featuresQueryKey(OLD_UID), {
+      features: { apps: true },
+    })
+    client.setQueryData(featuresQueryKey(NEW_UID), {
+      features: { apps: false },
+    })
+
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Probe />
+      </QueryClientProvider>
+    ))
+
+    // `false` is the current user's value; `true` would mean the stale entry
+    // was credited to this account.
+    await waitFor(() =>
+      expect(screen.getByTestId("flag").textContent).toBe("false")
     )
 
-    expect(hasCompanies()).toBe(false)
-    setData({ features: { companies: true } })
-    setStamp(2)
-    expect(hasCompanies()).toBe(true)
+    // Sanity: the decoy really is present and really does disagree, so the
+    // assertion above could have failed.
+    expect(
+      client.getQueryData<{ features: Record<string, boolean> }>(
+        featuresQueryKey(OLD_UID)
+      )?.features.apps
+    ).toBe(true)
+  })
+
+  it("follows an account transition to the new uid's entry", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    client.setQueryData(featuresQueryKey(OLD_UID), {
+      features: { apps: true },
+    })
+    client.setQueryData(featuresQueryKey(NEW_UID), {
+      features: { apps: false },
+    })
+
+    setUID(OLD_UID)
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Probe />
+      </QueryClientProvider>
+    ))
+    await waitFor(() =>
+      expect(screen.getByTestId("flag").textContent).toBe("true")
+    )
+
+    // Switch accounts: the accessor must re-key, not keep serving the old map.
+    setUID(NEW_UID)
+    await waitFor(() =>
+      expect(screen.getByTestId("flag").textContent).toBe("false")
+    )
   })
 })
