@@ -20,40 +20,64 @@ export function useFeatures() {
 // never flashed to someone who may not have it — it appears once the flag
 // resolves on. Guards .data with isLoading||isPending (the documented suspense
 // hazard for always-mounted readers like the settings nav).
+/**
+ * Shared non-registering flag read. Exported so `settingsNav`'s default uses
+ * the identical logic rather than a second copy that can drift.
+ *
+ * THE PROBLEM. solid-query's proxy returns the non-suspending
+ * `queryResource.latest` when `state.data !== undefined`, and the SUSPENDING
+ * `queryResource()` when it is undefined (`build/dev.js`). A reset clears
+ * `data` before Solid Query publishes its pending flag, so for that window the
+ * `isLoading || isPending` guards pass while `data` is undefined. A tracked
+ * read there registers with the nearest Suspense owner, and registration IS
+ * the fallback — `increment` is `if (++counter === 1) setFallback(true)` — so
+ * the shell swaps to its skeleton and `insertExpression`'s `replaceChild`
+ * destroys the subtree, losing scroll, focus and drafts. (Registration also
+ * needs `pr`, an in-flight promise, per `read()` in solid-js: that is why the
+ * window is narrow, and why `completeLoad` un-flips it within a millisecond
+ * while the DOM damage is already permanent.)
+ *
+ * THE SHAPE OF THE FIX. Decide which branch the proxy WOULD take, using an
+ * untracked probe, then read accordingly:
+ *
+ *   - data undefined -> the read would suspend, so do not make it. Fail closed.
+ *   - data present   -> the proxy returns `.latest`, which subscribes and
+ *                       cannot suspend, so read it TRACKED.
+ *
+ * The tracked read in the present branch is what carries reactivity, and it
+ * depends on the data node itself rather than on a timestamp. That matters:
+ * `dataUpdatedAt` is `Date.now()` on success, so two updates inside the same
+ * millisecond carry the SAME timestamp, and `setQueryData` accepts an explicit
+ * `updatedAt` that can repeat or go backwards. A design that subscribed only to
+ * the timestamp would silently serve a stale flag in exactly those cases.
+ * `dataUpdatedAt` is still read, but only to cover the absent -> present
+ * transition, where it always changes because an empty query reports 0
+ * (`query.js`: `dataUpdatedAt: hasData ? initialDataUpdatedAt ?? Date.now() : 0`).
+ *
+ * Value is identical to a plain `.data` read: this query has no `select` and no
+ * `transform`, so nothing is projected.
+ */
+export function readFeatureFlag(
+  q: {
+    readonly data?: { features?: Record<string, boolean> }
+    readonly isLoading: boolean
+    readonly isPending: boolean
+    readonly dataUpdatedAt?: number
+  },
+  key: string
+): boolean {
+  // Covers absent -> present. Deliberately not the only subscription.
+  void q.dataUpdatedAt
+  if (q.isLoading || q.isPending) return false
+  // Untracked probe: cannot register whichever branch the proxy takes, because
+  // `untrack` sets `Listener = null` and `read()` gates on `Listener && ...`.
+  if (untrack(() => q.data) === undefined) return false
+  // Data is present, so this tracked read is on the `.latest` branch. It
+  // subscribes to the data node and provably cannot suspend.
+  return q.data?.features?.[key] === true
+}
+
 export function useFeature(key: string): Accessor<boolean> {
   const q = useFeatures()
-  return () => {
-    // REACTIVITY WITHOUT REGISTRATION. The guards below are correct and still
-    // insufficient on their own: a reset clears `data` before Solid Query
-    // publishes its pending flag, so for that window both guards pass while
-    // `data` is undefined — and solid-query's proxy returns the SUSPENDING
-    // `queryResource()` exactly then, rather than the `.latest` form it returns
-    // whenever data is present.
-    //
-    // Registration needs one more condition than the guards suggest, and it is
-    // why the window is so narrow: `read()` (solid-js/dist/dev.js:342) gates on
-    // `if (Listener && !Listener.user && c)` and then on `if (pr)` — an
-    // in-flight promise. So the read registers only while the post-reset
-    // refetch is actually running. That is also why the damage looked
-    // invisible: `completeLoad` decrements every registered boundary and
-    // clears the set the moment the refetch resolves, so the fallback exists
-    // for well under a millisecond (measured: flip and un-flip share a
-    // timestamp) while `replaceChild` has already destroyed the subtree.
-    //
-    // `increment` is
-    // `if (++counter === 1) setFallback(true)`, so the registration IS the
-    // fallback: the app-root boundary swaps content for the skeleton and
-    // `insertExpression`'s `replaceChild` destroys the subtree, losing scroll,
-    // focus and drafts across the surface.
-    //
-    // `untrack` sets `Listener = null`, and `read()` gates registration on
-    // `if (Listener && !Listener.user && c)`, so the read cannot register.
-    // Reactivity is preserved separately by `dataUpdatedAt`, a plain store
-    // read that subscribes and never suspends, and which changes on every data
-    // change including the reset that zeroes it. Value is identical: this hook
-    // has no `select` and no `transform`, so nothing is projected.
-    void q.dataUpdatedAt
-    if (q.isLoading || q.isPending) return false
-    return untrack(() => q.data)?.features?.[key] === true
-  }
+  return () => readFeatureFlag(q, key)
 }
