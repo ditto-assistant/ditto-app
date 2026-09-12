@@ -363,6 +363,25 @@ const transparentIcon = (
     drawMark(context, size * scale, size / 2, size / 2)
   )
 
+/**
+ * Installed PWA icon: the expressive V2 face on transparency, without the
+ * appIcon wave-grid tile. Android will still apply its launcher treatment to
+ * an `any` icon, but it no longer receives a second rounded-square backdrop
+ * baked into Ditto's artwork.
+ */
+const transparentPwaAvatar = (size: number, output: string): Promise<void> =>
+  writePng(size, size, output, async (context) => {
+    const faceSize = size * 0.9
+    const face = await liveFaceAt(faceSize)
+    context.drawImage(
+      face,
+      (size - faceSize) / 2,
+      (size - faceSize) / 2,
+      faceSize,
+      faceSize
+    )
+  })
+
 const fieldIcon = (
   size: number,
   output: string,
@@ -461,6 +480,8 @@ await Promise.all([
   writeIco(`${roundIconsDir}/favicon.ico`, [16, 32, 48]),
   appIcon(192, `${roundIconsDir}/android-chrome-192x192.png`, 0.6),
   appIcon(512, `${roundIconsDir}/ditto-icon-512x512.png`),
+  transparentPwaAvatar(192, `${roundIconsDir}/ditto-pwa-avatar-192x192.png`),
+  transparentPwaAvatar(512, `${roundIconsDir}/ditto-pwa-avatar-512x512.png`),
   transparentIcon(192, `${roundIconsDir}/ditto-avatar-192x192.png`),
   userIcon(192, `${roundIconsDir}/user-avatar-192x192.png`),
   transparentIcon(192, `${clearIconsDir}/ditto-icon-192x192.png`),
