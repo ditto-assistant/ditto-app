@@ -151,7 +151,7 @@ import V2ConnectorChatSurface, {
   V2ConnectorChatSkeleton,
 } from "@/components/v2/V2ConnectorChatSurface"
 import { connectorThreadQualifiers } from "@/lib/connectorThreadTitles"
-import { useConnectorMessages } from "@/hooks/useConnectorMessages"
+import { useConnectorSurfaceDecision } from "@/hooks/useConnectorMessages"
 import V2MobileNavigation from "@/components/v2/V2MobileNavigation"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import { type V2AttentionCard } from "@/components/v2/v2AttentionCard"
@@ -247,7 +247,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // per-message endpoint has rows; empty (pre per-message-storage connections)
   // or errored falls through to the legacy batch-card ChatFeed unchanged. The
   // hook here and the one inside V2ConnectorChatSurface share a query key, so
-  // this branch decision costs no extra fetch.
+  // this branch decision costs no extra fetch — and it `select`s down to a
+  // count, so it does not also keep the whole transcript in a second store.
   const chatConnectorsEnabled = useFeature(FLAG_CHAT_CONNECTORS)
   const activeConnectorSession = createMemo(() => {
     if (mainSurface() !== "chat") return null
@@ -258,7 +259,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       ? session
       : null
   })
-  const connectorThread = useConnectorMessages(() =>
+  const connectorDecision = useConnectorSurfaceDecision(() =>
     chatConnectorsEnabled() ? (activeConnectorSession()?.id ?? null) : null
   )
   // Session to hand the native surface: non-null while the decision is
@@ -268,7 +269,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const connectorChatSession = createMemo(() => {
     const session = activeConnectorSession()
     if (!session || !chatConnectorsEnabled()) return null
-    return connectorThread.decision() === "legacy" ? null : session
+    return connectorDecision() === "legacy" ? null : session
   })
   // The sidebar disambiguates connector threads that share a name; the open
   // thread's header must agree, or the row you clicked and the title you land
@@ -1398,7 +1399,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             {(session) => (
               <Suspense fallback={<V2ConnectorChatSkeleton />}>
                 <Show
-                  when={connectorThread.decision() === "native"}
+                  when={connectorDecision() === "native"}
                   fallback={<V2ConnectorChatSkeleton />}
                 >
                   <V2ConnectorChatSurface
