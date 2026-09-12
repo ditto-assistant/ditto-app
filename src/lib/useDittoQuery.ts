@@ -4,7 +4,7 @@ import {
   useQueryClient,
   UseQueryResult,
 } from "@tanstack/solid-query"
-import { Accessor } from "solid-js"
+import { Accessor, untrack } from "solid-js"
 import { z, ZodType } from "zod"
 import { useAuth } from "@/hooks/useAuth"
 import { allow, cacheOnly, nearestBoundary } from "@/diag/boundaryId"
@@ -314,37 +314,24 @@ export function useDittoQuery<
           }
         }
         if (prop === "data" && cacheOnly(diagLastKey)) {
-          // Bisection: serve from committed cache so this read cannot
-          // subscribe. Same value; no resource access.
+          // STEP 4 — untrack instead of a cache read. This changes ONLY the
+          // variable under test. createResource's read() (dev.js:337) registers
+          // with a boundary only `if (Listener && !Listener.user && c)`, and
+          // untrack sets Listener = null for the duration, so the value
+          // returned is byte-identical while c.increment() and contexts.add(c)
+          // never happen.
           //
-          // SELF-CHECK. Eight of the twelve keys in the group are
-          // function-form (reactive): companyMembers, companyDomains,
-          // companyMetrics, companyInviteLinks, companyMCPConnectionRequests,
-          // companyCredits, companyUsage, companyLifecycle. When such a key
-          // changes, an observer for the NEW key may not exist yet, so
-          // initialData has not been written and getQueryData returns
-          // undefined even though `.data` would have produced a value. That is
-          // the same undefined-shaped divergence that made step 1's green
-          // unattributable, arriving by a different mechanism.
+          // Cache substitution produced two false signals it cannot avoid:
+          // placeholderData is never written to the cache (step 1 broke three
+          // scenarios), and a reactive key can change before an observer writes
+          // initialData (step 3 logged a real divergence on "features").
+          // untrack has neither failure mode, so BISECT-VALUE-DIVERGENCE
+          // becomes unnecessary by construction rather than merely watched.
           //
-          // Logging it means a green is only credited when no divergence was
-          // observed — rather than re-running later to find out.
-          const cached = diagQueryClient.getQueryData(diagLastKey)
-          if (cached === undefined) {
-            const status = Reflect.get(target, "status")
-            if (
-              status === "success" &&
-              allow(`div|${JSON.stringify(diagLastKey)}`, 5)
-            ) {
-              console.error(
-                `[BISECT-VALUE-DIVERGENCE] key=${JSON.stringify(diagLastKey)} ` +
-                  `status=${String(status)} t=${Math.round(performance.now())}ms ` +
-                  `— cache empty while the query reports data; substituted ` +
-                  `value differs from .data, so this run is NOT attributable`
-              )
-            }
-          }
-          return cached
+          // Residual cost, unchanged from the cache method: the reactive
+          // dependency is dropped too, so clause 2 of the oracle — no unrelated
+          // scenario regressed — still carries the weight.
+          return untrack(() => Reflect.get(target, "data"))
         }
         return Reflect.get(target, prop, receiver)
       },

@@ -48,6 +48,7 @@ try {
   /* diagnostic only */
 }
 
+import { untrack } from "solid-js"
 import { allow, cacheOnly, nearestBoundary } from "./boundaryId"
 
 const report = (kind: string, key: unknown, status: unknown) => {
@@ -113,7 +114,8 @@ const instrument = <T extends object>(
       if (prop === "data") {
         try {
           const key = keyOf() as readonly unknown[] | undefined
-          if (key && cacheOnly(key)) return client.getQueryData(key)
+          if (key && cacheOnly(key))
+            return untrack(() => Reflect.get(target, "data"))
         } catch {
           /* diagnostic only */
         }
