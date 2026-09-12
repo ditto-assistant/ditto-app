@@ -442,3 +442,134 @@ describe("server sync", () => {
     expect(readLocalDraft(scope({ agentID: "b" }))?.prompt).toBe("b")
   })
 })
+
+/**
+ * Hydration conflicts that the timestamp comparison alone gets wrong.
+ *
+ * Both cases were found in independent review. They are here as unit tests
+ * because neither needs a browser: they are decisions about two records.
+ */
+describe("resolveDraftHydration across two clocks", () => {
+  it("keeps a local reply target when the server's newer text has none", () => {
+    // Device A saved newer text and never had a reply target; this device has
+    // one the user just picked. Taking the newer text must not silently
+    // discard the target -- that is the reported symptom, the reply banner
+    // vanishing, which is the whole reason an empty-text draft is kept at all.
+    const resolved = resolveDraftHydration(
+      {
+        prompt: "hi",
+        updatedAt: 1000,
+        meta: { replyTo: { messageId: "500", preview: "" } },
+      },
+      { prompt: "hello world", updatedAt: 2000 }
+    )
+    expect(resolved.prompt).toBe("hello world")
+    expect(resolved.meta?.replyTo?.messageId).toBe("500")
+  })
+
+  it("keeps an unsynced tombstone over a stale server row, whatever the clocks say", () => {
+    // discardDraft writes the tombstone and then DELETEs. If the DELETE fails
+    // offline the row survives carrying a SERVER timestamp, and comparing it
+    // against the tombstone's CLIENT timestamp can put already-sent text back
+    // in the composer. An unsynced local edit is the newest thing there is.
+    const resolved = resolveDraftHydration(
+      { prompt: "", updatedAt: 1000, dirty: true },
+      { prompt: "already sent", updatedAt: 2000 }
+    )
+    expect(resolved.prompt).toBe("")
+  })
+
+  it("keeps newer local text when the two clocks disagree", () => {
+    // Same class as above, without the tombstone: a client running behind the
+    // server loses its newest edit to a row that is older in real time.
+    const resolved = resolveDraftHydration(
+      { prompt: "typed here just now", updatedAt: 1000, dirty: true },
+      { prompt: "written earlier, stamped later", updatedAt: 5000 }
+    )
+    expect(resolved.prompt).toBe("typed here just now")
+  })
+
+  it("still adopts a newer server draft when the local record has no dirty marker", () => {
+    // Regression guard, not a failing-old test: records written before the
+    // flag existed, and records already synced, must keep behaving exactly as
+    // they do today, or a genuinely newer draft from another device is lost.
+    const resolved = resolveDraftHydration(
+      { prompt: "old", updatedAt: 1000 },
+      { prompt: "newer elsewhere", updatedAt: 2000 }
+    )
+    expect(resolved.prompt).toBe("newer elsewhere")
+  })
+})
+
+/**
+ * The unsynced flag, wired rather than merely consulted.
+ *
+ * The precedence tests above hand `dirty` to `resolveDraftHydration` directly,
+ * so they prove the DECISION and nothing about the plumbing: with those alone,
+ * `saveDraft` could stop marking the mirror and `runWrite` could stop adopting
+ * the server's clock, and every test would still pass. These cover the halves
+ * that make the decision reachable in production.
+ */
+describe("server sync marks and clears the unsynced flag", () => {
+  it("marks a keystroke unsynced in the mirror", () => {
+    saveDraft(scope(), { prompt: "typed", updatedAt: 1 })
+    expect(readLocalDraft(scope())?.dirty).toBe(true)
+  })
+
+  it("adopts the server's timestamp and clears the flag once the write lands", async () => {
+    vi.useFakeTimers()
+    api.save.mockResolvedValueOnce({ ok: { updatedAt: 9_999 } })
+    saveDraft(scope(), { prompt: "typed", updatedAt: 1 })
+    // Unsynced first, or the assertion below cannot tell "cleared" from
+    // "never set" -- `toBeFalsy()` is true for both.
+    expect(readLocalDraft(scope())?.dirty).toBe(true)
+    await vi.advanceTimersByTimeAsync(350)
+    const mirrored = readLocalDraft(scope())
+    // Both sides of any later comparison are now server-stamped.
+    expect(mirrored?.updatedAt).toBe(9_999)
+    expect(mirrored?.dirty).toBeFalsy()
+    expect(mirrored?.prompt).toBe("typed")
+  })
+
+  it("leaves the draft unsynced when the write fails", async () => {
+    vi.useFakeTimers()
+    api.save.mockResolvedValueOnce({ err: new Error("offline") })
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+    saveDraft(scope(), { prompt: "written while offline", updatedAt: 1 })
+    await vi.advanceTimersByTimeAsync(350)
+    expect(readLocalDraft(scope())?.dirty).toBe(true)
+    errors.mockRestore()
+  })
+
+  it("keeps a tombstone unsynced when the DELETE fails, so text cannot resurrect", async () => {
+    vi.useFakeTimers()
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+    api.save.mockResolvedValueOnce({ ok: { updatedAt: 5_000 } })
+    saveDraft(scope(), { prompt: "sent text", updatedAt: 1 })
+    await vi.advanceTimersByTimeAsync(350)
+    api.remove.mockResolvedValueOnce({ err: new Error("offline") })
+    discardDraft(scope())
+    await vi.advanceTimersByTimeAsync(350)
+    const mirrored = readLocalDraft(scope())
+    expect(mirrored?.prompt).toBe("")
+    expect(mirrored?.dirty).toBe(true)
+    errors.mockRestore()
+  })
+
+  it("does not overwrite a keystroke that landed while the write was in flight", async () => {
+    // Regression guard rather than a detector: removing the write-back
+    // entirely also passes this. It exists because adopting the server's
+    // timestamp unconditionally would clobber text typed mid-request, which is
+    // the exact race this file exists to prevent.
+    vi.useFakeTimers()
+    api.save.mockImplementationOnce(async () => {
+      writeLocalDraft(scope(), { prompt: "newer", updatedAt: 5, dirty: true })
+      return { ok: { updatedAt: 9_999 } }
+    })
+    saveDraft(scope(), { prompt: "older", updatedAt: 1 })
+    await vi.advanceTimersByTimeAsync(350)
+    const mirrored = readLocalDraft(scope())
+    expect(mirrored?.prompt).toBe("newer")
+    expect(mirrored?.dirty).toBe(true)
+  })
+})
