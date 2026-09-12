@@ -70,10 +70,12 @@ import {
   fetchServerRoster,
   isBackendPreviewScope,
   isBackroomPreviewScope,
+  missingRequiredFeatures,
   parseRoster,
   type ProvisionOutcome,
   prScope,
   renderComment,
+  requiredPreviewFeatures,
   resolveRoster,
   type Roster,
   rosterFromPRBody,
@@ -583,6 +585,43 @@ async function provision(
   }
 }
 
+async function assertAppPreviewAccess(
+  apiURL: string,
+  idToken: string,
+  account: DerivedAccount,
+  requiredFeatures: readonly string[]
+): Promise<void> {
+  const response = await fetch(apiURL + "/api/v5/features", {
+    headers: {
+      Authorization: "Bearer " + idToken,
+      "X-Email": account.email,
+      "X-Device-ID": DEVICE_ID,
+      "X-Platform": "ci",
+    },
+    signal: AbortSignal.timeout(60_000),
+  })
+  const text = await response.text()
+  if (!response.ok) {
+    throw new Error(
+      "feature access check failed: " + response.status + " " + text
+    )
+  }
+  let payload: unknown
+  try {
+    payload = JSON.parse(text)
+  } catch {
+    throw new Error("feature access check returned invalid JSON")
+  }
+  const missing = missingRequiredFeatures(payload, requiredFeatures)
+  if (missing.length) {
+    throw new Error(
+      "account cannot enter the app; missing required feature(s): " +
+        missing.join(", ") +
+        ". Redeploy or rebase the preview backend onto current main"
+    )
+  }
+}
+
 interface GitHubComment {
   id: number
   body?: string
@@ -766,7 +805,6 @@ async function seed() {
         )
         continue
       }
-      outcome.status = "ready"
       outcome.balance = result.balance
       if (account.memories) {
         outcome.memoriesInserted = result.memoriesInserted
@@ -794,6 +832,11 @@ async function seed() {
         outcome.orgRole = result.orgRole
         outcome.orgSlug = result.orgSlug
       }
+      const requiredFeatures = requiredPreviewFeatures(scope)
+      if (requiredFeatures.length) {
+        await assertAppPreviewAccess(apiURL, idToken, account, requiredFeatures)
+      }
+      outcome.status = "ready"
       log(
         account.handle +
           ": ready as " +
