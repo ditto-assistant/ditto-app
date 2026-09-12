@@ -17294,16 +17294,22 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
 
 .v2-temporary-empty {
   display: flex;
-  max-width: 34rem;
+  width: 100%;
+  max-width: 30rem;
   flex-direction: column;
   align-self: center;
   margin: auto 0;
-  padding: 8px 0 24px;
-  gap: 14px;
+  padding: 20px 0 36px;
+  gap: 24px;
   text-align: left;
 }
 
-.v2-temporary-empty > h2 {
+.v2-temporary-empty-copy {
+  display: grid;
+  gap: 8px;
+}
+
+.v2-temporary-empty-copy > h1 {
   margin: 0;
   font-size: 22px;
   font-weight: 660;
@@ -17311,63 +17317,63 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   line-height: 1.2;
 }
 
-.v2-temporary-empty-lede {
+.v2-temporary-empty-copy > p {
   margin: 0;
   color: var(--v2-muted);
   font-size: 14px;
   line-height: 1.55;
 }
 
-.v2-temporary-facts {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  gap: 8px;
-  list-style: none;
-}
-
-.v2-temporary-facts > li {
-  display: grid;
-  padding: 12px 14px;
-  border: 1px solid var(--v2-hairline, transparent);
-  border-radius: 14px;
-  background: var(--v2-raised);
-  gap: 3px;
-}
-
-.v2-temporary-facts strong {
-  font-size: 14px;
-  font-weight: 620;
-}
-
-.v2-temporary-facts small {
-  color: var(--v2-muted);
-  font-size: 13px;
-  line-height: 1.45;
-}
-
 .v2-temporary-starters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  gap: 0;
+}
+
+.v2-temporary-starters-label {
+  margin: 0 0 6px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-weight: 620;
+  letter-spacing: 0.01em;
 }
 
 .v2-temporary-starter {
-  min-height: 34px;
-  padding: 0 12px;
-  border: 1px solid var(--v2-hairline, transparent);
-  border-radius: 999px;
+  display: grid;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  padding: 0 4px;
+  border: 0;
+  border-bottom: 1px solid var(--v2-hairline, transparent);
+  border-radius: 8px;
   background: transparent;
   color: var(--v2-ink);
   cursor: pointer;
   font-size: 13px;
   font-weight: 560;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) auto;
   text-align: left;
+}
+
+.v2-temporary-starter:last-child {
+  border-bottom-color: transparent;
+}
+
+.v2-temporary-starter .v2-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--v2-muted);
 }
 
 .v2-temporary-starter:hover,
 .v2-temporary-starter:focus-visible {
   background: var(--v2-raised);
+}
+
+.v2-temporary-starter:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring);
 }
 
 .v2-temporary-messages {
