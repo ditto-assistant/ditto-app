@@ -509,9 +509,16 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
             icon="folder"
             kind="DIR"
             title={folder.name}
-            detail={`${agentLabel(folder.agentIds)} · ${folder.fileCount} ${
-              folder.fileCount === 1 ? "file" : "files"
-            }`}
+            // `fileCount` and `agentIds` are derived from the rows LOADED SO
+            // FAR, not from a server total — the feed deliberately returns no
+            // total, because a cross-agent COUNT cannot use the ordered index
+            // as a range and would cost more than the page itself. So while
+            // more pages remain the figure is a floor, and it is rendered as
+            // `50+` rather than as a total it is not. Review finding: read
+            // unqualified it looks like a total and understates.
+            detail={`${agentLabel(folder.agentIds)} · ${folder.fileCount}${
+              directory.hasMoreFiles() ? "+" : ""
+            } ${folder.fileCount === 1 && !directory.hasMoreFiles() ? "file" : "files"}`}
             label={`${isExpanded(folder.path) ? "Collapse" : "Expand"} ${folder.path}`}
             onClick={() => toggleFolder(folder.path)}
           />
