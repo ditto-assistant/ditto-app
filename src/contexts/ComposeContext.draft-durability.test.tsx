@@ -172,6 +172,26 @@ describe("Ditto composer draft durability", () => {
     expect(compose().message()).not.toContain("an hour ago")
   })
 
+  it("ignores a clock-skewed server draft while the user is typing", async () => {
+    // `updatedAt` comes from the SERVER clock and the local mirror from
+    // Date.now(), so skew can make a stale server copy look newer. The
+    // userHasTyped guard is what stops that from clearing live text — this
+    // pins it, because the merge rule alone would hand the win to the server.
+    const { compose } = mountComposer()
+    compose().setMessage("what I am typing right now")
+    server = {
+      isPending: false,
+      data: {
+        prompt: "a stale draft from another device",
+        updatedAt: Date.now() + 60_000,
+      },
+    }
+    await waitFor(() =>
+      expect(compose().message()).toBe("what I am typing right now")
+    )
+    expect(compose().message()).not.toContain("stale")
+  })
+
   it("keeps the root and a thread reply in separate drafts", async () => {
     const [thread, setThread] = createSignal<string | null>(null)
     activeThread = thread

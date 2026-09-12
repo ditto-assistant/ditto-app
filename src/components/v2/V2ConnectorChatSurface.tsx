@@ -62,6 +62,13 @@ import {
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
 import { useComposerCamera } from "@/components/composer/useComposerCamera"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
+import { hasRestorableMeta } from "@/lib/composerDrafts"
+import {
+  captureConnectorScrollAnchor,
+  connectorScrollAnchor,
+  rememberConnectorScrollAnchor,
+  restoreConnectorScrollAnchor,
+} from "@/components/v2/v2ConnectorScrollMemory"
 import type { DraftAttachmentRef, DraftMeta } from "@/lib/composerDrafts"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
@@ -133,6 +140,33 @@ const PLATFORM_LABEL: Record<string, string> = {
 
 /** Reader counts as "at the bottom" (stay pinned) within this many px. */
 const PIN_THRESHOLD_PX = 48
+/**
+ * How many frames the mid-history anchor restore may wait for its row.
+ *
+ * A remount renders an empty transcript first and the rows land a frame or
+ * two later; the container settles a few frames after that. Bounded on
+ * purpose — when it runs out, the reader keeps the newest message rather than
+ * the surface waiting indefinitely for a row that may never load.
+ */
+const ANCHOR_RESTORE_FRAMES = 30
+
+/** Within this many px of 0, a scroll position counts as "at the top". */
+const TOP_RESET_TOLERANCE_PX = 2
+
+/**
+ * How long after the reader's last gesture a top position is taken as theirs.
+ * Also the cooldown between unconsented-reset recoveries.
+ */
+const USER_SCROLL_GRACE_MS = 700
+
+/** Reader gestures that can scroll this container. */
+const USER_SCROLL_EVENTS = [
+  "wheel",
+  "touchstart",
+  "touchmove",
+  "pointerdown",
+  "keydown",
+] as const
 
 /** How long a send keeps the view glued to the bottom while media lays out. */
 const SEND_FOLLOW_MS = 2000
@@ -1234,6 +1268,27 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // navigation or a service-worker activation. It used to be a bare signal,
   // which meant every one of those threw the text away.
   const [draft, setDraftSignal] = createSignal("")
+  /**
+   * Monotonic revision of what the USER has composed here.
+   *
+   * Advanced only from user-event handlers -- typing, attaching, removing,
+   * choosing or dismissing a reply target, completing a mention. Deliberately
+   * NOT from `setDraft` or from an effect over derived state: the surface
+   * calls those during a send's own cleanup and during hydration, and a send
+   * that advances the revision itself can never own its own completion (which
+   * is exactly how this broke the confirmed-send tests twice).
+   *
+   * Value equality is not ownership. A send captures the revision it was
+   * launched from, and its completion may only clear the composer if the
+   * revision is unchanged — otherwise "send ok, then retype ok while it is in
+   * flight" clears the second `ok`, because the strings match. A snapshot of
+   * the composer's contents cannot distinguish those two either; only a
+   * counter can.
+   */
+  const [composerRevision, setComposerRevision] = createSignal(0)
+  const bumpComposerRevision = (): void => {
+    setComposerRevision((current) => current + 1)
+  }
   const setDraft = (next: string | ((current: string) => string)): void => {
     const value = typeof next === "function" ? next(draft()) : next
     setDraftSignal(value)
@@ -1301,6 +1356,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   })
   /** Identity of the draft last applied, so each is restored at most once. */
   let lastAppliedDraft: string | null = null
+  /**
+   * The composer revision the in-flight send was launched from.
+   *
+   * One value rather than a per-send map on purpose: the surface refuses a new
+   * thread send while `thread.isSending()`, so sends do not overlap, and the
+   * launch site never sees the `actionId` the hook generates — so there is
+   * nothing to key a map by from here.
+   */
+  let revisionAtLastSend: number | null = null
   /** A restored reply target whose message has not been fetched yet. */
   let pendingReplyToMessageId = ""
 
@@ -1347,11 +1411,16 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    */
   const persistDraft = (text: string): void => {
     if (editing()) return
-    if (text === "") {
+    const meta = draftMeta()
+    // An empty composer is only truly empty if there is nothing to come back
+    // to. A chosen reply target is content the user selected, and losing that
+    // banner is a visible loss on its own — so discard only when the text AND
+    // the restorable metadata are both gone.
+    if (text === "" && !hasRestorableMeta(meta)) {
       composerDraft.discard()
       return
     }
-    composerDraft.save(text, draftMeta())
+    composerDraft.save(text, meta)
   }
 
   // Attachment, reply and mention changes belong to the stored draft too, but
@@ -1366,9 +1435,22 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         mode(),
       ],
       () => {
+        if (editing()) return
         const text = draft()
-        if (text === "" || editing()) return
-        composerDraft.save(text, draftMeta())
+        const meta = draftMeta()
+        // Persist a reply target even with an empty textarea: picking a
+        // message to answer must survive a remount by itself.
+        //
+        // And DISCARD — never merely skip — once nothing restorable is left.
+        // Returning early here left the previously saved record in place, so
+        // dismissing the reply banner did not stick: the next remount restored
+        // the target the user had just cancelled. Explicit dismissal is a
+        // decision and has to win.
+        if (text === "" && !hasRestorableMeta(meta)) {
+          composerDraft.discard()
+          return
+        }
+        composerDraft.save(text, meta)
       },
       { defer: true }
     )
@@ -1393,6 +1475,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     setThreadRetry(null)
     setDiscordPermissionError(false)
     setRestoredAttachments([])
+    anchorRestorePending = connectorScrollAnchor(id) !== undefined
     if (fieldRef) fieldRef.style.height = ""
   }
 
@@ -1418,13 +1501,19 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     untrack(() => {
       if (editing()) return
       if (draft() !== "" && draft() !== resolved.prompt) return
-      if (draft() === resolved.prompt) return
-      setDraftSignal(resolved.prompt)
       const meta = resolved.meta
+      // A reply-only draft restores nothing into the textarea, so the
+      // text-equality shortcut must not skip its metadata.
+      if (draft() === resolved.prompt && !hasRestorableMeta(meta)) return
+      setDraftSignal(resolved.prompt)
       if (meta?.composerMode) {
         // Restore the mode BEFORE anything can send: a private Ditto question
         // must not come back in the composer that posts to the conversation.
-        composerModeChoices.set(props.session.id, meta.composerMode)
+        //
+        // Only this surface's own signal, NOT `composerModeChoices`. That map
+        // remembers an explicit toggle for the app session; writing a restored
+        // draft's mode into it would outlive the draft itself, so clearing
+        // drafts would no longer return the composer to its default.
         setChosenMode(meta.composerMode)
       }
       if (meta?.mentions?.length) setMentions([...meta.mentions])
@@ -1507,10 +1596,23 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     onSendError: restoreThreadDraftAfterSendError,
     onSendSuccess: (sent) => {
       if (sent.sessionID !== props.session.id) return
-      if (draft().trim() === sent.text) setDraft("")
+      const launchedFrom = revisionAtLastSend
+      revisionAtLastSend = null
+      // The files this send CONSUMED always come out of the tray, whoever owns
+      // the composer now: they were delivered, and leaving them would have the
+      // user send them twice. Identity-based, so a newly staged file stays.
       setFiles((current) =>
         current.filter((file) => !sent.files.includes(file))
       )
+      // Everything else is the composer's CURRENT intent, and is cleared only
+      // if the composer has not moved on since this send was launched.
+      // Ownership, not value equality: "send ok, then retype ok while it is in
+      // flight" produces matching strings, so string equality would clear the
+      // second one. A snapshot of the contents cannot tell them apart either.
+      const stillOwned =
+        launchedFrom === null || launchedFrom === composerRevision()
+      if (!stillOwned) return
+      if (draft().trim() === sent.text) setDraft("")
       if (replyTo()?.messageId === sent.replyToMessageId) setReplyTo(null)
       setMentions((current) =>
         current.filter(
@@ -1611,6 +1713,135 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const isAtBottom = (el: HTMLElement): boolean =>
     el.scrollHeight - el.scrollTop - el.clientHeight <= PIN_THRESHOLD_PX
 
+  /**
+   * When the reader last did something that could scroll this container.
+   *
+   * Needed to tell an unconsented reset apart from a deliberate move. NOTE the
+   * shared `installScrollResetGuard` is deliberately NOT used here: it assumes
+   * the top is never a resting place, and it re-probes on every subtree
+   * mutation. Both hold for the Ditto feed and neither holds for a paged
+   * connector transcript, where the top of the loaded page is exactly where
+   * `loadOlder` leaves you and the rows mutate constantly (polling, reactions,
+   * typing notices). Wired up here it fought the surface's own programmatic
+   * scrolls: the reaction picker never became stable because a restore probe
+   * was rewriting scrollTop behind it, which is what
+   * v2-connector-message-parity caught.
+   */
+  let lastUserScrollIntentAt = Number.NEGATIVE_INFINITY
+  const noteUserScrollIntent = (): void => {
+    lastUserScrollIntentAt = Date.now()
+  }
+  /** Suppresses one restore after a scroll this surface performed on purpose. */
+  const declareIntentionalScroll = (): void => {
+    lastUserScrollIntentAt = Date.now()
+  }
+  let lastUnconsentedRecoveryAt = 0
+
+  /**
+   * Handles a scroll that landed at the very top without the reader asking.
+   *
+   * This is the measured cause of the reported "view jumps to the top":
+   * browser/OS scroll restoration or a content-height collapse forces
+   * scrollTop to 0, and because this surface's pin flag comes straight off the
+   * raw scroll event the reset ALSO cleared `pinned`, disabling the
+   * auto-follow that would otherwise have recovered. The reader was left at
+   * the top of the transcript for every one of the next 90 frames.
+   *
+   * Returns true when it put them back, so the caller does not then record the
+   * top as the reader's own position.
+   */
+  const recoverFromUnconsentedReset = (el: HTMLElement): boolean => {
+    if (el.scrollTop > TOP_RESET_TOLERANCE_PX) return false
+    if (Date.now() - lastUserScrollIntentAt <= USER_SCROLL_GRACE_MS)
+      return false
+    const anchor = connectorScrollAnchor(props.session.id)
+    if (!anchor) return false
+    // One recovery per burst: a reset that repeats every frame must not turn
+    // into a fight that never settles.
+    if (Date.now() - lastUnconsentedRecoveryAt < USER_SCROLL_GRACE_MS) {
+      return false
+    }
+    if (!restoreConnectorScrollAnchor(el, anchor)) return false
+    lastUnconsentedRecoveryAt = Date.now()
+    return true
+  }
+
+  /**
+   * Records where the reader is, so a remount can put them back.
+   *
+   * Returning to the bottom forgets the anchor: at that point "newest
+   * message" IS where they want to be, and a stale anchor would fight the
+   * cold-open behaviour on the next open.
+   */
+  const rememberReaderAnchor = (): void => {
+    if (!scrollRef) return
+    // While a restore is still owed, the scroller's position is OURS, not the
+    // reader's: a remount lands at the bottom and the cold-open follow keeps
+    // it there. Recording that would delete the very anchor we are about to
+    // put them back on — measured: the retry found nothing to restore because
+    // the automatic bottoming had already cleared it.
+    if (anchorRestorePending) return
+    rememberConnectorScrollAnchor(
+      props.session.id,
+      captureConnectorScrollAnchor(scrollRef, PIN_THRESHOLD_PX)
+    )
+  }
+
+  let anchorRestorePending =
+    connectorScrollAnchor(props.session.id) !== undefined
+  let anchorRestoreFramesLeft = 0
+  let anchorRestoreScheduled = false
+
+  /**
+   * Tries to restore the reader's anchor over the next few frames.
+   *
+   * A remount arrives with an empty transcript: the rows appear one or two
+   * frames later, and the scroll container reaches its final height later
+   * still, so there is nothing to measure against at mount. This is bounded
+   * (a fixed frame budget, cancelled the moment it succeeds) rather than a
+   * wait on a timer — the same shape the scroll-reset guard uses for its own
+   * restore window.
+   */
+  const scheduleAnchorRestore = (): void => {
+    if (!anchorRestorePending) return
+    anchorRestoreFramesLeft = ANCHOR_RESTORE_FRAMES
+    if (anchorRestoreScheduled) return
+    anchorRestoreScheduled = true
+    const step = () => {
+      anchorRestoreScheduled = false
+      if (!anchorRestorePending) return
+      if (restoreReaderAnchor()) {
+        anchorRestorePending = false
+        return
+      }
+      if (anchorRestoreFramesLeft <= 0) {
+        // The anchor row never arrived — the transcript has not paged back
+        // that far. Stop owing a restore so the reader's own scrolling is
+        // recorded again instead of being ignored forever.
+        anchorRestorePending = false
+        return
+      }
+      anchorRestoreFramesLeft -= 1
+      anchorRestoreScheduled = true
+      requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  }
+
+  /**
+   * Puts a returning mid-history reader back where they were, if we know.
+   * Returns false when there is nothing to restore, so the caller falls back
+   * to the bottom instead of guessing.
+   */
+  const restoreReaderAnchor = (): boolean => {
+    if (!scrollRef) return false
+    const anchor = connectorScrollAnchor(props.session.id)
+    if (!anchor) return false
+    if (!restoreConnectorScrollAnchor(scrollRef, anchor)) return false
+    setPinned(isAtBottom(scrollRef))
+    return true
+  }
+
   const scrollToBottom = (): void => {
     if (!scrollRef) return
     scrollRef.scrollTop = scrollRef.scrollHeight
@@ -1662,14 +1893,39 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   onCleanup(cancelTyping)
 
   onMount(() => {
+    // A reader who was part-way up this conversation goes back there; a
+    // first-time or caught-up reader lands on the newest message. Restoring
+    // BEFORE the observer below is installed is what stops the restore from
+    // being immediately overwritten by the cold-open follow.
+    // Land on the newest message first, so a reader with no remembered place
+    // (or one whose anchor has scrolled out of the loaded history) gets the
+    // cold-open behaviour. The bounded restore below moves them back if we do
+    // know where they were.
     scrollToBottom()
+    scheduleAnchorRestore()
+
+    if (!scrollRef) return
+
+    // Note the reader's own scroll gestures, so an unconsented reset can be
+    // told apart from a deliberate move to the top of the loaded history.
+    for (const name of USER_SCROLL_EVENTS) {
+      scrollRef.addEventListener(name, noteUserScrollIntent, { passive: true })
+    }
+    onCleanup(() => {
+      for (const name of USER_SCROLL_EVENTS) {
+        scrollRef?.removeEventListener(name, noteUserScrollIntent)
+      }
+    })
+
     // The container reaches its final size a few frames after mount (surface
     // transition, fonts, the mobile drawer settling), and content height grows
     // as bubbles lay out. While the reader is pinned, follow every size change
     // to the bottom — this is what makes the cold open land on the newest
-    // message on every viewport.
-    if (typeof ResizeObserver === "undefined" || !scrollRef) return
+    // message on every viewport. A restored mid-history anchor is NOT pinned,
+    // so it is left alone.
+    if (typeof ResizeObserver === "undefined") return
     const observer = new ResizeObserver(() => {
+      if (anchorRestorePending) return
       if (!pinned() && Date.now() > followSendUntil) return
       setPinned(true)
       scrollToBottom()
@@ -1679,6 +1935,19 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (stream) observer.observe(stream)
     onCleanup(() => observer.disconnect())
   })
+
+  // A remount arrives with an empty transcript and fills in a frame or two
+  // later, so the anchor row often does not exist yet at mount. Retry once the
+  // rows are actually there — bounded to the first successful restore, and
+  // only while the reader is not pinned, so it never fights the stream.
+  createEffect(
+    on(
+      () => items().length,
+      (count) => {
+        if (count > 0) scheduleAnchorRestore()
+      }
+    )
+  )
 
   // Auto-scroll on new messages only while the reader is pinned to the bottom;
   // a reader who scrolled up keeps their place. NOT deferred: the initial run
@@ -1696,7 +1965,18 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         return items().length * 100_000 + (pending?.response.length ?? 0)
       },
       () => {
-        if (pinned()) requestAnimationFrame(scrollToBottom)
+        if (!pinned()) return
+        // Re-check INSIDE the frame. `pinned` can change between scheduling
+        // and running — a mid-history anchor restore lands in a rAF of its
+        // own, and this callback, queued a moment earlier while the fresh
+        // surface still counted as pinned, used to run afterwards and drag
+        // the reader straight back to the newest message. Measured in the
+        // simulator: the restore reported success at scrollTop 540 and the
+        // reader was at 1542 by the next read.
+        requestAnimationFrame(() => {
+          if (!pinned() || anchorRestorePending) return
+          scrollToBottom()
+        })
       }
     )
   )
@@ -1707,6 +1987,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // Preserve the reader's anchor while the older page prepends: keep the
     // distance from the BOTTOM constant across the height change.
     const fromBottom = el.scrollHeight - el.scrollTop
+    // Paging back puts the reader at the top of the newly prepended page.
+    declareIntentionalScroll()
     void thread.fetchOlder().then(() => {
       requestAnimationFrame(() => {
         el.scrollTop = el.scrollHeight - fromBottom
@@ -1759,6 +2041,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * asking Ditto about a chat.
    */
   const attachFiles = (incoming: readonly File[]): void => {
+    bumpComposerRevision()
     if (incoming.length === 0) return
     if (mode() === "thread" && !composer().enabled) {
       toast.error(composer().hint)
@@ -1781,6 +2064,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const removeFile = (index: number): void => {
+    bumpComposerRevision()
     setFiles((current) => current.filter((_, position) => position !== index))
     fieldRef?.focus()
   }
@@ -1812,6 +2096,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // ------------------------------------------------------- message actions
 
   const jumpToMessage = (messageID: string): void => {
+    // Jumping to an early reply legitimately lands at the top of the loaded
+    // page; it must not read as an unconsented reset.
+    declareIntentionalScroll()
     const row = scrollRef?.querySelector(
       `[data-message-id="${CSS.escape(messageID)}"]`
     )
@@ -1824,6 +2111,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const beginReply = (message: ConnectorMessage): void => {
+    bumpComposerRevision()
     setEditing(null)
     setReplyTo(message)
     chooseMode("thread")
@@ -1884,6 +2172,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const completeMention = (participant: ConnectorParticipant): void => {
     const active = activeMention()
     if (!active) return
+    bumpComposerRevision()
     const inserted = applyConnectorMention(draft(), active, participant)
     setDraft(inserted.draft)
     setMentions((current) => [...current, inserted.mention])
@@ -1971,6 +2260,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         JSON.stringify(retry.mentions) === JSON.stringify(sentMentions)
           ? retry.actionId
           : undefined
+      revisionAtLastSend = composerRevision()
       thread.send(text, {
         files: attached,
         retryActionId,
@@ -1984,6 +2274,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     cancelTyping()
     if (fieldRef) fieldRef.style.height = ""
     setPinned(true)
+    // Sending puts the reader back at the newest message on purpose, so any
+    // remembered mid-history anchor is stale.
+    rememberConnectorScrollAnchor(props.session.id, null)
+    anchorRestorePending = false
     // Media settles late; hold the bottom while it does.
     followSendUntil = Date.now() + SEND_FOLLOW_MS
     requestAnimationFrame(scrollToBottom)
@@ -2025,7 +2319,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       <div
         ref={setScrollRef}
         class="v2-connector-chat-scroll"
-        onScroll={(event) => setPinned(isAtBottom(event.currentTarget))}
+        onScroll={(event) => {
+          const el = event.currentTarget
+          if (recoverFromUnconsentedReset(el)) {
+            setPinned(isAtBottom(el))
+            return
+          }
+          setPinned(isAtBottom(el))
+          rememberReaderAnchor()
+        }}
         tabindex="0"
         aria-label={t(msg("Message history"))}
       >
@@ -2282,6 +2584,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 type="button"
                 class="v2-connector-compose-context-cancel"
                 onClick={() => {
+                  bumpComposerRevision()
                   if (editing()) cancelEdit()
                   setReplyTo(null)
                   fieldRef?.focus()
@@ -2471,6 +2774,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 }
                 value={draft()}
                 onInput={(event) => {
+                  // The ONLY signal of user intent for the text. Bumped here
+                  // rather than in setDraft, because the surface itself calls
+                  // setDraft during a send's own cleanup and a send must be
+                  // able to own its own completion.
+                  bumpComposerRevision()
                   const next = event.currentTarget.value
                   const retry = threadRetry()
                   // The retry key belongs only to the exact restored message.
