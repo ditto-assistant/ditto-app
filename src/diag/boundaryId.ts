@@ -143,18 +143,47 @@ export function cacheOnly(key: unknown): boolean {
   return (CACHE_ONLY as readonly string[]).includes(head)
 }
 
-/** ROUTE 2 scope — Group A's ten keys, the set step 6 localized to. */
+/**
+ * ROUTE 2 — NEGATIVE CONTROL. Never run before, and it should have been.
+ *
+ * Scope is step 2's twelve company-scoped keys: the group that was tested with
+ * `untrack` and did NOT fix the scenario (3 in-window evictions, eliminated).
+ * All twelve are useDittoQuery-owned, so route 2 genuinely reaches them.
+ *
+ * The question this answers is whether the MIRROR ITSELF fixes the scenario,
+ * independently of which keys it covers. Route 2 does not only remove
+ * registration: the mirror is seeded by an untracked read and then fed by a
+ * createEffect, whose body runs in the effects queue AFTER render effects. So
+ * a mirrored read can deliver its value a beat later than a direct read would,
+ * and if that shift is enough to move a read out of the window where a reset
+ * has cleared data, the scenario would pass for a reason that has nothing to
+ * do with registration.
+ *
+ *   RED (expected)  -> the mirror is inert on irrelevant keys, so every green
+ *                      in the route-2 descent was caused by the keys it
+ *                      covered. #2697, #2701 and the LOO pass stand.
+ *   GREEN           -> the instrument fixes the scenario by itself. Every
+ *                      route-2 green collapses, including #2697's validity
+ *                      check, and the localization has to be redone on an
+ *                      instrument that holds timing constant.
+ *
+ * This is the control that the all-three-LOO-green outcome would otherwise be
+ * unable to distinguish from a real result: if no single key registers yet
+ * mirroring three of them fixes the failure, the mirror is the cause.
+ */
 export const MIRROR_KEYS: readonly string[] = [
-  "accessibleKnowledgeGraphs",
-  "accessibleKnowledgeGraphAlias",
-  "features",
-  "agent-artifacts",
-  "chatQueue",
-  "chatAgents",
-  "chat-sidebar-connections",
-  "threadCompactions",
-  "notifications",
-  "llmModel",
+  "companies",
+  "companyMembers",
+  "companyDomains",
+  "companyMetrics",
+  "companyInvitations",
+  "companyJoinOptions",
+  "companyInviteLinks",
+  "companyMCPConnectionRequests",
+  "companyCredits",
+  "companyUsage",
+  "companyLifecycle",
+  "entitlements",
 ]
 
 export function mirrorKey(key: unknown): boolean {
