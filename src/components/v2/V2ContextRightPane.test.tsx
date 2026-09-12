@@ -19,6 +19,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/components/v2/V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({
+    hasMoreFiles: () => false,
+    loadingMoreFiles: () => false,
+    loadMoreFiles: () => {},
     previewTarget: () => mocks.previewTarget,
     showList: mocks.showList,
     noteOpenedArtifact: vi.fn(),
