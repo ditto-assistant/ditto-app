@@ -121,6 +121,9 @@ vi.mock("@/components/v2/V2CreateSheet", () => ({
 
 vi.mock("@/components/v2/V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({
+    hasMoreFiles: () => false,
+    loadingMoreFiles: () => false,
+    loadMoreFiles: () => {},
     previewTarget: () => mocks.previewTarget,
     showList: mocks.closeFilePreview,
     noteOpenedArtifact: vi.fn(),

@@ -7016,6 +7016,35 @@ button.v2-search-result {
   color: var(--v2-warning, oklch(75% 0.12 78));
 }
 
+/*
+ * The Files feed is keyset-paginated, so this button is the ONLY way to reach
+ * page two. Styled to match .v2-memory-load-more rather than shipping a
+ * default UA button inside the V2 surface.
+ */
+.v2-file-load-more {
+  display: block;
+  min-width: 112px;
+  min-height: 44px;
+  margin: 8px auto 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--v2-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.v2-file-load-more:hover,
+.v2-file-load-more:focus-visible {
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.v2-file-load-more:disabled {
+  cursor: progress;
+  opacity: 0.55;
+}
+
 .v2-memory-load-more {
   display: block;
   min-width: 112px;

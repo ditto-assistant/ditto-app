@@ -989,6 +989,24 @@ vi.mock("@tanstack/solid-query", () => ({
         refetch: mockChatQueueRefetch,
       }
     }
+    // The @mention catalog is a plain useQuery returning an ARRAY now (it used
+    // to be an infinite query drained page by page), so it needs its own
+    // branch — the generic fallback below returns an object.
+    if (
+      Array.isArray(key) &&
+      key[0] === "agent-artifacts" &&
+      key[1] === "mentions"
+    ) {
+      return {
+        data: mockMentionFileItems,
+        isLoading: false,
+        isPending: false,
+        isFetching: false,
+        isError: false,
+        status: "success",
+        refetch: vi.fn(),
+      }
+    }
     return {
       data: { isStreaming: false },
       isLoading: false,

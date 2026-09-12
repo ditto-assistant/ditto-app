@@ -20,7 +20,7 @@ import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import type { V2FileCategory } from "@/components/v2/v2FilesState"
 import V2FileRowMenu from "@/components/v2/V2FileRowMenu"
 import { useThreads } from "@/hooks/useThreads"
-import { useT } from "@/i18n"
+import { msg, useT } from "@/i18n"
 import {
   artifactExtension,
   isAudioArtifact,
@@ -429,8 +429,14 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
     }
     return names
   })
-  const agentLabel = (agentIds: string[]): string => {
+  const agentLabel = (agentIds: string[], more = false): string => {
     if (agentIds.length === 0) return "Main Agent"
+    // `agentIds` is accumulated from the rows loaded so far, exactly like
+    // `fileCount`, so while pages remain it is a floor. Naming one or two
+    // agents would assert a completeness the feed cannot support — a third may
+    // sit behind the cursor — so fall back to the marked count form rather than
+    // floor-marking only half of "5 agents · 50+ files".
+    if (more) return `${agentIds.length}+ agents`
     if (agentIds.length > 2) return `${agentIds.length} agents`
     const names = agentIds.map(
       (agentId) => agentNames().get(agentId) ?? "Main Agent"
@@ -509,9 +515,16 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
             icon="folder"
             kind="DIR"
             title={folder.name}
-            detail={`${agentLabel(folder.agentIds)} · ${folder.fileCount} ${
-              folder.fileCount === 1 ? "file" : "files"
-            }`}
+            // `fileCount` and `agentIds` are derived from the rows LOADED SO
+            // FAR, not from a server total — the feed deliberately returns no
+            // total, because a cross-agent COUNT cannot use the ordered index
+            // as a range and would cost more than the page itself. So while
+            // more pages remain the figure is a floor, and it is rendered as
+            // `50+` rather than as a total it is not. Review finding: read
+            // unqualified it looks like a total and understates.
+            detail={`${agentLabel(folder.agentIds, directory.hasMoreFiles())} · ${folder.fileCount}${
+              directory.hasMoreFiles() ? "+" : ""
+            } ${folder.fileCount === 1 && !directory.hasMoreFiles() ? "file" : "files"}`}
             label={`${isExpanded(folder.path) ? "Collapse" : "Expand"} ${folder.path}`}
             onClick={() => toggleFolder(folder.path)}
           />
@@ -629,6 +642,25 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
           </Show>
         </Match>
       </Switch>
+      {/*
+        Explicit paging. The feed is keyset-paginated, so without this only the
+        first page is ever reachable — an account with more files than one page
+        would silently lose the rest.
+      */}
+      <Show
+        when={directory.category() !== "projects" && directory.hasMoreFiles()}
+      >
+        <button
+          type="button"
+          class="v2-file-load-more"
+          disabled={directory.loadingMoreFiles()}
+          onClick={() => directory.loadMoreFiles()}
+        >
+          {directory.loadingMoreFiles()
+            ? t(msg("Loading…"))
+            : t(msg("Load more files"))}
+        </button>
+      </Show>
       <Show when={directory.projectError()}>
         <div class={`${stateClass()} is-error`} role="alert">
           {directory.projectError()}

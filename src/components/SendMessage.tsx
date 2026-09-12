@@ -156,7 +156,7 @@ import { useReadAloud } from "@/hooks/useReadAloud"
 import { useUser } from "@/hooks/useUser"
 import {
   agentArtifactKeys,
-  useAgentArtifactsInfinite,
+  useAgentMentionArtifacts,
 } from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
@@ -1365,25 +1365,20 @@ export default function SendMessage(props: SendMessageProps) {
     ComposerContextMention[]
   >([])
   const [composerScrollTop, setComposerScrollTop] = createSignal(0)
-  const mentionFiles = useAgentArtifactsInfinite(
+  // The mention catalog is ONE narrow request, not the agent's whole corpus
+  // paged to exhaustion. Bookmarks/memories are excluded server-side.
+  const mentionFiles = useAgentMentionArtifacts(
     () => activeThreadId() ?? MAIN_SESSION_ID,
-    () => ({ compact: true }),
-    () => 100,
-    { enabled: () => mentionActive() && !pendingAgentThread() }
-  )
-  // Fetch the catalog once into the existing scoped cache, never per keystroke.
-  createEffect(() => {
-    if (
-      mentionActive() &&
-      !pendingAgentThread() &&
-      mentionFiles.status === "success" &&
-      mentionFiles.hasNextPage &&
-      !mentionFiles.isFetching &&
-      !mentionFiles.isFetchNextPageError
-    ) {
-      void mentionFiles.fetchNextPage()
+    {
+      enabled: () => mentionActive() && !pendingAgentThread(),
+      // The typed term goes to the server, so a file older than the newest
+      // page is still findable. The client-side fuzzy rank still runs over
+      // whatever comes back, which is what keeps typing responsive.
+      query: () => mentionQuery(),
     }
-  })
+  )
+  // No paging effect: the mention catalog is a single bounded request now,
+  // so there is nothing to drain.
   const githubRepos = useGitHubRepos({ enabled: mentionActive })
   const githubStatus = useGitHubStatus({ enabled: mentionActive })
   const googleStatus = useGoogleStatus({ enabled: mentionActive })
@@ -1535,26 +1530,19 @@ export default function SendMessage(props: SendMessageProps) {
     const files: MentionOption[] =
       mentionFiles.status !== "success" || pendingAgentThread()
         ? []
-        : mentionFiles.data.pages
-            .flatMap((page) => page.items)
-            .filter(
-              (file) =>
-                file.artifactType !== "bookmark" &&
-                file.artifactType !== "memory"
-            )
-            .map((file) => {
-              const token = artifactMentionToken(file.path, file.id)
-              return {
-                key: `artifact:${file.id}`,
-                kind: "artifact",
-                label: file.title || file.path,
-                displayLabel: file.path,
-                detail: file.path,
-                token,
-                trailing: file.fileType,
-                contextMention: { type: "artifact", id: file.id, token },
-              }
-            })
+        : mentionFiles.data.map((file) => {
+            const token = artifactMentionToken(file.path, file.id)
+            return {
+              key: `artifact:${file.id}`,
+              kind: "artifact",
+              label: file.title || file.path,
+              displayLabel: file.path,
+              detail: file.path,
+              token,
+              trailing: file.fileType,
+              contextMention: { type: "artifact", id: file.id, token },
+            }
+          })
     retainedMentionScope = scope
     retainedMentionItems = [...files, ...apps, ...servers, ...repos]
     return retainedMentionItems
@@ -6215,9 +6203,7 @@ export default function SendMessage(props: SendMessageProps) {
                       composioApps.isPending ||
                       mentionFiles.isFetching
                     }
-                    filesError={
-                      mentionFiles.isError || mentionFiles.isFetchNextPageError
-                    }
+                    filesError={mentionFiles.isError}
                     onRetryFiles={() => {
                       void mentionFiles.refetch()
                     }}
