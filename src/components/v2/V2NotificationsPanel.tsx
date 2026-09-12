@@ -30,6 +30,7 @@ import {
   v2NotificationsPopoverOpen,
   v2UnreadNotificationCount,
 } from "@/components/v2/v2Notifications"
+import { applyUpdate } from "@/lib/updateService"
 import { dismissV2Notification } from "@/hooks/useNotificationInbox"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { requestAgentTasks, requestThread } from "@/hooks/useHomeScreen"
@@ -105,6 +106,12 @@ export const V2NotificationList: Component<{
     // Reading a row IS acknowledging it — for a server-backed entry this also
     // POSTs the durable read, so the badge clears on every device, not just here.
     markV2NotificationSeen(entry.id)
+    if (entry.action === "apply_update") {
+      // Consent, given here rather than in the toast. applyUpdate() flushes
+      // composer drafts before it activates the waiting worker.
+      applyUpdate()
+      return
+    }
     if (entry.cardUI) {
       // Resolve uiId → the card's CURRENT deck id at tap time. Message ids
       // churn (optimistic → streamed → persisted), so a deck id captured at

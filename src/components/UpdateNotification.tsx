@@ -9,6 +9,7 @@ import {
   UPDATE_ERROR,
   UPDATE_READY,
 } from "@/lib/updateService"
+import { upsertV2Notification } from "@/components/v2/v2Notifications"
 import { cn } from "@/lib/utils"
 import { UpdateServiceState } from "@/types/common"
 
@@ -25,6 +26,21 @@ const UpdateNotification = () => {
     const handleUpdateReady = (event: CustomEvent<UpdateServiceState>) => {
       setUpdateState(event.detail)
       setVisible(true)
+      // Also publish it to the notification center, so "Later" hides the
+      // prompt without hiding the update: the row stays in the bell until the
+      // user takes it. Same entry id every time, so repeated checks for the
+      // same waiting worker do not stack up rows.
+      upsertV2Notification({
+        id: `app-update:${event.detail.currentVersion ?? "pending"}`,
+        kind: "system",
+        title: t(msg("Update available")),
+        body: t(
+          msg("Tap to restart Ditto on the new version. Drafts are kept.")
+        ),
+        timestamp: Date.now(),
+        action: "apply_update",
+        severity: "info",
+      })
     }
 
     const handleUpdateError = (

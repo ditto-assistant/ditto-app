@@ -6,7 +6,11 @@ import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
-import { applyUpdate, isOutdatedChunkError } from "@/lib/updateService"
+import {
+  applyUpdate,
+  isOutdatedChunkError,
+  recoverFromBrokenBuild,
+} from "@/lib/updateService"
 import { cn } from "@/lib/utils"
 
 interface RouterErrorBoundaryProps {
@@ -43,9 +47,13 @@ function AppUpdatingScreen() {
     try {
       sessionStorage.setItem(CHUNK_RELOAD_GUARD_KEY, String(Date.now()))
     } catch {
-      /* sessionStorage unavailable — applyUpdate still hard-reloads */
+      /* sessionStorage unavailable — the recovery still hard-reloads */
     }
-    applyUpdate()
+    // A stale-chunk error is PROOF the running build is already broken, so
+    // this activates a waiting worker without asking — but through the
+    // budgeted recovery path, so a deploy that is broken in the new build too
+    // stops reloading and falls through to the error UI.
+    recoverFromBrokenBuild("stale chunk import failed")
   })
   return (
     <div class="min-h-screen flex flex-col items-center justify-center p-4 bg-background text-center">

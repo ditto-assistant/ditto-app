@@ -73,6 +73,15 @@ export type V2Notification = {
   cardUI?: string
   /** Navigate here when tapped (kinds without a card). */
   href?: string
+  /**
+   * A direct action the row performs instead of navigating.
+   *
+   * `apply_update` activates a waiting app update. It lives here so an update
+   * the user deferred stays findable in the notification center rather than
+   * disappearing with the toast — deferring must be cheap, but it must not
+   * mean "never mention it again".
+   */
+  action?: "apply_update"
   /** Exact task destination for completed/failed agent-job notifications. */
   taskTarget?: AgentTaskTarget
   /** True once the underlying thing no longer needs the user. */
