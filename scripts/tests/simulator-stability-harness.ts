@@ -3672,10 +3672,24 @@ async function runV2ConnectorMediaSendStaysPinned(page: Page) {
   const tray = page.getByTestId("composer-attachments")
   await tray.waitFor({ state: "visible", timeout: 10_000 })
   await field.type("sending a screenshot")
+
+  // PRE-SEND BASELINE. A bare `blob:` match is not an identity: the thread can
+  // already hold a blob-backed image (an earlier send in the same session
+  // keeps its local preview), and that one would satisfy the match and let a
+  // send that rendered nothing pass. Snapshot the blob srcs present BEFORE the
+  // send so the assertion can bind to a NEWLY introduced one by set
+  // difference. Captured immediately before Enter so nothing else can land in
+  // between.
+  const preSendBlobs = await page.evaluate(() =>
+    [...document.querySelectorAll(".v2-connector-attachment-image")]
+      .map((image) => (image as HTMLImageElement).src)
+      .filter((src) => src.startsWith("blob:"))
+  )
+
   await page.keyboard.press("Enter")
   await page.waitForTimeout(2_500)
 
-  const state = await page.evaluate(() => {
+  const state = await page.evaluate((pre: string[]) => {
     const scroller = document.querySelector(
       ".v2-connector-chat-scroll"
     ) as HTMLElement | null
@@ -3695,8 +3709,14 @@ async function runV2ConnectorMediaSendStaysPinned(page: Page) {
     // reproducible on demand with TZ=Etc/GMT+8 against the simulator.
     // The sender's copy is the one served from their own bytes (blob:),
     // because the platform copy is not downloadable until a later sync
-    // mirrors the message — so it is a stable identity, unlike position.
-    const sent = images.find((image) => image.src.startsWith("blob:"))
+    // mirrors the message. But `blob:` alone identifies a CLASS, not this
+    // send, so intersect against the pre-send snapshot: the just-sent image is
+    // the blob src that was not there a moment ago.
+    const blobs = images
+      .map((image) => image.src)
+      .filter((src) => src.startsWith("blob:"))
+    const newBlobs = blobs.filter((src) => !pre.includes(src))
+    const sent = images.find((image) => newBlobs.includes(image.src))
     return {
       fromBottom: scroller
         ? Math.round(
@@ -3707,16 +3727,32 @@ async function runV2ConnectorMediaSendStaysPinned(page: Page) {
         ? Math.round(sent.getBoundingClientRect().height)
         : 0,
       sentImageIsLocalPreview: !!sent,
+      preSendBlobCount: pre.length,
+      blobCount: blobs.length,
+      newBlobCount: newBlobs.length,
       attachmentImageSrcs: images.map((image) => image.src.slice(0, 32)),
       trayCleared: !document.querySelector(
         "[data-testid=composer-attachments]"
       ),
     }
-  })
+  }, preSendBlobs)
 
+  // FAIL CONTROL. This branch is the false pass the previous assertion allowed:
+  // blobs present, but none of them new. Reported distinctly so a reviewer can
+  // tell "credited a pre-existing preview" apart from "nothing rendered".
+  if (state.newBlobCount === 0 && state.blobCount > 0) {
+    throw new Error(
+      `no NEW local preview appeared: ${state.blobCount} blob image(s) present ` +
+        `but all ${state.preSendBlobCount} existed before the send, so a bare ` +
+        `blob: match would have credited a pre-existing image: ` +
+        JSON.stringify(state.attachmentImageSrcs)
+    )
+  }
   if (!state.sentImageIsLocalPreview) {
     throw new Error(
-      `the sent image is not rendering the sender's own local preview: ${JSON.stringify(state.attachmentImageSrcs)}`
+      `the sent image is not rendering the sender's own local preview ` +
+        `(pre-send blobs=${state.preSendBlobCount}, now=${state.blobCount}, ` +
+        `new=${state.newBlobCount}): ${JSON.stringify(state.attachmentImageSrcs)}`
     )
   }
   if (state.sentImageHeight <= 0) {
