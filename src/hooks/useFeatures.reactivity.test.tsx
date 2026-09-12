@@ -78,20 +78,25 @@ describe("readFeatureFlag reactivity", () => {
     )
   })
 
-  it("reacts for a bare SettingsNavFeatureState caller with no dataUpdatedAt", () => {
-    // `dataUpdatedAt` is optional on the interface, so a caller may supply only
-    // {data,isLoading,isPending}. If reactivity came from the timestamp alone,
-    // such a caller would have NO dependency on data at all and would serve a
-    // permanently stale nav.
+  it("reacts for a default-featureOn caller when dataUpdatedAt changes", () => {
+    // `readFeatureFlag` reads `.data` UNTRACKED, because a tracked read arms
+    // Solid's registering computed permanently. So for a caller using the
+    // default `featureOn`, `dataUpdatedAt` is the dependency — which is why the
+    // field is required rather than optional. This guards against someone
+    // dropping that read and leaving such callers permanently stale.
     const [data, setData] = createSignal<FeaturesResponse | undefined>({
       features: {},
     })
+    const [stamp, setStamp] = createSignal(1)
     const state = {
       get data() {
         return data()
       },
       isLoading: false,
       isPending: false,
+      get dataUpdatedAt() {
+        return stamp()
+      },
     }
 
     const hasCompanies = createMemo(() =>
@@ -100,6 +105,7 @@ describe("readFeatureFlag reactivity", () => {
 
     expect(hasCompanies()).toBe(false)
     setData({ features: { companies: true } })
+    setStamp(2)
     expect(hasCompanies()).toBe(true)
   })
 })
