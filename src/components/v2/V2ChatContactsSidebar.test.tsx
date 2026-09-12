@@ -313,6 +313,55 @@ describe("V2ChatContactsSidebar", () => {
     expect(screen.queryByText("Roadmap")).not.toBeInTheDocument()
   })
 
+  it("keeps API-known agents inside Main Ditto in one-list mode", async () => {
+    mocks.organize = "one-list"
+    const fitness: Session = {
+      id: "fitness-main",
+      type: "chat",
+      title: "Fitness",
+      status: "active",
+      pinned: false,
+      metadata: null,
+      agentId: "fitness",
+      threadKind: "main",
+      createdAt: "2026-09-11T12:00:00.000Z",
+      updatedAt: "2026-09-11T12:00:00.000Z",
+    }
+    sessions.push(fitness)
+    mocks.agents = [
+      {
+        id: "fitness",
+        kind: "chat",
+        name: "Fitness",
+        mainThreadId: fitness.id,
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: null,
+        metadata: {},
+        connections: [],
+      },
+    ]
+
+    try {
+      render(() => <V2ChatContactsSidebar />)
+
+      expect(
+        screen.queryByRole("button", { name: "Open Fitness details" })
+      ).not.toBeInTheDocument()
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Open Main Ditto details" })
+      )
+      expect(
+        screen.getByRole("button", { name: /^Fitness/ })
+      ).toBeInTheDocument()
+    } finally {
+      sessions.pop()
+    }
+  })
+
   it("opens every thread from one provider-named connector row", async () => {
     const added: Session[] = [
       {
