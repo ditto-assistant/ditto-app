@@ -1811,6 +1811,72 @@ export const listSimulatorConnectorMessages = (
   }
 }
 
+/**
+ * Replaces one connector thread with a deterministic synthetic history.
+ *
+ * The hand-written fixture above is small on purpose so it stays readable, but
+ * a real group runs to thousands of messages and that is the end of the range
+ * where the surface's per-keystroke and per-update costs actually show up.
+ * Same `count`, same rows every run: senders, reactions, replies, own messages
+ * and day boundaries all fall at fixed positions, so two traces are comparable.
+ *
+ * Returns the number of rows now in the thread.
+ */
+export const seedSimulatorConnectorThread = (
+  sessionId: string,
+  count: number
+): number => {
+  const roster = [
+    { id: "U-maya", name: "Maya Chen" },
+    { id: "U-jordan", name: "Jordan Avery" },
+    { id: "U-riley", name: "Riley Okafor" },
+    { id: "U-sam", name: "Sam Delacroix" },
+    { id: "U-self", name: "You" },
+  ]
+  const lines = [
+    "pushing the build now",
+    "can you take a look at the staging numbers when you get a sec?",
+    "done — merged and deployed",
+    "the retry path still drops the last event, filing it",
+    "nice, that's the third one this week",
+    "moving the review to 3pm so everyone can make it",
+    "I rebased it, should be clean now",
+    "confirmed on my side too",
+  ]
+  const rows: SimulatorConnectorMessage[] = []
+  for (let index = 0; index < count; index += 1) {
+    const person = roster[index % roster.length]
+    // Oldest first, ~4 minutes apart, walking backwards over whole days so the
+    // day separators and the sender-run grouping both get exercised.
+    const age = count - index
+    const day = Math.floor(age / 180)
+    const minuteOfDay = 9 * 60 + (((age % 180) * 4) % (10 * 60))
+    let row = cm(
+      "seed",
+      person.id,
+      person.name,
+      `${lines[index % lines.length]} (#${index + 1})`,
+      daysAgoAt(day, Math.floor(minuteOfDay / 60), minuteOfDay % 60),
+      person.id === "U-self"
+    )
+    // Every 7th row carries reactions and every 11th is a reply, so the
+    // transcript has the same decorated-row mix a real thread does.
+    if (index % 7 === 3) {
+      row = withReactions(row, [
+        { emoji: "👍", count: 2, byMe: index % 14 === 3 },
+        { emoji: "🎉", count: 1, byMe: false },
+      ])
+    }
+    if (index % 11 === 5 && rows.length > 0) {
+      row = withReply(row, rows[rows.length - 1].messageId)
+    }
+    rows.push(row)
+  }
+  simulatorConnectorThreadMessages.set(sessionId, rows)
+  updateSimulatorSession(sessionId, {})
+  return rows.length
+}
+
 // Loose echo of the backend's actionId dedup: the same actionId returns the
 // SAME stored message (same id) instead of appending a duplicate row.
 const simulatorConnectorSendsByActionId = new Map<

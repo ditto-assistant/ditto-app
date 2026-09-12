@@ -20,7 +20,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/solid-query"
-import { type Accessor, createEffect } from "solid-js"
+import { type Accessor, createEffect, createMemo } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   type Connection,
@@ -208,6 +208,78 @@ export interface ConnectorSendArgs {
   retryActionId?: string
 }
 
+/**
+ * The one place the connector-messages infinite query is configured.
+ *
+ * Both the surface that renders the transcript and the caller that only needs
+ * the native-vs-legacy branch observe the SAME cache entry; sharing the option
+ * builder keeps the queryFn, paging and recovery-poll identical so the second
+ * observer can never fork the query's behaviour.
+ */
+function connectorMessagesQueryOptions(
+  uid: string | undefined,
+  sessionID: string | null
+) {
+  return {
+    // Function-form options so uid and the active session are TRACKED — a
+    // frozen key would keep serving thread A's messages after a switch.
+    queryKey: messagesQueryKey(uid, sessionID),
+    queryFn: async ({ pageParam }: { pageParam: unknown }) => {
+      if (!sessionID) throw new Error("No connector thread selected")
+      const result = await listConnectorMessages(sessionID, {
+        limit: CONNECTOR_MESSAGES_PAGE_SIZE,
+        cursor: (pageParam as string) || undefined,
+      })
+      if (result.err) throw result.err
+      return result.ok
+    },
+    initialPageParam: "",
+    // Older pages continue from the server's opaque nextCursor.
+    getNextPageParam: (lastPage: ConnectorMessagesPage) =>
+      lastPage.hasMore ? lastPage.nextCursor || undefined : undefined,
+    enabled: !!uid && !!sessionID,
+    // Read the socket signal while building reactive Solid Query options.
+    // Reading it only inside TanStack's interval callback does not subscribe
+    // this options memo, so a later disconnect could leave polling disabled.
+    refetchInterval: connectorMessagesRecoveryInterval(
+      chatSocketConnected(),
+      chatSocketCapabilities().includes(CONNECTOR_MESSAGE_EVENTS_CAPABILITY)
+    ),
+    staleTime: 5_000,
+  }
+}
+
+/**
+ * Only the native-vs-legacy branch decision, without a second copy of the
+ * transcript.
+ *
+ * ChatFeed needs this enum to choose a surface, but taking it from
+ * useConnectorMessages gave it a full observer whose Solid Query store holds
+ * every loaded message. Solid Query deep-unwraps an observer's result on every
+ * notification (updatePath -> unwrap), so a thread receiving messages paid that
+ * walk over the whole transcript TWICE per realtime event — once for the
+ * surface that renders the rows, once for a caller that only wanted an enum.
+ * `select` reduces this observer's stored result to a count while still
+ * sharing the cache entry, so the branch decision still costs no extra fetch.
+ */
+export function useConnectorSurfaceDecision(
+  sessionID: Accessor<string | null>
+): Accessor<ConnectorSurfaceDecision> {
+  const { user } = useAuth()
+  const query = useInfiniteQuery(() => ({
+    ...connectorMessagesQueryOptions(user()?.uid, sessionID()),
+    select: (data: InfiniteData<ConnectorMessagesPage>) =>
+      flattenConnectorPages(data.pages).length,
+  }))
+  return createMemo(() =>
+    connectorSurfaceDecision({
+      isSuccess: query.isSuccess,
+      isError: query.isError,
+      messageCount: query.isSuccess ? (query.data ?? 0) : 0,
+    })
+  )
+}
+
 export function useConnectorMessages(
   sessionID: Accessor<string | null>,
   opts?: {
@@ -228,44 +300,27 @@ export function useConnectorMessages(
   const { user } = useAuth()
   const queryClient = useQueryClient()
 
-  const query = useInfiniteQuery<ConnectorMessagesPage, Error>(() => ({
-    // Function-form options so uid and the active session are TRACKED — a
-    // frozen key would keep serving thread A's messages after a switch.
-    queryKey: messagesQueryKey(user()?.uid, sessionID()),
-    queryFn: async ({ pageParam }) => {
-      const id = sessionID()
-      if (!id) throw new Error("No connector thread selected")
-      const result = await listConnectorMessages(id, {
-        limit: CONNECTOR_MESSAGES_PAGE_SIZE,
-        cursor: (pageParam as string) || undefined,
-      })
-      if (result.err) throw result.err
-      return result.ok
-    },
-    initialPageParam: "",
-    // Older pages continue from the server's opaque nextCursor.
-    getNextPageParam: (lastPage) =>
-      lastPage.hasMore ? lastPage.nextCursor || undefined : undefined,
-    enabled: !!user()?.uid && !!sessionID(),
-    // Read the socket signal while building reactive Solid Query options.
-    // Reading it only inside TanStack's interval callback does not subscribe
-    // this options memo, so a later disconnect could leave polling disabled.
-    refetchInterval: connectorMessagesRecoveryInterval(
-      chatSocketConnected(),
-      chatSocketCapabilities().includes(CONNECTOR_MESSAGE_EVENTS_CAPABILITY)
-    ),
-    staleTime: 5_000,
-  }))
+  const query = useInfiniteQuery<ConnectorMessagesPage, Error>(() =>
+    connectorMessagesQueryOptions(user()?.uid, sessionID())
+  )
 
-  const messages = () =>
+  // Memoized, not a plain derived accessor: flattening walks every loaded page
+  // and allocates a fresh array, and this is read from many tracking scopes
+  // (the surface's item builder, ChatFeed's branch decision, its own memos).
+  // Unmemoized, one inbound message re-flattened the whole transcript ~124
+  // times and handed every reader a new array identity, so downstream memos
+  // could never short-circuit. Memoizing makes it once per data change.
+  const messages = createMemo(() =>
     query.isPending ? [] : flattenConnectorPages(query.data?.pages)
+  )
 
-  const decision = () =>
+  const decision = createMemo(() =>
     connectorSurfaceDecision({
       isSuccess: query.isSuccess,
       isError: query.isError,
       messageCount: query.isSuccess ? messages().length : 0,
     })
+  )
 
   const reactionOptionsQuery = useQuery(() => ({
     queryKey: ["connector-reaction-options", user()?.uid, sessionID()],
