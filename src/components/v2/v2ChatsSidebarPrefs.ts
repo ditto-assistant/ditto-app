@@ -7,8 +7,9 @@ import type { ChatAgent } from "@/api/chatAgents"
  *   organize — one row per agent with its threads nested, or one flat list
  *   sort     — priority (pinned → unread → recent), last updated, or manual
  *
- * `sort: "updated"` is the historical behaviour, so it stays the default; a
- * user who never opens the menu sees exactly the list they saw before.
+ * `organize: "one-list"` and `sort: "updated"` are the historical behaviour,
+ * so they stay the defaults; a user who never opens the menu sees the flat
+ * Main Ditto conversation list they saw before first-class agents existed.
  */
 export type V2ChatsOrganize = "by-agent" | "one-list"
 export type V2ChatsSort = "priority" | "updated" | "manual"
@@ -19,7 +20,7 @@ export interface V2ChatsSidebarPrefs {
 }
 
 export const V2_CHATS_SIDEBAR_DEFAULTS: V2ChatsSidebarPrefs = {
-  organize: "by-agent",
+  organize: "one-list",
   sort: "updated",
 }
 
