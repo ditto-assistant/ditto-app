@@ -429,8 +429,14 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
     }
     return names
   })
-  const agentLabel = (agentIds: string[]): string => {
+  const agentLabel = (agentIds: string[], more = false): string => {
     if (agentIds.length === 0) return "Main Agent"
+    // `agentIds` is accumulated from the rows loaded so far, exactly like
+    // `fileCount`, so while pages remain it is a floor. Naming one or two
+    // agents would assert a completeness the feed cannot support — a third may
+    // sit behind the cursor — so fall back to the marked count form rather than
+    // floor-marking only half of "5 agents · 50+ files".
+    if (more) return `${agentIds.length}+ agents`
     if (agentIds.length > 2) return `${agentIds.length} agents`
     const names = agentIds.map(
       (agentId) => agentNames().get(agentId) ?? "Main Agent"
@@ -516,7 +522,7 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
             // more pages remain the figure is a floor, and it is rendered as
             // `50+` rather than as a total it is not. Review finding: read
             // unqualified it looks like a total and understates.
-            detail={`${agentLabel(folder.agentIds)} · ${folder.fileCount}${
+            detail={`${agentLabel(folder.agentIds, directory.hasMoreFiles())} · ${folder.fileCount}${
               directory.hasMoreFiles() ? "+" : ""
             } ${folder.fileCount === 1 && !directory.hasMoreFiles() ? "file" : "files"}`}
             label={`${isExpanded(folder.path) ? "Collapse" : "Expand"} ${folder.path}`}
