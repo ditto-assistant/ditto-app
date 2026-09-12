@@ -316,7 +316,35 @@ export function useDittoQuery<
         if (prop === "data" && cacheOnly(diagLastKey)) {
           // Bisection: serve from committed cache so this read cannot
           // subscribe. Same value; no resource access.
-          return diagQueryClient.getQueryData(diagLastKey)
+          //
+          // SELF-CHECK. Eight of the twelve keys in the group are
+          // function-form (reactive): companyMembers, companyDomains,
+          // companyMetrics, companyInviteLinks, companyMCPConnectionRequests,
+          // companyCredits, companyUsage, companyLifecycle. When such a key
+          // changes, an observer for the NEW key may not exist yet, so
+          // initialData has not been written and getQueryData returns
+          // undefined even though `.data` would have produced a value. That is
+          // the same undefined-shaped divergence that made step 1's green
+          // unattributable, arriving by a different mechanism.
+          //
+          // Logging it means a green is only credited when no divergence was
+          // observed — rather than re-running later to find out.
+          const cached = diagQueryClient.getQueryData(diagLastKey)
+          if (cached === undefined) {
+            const status = Reflect.get(target, "status")
+            if (
+              status === "success" &&
+              allow(`div|${JSON.stringify(diagLastKey)}`, 5)
+            ) {
+              console.error(
+                `[BISECT-VALUE-DIVERGENCE] key=${JSON.stringify(diagLastKey)} ` +
+                  `status=${String(status)} t=${Math.round(performance.now())}ms ` +
+                  `— cache empty while the query reports data; substituted ` +
+                  `value differs from .data, so this run is NOT attributable`
+              )
+            }
+          }
+          return cached
         }
         return Reflect.get(target, prop, receiver)
       },

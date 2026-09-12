@@ -135,18 +135,48 @@ export function allow(signature: string, cap = 3): boolean {
 // are unchanged, and nothing outside the companies surface is affected — the
 // run-wide FAIL list is the guard that this holds.
 export const CACHE_ONLY: "all" | readonly string[] = [
-  "companies",
-  "companyMembers",
-  "companyDomains",
-  "companyMetrics",
-  "companyInvitations",
-  "companyJoinOptions",
-  "companyInviteLinks",
-  "companyMCPConnectionRequests",
-  "companyCredits",
-  "companyUsage",
-  "companyLifecycle",
-  "entitlements",
+  // STEP 3 — the complement. Step 2 removed subscriptions for all twelve
+  // company-scoped keys and changed nothing: 3 in-window evictions, identical
+  // to baseline, with Result 37/38 and no unrelated regression, so it was a
+  // clean discriminating negative. Step 1 ("all") did clear the scenario. The
+  // culprit therefore lies outside the company group.
+  //
+  // This is the always-mounted / shell set actually observed in the read logs
+  // and busy lists, MINUS every key whose hook uses placeholderData — that is
+  // what broke three scenarios in step 1, since placeholderData is never
+  // written to the cache. Excluded for that reason: user, google-status,
+  // github-status, mcpServers, composio-apps, conversations, sessions,
+  // subscriptionTiers, chatAgentThreads.
+  //
+  // The BISECT-VALUE-DIVERGENCE self-check is now active, so any key whose
+  // substituted value differs is reported rather than silently confounding the
+  // result — eight of step 2's twelve keys were function-form, and a reactive
+  // key can change before an observer writes initialData for the new key.
+  "accessibleKnowledgeGraphs",
+  "accessibleKnowledgeGraphAlias",
+  "features",
+  "connector-connections",
+  "connector-messages",
+  "connector-attention",
+  "connector-thread-read-states",
+  "agent-artifacts",
+  "chatQueue",
+  "chatAgents",
+  "chat-sidebar-connections",
+  "threadCompactions",
+  "notifications",
+  "llmModel",
+  "fusion-models",
+  "termsOfService",
+  "tosStatus",
+  "whatsNewDismissedVersions",
+  "hippiusStorage",
+  "keyStorage",
+  "keyStorageProviders",
+  "friends",
+  "friend-requests",
+  "agent-jobs",
+  "aiDataConsent",
 ]
 
 export function cacheOnly(key: unknown): boolean {
