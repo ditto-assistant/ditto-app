@@ -29,7 +29,6 @@ import {
   type ConnectorMessage,
   type ConnectorMessagesPage,
   type ConnectorParticipant,
-  type ConnectorReaction,
   type ConnectorReactionOptions,
   deleteConnectorMessage,
   editConnectorMessage,
@@ -55,6 +54,14 @@ import {
   forgetConnectorLocalAttachments,
   rememberConnectorLocalAttachments,
 } from "@/lib/connectorChat"
+import {
+  beginConnectorReactionIntent,
+  CONNECTOR_REACTION_INTENT_TTL_MS,
+  expireConnectorReactionIntent,
+  failConnectorReactionIntent,
+  optimisticConnectorReactions,
+  reconcileConnectorReactionMessage,
+} from "@/lib/connectorReactionReconciliation"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -162,34 +169,9 @@ interface ConnectorMessageOpVariables {
 interface ConnectorReactVariables extends ConnectorMessageOpVariables {
   /** "" clears this account's reaction. */
   emoji: string
+  requestID: string
 }
-
-const reactionSignature = (reactions: readonly ConnectorReaction[]) =>
-  JSON.stringify(reactions)
-
-export function optimisticConnectorReactions(
-  reactions: readonly ConnectorReaction[],
-  emoji: string
-): ConnectorReaction[] {
-  const next = reactions.map((reaction) => ({ ...reaction }))
-  for (let index = next.length - 1; index >= 0; index--) {
-    if (!next[index].byMe) continue
-    next[index].byMe = false
-    next[index].count = Math.max(0, next[index].count - 1)
-    if (next[index].count === 0) next.splice(index, 1)
-  }
-  if (!emoji) return next
-  const existing = next.find(
-    (reaction) => reaction.emoji === emoji && !reaction.customEmojiId
-  )
-  if (existing) {
-    existing.count += 1
-    existing.byMe = true
-  } else {
-    next.push({ emoji, customEmojiId: "", count: 1, byMe: true })
-  }
-  return next
-}
+export { optimisticConnectorReactions }
 
 interface ConnectorEditVariables extends ConnectorMessageOpVariables {
   text: string
@@ -231,7 +213,17 @@ function connectorMessagesQueryOptions(
         cursor: (pageParam as string) || undefined,
       })
       if (result.err) throw result.err
-      return result.ok
+      return {
+        ...result.ok,
+        messages: result.ok.messages.map(
+          (message) =>
+            reconcileConnectorReactionMessage(
+              { uid: uid ?? "", sessionID, messageID: message.messageId },
+              message,
+              "refetch"
+            ) ?? message
+        ),
+      }
     },
     initialPageParam: "",
     // Older pages continue from the server's opaque nextCursor.
@@ -550,13 +542,47 @@ export function useConnectorMessages(
       const message = current?.pages
         .flatMap((page) => page.messages)
         .find((candidate) => candidate.messageId === input.messageID)
-      const previous = message?.reactions ?? []
-      const optimistic = optimisticConnectorReactions(previous, input.emoji)
-      if (message)
-        replaceMessage(input.key, { ...message, reactions: optimistic })
-      return { previous, optimisticSignature: reactionSignature(optimistic) }
+      if (!message) return { sequence: 0 }
+      const optimistic = beginConnectorReactionIntent(
+        {
+          uid: String(input.key[1] ?? ""),
+          sessionID: input.sessionID,
+          messageID: input.messageID,
+        },
+        message,
+        input.emoji,
+        input.requestID
+      )
+      replaceMessage(input.key, optimistic.message)
+      window.setTimeout(() => {
+        if (
+          expireConnectorReactionIntent(
+            {
+              uid: String(input.key[1] ?? ""),
+              sessionID: input.sessionID,
+              messageID: input.messageID,
+            },
+            optimistic.sequence
+          )
+        )
+          void queryClient.invalidateQueries({ queryKey: input.key })
+      }, CONNECTOR_REACTION_INTENT_TTL_MS)
+      return { sequence: optimistic.sequence }
     },
-    onSuccess: (message, input) => replaceMessage(input.key, message),
+    onSuccess: (message, input, context) => {
+      const scope = {
+        uid: String(input.key[1] ?? ""),
+        sessionID: input.sessionID,
+        messageID: input.messageID,
+      }
+      const reconciled = reconcileConnectorReactionMessage(
+        scope,
+        message,
+        "http",
+        context.sequence
+      )
+      if (reconciled) replaceMessage(input.key, reconciled)
+    },
     onError: (error, input, context) => {
       const current = queryClient.getQueryData<
         InfiniteData<ConnectorMessagesPage>
@@ -564,14 +590,20 @@ export function useConnectorMessages(
       const message = current?.pages
         .flatMap((page) => page.messages)
         .find((candidate) => candidate.messageId === input.messageID)
-      if (
-        message &&
-        context &&
-        reactionSignature(message.reactions) === context.optimisticSignature
-      ) {
-        replaceMessage(input.key, { ...message, reactions: context.previous })
-      }
+      const failure = context
+        ? failConnectorReactionIntent(
+            {
+              uid: String(input.key[1] ?? ""),
+              sessionID: input.sessionID,
+              messageID: input.messageID,
+            },
+            context.sequence
+          )
+        : null
+      if (message && failure?.rollback)
+        replaceMessage(input.key, { ...message, reactions: failure.rollback })
       void queryClient.invalidateQueries({ queryKey: input.key })
+      if (failure?.acknowledged) return
       toast.error(connectorSendErrorMessage(error))
     },
   }))
@@ -643,6 +675,7 @@ export function useConnectorMessages(
         key: messagesQueryKey(user()?.uid, id),
         messageID,
         emoji,
+        requestID: crypto.randomUUID(),
       })
     },
     reactionOptions: () =>

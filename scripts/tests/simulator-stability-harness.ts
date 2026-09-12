@@ -3804,16 +3804,138 @@ async function runV2ConnectorMessageParity(page: Page) {
   // --- reactions: the fixture thread ships one, and it must toggle.
   const pills = page.getByTestId("message-reactions").first()
   await pills.waitFor({ state: "visible", timeout: 10_000 })
+  const messageRow = pills
+    .locator("xpath=ancestor::*[contains(@class, 'connector-message')]")
+    .first()
   const mine = pills.locator("button[aria-pressed=true]").first()
   const mineBefore = await mine.textContent()
+  const startReactionTimeline = async () => {
+    await messageRow.evaluate((row) => {
+      const timeline: { at: number; mine: string | null }[] = []
+      const sample = () =>
+        timeline.push({
+          at: performance.now(),
+          mine:
+            row
+              .querySelector("button[aria-pressed=true]")
+              ?.textContent?.trim() ?? null,
+        })
+      sample()
+      const observer = new MutationObserver(sample)
+      observer.observe(row, {
+        attributes: true,
+        childList: true,
+        subtree: true,
+        attributeFilter: ["aria-pressed"],
+      })
+      ;(
+        window as typeof window & {
+          __connectorReactionTimeline?: typeof timeline
+          __connectorReactionObserver?: MutationObserver
+        }
+      ).__connectorReactionTimeline = timeline
+      ;(
+        window as typeof window & {
+          __connectorReactionObserver?: MutationObserver
+        }
+      ).__connectorReactionObserver = observer
+    })
+  }
+  const finishReactionTimeline = async () =>
+    messageRow.evaluate((row) => {
+      const state = window as typeof window & {
+        __connectorReactionTimeline?: { at: number; mine: string | null }[]
+        __connectorReactionObserver?: MutationObserver
+      }
+      state.__connectorReactionObserver?.disconnect()
+      state.__connectorReactionTimeline?.push({
+        at: performance.now(),
+        mine:
+          row.querySelector("button[aria-pressed=true]")?.textContent?.trim() ??
+          null,
+      })
+      const timeline = state.__connectorReactionTimeline ?? []
+      const startedAt = timeline[0]?.at ?? 0
+      return timeline.map((entry) => ({
+        elapsedMs: Math.round(entry.at - startedAt),
+        mine: entry.mine,
+      }))
+    })
+  const chooseReaction = async (emoji: string) => {
+    await messageRow.hover()
+    await messageRow.getByTestId("action-react").click()
+    await messageRow
+      .getByTestId("reaction-picker")
+      .getByRole("menuitem", { name: `React with ${emoji}`, exact: true })
+      .click()
+  }
+
+  // REMOVE: once the optimistic removal renders, a stale HTTP response may
+  // not bring the user's reaction back.
+  await startReactionTimeline()
   await mine.click()
   await page.waitForTimeout(600)
-  const afterRemove = await page.evaluate(() => {
-    const row = document.querySelector("[data-testid=message-reactions]")
-    return row?.querySelector("button[aria-pressed=true]") ? "kept" : "removed"
-  })
-  if (afterRemove !== "removed") {
-    throw new Error("removing my own reaction did not update the pill")
+  const removeTimeline = await finishReactionTimeline()
+  const firstRemoved = removeTimeline.findIndex((entry) => entry.mine === null)
+  if (
+    firstRemoved < 0 ||
+    removeTimeline.slice(firstRemoved).some((entry) => entry.mine !== null)
+  ) {
+    throw new Error(
+      `reaction removal flickered while stale HTTP settled: ${JSON.stringify(removeTimeline)}`
+    )
+  }
+
+  // ADD: starting from no own reaction, the optimistic pill must stay present
+  // while the intentionally stale HTTP row says it is still absent.
+  await startReactionTimeline()
+  await chooseReaction("👍")
+  await page.waitForTimeout(600)
+  const addTimeline = await finishReactionTimeline()
+  const firstAdded = addTimeline.findIndex((entry) =>
+    entry.mine?.startsWith("👍")
+  )
+  if (
+    firstAdded < 0 ||
+    addTimeline.slice(firstAdded).some((entry) => !entry.mine?.startsWith("👍"))
+  ) {
+    throw new Error(
+      `reaction addition flickered while stale HTTP settled: ${JSON.stringify(addTimeline)}`
+    )
+  }
+
+  // RAPID REPLACE: two requests overlap. The second local intent wins even if
+  // the first response arrives after it.
+  await startReactionTimeline()
+  await chooseReaction("❤️")
+  await chooseReaction("🔥")
+  await page.waitForTimeout(700)
+  const replaceTimeline = await finishReactionTimeline()
+  const firstFinal = replaceTimeline.findIndex((entry) =>
+    entry.mine?.startsWith("🔥")
+  )
+  if (
+    firstFinal < 0 ||
+    replaceTimeline
+      .slice(firstFinal)
+      .some((entry) => !entry.mine?.startsWith("🔥"))
+  ) {
+    throw new Error(
+      `rapid reaction replacement regressed: ${JSON.stringify(replaceTimeline)}`
+    )
+  }
+
+  // Let the 15-second intent fence expire. The simulator's authoritative GET
+  // already contains the final provider state, so expiry/refetch must remain
+  // visually stable. The reducer test separately proves a genuine conflicting
+  // canonical removal becomes visible after this same boundary.
+  await startReactionTimeline()
+  await page.waitForTimeout(15_300)
+  const expiryTimeline = await finishReactionTimeline()
+  if (expiryTimeline.some((entry) => !entry.mine?.startsWith("🔥"))) {
+    throw new Error(
+      `reaction changed across bounded expiry: ${JSON.stringify(expiryTimeline)}`
+    )
   }
 
   // --- replies: reply to the newest message and check the composer quotes it.
@@ -3872,7 +3994,16 @@ async function runV2ConnectorMessageParity(page: Page) {
       `reply quotes = ${state.replyQuotes}, want the fixture's plus the one just sent`
     )
   }
-  return { ...state, reactionRemoved: mineBefore?.trim() }
+  return {
+    ...state,
+    reactionRemoved: mineBefore?.trim(),
+    reactionTimelines: {
+      add: addTimeline,
+      remove: removeTimeline,
+      rapidReplace: replaceTimeline,
+      expiry: expiryTimeline,
+    },
+  }
 }
 
 /**
