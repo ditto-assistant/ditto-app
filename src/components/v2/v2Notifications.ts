@@ -1,4 +1,8 @@
 import { createMemo, createSignal } from "solid-js"
+import {
+  CompactionStatusPayloadSchema,
+  hasCompactedContent,
+} from "@/api/threadCompaction"
 import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
 
 /**
@@ -7,9 +11,9 @@ import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
  *
  * Sources (v1, kept deliberately simple — see the Aug 28 meeting decision):
  * - Gen UI cards that need a decision, pushed by ChatFeed's collector.
- * - Live `notification` and `agent.job` events riding the existing chat
- *   WebSocket user topic (the same pipeline agent_job_realtime.go already
- *   publishes on) — no new transport, no new table.
+ * - Live `notification`, `agent.job`, and completed `compaction.status` events
+ *   riding the existing chat WebSocket user topic (the same pipeline
+ *   agent_job_realtime.go already publishes on) — no new transport or table.
  *
  * Read state is per-browser (localStorage), scoped by user id. Cross-device
  * read sync is an explicit later step, not a prerequisite.
@@ -335,12 +339,58 @@ export function ingestV2SocketNotification(
     type: string
     id?: string
     eventID?: string
+    graphID?: string
+    threadID?: string
+    agentID?: string
+    status?: string
     data?: unknown
     createdAt?: string | Date
   },
   taskScope?: { userId: string }
 ): void {
   const at = event.createdAt ? new Date(event.createdAt).getTime() : Date.now()
+  if (event.type === "compaction.status") {
+    const parsed = CompactionStatusPayloadSchema.safeParse(event.data ?? {})
+    if (!parsed.success) return
+    const data = parsed.data
+    const status = data.status || event.status || ""
+    const threadID = data.sessionID || event.threadID || event.agentID || ""
+    if (
+      status !== "completed" ||
+      !threadID ||
+      !hasCompactedContent(data.compactedState)
+    ) {
+      return
+    }
+    const compactedAt = Date.parse(data.lastCompactedAt ?? "")
+    const timestamp = Number.isFinite(compactedAt)
+      ? compactedAt
+      : Number.isFinite(at)
+        ? at
+        : Date.now()
+    const identity =
+      (data.compactionID > 0 && String(data.compactionID)) ||
+      data.anchorPairID ||
+      data.lastCompactedAt ||
+      event.eventID ||
+      event.id ||
+      String(timestamp)
+    const count = data.foldedPairs
+    upsertV2Notification({
+      id: `compaction:${event.graphID ?? ""}:${threadID}:${identity}`,
+      kind: "memory",
+      serverKind: "thread_compacted",
+      title: "Conversation summarized",
+      body:
+        count > 0
+          ? `Ditto folded ${count} earlier ${count === 1 ? "turn" : "turns"} into a working summary.`
+          : "Ditto folded the earlier conversation into a working summary.",
+      threadKey: `${event.graphID ?? ""}:${threadID}`,
+      thread: { graphId: event.graphID ?? "", sessionId: threadID },
+      timestamp,
+    })
+    return
+  }
   if (event.type === "notification") {
     const data = (event.data ?? {}) as {
       notificationId?: string
