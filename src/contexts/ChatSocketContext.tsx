@@ -81,6 +81,7 @@ import {
   type QueueSnapshotPatch,
 } from "@/lib/chatSocketBridge"
 import { mergeConnectorMessagePages } from "@/lib/connectorChat"
+import { reconcileConnectorReactionMessage } from "@/lib/connectorReactionReconciliation"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { shouldToastFailedMessage } from "@/lib/chatTimeline"
 
@@ -150,7 +151,19 @@ export function applyConnectorRealtimeEvent(
       queryClient.setQueryData<InfiniteData<ConnectorMessagesPage>>(
         key,
         (current) =>
-          current ? mergeConnectorMessagePages(current, messages) : current
+          current
+            ? mergeConnectorMessagePages(
+                current,
+                messages.flatMap((message) => {
+                  const reconciled = reconcileConnectorReactionMessage(
+                    { uid, sessionID, messageID: message.messageId },
+                    message,
+                    "socket"
+                  )
+                  return reconciled ? [reconciled] : []
+                })
+              )
+            : current
       )
     }
     // A response already in flight could overwrite this write (or could have

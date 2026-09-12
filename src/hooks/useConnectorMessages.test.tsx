@@ -19,6 +19,7 @@ import {
 } from "@/api/chatSocket"
 
 const mocks = vi.hoisted(() => ({
+  currentUID: "u1",
   sendConnectorMessage: vi.fn(),
   listConnectorMessages: vi.fn(),
   reactToConnectorMessage: vi.fn(),
@@ -37,7 +38,7 @@ vi.mock("@/api/connectors", () => ({
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+  useAuth: () => ({ user: () => ({ uid: mocks.currentUID }) }),
 }))
 
 vi.mock("@/lib/useDittoQuery", () => ({
@@ -55,6 +56,10 @@ import {
   useConnectorMessages,
   useConnectorSurfaceDecision,
 } from "./useConnectorMessages"
+import {
+  beginConnectorReactionIntent,
+  resetConnectorReactionReconciliationForTests,
+} from "@/lib/connectorReactionReconciliation"
 
 const emptyPage: ConnectorMessagesPage = {
   messages: [],
@@ -92,6 +97,7 @@ describe("useConnectorMessages send", () => {
   let queryClient: QueryClient
 
   beforeEach(() => {
+    mocks.currentUID = "u1"
     publishChatSocketCapabilities([])
     publishChatSocketConnected(false)
     queryClient = new QueryClient({
@@ -279,6 +285,64 @@ describe("useConnectorMessages send", () => {
 })
 
 describe("useConnectorMessages reactions", () => {
+  beforeEach(() => {
+    mocks.currentUID = "u1"
+    resetConnectorReactionReconciliationForTests()
+  })
+
+  it("reconciles a deferred fetch with the identity captured by its query", async () => {
+    let resolveMessages: (value: unknown) => void = () => {}
+    mocks.listConnectorMessages.mockImplementationOnce(
+      () => new Promise((resolve) => (resolveMessages = resolve))
+    )
+    const staleMessage = {
+      id: "row-account-switch",
+      messageId: "501",
+      clientActionId: "",
+      senderId: "u2",
+      senderName: "Maya",
+      text: "Account switch fixture",
+      sentAt: "2026-09-12T10:00:00Z",
+      editedAt: "",
+      replyToMessageId: "",
+      reactions: [],
+      isFromSelf: false,
+      attachments: [],
+    }
+    beginConnectorReactionIntent(
+      {
+        uid: "u1",
+        sessionID: "thread-account-switch",
+        messageID: staleMessage.messageId,
+      },
+      staleMessage,
+      "👍",
+      "request-account-switch",
+      Date.now()
+    )
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const wrapper = (props: { children: JSX.Element }) => (
+      <QueryClientProvider client={queryClient}>
+        {props.children}
+      </QueryClientProvider>
+    )
+    const [sessionID] = createSignal<string | null>("thread-account-switch")
+    const { result } = renderHook(() => useConnectorMessages(sessionID), {
+      wrapper,
+    })
+
+    await waitFor(() => expect(mocks.listConnectorMessages).toHaveBeenCalled())
+    mocks.currentUID = "u2"
+    resolveMessages({ ok: { ...emptyPage, messages: [staleMessage] } })
+
+    await waitFor(() => expect(result.messages()).toHaveLength(1))
+    expect(result.messages()[0].reactions).toEqual([
+      { emoji: "👍", customEmojiId: "", count: 1, byMe: true },
+    ])
+  })
+
   it("renders optimistically before the provider responds and rolls back a rejection", async () => {
     let rejectReaction: (value: unknown) => void = () => {}
     mocks.reactToConnectorMessage.mockImplementation(
