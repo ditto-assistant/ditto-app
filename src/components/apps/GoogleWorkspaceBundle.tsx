@@ -54,13 +54,36 @@ export const useGoogleWorkspaceBundle = () => {
     slugs: [...GOOGLE_WORKSPACE_SLUGS],
     limit: GOOGLE_WORKSPACE_SLUGS.length,
   }))
-  const summary = createMemo(() =>
-    summarizeGoogleWorkspace(
+  // Read `.data` inside a createEffect rather than a createMemo, so the read
+  // cannot register a Suspense boundary and evict the settings surface.
+  //
+  // Why the `isSuccess` guard did not prevent it. solid-query's proxy decides
+  // which branch to take from `state.data` — the reconciled store — while
+  // returning the RESOURCE's value. A reset clears `state.data` before the
+  // store's `status` stops saying success, so in that window the guard passes,
+  // the proxy takes its suspending `queryResource()` branch, and the read
+  // registers with the nearest Suspense owner. Registration IS the fallback
+  // (`increment` is `if (++counter === 1) setFallback(true)`), so the surface
+  // swaps to its skeleton and `insertExpression`'s `replaceChild` destroys the
+  // subtree. The guard and the branch condition are different store properties
+  // updated in sequence, not one atomic state, which is why no offending read
+  // is visible inside the observed window.
+  //
+  // `createEffect` sets `c.user = true` before `updateComputation`, and
+  // registration is gated on `!Listener.user`, so an effect read cannot arm it.
+  // This is the pattern the sibling consumer of the same query already uses
+  // (AppCatalog.tsx:335), so it needs no query-key reconstruction — which
+  // matters here because the key is six parts wide and AppCatalog holds a
+  // different one.
+  const [workspaceApps, setWorkspaceApps] = createSignal<ComposioApp[]>([])
+  createEffect(() => {
+    setWorkspaceApps(
       catalog.isSuccess
         ? (catalog.data?.pages.flatMap((p) => p.apps) ?? [])
         : []
     )
-  )
+  })
+  const summary = createMemo(() => summarizeGoogleWorkspace(workspaceApps()))
   return {
     summary,
     isPending: () => catalog.isPending,
