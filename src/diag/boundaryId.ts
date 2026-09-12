@@ -143,13 +143,34 @@ export function cacheOnly(key: unknown): boolean {
   return (CACHE_ONLY as readonly string[]).includes(head)
 }
 
-/** ROUTE 2 scope — Group A's ten keys, the set step 6 localized to. */
+/**
+ * ROUTE 2 scope — A2, half of Group A, on the SOUND instrument.
+ *
+ * #2697 established that route-2-on-A (all ten) is green: 38/38, zero value
+ * divergences, zero evictions on the measuring load. Removing REGISTRATION
+ * while preserving reactivity is sufficient, so registration is the mechanism
+ * and every registrant is inside Group A.
+ *
+ * That validated the group, not the split beneath it. Step 7's A1 green was
+ * measured on `untrack`, which removes reactivity too, so it still carries
+ * cascade risk one level down: untracking A1's five could suppress a registrant
+ * sitting in A2 by keeping a dependent query out of the pending state. The
+ * descent therefore continues on route 2 from here, which has no cascade
+ * confound by construction and needs no per-level validity check.
+ *
+ * A1 and A2 run in parallel because the pair is jointly informative:
+ *   A1 green, A2 red -> registrants within A1, now on a sound instrument
+ *   A1 red, A2 green -> registrants within A2; contradicts untrack's A1 green
+ *                       and exposes exactly the cascade this guards against
+ *   both red         -> two or more registrants split across the halves. Stop
+ *                       partitioning — every even split inherits the additive
+ *                       counter defect — and switch to leave-one-out over the
+ *                       ten: neutralise all but one key, and a red names that
+ *                       key as a necessary registrant.
+ *   both green       -> not reachable if the instrument is clean; would mean a
+ *                       route-2 side effect and would invalidate the run.
+ */
 export const MIRROR_KEYS: readonly string[] = [
-  "accessibleKnowledgeGraphs",
-  "accessibleKnowledgeGraphAlias",
-  "features",
-  "agent-artifacts",
-  "chatQueue",
   "chatAgents",
   "chat-sidebar-connections",
   "threadCompactions",
