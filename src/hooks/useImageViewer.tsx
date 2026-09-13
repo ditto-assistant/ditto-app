@@ -10,6 +10,12 @@ import {
 export interface MediaMetadata {
   contentType?: string
   filename?: string
+  /**
+   * Saves the file through an authenticated path (the artifact content API)
+   * instead of the viewer's media URL. Provided by callers that know the
+   * artifact; the viewer falls back to fetching its own URL when absent.
+   */
+  download?: () => Promise<unknown>
 }
 
 interface MediaViewerContextType {

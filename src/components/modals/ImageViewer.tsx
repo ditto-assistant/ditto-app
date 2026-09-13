@@ -20,6 +20,7 @@ import TextAttachmentPreview from "@/components/TextAttachmentPreview"
 import { Button } from "@/components/ui/button"
 import { useImageViewer } from "@/hooks/useImageViewer"
 import { msg, useT } from "@/i18n"
+import { downloadBlob } from "@/lib/artifactDownloads"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { formatMediaTime } from "@/lib/time"
 import "./ImageViewer.css"
@@ -31,6 +32,8 @@ interface MediaViewerProps {
   url: string
   type: MediaType
   filename?: string
+  /** Authenticated save path supplied by the opener (see MediaMetadata). */
+  download?: () => Promise<unknown>
 }
 
 export default function ImageViewer() {
@@ -67,7 +70,12 @@ export default function ImageViewer() {
   })
 
   return (
-    <MediaViewer url={mediaUrl()} type={mediaType()} filename={filename()} />
+    <MediaViewer
+      url={mediaUrl()}
+      type={mediaType()}
+      filename={filename()}
+      download={mediaMetadata().download}
+    />
   )
 }
 
@@ -117,9 +125,34 @@ function MediaViewer(props: MediaViewerProps) {
     })
   })
 
-  const handleDownload = () => {
+  const [downloading, setDownloading] = createSignal(false)
+  // Save the bytes instead of opening the media URL in a new tab: a presigned
+  // storage URL renders inline (or 403s once it expires) rather than
+  // downloading, which is what this button promises (#2703).
+  const handleDownload = async () => {
+    if (downloading()) return
     triggerHaptic(HapticPattern.Medium)
-    window.open(props.url, "_blank")
+    setDownloading(true)
+    try {
+      const authenticated = props.download
+      if (authenticated) {
+        await authenticated()
+        return
+      }
+      const response = await fetch(props.url, {
+        mode: "cors",
+        credentials: "omit",
+      })
+      if (!response.ok) {
+        throw new Error(`Media request failed with ${response.status}`)
+      }
+      downloadBlob(await response.blob(), props.filename || "file")
+    } catch (error) {
+      console.error("Failed to download media, opening it instead:", error)
+      window.open(props.url, "_blank", "noopener,noreferrer")
+    } finally {
+      setDownloading(false)
+    }
   }
 
   const toggleControls = (e: MouseEvent) => {
@@ -168,7 +201,8 @@ function MediaViewer(props: MediaViewerProps) {
     <Button
       variant="ghost"
       size="icon"
-      onClick={handleDownload}
+      onClick={() => void handleDownload()}
+      disabled={downloading()}
       class="text-muted-foreground hover:text-foreground"
       aria-label={t(msg("Download file"))}
     >
