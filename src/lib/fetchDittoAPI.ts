@@ -35,6 +35,12 @@ export interface FetchDittoAPIOptions {
   credentials?: RequestCredentials
   /** Immutable Firebase principal for account-scoped async workflows. */
   user?: User
+  /**
+   * Let the browser finish this request after the document is discarded.
+   * Used by the composer-draft unload flush, where a cancelled request means
+   * the server copy of someone's unsent text stays stale.
+   */
+  keepalive?: boolean
 }
 
 /**
@@ -81,6 +87,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     const requestOptions: RequestInit = {
       method: options.method ?? "GET",
       cache: options.cache,
+      keepalive: options.keepalive,
       signal: options.signal,
       credentials: options.credentials,
       headers: isForm

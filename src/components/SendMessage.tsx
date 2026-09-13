@@ -42,6 +42,7 @@ import {
   Show,
   Suspense,
   Switch,
+  untrack,
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
@@ -206,6 +207,8 @@ import {
   recordGenUIProvenance,
 } from "@/lib/genUIProvenance"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useComposerDraft } from "@/hooks/useComposerDraft"
+import { TEMPORARY_CHAT_DRAFT_AGENT_ID } from "@/lib/composerDrafts"
 import {
   requestV2TemporaryChatSend,
   requestV2TemporaryChatStop,
@@ -835,6 +838,39 @@ export default function SendMessage(props: SendMessageProps) {
   // verbatim.
   const composerSurfaces = useSurfaceCoordinator()
   const temporaryComposerActive = (): boolean => mainSurface() === "temporary"
+  /**
+   * The Temporary Chats draft, made durable.
+   *
+   * `localOnly`: a temporary chat has no server thread — the backend writes
+   * nothing for it by design, and the drafts endpoint keys on a real thread —
+   * so this draft lives in the local mirror of the same store the other
+   * composers use. That is enough for what was broken: the draft used to be a
+   * bare module signal, so a reload lost it, and because the signal outlives a
+   * sign-out it could also carry one account's half-typed message into the
+   * next. The mirror is account-scoped, and hydration below re-seeds the
+   * signal per account.
+   */
+  const temporaryDraft = useComposerDraft({
+    agentID: () => TEMPORARY_CHAT_DRAFT_AGENT_ID,
+    kgID: () => "",
+    localOnly: true,
+  })
+  let lastAppliedTemporaryDraft: string | null = null
+  createEffect(() => {
+    const scopeKey = temporaryDraft.scopeKey()
+    const resolved = temporaryDraft.hydration()
+    if (!scopeKey || !resolved) return
+    const identity = `${scopeKey}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
+    if (identity === lastAppliedTemporaryDraft) return
+    lastAppliedTemporaryDraft = identity
+    untrack(() => {
+      // Never over text typed since: the signal already holding something
+      // different is newer than anything being restored.
+      const current = composerSurfaces.temporaryChatDraft()
+      if (current !== "" && current !== resolved.prompt) return
+      composerSurfaces.setTemporaryChatDraft(resolved.prompt)
+    })
+  })
   const composerText = (): string =>
     temporaryComposerActive()
       ? composerSurfaces.temporaryChatDraft()
@@ -842,13 +878,15 @@ export default function SendMessage(props: SendMessageProps) {
   const setComposerText = (value: string): void => {
     if (temporaryComposerActive()) {
       composerSurfaces.setTemporaryChatDraft(value)
+      if (value === "") temporaryDraft.discard()
+      else temporaryDraft.save(value)
       return
     }
     setMessage(value)
   }
   const appendToComposerText = (text: string): void => {
     if (temporaryComposerActive()) {
-      composerSurfaces.setTemporaryChatDraft(composerText() + text)
+      setComposerText(composerText() + text)
       return
     }
     appendToMessage(text)
