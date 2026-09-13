@@ -14,6 +14,7 @@ import InstructionExtensionsSection from "./InstructionExtensionsSection"
 const mocks = vi.hoisted(() => ({
   save: vi.fn(),
   data: null as any,
+  scopeData: null as null | ((agentId: string) => any),
   uid: (): string => "u",
   version: (): number => 1,
   stamp: (): number => 1,
@@ -28,9 +29,11 @@ vi.mock("@/hooks/useChatAgents", () => ({
   useChatAgents: () => ({ isPending: false, data: { agents: [] } }),
 }))
 vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: () => ({
+  useDittoQuery: (options: any) => ({
     get data() {
-      return mocks.data
+      return mocks.scopeData
+        ? mocks.scopeData(options.queryKey()[1])
+        : mocks.data
     },
     isPending: false,
     isError: false,
@@ -79,6 +82,7 @@ const mount = () =>
 beforeEach(() => {
   localStorage.clear()
   mocks.save.mockReset()
+  mocks.scopeData = null
   mocks.uid = () => "u"
   mocks.version = () => 1
   mocks.stamp = () => 1
@@ -177,5 +181,22 @@ it("preserves a saved draft while Firebase restores the principal after reload",
   setUid("u")
   expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
     "Unsaved before reload"
+  )
+})
+
+it("restores an agent draft when selecting an already cached scope", async () => {
+  const account = initial()
+  const agent = { ...initial(), scope: { userId: "u", agentId: "main" } }
+  const draft = JSON.parse(JSON.stringify(agent))
+  draft.settings.extensions[0].text = "Cached agent draft"
+  localStorage.setItem("ditto:instruction-draft:u:main", JSON.stringify(draft))
+  mocks.scopeData = (scope) => (scope === "main" ? agent : account)
+  mount()
+  await screen.findByRole("textbox", { name: "Style" })
+  fireEvent.change(screen.getByLabelText("Apply to"), {
+    target: { value: "main" },
+  })
+  expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
+    "Cached agent draft"
   )
 })

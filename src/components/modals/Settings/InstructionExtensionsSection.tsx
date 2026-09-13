@@ -186,7 +186,6 @@ export default function InstructionExtensionsSection() {
           disabled={dirty() || save.isPending}
           onChange={(e) => {
             setAgentId(e.currentTarget.value)
-            setDraft("view", null)
             setMessage("")
           }}
         >
