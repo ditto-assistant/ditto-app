@@ -16,6 +16,7 @@ import {
 } from "solid-js"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
+import TextAttachmentPreview from "@/components/TextAttachmentPreview"
 import { Button } from "@/components/ui/button"
 import { useImageViewer } from "@/hooks/useImageViewer"
 import { msg, useT } from "@/i18n"
@@ -24,7 +25,7 @@ import { formatMediaTime } from "@/lib/time"
 import "./ImageViewer.css"
 import { ModalId } from "@/hooks/useModal"
 
-type MediaType = "image" | "pdf" | "audio" | "video"
+type MediaType = "image" | "pdf" | "audio" | "video" | "markdown" | "csv"
 
 interface MediaViewerProps {
   url: string
@@ -33,10 +34,18 @@ interface MediaViewerProps {
 }
 
 export default function ImageViewer() {
-  const { mediaUrl } = useImageViewer()
+  const { mediaUrl, mediaMetadata } = useImageViewer()
 
   // Determine media type from URL
   const getMediaType = (url: string): MediaType => {
+    const mime = mediaMetadata().contentType
+    if (mime === "text/markdown" || mime === "text/x-markdown")
+      return "markdown"
+    if (mime === "text/csv") return "csv"
+    if (mime === "application/pdf") return "pdf"
+    const pathname = url.split(/[?#]/)[0].toLowerCase()
+    if (/[.](md|markdown|mdown)$/.test(pathname)) return "markdown"
+    if (/[.]csv$/.test(pathname)) return "csv"
     if (url.toLowerCase().includes(".pdf")) return "pdf"
     if (url.toLowerCase().match(/\.(mp3|wav|ogg|flac|m4a)$/)) return "audio"
     if (url.toLowerCase().match(/\.(mp4|webm|avi)$/)) return "video"
@@ -46,6 +55,7 @@ export default function ImageViewer() {
   const mediaType = createMemo(() => getMediaType(mediaUrl()))
 
   const filename = createMemo(() => {
+    if (mediaMetadata().filename) return mediaMetadata().filename
     const baseFilename = mediaUrl().split("/").pop()?.split("?")[0] || "file"
     // Strip timestamp prefix (everything before first underscore for uploaded files)
     const parts = baseFilename.split("_")
@@ -160,7 +170,7 @@ function MediaViewer(props: MediaViewerProps) {
       size="icon"
       onClick={handleDownload}
       class="text-muted-foreground hover:text-foreground"
-      aria-label={t(msg("Download image"))}
+      aria-label={t(msg("Download file"))}
     >
       <Download size={18} />
     </Button>
@@ -344,6 +354,9 @@ function MediaViewer(props: MediaViewerProps) {
 
   const renderMediaContent = () => {
     switch (props.type) {
+      case "markdown":
+      case "csv":
+        return <TextAttachmentPreview url={props.url} kind={props.type} />
       case "pdf":
         return (
           <PdfPreview
@@ -495,7 +508,7 @@ function MediaViewer(props: MediaViewerProps) {
         onTouchStart={canZoom() ? handleTouchStartDrag : undefined}
         onTouchMove={canZoom() ? handleTouchMoveDrag : undefined}
         onTouchEnd={canZoom() ? handleDragEnd : undefined}
-        onClick={toggleControls}
+        onClick={canZoom() ? toggleControls : undefined}
         onDblClick={canZoom() ? handleDoubleClick : undefined}
         style={{
           cursor: canZoom()

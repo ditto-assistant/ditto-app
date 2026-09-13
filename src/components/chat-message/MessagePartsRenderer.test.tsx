@@ -8,6 +8,7 @@ import {
 } from "@/lib/androidModeration"
 
 const mockViewArtifact = vi.fn()
+const mockHandleImageClick = vi.fn()
 const platformMock = vi.hoisted(() => ({
   info: {
     isMobile: false,
@@ -30,7 +31,7 @@ vi.mock("@/hooks/useArtifactViewer", () => ({
 
 vi.mock("@/hooks/useImageViewerHandler", () => ({
   useImageViewerHandler: () => ({
-    handleImageClick: vi.fn(),
+    handleImageClick: mockHandleImageClick,
   }),
 }))
 
@@ -1206,6 +1207,34 @@ describe("MessagePartsRenderer tool call statuses", () => {
 })
 
 describe("MessagePartsRenderer attachments", () => {
+  it.each([
+    ["text/markdown", "Markdown file", "pasted.md"],
+    ["text/csv", "CSV file", "data.csv"],
+    ["application/pdf", "PDF", "report.pdf"],
+  ])(
+    "preserves %s metadata when opening a URL-only attachment",
+    (type, kind, filename) => {
+      mockHandleImageClick.mockClear()
+      render(() => (
+        <MessagePartsRenderer
+          parts={[
+            {
+              type: type as ContentV2["type"],
+              content: "https://storage.example/download?id=123",
+              originalFilename: filename,
+            },
+          ]}
+          keyPrefix="url-attachment"
+        />
+      ))
+      fireEvent.click(screen.getByLabelText("Open " + kind + ": " + filename))
+      expect(mockHandleImageClick).toHaveBeenCalledWith(
+        "https://storage.example/download?id=123",
+        { contentType: type, filename }
+      )
+    }
+  )
+
   it("renders Markdown attachments as documents", () => {
     const parts: ContentV2[] = [
       {
