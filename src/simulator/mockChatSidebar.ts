@@ -592,7 +592,7 @@ function providerFor(session: Session) {
 function normalizeProviderParam(value: string) {
   const provider = value.trim().toLowerCase()
   if (!provider) return ""
-  return normalizeProviderValue(provider) ?? "__unsupported__"
+  return BACKEND_PROVIDERS.has(provider) ? provider : "__unsupported__"
 }
 
 function requestProviderParam(value: string) {

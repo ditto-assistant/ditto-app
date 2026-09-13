@@ -132,6 +132,9 @@ describe("mock chat sidebar handler", () => {
     const unsupported = handleMockChatSidebar(`${base}?provider=imap`)
     expect(unsupported?.status).toBe(400)
     expect(unsupported?.body).toMatchObject({ error: "bad_provider" })
+    expect(handleMockChatSidebar(`${base}?provider=foo-telegram`)?.status).toBe(
+      400
+    )
 
     const googleMessages = handleMockChatSidebar(
       `${base}?provider=googlemessages`
