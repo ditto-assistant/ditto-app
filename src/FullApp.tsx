@@ -59,6 +59,7 @@ import ViewUrlSync from "@/components/ViewUrlSync"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { TimezoneSync } from "@/hooks/useTimezoneSync"
 import { markAppRenderHealthy, queryClient } from "@/lib/queryClient"
+import { markAppBooted } from "@/lib/updateService"
 import { installSimulatorControls } from "@/simulator/simulatorControls"
 import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
 import { installSimulatorSnapshotController } from "@/simulator/snapshotController"
@@ -297,6 +298,11 @@ const FullApp = () => {
   // recovery guard so a future unrelated crash can also self-heal once.
   onMount(() => {
     markAppRenderHealthy()
+    // Tells the update service the cached build actually renders, which is
+    // what keeps a waiting update a PROMPT rather than an unconsented rescue
+    // reload. Without this signal the boot watchdog assumes the build is
+    // broken and activates the update by itself.
+    markAppBooted()
     // Dev/simulator-only #main-content remount reporter (the AGENTS.md
     // MutationObserver check, shipped instead of pasted). FullApp mounts once,
     // above the app-wide Suspense boundary, and #root already exists here —
