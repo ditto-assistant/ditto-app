@@ -516,7 +516,7 @@ describe("V2SidebarContext", () => {
       sectionTriggers.map((trigger) => trigger.textContent?.trim())
     ).toEqual([
       "Personalization3",
-      "Account6",
+      "Account7",
       "Connections7",
       "Notifications1",
       "Privacy & Data2",
@@ -553,7 +553,7 @@ describe("V2SidebarContext", () => {
       sectionTriggers.map((trigger) => trigger.textContent?.trim())
     ).toEqual([
       "Personalization3",
-      "Account6",
+      "Account7",
       "Connections7",
       "Notifications1",
       "Privacy & Data2",

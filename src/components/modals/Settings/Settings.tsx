@@ -24,6 +24,7 @@ import { CodeModeDocsSurface } from "@/components/automations/CodeModeDocsSurfac
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import ArchivedTabContent from "@/components/modals/Settings/ArchivedTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
+import FeedbackTabContent from "@/components/modals/Settings/FeedbackTabContent"
 import DittoCodeTabContent from "@/components/modals/Settings/DittoCodeTabContent"
 import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
 import ImportTabContent from "@/components/modals/Settings/ImportTabContent"
@@ -200,6 +201,8 @@ function useSettingsContent(onTabChange: (tab: SettingsSurfaceTab) => void) {
         return <KnowledgeGraphsTabContent />
       case "usage":
         return <UsageTabContent />
+      case "feedback":
+        return <FeedbackTabContent />
       case "apps":
         return <AppsTabContent />
       case "agents":
@@ -476,6 +479,9 @@ export function SettingsSurfaceContent(props: {
                 </Match>
                 <Match when={activeTab() === "usage"}>
                   {content.tabContent("usage")}
+                </Match>
+                <Match when={activeTab() === "feedback"}>
+                  {content.tabContent("feedback")}
                 </Match>
                 <Match when={activeTab() === "apps"}>
                   {content.tabContent("apps")}

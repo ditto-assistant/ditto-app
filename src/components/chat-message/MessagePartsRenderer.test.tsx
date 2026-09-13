@@ -88,8 +88,24 @@ vi.mock("@/hooks/useFeedbackReports", () => ({
     isPending: false,
     mutateAsync: vi.fn(),
   }),
+  useSubmitFeedbackDraft: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useDeleteFeedbackDraft: () => ({ isPending: false, mutate: vi.fn() }),
+  useFeedbackReport: () => ({
+    data: undefined,
+    isSuccess: false,
+    isError: false,
+    isPending: true,
+  }),
+  useFeedbackMessages: () => ({ data: [], isSuccess: true, isPending: false }),
+  useSendFeedbackFollowUp: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useAddFeedbackAttachment: () => ({ isPending: false, mutate: vi.fn() }),
+  useSetFeedbackAttachmentIncluded: () => ({
+    isPending: false,
+    mutate: vi.fn(),
+  }),
   useFeedbackReportByToolCall: () => ({
     data: undefined,
+    isSuccess: false,
     isPending: false,
   }),
 }))
