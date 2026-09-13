@@ -127,7 +127,10 @@ function MediaViewer(props: MediaViewerProps) {
     })
   })
 
-  const fileDownload = useArtifactFileDownload({ entry: "media_viewer" })
+  const fileDownload = useArtifactFileDownload({
+    entry: "media_viewer",
+    kg: () => props.artifact?.kg,
+  })
   const [savingMedia, setSavingMedia] = createSignal(false)
   const downloading = () =>
     savingMedia() ||

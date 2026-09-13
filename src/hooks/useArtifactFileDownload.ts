@@ -32,7 +32,10 @@ export function useArtifactFileDownload(options: {
   ) => Promise<boolean>
 } {
   const t = useT()
-  const activeKgID = useActiveGraphKgID()
+  // Only reach for the active graph when the caller did not bring its own kg:
+  // useActiveGraphKgID needs the auth/query providers, which surfaces such as
+  // the media viewer (opened with the artifact's kg in hand) may render without.
+  const kgID = options.kg ?? useActiveGraphKgID()
   const [downloadingId, setDownloadingId] = createSignal<string | null>(null)
 
   const download = async (
@@ -40,7 +43,7 @@ export function useArtifactFileDownload(options: {
     overrides: { kg?: string } = {}
   ): Promise<boolean> => {
     if (downloadingId()) return false
-    const kg = overrides.kg ?? (options.kg ?? activeKgID)()
+    const kg = overrides.kg ?? kgID()
     if (kg === undefined) {
       // Mirrors resolvedArtifactReadKG: a read without its graph resolves in
       // the wrong scope and 404s, which would read as a missing file.
