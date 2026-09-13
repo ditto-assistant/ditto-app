@@ -44,6 +44,7 @@ import {
   publishConnectorProjectionUpdated,
   userTopic,
 } from "@/api/chatSocket"
+import type { ChatSidebarList } from "@/api/chatSidebar"
 import type { Session } from "@/api/sessions"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { msg, useT } from "@/i18n"
@@ -86,6 +87,17 @@ interface ChatSocketContextValue {
 const ChatSocketContext = createContext<ChatSocketContextValue | undefined>(
   undefined
 )
+
+const recentSessionsKey = (kgID: string, uid: string) =>
+  ["sessions", kgID, uid, "recent", ""] as const
+const pinnedSessionsKey = (kgID: string, uid: string) =>
+  ["sessions", kgID, uid, "pinned", ""] as const
+const unreadSessionsKey = (kgID: string, uid: string) =>
+  ["sessions", kgID, uid, "unread", ""] as const
+const countsKey = (kgID: string, uid: string) =>
+  ["sessions", kgID, uid, "counts", ""] as const
+const selectedSessionKey = (kgID: string, uid: string, id: string) =>
+  ["sessions", kgID, uid, "selected", id] as const
 
 export function useChatSocket(): ChatSocketContextValue {
   const context = useContext(ChatSocketContext)
@@ -144,16 +156,67 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   // refreshes without the flood. Keyed by kg_id (prefix-matches the query's
   // ["sessions", kgID, uid] key), NOT the broad ["sessions"] prefix.
   let sessionsInvalidateTimer: ReturnType<typeof setTimeout> | null = null
-  const pendingSessionsKgIDs = new Set<string>()
-  function scheduleSessionsInvalidation(kgID: string) {
-    pendingSessionsKgIDs.add(kgID)
+  let lightweightMetadataRefreshTimer: ReturnType<typeof setTimeout> | null =
+    null
+  const pendingSessionsRefreshes = new Map<string, Set<string>>()
+  const pendingLightweightMetadataRefreshes = new Map<string, Set<string>>()
+  function scheduleSessionsInvalidation(kgID: string, uid: string) {
+    const uids = pendingSessionsRefreshes.get(kgID) ?? new Set<string>()
+    uids.add(uid)
+    pendingSessionsRefreshes.set(kgID, uids)
     if (sessionsInvalidateTimer !== null) return
     sessionsInvalidateTimer = setTimeout(() => {
       sessionsInvalidateTimer = null
-      const kgIDs = [...pendingSessionsKgIDs]
-      pendingSessionsKgIDs.clear()
-      for (const kg of kgIDs) {
-        queryClient.invalidateQueries({ queryKey: ["sessions", kg] })
+      const refreshes = [...pendingSessionsRefreshes.entries()]
+      pendingSessionsRefreshes.clear()
+      for (const [kg, uids] of refreshes) {
+        for (const queuedUid of uids) {
+          queryClient.invalidateQueries({
+            queryKey: recentSessionsKey(kg, queuedUid),
+          })
+          queryClient.invalidateQueries({
+            queryKey: pinnedSessionsKey(kg, queuedUid),
+          })
+          queryClient.invalidateQueries({
+            queryKey: unreadSessionsKey(kg, queuedUid),
+          })
+          queryClient.invalidateQueries({
+            queryKey: countsKey(kg, queuedUid),
+          })
+        }
+      }
+    }, 1500)
+  }
+
+  function scheduleLightweightMetadataRefresh(
+    kgID: string,
+    uid: string,
+    sessionId: string
+  ) {
+    const scopeKey = `${kgID}\u0000${uid}`
+    const sessions =
+      pendingLightweightMetadataRefreshes.get(scopeKey) ?? new Set<string>()
+    if (sessionId && sessionId !== MAIN_SESSION_ID) sessions.add(sessionId)
+    pendingLightweightMetadataRefreshes.set(scopeKey, sessions)
+    if (lightweightMetadataRefreshTimer !== null) return
+    lightweightMetadataRefreshTimer = setTimeout(() => {
+      lightweightMetadataRefreshTimer = null
+      const refreshes = [...pendingLightweightMetadataRefreshes.entries()]
+      pendingLightweightMetadataRefreshes.clear()
+      for (const [scope, sessionIds] of refreshes) {
+        const [kg, queuedUid] = scope.split("\u0000")
+        if (kg === undefined || queuedUid === undefined) continue
+        queryClient.invalidateQueries({
+          queryKey: countsKey(kg, queuedUid),
+        })
+        queryClient.invalidateQueries({
+          queryKey: unreadSessionsKey(kg, queuedUid),
+        })
+        for (const selectedId of sessionIds) {
+          queryClient.invalidateQueries({
+            queryKey: selectedSessionKey(kg, queuedUid, selectedId),
+          })
+        }
       }
     }, 1500)
   }
@@ -172,23 +235,35 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     sessionId: string,
     uid: string
   ) {
-    if (!sessionId || sessionId === MAIN_SESSION_ID) return
-    const key = ["sessions", kgID, uid]
-    const cached =
-      queryClient.getQueryData<
-        InfiniteData<{ items: Session[]; nextCursor?: string }>
-      >(key)
-    const known = cached?.pages.some((page) =>
-      page.items.some((session) => session.id === sessionId)
-    )
+    if (!sessionId) return
+    if (sessionId === MAIN_SESSION_ID) {
+      scheduleLightweightMetadataRefresh(kgID, uid, "")
+      return
+    }
+    const recentKey = recentSessionsKey(kgID, uid)
+    const pinnedKey = pinnedSessionsKey(kgID, uid)
+    const cachedRecent =
+      queryClient.getQueryData<InfiniteData<ChatSidebarList>>(recentKey)
+    const cachedPinned =
+      queryClient.getQueryData<InfiniteData<ChatSidebarList>>(pinnedKey)
+    const rowMatches = (session: Session) => session.id === sessionId
+    const known =
+      cachedRecent?.pages.some((page) => page.items.some(rowMatches)) ||
+      cachedPinned?.pages.some(
+        (page) =>
+          page.items.some(rowMatches) || page.pinned.items.some(rowMatches)
+      )
     if (!known) {
-      scheduleSessionsInvalidation(kgID)
+      scheduleLightweightMetadataRefresh(
+        kgID,
+        uid,
+        activeThreadId() === sessionId ? sessionId : ""
+      )
+      scheduleSessionsInvalidation(kgID, uid)
       return
     }
     const updatedAt = new Date().toISOString()
-    queryClient.setQueryData<
-      InfiniteData<{ items: Session[]; nextCursor?: string }>
-    >(key, (old) => {
+    const patch = (old: InfiniteData<ChatSidebarList> | undefined) => {
       if (!old) return old
       return {
         ...old,
@@ -197,9 +272,22 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           items: page.items.map((session) =>
             session.id === sessionId ? { ...session, updatedAt } : session
           ),
+          pinned: {
+            ...page.pinned,
+            items: page.pinned.items.map((session) =>
+              session.id === sessionId ? { ...session, updatedAt } : session
+            ),
+          },
         })),
       }
-    })
+    }
+    queryClient.setQueryData(recentKey, patch)
+    queryClient.setQueryData(pinnedKey, patch)
+    scheduleLightweightMetadataRefresh(
+      kgID,
+      uid,
+      activeThreadId() === sessionId ? sessionId : ""
+    )
   }
 
   // Surface a server `error` frame. Prefer the human-readable `error` string,
@@ -286,7 +374,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         event.type === "connector.messages.updated" ||
         event.type === "connector.threads.updated"
       ) {
+        if (auth.user()?.uid !== uid) return
         publishConnectorProjectionUpdated()
+        const kgID = event.graphID ?? ""
+        scheduleSessionsInvalidation(kgID, uid)
+        const selectedId = activeThreadId()
+        if (selectedId && kgID === activeKgID()) {
+          scheduleLightweightMetadataRefresh(kgID, uid, selectedId)
+        }
         return
       }
 
@@ -496,7 +591,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         if (Array.isArray(queryKey) && queryKey[0] === "sessions") {
           const kgID = String(queryKey[1] ?? "")
           if (event.type === "sync.required" || !isPairFinalizedEvent(event)) {
-            scheduleSessionsInvalidation(kgID)
+            scheduleSessionsInvalidation(kgID, uid)
           } else {
             const target = finalizedEventScope(event, bridgeScope)
             refreshSessionOrdering(kgID, target.sessionId, uid)
@@ -539,6 +634,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     if (sessionsInvalidateTimer !== null) {
       clearTimeout(sessionsInvalidateTimer)
       sessionsInvalidateTimer = null
+    }
+    if (lightweightMetadataRefreshTimer !== null) {
+      clearTimeout(lightweightMetadataRefreshTimer)
+      lightweightMetadataRefreshTimer = null
     }
     teardownClient()
   })
