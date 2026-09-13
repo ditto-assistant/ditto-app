@@ -1,4 +1,6 @@
 {
+  "Failed to download file": "Failed to download file",
+  "Wait for the active workspace to load before opening files.": "Wait for the active workspace to load before opening files.",
   "— needs setup": "— needs setup",
   "— roughly {0} more turns of headroom": "— roughly {0} more turns of headroom",
   "— set an App link under Listing & links —": "— set an App link under Listing & links —",
@@ -2144,6 +2146,8 @@
   "Failed to disconnect account": "Failed to disconnect account",
   "Failed to disconnect GitHub": "Failed to disconnect GitHub",
   "Failed to dismiss suggestion": "Failed to dismiss suggestion",
+  "Failed to download CSV": "Failed to download CSV",
+  "Failed to download Markdown": "Failed to download Markdown",
   "Failed to download PDF": "Failed to download PDF",
   "Failed to download project": "Failed to download project",
   "Failed to load endpoints": "Failed to load endpoints",

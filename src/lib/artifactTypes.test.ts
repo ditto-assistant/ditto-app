@@ -256,6 +256,59 @@ describe("artifactCapabilities", () => {
     expect(pdf.canDownloadPdf).toBe(false)
   })
 
+  it("offers the stored file download only where a body can be served", () => {
+    const image = artifactActionCapabilities(
+      artifact("shot", {
+        path: "shot.png",
+        artifactType: "attachment",
+        fileType: "png",
+        contentType: "image/png",
+        editable: false,
+      })
+    )
+    const generatedPdf = artifactActionCapabilities(
+      artifact("summary", {
+        path: "summary.pdf",
+        artifactType: "attachment",
+        fileType: "pdf",
+        contentType: "application/pdf",
+        metadata: { generatedFrom: "html" },
+      })
+    )
+    const markdown = artifactActionCapabilities(artifact("doc"))
+    const bookmark = artifactActionCapabilities(
+      artifact("link", { artifactType: "bookmark", fileType: "bookmark" })
+    )
+    const urlOnly = artifactActionCapabilities(
+      artifact("legacy", {
+        path: "legacy",
+        artifactType: "attachment",
+        fileType: "unknown",
+        contentType: "",
+        downloadURL: "https://storage.example/legacy",
+        editable: false,
+      })
+    )
+    const urlOnlyWithBody = artifactActionCapabilities(
+      artifact("stored", {
+        path: "stored",
+        artifactType: "attachment",
+        fileType: "unknown",
+        contentType: "",
+        downloadURL: "https://storage.example/stored",
+        storageKey: "u/stored",
+        editable: false,
+      })
+    )
+
+    expect(image.canDownloadFile).toBe(true)
+    expect(generatedPdf.canDownloadFile).toBe(true)
+    expect(markdown.canDownloadFile).toBe(false)
+    expect(bookmark.canDownloadFile).toBe(false)
+    expect(urlOnly.canDownloadFile).toBe(false)
+    expect(urlOnlyWithBody.canDownloadFile).toBe(true)
+  })
+
   it("enables editing, copying, and CSV download for CSV artifacts", () => {
     const csv = artifactActionCapabilities(
       artifact("data", {

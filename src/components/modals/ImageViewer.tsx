@@ -14,12 +14,15 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
+import { toast } from "sonner-solid"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
 import TextAttachmentPreview from "@/components/TextAttachmentPreview"
 import { Button } from "@/components/ui/button"
-import { useImageViewer } from "@/hooks/useImageViewer"
+import { type MediaMetadata, useImageViewer } from "@/hooks/useImageViewer"
 import { msg, useT } from "@/i18n"
+import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
+import { saveRemoteFile } from "@/lib/artifactFileDownload"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { formatMediaTime } from "@/lib/time"
 import "./ImageViewer.css"
@@ -31,6 +34,8 @@ interface MediaViewerProps {
   url: string
   type: MediaType
   filename?: string
+  /** The artifact behind the media, when known (see MediaMetadata). */
+  artifact?: MediaMetadata["artifact"]
 }
 
 export default function ImageViewer() {
@@ -67,7 +72,12 @@ export default function ImageViewer() {
   })
 
   return (
-    <MediaViewer url={mediaUrl()} type={mediaType()} filename={filename()} />
+    <MediaViewer
+      url={mediaUrl()}
+      type={mediaType()}
+      filename={filename()}
+      artifact={mediaMetadata().artifact}
+    />
   )
 }
 
@@ -117,9 +127,35 @@ function MediaViewer(props: MediaViewerProps) {
     })
   })
 
-  const handleDownload = () => {
+  const fileDownload = useArtifactFileDownload({
+    entry: "media_viewer",
+    kg: () => props.artifact?.kg,
+  })
+  const [savingMedia, setSavingMedia] = createSignal(false)
+  const downloading = () =>
+    savingMedia() ||
+    (props.artifact ? fileDownload.downloading(props.artifact.id) : false)
+  // Save the bytes instead of opening the media URL in a new tab: a presigned
+  // storage URL renders inline (or 403s once it expires) rather than
+  // downloading, which is what this button promises (#2703).
+  const handleDownload = async () => {
+    if (downloading()) return
     triggerHaptic(HapticPattern.Medium)
-    window.open(props.url, "_blank")
+    if (props.artifact) {
+      await fileDownload.download(props.artifact, { kg: props.artifact.kg })
+      return
+    }
+    // URL-only media (chat images, screenshots): read the URL the viewer
+    // itself renders from and save it.
+    setSavingMedia(true)
+    try {
+      await saveRemoteFile(props.url, props.filename || "file")
+    } catch (error) {
+      console.error("Failed to save media:", error)
+      toast.error(t(msg("Failed to download file")))
+    } finally {
+      setSavingMedia(false)
+    }
   }
 
   const toggleControls = (e: MouseEvent) => {
@@ -168,7 +204,8 @@ function MediaViewer(props: MediaViewerProps) {
     <Button
       variant="ghost"
       size="icon"
-      onClick={handleDownload}
+      onClick={() => void handleDownload()}
+      disabled={downloading()}
       class="text-muted-foreground hover:text-foreground"
       aria-label={t(msg("Download file"))}
     >
