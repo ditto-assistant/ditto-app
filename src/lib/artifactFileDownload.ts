@@ -1,5 +1,8 @@
 import { fetchAgentArtifactContent } from "@/api/agentArtifacts"
-import { downloadBlob } from "@/lib/artifactDownloads"
+import { downloadBlob, normalizeFilename } from "@/lib/artifactDownloads"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { isDittoAPIURL } from "@/lib/pdfPreview"
+import { extensionForMimeType } from "@/lib/utils"
 
 /** The fields `downloadArtifactFile` needs; a full `AgentArtifact` satisfies it. */
 export type ArtifactFileDownloadSource = {
@@ -10,82 +13,57 @@ export type ArtifactFileDownloadSource = {
   fileType?: string
   contentType?: string
   originalFilename?: string
-  downloadURL?: string
-  fileURL?: string
-  previewURL?: string
-}
-
-export type ArtifactFileDownloadMethod = "api" | "remote" | "opened"
-
-export type ArtifactFileDownloadResult = {
-  method: ArtifactFileDownloadMethod
-  filename: string
 }
 
 export type ArtifactFileDownloadDeps = {
   fetchContent: typeof fetchAgentArtifactContent
-  fetchRemote: (url: string) => Promise<Response>
   save: (blob: Blob, filename: string) => void
-  open: (url: string) => unknown
 }
 
-const extensionByFileType: Record<string, string> = {
+// File types whose conventional extension differs from the fileType token.
+// Every other simple token (png, pdf, wav, ...) is its own extension.
+const extensionAliases: Record<string, string> = {
   markdown: "md",
-  html: "html",
-  csv: "csv",
-  pdf: "pdf",
-  docx: "docx",
-  bookmark: "json",
   jpeg: "jpg",
+  bookmark: "json",
 }
 
-const extensionByContentType: Record<string, string> = {
-  "text/markdown": "md",
-  "text/html": "html",
-  "text/csv": "csv",
-  "application/pdf": "pdf",
-  "application/json": "json",
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/gif": "gif",
-  "image/webp": "webp",
-  "image/avif": "avif",
-  "audio/mpeg": "mp3",
-  "audio/wav": "wav",
-  "audio/ogg": "ogg",
-  "audio/flac": "flac",
-  "audio/mp4": "m4a",
-  "audio/webm": "webm",
+// Synthetic fileType tokens the Hippius browser assigns to extensionless
+// objects; they describe a kind, not a suffix.
+const kindTokens = new Set([
+  "unknown",
+  "file",
+  "image",
+  "audio",
+  "video",
+  "text",
+])
+
+const hasExtension = (value: string): boolean => /\.[a-z0-9]{1,8}$/i.test(value)
+
+const extensionForArtifact = (
+  artifact: Pick<ArtifactFileDownloadSource, "fileType" | "contentType">
+): string => {
+  const fileType = (artifact.fileType ?? "").trim().toLowerCase()
+  if (extensionAliases[fileType]) return extensionAliases[fileType]
+  if (/^[a-z0-9]{1,5}$/.test(fileType) && !kindTokens.has(fileType)) {
+    return fileType
+  }
+  return extensionForMimeType(artifact.contentType ?? "") ?? ""
 }
-
-const hasExtension = (value: string) => /\.[a-z0-9]{1,8}$/i.test(value)
-
-// Path separators, Windows-reserved punctuation and ASCII control characters
-// (built from escapes so no control byte lives in this source file).
-const unsafeFilenameCharacters = new RegExp(
-  String.raw`[\\/:*?"<>|\u0000-\u001f]+`,
-  "g"
-)
-
-const sanitizeFilename = (value: string) =>
-  value
-    .replace(unsafeFilenameCharacters, "-")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/^[.\-\s]+|[.\-\s]+$/g, "")
-    .slice(0, 140)
 
 /**
  * The name a browser should save an artifact under: the uploaded filename,
- * else the last path segment, else the title — with an extension implied by
- * the file/content type when the name has none.
+ * else the last path segment, else the title — with the extension implied by
+ * the file/content type when the name has none. Empty when the artifact
+ * carries no usable name at all, so callers can fall back to the server's.
  */
 export const artifactFileDownloadName = (
   artifact: Pick<
     ArtifactFileDownloadSource,
     "path" | "title" | "fileType" | "contentType" | "originalFilename"
   >
-) => {
+): string => {
   const candidates = [
     artifact.originalFilename,
     artifact.path?.split("/").pop(),
@@ -93,103 +71,91 @@ export const artifactFileDownloadName = (
   ]
   let name = ""
   for (const candidate of candidates) {
-    const cleaned = sanitizeFilename(candidate ?? "")
+    const cleaned = normalizeFilename(candidate ?? "", "")
     if (cleaned) {
       name = cleaned
       break
     }
   }
-  if (!name) name = "artifact"
+  if (!name) return ""
   if (hasExtension(name)) return name
-  const fileType = (artifact.fileType ?? "").trim().toLowerCase()
-  const contentType = (artifact.contentType ?? "")
-    .split(";")[0]
-    .trim()
-    .toLowerCase()
-  const extension =
-    extensionByFileType[fileType] ??
-    extensionByContentType[contentType] ??
-    (/^[a-z0-9]{1,5}$/.test(fileType) && fileType !== "unknown" ? fileType : "")
+  const extension = extensionForArtifact(artifact)
   return extension ? `${name}.${extension}` : name
 }
 
-const filenameFromDisposition = (response: Response) => {
-  const header = response.headers.get("content-disposition") ?? ""
-  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header)
-  if (!match) return ""
-  try {
-    return sanitizeFilename(decodeURIComponent(match[1]))
-  } catch {
-    return sanitizeFilename(match[1])
+/** The `filename` (or RFC 5987 `filename*`) parameter of a Content-Disposition header. */
+export const filenameFromDisposition = (header: string): string => {
+  const encoded = /filename\*=(?:utf-8|UTF-8)''([^;]+)/.exec(header)
+  if (encoded) {
+    try {
+      return normalizeFilename(decodeURIComponent(encoded[1].trim()), "")
+    } catch {
+      // Fall through to the plain parameter.
+    }
   }
+  const quoted = /filename="((?:[^"\\]|\\.)*)"/.exec(header)
+  if (quoted) return normalizeFilename(quoted[1].replace(/\\(.)/g, "$1"), "")
+  const bare = /filename=([^;\s]+)/.exec(header)
+  return bare ? normalizeFilename(bare[1], "") : ""
 }
-
-const remoteURL = (artifact: ArtifactFileDownloadSource) =>
-  artifact.downloadURL || artifact.fileURL || artifact.previewURL || ""
 
 const defaultDeps = (): ArtifactFileDownloadDeps => ({
   fetchContent: fetchAgentArtifactContent,
-  fetchRemote: (url) => fetch(url, { mode: "cors", credentials: "omit" }),
   save: downloadBlob,
-  open: (url) => window.open(url, "_blank", "noopener,noreferrer"),
 })
 
 /**
- * Saves an artifact's bytes to the user's device.
+ * Saves an artifact's bytes to the user's device through the authenticated
+ * content API (`?download=1`). The API serves every artifact kind and does not
+ * depend on the presigned storage URL persisted on the row, which expires 24h
+ * after it was last presigned — the failure users hit before backend#2703.
  *
- * Order of attempts, each falling through on failure:
- * 1. the authenticated artifact content API (`?download=1`) — works for every
- *    artifact kind and does not depend on the presigned storage URL, which
- *    expires 24h after it was last presigned;
- * 2. fetching the presigned URL directly and saving the blob (older backends
- *    without the generalized content route);
- * 3. opening the presigned URL in a new tab, the pre-#2703 behaviour, so the
- *    user at least reaches the file when the page cannot read it.
- *
- * Resolves with the method that worked; rejects only when nothing did.
+ * There is deliberately no fallback to that presigned URL: a frontend only
+ * ships after the backend it needs is live, so a failure here is a real error
+ * (expired session, gated feature, object missing from storage) that the
+ * caller should show rather than paper over with a new tab. Rejects with the
+ * API error; resolves with the filename the file was saved under.
  */
 export async function downloadArtifactFile(
   artifact: ArtifactFileDownloadSource,
   options: { kg?: string } = {},
   deps: Partial<ArtifactFileDownloadDeps> = {}
-): Promise<ArtifactFileDownloadResult> {
+): Promise<string> {
   const io = { ...defaultDeps(), ...deps }
-  const fallbackName = artifactFileDownloadName(artifact)
-  const errors: unknown[] = []
+  const response = await io.fetchContent(
+    artifact.agentId || "main",
+    artifact.id,
+    { kg: options.kg, download: true }
+  )
+  const blob = await response.blob()
+  // The client name keeps Unicode titles intact; the API's ASCII-only header
+  // name is the fallback for rows that carry no name at all.
+  const filename =
+    artifactFileDownloadName(artifact) ||
+    filenameFromDisposition(
+      response.headers.get("content-disposition") ?? ""
+    ) ||
+    "artifact"
+  io.save(blob, filename)
+  return filename
+}
 
-  try {
-    const response = await io.fetchContent(
-      artifact.agentId || "main",
-      artifact.id,
-      { kg: options.kg, download: true }
-    )
-    const blob = await response.blob()
-    const filename = filenameFromDisposition(response) || fallbackName
-    io.save(blob, filename)
-    return { method: "api", filename }
-  } catch (error) {
-    errors.push(error)
+/**
+ * Saves a media URL the page can read (a presigned storage URL with CORS, an
+ * API-origin URL, a `data:` or `blob:` URL) as a file. Used by viewers that
+ * only know a URL, not an artifact. Rejects when the bytes cannot be read.
+ */
+export async function saveRemoteFile(
+  url: string,
+  filename: string,
+  deps: { save?: (blob: Blob, filename: string) => void } = {}
+): Promise<void> {
+  const response = isDittoAPIURL(url)
+    ? await fetchWithDittoHeaders(url)
+    : await fetch(url, { mode: "cors", credentials: "omit" })
+  if (!response.ok) {
+    throw new Error(`Media request failed with ${response.status}`)
   }
-
-  const url = remoteURL(artifact)
-  if (!url) {
-    throw errors[0] instanceof Error
-      ? errors[0]
-      : new Error("Artifact has no downloadable content")
-  }
-
-  try {
-    const response = await io.fetchRemote(url)
-    if (!response.ok) {
-      throw new Error(`Storage request failed with ${response.status}`)
-    }
-    const blob = await response.blob()
-    io.save(blob, fallbackName)
-    return { method: "remote", filename: fallbackName }
-  } catch (error) {
-    errors.push(error)
-  }
-
-  io.open(url)
-  return { method: "opened", filename: fallbackName }
+  const save = deps.save ?? downloadBlob
+  save(await response.blob(), normalizeFilename(filename, "") || "file")
 }

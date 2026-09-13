@@ -6,16 +6,17 @@ import {
   JSX,
   useContext,
 } from "solid-js"
+import type { ArtifactFileDownloadTarget } from "@/hooks/useArtifactFileDownload"
 
 export interface MediaMetadata {
   contentType?: string
   filename?: string
   /**
-   * Saves the file through an authenticated path (the artifact content API)
-   * instead of the viewer's media URL. Provided by callers that know the
-   * artifact; the viewer falls back to fetching its own URL when absent.
+   * The artifact behind the media, when the opener knows it. The viewer then
+   * saves through the authenticated content API instead of fetching its
+   * display URL, which is a presigned storage URL that expires.
    */
-  download?: () => Promise<unknown>
+  artifact?: ArtifactFileDownloadTarget & { kg?: string }
 }
 
 interface MediaViewerContextType {

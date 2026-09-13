@@ -1,4 +1,6 @@
 {
+  "Failed to download file": "Failed to download file",
+  "Wait for the active workspace to load before opening files.": "Wait for the active workspace to load before opening files.",
   "— needs setup": "— needs setup",
   "— roughly {0} more turns of headroom": "— roughly {0} more turns of headroom",
   "— set an App link under Listing & links —": "— set an App link under Listing & links —",
@@ -3426,7 +3428,6 @@
   "Open workspace": "Open workspace",
   "OpenClaw docs": "OpenClaw docs",
   "OpenClaw signs itself up — no API key to create or paste. You just claim the account.": "OpenClaw signs itself up — no API key to create or paste. You just claim the account.",
-  "Opened the file in a new tab because it could not be saved directly": "Opened the file in a new tab because it could not be saved directly",
   "Opening": "Opening",
   "Opening {{label}}...": "Opening {{label}}...",
   "Opening Apple": "Opening Apple",
