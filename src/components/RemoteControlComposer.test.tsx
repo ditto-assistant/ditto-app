@@ -66,6 +66,9 @@ vi.mock("@/lib/useDittoQuery", () => ({
 vi.mock("@/api/userContent", () => ({
   uploadFile: (...args: unknown[]) => mocks.uploadFile(...args),
 }))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "test-user" }) }),
+}))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     touchSession: mocks.touchSession,

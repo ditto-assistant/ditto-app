@@ -35,6 +35,9 @@ vi.mock("@/lib/useDittoQuery", () => ({
     }),
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "test-user" }) }),
+}))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     setActiveThreadId: mocks.setActiveThreadId,

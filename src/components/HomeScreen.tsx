@@ -71,12 +71,11 @@ export default function HomeScreen() {
       meta?.inference?.session || meta?.kind === "inference_endpoint"
     )
   })
+  // `control()` is a query-cache projection: this component sits under the
+  // app-root Suspense, so it must never read the placement resource directly.
   const sessionControl = useSessionControl(activeThreadId, isRouterSession)
   const remoteControlled = createMemo(
-    () =>
-      isRouterSession() &&
-      sessionControl.isSuccess &&
-      isRemoteControlled(sessionControl.data)
+    () => isRouterSession() && isRemoteControlled(sessionControl.control())
   )
   const [isCapturingNativeCamera, setIsCapturingNativeCamera] =
     createSignal(false)
@@ -294,8 +293,7 @@ export default function HomeScreen() {
                     when={
                       activeGraph().canWrite &&
                       remoteControlled() &&
-                      sessionControl.isSuccess &&
-                      sessionControl.data
+                      sessionControl.control()
                     }
                   >
                     {(control) => (

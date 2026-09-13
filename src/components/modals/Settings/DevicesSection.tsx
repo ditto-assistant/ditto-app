@@ -36,13 +36,14 @@ export default function DevicesSection(props: { onOpenThread?: () => void }) {
   const t = useT()
   const hosts = useHosts()
   const threads = useThreads()
-  // Guarded read: an unguarded `.data` while the hosts query is pending would
-  // suspend the whole Router panel on every query reset.
+  // `hosts.hosts()` is a query-cache projection; reading the resource here
+  // would subscribe the Settings Suspense boundary to the hosts query.
   const sorted = createMemo(() =>
-    hosts.isSuccess
-      ? [...hosts.data].sort((a, b) => Number(b.online) - Number(a.online))
-      : []
+    [...(hosts.hosts() ?? [])].sort(
+      (a, b) => Number(b.online) - Number(a.online)
+    )
   )
+  const loaded = () => hosts.hosts() !== undefined
   const open = (threadId: string) => {
     threads.setActiveThreadId(threadId)
     props.onOpenThread?.()
@@ -62,7 +63,7 @@ export default function DevicesSection(props: { onOpenThread?: () => void }) {
           </T>
         </p>
       </div>
-      <Show when={hosts.isError}>
+      <Show when={hosts.query.isError && !loaded()}>
         <p class="text-sm text-destructive">
           <T>Could not load devices.</T>
         </p>
@@ -70,7 +71,7 @@ export default function DevicesSection(props: { onOpenThread?: () => void }) {
       <Show
         when={sorted().length > 0}
         fallback={
-          <Show when={hosts.isSuccess}>
+          <Show when={loaded()}>
             <p
               class="text-sm text-muted-foreground"
               data-testid="devices-empty"

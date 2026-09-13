@@ -1,8 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import type { Accessor } from "solid-js"
+import { type Accessor, createMemo } from "solid-js"
 import {
   answerSessionPrompt,
+  type CommandCatalog,
   CommandCatalogSchema,
+  type Host,
   HostListSchema,
   interruptSessionTurn,
   type SessionControl,
@@ -11,6 +13,7 @@ import {
   submitSessionTurn,
   type SubmitTurnParams,
 } from "@/api/sessionControl"
+import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export const SESSION_CONTROL_QUERY_KEY = "sessionControl"
@@ -29,18 +32,34 @@ export function sessionControlKey(threadId: string) {
   return [SESSION_CONTROL_QUERY_KEY, threadId] as const
 }
 
+export function sessionCommandsKey(threadId: string) {
+  return [SESSION_COMMANDS_QUERY_KEY, threadId] as const
+}
+
+/*
+ * Every hook here returns the query for status flags plus a query-cache
+ * projection of its data. Consumers read the projection, never `query.data`:
+ * HomeScreen sits under the app-root Suspense and the Devices section under
+ * the Settings boundary, and a resource read of a query that has no data yet
+ * subscribes that boundary to the resource's next load, which remounts the
+ * whole shell (see useThreads.sortedSessions for the same rule). `dataUpdatedAt`
+ * is a plain store read that keeps the projection reactive.
+ */
+
 /**
  * Placement + host presence for a Router session thread. Enabled only for
  * inference-endpoint threads (the caller decides), polled every 15 s while the
  * thread is open so an offline laptop or a finished turn shows up without a
  * reload. Realtime frames can invalidate the key later without changing
- * consumers. Consumers must guard `.data` with `isSuccess`.
+ * consumers.
  */
 export function useSessionControl(
   threadId: Accessor<string | null | undefined>,
   enabled: Accessor<boolean> = () => true
 ) {
-  return useDittoQuery({
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const query = useDittoQuery({
     queryKey: () => sessionControlKey(threadId() ?? ""),
     url: () => sessionPath(threadId() ?? ""),
     schema: SessionControlSchema,
@@ -49,6 +68,17 @@ export function useSessionControl(
     staleTime: 5_000,
     retry: 1,
   })
+  const control = createMemo<SessionControl | undefined>(() => {
+    void query.dataUpdatedAt
+    const uid = user()?.uid
+    const id = threadId()
+    if (!uid || !id) return undefined
+    return queryClient.getQueryData<SessionControl>([
+      ...sessionControlKey(id),
+      uid,
+    ])
+  })
+  return { query, control }
 }
 
 export function useSubmitSessionTurn(threadId: Accessor<string>) {
@@ -76,10 +106,6 @@ export function useInterruptSessionTurn(threadId: Accessor<string>) {
   }))
 }
 
-export function sessionCommandsKey(threadId: string) {
-  return [SESSION_COMMANDS_QUERY_KEY, threadId] as const
-}
-
 /**
  * The harness command + skill catalog for the session. It changes when the
  * host re-announces (new skill files, mode switch), which is rare, so it is
@@ -89,7 +115,9 @@ export function useSessionCommands(
   threadId: Accessor<string>,
   enabled: Accessor<boolean> = () => true
 ) {
-  return useDittoQuery({
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const query = useDittoQuery({
     queryKey: () => sessionCommandsKey(threadId()),
     url: () => `${sessionPath(threadId())}/commands`,
     schema: CommandCatalogSchema,
@@ -97,6 +125,17 @@ export function useSessionCommands(
     staleTime: 60_000,
     retry: 1,
   })
+  const catalog = createMemo<CommandCatalog | undefined>(() => {
+    void query.dataUpdatedAt
+    const uid = user()?.uid
+    const id = threadId()
+    if (!uid || !id) return undefined
+    return queryClient.getQueryData<CommandCatalog>([
+      ...sessionCommandsKey(id),
+      uid,
+    ])
+  })
+  return { query, catalog }
 }
 
 export function useAnswerSessionPrompt(threadId: Accessor<string>) {
@@ -112,9 +151,11 @@ export function useAnswerSessionPrompt(threadId: Accessor<string>) {
   }))
 }
 
-/** Linked devices for the account with their live sessions. Guard `.data`. */
+/** Linked devices for the account with their live sessions. */
 export function useHosts(enabled: Accessor<boolean> = () => true) {
-  return useDittoQuery({
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const query = useDittoQuery({
     queryKey: HOSTS_QUERY_KEY,
     url: "/api/v5/hosts",
     schema: HostListSchema,
@@ -123,6 +164,13 @@ export function useHosts(enabled: Accessor<boolean> = () => true) {
     refetchInterval: HOSTS_POLL_MS,
     staleTime: 10_000,
   })
+  const hosts = createMemo<Host[] | undefined>(() => {
+    void query.dataUpdatedAt
+    const uid = user()?.uid
+    if (!uid) return undefined
+    return queryClient.getQueryData<Host[]>([HOSTS_QUERY_KEY, uid])
+  })
+  return { query, hosts }
 }
 
 /** True when the thread's input should drive a harness instead of Ditto chat. */

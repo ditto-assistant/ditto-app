@@ -65,9 +65,7 @@ export default function RemoteControlComposer(
 
   // Command palette: `/` at the start of an otherwise empty line opens it,
   // fed by the session's command + skill catalog.
-  const catalog = createMemo(() =>
-    commands.isSuccess ? commands.data.commands : []
-  )
+  const catalog = createMemo(() => commands.catalog()?.commands ?? [])
   const paletteQuery = createMemo(() => {
     const match = text().match(/^\/(\S*)$/)
     return match ? match[1] : null
