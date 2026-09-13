@@ -1937,7 +1937,7 @@ async function runExpandedEndpointResetStability(page: Page) {
   await card.getByRole("button", { name: "Settings", exact: true }).click()
 
   const name = card.locator("#name-sim-endpoint-coding")
-  const pickerSearch = card.locator("input[placeholder='Search models…']")
+  const pickerSearch = card.locator("input[data-model-picker-search]")
   await name.waitFor({ state: "visible", timeout: 15_000 })
   await card.getByRole("button", { name: "Change", exact: true }).click()
   await pickerSearch.waitFor({ state: "visible", timeout: 15_000 })
@@ -1977,7 +1977,7 @@ async function runExpandedEndpointResetStability(page: Page) {
   await panel.evaluate((element) => {
     const card = element.querySelector("[data-endpoint-slug='coding']")
     const name = element.querySelector("#name-sim-endpoint-coding")
-    const picker = element.querySelector("input[placeholder='Search models…']")
+    const picker = element.querySelector("input[data-model-picker-search]")
     if (!card || !name || !picker) {
       throw new Error("expanded endpoint probe targets are not mounted")
     }
@@ -2141,7 +2141,7 @@ async function runExpandedEndpointResetStability(page: Page) {
       sameCard: element.querySelector("[data-endpoint-slug='coding']") !== null,
       sameName: element.querySelector("#name-sim-endpoint-coding") !== null,
       samePicker:
-        element.querySelector("input[placeholder='Search models…']") !== null,
+        element.querySelector("input[data-model-picker-search]") !== null,
       focusedDraft:
         document.activeElement ===
         element.querySelector("#name-sim-endpoint-coding"),
@@ -2238,7 +2238,7 @@ async function runExpandedEndpointResetStability(page: Page) {
       sameCard: element.querySelector("[data-endpoint-slug='coding']") !== null,
       sameName: element.querySelector("#name-sim-endpoint-coding") !== null,
       samePicker:
-        element.querySelector("input[placeholder='Search models…']") !== null,
+        element.querySelector("input[data-model-picker-search]") !== null,
       focusedDraft:
         document.activeElement ===
         element.querySelector("#name-sim-endpoint-coding"),
@@ -3592,7 +3592,7 @@ async function runMobileModelsSettingsLayout(page: Page) {
   await page.waitForFunction(
     () =>
       document.querySelectorAll(
-        "[data-model-list-scroll='true'] button[aria-label^='Select ']"
+        "[data-model-list-scroll='true'] [data-testid='model-row']"
       ).length >= 3,
     undefined,
     { timeout: 30_000 }
@@ -3604,11 +3604,14 @@ async function runMobileModelsSettingsLayout(page: Page) {
     const listElement = root.querySelector<HTMLElement>(
       "[data-model-list-scroll='true']"
     )
+    // Horizontal control strips above the list: easy-mode chips and the
+    // routing / fusion / filters row. Both must stay single-line and scroll
+    // sideways on a compact phone instead of wrapping and eating list height.
     const catalogScroller = root.querySelector<HTMLElement>(
-      "[data-provider-catalog-scroll='true']"
+      "[data-easy-mode-chips='true']"
     )
     const quickFilters = root.querySelector<HTMLElement>(
-      "[data-model-quick-filters='true']"
+      "[data-model-picker-controls='true']"
     )
     if (!surfaceElement || !listElement || !catalogScroller || !quickFilters) {
       throw new Error("Settings Models layout targets are not mounted")
@@ -3618,7 +3621,7 @@ async function runMobileModelsSettingsLayout(page: Page) {
     const rootRect = root.getBoundingClientRect()
     const listRect = listElement.getBoundingClientRect()
     const rowButtons = Array.from(
-      listElement.querySelectorAll<HTMLElement>("button[aria-label^='Select ']")
+      listElement.querySelectorAll<HTMLElement>("[data-testid='model-row']")
     )
     const visibleRows = rowButtons.filter((button) => {
       const rowRect = button.getBoundingClientRect()
@@ -3681,7 +3684,7 @@ async function runSettingsModelsResetPreservesScroll(page: Page) {
   await page.waitForFunction(
     () =>
       document.querySelectorAll(
-        "[data-model-list-scroll='true'] button[aria-label^='Select ']"
+        "[data-model-list-scroll='true'] [data-testid='model-row']"
       ).length >= 3
   )
   const before = await list.evaluate((element) => {
@@ -3706,7 +3709,7 @@ async function runSettingsModelsResetPreservesScroll(page: Page) {
   await page.waitForFunction(
     () =>
       document.querySelectorAll(
-        "[data-model-list-scroll='true'] button[aria-label^='Select ']"
+        "[data-model-list-scroll='true'] [data-testid='model-row']"
       ).length >= 3
   )
   const after = await list.evaluate((element) => ({
@@ -5084,13 +5087,20 @@ async function runSettingsDittoCodeReset(page: Page) {
   const panel = page.locator("#settings-surface-panel")
   const input = panel.getByPlaceholder(/Always write tests/)
   await input.waitFor()
-  await panel.locator(".max-h-80 button").first().waitFor()
+  // The Ditto Code tab now embeds the unified ModelPicker; its list is the
+  // nested scroller this scenario guards (was the bespoke `.max-h-80` list).
+  await panel
+    .locator("[data-model-list-scroll] [data-testid='model-row']")
+    .first()
+    .waitFor()
   await input.fill("QA unsaved instructions")
   await page.waitForTimeout(500)
   const before = await panel.evaluate(async (element) => {
     await document.fonts.ready
     const input = element.querySelector("textarea")!
-    const nested = element.querySelector<HTMLElement>(".max-h-80")!
+    const nested = element.querySelector<HTMLElement>(
+      "[data-model-list-scroll]"
+    )!
     input.focus({ preventScroll: true })
     element.scrollTop = Math.min(
       350,
@@ -5105,7 +5115,7 @@ async function runSettingsDittoCodeReset(page: Page) {
       element,
       input,
       nested,
-      nested.querySelector("button")!,
+      nested.querySelector("[data-testid='model-row']")!,
     ]
     const removals: number[] = []
     const scrolls = [element.scrollTop],

@@ -11,6 +11,13 @@ import { createSignal, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import DittoCodeTabContent from "./DittoCodeTabContent"
 
+// The tab embeds the unified ModelPicker, which asks for a confirmation
+// dialog before selecting a data-policy-flagged model. This suite mounts the
+// tab outside the app's provider tree, so stub the hook.
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
+}))
+
 const state = vi.hoisted(() => ({
   uid: "a",
   revision: (() => 0) as () => number,
@@ -68,6 +75,20 @@ vi.mock("@/hooks/useAllServices", () => ({
       filteredPromptModels: () => models,
       isLoadingPromptModels: () => false,
       hasNextPromptModels: () => false,
+      // The unified ModelPicker reads the rest of the useAllServices surface.
+      isFetchingNextPromptModels: () => false,
+      fetchNextPromptModels: async () => undefined,
+      isErrorPromptModels: () => false,
+      refetchPromptModels: () => {},
+      groupedPromptModels: () => ({}),
+      filterOptions: () => ({
+        providers: [],
+        inputModalities: [],
+        supportedParameters: [],
+        flags: [],
+        vendors: [],
+        capabilities: [],
+      }),
     }
   },
 }))

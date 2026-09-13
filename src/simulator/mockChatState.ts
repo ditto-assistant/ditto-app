@@ -454,6 +454,81 @@ const askUserQuestionParts: ContentV2[] = [
   ),
 ]
 
+/**
+ * First-class agents (`GET /api/v5/chat-agents`) for the sessions above: the
+ * Main Agent, three in-app chat agents, the inference endpoint, one MCP agent
+ * and the twelve Telegram chats as connector agents. Ids match the sessions so
+ * the sidebar renders the same folders with or without the agents API; the
+ * agent picker (Settings → Models "Applies to", merge) gets a Telegram group.
+ */
+export const simulatorChatAgents = (() => {
+  const base = {
+    kgId: "",
+    status: "active",
+    pinned: false,
+    threadCount: 1,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+    connections: [] as unknown[],
+  }
+  const chatAgent = (id: string, name: string, kind = "chat") => ({
+    ...base,
+    id,
+    kind,
+    name,
+    mainThreadId: id,
+    lastActivityAt: simulatorTimestamp,
+    metadata: {},
+  })
+  const telegram = simulatorSessions
+    .filter((session) => session.metadata?.provider === "telegram")
+    .map((session) => ({
+      ...chatAgent(session.id, session.title, "connector"),
+      // The API coerces dates, so only a parseable timestamp may go here; a
+      // couple of the Telegram sessions carry a non-ISO updatedAt.
+      lastActivityAt: Number.isNaN(Date.parse(session.updatedAt))
+        ? simulatorTimestamp
+        : session.updatedAt,
+      metadata: {
+        source: "telegram",
+        provider: "telegram",
+        connector: "Telegram",
+      },
+    }))
+  return [
+    chatAgent("main", "", "main"),
+    chatAgent("sim-images-gallery", "Image Gallery QA"),
+    chatAgent("sim-history-long", "Launch"),
+    chatAgent("sim-usage-footer-race", "Usage Footer Race QA"),
+    {
+      ...chatAgent(
+        "external:inference-sim-ep",
+        "endpoint-2",
+        "inference_endpoint"
+      ),
+      connections: [
+        {
+          id: "sim-conn-endpoint-2",
+          agentId: "external:inference-sim-ep",
+          kind: "inference_endpoint",
+          refId: "sim-endpoint-2",
+          name: "endpoint-2",
+          sessionCooldownSeconds: 600,
+          createdAt: simulatorTimestamp,
+          lastUsedAt: simulatorTimestamp,
+          expiresAt: null,
+          revokedAt: null,
+        },
+      ],
+    },
+    {
+      ...chatAgent("external:claude-ai-sim", "claude.ai", "mcp"),
+      metadata: { source: "claude.ai" },
+    },
+    ...telegram,
+  ]
+})()
+
 export const simulatorConversationsBySession = new Map<string, Memory[]>([
   [
     "external:inference-sim-named",

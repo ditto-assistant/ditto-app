@@ -26,6 +26,7 @@ import {
   listSimulatorConversations,
   listSimulatorSessions,
   makeSimulatorMemory,
+  simulatorChatAgents,
   simulatorTimestamp,
 } from "./mockChatState"
 import { matchSimulatorOverride } from "./simulatorOverrides"
@@ -584,6 +585,126 @@ let simulatorFusionSelection = {
   enabled: false,
 }
 
+// --- Per-agent model policies (CONTRACT §1). Main mirrors the user columns;
+// other agents inherit Main until they store an override here. ---
+type SimulatorModelPolicy = {
+  mode: "single" | "fusion"
+  model: string
+  fusionModels: string[]
+  reasoningEffort: string
+  routingMode: "cheap" | "balanced" | "fast"
+  keyMode: "all" | "custom"
+  keyProviders: string[]
+}
+const simulatorAgentModelPolicies = new Map<string, SimulatorModelPolicy>()
+let simulatorMainRoutingMode: SimulatorModelPolicy["routingMode"] = "balanced"
+let simulatorMainKeyMode: SimulatorModelPolicy["keyMode"] = "all"
+let simulatorMainKeyProviders: string[] = []
+
+const simulatorMainModelPolicy = (): SimulatorModelPolicy => ({
+  mode: simulatorFusionSelection.enabled ? "fusion" : "single",
+  model: simulatorUser.preferences.preferredModels.mainModel,
+  fusionModels: [...simulatorFusionSelection.models],
+  reasoningEffort: simulatorUser.preferences.reasoningEffort,
+  routingMode: simulatorMainRoutingMode,
+  keyMode: simulatorMainKeyMode,
+  keyProviders: [...simulatorMainKeyProviders],
+})
+
+const normalizeSimulatorModelPolicy = (
+  input: Partial<SimulatorModelPolicy> | undefined,
+  base: SimulatorModelPolicy
+): SimulatorModelPolicy => {
+  const model =
+    typeof input?.model === "string" && input.model.trim()
+      ? input.model.trim()
+      : base.model
+  const fusionModels = Array.isArray(input?.fusionModels)
+    ? input.fusionModels
+        .filter((slug): slug is string => typeof slug === "string")
+        .filter(
+          (slug, index, all) => slug !== model && all.indexOf(slug) === index
+        )
+        .slice(0, 5)
+    : base.fusionModels
+  const keyMode = input?.keyMode === "custom" ? "custom" : "all"
+  return {
+    mode: input?.mode === "fusion" ? "fusion" : "single",
+    model,
+    fusionModels,
+    reasoningEffort:
+      typeof input?.reasoningEffort === "string"
+        ? input.reasoningEffort
+        : base.reasoningEffort,
+    routingMode:
+      input?.routingMode === "cheap" ||
+      input?.routingMode === "fast" ||
+      input?.routingMode === "balanced"
+        ? input.routingMode
+        : base.routingMode,
+    keyMode,
+    keyProviders:
+      keyMode === "custom" && Array.isArray(input?.keyProviders)
+        ? input.keyProviders.filter(
+            (provider): provider is string => typeof provider === "string"
+          )
+        : [],
+  }
+}
+
+const simulatorModelPolicyResponse = (agentId: string) => {
+  if (agentId === "main") {
+    return {
+      agentId,
+      policy: simulatorMainModelPolicy(),
+      inherited: false,
+      source: "main",
+    }
+  }
+  const override = simulatorAgentModelPolicies.get(agentId)
+  return {
+    agentId,
+    policy: override ?? simulatorMainModelPolicy(),
+    inherited: !override,
+    source: override ? "agent" : "main",
+  }
+}
+
+// Deterministic per-slug provider quotes so the picker can show a best price
+// and provider count without a backend (CONTRACT §3).
+const simulatorProviderQuotes = (slug: string) => {
+  let hash = 0
+  for (const char of slug) hash = (hash * 31 + char.charCodeAt(0)) >>> 0
+  const free = slug.endsWith(":free") || slug.includes("gpt-5.6-luna")
+  const base = free ? 0 : 0.2 + (hash % 90) / 10
+  const quote = (
+    provider: string,
+    factor: number,
+    extra: Partial<Record<string, unknown>> = {}
+  ) => ({
+    provider,
+    providerModel: slug,
+    inputPerMillion: Math.round(base * factor * 100) / 100,
+    outputPerMillion: Math.round(base * factor * 4 * 100) / 100,
+    unpriced: false,
+    byok: simulatorKeyStorage.some(
+      (entry) => entry.provider === provider && entry.enabled
+    ),
+    platform: true,
+    p50TtftMs: 400 + (hash % 900),
+    tokensPerSecond: 40 + (hash % 120),
+    errorRate: 0,
+    ...extra,
+  })
+  const quotes = [quote("openrouter", 1)]
+  if (hash % 3 !== 0) quotes.push(quote("gm", 0.8))
+  const vendor = slug.split("/")[0]
+  if (vendor === "openai" || vendor === "anthropic" || vendor === "google") {
+    quotes.push(quote(vendor === "google" ? "google-ai" : vendor, 1.1))
+  }
+  return quotes
+}
+
 // --- Friends + user search (Settings → Friends, share visibility) ---
 
 type SimulatorFriendUser = {
@@ -855,7 +976,7 @@ const simulatorOpenRouterModels = [
     id: "openai/gpt-5.6-luna",
     canonicalSlug: "openai/gpt-5.6-luna",
     name: "GPT-5.6 Luna",
-    created: 1800000000,
+    created: 1812000000,
     description: "Fast tool-capable simulator model.",
     contextLength: 256000,
     maxCompletionTokens: 16000,
@@ -950,6 +1071,118 @@ const simulatorOpenRouterModels = [
     recommended: false,
     zeroDataRetentionSupported: false,
   })),
+  {
+    id: "openai/gpt-6-astra",
+    canonicalSlug: "openai/gpt-6-astra",
+    name: "GPT-6 Astra",
+    created: 1820000000,
+    description: "Newest simulator GPT family, top tier.",
+    contextLength: 1000000,
+    maxCompletionTokens: 128000,
+    inputModalities: ["text", "image", "file"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools", "reasoning"],
+    pricing: { prompt: "0.00002", completion: "0.0001", request: "0" },
+    free: false,
+    recommended: true,
+    zeroDataRetentionSupported: false,
+  },
+  {
+    id: "openai/gpt-6-astra-pro",
+    canonicalSlug: "openai/gpt-6-astra-pro",
+    name: "GPT-6 Astra Pro",
+    created: 1820000000,
+    description: "Stacked Pro variant of the newest simulator GPT tier.",
+    contextLength: 1000000,
+    maxCompletionTokens: 128000,
+    inputModalities: ["text", "image", "file"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools", "reasoning"],
+    pricing: { prompt: "0.00006", completion: "0.0003", request: "0" },
+    free: false,
+    recommended: false,
+    zeroDataRetentionSupported: false,
+  },
+  {
+    id: "openai/gpt-5.6-terra",
+    canonicalSlug: "openai/gpt-5.6-terra",
+    name: "GPT-5.6 Terra",
+    created: 1812000000,
+    description: "Mid tier of the GPT-5.6 simulator family.",
+    contextLength: 400000,
+    maxCompletionTokens: 32000,
+    inputModalities: ["text", "image"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools", "reasoning"],
+    pricing: { prompt: "0.000004", completion: "0.00002", request: "0" },
+    free: false,
+    recommended: false,
+    zeroDataRetentionSupported: true,
+  },
+  {
+    id: "openai/gpt-5.5-pro-2026-04-23",
+    canonicalSlug: "openai/gpt-5.5-pro-2026-04-23",
+    name: "GPT-5.5 Pro (2026-04-23)",
+    created: 1810000000,
+    description: "Dated snapshot; folds into GPT-5.5 Pro in the picker.",
+    contextLength: 1050000,
+    maxCompletionTokens: 128000,
+    inputModalities: ["text", "image"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools", "reasoning"],
+    pricing: { prompt: "0.00006", completion: "0.00036", request: "0" },
+    free: false,
+    recommended: false,
+    zeroDataRetentionSupported: false,
+  },
+  {
+    id: "anthropic/claude-opus-5",
+    canonicalSlug: "anthropic/claude-opus-5",
+    name: "Claude Opus 5",
+    created: 1815000000,
+    description: "Newest simulator Claude family.",
+    contextLength: 1000000,
+    maxCompletionTokens: 64000,
+    inputModalities: ["text", "image", "file"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools", "reasoning"],
+    pricing: { prompt: "0.000015", completion: "0.000075", request: "0" },
+    free: false,
+    recommended: true,
+    zeroDataRetentionSupported: false,
+  },
+  {
+    id: "anthropic/claude-haiku-4.5",
+    canonicalSlug: "anthropic/claude-haiku-4.5",
+    name: "Claude Haiku 4.5",
+    created: 1795000000,
+    description: "Small tier of the Claude 4.5 simulator family.",
+    contextLength: 200000,
+    maxCompletionTokens: 32000,
+    inputModalities: ["text", "image"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools", "reasoning"],
+    pricing: { prompt: "0.000001", completion: "0.000005", request: "0" },
+    free: false,
+    recommended: false,
+    zeroDataRetentionSupported: false,
+  },
+  {
+    id: "deepseek/deepseek-v4",
+    canonicalSlug: "deepseek/deepseek-v4",
+    name: "DeepSeek V4",
+    created: 1805000000,
+    description: "Open-weights simulator model.",
+    contextLength: 128000,
+    maxCompletionTokens: 32000,
+    inputModalities: ["text"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools", "reasoning"],
+    pricing: { prompt: "0.0000005", completion: "0.0000015", request: "0" },
+    free: false,
+    recommended: false,
+    zeroDataRetentionSupported: false,
+  },
 ]
 
 const simulatorGMModels = [
@@ -993,7 +1226,7 @@ const simulatorNativeProviderModels = {
       id: "openai/gpt-5.6-luna",
       canonicalSlug: "gpt-5.6-luna",
       name: "GPT-5.6 Luna",
-      created: 1800000000,
+      created: 1812000000,
       description: "OpenAI simulator model available through BYOK.",
       contextLength: 128000,
       maxCompletionTokens: 32000,
@@ -1126,6 +1359,395 @@ const simulatorMainModel = {
   costPerMillionOutputTokens: 0,
   maxReasoningLevel: 3,
   zeroDataRetentionSupported: true,
+}
+
+// ---------------------------------------------------------------------------
+// Model index fixtures (CONTRACT R2.1). A deterministic table keyed by the
+// canonical id every fixture row resolves to; the same shape the backend
+// `pkg/services/modelindex` attaches as `index` on every catalog model.
+// ---------------------------------------------------------------------------
+
+type SimulatorIndexSeed = {
+  vendor: string
+  line: string
+  generation: string
+  familyLabel: string
+  tier?: string
+  tierLabel?: string
+  tierRank?: number
+  variants?: string[]
+  size?: string
+  openWeights?: boolean
+  displayName: string
+}
+
+const SIMULATOR_INDEX_SEEDS: Record<string, SimulatorIndexSeed> = {
+  "openai/gpt-6-astra": {
+    vendor: "openai",
+    line: "GPT",
+    generation: "6",
+    familyLabel: "GPT-6",
+    tier: "astra",
+    tierLabel: "Astra",
+    tierRank: 4,
+    displayName: "GPT-6 Astra",
+  },
+  "openai/gpt-6-astra-pro": {
+    vendor: "openai",
+    line: "GPT",
+    generation: "6",
+    familyLabel: "GPT-6",
+    tier: "astra",
+    tierLabel: "Astra",
+    tierRank: 4,
+    variants: ["pro"],
+    displayName: "GPT-6 Astra Pro",
+  },
+  "openai/gpt-5.6-luna": {
+    vendor: "openai",
+    line: "GPT",
+    generation: "5.6",
+    familyLabel: "GPT-5.6",
+    tier: "luna",
+    tierLabel: "Luna",
+    tierRank: 1,
+    displayName: "GPT-5.6 Luna",
+  },
+  "openai/gpt-5.6-terra": {
+    vendor: "openai",
+    line: "GPT",
+    generation: "5.6",
+    familyLabel: "GPT-5.6",
+    tier: "terra",
+    tierLabel: "Terra",
+    tierRank: 2,
+    displayName: "GPT-5.6 Terra",
+  },
+  "openai/gpt-5.5": {
+    vendor: "openai",
+    line: "GPT",
+    generation: "5.5",
+    familyLabel: "GPT-5.5",
+    tierRank: 3,
+    displayName: "GPT-5.5",
+  },
+  "openai/gpt-5.5-pro": {
+    vendor: "openai",
+    line: "GPT",
+    generation: "5.5",
+    familyLabel: "GPT-5.5",
+    tier: "pro",
+    tierLabel: "Pro",
+    tierRank: 4,
+    displayName: "GPT-5.5 Pro",
+  },
+  "openai/gpt-5.4-nano": {
+    vendor: "openai",
+    line: "GPT",
+    generation: "5.4",
+    familyLabel: "GPT-5.4",
+    tier: "nano",
+    tierLabel: "Nano",
+    tierRank: 1,
+    displayName: "GPT-5.4 Nano",
+  },
+  "anthropic/claude-opus-5": {
+    vendor: "anthropic",
+    line: "Claude",
+    generation: "5",
+    familyLabel: "Claude 5",
+    tier: "opus",
+    tierLabel: "Opus",
+    tierRank: 3,
+    displayName: "Claude Opus 5",
+  },
+  "anthropic/claude-sonnet-4.6": {
+    vendor: "anthropic",
+    line: "Claude",
+    generation: "4.6",
+    familyLabel: "Claude 4.6",
+    tier: "sonnet",
+    tierLabel: "Sonnet",
+    tierRank: 2,
+    displayName: "Claude Sonnet 4.6",
+  },
+  "anthropic/claude-haiku-4.5": {
+    vendor: "anthropic",
+    line: "Claude",
+    generation: "4.5",
+    familyLabel: "Claude 4.5",
+    tier: "haiku",
+    tierLabel: "Haiku",
+    tierRank: 1,
+    displayName: "Claude Haiku 4.5",
+  },
+  "anthropic/claude-sonnet-4": {
+    vendor: "anthropic",
+    line: "Claude",
+    generation: "4",
+    familyLabel: "Claude 4",
+    tier: "sonnet",
+    tierLabel: "Sonnet",
+    tierRank: 2,
+    displayName: "Claude Sonnet 4",
+  },
+  "google/gemini-3.1-flash-lite": {
+    vendor: "google",
+    line: "Gemini",
+    generation: "3.1",
+    familyLabel: "Gemini 3.1",
+    tier: "flash-lite",
+    tierLabel: "Flash Lite",
+    tierRank: 1,
+    displayName: "Gemini 3.1 Flash Lite",
+  },
+  "google/gemini-2.5-flash": {
+    vendor: "google",
+    line: "Gemini",
+    generation: "2.5",
+    familyLabel: "Gemini 2.5",
+    tier: "flash",
+    tierLabel: "Flash",
+    tierRank: 2,
+    displayName: "Gemini 2.5 Flash",
+  },
+  "google/gemma-3n-e2b-it": {
+    vendor: "google",
+    line: "Gemma",
+    generation: "3n",
+    familyLabel: "Gemma 3n",
+    size: "e2b",
+    variants: ["instruct"],
+    openWeights: true,
+    displayName: "Gemma 3n E2B",
+  },
+  "deepseek/deepseek-v4": {
+    vendor: "deepseek",
+    line: "DeepSeek",
+    generation: "v4",
+    familyLabel: "DeepSeek V4",
+    tierRank: 3,
+    openWeights: true,
+    displayName: "DeepSeek V4",
+  },
+  "moonshotai/kimi-k2.6": {
+    vendor: "moonshotai",
+    line: "Kimi",
+    generation: "k2.6",
+    familyLabel: "Kimi K2.6",
+    tierRank: 3,
+    openWeights: true,
+    displayName: "Kimi K2.6",
+  },
+  "z-ai/glm-5.2": {
+    vendor: "z-ai",
+    line: "GLM",
+    generation: "5.2",
+    familyLabel: "GLM 5.2",
+    tierRank: 3,
+    openWeights: true,
+    displayName: "GLM 5.2",
+  },
+  "qwen/qwen3-32b": {
+    vendor: "qwen",
+    line: "Qwen",
+    generation: "3",
+    familyLabel: "Qwen3",
+    size: "32b",
+    openWeights: true,
+    displayName: "Qwen3 32B",
+  },
+  "qwen/qwen3.8-27b": {
+    vendor: "qwen",
+    line: "Qwen",
+    generation: "3.8",
+    familyLabel: "Qwen3.8",
+    size: "27b",
+    openWeights: true,
+    displayName: "Qwen3.8 27B",
+  },
+  "meta/llama-4-maverick": {
+    vendor: "meta",
+    line: "Llama",
+    generation: "4",
+    familyLabel: "Llama 4",
+    tier: "maverick",
+    tierLabel: "Maverick",
+    tierRank: 2,
+    openWeights: true,
+    displayName: "Llama 4 Maverick",
+  },
+}
+
+/** Provider-prefixed / dated / TEE ids -> canonical id (mirrors the backend). */
+const SIMULATOR_INDEX_ALIASES: Record<string, string> = {
+  "gm/gpt-5.4-nano": "openai/gpt-5.4-nano",
+  "gm/moonshotai/Kimi-K2.6-TEE": "moonshotai/kimi-k2.6",
+  "chutes/Qwen/Qwen3-32B-TEE": "qwen/qwen3-32b",
+  "engy/glm-5.2": "z-ai/glm-5.2",
+  "engy/qwen3.8-27b": "qwen/qwen3.8-27b",
+  "google-ai/gemini-2.5-flash": "google/gemini-2.5-flash",
+  "google/gemma-3n-e2b-it:free": "google/gemma-3n-e2b-it",
+  "meta-llama/llama-4-maverick": "meta/llama-4-maverick",
+  "openai/gpt-5.5-pro-2026-04-23": "openai/gpt-5.5-pro",
+}
+
+function simulatorCanonicalId(id: string) {
+  return SIMULATOR_INDEX_ALIASES[id] ?? id.toLowerCase()
+}
+
+function simulatorModelIndex(id: string) {
+  const canonicalId = simulatorCanonicalId(id)
+  const seed = SIMULATOR_INDEX_SEEDS[canonicalId]
+  if (!seed) return undefined
+  const snapshot = /(\d{4}-\d{2}-\d{2})$/.exec(id)?.[1] ?? ""
+  return {
+    canonicalId,
+    vendor: seed.vendor,
+    line: seed.line,
+    familyKey: `${seed.vendor}/${seed.line.toLowerCase()}-${seed.generation}`,
+    familyLabel: seed.familyLabel,
+    generation: seed.generation,
+    tier: seed.tier ?? "",
+    tierLabel: seed.tierLabel ?? "",
+    tierRank: seed.tierRank ?? 0,
+    variants: seed.variants ?? [],
+    size: seed.size ?? "",
+    snapshot,
+    confidential: /-tee$/i.test(id),
+    openWeights: seed.openWeights ?? false,
+    displayName: seed.displayName,
+  }
+}
+
+function withSimulatorIndex<T extends { id?: string; name?: string }>(
+  model: T
+): T & { index?: ReturnType<typeof simulatorModelIndex> } {
+  const id = model.id ?? model.name ?? ""
+  const index = simulatorModelIndex(id)
+  return index ? { ...model, index } : model
+}
+
+type SimulatorIndexTreeModel = {
+  canonicalId: string
+  displayName: string
+  tier: string
+  tierLabel: string
+  tierRank: number
+  variants: string[]
+  size: string
+  confidential: boolean
+  releaseTimestamp: number | null
+  providers: Array<{ provider: string; id: string }>
+}
+
+type SimulatorIndexTreeFamily = {
+  familyKey: string
+  familyLabel: string
+  generation: string
+  latestRelease: number | null
+  models: Map<string, SimulatorIndexTreeModel>
+}
+
+type SimulatorIndexTreeLine = {
+  line: string
+  vendor: string
+  openWeights: boolean
+  latestRelease: number | null
+  families: Map<string, SimulatorIndexTreeFamily>
+}
+
+/** `GET /api/v5/models/index`: lines -> families -> canonical models. */
+function simulatorModelIndexTree() {
+  const rows: Array<{ id: string; created: number; provider: string }> = [
+    ...simulatorOpenRouterModels.map((model) => ({
+      id: model.id,
+      created: model.created,
+      provider: "openrouter",
+    })),
+    ...simulatorGMModels.map((model) => ({
+      id: model.id,
+      created: model.created,
+      provider: "gm",
+    })),
+    ...Object.entries(simulatorNativeProviderModels).flatMap(
+      ([provider, models]) =>
+        models.map((model) => ({
+          id: model.id,
+          created: model.created,
+          provider,
+        }))
+    ),
+    {
+      id: "google/gemini-3.1-flash-lite",
+      created: 1812000000,
+      provider: "openrouter",
+    },
+  ]
+  const lines = new Map<string, SimulatorIndexTreeLine>()
+  for (const row of rows) {
+    const index = simulatorModelIndex(row.id)
+    if (!index) continue
+    const line = lines.get(index.line) ?? {
+      line: index.line,
+      vendor: index.vendor,
+      openWeights: index.openWeights,
+      latestRelease: null,
+      families: new Map(),
+    }
+    lines.set(index.line, line)
+    line.latestRelease = Math.max(line.latestRelease ?? 0, row.created)
+    const family = line.families.get(index.familyKey) ?? {
+      familyKey: index.familyKey,
+      familyLabel: index.familyLabel,
+      generation: index.generation,
+      latestRelease: null,
+      models: new Map(),
+    }
+    line.families.set(index.familyKey, family)
+    family.latestRelease = Math.max(family.latestRelease ?? 0, row.created)
+    const model = family.models.get(index.canonicalId) ?? {
+      canonicalId: index.canonicalId,
+      displayName: index.displayName,
+      tier: index.tier,
+      tierLabel: index.tierLabel,
+      tierRank: index.tierRank,
+      variants: index.variants,
+      size: index.size,
+      confidential: false,
+      releaseTimestamp: null,
+      providers: [],
+    }
+    family.models.set(index.canonicalId, model)
+    model.confidential = model.confidential || index.confidential
+    model.releaseTimestamp = Math.max(model.releaseTimestamp ?? 0, row.created)
+    model.providers.push({ provider: row.provider, id: row.id })
+  }
+  const pinned = ["GPT", "Claude", "Gemini"]
+  const pinRank = (line: string) => {
+    const rank = pinned.indexOf(line)
+    return rank === -1 ? pinned.length : rank
+  }
+  return {
+    lines: [...lines.values()]
+      .sort(
+        (a, b) =>
+          pinRank(a.line) - pinRank(b.line) ||
+          (b.latestRelease ?? 0) - (a.latestRelease ?? 0)
+      )
+      .map((line) => ({
+        ...line,
+        families: [...line.families.values()]
+          .sort((a, b) => (b.latestRelease ?? 0) - (a.latestRelease ?? 0))
+          .map((family) => ({
+            ...family,
+            models: [...family.models.values()].sort(
+              (a, b) =>
+                b.tierRank - a.tierRank || a.variants.length - b.variants.length
+            ),
+          })),
+      })),
+  }
 }
 
 const simulatorPassportVendors = [
@@ -1786,6 +2408,17 @@ const handleSimulatorRequest = (
     const openRouterModel = simulatorOpenRouterModels.find(
       (model) => model.id === modelId
     )
+    // Models outside the OpenRouter fixture (prompt-catalog / gm rows) get a
+    // slug-derived name so the composer chip never falls back to the main
+    // model's label after the picker selects them.
+    const fallbackName =
+      modelId === simulatorMainModel.name
+        ? simulatorMainModel.displayName
+        : (modelId.split("/").pop() ?? modelId)
+            .replace(/:free$/, "")
+            .split(/[-_]/)
+            .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+            .join(" ")
     return {
       handled: true,
       status: 200,
@@ -1793,14 +2426,20 @@ const handleSimulatorRequest = (
         ...simulatorMainModel,
         name: modelId,
         openrouterName: modelId.includes("/") ? modelId : undefined,
-        displayName: openRouterModel?.name ?? simulatorMainModel.displayName,
+        displayName: openRouterModel?.name ?? fallbackName,
         description:
-          openRouterModel?.description ?? simulatorMainModel.description,
+          openRouterModel?.description ??
+          (modelId === simulatorMainModel.name
+            ? simulatorMainModel.description
+            : `Simulator fixture for ${modelId}.`),
         provider: modelId.includes("/")
           ? modelId.split("/")[0]
           : simulatorMainModel.provider,
         modelFamilyDisplayName:
-          openRouterModel?.name ?? simulatorMainModel.modelFamilyDisplayName,
+          openRouterModel?.name ??
+          (modelId === simulatorMainModel.name
+            ? simulatorMainModel.modelFamilyDisplayName
+            : fallbackName),
         modelFlavor: openRouterModel?.free ? "Free" : "Mini",
         minimumTier: modelId.includes("/") ? 1 : simulatorMainModel.minimumTier,
         zeroDataRetentionSupported:
@@ -1866,7 +2505,7 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        models: pageModels,
+        models: pageModels.map(withSimulatorIndex),
         page,
         nextPage: offset + pageSize < models.length ? page + 1 : 0,
         prevPage: page > 1 ? page - 1 : 0,
@@ -2026,7 +2665,7 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        models: pageModels,
+        models: pageModels.map(withSimulatorIndex),
         recommendedModelIds: ["openai/gpt-5.6-luna"],
         filterOptions: {
           providers,
@@ -2069,7 +2708,7 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        models: pageModels,
+        models: pageModels.map(withSimulatorIndex),
         recommendedModelIds: [],
         filterOptions: {
           providers: [{ id: "gm", label: "GM", count: filteredModels.length }],
@@ -2146,7 +2785,7 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        models: pageModels,
+        models: pageModels.map(withSimulatorIndex),
         recommendedModelIds: [],
         filterOptions: {
           providers: [{ id: provider, label, count: filteredModels.length }],
@@ -2193,6 +2832,10 @@ const handleSimulatorRequest = (
         pageSize,
       },
     }
+  }
+
+  if (method === "GET" && path === "/api/v5/models/index") {
+    return { handled: true, status: 200, body: simulatorModelIndexTree() }
   }
 
   if (method === "GET" && path === "/api/v5/models/preferences") {
@@ -3497,7 +4140,77 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: { threadIds: ["main"] } }
   }
 
-  // First-class agents (sidebar folders, connections).
+  // First-class agents (sidebar folders, connections): the simulator has no
+  // agents, so the app falls back to grouping threads by their own ids.
+  const modelPolicyMatch = path.match(
+    /^\/api\/v5\/chat-agents\/([^/]+)\/model-policy(\?.*)?$/
+  )
+  if (modelPolicyMatch) {
+    const agentId = decodeURIComponent(modelPolicyMatch[1] ?? "main") || "main"
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: simulatorModelPolicyResponse(agentId),
+      }
+    }
+    if (method === "PUT") {
+      const body = (options.body ?? {}) as Partial<SimulatorModelPolicy>
+      const next = normalizeSimulatorModelPolicy(
+        body,
+        agentId === "main"
+          ? simulatorMainModelPolicy()
+          : (simulatorAgentModelPolicies.get(agentId) ??
+              simulatorMainModelPolicy())
+      )
+      if (agentId === "main") {
+        simulatorUser.preferences.preferredModels.mainModel = next.model
+        simulatorUser.preferences.reasoningEffort = next.reasoningEffort
+        simulatorFusionSelection = {
+          models: next.fusionModels,
+          enabled: next.mode === "fusion",
+        }
+        simulatorMainRoutingMode = next.routingMode
+        simulatorMainKeyMode = next.keyMode
+        simulatorMainKeyProviders = next.keyProviders
+      } else {
+        simulatorAgentModelPolicies.set(agentId, next)
+      }
+      return {
+        handled: true,
+        status: 200,
+        body: simulatorModelPolicyResponse(agentId),
+      }
+    }
+    if (method === "DELETE") {
+      if (agentId === "main") {
+        return {
+          handled: true,
+          status: 400,
+          body: { error: "the main agent policy cannot be deleted" },
+        }
+      }
+      simulatorAgentModelPolicies.delete(agentId)
+      return {
+        handled: true,
+        status: 200,
+        body: simulatorModelPolicyResponse(agentId),
+      }
+    }
+    return { handled: true, status: 405 }
+  }
+
+  if (method === "GET" && path.startsWith("/api/v5/models/providers")) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const slugs = params.getAll("model").slice(0, 20)
+    const models: Record<
+      string,
+      ReturnType<typeof simulatorProviderQuotes>
+    > = {}
+    for (const slug of slugs) models[slug] = simulatorProviderQuotes(slug)
+    return { handled: true, status: 200, body: { models } }
+  }
+
   if (/^\/api\/v5\/chat-agents(\?.*)?$/.test(path)) {
     if (method === "POST") {
       return {
@@ -3520,29 +4233,7 @@ const handleSimulatorRequest = (
         },
       }
     }
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        agents: [
-          {
-            id: "sim-chat-agent",
-            kind: "chat",
-            name: "Research agent",
-            mainThreadId: "main",
-            kgId: "",
-            status: "active",
-            pinned: false,
-            threadCount: 1,
-            lastActivityAt: simulatorTimestamp,
-            createdAt: simulatorTimestamp,
-            updatedAt: simulatorTimestamp,
-            metadata: {},
-            connections: [],
-          },
-        ],
-      },
-    }
+    return { handled: true, status: 200, body: { agents: simulatorChatAgents } }
   }
 
   if (/^\/api\/v5\/chat-agents\/[^/]+\/threads(\?.*)?$/.test(path)) {

@@ -10,6 +10,28 @@ const mockSetActiveThreadId = vi.fn()
 const mockCreateCloseHandler = vi.fn(() => vi.fn())
 const mockTrack = vi.fn()
 const mockFocusMainInput = vi.fn()
+const mockPolicyUpdate = vi.fn()
+const mockPolicyReset = vi.fn()
+const mockSaveAgentModelPolicy = vi.fn()
+const mockUseModelPolicy = vi.fn()
+const mockModelPolicyState = {
+  policy: {
+    model: "openai/gpt-5.6-luna",
+    mode: "single",
+    fusionModels: [],
+    reasoningEffort: "medium",
+    routingMode: "balanced",
+    keyMode: "all",
+    keyProviders: [],
+  },
+  inherited: true,
+}
+let mockEditingSession: {
+  id: string
+  agentId?: string
+  title?: string
+  metadata?: Record<string, unknown>
+} | null = null
 
 const mockTopSubjects = [
   { id: "top-1", subjectText: "Finance", description: "" },
@@ -39,8 +61,10 @@ vi.mock("lucide-solid", () => {
   )
   return {
     Brain: Icon,
+    Cpu: Icon,
     FileText: Icon,
     Lightbulb: Icon,
+    RotateCcw: Icon,
     Search: Icon,
     Tag: Icon,
     X: Icon,
@@ -50,6 +74,51 @@ vi.mock("lucide-solid", () => {
     Wrench: Icon,
   }
 })
+
+vi.mock("@/hooks/useModelPolicy", () => ({
+  useModelPolicy: (agentId: () => string) => {
+    mockUseModelPolicy(agentId)
+    return {
+      agentId,
+      policy: () => mockModelPolicyState.policy,
+      isPending: () => false,
+      isError: () => false,
+      inherited: () => mockModelPolicyState.inherited,
+      isSaving: () => false,
+      pendingModel: () => undefined,
+      update: mockPolicyUpdate,
+      reset: mockPolicyReset,
+      isResetting: () => false,
+    }
+  },
+  useSaveAgentModelPolicy: () => mockSaveAgentModelPolicy,
+}))
+
+vi.mock("@/components/model-picker/ModelPicker", () => ({
+  ModelPicker: (props: {
+    value: { model: string; mode: string }
+    onChange: (next: { model: string; mode: string }) => void
+    variant?: string
+  }) => (
+    <div
+      data-testid="unified-model-picker"
+      data-model={props.value.model}
+      data-variant={props.variant}
+    >
+      <button
+        type="button"
+        onClick={() =>
+          props.onChange({ ...props.value, model: "anthropic/claude-sonnet-5" })
+        }
+      >
+        pick sonnet
+      </button>
+      <button type="button" onClick={() => props.onChange({ ...props.value })}>
+        pick same
+      </button>
+    </div>
+  ),
+}))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => false,
@@ -100,7 +169,7 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     createThread: mockCreateThread,
     updateThread: mockUpdateThread,
-    editingSession: () => null,
+    editingSession: () => mockEditingSession,
     setEditingSession: mockSetEditingSession,
     setActiveThreadId: mockSetActiveThreadId,
   }),
@@ -359,6 +428,12 @@ describe("NewThreadModal", () => {
     mockFocusMainInput.mockReset()
     mockSearchState.search.mockClear()
     mockSearchState.clear.mockClear()
+    mockPolicyUpdate.mockReset()
+    mockPolicyReset.mockReset()
+    mockSaveAgentModelPolicy.mockReset()
+    mockUseModelPolicy.mockReset()
+    mockModelPolicyState.inherited = true
+    mockEditingSession = null
   })
 
   afterEach(() => {
@@ -444,6 +519,168 @@ describe("NewThreadModal", () => {
         ],
       })
     )
+  })
+
+  describe("model policy", () => {
+    it("starts a new agent from Main and leaves it inheriting when unchanged", async () => {
+      mockCreateThread.mockResolvedValue({
+        id: "thread-123",
+        agentId: "agent-9",
+      })
+      render(() => <NewThreadModal />)
+
+      expect(mockUseModelPolicy).toHaveBeenCalled()
+      const boundAgentId = mockUseModelPolicy.mock.calls[0][0] as () => string
+      expect(boundAgentId()).toBe("main")
+
+      expect(screen.queryByTestId("unified-model-picker")).toBeNull()
+      expect(screen.getByTestId("agent-model-summary")).toHaveTextContent(
+        "gpt-5.6-luna"
+      )
+      fireEvent.click(screen.getByRole("button", { name: /^Model/ }))
+      expect(
+        screen.getByText("Starts from your main setup")
+      ).toBeInTheDocument()
+      const picker = screen.getByTestId("unified-model-picker")
+      expect(picker).toHaveAttribute("data-variant", "compact")
+      expect(picker).toHaveAttribute("data-model", "openai/gpt-5.6-luna")
+      // A change that equals Main's policy is not an override.
+      fireEvent.click(screen.getByRole("button", { name: "pick same" }))
+
+      fireEvent.click(screen.getByRole("button", { name: "Create Agent" }))
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(mockCreateThread).toHaveBeenCalledOnce()
+      expect(mockSaveAgentModelPolicy).not.toHaveBeenCalled()
+      expect(mockPolicyUpdate).not.toHaveBeenCalled()
+    })
+
+    it("writes a changed policy for the new agent id after the create call returns", async () => {
+      mockCreateThread.mockResolvedValue({
+        id: "thread-123",
+        agentId: "agent-9",
+      })
+      mockSaveAgentModelPolicy.mockResolvedValue({})
+      render(() => <NewThreadModal />)
+
+      fireEvent.click(screen.getByRole("button", { name: /^Model/ }))
+      fireEvent.click(screen.getByRole("button", { name: "pick sonnet" }))
+      expect(screen.getByTestId("unified-model-picker")).toHaveAttribute(
+        "data-model",
+        "anthropic/claude-sonnet-5"
+      )
+      expect(screen.getByTestId("agent-model-summary")).toHaveTextContent(
+        "claude-sonnet-5"
+      )
+
+      fireEvent.click(screen.getByRole("button", { name: "Create Agent" }))
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(mockCreateThread).toHaveBeenCalledOnce()
+      expect(mockSaveAgentModelPolicy).toHaveBeenCalledOnce()
+      expect(mockSaveAgentModelPolicy).toHaveBeenCalledWith(
+        "agent-9",
+        expect.objectContaining({ model: "anthropic/claude-sonnet-5" })
+      )
+      expect(mockCreateThread.mock.invocationCallOrder[0]).toBeLessThan(
+        mockSaveAgentModelPolicy.mock.invocationCallOrder[0]
+      )
+      // Existing-agent PUT path is never used during creation.
+      expect(mockPolicyUpdate).not.toHaveBeenCalled()
+    })
+
+    it("falls back to the thread id when a created session has no agent id", async () => {
+      mockCreateThread.mockResolvedValue({ id: "thread-123" })
+      mockSaveAgentModelPolicy.mockResolvedValue({})
+      render(() => <NewThreadModal />)
+
+      fireEvent.click(screen.getByRole("button", { name: /^Model/ }))
+      fireEvent.click(screen.getByRole("button", { name: "pick sonnet" }))
+      fireEvent.click(screen.getByRole("button", { name: "Create Agent" }))
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(mockSaveAgentModelPolicy).toHaveBeenCalledWith(
+        "thread-123",
+        expect.objectContaining({ model: "anthropic/claude-sonnet-5" })
+      )
+    })
+
+    it("binds an existing agent by agentId and PUTs changes before the final thread update", async () => {
+      mockEditingSession = {
+        id: "thread-1",
+        agentId: "agent-1",
+        title: "Research",
+        metadata: {},
+      }
+      mockUpdateThread.mockResolvedValue({})
+      render(() => <NewThreadModal />)
+
+      const boundAgentId = mockUseModelPolicy.mock.calls[0][0] as () => string
+      expect(boundAgentId()).toBe("agent-1")
+
+      fireEvent.click(screen.getByRole("button", { name: /^Model/ }))
+      expect(screen.getByText("Inherits main setup")).toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: /Reset to main/ })).toBeNull()
+
+      fireEvent.click(screen.getByRole("button", { name: "pick sonnet" }))
+      expect(
+        screen.getByText("Custom setup for this agent")
+      ).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(mockPolicyUpdate).toHaveBeenCalledOnce()
+      expect(mockPolicyUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ model: "anthropic/claude-sonnet-5" })
+      )
+      expect(mockUpdateThread).toHaveBeenCalledOnce()
+      expect(mockUpdateThread).toHaveBeenCalledWith(
+        "thread-1",
+        expect.objectContaining({ allowedTools: [] })
+      )
+      // allowedTools-last invariant: the session write is still the final call.
+      expect(mockPolicyUpdate.mock.invocationCallOrder[0]).toBeLessThan(
+        mockUpdateThread.mock.invocationCallOrder[0]
+      )
+      expect(mockSaveAgentModelPolicy).not.toHaveBeenCalled()
+    })
+
+    it("leaves an existing agent's policy untouched when it was not changed", async () => {
+      mockEditingSession = { id: "thread-1", title: "Research", metadata: {} }
+      mockUpdateThread.mockResolvedValue({})
+      render(() => <NewThreadModal />)
+
+      // Sessions without an agentId are their own agent.
+      const boundAgentId = mockUseModelPolicy.mock.calls[0][0] as () => string
+      expect(boundAgentId()).toBe("thread-1")
+
+      fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+      await Promise.resolve()
+      await Promise.resolve()
+
+      expect(mockUpdateThread).toHaveBeenCalledOnce()
+      expect(mockPolicyUpdate).not.toHaveBeenCalled()
+    })
+
+    it("offers Reset to main for an agent with its own override", () => {
+      mockEditingSession = { id: "thread-1", agentId: "agent-1", metadata: {} }
+      mockModelPolicyState.inherited = false
+      render(() => <NewThreadModal />)
+
+      fireEvent.click(screen.getByRole("button", { name: /^Model/ }))
+      expect(
+        screen.getByText("Custom setup for this agent")
+      ).toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: /Reset to main/ }))
+      expect(mockPolicyReset).toHaveBeenCalledOnce()
+    })
   })
 
   it("keeps individual tool controls behind a source disclosure", () => {

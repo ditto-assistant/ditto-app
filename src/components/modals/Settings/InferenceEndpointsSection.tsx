@@ -24,6 +24,7 @@ import {
   type Setter,
   Show,
   Switch as SolidSwitch,
+  Suspense,
   untrack,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
@@ -52,10 +53,16 @@ import {
   isInferenceEndpointActive,
 } from "@/api/inferenceEndpoints"
 import type { ChatAgent } from "@/api/chatAgents"
+import {
+  DEFAULT_MODEL_POLICY,
+  type ModelPolicy,
+  normalizeModelPolicy,
+} from "@/api/modelPolicy"
 import { inferenceHarnessLabel } from "@/api/sessions"
 import AgentActionsMenu from "@/components/agents/AgentActionsMenu"
 import { resolveEndpointAgent } from "@/components/agents/agentMoveMerge"
-import { ModelPicker } from "@/components/model-preferences/ModelPicker"
+import { ModelPicker } from "@/components/model-picker/ModelPicker"
+import { ModelNameField } from "@/components/model-picker/ModelNameField"
 import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -957,6 +964,20 @@ function kindDescription(kind: string, t: ReturnType<typeof useT>): string {
   }
 }
 
+function routingModeLabel(
+  mode: InferenceRoutingMode,
+  t: ReturnType<typeof useT>
+): string {
+  switch (mode) {
+    case "cheap":
+      return t(msg("Cheap"))
+    case "fast":
+      return t(msg("Fast"))
+    default:
+      return t(msg("Balanced"))
+  }
+}
+
 const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const t = useT()
   const update = useUpdateInferenceEndpoint()
@@ -1003,7 +1024,6 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const [aliases, setAliases] = createSignal<[string, string][]>(
     Object.entries(props.endpoint.aliases)
   )
-  const [aliasEditing, setAliasEditing] = createSignal<number | null>(null)
   const [modelMode, setModelMode] = createSignal<"default" | "passthrough">(
     props.endpoint.modelMode
   )
@@ -1059,7 +1079,6 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const [kindRoutes, setKindRoutes] = createSignal<Record<string, string>>({
     ...props.endpoint.kindRoutes,
   })
-  const [kindEditing, setKindEditing] = createSignal<string | null>(null)
   const setKindRoute = (kind: string, model: string) =>
     setKindRoutes((r) => {
       const next = { ...r }
@@ -1080,10 +1099,23 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const [routingMode, setRoutingMode] = createSignal<InferenceRoutingMode>(
     props.endpoint.routingMode
   )
+  // The unified picker is a controlled component over a whole policy; the
+  // endpoint only persists `model` + `routingMode`, so build the value from
+  // those two fields and write both back on every change.
+  const modelPolicy = createMemo<ModelPolicy>(() =>
+    normalizeModelPolicy({
+      ...DEFAULT_MODEL_POLICY,
+      model: model() || DEFAULT_MODEL,
+      routingMode: routingMode(),
+    })
+  )
+  const applyModelPolicy = (next: ModelPolicy) => {
+    setModel(next.model || DEFAULT_MODEL)
+    setRoutingMode(next.routingMode)
+  }
   const [routes, setRoutes] = createSignal<Record<string, string>>({
     ...props.endpoint.modelRoutes,
   })
-  const [routeEditing, setRouteEditing] = createSignal<string | null>(null)
   const setRoute = (requested: string, model: string) =>
     setRoutes((r) => {
       const next = { ...r }
@@ -1254,7 +1286,6 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
   const addAlias = () => {
     if (aliases().length >= INFERENCE_MAX_ALIASES) return
     setAliases((a) => [...a, ["", model() || DEFAULT_MODEL]])
-    setAliasEditing(aliases().length - 1)
   }
   const setAlias = (i: number, alias: string, target: string) =>
     setAliases((a) => a.map((row, j) => (j === i ? [alias, target] : row)))
@@ -1309,42 +1340,6 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
           />
         </div>
         <div class="space-y-1">
-          <Label>
-            <T>Default model</T>
-          </Label>
-          <div class="flex items-center gap-2">
-            <code class="flex-1 truncate rounded border border-input bg-background px-3 py-2 text-xs">
-              {model() || DEFAULT_MODEL}
-            </code>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setShowModelPicker(!showModelPicker())}
-            >
-              <T>Change</T>
-            </Button>
-          </div>
-          <p class="text-xs text-muted-foreground">
-            <T>
-              Used when a request sends no model, the endpoint slug, or an
-              unknown id. Requests may also pass any OpenRouter, gm/, chutes/ or
-              engy/ model directly.
-            </T>
-          </p>
-          <Show when={showModelPicker()}>
-            <ModelPicker
-              value={model()}
-              onSelect={(n) => {
-                setModel(n || DEFAULT_MODEL)
-                setShowModelPicker(false)
-              }}
-              defaultLabel={DEFAULT_MODEL}
-              hideSelectedSummary
-            />
-          </Show>
-        </div>
-        <div class="space-y-1">
           <Label for={`granularity-${props.endpoint.id}`}>
             <T>Tool streaming</T>
           </Label>
@@ -1391,28 +1386,57 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
           />
         </div>
       </div>
-      <div class="space-y-1">
-        <Label for={`routing-mode-${props.endpoint.id}`}>
-          <T>Provider preference</T>
+      <div class="space-y-1" data-endpoint-model-policy="true">
+        <Label>
+          <T>Default model & provider preference</T>
         </Label>
-        <ThemedSelect
-          id={`routing-mode-${props.endpoint.id}`}
-          value={routingMode()}
-          options={[
-            { value: "cheap", label: t(msg("Cheap · lowest price first")) },
-            { value: "fast", label: t(msg("Fast · fastest observed first")) },
-            { value: "balanced", label: t(msg("Balanced · price and speed")) },
-          ]}
-          onChange={setRoutingMode}
-          aria-label={t(msg("Provider preference"))}
-        />
+        <div class="flex items-center gap-2">
+          <code
+            data-testid="endpoint-model-summary"
+            class="flex-1 truncate rounded border border-input bg-background px-3 py-2 text-xs"
+          >
+            {model() || DEFAULT_MODEL}
+            <span class="ml-2 text-muted-foreground">
+              · {routingModeLabel(routingMode(), t)}
+            </span>
+          </code>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-expanded={showModelPicker()}
+            onClick={() => setShowModelPicker(!showModelPicker())}
+          >
+            {showModelPicker() ? <T>Done</T> : <T>Change</T>}
+          </Button>
+        </div>
         <p class="text-xs text-muted-foreground">
           <T>
-            Ranks the providers that can serve a model using Ditto's live
-            statistics (time to first token, throughput, error rate, price).
-            Requests can override it with the X-Ditto-Routing header.
+            Used when a request sends no model, the endpoint slug, or an unknown
+            id. Requests may also pass any OpenRouter, gm/, chutes/ or engy/
+            model directly. Cheap · Balanced · Fast ranks the providers that can
+            serve a model using Ditto's live statistics (time to first token,
+            throughput, error rate, price); requests can override it with the
+            X-Ditto-Routing header.
           </T>
         </p>
+        <Show when={showModelPicker()}>
+          <div class="h-[26rem] max-h-[60vh] overflow-hidden rounded-md border border-border">
+            <ModelPicker
+              variant="compact"
+              features={{
+                fusion: false,
+                keys: false,
+                reasoning: false,
+                filters: false,
+              }}
+              value={modelPolicy()}
+              onChange={applyModelPolicy}
+              idPrefix={`endpoint-${props.endpoint.id}-model`}
+              scrollGuard={false}
+            />
+          </div>
+        </Show>
       </div>
       <div class="grid gap-3 sm:grid-cols-2">
         <div class="space-y-1">
@@ -1617,118 +1641,87 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
             </p>
           }
         >
+          {/* The route tables own their Suspense boundary (AGENTS.md): any
+              resource churn from the per-row model fields must never reach
+              the Settings surface boundary and detach the expanded editor. */}
           <div class="space-y-1.5">
-            <For each={seenModels()}>
-              {(m) => (
-                <div class="space-y-1 rounded-md border border-border/60 p-2">
-                  <div class="flex flex-wrap items-center gap-2 text-xs">
-                    <code class="font-mono">{m.requested}</code>
-                    <span class="text-muted-foreground">→</span>
-                    <button
-                      type="button"
-                      class="min-w-0 flex-1 truncate rounded border border-input bg-background px-2 py-1 text-left font-mono"
-                      onClick={() =>
-                        setRouteEditing(
-                          routeEditing() === m.requested ? null : m.requested
-                        )
-                      }
-                    >
-                      {routes()[m.requested] ?? m.resolvedModel}
-                      <Show when={!routes()[m.requested]}>
-                        <span class="ml-1 text-muted-foreground">
-                          (<T>auto</T>)
-                        </span>
+            <Suspense fallback={null}>
+              <For each={seenModels()}>
+                {(m) => (
+                  <div class="space-y-1 rounded-md border border-border/60 p-2">
+                    <div class="flex flex-wrap items-center gap-2 text-xs">
+                      <code class="font-mono">{m.requested}</code>
+                      <span class="text-muted-foreground">→</span>
+                      <ModelNameField
+                        class="flex-1 basis-40"
+                        value={routes()[m.requested] ?? ""}
+                        onChange={(n) => setRoute(m.requested, n)}
+                        placeholder={`${m.resolvedModel || DEFAULT_MODEL} (${t(msg("auto"))})`}
+                        allowDefault
+                      />
+                      <Badge variant="secondary">{m.count}×</Badge>
+                      <For each={Object.entries(m.kinds)}>
+                        {([kind, n]) => (
+                          <Badge variant="outline">
+                            {kind} {n}
+                          </Badge>
+                        )}
+                      </For>
+                      <Show when={routes()[m.requested]}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          class="h-7 px-2 text-xs"
+                          onClick={() => setRoute(m.requested, "")}
+                        >
+                          <T>Reset</T>
+                        </Button>
                       </Show>
-                    </button>
-                    <Badge variant="secondary">{m.count}×</Badge>
-                    <For each={Object.entries(m.kinds)}>
-                      {([kind, n]) => (
-                        <Badge variant="outline">
-                          {kind} {n}
-                        </Badge>
-                      )}
-                    </For>
-                    <Show when={routes()[m.requested]}>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        class="h-7 px-2 text-xs"
-                        onClick={() => setRoute(m.requested, "")}
-                      >
-                        <T>Reset</T>
-                      </Button>
-                    </Show>
+                    </div>
                   </div>
-                  <Show when={routeEditing() === m.requested}>
-                    <ModelPicker
-                      value={routes()[m.requested] ?? ""}
-                      onSelect={(n) => {
-                        setRoute(m.requested, n)
-                        setRouteEditing(null)
-                      }}
-                      defaultLabel={m.resolvedModel || DEFAULT_MODEL}
-                      hideSelectedSummary
-                    />
-                  </Show>
-                </div>
-              )}
-            </For>
+                )}
+              </For>
+            </Suspense>
           </div>
         </Show>
         <div class="space-y-1.5">
           <p class="text-xs font-medium">
             <T>Route by request archetype</T>
           </p>
-          <For each={seenKinds()}>
-            {(kind) => (
-              <div class="space-y-1 rounded-md border border-border/60 p-2">
-                <div class="flex flex-wrap items-center gap-2 text-xs">
-                  <Badge variant="outline">{kind}</Badge>
-                  <span class="text-muted-foreground">
-                    {kindDescription(kind, t)}
-                  </span>
-                  <span class="text-muted-foreground">→</span>
-                  <button
-                    type="button"
-                    class="min-w-0 flex-1 truncate rounded border border-input bg-background px-2 py-1 text-left font-mono"
-                    onClick={() =>
-                      setKindEditing(kindEditing() === kind ? null : kind)
-                    }
-                  >
-                    {kindRoutes()[kind] ?? t(msg("requested model"))}
-                    <Show when={!kindRoutes()[kind]}>
-                      <span class="ml-1 text-muted-foreground">
-                        (<T>auto</T>)
-                      </span>
+          <Suspense fallback={null}>
+            <For each={seenKinds()}>
+              {(kind) => (
+                <div class="space-y-1 rounded-md border border-border/60 p-2">
+                  <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <Badge variant="outline">{kind}</Badge>
+                    <span class="text-muted-foreground">
+                      {kindDescription(kind, t)}
+                    </span>
+                    <span class="text-muted-foreground">→</span>
+                    <ModelNameField
+                      class="flex-1 basis-40"
+                      value={kindRoutes()[kind] ?? ""}
+                      onChange={(n) => setKindRoute(kind, n)}
+                      placeholder={`${t(msg("requested model"))} (${t(msg("auto"))})`}
+                      allowDefault
+                    />
+                    <Show when={kindRoutes()[kind]}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        class="h-7 px-2 text-xs"
+                        onClick={() => setKindRoute(kind, "")}
+                      >
+                        <T>Reset</T>
+                      </Button>
                     </Show>
-                  </button>
-                  <Show when={kindRoutes()[kind]}>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      class="h-7 px-2 text-xs"
-                      onClick={() => setKindRoute(kind, "")}
-                    >
-                      <T>Reset</T>
-                    </Button>
-                  </Show>
+                  </div>
                 </div>
-                <Show when={kindEditing() === kind}>
-                  <ModelPicker
-                    value={kindRoutes()[kind] ?? ""}
-                    onSelect={(n) => {
-                      setKindRoute(kind, n)
-                      setKindEditing(null)
-                    }}
-                    defaultLabel={t(msg("requested model"))}
-                    hideSelectedSummary
-                  />
-                </Show>
-              </div>
-            )}
-          </For>
+              )}
+            </For>
+          </Suspense>
         </div>
       </div>
       <div class="space-y-2">
@@ -1771,15 +1764,12 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
                   }
                 />
                 <span class="text-xs text-muted-foreground">→</span>
-                <button
-                  type="button"
-                  class="min-w-0 flex-1 truncate rounded border border-input bg-background px-2 py-1.5 text-left font-mono text-xs"
-                  onClick={() =>
-                    setAliasEditing(aliasEditing() === i() ? null : i())
-                  }
-                >
-                  {target}
-                </button>
+                <ModelNameField
+                  class="flex-1"
+                  value={target}
+                  onChange={(n) => setAlias(i(), alias, n || DEFAULT_MODEL)}
+                  placeholder={DEFAULT_MODEL}
+                />
                 <Button
                   type="button"
                   size="sm"
@@ -1791,17 +1781,6 @@ const EndpointEditor: Component<{ endpoint: InferenceEndpoint }> = (props) => {
                   <Trash2 class="h-4 w-4" />
                 </Button>
               </div>
-              <Show when={aliasEditing() === i()}>
-                <ModelPicker
-                  value={target}
-                  onSelect={(n) => {
-                    setAlias(i(), alias, n || DEFAULT_MODEL)
-                    setAliasEditing(null)
-                  }}
-                  defaultLabel={DEFAULT_MODEL}
-                  hideSelectedSummary
-                />
-              </Show>
             </div>
           )}
         </For>

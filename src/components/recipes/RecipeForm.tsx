@@ -63,14 +63,11 @@ import { CodeModeDocsPanel } from "@/components/automations/CodeModeDocsPanel"
 import { CodeModeEditor } from "@/components/automations/CodeModeEditor"
 import { CodeModeValidator } from "@/components/automations/CodeModeValidator"
 import { ToolAccessMatrix } from "@/components/automations/ToolAccessMatrix"
-import {
-  ModelPicker,
-  priceLabel,
-} from "@/components/model-preferences/ModelPicker"
+import { ModelNameField } from "@/components/model-picker/ModelNameField"
+import { priceLabel } from "@/components/model-picker/model-picker-utils"
 import type { LLMModel } from "@/api/services"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { useModelsSync } from "@/hooks/useModelsSync"
-import { preserveScrollAcross } from "@/lib/preserveScroll"
+import { useModelCatalog } from "@/hooks/useModelCatalog"
 import { hasErrorStatus } from "@/types/errors"
 import {
   estimateCostPerPrompt,
@@ -1276,11 +1273,11 @@ export const RecipeForm: Component<{
   })
   // The exact model an agentic step uses when it pins none — surfaced so per-step
   // cost is projected against the real model, not a vague "fast model".
-  const models = useModelsSync()
+  const models = useModelCatalog()
   // Projected per-run cost across all agentic steps (scripts are free). unknown
   // is true while the model catalog is still loading so we can hedge the label.
   const projectedRunCost = createMemo(() => {
-    const catalog = models.allModels()
+    const catalog = models.models()
     let total = 0
     let agentic = 0
     let unknown = false
@@ -1602,7 +1599,7 @@ export const RecipeForm: Component<{
     f.steps.map((s) => {
       const cost =
         s.kind === "agentic"
-          ? stepCostLabel(s, models.allModels(), defaultModelId()).replace(
+          ? stepCostLabel(s, models.models(), defaultModelId()).replace(
               " / run (est.)",
               ""
             )
@@ -2288,7 +2285,7 @@ export const RecipeForm: Component<{
                   toolsLoading={toolsQuery.isLoading}
                   toolsError={toolsQuery.isError}
                   priorKeys={availableContextKeys(Math.max(0, selectedIndex()))}
-                  models={models.allModels()}
+                  models={models.models()}
                   defaultModelId={defaultModelId()}
                   outgoing={f.edges.filter((e) => e.from === sel.key)}
                   stepChoices={f.steps
@@ -2832,8 +2829,6 @@ const StepModelField: Component<{
   defaultModelId: string
   onSelect: (name: string) => void
 }> = (props) => {
-  const [show, setShow] = createSignal(false)
-  let ref: HTMLDivElement | undefined
   const effective = createMemo(() =>
     props.models.find((m) => m.name === (props.value || props.defaultModelId))
   )
@@ -2843,47 +2838,25 @@ const StepModelField: Component<{
       : "Default (fast model)"
   return (
     <Field label="Model" hint="Leave as default to use the model shown.">
-      <div ref={(el) => (ref = el)} class="flex flex-col gap-2">
-        <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
-          <div class="min-w-0">
-            <div class="truncate font-mono text-sm text-foreground">
-              {props.value || defaultLabel()}
-            </div>
-            <Show
-              when={effective()}
-              fallback={
-                <Show when={!props.value && props.defaultModelId}>
-                  <div class="text-xs text-muted-foreground">default model</div>
-                </Show>
-              }
-            >
-              {(m) => (
-                <div class="text-xs text-muted-foreground">
-                  {priceLabel(m())}
-                </div>
-              )}
+      <div class="flex flex-col gap-1">
+        <ModelNameField
+          value={props.value}
+          onChange={props.onSelect}
+          placeholder={defaultLabel()}
+          allowDefault
+          filterModel={(m) => m.supportsTools}
+        />
+        <Show
+          when={effective()}
+          fallback={
+            <Show when={!props.value && props.defaultModelId}>
+              <div class="text-xs text-muted-foreground">default model</div>
             </Show>
-          </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => preserveScrollAcross(ref, () => setShow((v) => !v))}
-          >
-            {show() ? "Done" : "Change"}
-          </Button>
-        </div>
-        <Show when={show()}>
-          <ModelPicker
-            value={props.value}
-            onSelect={(m) => {
-              props.onSelect(m)
-              setShow(false)
-            }}
-            toolsOnly
-            hideSelectedSummary
-            defaultLabel={defaultLabel()}
-          />
+          }
+        >
+          {(m) => (
+            <div class="text-xs text-muted-foreground">{priceLabel(m())}</div>
+          )}
         </Show>
       </div>
     </Field>

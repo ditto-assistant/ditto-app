@@ -313,6 +313,12 @@ export default defineConfig(({ mode }) => ({
   publicDir: "public",
   server: {
     port: 3000,
+    // Vitest resolves `.svg?raw` brand icons through node_modules; the
+    // ui-stability mutation sandbox symlinks node_modules back to the real
+    // checkout, so the resolved path escapes Vite's allow-list and the module
+    // is refused ("Denied ID …"). Relax the guard for test runs only; the dev
+    // server keeps its default strict roots.
+    fs: process.env.VITEST ? { strict: false } : undefined,
   },
   build: {
     outDir: "build",

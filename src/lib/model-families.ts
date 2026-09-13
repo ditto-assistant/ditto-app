@@ -1,14 +1,42 @@
+import type { ModelIndexEntry } from "@/api/schemas/model"
 import { LLMModel } from "@/api/services"
 
 export interface ModelFamily {
-  /** Display name, e.g. "GPT 5.4", "Gemini 3.1" */
+  /** Display name, e.g. "GPT-5.6", "Gemini 3.1" */
   name: string
-  /** Lowercase provider id, e.g. "openai" */
+  /**
+   * Lowercase model maker (`index.vendor`, e.g. "openai") for indexed
+   * families; the catalog provider for legacy-grouped ones.
+   */
   provider: string
-  /** Flavors sorted lightest→heaviest (by tier then intelligence) */
+  /**
+   * One representative model per canonical id, sorted lightest→heaviest
+   * (`tierRank`, then base before variants; legacy: tier then intelligence).
+   */
   flavors: LLMModel[]
-  /** Automatically inferred labels for catalog models in this family. */
+  /** Variant/tier labels for the flavors, keyed by model name. */
   inferredFlavorLabels?: Record<string, string>
+  /** Stable identity: `index.familyKey` when indexed, else `provider:name`. */
+  key: string
+  /** Product line from the model index ("GPT", "Claude"); undefined for legacy groups. */
+  line?: string
+  generation?: string
+  /**
+   * Every catalog row folded into a representative flavor (the same model on
+   * other inference providers, dated snapshots), keyed by the representative's
+   * `name`. The representative itself is the first entry.
+   */
+  aliases?: Record<string, LLMModel[]>
+  /** Newest `releaseTimestamp` across every row in the family (0 if unknown). */
+  latestRelease: number
+}
+
+export interface GroupFamiliesOptions {
+  /**
+   * Lowercased search text. A dated snapshot is normally folded into its base
+   * model; when the search text matches the date it becomes the row instead.
+   */
+  search?: string
 }
 
 export interface ModelFamilyProLayout {
@@ -21,11 +49,205 @@ export interface ModelFamilyProLayout {
 }
 
 /**
+ * Groups catalog rows into picker families. Rows carrying a backend `index`
+ * (CONTRACT R2.1) are folded by `canonicalId` (one flavor per model, merging
+ * inference providers and dated snapshots) and grouped by `familyKey`. Rows
+ * without an index fall back to the legacy name heuristics below. Families
+ * keep their first-appearance order.
+ */
+export function groupIntoFamilies(
+  models: LLMModel[],
+  options: GroupFamiliesOptions = {}
+): ModelFamily[] {
+  const position = new Map<LLMModel, number>()
+  models.forEach((model, index) => position.set(model, index))
+  const indexed = models.filter((model) => model.index)
+  const legacy = models.filter((model) => !model.index)
+  const firstIndex = (family: ModelFamily) =>
+    Math.min(
+      ...family.flavors.flatMap((flavor) =>
+        (family.aliases?.[flavor.name] ?? [flavor]).map(
+          (row) => position.get(row) ?? Number.MAX_SAFE_INTEGER
+        )
+      )
+    )
+  return [
+    ...groupIndexedFamilies(indexed, options.search ?? ""),
+    ...groupLegacyFamilies(legacy),
+  ]
+    .map((family) => ({ family, firstIndex: firstIndex(family) }))
+    .sort((a, b) => a.firstIndex - b.firstIndex)
+    .map(({ family }) => family)
+}
+
+/**
+ * Composes the pill label for an indexed model: tier, size, then variants.
+ * The snapshot date is appended only when the search text matched it (a
+ * dated row that is the sole entry for its model reads like the base model).
+ */
+function indexFlavorLabel(index: ModelIndexEntry, search = ""): string {
+  const parts = [index.tierLabel]
+  if (index.size) parts.push(index.size.toUpperCase())
+  parts.push(...index.variants.map(titleCase))
+  if (search && index.snapshot && index.snapshot.includes(search)) {
+    parts.push(`(${index.snapshot})`)
+  }
+  return parts.filter(Boolean).join(" ") || "Base"
+}
+
+function titleCase(value: string) {
+  return value
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ")
+}
+
+/**
+ * Total $/M the catalog charges for a model, or null when it has no price on
+ * file. A row priced 0 + 0 is *unpriced*, not free: the vendor catalogs merged
+ * into the picker's list (OpenAI, Anthropic, Google AI — see
+ * `useAllServices`/`provider-models.ts`) publish no prices at all and arrive as
+ * `hasCatalogPricing: false` with zeros. Ordering those as $0 is what pushed
+ * the unpriced heavyweights ahead of the genuinely cheap tier in the variant
+ * pills (GPT-5.6 read Terra · Sol · Luna). `hasCatalogPricing` decides it
+ * outright wherever a catalog sets it, which is also how a real $0 free model
+ * keeps its place at the front.
+ */
+export function modelPriceTotal(model: LLMModel): number | null {
+  const total =
+    model.costPerMillionInputTokens + model.costPerMillionOutputTokens
+  if (model.hasCatalogPricing !== undefined) {
+    return model.hasCatalogPricing ? total : null
+  }
+  return total > 0 ? total : null
+}
+
+/**
+ * Cheapest first, which is the order every list of models inside a family is
+ * shown in. Unpriced rows sort after every priced one (we cannot claim they
+ * are cheap) and fall back to the vendor's own tier ladder among themselves.
+ */
+export function compareModelsCheapestFirst(a: LLMModel, b: LLMModel) {
+  const priceA = modelPriceTotal(a)
+  const priceB = modelPriceTotal(b)
+  if (priceA !== null && priceB !== null && priceA !== priceB) {
+    return priceA - priceB
+  }
+  if ((priceA === null) !== (priceB === null)) return priceA === null ? 1 : -1
+  const rankA = a.index?.tierRank ?? 0
+  const rankB = b.index?.tierRank ?? 0
+  if (rankA !== rankB) return rankA - rankB
+  if (a.costPerMillionOutputTokens !== b.costPerMillionOutputTokens) {
+    return a.costPerMillionOutputTokens - b.costPerMillionOutputTokens
+  }
+  return 0
+}
+
+function compareIndexedFlavors(a: LLMModel, b: LLMModel) {
+  const ai = a.index!
+  const bi = b.index!
+  // Price leads (CONTRACT R2.2: cheapest → most expensive); the ladder only
+  // breaks ties, so a family reads the same way whether or not the catalog
+  // priced every tier.
+  const byPrice = compareModelsCheapestFirst(a, b)
+  if (byPrice !== 0) return byPrice
+  if (ai.variants.length !== bi.variants.length) {
+    return ai.variants.length - bi.variants.length
+  }
+  if (ai.size !== bi.size) return ai.size.localeCompare(bi.size)
+  return indexFlavorLabel(ai).localeCompare(indexFlavorLabel(bi))
+}
+
+/**
+ * Picks the row that stands for a canonical model: the non-snapshot row with
+ * an OpenRouter-style slug when present (what `policy.model` should hold),
+ * otherwise the first catalog row. A dated snapshot only wins when the search
+ * text matches its date.
+ */
+function pickRepresentative(rows: LLMModel[], search: string): LLMModel {
+  if (search) {
+    const dated = rows.find(
+      (row) => row.index?.snapshot && row.index.snapshot.includes(search)
+    )
+    if (dated) return dated
+  }
+  const base = rows.filter((row) => !row.index?.snapshot)
+  const candidates = base.length > 0 ? base : rows
+  return (
+    candidates.find((row) => row.name === row.index?.canonicalId) ??
+    candidates.find((row) => row.catalogProvider === "openrouter") ??
+    candidates.find((row) => !!row.openrouterName) ??
+    candidates[0]
+  )
+}
+
+function groupIndexedFamilies(
+  models: LLMModel[],
+  search: string
+): ModelFamily[] {
+  const byCanonical = new Map<string, LLMModel[]>()
+  for (const model of models) {
+    const canonicalId = model.index!.canonicalId
+    const rows = byCanonical.get(canonicalId)
+    if (rows) rows.push(model)
+    else byCanonical.set(canonicalId, [model])
+  }
+
+  const byFamily = new Map<
+    string,
+    { representatives: LLMModel[]; aliases: Record<string, LLMModel[]> }
+  >()
+  for (const rows of byCanonical.values()) {
+    const representative = pickRepresentative(rows, search)
+    const familyKey = representative.index!.familyKey
+    const family = byFamily.get(familyKey) ?? {
+      representatives: [],
+      aliases: {},
+    }
+    byFamily.set(familyKey, family)
+    family.representatives.push(representative)
+    family.aliases[representative.name] = [
+      representative,
+      ...rows.filter((row) => row !== representative),
+    ]
+  }
+
+  return Array.from(byFamily, ([key, { representatives, aliases }]) => {
+    const first = representatives[0].index!
+    const flavors = [...representatives].sort(compareIndexedFlavors)
+    const inferredFlavorLabels = Object.fromEntries(
+      flavors.map((flavor) => [
+        flavor.name,
+        indexFlavorLabel(flavor.index!, search),
+      ])
+    )
+    const latestRelease = Math.max(
+      0,
+      ...Object.values(aliases)
+        .flat()
+        .map((row) => row.releaseTimestamp ?? 0)
+    )
+    return {
+      name: first.familyLabel,
+      provider: first.vendor.toLowerCase(),
+      flavors,
+      inferredFlavorLabels,
+      key,
+      line: first.line,
+      generation: first.generation,
+      aliases,
+      latestRelease,
+    }
+  })
+}
+
+/**
  * Groups models by `modelFamilyDisplayName`, then detects versioned catalog
  * models with a shared name stem (for example, "GPT-5.6 Terra" and
  * "GPT-5.6 Luna"). Explicitly curated families always take precedence.
  */
-export function groupIntoFamilies(models: LLMModel[]): ModelFamily[] {
+function groupLegacyFamilies(models: LLMModel[]): ModelFamily[] {
   const explicitGroups = new Map<
     string,
     { firstIndex: number; models: LLMModel[] }
@@ -162,17 +384,28 @@ export function groupIntoFamilies(models: LLMModel[]): ModelFamily[] {
 
 /** Groups models and orders the newest family release first. */
 export function groupIntoFamiliesNewestFirst(
-  models: LLMModel[]
+  models: LLMModel[],
+  options: GroupFamiliesOptions = {}
 ): ModelFamily[] {
-  return groupIntoFamilies(models).sort((a, b) => {
-    const aTimestamp = Math.max(
-      ...a.flavors.map((flavor) => flavor.releaseTimestamp ?? 0)
-    )
-    const bTimestamp = Math.max(
-      ...b.flavors.map((flavor) => flavor.releaseTimestamp ?? 0)
-    )
-    return bTimestamp - aTimestamp
-  })
+  return groupIntoFamilies(models, options).sort(compareFamiliesNewestFirst)
+}
+
+/**
+ * Newest release first; families without a known release date fall back to
+ * their generation number (GPT-6 before GPT-5.6) so an index-only catalog
+ * still reads newest-first.
+ */
+export function compareFamiliesNewestFirst(a: ModelFamily, b: ModelFamily) {
+  if (a.latestRelease !== b.latestRelease) {
+    return b.latestRelease - a.latestRelease
+  }
+  return generationNumber(b.generation) - generationNumber(a.generation)
+}
+
+function generationNumber(generation: string | undefined): number {
+  if (!generation) return 0
+  const match = /\d+(?:\.\d+)?/.exec(generation)
+  return match ? Number.parseFloat(match[0]) : 0
 }
 
 /**
@@ -188,6 +421,9 @@ export function expandModelsToFamilies(
   for (const family of families) {
     for (const flavor of family.flavors) {
       familyByModelName.set(flavor.name, family)
+      for (const row of family.aliases?.[flavor.name] ?? []) {
+        familyByModelName.set(row.name, family)
+      }
     }
   }
 
@@ -264,7 +500,7 @@ export function getModelFamilyProLayout(
   return {
     baseFlavors: baseFlavors
       .map(({ flavor }) => flavor)
-      .sort(compareModelPrice),
+      .sort(compareModelsCheapestFirst),
     proFlavorByBaseName,
     baseFlavorByProName,
   }
@@ -301,9 +537,9 @@ function createFamily(
   inferredFlavorLabels?: Record<string, string>
 ): ModelFamily {
   const sortedFlavors = [...flavors].sort((a, b) => {
+    const priceOrder = compareModelsCheapestFirst(a, b)
+    if (priceOrder !== 0) return priceOrder
     if (inferredFlavorLabels) {
-      const priceOrder = compareModelPrice(a, b)
-      if (priceOrder !== 0) return priceOrder
       return (inferredFlavorLabels[a.name] || a.displayName).localeCompare(
         inferredFlavorLabels[b.name] || b.displayName
       )
@@ -311,11 +547,17 @@ function createFamily(
     if (a.minimumTier !== b.minimumTier) return a.minimumTier - b.minimumTier
     return a.intelligenceLevel - b.intelligenceLevel
   })
+  const provider = flavors[0].provider.toLowerCase()
   return {
     name,
-    provider: flavors[0].provider.toLowerCase(),
+    provider,
     flavors: sortedFlavors,
     inferredFlavorLabels,
+    key: `${provider}:${name}`,
+    latestRelease: Math.max(
+      0,
+      ...flavors.map((flavor) => flavor.releaseTimestamp ?? 0)
+    ),
   }
 }
 
@@ -384,27 +626,31 @@ export function getBestFlavor(family: ModelFamily, userTier: number): LLMModel {
   const accessible = defaultFlavors.filter((f) => f.minimumTier <= userTier)
   if (accessible.length === 0) return defaultFlavors[0]
 
-  // Prefer the best non-expensive accessible flavor
+  // Prefer the most capable non-expensive accessible flavor
   const affordable = accessible.filter(
     (f) => f.costPerMillionOutputTokens < EXPENSIVE_OUTPUT_COST_THRESHOLD
   )
-  if (affordable.length > 0) return affordable[affordable.length - 1]
+  if (affordable.length > 0) return mostCapableFlavor(affordable)
 
   // All accessible flavors are expensive — return the cheapest accessible
   return accessible[0]
 }
 
-function compareModelPrice(a: LLMModel, b: LLMModel) {
-  const totalPriceA = a.costPerMillionInputTokens + a.costPerMillionOutputTokens
-  const totalPriceB = b.costPerMillionInputTokens + b.costPerMillionOutputTokens
-  if (totalPriceA !== totalPriceB) return totalPriceA - totalPriceB
-  if (a.costPerMillionOutputTokens !== b.costPerMillionOutputTokens) {
-    return a.costPerMillionOutputTokens - b.costPerMillionOutputTokens
-  }
-  if (a.costPerMillionInputTokens !== b.costPerMillionInputTokens) {
-    return a.costPerMillionInputTokens - b.costPerMillionInputTokens
-  }
-  return 0
+/**
+ * The heaviest flavor of a set. Lists are ordered cheapest-first, but an
+ * unpriced row sorts last there, so "the last one" is not the capable one —
+ * rank by the vendor's ladder and use price only to break its ties.
+ */
+export function mostCapableFlavor(flavors: LLMModel[]): LLMModel {
+  return flavors.reduce((best, flavor) => {
+    const bestRank = best.index?.tierRank ?? 0
+    const rank = flavor.index?.tierRank ?? 0
+    if (rank !== bestRank) return rank > bestRank ? flavor : best
+    const bestPrice = modelPriceTotal(best)
+    const price = modelPriceTotal(flavor)
+    if (price === null || bestPrice === null) return best
+    return price > bestPrice ? flavor : best
+  })
 }
 
 /**

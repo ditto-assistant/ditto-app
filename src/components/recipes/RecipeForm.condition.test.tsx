@@ -21,8 +21,12 @@ vi.mock("@/hooks/useRecipes", () => ({
     isError: false,
   }),
 }))
-vi.mock("@/hooks/useModelsSync", () => ({
-  useModelsSync: () => ({ allModels: () => [] }),
+vi.mock("@/hooks/useModelCatalog", () => ({
+  useModelCatalog: () => ({
+    models: () => [],
+    isLoading: () => false,
+    findByName: () => undefined,
+  }),
 }))
 vi.mock("@/api/recipes", async (orig) => {
   const actual = await orig<typeof import("@/api/recipes")>()
@@ -42,9 +46,8 @@ vi.mock("@/components/automations/CodeModeValidator", () => ({
 vi.mock("@/components/automations/ToolAccessMatrix", () => ({
   ToolAccessMatrix: () => null,
 }))
-vi.mock("@/components/model-preferences/ModelPicker", () => ({
-  ModelPicker: () => null,
-  priceLabel: () => "",
+vi.mock("@/components/model-picker/ModelNameField", () => ({
+  ModelNameField: () => null,
 }))
 
 import { RecipeForm } from "./RecipeForm"

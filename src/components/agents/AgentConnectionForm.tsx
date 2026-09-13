@@ -112,7 +112,7 @@ function attachableAgents(agents: ChatAgent[] | undefined): ChatAgent[] {
  * the user's agents, or a new agent named inline. Shared by the MCP key form,
  * the OAuth consent screen and the connection settings.
  */
-export function AgentPicker(props: {
+export function ConnectionAgentPicker(props: {
   id?: string
   value: string
   newAgentName: string
@@ -185,7 +185,7 @@ export function AgentConnectionForm(props: {
           <Label for={`${props.idPrefix}-agent`}>
             <T>Writes into agent</T>
           </Label>
-          <AgentPicker
+          <ConnectionAgentPicker
             id={`${props.idPrefix}-agent`}
             value={props.value.agentId}
             newAgentName={props.value.newAgentName}

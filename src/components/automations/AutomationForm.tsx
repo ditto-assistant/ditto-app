@@ -42,13 +42,10 @@ import {
   useUpdateAutomation,
 } from "@/hooks/useAutomations"
 import { useRecipesList } from "@/hooks/useRecipes"
-import {
-  ModelPicker,
-  priceLabel,
-} from "@/components/model-preferences/ModelPicker"
-import { useModelsSync } from "@/hooks/useModelsSync"
+import { ModelNameField } from "@/components/model-picker/ModelNameField"
+import { priceLabel } from "@/components/model-picker/model-picker-utils"
+import { useModelCatalog } from "@/hooks/useModelCatalog"
 import { msg, Plural, T, useT } from "@/i18n"
-import { preserveScrollAcross } from "@/lib/preserveScroll"
 import { CodeModeDocsPanel } from "./CodeModeDocsPanel"
 import { CodeModeEditor } from "./CodeModeEditor"
 import { CodeModeValidator } from "./CodeModeValidator"
@@ -625,10 +622,10 @@ export const AutomationForm: Component<{
   const schedulePreview = createMemo(() =>
     f.cronExpr.trim() ? formatCron(f.cronExpr, f.timezone) : ""
   )
-  const models = useModelsSync()
+  const models = useModelCatalog()
   // The model that will actually run: the pinned one, else the backend default.
   const effectiveModel = createMemo(() =>
-    models.allModels().find((m) => m.name === (f.model || defaultModelId()))
+    models.models().find((m) => m.name === (f.model || defaultModelId()))
   )
   const defaultLabel = createMemo(() =>
     defaultModelId()
@@ -638,8 +635,6 @@ export const AutomationForm: Component<{
   // The model picker fetches the full model catalog, so keep it collapsed until
   // the user actually wants to change the model — the form renders instantly.
   const [docsOpen, setDocsOpen] = createSignal(false)
-  const [showModelPicker, setShowModelPicker] = createSignal(false)
-  let modelFieldRef: HTMLDivElement | undefined
   // Tool access: "all" (default) vs "specific". Stored as a UI mode so the
   // intent is explicit instead of the confusing "empty = all" convention.
   const [allowMode, setAllowMode] = createSignal<"all" | "specific">(
@@ -1199,55 +1194,29 @@ export const AutomationForm: Component<{
             label={t(msg("Model"))}
             hint={t(msg("Leave as default to use the model shown."))}
           >
-            {/* The picker mounting can shift the page's scroll; preserveScrollAcross
-              pins the scroll container so toggling never jumps to the top. */}
-            <div ref={(el) => (modelFieldRef = el)} class="flex flex-col gap-2">
-              <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
-                <div class="min-w-0">
-                  <div class="truncate font-mono text-sm text-foreground">
-                    {f.model || defaultLabel()}
-                  </div>
-                  <Show
-                    when={effectiveModel()}
-                    fallback={
-                      <Show when={!f.model && defaultModelId()}>
-                        <div class="text-xs text-muted-foreground">
-                          <T>default model</T>
-                        </div>
-                      </Show>
-                    }
-                  >
-                    {(m) => (
-                      <div class="text-xs text-muted-foreground">
-                        {priceLabel(m())}
-                      </div>
-                    )}
+            <div class="flex flex-col gap-1">
+              <ModelNameField
+                value={f.model}
+                onChange={(m) => set("model", m)}
+                placeholder={defaultLabel()}
+                allowDefault
+                filterModel={(m) => m.supportsTools}
+              />
+              <Show
+                when={effectiveModel()}
+                fallback={
+                  <Show when={!f.model && defaultModelId()}>
+                    <div class="text-xs text-muted-foreground">
+                      <T>default model</T>
+                    </div>
                   </Show>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    preserveScrollAcross(modelFieldRef, () =>
-                      setShowModelPicker((v) => !v)
-                    )
-                  }
-                >
-                  {showModelPicker() ? <T>Done</T> : <T>Change</T>}
-                </Button>
-              </div>
-              <Show when={showModelPicker()}>
-                <ModelPicker
-                  value={f.model}
-                  onSelect={(m) => {
-                    set("model", m)
-                    setShowModelPicker(false)
-                  }}
-                  toolsOnly
-                  hideSelectedSummary
-                  defaultLabel={defaultLabel()}
-                />
+                }
+              >
+                {(m) => (
+                  <div class="text-xs text-muted-foreground">
+                    {priceLabel(m())}
+                  </div>
+                )}
               </Show>
             </div>
           </Field>

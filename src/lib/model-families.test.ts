@@ -338,3 +338,237 @@ describe("groupIntoFamilies", () => {
     ])
   })
 })
+
+describe("groupIntoFamilies with a backend index", () => {
+  const indexed = (
+    name: string,
+    index: Partial<NonNullable<LLMModel["index"]>> & {
+      canonicalId: string
+      familyKey: string
+      familyLabel: string
+    },
+    overrides: Partial<LLMModel> = {}
+  ) =>
+    model(index.displayName ?? name, {
+      name,
+      openrouterName: name.includes("/") ? name : undefined,
+      releaseTimestamp: 1,
+      ...overrides,
+      index: {
+        vendor: index.canonicalId.split("/")[0],
+        line: "GPT",
+        generation: "",
+        tier: "",
+        tierLabel: "",
+        tierRank: 0,
+        variants: [],
+        size: "",
+        snapshot: "",
+        confidential: false,
+        openWeights: false,
+        displayName: name,
+        ...index,
+      },
+    })
+  const gpt56 = { familyKey: "openai/gpt-5.6", familyLabel: "GPT-5.6" }
+
+  it("folds every provider row of a canonical model into one flavor", () => {
+    const openrouter = indexed("openai/gpt-5.6-luna", {
+      ...gpt56,
+      canonicalId: "openai/gpt-5.6-luna",
+      tierLabel: "Luna",
+      tierRank: 1,
+    })
+    const gm = indexed(
+      "gm/gpt-5.6-luna",
+      {
+        ...gpt56,
+        canonicalId: "openai/gpt-5.6-luna",
+        tierLabel: "Luna",
+        tierRank: 1,
+      },
+      { provider: "gm", catalogProvider: "gm", modelFlavor: "Frontier" }
+    )
+    const terra = indexed("openai/gpt-5.6-terra", {
+      ...gpt56,
+      canonicalId: "openai/gpt-5.6-terra",
+      tierLabel: "Terra",
+      tierRank: 2,
+    })
+    const families = groupIntoFamilies([gm, terra, openrouter])
+
+    expect(families).toHaveLength(1)
+    expect(families[0].key).toBe("openai/gpt-5.6")
+    expect(families[0].name).toBe("GPT-5.6")
+    expect(families[0].provider).toBe("openai")
+    expect(families[0].flavors.map((flavor) => flavor.name)).toEqual([
+      "openai/gpt-5.6-luna",
+      "openai/gpt-5.6-terra",
+    ])
+    expect(families[0].aliases?.["openai/gpt-5.6-luna"]).toEqual([
+      openrouter,
+      gm,
+    ])
+    expect(
+      families[0].flavors.map((flavor) =>
+        modelFamilyFlavorLabel(families[0], flavor)
+      )
+    ).toEqual(["Luna", "Terra"])
+  })
+
+  it("orders tiers by rank, base before stacked variants, and labels sizes", () => {
+    const families = groupIntoFamilies([
+      indexed("openai/gpt-6-astra-pro", {
+        familyKey: "openai/gpt-6",
+        familyLabel: "GPT-6",
+        canonicalId: "openai/gpt-6-astra-pro",
+        tierLabel: "Astra",
+        tierRank: 4,
+        variants: ["pro"],
+      }),
+      indexed("openai/gpt-6-astra", {
+        familyKey: "openai/gpt-6",
+        familyLabel: "GPT-6",
+        canonicalId: "openai/gpt-6-astra",
+        tierLabel: "Astra",
+        tierRank: 4,
+      }),
+      indexed("openai/gpt-6-luna", {
+        familyKey: "openai/gpt-6",
+        familyLabel: "GPT-6",
+        canonicalId: "openai/gpt-6-luna",
+        tierLabel: "Luna",
+        tierRank: 1,
+      }),
+      indexed("qwen/qwen3.6-35b-a3b", {
+        familyKey: "qwen/qwen-3.6",
+        familyLabel: "Qwen3.6",
+        canonicalId: "qwen/qwen3.6-35b-a3b",
+        size: "35b-a3b",
+      }),
+    ])
+    const gpt6 = families.find((family) => family.key === "openai/gpt-6")!
+    expect(
+      gpt6.flavors.map((flavor) => modelFamilyFlavorLabel(gpt6, flavor))
+    ).toEqual(["Luna", "Astra", "Astra Pro"])
+    const qwen = families.find((family) => family.key === "qwen/qwen-3.6")!
+    expect(modelFamilyFlavorLabel(qwen, qwen.flavors[0])).toBe("35B-A3B")
+  })
+
+  it("orders tiers cheapest first, with unpriced rows after the priced ones", () => {
+    // Live GPT-5.6 prices ($/M in + out): Luna 0.115/0.69, Sol 1.15/5.75,
+    // Terra 1.15/6.9. The pills used to read Terra · Sol · Luna because the
+    // ladder came first; cheapest-first is Luna · Sol · Terra.
+    const tier = (
+      name: string,
+      tierLabel: string,
+      tierRank: number,
+      input: number,
+      output: number
+    ) =>
+      indexed(
+        `openai/gpt-5.6-${name}`,
+        {
+          familyKey: "openai/gpt-5.6",
+          familyLabel: "GPT-5.6",
+          canonicalId: `openai/gpt-5.6-${name}`,
+          tierLabel,
+          tierRank,
+        },
+        {
+          costPerMillionInputTokens: input,
+          costPerMillionOutputTokens: output,
+        }
+      )
+    const family = groupIntoFamilies([
+      tier("terra", "Terra", 2, 1.15, 6.9),
+      tier("luna", "Luna", 1, 0.115, 0.69),
+      tier("sol", "Sol", 3, 1.15, 5.75),
+    ])[0]
+    expect(
+      family.flavors.map((flavor) => modelFamilyFlavorLabel(family, flavor))
+    ).toEqual(["Luna", "Sol", "Terra"])
+
+    // A catalog row with no price on file is unpriced, not free: it must not
+    // jump ahead of the model that really is the cheap one.
+    const unpriced = groupIntoFamilies([
+      tier("terra", "Terra", 2, 0, 0),
+      tier("luna", "Luna", 1, 0.115, 0.69),
+      tier("sol", "Sol", 3, 0, 0),
+    ])[0]
+    expect(
+      unpriced.flavors.map((flavor) => modelFamilyFlavorLabel(unpriced, flavor))
+    ).toEqual(["Luna", "Terra", "Sol"])
+
+    // A catalog that marks a model genuinely free still sorts it first.
+    const free = groupIntoFamilies([
+      tier("terra", "Terra", 2, 1.15, 6.9),
+      indexed(
+        "openai/gpt-5.6-luna:free",
+        {
+          familyKey: "openai/gpt-5.6",
+          familyLabel: "GPT-5.6",
+          canonicalId: "openai/gpt-5.6-luna",
+          tierLabel: "Luna",
+          tierRank: 1,
+        },
+        {
+          costPerMillionInputTokens: 0,
+          costPerMillionOutputTokens: 0,
+          hasCatalogPricing: true,
+        }
+      ),
+    ])[0]
+    expect(
+      free.flavors.map((flavor) => modelFamilyFlavorLabel(free, flavor))
+    ).toEqual(["Luna", "Terra"])
+  })
+
+  it("folds dated snapshots into the base model unless the search matches", () => {
+    const base = indexed("openai/gpt-5.5-pro", {
+      familyKey: "openai/gpt-5.5",
+      familyLabel: "GPT-5.5",
+      canonicalId: "openai/gpt-5.5-pro",
+      tierLabel: "Pro",
+    })
+    const snapshot = indexed("openai/gpt-5.5-pro-2026-04-23", {
+      familyKey: "openai/gpt-5.5",
+      familyLabel: "GPT-5.5",
+      canonicalId: "openai/gpt-5.5-pro",
+      tierLabel: "Pro",
+      snapshot: "2026-04-23",
+    })
+    const folded = groupIntoFamilies([snapshot, base])
+    expect(folded[0].flavors).toEqual([base])
+    expect(folded[0].aliases?.[base.name]).toEqual([base, snapshot])
+
+    const matched = groupIntoFamilies([snapshot, base], { search: "2026-04" })
+    expect(matched[0].flavors).toEqual([snapshot])
+    expect(modelFamilyFlavorLabel(matched[0], snapshot)).toBe(
+      "Pro (2026-04-23)"
+    )
+  })
+
+  it("sorts families newest first and falls back to the generation", () => {
+    const families = groupIntoFamiliesNewestFirst([
+      indexed("openai/gpt-5.5", {
+        familyKey: "openai/gpt-5.5",
+        familyLabel: "GPT-5.5",
+        canonicalId: "openai/gpt-5.5",
+        generation: "5.5",
+      }),
+      indexed("openai/gpt-6-astra", {
+        familyKey: "openai/gpt-6",
+        familyLabel: "GPT-6",
+        canonicalId: "openai/gpt-6-astra",
+        generation: "6",
+      }),
+      model("Legacy Model", { releaseTimestamp: 50 }),
+    ])
+    expect(families.map((family) => family.name)).toEqual([
+      "Legacy Model",
+      "GPT-6",
+      "GPT-5.5",
+    ])
+  })
+})

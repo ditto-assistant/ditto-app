@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { ModelIndexEntrySchema } from "@/api/schemas/model"
 
 export const OpenRouterModelPricingSchema = z.object({
   prompt: z.string().optional(),
@@ -29,6 +30,7 @@ export const OpenRouterModelSchema = z.object({
   free: z.boolean(),
   recommended: z.boolean(),
   zeroDataRetentionSupported: z.boolean().optional(),
+  index: ModelIndexEntrySchema.optional(),
 })
 
 export const OpenRouterModelFilterOptionSchema = z.object({

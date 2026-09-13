@@ -7,6 +7,45 @@ import { z } from "zod"
 import { Model } from "@/types/llm"
 
 // ============================================================================
+// Model index (CONTRACT R2.1)
+// ============================================================================
+
+/**
+ * Deterministic taxonomy entry the backend attaches to every catalog model
+ * (`index`). Groups the same model across inference providers
+ * (`canonicalId`), names the product line/family for the picker, and ranks
+ * tiers inside a family. Optional so older backends keep validating.
+ */
+export const ModelIndexEntrySchema = z.object({
+  /** vendor/base-id, lowercased, snapshot date and "-tee" stripped. */
+  canonicalId: z.string(),
+  /** Model maker: openai | anthropic | google | deepseek | z-ai | … */
+  vendor: z.string(),
+  /** Product line shown on quick-pick chips: "GPT" | "Claude" | "Gemini" | … */
+  line: z.string(),
+  /** line + generation, e.g. "openai/gpt-5.6". */
+  familyKey: z.string(),
+  /** "GPT-5.6", "Claude 4.5", … */
+  familyLabel: z.string(),
+  generation: z.string().default(""),
+  /** Lowercased tier inside the family ("luna", "opus", "flash", ""). */
+  tier: z.string().default(""),
+  /** "Luna", "Opus", "Flash Lite", "" for the base model. */
+  tierLabel: z.string().default(""),
+  /** Higher = more capable within the vendor ladder. */
+  tierRank: z.number().default(0),
+  variants: z.array(z.string()).default([]),
+  size: z.string().default(""),
+  /** Dated snapshot ("2026-04-23"); an alias of its base canonicalId. */
+  snapshot: z.string().default(""),
+  confidential: z.boolean().default(false),
+  openWeights: z.boolean().default(false),
+  displayName: z.string().default(""),
+})
+
+export type ModelIndexEntry = z.infer<typeof ModelIndexEntrySchema>
+
+// ============================================================================
 // Base Model Schema
 // ============================================================================
 
@@ -47,6 +86,7 @@ const BaseModelCapabilitiesSchema = z.object({
     ])
     .optional(),
   catalogLabel: z.string().optional(),
+  index: ModelIndexEntrySchema.optional(),
 })
 
 // ============================================================================

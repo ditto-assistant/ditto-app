@@ -26,37 +26,9 @@ const state = vi.hoisted(() => ({
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
 }))
 
-vi.mock("lucide-solid", () => {
-  const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
-    <svg {...props} />
-  )
-  return {
-    Archive: Icon,
-    Bot: Icon,
-    Building2: Icon,
-    CalendarClock: Icon,
-    Code2: Icon,
-    FlaskConical: Icon,
-    Handshake: Icon,
-    HardDrive: Icon,
-    Import: Icon,
-    Info: Icon,
-    Keyboard: Icon,
-    KeyRound: Icon,
-    LayoutGrid: Icon,
-    Luggage: Icon,
-    Network: Icon,
-    Palette: Icon,
-    Plug: Icon,
-    Server: Icon,
-    Skull: Icon,
-    SlidersHorizontal: Icon,
-    Terminal: Icon,
-    UserCircle: Icon,
-    Users: Icon,
-    Volume2: Icon,
-  }
-})
+// Render real icons: the Settings tree (including the unified ModelPicker)
+// imports dozens, and an explicit allowlist breaks whenever one is added.
+vi.mock("lucide-solid", async (importOriginal) => await importOriginal())
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
