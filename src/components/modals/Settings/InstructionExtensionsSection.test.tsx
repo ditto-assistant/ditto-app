@@ -114,6 +114,7 @@ it("keeps edits made while save is in flight and advances their revision", async
   fireEvent.input(input, { target: { value: "First edit" } })
   fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
   await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
+  expect(mocks.save.mock.calls[0][3].uid).toBe("u")
   fireEvent.input(input, { target: { value: "Newer edit" } })
   const saved = initial()
   saved.revision = 2
