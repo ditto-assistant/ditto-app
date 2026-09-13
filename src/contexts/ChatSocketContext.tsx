@@ -57,7 +57,10 @@ import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { handleNotificationEvent } from "@/hooks/useNotifications"
-import { handleCompactionStatusEvent } from "@/hooks/useThreadCompaction"
+import {
+  handleCompactionStatusEvent,
+  resetLiveCompaction,
+} from "@/hooks/useThreadCompaction"
 import { useThreads } from "@/hooks/useThreads"
 import {
   captureChatScrollState,
@@ -334,6 +337,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   }
 
   function teardownClient() {
+    resetLiveCompaction()
     disposeStatus?.()
     disposeStatus = null
     disposeEvents?.()
@@ -373,6 +377,12 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // Mirror open/closed health to the module-level signal so background
       // pollers can back off while the socket delivers realtime updates.
       publishChatSocketConnected(nextStatus === "open")
+      if (nextStatus === "open") {
+        void queryClient.invalidateQueries({
+          queryKey: ["threadCompactions", "scope-v2"],
+          predicate: (query) => query.queryKey.at(-1) === uid,
+        })
+      }
     })
     disposeEvents = next.onEvent((event) => {
       // Socket callbacks run outside any reactive scope; these reads are
@@ -398,7 +408,8 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // skipped | failed) rides the user topic; the hook owns the live
       // indicator store and, on completion, the summary cache write.
       if (event.type === "compaction.status") {
-        handleCompactionStatusEvent(event)
+        if (auth.user()?.uid !== uid) return
+        handleCompactionStatusEvent(event, uid)
         return
       }
 
