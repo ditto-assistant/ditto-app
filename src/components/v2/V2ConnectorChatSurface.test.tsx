@@ -73,6 +73,91 @@ const mocks = vi.hoisted(() => ({
     | undefined,
 }))
 
+/**
+ * The connector composer's drafts go through the SAME store as the Ditto
+ * composer. Only solid-query's wiring is replaced here (the surface renders
+ * without a QueryClientProvider); `@/lib/composerDrafts` itself is real, so
+ * these tests exercise the actual keying, precedence and tombstone rules
+ * rather than a stand-in for them. The hook's own query behaviour is covered
+ * in src/hooks/useComposerDraft.test.tsx.
+ */
+const draftMocks = vi.hoisted(() => ({
+  uid: "user-a",
+  clock: 1_000,
+  server: {} as Record<
+    string,
+    { prompt: string; updatedAt: number } | undefined
+  >,
+  save: vi.fn(
+    async (..._args: unknown[]) => ({ ok: {} }) as { ok?: unknown; err?: Error }
+  ),
+  remove: vi.fn(
+    async (..._args: unknown[]) => ({ ok: {} }) as { ok?: unknown; err?: Error }
+  ),
+}))
+
+vi.mock("@/api/userDrafts", () => ({
+  AgentDraftSchema: {},
+  agentDraftPath: (id: string) => `/draft/${id}`,
+  saveAgentDraft: (
+    id: string,
+    kg: string | null,
+    prompt: string,
+    metadata?: unknown
+  ) => draftMocks.save(id, kg, prompt, metadata),
+  deleteAgentDraft: (id: string, kg: string | null) =>
+    draftMocks.remove(id, kg),
+}))
+
+vi.mock("@/hooks/useComposerDraft", async () => {
+  const store = await vi.importActual<typeof import("@/lib/composerDrafts")>(
+    "@/lib/composerDrafts"
+  )
+  const solid = await vi.importActual<typeof import("solid-js")>("solid-js")
+  return {
+    useComposerDraft: (options: {
+      agentID: () => string
+      kgID: () => string | null
+      localOnly?: boolean
+    }) => {
+      const [revision, setRevision] = solid.createSignal(0)
+      const scope = () => ({
+        accountVersion: 0,
+        uid: draftMocks.uid,
+        agentID: options.agentID(),
+        kgID: options.kgID(),
+      })
+      const hydration = solid.createMemo(() => {
+        revision()
+        const current = scope()
+        const local = store.readLocalDraft(current)
+        const server = draftMocks.server[current.agentID]
+        if (!local && server === undefined) return undefined
+        return store.resolveDraftHydration(local, server)
+      })
+      return {
+        scope,
+        scopeKey: () => store.draftStorageKey(scope()),
+        hydration,
+        isLoading: () => false,
+        isDurable: () => true,
+        save: (prompt: string, meta?: unknown) => {
+          store.saveDraft(scope(), {
+            prompt,
+            updatedAt: (draftMocks.clock += 10),
+            ...(meta ? { meta: meta as never } : {}),
+          })
+          setRevision((value) => value + 1)
+        },
+        discard: () => {
+          store.discardDraft(scope())
+          setRevision((value) => value + 1)
+        },
+      }
+    },
+  }
+})
+
 vi.mock("@/api/connectors", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/connectors")>()),
   fetchConnectorAttachment: mocks.attachmentFetch,
@@ -214,6 +299,12 @@ const submitViaEnter = () => {
 }
 
 beforeEach(() => {
+  localStorage.clear()
+  draftMocks.uid = "user-a"
+  draftMocks.clock = 1_000
+  draftMocks.server = {}
+  draftMocks.save.mockClear()
+  draftMocks.remove.mockClear()
   mocks.messagesSource = undefined
   mocks.threadSend.mockClear()
   mocks.threadReact.mockClear()
@@ -1565,5 +1656,230 @@ describe("V2ConnectorChatSurface typing", () => {
     // it to the thread just opened would leave the first person watching a
     // "typing…" that never becomes a message.
     expect(mocks.setTyping).toHaveBeenCalledWith(first.id, "cancel")
+  })
+})
+
+/**
+ * Draft durability for the connected-chat composer.
+ *
+ * This composer used to hold its text in a bare `createSignal("")`, so every
+ * remount, navigation and page reload threw away whatever the user had typed
+ * into a Telegram conversation. These are the cases that were losing text.
+ */
+describe("V2ConnectorChatSurface draft durability", () => {
+  it("restores unsent text after a remount", async () => {
+    const open = session()
+    const first = render(() => <V2ConnectorChatSurface session={open} />)
+    type("half-written message to the group")
+    await waitFor(() =>
+      expect(field().value).toBe("half-written message to the group")
+    )
+    // A remount is what a navigation away and back, a layout swap, or a
+    // Suspense fallback does to this surface.
+    first.unmount()
+
+    render(() => <V2ConnectorChatSurface session={open} />)
+    await waitFor(() =>
+      expect(field().value).toBe("half-written message to the group")
+    )
+  })
+
+  it("restores unsent text when the whole app reloads", async () => {
+    const open = session()
+    const first = render(() => <V2ConnectorChatSurface session={open} />)
+    type("typed just before the app refreshed")
+    first.unmount()
+    // A reload keeps nothing in memory: only what reached storage survives,
+    // which is why the mirror is written on the keystroke and not after a
+    // debounce.
+    resetConnectorTyping()
+
+    render(() => <V2ConnectorChatSurface session={open} />)
+    await waitFor(() =>
+      expect(field().value).toBe("typed just before the app refreshed")
+    )
+  })
+
+  it("keeps each conversation's draft to itself", async () => {
+    const alpha = session({ title: "Alpha" })
+    const beta = session({ title: "Beta" })
+    const [current, setCurrent] = createSignal(alpha)
+    render(() => <V2ConnectorChatSurface session={current()} />)
+
+    type("for alpha only")
+    await waitFor(() => expect(field().value).toBe("for alpha only"))
+
+    setCurrent(beta)
+    // Switching threads must not carry alpha's text into beta...
+    await waitFor(() => expect(field().value).toBe(""))
+    type("for beta only")
+    await waitFor(() => expect(field().value).toBe("for beta only"))
+
+    // ...and coming back restores alpha's own draft, not beta's.
+    setCurrent(alpha)
+    await waitFor(() => expect(field().value).toBe("for alpha only"))
+    setCurrent(beta)
+    await waitFor(() => expect(field().value).toBe("for beta only"))
+  })
+
+  it("never shows one account another account's draft", async () => {
+    const open = session()
+    const first = render(() => <V2ConnectorChatSurface session={open} />)
+    type("account A's private message")
+    first.unmount()
+
+    draftMocks.uid = "user-b"
+    render(() => <V2ConnectorChatSurface session={open} />)
+    await waitFor(() => expect(field().value).toBe(""))
+    expect(field().value).not.toContain("account A")
+  })
+
+  it("does not let a stale server draft overwrite newer local text", async () => {
+    const open = session()
+    const first = render(() => <V2ConnectorChatSurface session={open} />)
+    type("the newest thing I typed")
+    first.unmount()
+    // The server's copy predates the local edit (the PATCH never landed).
+    draftMocks.server[open.id] = {
+      prompt: "an older draft the server still has",
+      updatedAt: 1,
+    }
+
+    render(() => <V2ConnectorChatSurface session={open} />)
+    await waitFor(() => expect(field().value).toBe("the newest thing I typed"))
+  })
+
+  it("clears the draft only after the send is confirmed", async () => {
+    const open = session()
+    render(() => <V2ConnectorChatSurface session={open} />)
+    type("going to Telegram")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalled())
+    // Optimistically blanked, but nothing is confirmed yet.
+    mocks.threadOnSendSuccess?.({
+      sessionID: open.id,
+      text: "going to Telegram",
+      files: [],
+      replyToMessageId: "",
+      mentions: [],
+    })
+    await waitFor(() => expect(field().value).toBe(""))
+
+    // A remount after a confirmed send must NOT bring the sent text back.
+    screen.getByTestId("v2-connector-composer")
+    const again = render(() => <V2ConnectorChatSurface session={open} />)
+    await waitFor(() => expect(again.container).toBeTruthy())
+    expect(
+      (again.container.querySelector("textarea") as HTMLTextAreaElement).value
+    ).toBe("")
+  })
+
+  it("keeps the text for a retry when the send fails", async () => {
+    const open = session()
+    const first = render(() => <V2ConnectorChatSurface session={open} />)
+    type("this send is going to fail")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalled())
+    mocks.threadOnSendError?.(
+      "this send is going to fail",
+      open.id,
+      "action-1",
+      []
+    )
+    // A failed send leaves the text in the composer, and it is still durable:
+    // a reload while the retry banner is up must not lose it.
+    first.unmount()
+    render(() => <V2ConnectorChatSurface session={open} />)
+    await waitFor(() =>
+      expect(field().value).toBe("this send is going to fail")
+    )
+  })
+
+  it("restores a private Ditto question into the Ditto composer, never the thread", async () => {
+    const open = session()
+    const first = render(() => <V2ConnectorChatSurface session={open} />)
+    // Choose the private rail explicitly, then type a question about the chat.
+    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
+    type("who is this person again?")
+    await waitFor(() => expect(field().value).toBe("who is this person again?"))
+    first.unmount()
+
+    // The mode choice lived in a module map that a reload wipes. If only the
+    // text came back, this private question would be sitting in the box that
+    // posts to the real conversation — one Enter away from being sent to it.
+    render(() => <V2ConnectorChatSurface session={open} />)
+    await waitFor(() => expect(field().value).toBe("who is this person again?"))
+    expect(screen.getByTestId("composer-mode-ditto")).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    submitViaEnter()
+    await waitFor(() => expect(mocks.dittoSend).toHaveBeenCalled())
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+  })
+
+  it("restores the reply target so the reply does not become a loose message", async () => {
+    const open = session()
+    mocks.messages = [platformMessage]
+    const first = render(() => <V2ConnectorChatSurface session={open} />)
+    const row = document.querySelector<HTMLElement>(
+      `[data-message-id="${platformMessage.messageId}"]`
+    )!
+    fireEvent.contextMenu(row, { clientX: 10, clientY: 10 })
+    await Promise.resolve()
+    const reply = [
+      ...screen.getByTestId("message-menu").querySelectorAll("button"),
+    ].find((button) => button.textContent === "Reply")!
+    fireEvent.click(reply)
+    type("answering that question")
+    await waitFor(() =>
+      expect(screen.getByTestId("composer-context")).toBeTruthy()
+    )
+    first.unmount()
+
+    render(() => <V2ConnectorChatSurface session={open} />)
+    await waitFor(() => expect(field().value).toBe("answering that question"))
+    // The reply chip comes back too: restoring only the text would turn a
+    // reply into a loose message in the conversation.
+    await waitFor(() =>
+      expect(screen.getByTestId("composer-context").textContent).toContain(
+        platformMessage.text
+      )
+    )
+    submitViaEnter()
+    await waitFor(() =>
+      expect(mocks.threadSend.mock.calls[0][1].replyToMessageId).toBe(
+        platformMessage.messageId
+      )
+    )
+  })
+
+  it("names the attachments a restored draft could not bring back", async () => {
+    const open = session()
+    const first = render(() => <V2ConnectorChatSurface session={open} />)
+    type("look at this")
+    const input = first.container.querySelector(
+      'input[type="file"]'
+    ) as HTMLInputElement | null
+    if (input) {
+      const file = new File(["x"], "screenshot.png", { type: "image/png" })
+      Object.defineProperty(input, "files", { value: [file] })
+      fireEvent.change(input)
+      await waitFor(() =>
+        expect(screen.queryByTestId("composer-attachments")).toBeTruthy()
+      )
+    }
+    first.unmount()
+
+    render(() => <V2ConnectorChatSurface session={open} />)
+    await waitFor(() => expect(field().value).toBe("look at this"))
+    if (input) {
+      // The bytes cannot survive a reload; say so rather than dropping them.
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("composer-restored-attachments").textContent
+        ).toContain("screenshot.png")
+      )
+    }
   })
 })

@@ -26,6 +26,7 @@ import {
   onMount,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import { createStore, reconcile, unwrap } from "solid-js/store"
 import { Dynamic, Portal } from "solid-js/web"
@@ -60,6 +61,8 @@ import {
 } from "@/components/v2/V2AppIcons"
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
 import { useComposerCamera } from "@/components/composer/useComposerCamera"
+import { useComposerDraft } from "@/hooks/useComposerDraft"
+import type { DraftAttachmentRef, DraftMeta } from "@/lib/composerDrafts"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
@@ -1224,7 +1227,18 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // Composer draft, declared ahead of the hooks and the stream because the
   // failed-send restores below and the live `@ditto` prefix detection both
   // feed off it.
-  const [draft, setDraft] = createSignal("")
+  //
+  // `setDraft` is a WRAPPER over the signal setter: every mutation is mirrored
+  // into the canonical Ditto draft store (`useComposerDraft`), keyed by this
+  // connector session, so unsent text survives a reload, a remount, a
+  // navigation or a service-worker activation. It used to be a bare signal,
+  // which meant every one of those threw the text away.
+  const [draft, setDraftSignal] = createSignal("")
+  const setDraft = (next: string | ((current: string) => string)): void => {
+    const value = typeof next === "function" ? next(draft()) : next
+    setDraftSignal(value)
+    persistDraft(value)
+  }
   // Files staged for the next send: pasted, picked, dropped, or recorded.
   const [files, setFiles] = createSignal<File[]>([])
   // The voice recorder replaces the composer row while it is open, the same
@@ -1261,10 +1275,181 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   } | null>(null)
   const [discordPermissionError, setDiscordPermissionError] =
     createSignal(false)
+  /**
+   * Attachments a restored draft mentions but could not bring back, so the
+   * composer can say so instead of silently dropping them.
+   */
+  const [restoredAttachments, setRestoredAttachments] = createSignal<
+    DraftAttachmentRef[]
+  >([])
   let fieldRef: HTMLTextAreaElement | undefined
   const setFieldRef = (element: HTMLTextAreaElement): void => {
     fieldRef = element
   }
+
+  // ------------------------------------------------------- durable draft
+  //
+  // Connected-chat composers use the SAME storage as the Ditto composer —
+  // `/api/v5/agents/{id}/draft` behind `useComposerDraft` — keyed by this
+  // connector session id, with the connection's own workspace resolved
+  // server-side (`kgID: null`). Nothing here is a second draft system.
+  const composerDraft = useComposerDraft({
+    agentID: () => props.session.id,
+    // A connector session belongs to its connection's graph, not to whatever
+    // graph the app has active, so let the server derive it from the thread.
+    kgID: () => null,
+  })
+  /** Identity of the draft last applied, so each is restored at most once. */
+  let lastAppliedDraft: string | null = null
+  /** A restored reply target whose message has not been fetched yet. */
+  let pendingReplyToMessageId = ""
+
+  /**
+   * Everything about the draft that is not its text.
+   *
+   * File BYTES are deliberately not persisted — a reload cannot resurrect a
+   * `File` — so attachments are recorded by name/size/type and the composer
+   * tells the user which ones need re-attaching. The composer MODE is part of
+   * this: without it a private "ask Ditto" question could come back in the box
+   * that posts to the real conversation.
+   */
+  const draftMeta = (): DraftMeta => ({
+    ...(files().length > 0
+      ? {
+          attachments: files().map((file) => ({
+            name: file.name,
+            size: file.size,
+            type: file.type,
+          })),
+        }
+      : {}),
+    ...(replyTo()
+      ? {
+          replyTo: {
+            messageId: replyTo()!.messageId,
+            preview: replyTo()!.text.slice(0, 160),
+            author: replyTo()!.senderName,
+          },
+        }
+      : {}),
+    ...(mentions().length > 0 ? { mentions: [...mentions()] } : {}),
+    composerMode: mode(),
+  })
+
+  /**
+   * Mirrors the composer into the draft store.
+   *
+   * An edit is transactional UI state rather than the thread's draft — the
+   * same rule the Ditto composer applies — so a rewrite in progress is never
+   * stored, and abandoning it cannot resurface as a draft later. An emptied
+   * composer DISCARDS, which also cancels any keystroke still waiting on the
+   * debounce so it cannot re-create the row just after a send cleared it.
+   */
+  const persistDraft = (text: string): void => {
+    if (editing()) return
+    if (text === "") {
+      composerDraft.discard()
+      return
+    }
+    composerDraft.save(text, draftMeta())
+  }
+
+  // Attachment, reply and mention changes belong to the stored draft too, but
+  // only alongside text: an attachment-only "draft" would restore as an empty
+  // composer, since the bytes cannot come back with it.
+  createEffect(
+    on(
+      () => [
+        files().length,
+        replyTo()?.messageId ?? "",
+        mentions().length,
+        mode(),
+      ],
+      () => {
+        const text = draft()
+        if (text === "" || editing()) return
+        composerDraft.save(text, draftMeta())
+      },
+      { defer: true }
+    )
+  )
+
+  /**
+   * Clears composer state that belongs to the thread being left.
+   *
+   * `setDraftSignal`, NOT `setDraft`: persisting here would DISCARD the draft
+   * saved for the thread being opened.
+   */
+  const resetComposerForSession = (id: string): void => {
+    cancelTyping()
+    setChosenMode(composerModeChoices.get(id) ?? null)
+    setDraftSignal("")
+    lastAppliedDraft = null
+    pendingReplyToMessageId = ""
+    setFiles([])
+    setReplyTo(null)
+    setEditing(null)
+    setMentions([])
+    setThreadRetry(null)
+    setDiscordPermissionError(false)
+    setRestoredAttachments([])
+    if (fieldRef) fieldRef.style.height = ""
+  }
+
+  // Reset on a thread switch, then restore that thread's own draft — in ONE
+  // effect, in this order, because the reverse order loses the draft.
+  //
+  // Runs on mount (a reload, a remount, a navigation back) and after a session
+  // switch, and again if a newer copy arrives from the server. It never
+  // overwrites text already in the box: whatever the user has typed since is
+  // newer than anything being restored.
+  let previousSessionID: string | null = null
+  createEffect(() => {
+    const sessionID = props.session.id
+    const resolved = composerDraft.hydration()
+    if (previousSessionID !== null && previousSessionID !== sessionID) {
+      untrack(() => resetComposerForSession(sessionID))
+    }
+    previousSessionID = sessionID
+    if (!resolved) return
+    const identity = `${sessionID}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
+    if (identity === lastAppliedDraft) return
+    lastAppliedDraft = identity
+    untrack(() => {
+      if (editing()) return
+      if (draft() !== "" && draft() !== resolved.prompt) return
+      if (draft() === resolved.prompt) return
+      setDraftSignal(resolved.prompt)
+      const meta = resolved.meta
+      if (meta?.composerMode) {
+        // Restore the mode BEFORE anything can send: a private Ditto question
+        // must not come back in the composer that posts to the conversation.
+        composerModeChoices.set(props.session.id, meta.composerMode)
+        setChosenMode(meta.composerMode)
+      }
+      if (meta?.mentions?.length) setMentions([...meta.mentions])
+      setRestoredAttachments(meta?.attachments ?? [])
+      pendingReplyToMessageId = meta?.replyTo?.messageId ?? ""
+      if (fieldRef && resolved.prompt)
+        requestAnimationFrame(() => {
+          if (fieldRef) autoGrow(fieldRef)
+        })
+    })
+  })
+
+  // A restored reply target is a provider message id; the reply chip needs the
+  // message itself, which may still be loading. Resolve it once it arrives.
+  createEffect(() => {
+    if (!pendingReplyToMessageId) return
+    const found = thread
+      .messages()
+      .find((message) => message.messageId === pendingReplyToMessageId)
+    if (!found) return
+    pendingReplyToMessageId = ""
+    untrack(() => {
+      if (!editing() && !replyTo()) setReplyTo(found)
+    })
+  })
 
   // A failed send restores the draft so the text isn't lost — but only into
   // the thread it targeted, and never over text the user has typed since.
@@ -1536,29 +1721,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     createSignal<ConnectorComposerMode | null>(
       composerModeChoices.get(props.session.id) ?? null
     )
-  createEffect(
-    on(
-      () => props.session.id,
-      (id) => {
-        // The remembered session makes this correct without needing to know
-        // which thread we came from.
-        cancelTyping()
-        setChosenMode(composerModeChoices.get(id) ?? null)
-        // A thread switch must not carry the previous thread's draft into the
-        // new one (and a failed-send restore for the old thread is already
-        // session-guarded above).
-        setDraft("")
-        setFiles([])
-        setReplyTo(null)
-        setEditing(null)
-        setMentions([])
-        setThreadRetry(null)
-        setDiscordPermissionError(false)
-        if (fieldRef) fieldRef.style.height = ""
-      },
-      { defer: true }
-    )
-  )
+  // The session-switch reset lives in `resetComposerForSession`, called from
+  // the single reset+hydrate effect above so that clearing this thread's
+  // composer can never land AFTER the next thread's draft was restored into
+  // it. (It did, when these were two effects: Solid makes no promise about
+  // their relative order, and a blank composer was the result.)
 
   /**
    * The LIVE composer mode: an `@ditto` draft prefix wins while present, then
@@ -2128,6 +2295,36 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               </button>
             </div>
           )}
+        </Show>
+        {/* A restored draft brings back its text, its reply target and its
+          mentions, but a `File` cannot survive a reload — so say which
+          attachments have to be added again rather than dropping them
+          silently. */}
+        <Show when={restoredAttachments().length > 0}>
+          <div
+            class="v2-connector-draft-restored-note"
+            role="status"
+            data-testid="composer-restored-attachments"
+          >
+            <span class="v2-connector-draft-restored-text">
+              {t(
+                msg("Your unsent message was restored. Re-attach: {{names}}"),
+                {
+                  names: restoredAttachments()
+                    .map((attachment) => attachment.name)
+                    .join(", "),
+                }
+              )}
+            </span>
+            <button
+              type="button"
+              class="v2-connector-attach-remove"
+              onClick={() => setRestoredAttachments([])}
+              aria-label={t(msg("Dismiss"))}
+            >
+              <X size={12} aria-hidden="true" />
+            </button>
+          </div>
         </Show>
         <Show when={files().length > 0}>
           <ul

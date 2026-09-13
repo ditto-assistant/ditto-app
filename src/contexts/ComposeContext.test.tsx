@@ -6,8 +6,11 @@ import { ComposeProvider, useComposeContext } from "./ComposeContext"
 const promptStorageMock = vi.hoisted(() => ({
   agentId: (() => "main") as () => string,
   scopeKey: (() => '["main",""]') as () => string,
-  promptData: undefined as { prompt?: string } | undefined,
+  hydration: undefined as
+    | { prompt: string; updatedAt: number; source: string }
+    | undefined,
   savePrompt: vi.fn(),
+  discardPrompt: vi.fn(),
 }))
 
 const authMock = vi.hoisted(() => ({
@@ -26,10 +29,11 @@ vi.mock("@/hooks/usePromptStorage", () => ({
   usePromptStorage: () => ({
     agentId: () => promptStorageMock.agentId(),
     scopeKey: () => promptStorageMock.scopeKey(),
-    get promptData() {
-      return promptStorageMock.promptData
-    },
+    hydration: () => promptStorageMock.hydration,
+    isLoading: false,
+    isDurable: () => true,
     savePrompt: promptStorageMock.savePrompt,
+    discardPrompt: promptStorageMock.discardPrompt,
   }),
 }))
 
@@ -57,8 +61,9 @@ function renderComposeProvider() {
 beforeEach(() => {
   promptStorageMock.agentId = () => "main"
   promptStorageMock.scopeKey = () => '["main",""]'
-  promptStorageMock.promptData = undefined
+  promptStorageMock.hydration = undefined
   promptStorageMock.savePrompt.mockClear()
+  promptStorageMock.discardPrompt.mockClear()
   authMock.user = () => ({ uid: "user-a" })
   authMock.accountScopedStateVersion = () => 0
 })
@@ -222,13 +227,21 @@ describe("ComposeProvider graph-scoped drafts", () => {
   it("replaces a same-agent draft when the canonical graph changes", async () => {
     const [scopeKey, setScopeKey] = createSignal('["main",""]')
     promptStorageMock.scopeKey = scopeKey
-    promptStorageMock.promptData = { prompt: "personal draft" }
+    promptStorageMock.hydration = {
+      prompt: "personal draft",
+      updatedAt: 2,
+      source: "server",
+    }
     const compose = renderComposeProvider()
 
     await waitFor(() => expect(compose().message()).toBe("personal draft"))
     compose().setMessage("personal unsent text")
 
-    promptStorageMock.promptData = { prompt: "company draft" }
+    promptStorageMock.hydration = {
+      prompt: "company draft",
+      updatedAt: 3,
+      source: "server",
+    }
     setScopeKey('["main","app_company_owner"]')
 
     await waitFor(() => expect(compose().message()).toBe("company draft"))
@@ -254,7 +267,11 @@ describe("ComposeProvider graph-scoped drafts", () => {
     compose().setIsWaitingForResponse(true)
     compose().beginMessageEdit("pair-a", "A private edit")
 
-    promptStorageMock.promptData = { prompt: "B draft" }
+    promptStorageMock.hydration = {
+      prompt: "B draft",
+      updatedAt: 4,
+      source: "server",
+    }
     setUser({ uid: "user-b" })
     setAccountVersion(1)
     setScopeKey('[1,"user-b","main",""]')
@@ -268,7 +285,11 @@ describe("ComposeProvider graph-scoped drafts", () => {
     expect(compose().isThreadWaiting("main")).toBe(false)
 
     compose().setMessage("B private draft")
-    promptStorageMock.promptData = { prompt: "A restored server draft" }
+    promptStorageMock.hydration = {
+      prompt: "A restored server draft",
+      updatedAt: 5,
+      source: "server",
+    }
     setUser({ uid: "user-a" })
     setAccountVersion(2)
     setScopeKey('[2,"user-a","main",""]')
