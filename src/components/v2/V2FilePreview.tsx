@@ -19,6 +19,8 @@ import type {
   AgentArtifactReadResult,
 } from "@/api/agentArtifacts"
 import { readAgentArtifact } from "@/api/agentArtifacts"
+import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
+import { downloadBlob } from "@/lib/artifactDownloads"
 import type { ShareVisibility } from "@/api/artifactShares"
 import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
 import { friendDisplayName, friendshipCounterpart } from "@/api/friends"
@@ -514,26 +516,28 @@ export default function V2FilePreview(props: {
     )
   }
 
-  const download = (): void => {
+  // Saves the stored bytes through the authenticated content route. The
+  // presigned storage URL on the row is for display only: opening it renders
+  // the file inline and fails outright once it expires (backend#2703).
+  const fileDownload = useArtifactFileDownload({ entry: "v2_preview" })
+  const download = async (): Promise<void> => {
     const file = artifact()
     if (!file) return
-    track("files", { action: "download", entry: "v2_preview" })
-    const remote = file.downloadURL || file.fileURL || openURL()
-    if (remote) {
-      window.open(remote, "_blank", "noopener,noreferrer")
+    // Unsaved text edits export what the user sees rather than the last
+    // saved revision.
+    if (draft() && draft() !== draftSourceContent()) {
+      downloadBlob(
+        new Blob([draft()], { type: file.contentType || "text/plain" }),
+        v2PreviewDownloadName(file)
+      )
+      track("files", {
+        action: "download",
+        entry: "v2_preview",
+        source: "draft",
+      })
       return
     }
-    // Text files are only ever in memory as a draft; there is no URL to hand
-    // the browser, so build one.
-    const blob = new Blob([draft()], {
-      type: file.contentType || "text/plain",
-    })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement("a")
-    link.href = url
-    link.download = v2PreviewDownloadName(file)
-    link.click()
-    URL.revokeObjectURL(url)
+    await fileDownload.download(file)
   }
 
   const openDetails = (): void => {
@@ -717,7 +721,8 @@ export default function V2FilePreview(props: {
             <button
               type="button"
               class="v2-preview-ribbon-action"
-              onClick={download}
+              onClick={() => void download()}
+              disabled={fileDownload.downloading(artifact()?.id ?? "")}
             >
               <V2Icon name="down" />
               <span>
@@ -788,7 +793,7 @@ export default function V2FilePreview(props: {
                   </DropdownMenuItem>
                 )}
               </Show>
-              <DropdownMenuItem onClick={download}>
+              <DropdownMenuItem onClick={() => void download()}>
                 <V2Icon name="down" />
                 <span>Download</span>
               </DropdownMenuItem>
