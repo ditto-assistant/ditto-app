@@ -16,7 +16,12 @@ import {
   type SimSocket,
   ws,
 } from "@omniaura/scenario-sim"
-import { parseThreadTopic, userTopic } from "@/api/chatSocket"
+import {
+  CHAT_COMMAND_CAPABILITY,
+  parseThreadTopic,
+  threadTopic,
+  userTopic,
+} from "@/api/chatSocket"
 import { SIMULATOR_USER_ID } from "@/simulator/simulatorConfig"
 
 export const AGENT_CHAT_WS_PATH = "/api/v5/agents/chat/ws"
