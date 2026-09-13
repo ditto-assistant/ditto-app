@@ -10,6 +10,16 @@ export const InstructionExtensionSchema = z.object({
   key: z.string(),
   title: z.string(),
   text: z.string(),
+  syncQuery: z.string().optional(),
+  context: z
+    .array(
+      z.object({
+        memoryId: z.string(),
+        text: z.string(),
+        observedAt: z.string(),
+      })
+    )
+    .optional(),
   enabled: z.boolean(),
   origin: z.enum(["user", "inferred", "personality"]),
   updatedAt: z.string(),
