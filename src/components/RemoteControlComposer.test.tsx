@@ -1,6 +1,10 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SessionControl } from "@/api/sessionControl"
 import type { Session } from "@/api/sessions"
@@ -34,12 +38,31 @@ vi.mock("@/api/sessionControl", async (importOriginal) => {
       mocks.interruptSessionTurn(...args),
     continueSessionInCloud: (...args: unknown[]) =>
       mocks.continueSessionInCloud(...args),
-    getSessionCommands: (...args: unknown[]) =>
-      mocks.getSessionCommands(...args),
     answerSessionPrompt: (...args: unknown[]) =>
       mocks.answerSessionPrompt(...args),
   }
 })
+// The composer's only query is the command catalog; serve it from the mock the
+// way the real hook would, keyed like useDittoQuery.
+vi.mock("@/lib/useDittoQuery", () => ({
+  useDittoQuery: (opts: {
+    queryKey: string | readonly unknown[] | (() => readonly unknown[])
+    enabled?: boolean | (() => boolean)
+  }) =>
+    useQuery(() => {
+      const raw =
+        typeof opts.queryKey === "function" ? opts.queryKey() : opts.queryKey
+      return {
+        queryKey: [...(typeof raw === "string" ? [raw] : raw), "test-user"],
+        queryFn: () => mocks.getSessionCommands(),
+        enabled:
+          typeof opts.enabled === "function"
+            ? opts.enabled()
+            : (opts.enabled ?? true),
+        retry: false,
+      }
+    }),
+}))
 vi.mock("@/api/userContent", () => ({
   uploadFile: (...args: unknown[]) => mocks.uploadFile(...args),
 }))

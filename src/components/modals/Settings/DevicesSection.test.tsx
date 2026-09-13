@@ -1,6 +1,10 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import DevicesSection from "./DevicesSection"
 
@@ -9,10 +13,27 @@ const mocks = vi.hoisted(() => ({
   setActiveThreadId: vi.fn(),
 }))
 
-vi.mock("@/api/sessionControl", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/api/sessionControl")>()
-  return { ...actual, listHosts: () => mocks.listHosts() }
-})
+// useHosts goes through useDittoQuery (account-keyed, auth-gated); serve the
+// already-transformed host list from the mock.
+vi.mock("@/lib/useDittoQuery", () => ({
+  useDittoQuery: (opts: {
+    queryKey: string | readonly unknown[] | (() => readonly unknown[])
+    enabled?: boolean | (() => boolean)
+  }) =>
+    useQuery(() => {
+      const raw =
+        typeof opts.queryKey === "function" ? opts.queryKey() : opts.queryKey
+      return {
+        queryKey: [...(typeof raw === "string" ? [raw] : raw), "test-user"],
+        queryFn: () => mocks.listHosts(),
+        enabled:
+          typeof opts.enabled === "function"
+            ? opts.enabled()
+            : (opts.enabled ?? true),
+        retry: false,
+      }
+    }),
+}))
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({

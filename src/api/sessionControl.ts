@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { ErrorPaymentRequired } from "@/types/errors"
 
 /**
@@ -146,20 +146,9 @@ export function isRemoteControlTierError(
   )
 }
 
-const sessionPath = (threadId: string) =>
+/** `GET` here returns the placement (`SessionControlSchema`). */
+export const sessionPath = (threadId: string) =>
   `/api/v5/sessions/${encodeURIComponent(threadId)}`
-
-export async function getSessionControl(
-  threadId: string
-): Promise<SessionControl> {
-  const result = await fetchDittoAPI(
-    sessionPath(threadId),
-    SessionControlSchema
-  )
-  if (result.err) throw result.err
-  if (!result.ok) throw new Error("Failed to load session placement")
-  return result.ok
-}
 
 export type SubmitTurnParams = {
   text: string
@@ -192,17 +181,6 @@ export async function interruptSessionTurn(threadId: string): Promise<void> {
     z.object({ status: z.string().optional() }).passthrough(),
     { method: "POST", body: {} }
   )
-}
-
-export async function getSessionCommands(
-  threadId: string
-): Promise<CommandCatalog> {
-  const result = await fetchDittoAPI(
-    `${sessionPath(threadId)}/commands`,
-    CommandCatalogSchema
-  )
-  if (result.err) throw result.err
-  return result.ok ?? { commands: [] }
 }
 
 export async function answerSessionPrompt(
@@ -279,13 +257,6 @@ export function filterCommands(
       a.command.name.localeCompare(b.command.name)
   )
   return scored.map((s) => s.command)
-}
-
-export async function listHosts(): Promise<Host[]> {
-  const result = await fetchDittoAPI("/api/v5/hosts", HostListSchema)
-  if (result.err) throw result.err
-  if (!result.ok) return []
-  return result.ok.hosts
 }
 
 // Continue in the cloud: when the linked device is offline, restore the thread's

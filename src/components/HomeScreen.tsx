@@ -73,7 +73,10 @@ export default function HomeScreen() {
   })
   const sessionControl = useSessionControl(activeThreadId, isRouterSession)
   const remoteControlled = createMemo(
-    () => isRouterSession() && isRemoteControlled(sessionControl.data)
+    () =>
+      isRouterSession() &&
+      sessionControl.isSuccess &&
+      isRemoteControlled(sessionControl.data)
   )
   const [isCapturingNativeCamera, setIsCapturingNativeCamera] =
     createSignal(false)

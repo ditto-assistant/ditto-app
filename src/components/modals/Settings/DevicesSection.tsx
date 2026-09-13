@@ -36,8 +36,12 @@ export default function DevicesSection(props: { onOpenThread?: () => void }) {
   const t = useT()
   const hosts = useHosts()
   const threads = useThreads()
+  // Guarded read: an unguarded `.data` while the hosts query is pending would
+  // suspend the whole Router panel on every query reset.
   const sorted = createMemo(() =>
-    [...(hosts.data ?? [])].sort((a, b) => Number(b.online) - Number(a.online))
+    hosts.isSuccess
+      ? [...hosts.data].sort((a, b) => Number(b.online) - Number(a.online))
+      : []
   )
   const open = (threadId: string) => {
     threads.setActiveThreadId(threadId)

@@ -5,15 +5,14 @@ import {
   CommandCatalogSchema,
   commandUnavailable,
   filterCommands,
-  getSessionCommands,
-  getSessionControl,
+  HostListSchema,
   isRemoteControlTierError,
-  listHosts,
   parseCommandInput,
   placementLabel,
   RemoteControlTierError,
   type SessionCommand,
   SessionControlSchema,
+  sessionPath,
   submitSessionTurn,
 } from "./sessionControl"
 
@@ -56,16 +55,11 @@ describe("sessionControl API", () => {
     )
   })
 
-  it("loads placement from /api/v5/sessions/{threadId}", async () => {
-    mocks.fetchDittoAPI.mockResolvedValue({
-      ok: { placement: { kind: "none" } },
-    })
-    const control = await getSessionControl("external:inference-abc")
-    expect(control.placement.kind).toBe("none")
-    expect(mocks.fetchDittoAPI).toHaveBeenCalledWith(
-      "/api/v5/sessions/external%3Ainference-abc",
-      expect.anything()
+  it("encodes the thread id in the session path", () => {
+    expect(sessionPath("external:inference-abc")).toBe(
+      "/api/v5/sessions/external%3Ainference-abc"
     )
+    expect(sessionPath("thread/1")).toBe("/api/v5/sessions/thread%2F1")
   })
 
   it("posts a turn with text and attachment ids", async () => {
@@ -97,23 +91,22 @@ describe("sessionControl API", () => {
     expect(isRemoteControlTierError(new Error("nope"))).toBe(false)
   })
 
-  it("lists hosts with their sessions", async () => {
-    mocks.fetchDittoAPI.mockResolvedValue({
-      ok: {
-        hosts: [
-          {
-            id: "h1",
-            name: "MacBook",
-            kind: "cli",
-            online: true,
-            sessions: [{ threadId: "t1", harness: "claude-code" }],
-          },
-        ],
-      },
+  it("parses hosts with their sessions", () => {
+    const parsed = HostListSchema.parse({
+      hosts: [
+        {
+          id: "h1",
+          name: "MacBook",
+          kind: "cli",
+          online: true,
+          sessions: [{ threadId: "t1", harness: "claude-code" }],
+        },
+        { id: "h2", name: "Mini", kind: "desktop", online: false },
+      ],
     })
-    const hosts = await listHosts()
-    expect(hosts).toHaveLength(1)
-    expect(hosts[0].sessions[0].threadId).toBe("t1")
+    expect(parsed.hosts).toHaveLength(2)
+    expect(parsed.hosts[0].sessions[0].threadId).toBe("t1")
+    expect(parsed.hosts[1].sessions).toEqual([])
   })
 
   it("parses a pending prompt and an unsupported last turn", () => {
@@ -137,17 +130,11 @@ describe("sessionControl API", () => {
     expect(parsed.pendingPrompt?.options?.[0].id).toBe("allow")
   })
 
-  it("loads the command catalog with defaults and posts prompt answers", async () => {
-    mocks.fetchDittoAPI.mockResolvedValue({
-      ok: CommandCatalogSchema.parse({
-        mode: "headless",
-        commands: [{ name: "compact", source: "builtin" }],
-      }),
+  it("parses the command catalog with defaults and posts prompt answers", async () => {
+    const catalog = CommandCatalogSchema.parse({
+      mode: "headless",
+      commands: [{ name: "compact", source: "builtin" }],
     })
-    const catalog = await getSessionCommands("thread/1")
-    expect(mocks.fetchDittoAPI.mock.calls[0][0]).toBe(
-      "/api/v5/sessions/thread%2F1/commands"
-    )
     expect(catalog.commands[0]).toMatchObject({
       name: "compact",
       description: "",
