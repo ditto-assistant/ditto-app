@@ -239,6 +239,7 @@ import {
 } from "@/lib/attachmentRouting"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import {
   type MentionOption,
   RepoMentionPopover,
@@ -1448,10 +1449,23 @@ export default function SendMessage(props: SendMessageProps) {
 
     const nativeGitHubConnected =
       githubStatus.status === "success" && !!githubStatus.data?.connected
+    // Read THIS query without owning its Solid Query data resource, and
+    // without treating `status` as a witness that `data` is present: they are
+    // separate properties of the result store, so the guard below admits a
+    // successful status with absent data, and `.data.pages` would throw out of
+    // this memo into the app-root boundary. `AppCatalog` reads the same query
+    // from a `createEffect`, which cannot register either. (#2713)
+    //
+    // Scope, so the next reader does not over-trust this: the memo is NOT free
+    // of resource ownership. `mentionFiles.data.pages` further down and
+    // `githubRepos.data` above are still tracked `.data` reads, and
+    // `mentionFiles` sets no `placeholderData`, so it registers this boundary
+    // on the first mention-open and can still throw the same shape. Those are
+    // #2716's to fix; only the composio read is hardened here.
     const connectedApps =
       composioApps.status !== "success"
         ? []
-        : composioApps.data.pages
+        : (untrackedQueryData(composioApps)?.pages ?? [])
             .flatMap((page) => page.apps)
             .filter((app) => app.connectionStatus === "connected")
             .filter(
