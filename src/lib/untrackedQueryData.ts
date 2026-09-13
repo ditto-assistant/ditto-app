@@ -26,11 +26,21 @@ import { untrack } from "solid-js"
  * fetch settling always toggles it, so a fetch landing in the same
  * millisecond as a manual write still recomputes).
  *
- * What it cannot see, and what the caller owes: a change of QUERY KEY that
- * lands on a cache entry sharing the previous one's `dataUpdatedAt`. One
- * realtime event can write several entries in a single synchronous loop, so
- * two keys routinely share a timestamp. READ THE KEY'S OWN INPUTS (uid,
- * thread id, …) IN THE SAME TRACKED SCOPE as this call.
+ * What it cannot see, and what the caller owes:
+ *
+ * - A change of QUERY KEY that lands on a cache entry sharing the previous
+ *   one's `dataUpdatedAt`. One realtime event can write several entries in a
+ *   single synchronous loop, so two keys routinely share a timestamp. READ THE
+ *   KEY'S OWN INPUTS (uid, thread id, …) IN THE SAME TRACKED SCOPE as this
+ *   call.
+ * - Two writes to ONE entry inside the same millisecond — an optimistic row
+ *   and its reconciled replacement on a fast round trip, or any two writes
+ *   under a coarse clock. `dataUpdatedAt` is `Date.now()` at write time, so
+ *   both collide on it and the second is invisible here. A hot, write-heavy
+ *   entry needs an event-driven trigger rather than a timestamp;
+ *   `useQueryCacheRevision` (ditto-app#2728, on `v2`) is that companion and is
+ *   deliberately not duplicated here while no caller on this branch needs it.
+ *   Port it with its tests rather than reinventing it.
  */
 export function untrackedQueryData<T>(query: {
   readonly data: T | undefined
