@@ -728,6 +728,16 @@ let simulatorNotifications: SimulatorNotification[] =
   simulatorNotificationSeed()
 let simulatorNotificationPreferences: Record<string, boolean> = {}
 
+/**
+ * Held tool calls the simulated user may decide.
+ *
+ * Empty on purpose. The notification centre renders a row as answerable only
+ * when its approval id appears here, so an empty set is what makes the seeded
+ * notifications render as plain rows rather than as live Allow / "Don't run"
+ * controls the simulator cannot service.
+ */
+const simulatorToolApprovals: unknown[] = []
+
 const resolvedSimulatorFeatures = () =>
   Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true]))
 
@@ -2179,6 +2189,23 @@ const handleSimulatorRequest = (
   // --- Notifications (useNotifications red Files badge) ---
   // The shell reads the unread count on every render (MenuPanelContent), so
   // without these mocks each scenario makes an unmocked local request and the
+  // The open-approvals set the notification centre intersects its inbox with
+  // (useNotificationInbox → listDecidableToolApprovals). Every authenticated
+  // session asks for this once the notifications flag is on, so without a mock
+  // the simulator logs a refused local request on EVERY scenario and the
+  // stability harness fails them all — which is exactly what happened when the
+  // query was added.
+  //
+  // Empty by default: the simulator has no parked calls, so no inbox row should
+  // render as answerable. `canDecide` mirrors the real default scope, which is
+  // decidable by construction.
+  if (method === "GET" && path.startsWith("/api/v5/tool-approvals")) {
+    return {
+      handled: true,
+      status: 200,
+      body: { approvals: simulatorToolApprovals, canDecide: true },
+    }
+  }
   // stability harness fails. unread-count is matched before the bare list path.
   if (
     method === "GET" &&
