@@ -109,7 +109,7 @@ export function handleCompactionStatusEvent(
     }
     return
   }
-  const kgID = event.graphID || ""
+  const kgID = normalizeCompactionGraph(userID, event.graphID || "")
   const liveKey = JSON.stringify([userID, kgID, threadId])
   const cacheKey = [...threadCompactionsKey(threadId, kgID), userID]
   const at = Date.now()
@@ -169,11 +169,17 @@ export function handleCompactionStatusEvent(
  * socket. Reads are guarded so a cold cache never trips the app-wide Suspense
  * boundary.
  */
+export function normalizeCompactionGraph(userID: string, kgID: string): string {
+  return kgID === "user_memories_" + userID ? "" : kgID
+}
+
 export function useThreadCompactions(threadId: Accessor<string>) {
   const auth = useAuth()
   const graph = useActiveGraphState()
+  const graphKey = () =>
+    normalizeCompactionGraph(auth.user()?.uid ?? "", graph().kgID)
   const query = useDittoQuery({
-    queryKey: () => [...threadCompactionsKey(threadId(), graph().kgID)],
+    queryKey: () => [...threadCompactionsKey(threadId(), graphKey())],
     url: () => threadCompactionsUrl(threadId(), graph().kgID),
     schema: ThreadCompactionsSchema,
     enabled: () => graph().ready && threadId().length > 0,
@@ -197,7 +203,7 @@ export function useThreadCompactions(threadId: Accessor<string>) {
   const live = (): LiveCompaction | null =>
     graph().ready
       ? (liveByThread()[
-          JSON.stringify([auth.user()?.uid ?? "", graph().kgID, threadId()])
+          JSON.stringify([auth.user()?.uid ?? "", graphKey(), threadId()])
         ] ?? null)
       : null
 

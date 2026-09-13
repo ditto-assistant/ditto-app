@@ -327,6 +327,26 @@ describe("compaction scope isolation", () => {
       JSON.stringify(["u1", "org-a", "agent-a-thread"]),
     ])
   })
+  it("routes canonical personal Main to the same scope as its blank alias", () => {
+    queryClient.setQueryData(cacheKey, { threadID: "main", items: [] })
+    handleEvent(
+      frame({
+        graphID: "user_memories_u1",
+        threadID: "main",
+        status: "completed",
+        data: { compactionID: 51, compactedState: state },
+      }),
+      uid
+    )
+    expect(
+      queryClient
+        .getQueryData<ThreadCompactions>(cacheKey)
+        ?.items.map((x) => x.id)
+    ).toEqual([51])
+    expect(
+      liveCompactionByThread()[JSON.stringify([uid, "", "main"])].status
+    ).toBe("completed")
+  })
   it("drops an old account socket event and never invents a durable zero-id marker", () => {
     queryClient.setQueryData(cacheKey, { threadID: "main", items: [] })
     const event = frame({
