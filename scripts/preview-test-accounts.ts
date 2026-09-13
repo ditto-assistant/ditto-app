@@ -7,6 +7,37 @@ export const PREVIEW_MEMORIES_MAX = 200
 export const PLAN_TIERS = ["free", "spark", "strong", "hero", "legend"] as const
 export type PlanTier = (typeof PLAN_TIERS)[number]
 
+/**
+ * Return the feature flags a minted app-preview account still lacks.
+ *
+ * The provisioning response proves plan and seed data, but it does not prove
+ * that the account can enter the app under test. Keep this parser fail-closed:
+ * an absent or malformed feature response is not equivalent to access.
+ */
+export function missingRequiredFeatures(
+  input: unknown,
+  required: readonly string[] = ["v2"]
+): string[] {
+  if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    return [...required]
+  }
+  const features = (input as Record<string, unknown>).features
+  if (
+    typeof features !== "object" ||
+    features === null ||
+    Array.isArray(features)
+  ) {
+    return [...required]
+  }
+  const flags = features as Record<string, unknown>
+  return required.filter((flag) => flags[flag] !== true)
+}
+
+/** Backroom previews test their own role gate; app previews must enter V2. */
+export function requiredPreviewFeatures(scope: string): readonly string[] {
+  return isBackroomPreviewScope(scope) ? [] : ["v2"]
+}
+
 export interface MemoriesSpec {
   seed: number
   count: number

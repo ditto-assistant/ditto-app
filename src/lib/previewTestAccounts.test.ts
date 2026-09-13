@@ -11,9 +11,11 @@ import {
   derivePassword,
   isBackendPreviewScope,
   isBackroomPreviewScope,
+  missingRequiredFeatures,
   parseRoster,
   prScope,
   renderComment,
+  requiredPreviewFeatures,
   resolveRoster,
   rosterFromPRBody,
 } from "../../scripts/preview-test-accounts"
@@ -79,6 +81,32 @@ describe("preview test account roster", () => {
     expect(resolveRoster(defaultRoster, undefined).accounts.length).toBe(
       defaultRoster.accounts.length
     )
+  })
+})
+
+describe("preview account feature access", () => {
+  it("accepts only explicitly enabled required features", () => {
+    expect(missingRequiredFeatures({ features: { v2: true } })).toEqual([])
+    expect(
+      missingRequiredFeatures({ features: { v2: true, telegram: false } }, [
+        "v2",
+        "telegram",
+      ])
+    ).toEqual(["telegram"])
+  })
+
+  it("fails closed for disabled or malformed feature responses", () => {
+    expect(missingRequiredFeatures({ features: { v2: false } })).toEqual(["v2"])
+    expect(missingRequiredFeatures({ features: {} })).toEqual(["v2"])
+    expect(missingRequiredFeatures({ features: [] })).toEqual(["v2"])
+    expect(missingRequiredFeatures(null)).toEqual(["v2"])
+  })
+
+  it("requires V2 for app surfaces but not Backroom-only previews", () => {
+    expect(requiredPreviewFeatures("pr2699")).toEqual(["v2"])
+    expect(requiredPreviewFeatures("be2699")).toEqual(["v2"])
+    expect(requiredPreviewFeatures("local-peyton")).toEqual(["v2"])
+    expect(requiredPreviewFeatures("br2699")).toEqual([])
   })
 })
 
