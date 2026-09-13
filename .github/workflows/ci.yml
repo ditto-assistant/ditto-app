@@ -21,7 +21,7 @@ permissions:
 
 jobs:
   changes:
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
     outputs:
       js: ${{ steps.changed.outputs.js }}
@@ -377,7 +377,8 @@ jobs:
         simulator-stability,
         ui-stability-contracts,
       ]
-    if: always()
+    # Still evaluate failures/skips, but never enqueue a gate for a cancelled run.
+    if: ${{ !cancelled() }}
     runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
     steps:
       - name: Checkout exact tested revision
