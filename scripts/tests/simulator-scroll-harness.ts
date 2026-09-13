@@ -5305,7 +5305,7 @@ async function main() {
           await page.evaluate(() => window.__dittoSimulator!.openThread("main"))
           await page.waitForTimeout(600)
           await page.evaluate(async (id) => {
-            window.__dittoSimulator!.seedConnectorThread(id, 60)
+            await window.__dittoSimulator!.seedConnectorThread(id, 60)
             await window.__dittoSimulator!.resetConnectorMessages(id)
           }, A)
           await page.waitForTimeout(400)

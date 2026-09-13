@@ -69,7 +69,7 @@ describe("untrackedQueryData", () => {
  * reach: two cache entries written in the same millisecond (one realtime event
  * writes every cached thread in one loop), and two writes to one entry in the
  * same millisecond. `dataUpdatedAt` is `Date.now()` at write time, so both
- * collide on it; the key read and `dataUpdateCount` are what carry them.
+ * collide on it; the key read and the cache revision are what carry them.
  */
 describe("untrackedQueryData against a QueryClient", () => {
   let queryClient: QueryClient
