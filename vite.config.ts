@@ -150,13 +150,21 @@ export default defineConfig(({ mode }) => ({
       ? []
       : [
           VitePWA({
-            // autoUpdate (not "prompt"): a new deploy's service worker takes over
-            // automatically and reloads, instead of waiting on an "update
-            // available" prompt. A prompt is unreachable if the currently-cached
-            // build is broken enough to never render (e.g. a routing loop), which
-            // deadlocks users on the bad bundle — autoUpdate breaks that class of
-            // failure. Pairs with workbox skipWaiting/clientsClaim below.
-            registerType: "autoUpdate",
+            // "prompt", NOT autoUpdate. In autoUpdate mode vite-plugin-pwa's
+            // register client reloads the page itself the moment a new worker
+            // activates (`activated` with `event.isUpdate`), and never calls
+            // `onNeedRefresh` — so the app's own "A new version is available /
+            // Update Now / Later" prompt was unreachable in production and
+            // every routine deploy hard-reloaded whoever was mid-sentence.
+            // Losing unsent text to a deploy is not an acceptable cost.
+            //
+            // The reason autoUpdate was chosen still stands: a prompt cannot
+            // be reached if the cached build is broken enough never to render,
+            // which would deadlock users on a bad bundle. That escape hatch is
+            // kept, but it is now conditional on the app ACTUALLY failing —
+            // see the boot watchdog and the chunk-error recovery in
+            // src/lib/updateService.ts — instead of applying to every update.
+            registerType: "prompt",
             injectRegister: false,
             manifest: pwaManifest,
             devOptions: {
@@ -182,12 +190,19 @@ export default defineConfig(({ mode }) => ({
                 "icons/splash/*.png",
               ],
               cleanupOutdatedCaches: true,
-              // skipWaiting + clientsClaim: a freshly-installed worker activates
-              // and takes control of open clients immediately, instead of sitting
-              // in "waiting" until every tab closes. Required for autoUpdate above
-              // to actually swap a broken cached build without user action.
-              skipWaiting: true,
-              clientsClaim: true,
+              // A freshly-installed worker WAITS instead of taking over. This
+              // is what makes deferring an update safe: the running page keeps
+              // the exact asset set it booted with, so a lazy import after
+              // "Later" still resolves. With skipWaiting the new worker claims
+              // the page immediately and `cleanupOutdatedCaches` deletes the
+              // chunks the running build still needs — deferring would then
+              // mean a chunk error instead of a working app.
+              //
+              // The waiting worker is activated on demand by `applyUpdate()`
+              // (the user pressing Update), by the chunk-error recovery, or by
+              // the boot watchdog when the cached build fails to start.
+              skipWaiting: false,
+              clientsClaim: false,
               maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5MB
               navigateFallback: "/index.html",
               navigateFallbackDenylist: [/^\/api/], // Don't cache API responses
