@@ -46,6 +46,18 @@ function bridgeUrlFromOptIn(): string | false {
   }
 }
 
+function parseFeaturePreset(raw: unknown): Record<string, boolean> | undefined {
+  if (typeof raw !== "string" || !raw) return undefined
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    return Object.fromEntries(
+      Object.entries(parsed).map(([k, v]) => [k, Boolean(v)])
+    )
+  } catch {
+    return undefined
+  }
+}
+
 export function installDevtools(): Pulse | null {
   if (typeof window === "undefined") return null
   // The in-page simulator patches fetch/WebSocket; install it BEFORE pulse so
@@ -56,6 +68,18 @@ export function installDevtools(): Pulse | null {
     initPulse({
       bridge: import.meta.env.DEV ? true : bridgeUrlFromOptIn(),
       banner: true,
+      // Build-time feature preset, e.g. VITE_PULSE_FEATURES='{"flash":false}' —
+      // lets a harness build isolate one instrument without code changes.
+      // Simulator builds default the two purely visual overlays OFF: with them
+      // on, the scroll harness's real click on a Kobalte submenu item never
+      // reads as "stable" (bisected to overlay drawing; mechanism still open).
+      // Events, panel, CLI and runtime toggles (`features.set name=flash on=true`)
+      // are unaffected.
+      features:
+        parseFeaturePreset(import.meta.env.VITE_PULSE_FEATURES) ??
+        (import.meta.env.VITE_SIMULATOR
+          ? { flash: false, queryOverlay: false }
+          : undefined),
     })
   if (!pulse.controller.has("inspect.queries")) setup(pulse)
   if (!window.__SOLID_PULSE_PANEL__) {
