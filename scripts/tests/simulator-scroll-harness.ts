@@ -966,10 +966,10 @@ async function main() {
         },
       },
       {
-        // Threads belong to agents, so the rail is two layers: an agent row
-        // that opens its detail, and a chevron beside it that expands that
-        // agent's threads in place. A busy agent stays collapsed so it cannot
-        // bury the rest of the rail.
+        // One-list is the compatibility default. Opt into By agent here so the
+        // hierarchy itself remains covered: an agent row opens its detail and
+        // the chevron beside it expands that agent's threads in place. A busy
+        // agent stays collapsed so it cannot bury the rest of the rail.
         id: "v2-desktop-chats-agent-hierarchy",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }

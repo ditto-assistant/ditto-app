@@ -227,6 +227,9 @@ describe("useHomeScreen tasks navigation", () => {
 
     returnFromAgentTasks()
     expect(mainSurface()).toBe("files")
+  })
+})
+
 describe("useHomeScreen browser auto-open", () => {
   beforeEach(() => {
     closeBrowser()

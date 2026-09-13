@@ -1650,11 +1650,13 @@ describe("MessagePartsRenderer run_code rendering", () => {
       <MessagePartsRenderer parts={parts} keyPrefix="run-code-browser" />
     ))
 
-    // The session card is the point of the result, so the activity group opens
-    // itself rather than burying it in a collapsed "Worked" row.
+    // V2 places interactive results outside the activity disclosure, so the
+    // browser card remains visible even when the tool-call log is collapsed.
     expect(
-      screen.getByRole("button", { name: /Working|Worked/i })
-    ).toHaveAttribute("aria-expanded", "true")
+      screen
+        .getByText("Remote browser ready")
+        .closest("[data-chat-card=activity]")
+    ).toBeNull()
     expect(screen.getByText("Remote browser ready")).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Open browser" })

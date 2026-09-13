@@ -590,6 +590,7 @@ const isGenerativeToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
   return (
     isGenerativeCardOutput(part.toolCallResponse?.output) ||
+    !!findBrowserSessionInToolResult(part.toolCallResponse?.output) ||
     isAskUserQuestionResult(part.toolCallResponse?.output)
   )
 }
