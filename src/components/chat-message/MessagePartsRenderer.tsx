@@ -2321,7 +2321,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               if (editableArtifactId) {
                 viewArtifact(editableArtifactId)
               } else {
-                handleImageClick(part.content)
+                handleImageClick(part.content, {
+                  contentType: part.type,
+                  filename: part.originalFilename || fallbackFilename,
+                })
               }
             }}
             aria-label={t(msg("Open {{kind}}: {{name}}"), {
