@@ -75,6 +75,7 @@ import {
   AgentArtifactSchema,
   deleteAgentArtifact,
   deleteAgentProject,
+  fetchAgentArtifactContent,
   listAgentArtifactsPage,
   readAgentArtifact,
 } from "@/api/agentArtifacts"
@@ -284,6 +285,7 @@ import {
   filenameWithExtension,
   markdownToPdfBlob,
 } from "@/lib/artifactDownloads"
+import { downloadArtifactFile } from "@/lib/artifactFileDownload"
 import { downloadProjectAsZip } from "@/lib/projectZip"
 import {
   artifactActionCapabilities,
@@ -852,6 +854,15 @@ const canDownloadMarkdownArtifact = (
 
 const canDownloadCsvArtifact = (artifact: AgentArtifact, content?: string) =>
   artifactActionCapabilities(artifact, { content }).canDownloadCsv
+
+// Every stored file (images, PDFs, audio, HTML, DOCX, unknown attachments) can
+// be saved through the authenticated content route. Markdown and CSV keep
+// their export menu instead, and bookmarks have no file body to save.
+const canDownloadArtifactFile = (artifact: AgentArtifact, content?: string) =>
+  !canDownloadMarkdownArtifact(artifact, content) &&
+  !canDownloadCsvArtifact(artifact, content) &&
+  artifact.artifactType !== "bookmark" &&
+  artifact.fileType !== "bookmark"
 
 const canPublishArtifact = (artifact: AgentArtifact) =>
   artifactActionCapabilities(artifact).canPublish
@@ -3047,6 +3058,25 @@ const HippiusBucketArtifactViewer: Component<{
     }
   }
 
+  const [downloadingFile, setDownloadingFile] = createSignal(false)
+  const downloadFile = async (artifact: AgentArtifact) => {
+    if (downloadingFile()) return
+    setDownloadingFile(true)
+    try {
+      const result = await downloadArtifactFile(artifact)
+      track("artifacts", {
+        action: "download_hippius_file",
+        type: artifact.artifactType,
+        method: result.method,
+      })
+    } catch (error) {
+      console.error("Failed to download Hippius artifact file:", error)
+      toast.error(getErrorMessage(error))
+    } finally {
+      setDownloadingFile(false)
+    }
+  }
+
   const copyLink = async (url: string) => {
     if (!url) return
     if (await copyTextToClipboard(url)) {
@@ -3221,6 +3251,17 @@ const HippiusBucketArtifactViewer: Component<{
                   <ArtifactHeaderAction
                     label={t(msg("Download CSV"))}
                     onClick={() => downloadCsv(artifact())}
+                  >
+                    <Download class="h-4 w-4" />
+                  </ArtifactHeaderAction>
+                </Show>
+                <Show
+                  when={canDownloadArtifactFile(artifact(), draftContent())}
+                >
+                  <ArtifactHeaderAction
+                    label={t(msg("Download file"))}
+                    onClick={() => void downloadFile(artifact())}
+                    disabled={downloadingFile()}
                   >
                     <Download class="h-4 w-4" />
                   </ArtifactHeaderAction>
@@ -5992,34 +6033,58 @@ export const ArtifactsWorkspace: Component<{
   const artifactDownloadName = (artifact: AgentArtifact) =>
     artifact.originalFilename || artifact.path || artifact.title || "artifact"
 
-  const handleDownloadMarkdown = (artifact: AgentArtifact) => {
-    downloadBlob(
-      new Blob([draftContent()], { type: "text/markdown;charset=utf-8" }),
-      filenameWithExtension(artifactDownloadName(artifact), "md")
+  // The viewer holds a bounded read window; a truncated file exports from the
+  // server's full body instead of the visible prefix.
+  const exportSourceContent = async (artifact: AgentArtifact) => {
+    if (!selectedIsTruncated()) return draftContent()
+    const response = await fetchAgentArtifactContent(
+      artifact.agentId || selectedArtifactAgentId(),
+      artifact.id,
+      { kg: activeKgID() }
     )
-    track("artifacts", {
-      action: "download_markdown",
-      type: artifact.artifactType,
-    })
+    return response.text()
   }
 
-  const handleDownloadCsv = (artifact: AgentArtifact) => {
-    downloadBlob(
-      new Blob([extractCsvBody(draftContent())], {
-        type: "text/csv;charset=utf-8",
-      }),
-      filenameWithExtension(artifactDownloadName(artifact), "csv")
-    )
-    track("artifacts", {
-      action: "download_csv",
-      type: artifact.artifactType,
-    })
+  const handleDownloadMarkdown = async (artifact: AgentArtifact) => {
+    try {
+      downloadBlob(
+        new Blob([await exportSourceContent(artifact)], {
+          type: "text/markdown;charset=utf-8",
+        }),
+        filenameWithExtension(artifactDownloadName(artifact), "md")
+      )
+      track("artifacts", {
+        action: "download_markdown",
+        type: artifact.artifactType,
+      })
+    } catch (error) {
+      console.error("Failed to download artifact Markdown:", error)
+      toast.error(t(msg("Failed to download Markdown")))
+    }
+  }
+
+  const handleDownloadCsv = async (artifact: AgentArtifact) => {
+    try {
+      downloadBlob(
+        new Blob([extractCsvBody(await exportSourceContent(artifact))], {
+          type: "text/csv;charset=utf-8",
+        }),
+        filenameWithExtension(artifactDownloadName(artifact), "csv")
+      )
+      track("artifacts", {
+        action: "download_csv",
+        type: artifact.artifactType,
+      })
+    } catch (error) {
+      console.error("Failed to download artifact CSV:", error)
+      toast.error(t(msg("Failed to download CSV")))
+    }
   }
 
   const handleDownloadPdf = async (artifact: AgentArtifact) => {
     try {
       const blob = await markdownToPdfBlob(
-        draftContent(),
+        await exportSourceContent(artifact),
         artifact.title || artifact.path,
         { resolveImageURL: loadArtifactImageURL }
       )
@@ -6034,6 +6099,42 @@ export const ArtifactsWorkspace: Component<{
     } catch (error) {
       console.error("Failed to download artifact PDF:", error)
       toast.error(t(msg("Failed to download PDF")))
+    }
+  }
+
+  const [downloadingFileId, setDownloadingFileId] = createSignal<string | null>(
+    null
+  )
+  // Saves the stored file itself (image, generated PDF, audio, HTML, DOCX…)
+  // through the authenticated content route rather than opening the presigned
+  // storage URL, which renders inline and expires (#2703).
+  const handleDownloadFile = async (artifact: AgentArtifact) => {
+    if (downloadingFileId()) return
+    setDownloadingFileId(artifact.id)
+    try {
+      const result = await downloadArtifactFile(
+        { ...artifact, agentId: artifact.agentId || selectedArtifactAgentId() },
+        { kg: activeKgID() }
+      )
+      if (result.method === "opened") {
+        toast.message(
+          t(
+            msg(
+              "Opened the file in a new tab because it could not be saved directly"
+            )
+          )
+        )
+      }
+      track("artifacts", {
+        action: "download_file",
+        type: artifact.artifactType,
+        method: result.method,
+      })
+    } catch (error) {
+      console.error("Failed to download artifact file:", error)
+      toast.error(getErrorMessage(error))
+    } finally {
+      setDownloadingFileId(null)
     }
   }
 
@@ -9222,9 +9323,7 @@ ${instruction}`
                                   size="icon"
                                   variant="ghost"
                                   class="h-8 w-8"
-                                  disabled={
-                                    readQuery.isLoading || selectedIsTruncated()
-                                  }
+                                  disabled={readQuery.isLoading}
                                   aria-label={t(msg("Download file"))}
                                   aria-expanded={
                                     downloadMenuArtifactId() === artifact.id
@@ -9258,7 +9357,7 @@ ${instruction}`
                                     type="button"
                                     class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
                                     onClick={() => {
-                                      handleDownloadMarkdown(artifact)
+                                      void handleDownloadMarkdown(artifact)
                                       setDownloadMenuArtifactId(null)
                                     }}
                                   >
@@ -9289,7 +9388,7 @@ ${instruction}`
                                     type="button"
                                     class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
                                     onClick={() => {
-                                      handleDownloadCsv(artifact)
+                                      void handleDownloadCsv(artifact)
                                       setDownloadMenuArtifactId(null)
                                     }}
                                   >
@@ -9300,6 +9399,32 @@ ${instruction}`
                               </div>
                             </Show>
                           </div>
+                        </Show>
+                        <Show
+                          when={canDownloadArtifactFile(
+                            artifact,
+                            draftContent()
+                          )}
+                        >
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                class="h-8 w-8"
+                                disabled={downloadingFileId() === artifact.id}
+                                aria-label={t(msg("Download file"))}
+                                onClick={() =>
+                                  void handleDownloadFile(artifact)
+                                }
+                              >
+                                <Download class="h-4 w-4" />
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent side="bottom">
+                              <T>Download file</T>
+                            </TooltipContent>
+                          </Tooltip>
                         </Show>
                         <Show
                           when={
@@ -9532,9 +9657,7 @@ ${instruction}`
                                 size="sm"
                                 variant="ghost"
                                 class="h-8 min-w-0 shrink-0 px-1.5 text-xs"
-                                disabled={
-                                  readQuery.isLoading || selectedIsTruncated()
-                                }
+                                disabled={readQuery.isLoading}
                                 aria-label={t(msg("Download file"))}
                                 aria-expanded={
                                   downloadMenuArtifactId() === artifact.id
@@ -9564,7 +9687,7 @@ ${instruction}`
                                   type="button"
                                   class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
                                   onClick={() => {
-                                    handleDownloadMarkdown(artifact)
+                                    void handleDownloadMarkdown(artifact)
                                     setDownloadMenuArtifactId(null)
                                   }}
                                 >
@@ -9595,7 +9718,7 @@ ${instruction}`
                                   type="button"
                                   class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
                                   onClick={() => {
-                                    handleDownloadCsv(artifact)
+                                    void handleDownloadCsv(artifact)
                                     setDownloadMenuArtifactId(null)
                                   }}
                                 >
@@ -11052,6 +11175,7 @@ const ArtifactAudioPreview: Component<{
   url: string
   openURL: string
   filename: string
+  onDownload?: () => void
 }> = (props) => {
   const t = useT()
   const [isPlaying, setIsPlaying] = createSignal(false)
@@ -11215,7 +11339,15 @@ const ArtifactAudioPreview: Component<{
             </p>
           </Show>
 
-          <div class="mt-5 flex justify-end">
+          <div class="mt-5 flex flex-wrap justify-end gap-2">
+            <Show when={props.onDownload}>
+              {(onDownload) => (
+                <Button variant="outline" onClick={() => onDownload()()}>
+                  <Download class="h-4 w-4" />
+                  <T>Download</T>
+                </Button>
+              )}
+            </Show>
             <Button
               variant="outline"
               onClick={() =>
@@ -11636,6 +11768,22 @@ const ArtifactBody: Component<{
   const t = useT()
   const { handleImageClick } = useImageViewerHandler()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
+  const activeKgID = useActiveGraphKgID()
+  const [downloadingFile, setDownloadingFile] = createSignal(false)
+  // Saves the stored bytes through the authenticated content route; the
+  // presigned URL the viewer renders from is for display only (#2703).
+  const downloadFile = async () => {
+    if (downloadingFile()) return
+    setDownloadingFile(true)
+    try {
+      await downloadArtifactFile(props.artifact, { kg: activeKgID() })
+    } catch (error) {
+      console.error("Failed to download artifact file:", error)
+      toast.error(getErrorMessage(error))
+    } finally {
+      setDownloadingFile(false)
+    }
+  }
   const displayKind = createMemo(() => {
     const kind = artifactDisplayKind(props.artifact, {
       attachment: props.attachment,
@@ -12000,7 +12148,13 @@ const ArtifactBody: Component<{
             <button
               type="button"
               class="mx-auto flex min-h-full w-full items-center justify-center bg-background p-0"
-              onClick={() => handleImageClick(openURL() || previewURL())}
+              onClick={() =>
+                handleImageClick(openURL() || previewURL(), {
+                  filename: filename(),
+                  contentType: props.artifact.contentType,
+                  download: downloadFile,
+                })
+              }
               aria-label={t(msg("Open image viewer"))}
             >
               <img
@@ -12052,6 +12206,7 @@ const ArtifactBody: Component<{
         <ArtifactAudioPreview
           url={audioURL()}
           openURL={audioOpenURL()}
+          onDownload={() => void downloadFile()}
           filename={audioFilename()}
         />
       </Match>
@@ -12096,15 +12251,25 @@ const ArtifactBody: Component<{
               </Show>
             </p>
           </div>
-          <Button
-            variant="outline"
-            onClick={() =>
-              window.open(openURL(), "_blank", "noopener,noreferrer")
-            }
-          >
-            <ExternalLink class="h-4 w-4" />
-            <T>Open file</T>
-          </Button>
+          <div class="flex flex-wrap items-center justify-center gap-2">
+            <Button
+              variant="outline"
+              disabled={downloadingFile()}
+              onClick={() => void downloadFile()}
+            >
+              <Download class="h-4 w-4" />
+              <T>Download</T>
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() =>
+                window.open(openURL(), "_blank", "noopener,noreferrer")
+              }
+            >
+              <ExternalLink class="h-4 w-4" />
+              <T>Open file</T>
+            </Button>
+          </div>
         </div>
       </Match>
       <Match when={true}>
