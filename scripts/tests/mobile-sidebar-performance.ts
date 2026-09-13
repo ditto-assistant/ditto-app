@@ -248,6 +248,33 @@ async function init(page: Page) {
         const u = new URL(path, location.origin),
           p = u.searchParams
         const method = options.method ?? "GET"
+        if (u.pathname.includes("/chat-sidebar")) {
+          const requestedProvider = p.get("provider") ?? ""
+          if (
+            ![
+              "",
+              "ditto",
+              "inference",
+              "telegram",
+              "whatsapp",
+              "slack",
+              "discord",
+              "googlemessages",
+            ].includes(requestedProvider)
+          )
+            return response({ error: "unsupported provider" }, 400)
+          for (const key of ["cursor", "pinnedCursor", "agentCursor"]) {
+            const raw = p.get(key)
+            if (!raw) continue
+            try {
+              const cursor = JSON.parse(atob(raw))
+              if (!cursor.id || !cursor.time || !cursor.lane)
+                throw new Error("invalid cursor")
+            } catch {
+              return response({ error: "invalid cursor" }, 400)
+            }
+          }
+        }
         const scopedRows =
           p.get("kg") === "app_omniaura_simulator" ? orgSessions : sessions
         if (method === "PATCH" && /\/sessions\/[^/]+$/.test(u.pathname)) {
@@ -1566,7 +1593,7 @@ async function run() {
         "event.timeStamp starts at browser-dispatched input; rAF -> MessageChannel approximates post-paint scheduling, not physical display scanout.",
         "Event Timing is censored below 16ms and duration is quantized; only reported events enter its percentiles.",
         "Processed frames mean downstream stream reducer called plus streaming state checked, not durable backend persistence.",
-        "Stateful mock assertions cover unread, pins, paging and org transitions; they do not substitute for real database and authenticated preview QA.",
+        "Stateful mock assertions cover unread, pins, paging and org transitions; their opaque token encoding is synthetic and does not substitute for real database and authenticated preview QA.",
       ],
     }
     await writeFile(out, JSON.stringify(evidence, null, 2) + "\n")

@@ -254,6 +254,77 @@ describe("selected read acknowledgement", () => {
       )
     )
   })
+
+  it("does not loop retries or acknowledge while selected body refetch keeps failing", async () => {
+    activeThreadIdAccessor = () => "thread-a"
+    queryClient.setQueryData(["conversations", "user-1", "", "thread-a"], {
+      pages: [{ items: [], nextCursor: "" }],
+      pageParams: [""],
+    })
+    let calls = 0
+    fetchMock.mockImplementation(() => {
+      calls += 1
+      if (calls === 1) return Promise.resolve({ items: [], nextCursor: "" })
+      return Promise.reject(new Error("network down"))
+    })
+    renderProvider()
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    setSelectedReadState({
+      sessionId: "thread-a",
+      readToken: "token-t2",
+      unread: true,
+      unreadMessages: 1,
+    })
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(threadMocks.acknowledgeSelectedThreadRead).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it("acknowledges the same token after a failed selected body refetch later recovers", async () => {
+    activeThreadIdAccessor = () => "thread-a"
+    queryClient.setQueryData(["conversations", "user-1", "", "thread-a"], {
+      pages: [{ items: [], nextCursor: "" }],
+      pageParams: [""],
+    })
+    let calls = 0
+    fetchMock.mockImplementation(() => {
+      calls += 1
+      if (calls === 1) return Promise.resolve({ items: [], nextCursor: "" })
+      if (calls === 2) return Promise.reject(new Error("network down"))
+      return Promise.resolve({ items: [], nextCursor: "" })
+    })
+    renderProvider()
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    setSelectedReadState({
+      sessionId: "thread-a",
+      readToken: "token-t2",
+      unread: true,
+      unreadMessages: 1,
+    })
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(threadMocks.acknowledgeSelectedThreadRead).not.toHaveBeenCalled()
+
+    await queryClient.refetchQueries({
+      queryKey: ["conversations", "user-1", "", "thread-a"],
+    })
+
+    await waitFor(() =>
+      expect(threadMocks.acknowledgeSelectedThreadRead).toHaveBeenCalledWith(
+        "thread-a",
+        "token-t2"
+      )
+    )
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
 })
 
 describe("memory deletion cache scope", () => {

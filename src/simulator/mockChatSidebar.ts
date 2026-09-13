@@ -21,9 +21,16 @@ class CursorRequestError extends Error {
   }
 }
 
+class ProviderRequestError extends Error {
+  constructor(readonly body: { error: string; message: string }) {
+    super(body.message)
+  }
+}
+
 const CURSOR_SEPARATOR = "\u001f"
 const BACKEND_PROVIDERS = new Set([
   "ditto",
+  "googlemessages",
   "inference",
   "telegram",
   "whatsapp",
@@ -112,7 +119,10 @@ function withCursorErrors(body: () => unknown): MockChatSidebarResult {
   try {
     return { handled: true, status: 200, body: body() }
   } catch (error) {
-    if (error instanceof CursorRequestError) {
+    if (
+      error instanceof CursorRequestError ||
+      error instanceof ProviderRequestError
+    ) {
       return { handled: true, status: 400, body: error.body }
     }
     throw error
@@ -129,7 +139,7 @@ function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
   const pinnedLimit = limitParam(params, "pinnedLimit", 10, 50)
   const agentLimit = limitParam(params, "agentLimit", 50)
   const q = (params.get("q") ?? "").trim().toLowerCase()
-  const provider = normalizeProviderParam(params.get("provider") ?? "")
+  const provider = requestProviderParam(params.get("provider") ?? "")
   const filtered = filterSessions(scopedSessions(userId, kgID), q, provider)
   const recent = sortSessions(filtered.filter((session) => !session.pinned))
   const pinned = sortSessions(filtered.filter((session) => session.pinned))
@@ -221,7 +231,7 @@ function sidebarCounts(userId: string, kgID: string) {
 }
 
 function sidebarUnread(userId: string, kgID: string, params: URLSearchParams) {
-  const provider = normalizeProviderParam(params.get("provider") ?? "")
+  const provider = requestProviderParam(params.get("provider") ?? "")
   const unread = sortSessions(
     scopedSessions(userId, kgID).filter((session) => {
       const state = stateFor(userId, kgID, session)
@@ -585,6 +595,17 @@ function normalizeProviderParam(value: string) {
   return normalizeProviderValue(provider) ?? "__unsupported__"
 }
 
+function requestProviderParam(value: string) {
+  const provider = normalizeProviderParam(value)
+  if (provider === "__unsupported__") {
+    throw new ProviderRequestError({
+      error: "bad_provider",
+      message: "unsupported provider",
+    })
+  }
+  return provider
+}
+
 function normalizeProviderValue(value: string) {
   const provider = value.trim().toLowerCase()
   if (BACKEND_PROVIDERS.has(provider)) return provider
@@ -593,6 +614,7 @@ function normalizeProviderValue(value: string) {
   if (provider.includes("whatsapp")) return "whatsapp"
   if (provider.includes("slack")) return "slack"
   if (provider.includes("discord")) return "discord"
+  if (provider.includes("googlemessages")) return "googlemessages"
   return null
 }
 

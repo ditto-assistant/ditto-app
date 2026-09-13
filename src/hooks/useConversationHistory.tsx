@@ -907,6 +907,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   let inFlightSelectedReadAckKey = ""
   let requestedSelectedReadBodyKey = ""
   let inFlightSelectedReadBodyKey = ""
+  let failedSelectedReadBodyKey = ""
+  let failedSelectedReadBodyDataUpdatedAt = 0
   const [selectedReadBodyProofKey, setSelectedReadBodyProofKey] =
     createSignal("")
   createEffect(() => {
@@ -924,6 +926,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (sessionId !== currentConversationSessionId()) return
     const tokenKey = `${uid}\u0000${kgID}\u0000${sessionId}\u0000${readState.readToken}`
     if (selectedReadBodyProofKey() !== tokenKey) {
+      if (failedSelectedReadBodyKey === tokenKey) {
+        if (
+          query.status === "success" &&
+          !query.isPlaceholderData &&
+          query.fetchStatus === "idle" &&
+          query.dataUpdatedAt > failedSelectedReadBodyDataUpdatedAt
+        ) {
+          failedSelectedReadBodyKey = ""
+          failedSelectedReadBodyDataUpdatedAt = 0
+          setSelectedReadBodyProofKey(tokenKey)
+        }
+        return
+      }
       if (
         query.fetchStatus !== "idle" ||
         requestedSelectedReadBodyKey === tokenKey ||
@@ -943,10 +958,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             currentConversationSessionId() === sessionId &&
             selectedReadState()?.readToken === observedToken
           ) {
+            requestedSelectedReadBodyKey = ""
+            failedSelectedReadBodyKey = ""
+            failedSelectedReadBodyDataUpdatedAt = 0
             setSelectedReadBodyProofKey(tokenKey)
+          } else {
+            failedSelectedReadBodyKey = tokenKey
+            failedSelectedReadBodyDataUpdatedAt = query.dataUpdatedAt
           }
         })
-        .catch(() => undefined)
+        .catch(() => {
+          failedSelectedReadBodyKey = tokenKey
+          failedSelectedReadBodyDataUpdatedAt = query.dataUpdatedAt
+          requestedSelectedReadBodyKey = ""
+        })
         .finally(() => {
           if (inFlightSelectedReadBodyKey === tokenKey)
             inFlightSelectedReadBodyKey = ""

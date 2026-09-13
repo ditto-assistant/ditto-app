@@ -128,6 +128,19 @@ describe("mock chat sidebar handler", () => {
     expect(crossScope?.body).toMatchObject({ error: "bad_cursor" })
   })
 
+  it("rejects unsupported request providers and accepts googlemessages", () => {
+    const unsupported = handleMockChatSidebar(`${base}?provider=imap`)
+    expect(unsupported?.status).toBe(400)
+    expect(unsupported?.body).toMatchObject({ error: "bad_provider" })
+
+    const googleMessages = handleMockChatSidebar(
+      `${base}?provider=googlemessages`
+    )
+    expect(googleMessages?.status).toBe(200)
+    const body = ChatSidebarListSchema.parse(googleMessages?.body)
+    expect(body.items).toEqual([])
+  })
+
   it("searches title and connection metadata without reading messages", () => {
     const result = handleMockChatSidebar(
       `${base}?q=${encodeURIComponent("telegram")}&limit=5`
@@ -189,6 +202,7 @@ describe("mock chat sidebar handler", () => {
         [
           "ditto",
           "inference",
+          "googlemessages",
           "telegram",
           "whatsapp",
           "slack",
