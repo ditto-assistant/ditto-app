@@ -79,6 +79,7 @@ import {
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { usePlanTierName } from "@/hooks/usePlanTierName"
+import DevicesSection from "./DevicesSection"
 import { useThreads } from "@/hooks/useThreads"
 import {
   useCreateInferenceEndpoint,
@@ -2605,6 +2606,8 @@ const InferenceEndpointsSection: Component = () => {
               session.
             </T>
           </p>
+
+          <DevicesSection />
         </section>
       )}
     </Show>

@@ -30,6 +30,15 @@ const SessionMetadataSchema = z.object({
       parentThreadId: z.string().optional(),
       // The inference_sessions row backing this thread (traces live there).
       sessionId: z.string().optional(),
+      // Set by the gateway on teleported sessions: the capsule the thread's
+      // working state lives in. Remote Control uses it to continue a session
+      // in the cloud when its device goes offline.
+      teleport: z
+        .object({
+          capsuleId: z.string().optional(),
+          generation: z.number().optional(),
+        })
+        .optional(),
     })
     .optional(),
 })
