@@ -63,6 +63,10 @@ import {
   reconcileConnectorReactionMessage,
 } from "@/lib/connectorReactionReconciliation"
 import { useAuth } from "@/hooks/useAuth"
+import {
+  untrackedQueryData,
+  useQueryCacheRevision,
+} from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const CONNECTOR_MESSAGES_PAGE_SIZE = 50
@@ -263,13 +267,26 @@ export function useConnectorSurfaceDecision(
     select: (data: InfiniteData<ConnectorMessagesPage>) =>
       flattenConnectorPages(data.pages).length,
   }))
-  return createMemo(() =>
-    connectorSurfaceDecision({
+  // The count is read UNTRACKED (see untrackedQueryData): this memo lives in
+  // ChatFeed, above every per-surface boundary, so a tracked `.data` read here
+  // would register the shell's boundary and detach the whole feed on the next
+  // poll. And it is read whatever the status, so rows already loaded keep the
+  // native view through a failed refetch. The key is read here too: the
+  // helper cannot tell two threads' caches apart when one realtime event wrote
+  // both in the same millisecond.
+  const revision = useQueryCacheRevision(() =>
+    messagesQueryKey(user()?.uid, sessionID())
+  )
+  return createMemo(() => {
+    void sessionID()
+    void user()?.uid
+    void revision()
+    return connectorSurfaceDecision({
       isSuccess: query.isSuccess,
       isError: query.isError,
-      messageCount: query.isSuccess ? (query.data ?? 0) : 0,
+      messageCount: untrackedQueryData(query) ?? 0,
     })
-  )
+  })
 }
 
 export function useConnectorMessages(
@@ -302,15 +319,35 @@ export function useConnectorMessages(
   // Unmemoized, one inbound message re-flattened the whole transcript ~124
   // times and handed every reader a new array identity, so downstream memos
   // could never short-circuit. Memoizing makes it once per data change.
-  const messages = createMemo(() =>
-    query.isPending ? [] : flattenConnectorPages(query.data?.pages)
+  //
+  // The pages are read UNTRACKED. This memo is created inside the connector
+  // surface, under ChatFeed's per-surface <Suspense>; a tracked `.data` read
+  // registered that boundary, and every emission on this query — the recovery
+  // poll, a realtime push, an invalidation — then swapped the live surface for
+  // its skeleton and back within a task. Measured: the scroller went 1390 → 0
+  // and the focused composer blurred, with no cleanup and no scroll event.
+  // The key is read alongside it: one realtime event writes every cached
+  // thread in one loop, so A and B can share `dataUpdatedAt`, and a switch
+  // between them would otherwise not recompute this memo. The cache revision
+  // covers the other collision — an optimistic row and its reconciled
+  // replacement written to THIS entry in the same millisecond.
+  const revision = useQueryCacheRevision(() =>
+    messagesQueryKey(user()?.uid, sessionID())
   )
+  const messages = createMemo(() => {
+    void sessionID()
+    void user()?.uid
+    void revision()
+    return query.isPending
+      ? []
+      : flattenConnectorPages(untrackedQueryData(query)?.pages)
+  })
 
   const decision = createMemo(() =>
     connectorSurfaceDecision({
       isSuccess: query.isSuccess,
       isError: query.isError,
-      messageCount: query.isSuccess ? messages().length : 0,
+      messageCount: messages().length,
     })
   )
 
@@ -678,8 +715,15 @@ export function useConnectorMessages(
         requestID: crypto.randomUUID(),
       })
     },
-    reactionOptions: () =>
-      reactionOptionsQuery.data ?? { reactions: [], customAllowed: false },
+    reactionOptions: () => {
+      void sessionID()
+      return (
+        untrackedQueryData(reactionOptionsQuery) ?? {
+          reactions: [],
+          customAllowed: false,
+        }
+      )
+    },
     edit: (messageID: string, text: string) => {
       const id = sessionID()
       const trimmed = text.trim()

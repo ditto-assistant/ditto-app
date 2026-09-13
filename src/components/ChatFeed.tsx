@@ -151,6 +151,7 @@ import V2ConnectorChatSurface, {
   V2ConnectorChatSkeleton,
 } from "@/components/v2/V2ConnectorChatSurface"
 import { connectorThreadQualifiers } from "@/lib/connectorThreadTitles"
+import type { Session } from "@/api/sessions"
 import { useConnectorSurfaceDecision } from "@/hooks/useConnectorMessages"
 import V2MobileNavigation from "@/components/v2/V2MobileNavigation"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
@@ -270,6 +271,20 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     const session = activeConnectorSession()
     if (!session || !chatConnectorsEnabled()) return null
     return connectorDecision() === "legacy" ? null : session
+  })
+  // The session the mounted surface reads: the last non-null one. A non-keyed
+  // <Match> hands its child an accessor that THROWS ("Stale read from <Match>")
+  // once the condition is null, and the surface's own computations re-run
+  // against it in the same update that unmounts them. Measured on a failed
+  // poll: the throw aborted the flush, escaped to the app-root ErrorBoundary
+  // — whose recovery path reloads the page once per session — and left a
+  // half-torn-down surface behind. A departing surface now reads a
+  // stale-but-valid session instead; the <Match> still decides mounting.
+  let lastConnectorChatSession: Session | null = null
+  const mountedConnectorSession = createMemo(() => {
+    const session = connectorChatSession()
+    if (session) lastConnectorChatSession = session
+    return lastConnectorChatSession as Session
   })
   // The sidebar disambiguates connector threads that share a name; the open
   // thread's header must agree, or the row you clicked and the title you land
@@ -1396,19 +1411,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               #main-content. While the messages query is still deciding, hold
               the surface skeleton instead of flashing the legacy cards. */}
           <Match when={connectorChatSession()}>
-            {(session) => (
-              <Suspense fallback={<V2ConnectorChatSkeleton />}>
-                <Show
-                  when={connectorDecision() === "native"}
-                  fallback={<V2ConnectorChatSkeleton />}
-                >
-                  <V2ConnectorChatSurface
-                    session={session()}
-                    titleQualifier={connectorTitleQualifier()}
-                  />
-                </Show>
-              </Suspense>
-            )}
+            <Suspense fallback={<V2ConnectorChatSkeleton />}>
+              <Show
+                when={connectorDecision() === "native"}
+                fallback={<V2ConnectorChatSkeleton />}
+              >
+                <V2ConnectorChatSurface
+                  session={mountedConnectorSession()}
+                  titleQualifier={connectorTitleQualifier()}
+                />
+              </Show>
+            </Suspense>
           </Match>
 
           <Match when={true}>

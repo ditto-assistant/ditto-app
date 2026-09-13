@@ -373,6 +373,17 @@ describe("connectorSurfaceDecision (native vs legacy fallback)", () => {
       })
     ).toBe("native")
   })
+  it("a failed refetch with rows still loaded keeps the native view", () => {
+    // Solid Query retains data and reports status "error" when a background
+    // poll fails; the surface must not be torn down for the outage.
+    expect(
+      connectorSurfaceDecision({
+        isSuccess: false,
+        isError: true,
+        messageCount: 15,
+      })
+    ).toBe("native")
+  })
   it("endpoint error → legacy, never a broken native surface", () => {
     expect(
       connectorSurfaceDecision({

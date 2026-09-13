@@ -96,6 +96,13 @@ const draftMocks = vi.hoisted(() => ({
   ),
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "connector-test-user" }),
+    accountScopedStateVersion: () => 0,
+  }),
+}))
+
 vi.mock("@/api/userDrafts", () => ({
   AgentDraftSchema: {},
   agentDraftPath: (id: string) => `/draft/${id}`,
