@@ -187,6 +187,7 @@ import {
   validateDocxFilename,
 } from "@/lib/docx"
 import { getModelIcon } from "@/lib/vendor-utils"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import {
   type MentionOption,
   RepoMentionPopover,
@@ -1284,10 +1285,16 @@ export default function SendMessage(props: SendMessageProps) {
 
     const nativeGitHubConnected =
       githubStatus.status === "success" && !!githubStatus.data?.connected
+    // Read the catalog without owning Solid Query's data resource, and without
+    // treating `status` as a witness that `data` is present: they are separate
+    // properties of the result store, so the guard below admits a successful
+    // status with absent data and `.data.pages` would throw out of this memo
+    // into the app-root boundary. The sibling consumers read this same query
+    // from a `createEffect` (AppCatalog), which cannot register either. (#2713)
     const connectedApps =
       composioApps.status !== "success"
         ? []
-        : composioApps.data.pages
+        : (untrackedQueryData(composioApps)?.pages ?? [])
             .flatMap((page) => page.apps)
             .filter((app) => app.connectionStatus === "connected")
             .filter(
