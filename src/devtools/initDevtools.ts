@@ -46,6 +46,35 @@ function bridgeUrlFromOptIn(): string | false {
   }
 }
 
+const ALL_INSTRUMENTS = [
+  "solid",
+  "dom",
+  "flash",
+  "network",
+  "query",
+  "queryOverlay",
+] as const
+
+/** Built-simulator default: everything off, unless `?pulseFeatures=a,b` names instruments to enable. */
+function simulatorFeaturePreset(): Record<string, boolean> {
+  const preset: Record<string, boolean> = Object.fromEntries(
+    ALL_INSTRUMENTS.map((f) => [f, false])
+  )
+  try {
+    const wanted = new URLSearchParams(window.location.search).get(
+      "pulseFeatures"
+    )
+    for (const name of (wanted ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean))
+      preset[name] = true
+  } catch {
+    // no location (SSR/tests)
+  }
+  return preset
+}
+
 function parseFeaturePreset(raw: unknown): Record<string, boolean> | undefined {
   if (typeof raw !== "string" || !raw) return undefined
   try {
@@ -71,18 +100,17 @@ export function installDevtools(): Pulse | null {
       // A streaming reply produces ~2k events/s of flush + mutation churn; the
       // default 2000-event ring evicts the send's own frames within seconds.
       bufferSize: 20_000,
-      // Build-time feature preset, e.g. VITE_PULSE_FEATURES='{"flash":false}' —
-      // lets a harness build isolate one instrument without code changes.
-      // Simulator builds default the two purely visual overlays OFF: with them
-      // on, the scroll harness's real click on a Kobalte submenu item never
-      // reads as "stable" (bisected to overlay drawing; mechanism still open).
-      // Events, panel, CLI and runtime toggles (`features.set name=flash on=true`)
-      // are unaffected.
+      // Feature preset. Built simulators are regression-gate builds: every
+      // instrument defaults OFF so the harness measures the app, not the
+      // devtools (with instruments on, a rare CI-only focus flake became 3/4 —
+      // pure main-thread load on the slow runner; 12/12 green locally). The
+      // panel, bridge and ditto.*/scenario.* commands stay live; enable
+      // instruments at runtime (`solid-pulse features.set name=dom on=true`) or
+      // per page load with `?pulseFeatures=dom,solid,network`. The dev server
+      // keeps everything on. `VITE_PULSE_FEATURES` (JSON) overrides at build time.
       features:
         parseFeaturePreset(import.meta.env.VITE_PULSE_FEATURES) ??
-        (import.meta.env.VITE_SIMULATOR
-          ? { flash: false, queryOverlay: false }
-          : undefined),
+        (import.meta.env.VITE_SIMULATOR ? simulatorFeaturePreset() : undefined),
     })
   if (!pulse.controller.has("inspect.queries")) setup(pulse)
   if (!window.__SOLID_PULSE_PANEL__) {
