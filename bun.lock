@@ -72,8 +72,8 @@
         "@faircopy/rules-nlp": "1.11.0",
         "@faircopy/solid": "1.11.0",
         "@napi-rs/canvas": "0.1.100",
-        "@omniaura/scenario-sim": "^0.1.0",
-        "@omniaura/solid-pulse": "^0.1.0",
+        "@omniaura/scenario-sim": "^0.1.1",
+        "@omniaura/solid-pulse": "^0.2.0",
         "@solidjs/testing-library": "^0.8.10",
         "@tailwindcss/typography": "^0.5.19",
         "@tailwindcss/vite": "4.3.0",
@@ -645,9 +645,9 @@
 
     "@nodelib/fs.walk": ["@nodelib/fs.walk@1.2.8", "", { "dependencies": { "@nodelib/fs.scandir": "2.1.5", "fastq": "^1.6.0" } }, "sha512-oGB+UxlgWcgQkgwo8GcEGwemoTFt3FIO9ababBmaGwXIoBKZ+GTy0pP185beGg7Llih/NSHSV2XAs1lnznocSg=="],
 
-    "@omniaura/scenario-sim": ["@omniaura/scenario-sim@0.1.0", "", { "dependencies": { "ws": "^8.18.0" }, "peerDependencies": { "vite": ">=5.0.0" }, "optionalPeers": ["vite"], "bin": { "scenario-sim": "dist/cli.js" } }, "sha512-TDaEWde+OBmlD0CYPgOF0vDK14HYVsKaSglp/ea9f6ALUJXpSZhrnhFGiNoMMFHu0m5OQ45TuWt10cankmetmg=="],
+    "@omniaura/scenario-sim": ["@omniaura/scenario-sim@0.1.1", "", { "dependencies": { "ws": "^8.18.0" }, "peerDependencies": { "vite": ">=5.0.0" }, "optionalPeers": ["vite"], "bin": { "scenario-sim": "dist/cli.js" } }, "sha512-xukw3a+cbwOEz6c5i895bEqTEhtVKdksC4TXEVMxMilMMY6brPG5UYuWl7gR+Kg3kLlr+ewbOyOO0GSHysLglA=="],
 
-    "@omniaura/solid-pulse": ["@omniaura/solid-pulse@0.1.0", "", { "dependencies": { "ws": "^8.18.0" }, "peerDependencies": { "@tanstack/query-core": ">=5.0.0", "solid-js": ">=1.7.0", "vite": ">=5.0.0" }, "optionalPeers": ["@tanstack/query-core", "vite"], "bin": { "solid-pulse": "dist/cli.js" } }, "sha512-pug1CBHWgDBaPMjE6pyO6Tn3UNW3fOAwW6X+4shC8JXosnW0mbw2tMg+YFBjR13MKWPbLWehj8dsMR8kDtLl+g=="],
+    "@omniaura/solid-pulse": ["@omniaura/solid-pulse@0.2.0", "", { "dependencies": { "ws": "^8.18.0" }, "peerDependencies": { "@tanstack/query-core": ">=5.0.0", "@tanstack/solid-query-devtools": ">=5.0.0", "solid-js": ">=1.7.0", "vite": ">=5.0.0" }, "optionalPeers": ["@tanstack/query-core", "@tanstack/solid-query-devtools", "vite"], "bin": { "solid-pulse": "dist/cli.js" } }, "sha512-jeyQiDNoBklV7ipkSt1j/NgCE6oe8mM7Y4rR+SDhjZGZcO8QlLQu4HFua5q5Ln9Vv56jRPwFKyV2bJxcuRhBww=="],
 
     "@opentelemetry/api": ["@opentelemetry/api@1.9.0", "", {}, "sha512-3giAOQvZiH5F9bMlMiv8+GSPMeqg0dbaeo58/0SlA9sxSqZhnUtxzX9/2FzyhS9sWQf5S0GJE0AKBrFqjpeYcg=="],
 

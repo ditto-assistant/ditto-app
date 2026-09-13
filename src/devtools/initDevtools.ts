@@ -14,8 +14,7 @@
 
 import { getPulse, initPulse, type Pulse } from "@omniaura/solid-pulse"
 import { mountPanel } from "@omniaura/solid-pulse/panel"
-import { render } from "solid-js/web"
-import { SolidQueryDevtoolsPanel } from "@tanstack/solid-query-devtools"
+import { tanstackQueryTab } from "@omniaura/solid-pulse/tanstack"
 import { queryClient } from "@/lib/queryClient"
 import setup from "./pulse-setup"
 import { installDittoScenarioSim } from "./simulatorSim"
@@ -114,45 +113,15 @@ export function installDevtools(): Pulse | null {
     })
   if (!pulse.controller.has("inspect.queries")) setup(pulse)
   if (!window.__SOLID_PULSE_PANEL__) {
+    // fab:false in simulator builds: the floating ◉ button sat over the mobile
+    // tab bar and intercepted harness taps. Alt+Shift+P, `solid-pulse panel.open`
+    // and window.__SOLID_PULSE__ still open it. The TanStack tab is the
+    // open-source combined panel from @omniaura/solid-pulse/tanstack.
     const panel = mountPanel(pulse, {
       position: "bottom-left",
-      tabs: [
-        {
-          id: "tanstack",
-          title: "TanStack",
-          mount(el) {
-            el.style.minHeight = "260px"
-            return render(
-              () => SolidQueryDevtoolsPanel({ client: queryClient }),
-              el
-            )
-          },
-        },
-      ],
+      fab: !import.meta.env.VITE_SIMULATOR,
+      tabs: [tanstackQueryTab({ client: queryClient })],
     })
-    // In simulator builds the floating ◉ button must not exist: on a mobile
-    // viewport it sits exactly over the bottom tab bar and intercepts taps
-    // (the stability harness's "Chats" click). The panel stays reachable via
-    // Alt+Shift+P, `solid-pulse panel.open`, or window.__SOLID_PULSE__.
-    if (import.meta.env.VITE_SIMULATOR) {
-      panel.root
-        .querySelector<HTMLElement>(".sp-fab")
-        ?.setAttribute("hidden", "")
-      document.addEventListener(
-        "keydown",
-        (e) => {
-          if (e.altKey && e.shiftKey && e.key.toLowerCase() === "p") {
-            e.preventDefault()
-            void pulse.run("panel.toggle")
-            if (!panel.root.querySelector<HTMLElement>(".sp-fab")?.hidden)
-              panel.root
-                .querySelector<HTMLElement>(".sp-fab")
-                ?.setAttribute("hidden", "")
-          }
-        },
-        true
-      )
-    }
     window.__SOLID_PULSE_PANEL__ = panel
   }
   return pulse
