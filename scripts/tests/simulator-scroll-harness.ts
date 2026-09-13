@@ -4445,6 +4445,171 @@ async function main() {
         },
       },
       {
+        /**
+         * A reader part-way up a connected chat keeps their place.
+         *
+         * Three separate triggers, measured separately because they behaved
+         * differently before the fix: a REMOUNT (leaving the surface and
+         * coming back) and a CACHE RESET both dragged the reader to the newest
+         * message, and a SCROLL RESET WITH NO USER INPUT — browser/OS scroll
+         * restoration, or a content-height collapse — left them stranded at
+         * the top of the transcript for every subsequent frame, because this
+         * scroller had no reset guard and its pin flag came straight off the
+         * raw scroll event.
+         */
+        id: "v2-connector-history-reader-keeps-position",
+        run: async () => {
+          const SCROLLER = ".v2-connector-chat-scroll"
+          const TELEGRAM = "external:telegram-sim-1"
+          const openConnector = async () => {
+            await page.evaluate(
+              (id) => window.__dittoSimulator!.openThread(id),
+              TELEGRAM
+            )
+            await page
+              .locator(SCROLLER)
+              .waitFor({ state: "attached", timeout: 45_000 })
+            await page.waitForTimeout(1200)
+          }
+          const readConnector = () =>
+            page.evaluate((sel) => {
+              const el = document.querySelector(sel) as HTMLElement | null
+              if (!el) return null
+              const max = Math.max(0, el.scrollHeight - el.clientHeight)
+              const rows = el.querySelectorAll("[data-message-id]")
+              const viewportTop = el.getBoundingClientRect().top
+              let firstVisible: string | null = null
+              for (const row of rows) {
+                if (row.getBoundingClientRect().bottom > viewportTop + 1) {
+                  firstVisible = row.getAttribute("data-message-id")
+                  break
+                }
+              }
+              return {
+                scrollTop: Math.round(el.scrollTop),
+                maxScroll: Math.round(max),
+                fraction:
+                  max > 0 ? Number((el.scrollTop / max).toFixed(3)) : null,
+                rows: rows.length,
+                firstVisible,
+              }
+            }, SCROLLER)
+          const park = async () =>
+            page.evaluate((sel) => {
+              const el = document.querySelector(sel) as HTMLElement
+              el.scrollTop = Math.round(
+                (el.scrollHeight - el.clientHeight) * 0.35
+              )
+              el.dispatchEvent(new Event("scroll"))
+            }, SCROLLER)
+
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only connector surface" }
+          }
+          await openConnector()
+          const older = page.locator(".v2-connector-load-older button")
+          for (let i = 0; i < 3; i += 1) {
+            if ((await older.count()) === 0) break
+            await older.click()
+            await page.waitForTimeout(700)
+          }
+          await park()
+          await page.waitForTimeout(400)
+          const reading = await readConnector()
+          if (
+            !reading ||
+            !reading.firstVisible ||
+            (reading.maxScroll ?? 0) < 200
+          ) {
+            return { skipped: "connector transcript too short to read history" }
+          }
+          const anchorRow = reading.firstVisible
+
+          const expectSamePlace = (
+            label: string,
+            after: Awaited<ReturnType<typeof readConnector>>
+          ) => {
+            if (!after) throw new Error(`${label}: connector scroller missing`)
+            if (after.firstVisible !== anchorRow) {
+              throw new Error(
+                `${label}: reader moved off ${anchorRow} to ${after.firstVisible} (fraction ${after.fraction})`
+              )
+            }
+          }
+
+          // 1. Remount: leave the surface and come back.
+          await page.evaluate(() => window.__dittoSimulator!.openThread("main"))
+          await page.waitForTimeout(1000)
+          await openConnector()
+          const afterRemount = await readConnector()
+          expectSamePlace("after remount", afterRemount)
+
+          // 2. Cache reset: the transcript query is cleared and repopulated.
+          await park()
+          await page.waitForTimeout(300)
+          await page.evaluate(
+            (id) => window.__dittoSimulator!.resetConnectorMessages(id),
+            TELEGRAM
+          )
+          await page.waitForTimeout(800)
+          const afterReset = await readConnector()
+          expectSamePlace("after cache reset", afterReset)
+
+          // 3. A scroll reset the reader never asked for. The guard must put
+          // them back, and they must not be stranded at the top on ANY frame.
+          await park()
+          await page.waitForTimeout(300)
+          const frames = await page.evaluate(
+            ({ sel, count }) =>
+              new Promise<
+                Array<{ scrollTop: number; maxScroll: number; rows: number }>
+              >((resolve) => {
+                const el = document.querySelector(sel) as HTMLElement
+                const out: Array<{
+                  scrollTop: number
+                  maxScroll: number
+                  rows: number
+                }> = []
+                el.scrollTop = 0
+                el.dispatchEvent(new Event("scroll"))
+                let frame = 0
+                const tick = () => {
+                  out.push({
+                    scrollTop: Math.round(el.scrollTop),
+                    maxScroll: Math.round(
+                      Math.max(0, el.scrollHeight - el.clientHeight)
+                    ),
+                    rows: el.querySelectorAll("[data-message-id]").length,
+                  })
+                  frame += 1
+                  if (frame < count) requestAnimationFrame(tick)
+                  else resolve(out)
+                }
+                requestAnimationFrame(tick)
+              }),
+            { sel: SCROLLER, count: 60 }
+          )
+          const afterSilentReset = await readConnector()
+          expectSamePlace("after unconsented scroll reset", afterSilentReset)
+          const stranded = frames.filter(
+            (f) => f.rows > 0 && f.maxScroll > 200 && f.scrollTop <= 2
+          )
+          if (stranded.length === frames.length) {
+            throw new Error(
+              `stranded at the top for all ${frames.length} frames after an unconsented scroll reset`
+            )
+          }
+          return {
+            anchorRow,
+            reading,
+            afterRemount,
+            afterReset,
+            afterSilentReset,
+            strandedFrames: stranded.length,
+          }
+        },
+      },
+      {
         // Home/End belong to the caret, not the feed. On Apple platforms the
         // native binding scrolls the document instead of moving the caret, so
         // the composer claims the keys; everywhere else the browser already

@@ -1883,3 +1883,189 @@ describe("V2ConnectorChatSurface draft durability", () => {
     }
   })
 })
+
+/**
+ * The reply BANNER, on its own.
+ *
+ * Live report, 2026-09-12: the "Replying to JaredL — Beyond Finance" banner
+ * disappeared together with the input, in the same conversation, still in
+ * Thread mode, with no navigation. Picking a message to answer is content the
+ * user selected, so it has to survive a remount BY ITSELF — the first version
+ * of this fix only persisted a reply target alongside non-empty text, which
+ * left exactly this case unprotected.
+ */
+describe("V2ConnectorChatSurface reply-target durability", () => {
+  it("restores a reply target chosen before any text was typed", async () => {
+    const open = session()
+    mocks.messages = [platformMessage]
+    const first = render(() => <V2ConnectorChatSurface session={open} />)
+    const row = document.querySelector<HTMLElement>(
+      `[data-message-id="${platformMessage.messageId}"]`
+    )!
+    fireEvent.contextMenu(row, { clientX: 10, clientY: 10 })
+    await Promise.resolve()
+    const reply = [
+      ...screen.getByTestId("message-menu").querySelectorAll("button"),
+    ].find((button) => button.textContent === "Reply")!
+    fireEvent.click(reply)
+    await waitFor(() =>
+      expect(screen.getByTestId("composer-context")).toBeTruthy()
+    )
+    // The whole point of this case: nothing was ever typed.
+    expect(field().value).toBe("")
+    first.unmount()
+
+    render(() => <V2ConnectorChatSurface session={open} />)
+    await waitFor(() =>
+      expect(screen.getByTestId("composer-context").textContent).toContain(
+        platformMessage.text
+      )
+    )
+    expect(field().value).toBe("")
+  })
+
+  it("restores the reply target and the text together", async () => {
+    const open = session()
+    mocks.messages = [platformMessage]
+    const first = render(() => <V2ConnectorChatSurface session={open} />)
+    const row = document.querySelector<HTMLElement>(
+      `[data-message-id="${platformMessage.messageId}"]`
+    )!
+    fireEvent.contextMenu(row, { clientX: 10, clientY: 10 })
+    await Promise.resolve()
+    const reply = [
+      ...screen.getByTestId("message-menu").querySelectorAll("button"),
+    ].find((button) => button.textContent === "Reply")!
+    fireEvent.click(reply)
+    type("answering that, with the banner up")
+    await waitFor(() =>
+      expect(field().value).toBe("answering that, with the banner up")
+    )
+    first.unmount()
+
+    render(() => <V2ConnectorChatSurface session={open} />)
+    await waitFor(() =>
+      expect(field().value).toBe("answering that, with the banner up")
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId("composer-context").textContent).toContain(
+        platformMessage.text
+      )
+    )
+  })
+
+  it("forgets the reply target once the user dismisses it", async () => {
+    const open = session()
+    mocks.messages = [platformMessage]
+    const first = render(() => <V2ConnectorChatSurface session={open} />)
+    const row = document.querySelector<HTMLElement>(
+      `[data-message-id="${platformMessage.messageId}"]`
+    )!
+    fireEvent.contextMenu(row, { clientX: 10, clientY: 10 })
+    await Promise.resolve()
+    const reply = [
+      ...screen.getByTestId("message-menu").querySelectorAll("button"),
+    ].find((button) => button.textContent === "Reply")!
+    fireEvent.click(reply)
+    await waitFor(() =>
+      expect(screen.getByTestId("composer-context")).toBeTruthy()
+    )
+    // Explicit dismissal is a decision, not a loss: it must not come back.
+    fireEvent.click(screen.getByTestId("composer-context-cancel"))
+    await waitFor(() =>
+      expect(screen.queryByTestId("composer-context")).toBeNull()
+    )
+    first.unmount()
+
+    render(() => <V2ConnectorChatSurface session={open} />)
+    await waitFor(() => expect(field().value).toBe(""))
+    expect(screen.queryByTestId("composer-context")).toBeNull()
+  })
+})
+
+/**
+ * Send-completion ownership.
+ *
+ * A send's completion may clear only what that send owned. Value equality is
+ * not ownership, and a snapshot of the composer's contents cannot supply it
+ * either: retyping the identical string produces identical contents. Only a
+ * monotonic revision of USER intent can tell "nothing changed" apart from
+ * "the user typed that again".
+ *
+ * The files a send consumed are the exception and are always removed — they
+ * were delivered, and leaving them has the user send them twice.
+ */
+describe("V2ConnectorChatSurface send-completion ownership", () => {
+  it("keeps a reply target re-chosen while an older send was in flight", async () => {
+    const open = session()
+    mocks.messages = [platformMessage]
+    render(() => <V2ConnectorChatSurface session={open} />)
+
+    const target = document.querySelector<HTMLElement>(
+      `[data-message-id="${platformMessage.messageId}"]`
+    )!
+    const chooseReply = async () => {
+      fireEvent.contextMenu(target, { clientX: 10, clientY: 10 })
+      await Promise.resolve()
+      const reply = [
+        ...screen.getByTestId("message-menu").querySelectorAll("button"),
+      ].find((button) => button.textContent === "Reply")!
+      fireEvent.click(reply)
+    }
+
+    await chooseReply()
+    type("answering that")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalled())
+    const [sentText, options] = mocks.threadSend.mock.calls[0]
+
+    // While that send is in flight the user lines up ANOTHER reply to the same
+    // message. The target is identical, so the id cannot distinguish this new
+    // intent from the one the send consumed -- only the revision can.
+    await chooseReply()
+    await waitFor(() =>
+      expect(screen.getByTestId("composer-context").textContent).toContain(
+        platformMessage.text
+      )
+    )
+
+    mocks.threadOnSendSuccess?.({
+      ...options,
+      text: sentText,
+      sessionID: open.id,
+      actionId: "older-send",
+    })
+
+    await waitFor(() =>
+      expect(screen.getByTestId("composer-context").textContent).toContain(
+        platformMessage.text
+      )
+    )
+  })
+
+  it("keeps identical text retyped while an older send was in flight", async () => {
+    const open = session()
+    mocks.messages = [platformMessage]
+    render(() => <V2ConnectorChatSurface session={open} />)
+
+    type("ok")
+    submitViaEnter()
+    await waitFor(() => expect(mocks.threadSend).toHaveBeenCalled())
+    const [sentText, options] = mocks.threadSend.mock.calls[0]
+    expect(sentText).toBe("ok")
+
+    // The user types the SAME word again while the first is still in flight.
+    type("ok")
+    await waitFor(() => expect(field().value).toBe("ok"))
+
+    mocks.threadOnSendSuccess?.({
+      ...options,
+      text: sentText,
+      sessionID: open.id,
+      actionId: "older-send",
+    })
+
+    // String equality would clear this; the revision knows it is a new "ok".
+    await waitFor(() => expect(field().value).toBe("ok"))
+  })
+})

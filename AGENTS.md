@@ -261,6 +261,50 @@ artifact. `scripts/manage-preview-backend.ts --kind backroom` drives the
 coordinator with `{action, kind: "backroom", pr, branch, sha}` and
 `{action: "link", kind: "backroom", pr, services: {backroom: {url, sha}}}`.
 
+## Hosted-preview QA for drafts and app updates
+
+`scripts/tests/preview-draft-durability-smoke.ts` covers the two things nothing
+else in this repo can:
+
+- The simulator disables the PWA and jsdom has no `ServiceWorkerRegistration`,
+  so **no other check exercises a real service worker.** Only a hosted build
+  shows that a new deploy installs a worker that WAITS and prompts rather than
+  reloading the page out from under someone mid-sentence.
+- A **real page reload** against a real backend is the case composer drafts
+  exist for; a unit test's unmount/remount keeps the same JS context.
+
+```
+PREVIEW_URL=<preview> QA_EMAIL=prN-hero@preview-test.heyditto.ai \
+  QA_PASSWORD=<per-PR password> bun scripts/tests/preview-draft-durability-smoke.ts
+```
+
+Add `--await-deploy`, then push a commit, to exercise the update path across a
+real deploy boundary.
+
+Two preconditions, both of which produced a confidently wrong diagnosis before
+being understood:
+
+- **A page must be service-worker CONTROLLED before a waiting worker can be
+  observed.** A worker only enters `waiting` when an existing one controls
+  clients, so on a first-ever load a new deploy's worker activates immediately
+  and the update path is unobservable. The script reloads once to get there and
+  reports `INCONCLUSIVE` rather than passing vacuously; read its
+  `controlled=`/`active=` fields before concluding a build never landed. A
+  first attempt reported "no new build" while a newer `sw.js` had been served
+  for six minutes.
+- **The triggering commit must change the BUILT BUNDLE** — `src/`, `public/`,
+  `index.html`, `vite.config.ts`. Passing this workflow's `preview` path filter
+  is not sufficient: it matches `scripts/**.ts`, but a rebuild whose precache
+  manifest is unchanged makes workbox emit a **byte-identical** `sw.js`, so the
+  browser finds no update and nothing installs or waits. Two successful builds
+  of such a commit served the same `sw.js` etag.
+
+So **the served `sw.js` etag, compared ACROSS builds, is the identity check** —
+a green `build_and_preview` is not. A successful rebuild is not a new build.
+
+It never sends a message on any surface. A preview's connected accounts can
+reach real people.
+
 ## Project Structure
 
 - **src/api/**: API client code and external service integrations
