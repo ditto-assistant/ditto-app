@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { ChatSidebarListSchema } from "@/api/chatSidebar"
+import { buildAgentSidebarModel } from "@/components/threads/agentFolders"
 import { simulatorSessions } from "./mockChatState"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import {
@@ -10,6 +11,19 @@ import {
 const base = `/api/v3/users/${SIMULATOR_USER_ID}/chat-sidebar`
 
 describe("mock chat sidebar handler", () => {
+  it("renders a legacy main thread once when agent metadata is present", () => {
+    const body = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?q=Launch`)?.body
+    )
+    const model = buildAgentSidebarModel(body.items, body.agents)
+    const launch = model.chatFolders.find(
+      (folder) => folder.mainThread.id === "sim-history-long"
+    )
+    expect(launch).toBeDefined()
+    expect(
+      launch?.threads.some((thread) => thread.id === "sim-history-long")
+    ).toBe(false)
+  })
   beforeEach(() => {
     resetMockChatSidebarState()
   })
@@ -213,8 +227,8 @@ describe("mock chat sidebar handler", () => {
         handleMockChatSidebar(`${base}?q=tie-order&limit=5&agentLimit=5`)?.body
       )
       expect(body.agents.map((agent) => agent.id).slice(0, 2)).toEqual([
-        "sim-agent:sim-sidebar-agent-9",
-        "sim-agent:sim-sidebar-agent-8",
+        "sim-sidebar-agent-9",
+        "sim-sidebar-agent-8",
       ])
     } finally {
       for (const item of previous) {

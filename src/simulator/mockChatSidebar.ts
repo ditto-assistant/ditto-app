@@ -597,7 +597,9 @@ function normalizeProviderValue(value: string) {
 }
 
 function agentIdFor(session: Session) {
-  return session.agentId || `sim-agent:${session.id}`
+  return (
+    session.agentId || session.metadata?.inference?.parentThreadId || session.id
+  )
 }
 
 function agentNameFor(session: Session) {
