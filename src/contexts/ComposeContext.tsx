@@ -5,6 +5,7 @@ import {
   createSignal,
   JSX,
   Setter,
+  untrack,
   useContext,
 } from "solid-js"
 import { createStore } from "solid-js/store"
@@ -117,7 +118,6 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     Object.values(waitingByAgentId).some((waiting) => waiting === true)
   // Use local state for better typing performance
   const [localMessage, setLocalMessage] = createSignal("")
-  const [isInitialized, setIsInitialized] = createSignal(false)
   // Track if user has typed - prevents draft API response from overwriting user input
   const [userHasTyped, setUserHasTyped] = createSignal(false)
   // Pending attachments — hoisted from SendMessage so they survive a composer
@@ -129,24 +129,38 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     createSignal<MessageEditDraft | null>(null)
   let composerBeforeEdit: ComposerSnapshot | null = null
 
-  // Drafts are per-agent and graph (see usePromptStorage). When either changes
-  // we RESET the "initialized" gate + typed guard and clear the composer so the
-  // next effect repopulates from the new agent's own draft — each agent keeps
-  // its own in-progress text. Tracks agentId ONLY (it writes the other signals
-  // but doesn't read them), so it re-runs on switches, not on typing.
+  // Scope transitions AND draft hydration live in ONE effect, deliberately.
+  //
+  // They were two, and the order in which Solid happened to run them decided
+  // whether an account switch showed the new account's draft or a blank
+  // composer: the reset effect's `setLocalMessage("")` could land after the
+  // hydration effect had already applied the new draft, silently discarding
+  // it. Nothing about effect ordering is part of Solid's contract, so the two
+  // are sequenced explicitly here instead.
+  //
+  // Drafts are per-thread and per-graph (see usePromptStorage). When either
+  // changes we clear the composer and the typed guard, then repopulate from
+  // the new scope's own draft — each thread keeps its own in-progress text.
   let previousDraftScope: string | null = null
   let previousAccountScope: string | null = null
+  // Identity of the draft last applied, so each resolved value is applied at
+  // most once and reading the composer's own text cannot feed back into a loop.
+  let lastAppliedHydration: string | null = null
   createEffect(() => {
     const draftScope = promptStorage.scopeKey()
     const accountScope = `${accountScopedStateVersion()}:${user()?.uid ?? ""}`
+    // Tracked here so a draft arriving later (a server copy newer than this
+    // device's, typed on another device) re-runs hydration below.
+    const resolved = promptStorage.hydration()
     const accountChanged =
       previousAccountScope !== null && previousAccountScope !== accountScope
+    const scopeChanged =
+      previousDraftScope !== null && previousDraftScope !== draftScope
     if (accountChanged) {
       setEditingMessage(null)
       composerBeforeEdit = null
       setLocalMessage("")
       setUserHasTyped(false)
-      setIsInitialized(false)
       setImages([])
       setDocuments([])
       setAudios([])
@@ -155,8 +169,9 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         setWaitingByAgentId(id, false)
       }
       setIsOpen(false)
+      lastAppliedHydration = null
     }
-    if (previousDraftScope !== null && previousDraftScope !== draftScope) {
+    if (scopeChanged) {
       // An edit belongs to the thread where it started. Do not carry the edit
       // text or its cancel snapshot into another thread. Restore any attachment
       // draft kept in the snapshot on an ordinary graph/thread switch. Across
@@ -170,30 +185,31 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       composerBeforeEdit = null
       setLocalMessage("")
       setUserHasTyped(false)
-      setIsInitialized(false)
+      // Re-apply for the scope we just switched to even if its resolved draft
+      // is byte-identical to the one last applied for the previous scope.
+      lastAppliedHydration = null
     }
     previousDraftScope = draftScope
     previousAccountScope = accountScope
-  })
 
-  // Populate the composer with the active agent's saved draft once its query
-  // resolves. Runs on first load AND after an agent switch (the effect above
-  // reopens the gate). The user-typed / empty-message guards keep a fast typer's
-  // in-progress text from being clobbered by a late-arriving draft response.
-  createEffect(() => {
-    // Track the full account/agent/graph identity as well as query data. The
-    // mocked and fallback promptData getter may be non-reactive, but a scope
-    // transition must always re-evaluate hydration for the new account.
-    promptStorage.scopeKey()
-    const data = promptStorage.promptData
-    // Mark as initialized once we have a response (even if empty)
-    if (!isInitialized() && data !== undefined) {
-      // Only populate draft if user hasn't typed and message is still empty
-      if (!userHasTyped() && localMessage() === "" && data?.prompt) {
-        setLocalMessage(data.prompt)
-      }
-      setIsInitialized(true)
-    }
+    // Populate the composer with this scope's saved draft.
+    //
+    // The resolved draft is available SYNCHRONOUSLY when this device has a
+    // local mirror, so a reload restores the text on the first frame instead
+    // of after a round trip — and restores it at all when the network never
+    // answers. A late server copy NEVER wins over text typed in this session:
+    // `userHasTyped` is the guard that makes async hydration unable to clobber
+    // an in-progress edit.
+    if (!resolved) return
+    const identity = `${draftScope}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
+    if (identity === lastAppliedHydration) return
+    lastAppliedHydration = identity
+    untrack(() => {
+      if (userHasTyped()) return
+      if (editingMessage()) return
+      if (localMessage() === resolved.prompt) return
+      setLocalMessage(resolved.prompt)
+    })
   })
 
   // Custom setter that updates local state immediately and persists the draft.
@@ -210,8 +226,24 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     // Keeping it out of draft storage lets Cancel restore the previous draft
     // and prevents an abandoned edit from resurfacing after a thread switch.
     if (!editingMessage()) {
-      promptStorage.savePrompt(msg)
+      persistDraft(msg)
     }
+  }
+
+  /**
+   * Writes the composer's text to the canonical draft store.
+   *
+   * An emptied composer DISCARDS rather than saving "": that cancels any
+   * keystroke still waiting on the debounce (which would otherwise re-create
+   * the row moments after a send cleared it) and removes the local mirror, so
+   * a reload does not restore text the user already sent.
+   */
+  const persistDraft = (msg: string) => {
+    if (msg === "") {
+      promptStorage.discardPrompt()
+      return
+    }
+    promptStorage.savePrompt(msg)
   }
 
   // Function to append text to existing message
@@ -223,7 +255,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     }
     setLocalMessage(newMessage)
     if (!editingMessage()) {
-      promptStorage.savePrompt(newMessage)
+      persistDraft(newMessage)
     }
   }
 
@@ -263,7 +295,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     setImages(snapshot.images)
     setDocuments(snapshot.documents)
     setAudios(snapshot.audios)
-    promptStorage.savePrompt(snapshot.message)
+    persistDraft(snapshot.message)
   }
 
   const finishMessageEdit = () => {

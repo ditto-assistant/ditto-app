@@ -1,0 +1,432 @@
+/// <reference lib="dom" />
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const api = vi.hoisted(() => ({
+  save: vi.fn(
+    async (..._args: unknown[]) => ({ ok: {} }) as { ok?: unknown; err?: Error }
+  ),
+  remove: vi.fn(
+    async (..._args: unknown[]) => ({ ok: {} }) as { ok?: unknown; err?: Error }
+  ),
+}))
+
+vi.mock("@/api/userDrafts", () => ({
+  saveAgentDraft: (
+    agentID: string,
+    kgID: string | null,
+    prompt: string,
+    metadata?: unknown
+  ) => api.save(agentID, kgID, prompt, metadata),
+  deleteAgentDraft: (agentID: string, kgID: string | null) =>
+    api.remove(agentID, kgID),
+}))
+
+import {
+  cancelDraftWrites,
+  DRAFT_TOMBSTONE_TTL_MS,
+  clearLocalDraft,
+  discardDraft,
+  type DraftScope,
+  draftStorageKey,
+  flushDraftWrites,
+  hasPendingDraftWrites,
+  pruneDraftsOutsideAccount,
+  readLocalDraft,
+  resolveDraftHydration,
+  saveDraft,
+  setDraftWriteGuard,
+  writeLocalDraft,
+} from "./composerDrafts"
+
+const scope = (overrides: Partial<DraftScope> = {}): DraftScope => ({
+  accountVersion: 0,
+  uid: "user-a",
+  agentID: "main",
+  kgID: "",
+  ...overrides,
+})
+
+beforeEach(() => {
+  localStorage.clear()
+  api.save.mockClear()
+  api.remove.mockClear()
+  cancelDraftWrites()
+  setDraftWriteGuard(null)
+})
+
+afterEach(() => {
+  cancelDraftWrites()
+  vi.useRealTimers()
+})
+
+describe("resolveDraftHydration precedence", () => {
+  it("reports nothing when neither side has a draft", () => {
+    expect(resolveDraftHydration(null, undefined)).toEqual({
+      prompt: "",
+      source: "none",
+      updatedAt: 0,
+    })
+  })
+
+  it("uses the local mirror when the server has not answered", () => {
+    const resolved = resolveDraftHydration(
+      { prompt: "offline text", updatedAt: 10 },
+      undefined
+    )
+    expect(resolved.prompt).toBe("offline text")
+    expect(resolved.source).toBe("local")
+  })
+
+  it("keeps a newer local edit when a stale server draft arrives late", () => {
+    const resolved = resolveDraftHydration(
+      { prompt: "what I just typed", updatedAt: 200 },
+      { prompt: "what the server still has", updatedAt: 100 }
+    )
+    expect(resolved.prompt).toBe("what I just typed")
+    expect(resolved.source).toBe("local")
+  })
+
+  it("adopts a strictly newer server draft from another device", () => {
+    const resolved = resolveDraftHydration(
+      { prompt: "typed here earlier", updatedAt: 100 },
+      { prompt: "typed on my phone", updatedAt: 300 }
+    )
+    expect(resolved.prompt).toBe("typed on my phone")
+    expect(resolved.source).toBe("server")
+  })
+
+  it("does not resurrect a draft the user cleared while offline", () => {
+    // The DELETE never left the device, so the server still has the old text.
+    // An emptied composer IS an edit and must win on recency.
+    const resolved = resolveDraftHydration(
+      { prompt: "", updatedAt: 500 },
+      { prompt: "text I already deleted", updatedAt: 100 }
+    )
+    expect(resolved.prompt).toBe("")
+  })
+
+  it("prefers the local copy on an exact timestamp tie", () => {
+    const resolved = resolveDraftHydration(
+      { prompt: "local", updatedAt: 42 },
+      { prompt: "server", updatedAt: 42 }
+    )
+    expect(resolved.prompt).toBe("local")
+  })
+
+  it("invents no conflict between two identical strings", () => {
+    const resolved = resolveDraftHydration(
+      { prompt: "same", updatedAt: 1 },
+      { prompt: "same", updatedAt: 9 }
+    )
+    expect(resolved).toMatchObject({ prompt: "same", updatedAt: 9 })
+  })
+
+  it("loses to any local edit when the server age is unknown", () => {
+    const resolved = resolveDraftHydration(
+      { prompt: "local", updatedAt: 1 },
+      { prompt: "server without a timestamp", updatedAt: 0 }
+    )
+    expect(resolved.prompt).toBe("local")
+  })
+
+  it("carries the reply context and attachment names it restored", () => {
+    const resolved = resolveDraftHydration(
+      {
+        prompt: "about that",
+        updatedAt: 5,
+        meta: {
+          replyTo: { messageId: "m-1", preview: "the question" },
+          attachments: [{ name: "shot.png", size: 12, type: "image/png" }],
+        },
+      },
+      undefined
+    )
+    expect(resolved.meta?.replyTo?.messageId).toBe("m-1")
+    expect(resolved.meta?.attachments?.[0]?.name).toBe("shot.png")
+  })
+})
+
+describe("local mirror", () => {
+  it("survives a reload with the exact text", () => {
+    writeLocalDraft(scope(), { prompt: "unsent — keep me", updatedAt: 7 })
+    expect(readLocalDraft(scope())?.prompt).toBe("unsent — keep me")
+  })
+
+  it("keys separate threads separately", () => {
+    writeLocalDraft(scope({ agentID: "thread-1" }), {
+      prompt: "for thread one",
+      updatedAt: 1,
+    })
+    writeLocalDraft(scope({ agentID: "thread-2" }), {
+      prompt: "for thread two",
+      updatedAt: 1,
+    })
+    expect(readLocalDraft(scope({ agentID: "thread-1" }))?.prompt).toBe(
+      "for thread one"
+    )
+    expect(readLocalDraft(scope({ agentID: "thread-2" }))?.prompt).toBe(
+      "for thread two"
+    )
+  })
+
+  it("keys separate accounts separately, so one cannot read the other", () => {
+    writeLocalDraft(scope({ uid: "user-a" }), {
+      prompt: "A private",
+      updatedAt: 1,
+    })
+    expect(readLocalDraft(scope({ uid: "user-b" }))).toBeNull()
+  })
+
+  it("keys separate graphs separately for the same thread", () => {
+    writeLocalDraft(scope({ kgID: "" }), { prompt: "personal", updatedAt: 1 })
+    writeLocalDraft(scope({ kgID: "app_co_owner" }), {
+      prompt: "company",
+      updatedAt: 1,
+    })
+    expect(readLocalDraft(scope({ kgID: "" }))?.prompt).toBe("personal")
+    expect(readLocalDraft(scope({ kgID: "app_co_owner" }))?.prompt).toBe(
+      "company"
+    )
+  })
+
+  it("treats an unparseable mirror as no draft rather than throwing", () => {
+    localStorage.setItem(draftStorageKey(scope()), "{not json")
+    expect(readLocalDraft(scope())).toBeNull()
+  })
+
+  it("survives storage that throws on every access", () => {
+    // Private windows and hardened settings throw on ACCESS, not just on
+    // write. Typing must keep working; the draft is simply not durable.
+    vi.stubGlobal("localStorage", {
+      get length(): number {
+        throw new Error("blocked")
+      },
+      key: () => {
+        throw new Error("blocked")
+      },
+      getItem: () => {
+        throw new Error("blocked")
+      },
+      setItem: () => {
+        throw new Error("blocked")
+      },
+      removeItem: () => {
+        throw new Error("blocked")
+      },
+      clear: () => {},
+    })
+    expect(readLocalDraft(scope())).toBeNull()
+    expect(writeLocalDraft(scope(), { prompt: "x", updatedAt: 1 })).toBe(false)
+    expect(pruneDraftsOutsideAccount({ accountVersion: 0, uid: "u" })).toBe(0)
+    vi.unstubAllGlobals()
+  })
+
+  it("evicts the oldest drafts rather than losing the one being typed", () => {
+    const backing = new Map<string, string>()
+    let failNextWrite = true
+    const fake = {
+      get length(): number {
+        return backing.size
+      },
+      key: (index: number) => [...backing.keys()][index] ?? null,
+      getItem: (key: string) => backing.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        if (failNextWrite) {
+          failNextWrite = false
+          throw new DOMException("QuotaExceededError")
+        }
+        backing.set(key, value)
+      },
+      removeItem: (key: string) => {
+        backing.delete(key)
+      },
+      clear: () => backing.clear(),
+    }
+    // Seed two abandoned drafts through the same fake, without tripping the
+    // one-shot quota failure.
+    vi.stubGlobal("localStorage", fake)
+    failNextWrite = false
+    writeLocalDraft(scope({ agentID: "ancient" }), {
+      prompt: "old",
+      updatedAt: 1,
+    })
+    writeLocalDraft(scope({ agentID: "recent" }), {
+      prompt: "newer",
+      updatedAt: 2,
+    })
+    failNextWrite = true
+
+    expect(
+      writeLocalDraft(scope({ agentID: "active" }), {
+        prompt: "the text being typed right now",
+        updatedAt: 99,
+      })
+    ).toBe(true)
+    expect(readLocalDraft(scope({ agentID: "active" }))?.prompt).toBe(
+      "the text being typed right now"
+    )
+    // The oldest abandoned draft made room; the newer one was left alone.
+    expect(readLocalDraft(scope({ agentID: "ancient" }))).toBeNull()
+    expect(readLocalDraft(scope({ agentID: "recent" }))?.prompt).toBe("newer")
+    vi.unstubAllGlobals()
+  })
+
+  it("prunes drafts belonging to other accounts", () => {
+    writeLocalDraft(scope({ uid: "user-a" }), { prompt: "mine", updatedAt: 1 })
+    writeLocalDraft(scope({ uid: "user-b" }), {
+      prompt: "someone else's",
+      updatedAt: 1,
+    })
+    writeLocalDraft(scope({ uid: "user-a", accountVersion: 1 }), {
+      prompt: "older session",
+      updatedAt: 1,
+    })
+    const removed = pruneDraftsOutsideAccount({
+      accountVersion: 0,
+      uid: "user-a",
+    })
+    expect(removed).toBe(2)
+    expect(readLocalDraft(scope({ uid: "user-a" }))?.prompt).toBe("mine")
+    expect(readLocalDraft(scope({ uid: "user-b" }))).toBeNull()
+  })
+})
+
+describe("server sync", () => {
+  it("mirrors locally on the keystroke and only writes the network after the debounce", async () => {
+    vi.useFakeTimers()
+    saveDraft(scope(), { prompt: "half a sentence", updatedAt: 1 })
+    // Durable immediately — this is the whole point.
+    expect(readLocalDraft(scope())?.prompt).toBe("half a sentence")
+    expect(api.save).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(350)
+    expect(api.save).toHaveBeenCalledWith(
+      "main",
+      "",
+      "half a sentence",
+      undefined
+    )
+  })
+
+  it("flushes a keystroke that has not debounced yet when the page goes away", async () => {
+    vi.useFakeTimers()
+    saveDraft(scope(), { prompt: "typed then reloaded", updatedAt: 1 })
+    expect(hasPendingDraftWrites()).toBe(true)
+    await flushDraftWrites()
+    expect(api.save).toHaveBeenCalledWith(
+      "main",
+      "",
+      "typed then reloaded",
+      undefined
+    )
+    expect(hasPendingDraftWrites()).toBe(false)
+    // And the flush must not fire a second write when the timer would have.
+    await vi.advanceTimersByTimeAsync(350)
+    expect(api.save).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the local copy when the network write fails", async () => {
+    vi.useFakeTimers()
+    api.save.mockResolvedValueOnce({ err: new Error("offline") })
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+    saveDraft(scope(), { prompt: "written while offline", updatedAt: 1 })
+    await vi.advanceTimersByTimeAsync(350)
+    expect(readLocalDraft(scope())?.prompt).toBe("written while offline")
+    errors.mockRestore()
+  })
+
+  it("coalesces to the latest text per thread without crossing threads", async () => {
+    vi.useFakeTimers()
+    saveDraft(scope({ agentID: "t1" }), { prompt: "one a", updatedAt: 1 })
+    saveDraft(scope({ agentID: "t2" }), { prompt: "two a", updatedAt: 1 })
+    saveDraft(scope({ agentID: "t1" }), { prompt: "one b", updatedAt: 2 })
+    await vi.advanceTimersByTimeAsync(350)
+    const written = api.save.mock.calls.map((call) => [call[0], call[2]])
+    expect(written).toEqual(
+      expect.arrayContaining([
+        ["t1", "one b"],
+        ["t2", "two a"],
+      ])
+    )
+    expect(written).not.toEqual(expect.arrayContaining([["t2", "one b"]]))
+  })
+
+  it("deletes rather than storing an empty draft", async () => {
+    vi.useFakeTimers()
+    saveDraft(scope(), { prompt: "", updatedAt: 1 })
+    await vi.advanceTimersByTimeAsync(350)
+    expect(api.remove).toHaveBeenCalledWith("main", "")
+    expect(api.save).not.toHaveBeenCalled()
+  })
+
+  it("discards everywhere on a confirmed send and cancels the pending write", async () => {
+    vi.useFakeTimers()
+    saveDraft(scope(), { prompt: "about to be sent", updatedAt: 1 })
+    discardDraft(scope())
+    expect(readLocalDraft(scope())?.prompt).toBe("")
+    await vi.advanceTimersByTimeAsync(350)
+    // The queued PATCH must never land after the send cleared the draft.
+    expect(api.save).not.toHaveBeenCalled()
+    expect(api.remove).toHaveBeenCalledWith("main", "")
+  })
+
+  it("abandons a debounced write whose account is no longer signed in", async () => {
+    vi.useFakeTimers()
+    let currentUID = "user-a"
+    setDraftWriteGuard((candidate) => candidate.uid === currentUID)
+    saveDraft(scope({ uid: "user-a" }), { prompt: "A private", updatedAt: 1 })
+    currentUID = "user-b"
+    await vi.advanceTimersByTimeAsync(350)
+    expect(api.save).not.toHaveBeenCalled()
+  })
+
+  it("never touches the network for a local-only composer", async () => {
+    vi.useFakeTimers()
+    const temporary = scope({ agentID: "__temporary_chat__", localOnly: true })
+    saveDraft(temporary, { prompt: "temporary text", updatedAt: 1 })
+    await vi.advanceTimersByTimeAsync(350)
+    expect(api.save).not.toHaveBeenCalled()
+    expect(readLocalDraft(temporary)?.prompt).toBe("temporary text")
+    discardDraft(temporary)
+    expect(api.remove).not.toHaveBeenCalled()
+    expect(readLocalDraft(temporary)).toBeNull()
+  })
+
+  it("cannot be resurrected by a stale server copy after an offline discard", () => {
+    // The DELETE failed (offline). The tombstone is newer than anything the
+    // server still holds, so the composer stays clear on the next load.
+    saveDraft(scope(), { prompt: "already sent", updatedAt: 1 })
+    discardDraft(scope())
+    const resolved = resolveDraftHydration(readLocalDraft(scope()), {
+      prompt: "already sent",
+      updatedAt: 1,
+    })
+    expect(resolved.prompt).toBe("")
+  })
+
+  it("forgets an expired tombstone so keys do not accumulate forever", () => {
+    writeLocalDraft(scope(), {
+      prompt: "",
+      updatedAt: Date.now() - DRAFT_TOMBSTONE_TTL_MS - 1,
+    })
+    expect(readLocalDraft(scope())).toBeNull()
+    expect(localStorage.getItem(draftStorageKey(scope()))).toBeNull()
+  })
+
+  it("never expires a draft that still has text in it", () => {
+    writeLocalDraft(scope(), {
+      prompt: "written long ago, still unsent",
+      updatedAt: Date.now() - 400 * 24 * 60 * 60 * 1000,
+    })
+    expect(readLocalDraft(scope())?.prompt).toBe(
+      "written long ago, still unsent"
+    )
+  })
+
+  it("clears one mirror without touching the rest", () => {
+    writeLocalDraft(scope({ agentID: "a" }), { prompt: "a", updatedAt: 1 })
+    writeLocalDraft(scope({ agentID: "b" }), { prompt: "b", updatedAt: 1 })
+    clearLocalDraft(scope({ agentID: "a" }))
+    expect(readLocalDraft(scope({ agentID: "a" }))).toBeNull()
+    expect(readLocalDraft(scope({ agentID: "b" }))?.prompt).toBe("b")
+  })
+})
