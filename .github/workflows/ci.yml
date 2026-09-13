@@ -7,6 +7,11 @@ on:
       - main
   workflow_dispatch:
 
+# Superseded PR checks can stop safely; main and manual runs stay independent.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Every job here is read-only: each one checks out with
 # `persist-credentials: false` and runs a local tool. Nothing writes to the
 # repo, comments on PRs, or publishes. Declaring the floor once at the
@@ -85,7 +90,7 @@ jobs:
   knip:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
 
     steps:
       - name: Checkout
@@ -111,7 +116,7 @@ jobs:
   faircopy:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
 
     steps:
       - name: Checkout
@@ -163,7 +168,7 @@ jobs:
   capabilities:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
 
     steps:
       - name: Checkout
@@ -333,7 +338,7 @@ jobs:
   ui-stability-contracts:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
