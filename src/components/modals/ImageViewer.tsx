@@ -14,13 +14,15 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
+import { toast } from "sonner-solid"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
 import TextAttachmentPreview from "@/components/TextAttachmentPreview"
 import { Button } from "@/components/ui/button"
-import { useImageViewer } from "@/hooks/useImageViewer"
+import { type MediaMetadata, useImageViewer } from "@/hooks/useImageViewer"
 import { msg, useT } from "@/i18n"
-import { downloadBlob } from "@/lib/artifactDownloads"
+import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
+import { saveRemoteFile } from "@/lib/artifactFileDownload"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { formatMediaTime } from "@/lib/time"
 import "./ImageViewer.css"
@@ -32,8 +34,8 @@ interface MediaViewerProps {
   url: string
   type: MediaType
   filename?: string
-  /** Authenticated save path supplied by the opener (see MediaMetadata). */
-  download?: () => Promise<unknown>
+  /** The artifact behind the media, when known (see MediaMetadata). */
+  artifact?: MediaMetadata["artifact"]
 }
 
 export default function ImageViewer() {
@@ -74,7 +76,7 @@ export default function ImageViewer() {
       url={mediaUrl()}
       type={mediaType()}
       filename={filename()}
-      download={mediaMetadata().download}
+      artifact={mediaMetadata().artifact}
     />
   )
 }
@@ -125,33 +127,31 @@ function MediaViewer(props: MediaViewerProps) {
     })
   })
 
-  const [downloading, setDownloading] = createSignal(false)
+  const fileDownload = useArtifactFileDownload({ entry: "media_viewer" })
+  const [savingMedia, setSavingMedia] = createSignal(false)
+  const downloading = () =>
+    savingMedia() ||
+    (props.artifact ? fileDownload.downloading(props.artifact.id) : false)
   // Save the bytes instead of opening the media URL in a new tab: a presigned
   // storage URL renders inline (or 403s once it expires) rather than
   // downloading, which is what this button promises (#2703).
   const handleDownload = async () => {
     if (downloading()) return
     triggerHaptic(HapticPattern.Medium)
-    setDownloading(true)
+    if (props.artifact) {
+      await fileDownload.download(props.artifact, { kg: props.artifact.kg })
+      return
+    }
+    // URL-only media (chat images, screenshots): read the URL the viewer
+    // itself renders from and save it.
+    setSavingMedia(true)
     try {
-      const authenticated = props.download
-      if (authenticated) {
-        await authenticated()
-        return
-      }
-      const response = await fetch(props.url, {
-        mode: "cors",
-        credentials: "omit",
-      })
-      if (!response.ok) {
-        throw new Error(`Media request failed with ${response.status}`)
-      }
-      downloadBlob(await response.blob(), props.filename || "file")
+      await saveRemoteFile(props.url, props.filename || "file")
     } catch (error) {
-      console.error("Failed to download media, opening it instead:", error)
-      window.open(props.url, "_blank", "noopener,noreferrer")
+      console.error("Failed to save media:", error)
+      toast.error(t(msg("Failed to download file")))
     } finally {
-      setDownloading(false)
+      setSavingMedia(false)
     }
   }
 

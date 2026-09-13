@@ -3,6 +3,7 @@ import { DittoHTTPError } from "@/types/errors"
 import {
   artifactFileDownloadName,
   downloadArtifactFile,
+  filenameFromDisposition,
 } from "./artifactFileDownload"
 
 const artifact = {
@@ -12,15 +13,9 @@ const artifact = {
   title: "Pixel",
   fileType: "png",
   contentType: "image/png",
-  downloadURL: "https://s3.example/pixel.png?X-Amz-Expires=1",
 }
 
-const deps = () => ({
-  fetchContent: vi.fn(),
-  fetchRemote: vi.fn(),
-  save: vi.fn(),
-  open: vi.fn(),
-})
+const deps = () => ({ fetchContent: vi.fn(), save: vi.fn() })
 
 describe("artifactFileDownloadName", () => {
   it("prefers the uploaded filename, then the path, then the title", () => {
@@ -49,76 +44,98 @@ describe("artifactFileDownloadName", () => {
     ).toBe("sheet.csv.md")
   })
 
-  it("strips path separators and control characters", () => {
+  it("does not treat Hippius kind tokens as extensions", () => {
+    expect(
+      artifactFileDownloadName({
+        originalFilename: "Makefile",
+        fileType: "file",
+      })
+    ).toBe("Makefile")
+    expect(
+      artifactFileDownloadName({
+        title: "写真",
+        fileType: "image",
+        contentType: "image/png",
+      })
+    ).toBe("写真.png")
+  })
+
+  it("strips path separators and control characters, and is empty without a name", () => {
     expect(
       artifactFileDownloadName({
         originalFilename: " ../..\\weird:name?.pdf ",
         fileType: "pdf",
       })
     ).toBe("weird-name-.pdf")
-    expect(artifactFileDownloadName({ path: "", title: "" })).toBe("artifact")
+    expect(artifactFileDownloadName({ path: "", title: "" })).toBe("")
+  })
+})
+
+describe("filenameFromDisposition", () => {
+  it("reads quoted, bare and RFC 5987 filenames", () => {
+    expect(
+      filenameFromDisposition('attachment; filename="Q3; final.pdf"')
+    ).toBe("Q3; final.pdf")
+    expect(filenameFromDisposition("attachment; filename=plain.png")).toBe(
+      "plain.png"
+    )
+    expect(
+      filenameFromDisposition(
+        "attachment; filename*=utf-8''%E5%86%99%E7%9C%9F.png"
+      )
+    ).toBe("写真.png")
+    expect(filenameFromDisposition("inline")).toBe("")
   })
 })
 
 describe("downloadArtifactFile", () => {
-  it("saves the authenticated API body under the server's filename", async () => {
+  it("saves the authenticated API body under the artifact's name", async () => {
     const io = deps()
     io.fetchContent.mockResolvedValue(
       new Response(new Uint8Array([1, 2, 3]), {
         status: 200,
         headers: {
           "content-type": "image/png",
-          "content-disposition": 'attachment; filename="pixel-final.png"',
+          "content-disposition": 'attachment; filename="pixel.png"',
         },
       })
     )
-    const result = await downloadArtifactFile(artifact, { kg: "graph" }, io)
-    expect(result).toEqual({ method: "api", filename: "pixel-final.png" })
+    await expect(
+      downloadArtifactFile(artifact, { kg: "graph" }, io)
+    ).resolves.toBe("pixel.png")
     expect(io.fetchContent).toHaveBeenCalledWith("main", "art-1", {
       kg: "graph",
       download: true,
     })
     const [blob, filename] = io.save.mock.calls[0]
-    expect(filename).toBe("pixel-final.png")
+    expect(filename).toBe("pixel.png")
     expect(new Uint8Array(await (blob as Blob).arrayBuffer())).toEqual(
       new Uint8Array([1, 2, 3])
     )
-    expect(io.fetchRemote).not.toHaveBeenCalled()
-    expect(io.open).not.toHaveBeenCalled()
   })
 
-  it("falls back to fetching the storage URL when the API refuses", async () => {
+  it("falls back to the server's filename when the artifact has no name", async () => {
     const io = deps()
-    io.fetchContent.mockRejectedValue(new DittoHTTPError(404, "HTTP 404"))
-    io.fetchRemote.mockResolvedValue(new Response("pdf-bytes", { status: 200 }))
-    const result = await downloadArtifactFile(artifact, {}, io)
-    expect(result).toEqual({ method: "remote", filename: "pixel.png" })
-    expect(io.fetchRemote).toHaveBeenCalledWith(artifact.downloadURL)
-    expect(io.save.mock.calls[0][1]).toBe("pixel.png")
-    expect(io.open).not.toHaveBeenCalled()
+    io.fetchContent.mockResolvedValue(
+      new Response("x", {
+        status: 200,
+        headers: { "content-disposition": "attachment; filename=server.bin" },
+      })
+    )
+    await expect(
+      downloadArtifactFile({ id: "a", agentId: "" }, {}, io)
+    ).resolves.toBe("server.bin")
+    expect(io.fetchContent.mock.calls[0][0]).toBe("main")
   })
 
-  it("opens the storage URL only when neither fetch could read the bytes", async () => {
-    const io = deps()
-    io.fetchContent.mockRejectedValue(new Error("network"))
-    io.fetchRemote.mockResolvedValue(new Response("", { status: 403 }))
-    const result = await downloadArtifactFile(artifact, {}, io)
-    expect(result).toEqual({ method: "opened", filename: "pixel.png" })
-    expect(io.save).not.toHaveBeenCalled()
-    expect(io.open).toHaveBeenCalledWith(artifact.downloadURL)
-  })
-
-  it("rejects with the API error when there is no storage URL to fall back to", async () => {
+  it("rejects with the API error and saves nothing", async () => {
     const io = deps()
     const failure = new DittoHTTPError(
       404,
       "HTTP 404: artifact content is missing from storage"
     )
     io.fetchContent.mockRejectedValue(failure)
-    await expect(
-      downloadArtifactFile({ ...artifact, downloadURL: "" }, {}, io)
-    ).rejects.toBe(failure)
-    expect(io.fetchRemote).not.toHaveBeenCalled()
-    expect(io.open).not.toHaveBeenCalled()
+    await expect(downloadArtifactFile(artifact, {}, io)).rejects.toBe(failure)
+    expect(io.save).not.toHaveBeenCalled()
   })
 })
