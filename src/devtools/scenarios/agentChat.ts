@@ -7,7 +7,7 @@
  *
  * Frames follow ChatSocketEventSchema: every published event carries `topic`
  * and a per-topic monotonic `eventID`; streams carry `streamID`, `threadID`,
- * `graphID` and a 1-based `seq`.
+ * `graphID` and a 1-based `seq` (`stream.start` is seq 1; the client skips ordering for a falsy seq).
  */
 
 import {
