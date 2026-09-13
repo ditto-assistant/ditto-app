@@ -150,7 +150,6 @@ export const simulatorNotificationSeed = (): SimulatorNotification[] => {
 
 const COLLECTION = "notifications"
 const PREFS = "notificationPreferences"
-const now = () => new Date().toISOString()
 
 export function seedNotifications({ state }: Pick<SetupContext, "state">) {
   for (const item of simulatorNotificationSeed()) state.insert(COLLECTION, item)
@@ -193,7 +192,7 @@ export function notificationRoutes(): Route[] {
         if (!item.read)
           ctx.state.update(COLLECTION, item.id, {
             read: true,
-            readAt: item.readAt || now(),
+            readAt: item.readAt || ctx.clock.iso(),
           })
       }
       return json({ ok: true })
@@ -207,7 +206,7 @@ export function notificationRoutes(): Route[] {
       if (current)
         ctx.state.update(COLLECTION, id, {
           read: true,
-          readAt: current.readAt || now(),
+          readAt: current.readAt || ctx.clock.iso(),
         })
       return json({ id, read: true })
     }),
