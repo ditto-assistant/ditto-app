@@ -111,6 +111,7 @@ describe("settingsNavItems", () => {
         "general",
         "friends",
         "groups",
+        "feedback",
         "agents",
         "companies",
         "archived",
@@ -154,8 +155,8 @@ describe("settingsNavItems", () => {
       "Advanced",
     ])
     expect(actual).toEqual(expected)
-    expect(items.map((item) => item.id)).toHaveLength(26)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 26)
+    expect(items.map((item) => item.id)).toHaveLength(27)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 27)
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {
