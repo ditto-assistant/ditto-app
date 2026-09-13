@@ -4014,6 +4014,115 @@ async function runV2ConnectorMessageParity(page: Page) {
  * never leaks into another thread. Outbound is the composer's own pings, which
  * the simulator counts because it answers them before they become requests.
  */
+/**
+ * Types a reply (with a reply target) into a connected chat, forces a remount
+ * with no page navigation, and requires the text and the target to come back.
+ *
+ * Records draft LENGTH only — never contents.
+ */
+async function runV2ConnectorReplySurvivesRemount(page: Page) {
+  const FIELD = "textarea.v2-connector-composer-field"
+  await openSimulatorConnectorThread(page)
+
+  // Identity probe: a WeakMap-assigned id on the textarea is what tells a
+  // REMOUNT apart from state being overwritten in place.
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __ids?: WeakMap<Element, number>
+      __next?: number
+      __idOf?: (el: Element | null) => number
+    }
+    w.__ids = new WeakMap()
+    w.__next = 1
+    w.__idOf = (el: Element | null) => {
+      if (!el) return -1
+      let id = w.__ids!.get(el)
+      if (id === undefined) {
+        id = w.__next!++
+        w.__ids!.set(el, id)
+      }
+      return id
+    }
+  })
+
+  const row = page.locator("[data-message-id]").last()
+  await row.scrollIntoViewIfNeeded().catch(() => undefined)
+  await row.click({ button: "right" }).catch(() => undefined)
+  await page.waitForTimeout(400)
+  const reply = page
+    .locator('[data-testid="message-menu"] button')
+    .filter({ hasText: /^Reply$/ })
+    .first()
+  const armed = await reply.isVisible().catch(() => false)
+  if (armed) {
+    await reply.click().catch(() => undefined)
+    await page.waitForTimeout(300)
+  }
+
+  const field = page.locator(FIELD)
+  await field.click()
+  await field.pressSequentially("a reply that must survive a remount", {
+    delay: 6,
+  })
+  await page.waitForTimeout(400)
+
+  const before = await page.evaluate((sel) => {
+    const w = window as unknown as { __idOf: (el: Element | null) => number }
+    const el = document.querySelector(sel) as HTMLTextAreaElement | null
+    return {
+      len: el?.value.length ?? -1,
+      id: w.__idOf(el),
+      chip: !!document.querySelector('[data-testid="composer-context"]'),
+      nav: performance.getEntriesByType("navigation").length,
+    }
+  }, FIELD)
+  if (before.len <= 0) {
+    return { skipped: "composer did not accept text" }
+  }
+
+  // Force a real remount WITHOUT navigating: leave the surface and return.
+  await page.evaluate(() => window.__dittoSimulator!.openThread("main"))
+  await page.waitForTimeout(1200)
+  await openSimulatorConnectorThread(page)
+  await page.waitForTimeout(1600)
+
+  const after = await page.evaluate((sel) => {
+    const w = window as unknown as { __idOf: (el: Element | null) => number }
+    const el = document.querySelector(sel) as HTMLTextAreaElement | null
+    return {
+      len: el?.value.length ?? -1,
+      id: w.__idOf(el),
+      chip: !!document.querySelector('[data-testid="composer-context"]'),
+      nav: performance.getEntriesByType("navigation").length,
+    }
+  }, FIELD)
+
+  if (after.nav !== before.nav) {
+    throw new Error(
+      `the page navigated (${before.nav} -> ${after.nav}); this scenario must test the NO-navigation path`
+    )
+  }
+  if (after.len !== before.len) {
+    throw new Error(
+      `reply text lost across a remount: length ${before.len} -> ${after.len}` +
+        ` (composer id ${before.id} -> ${after.id}, so this was ` +
+        `${after.id === before.id ? "state overwritten in place" : "a view remount"})`
+    )
+  }
+  if (armed && before.chip && !after.chip) {
+    throw new Error(
+      "reply TARGET lost across a remount, though the text survived"
+    )
+  }
+  return {
+    lengthPreserved: after.len,
+    composerRemounted: after.id !== before.id,
+    replyTargetArmed: armed,
+    replyTargetPreserved: armed ? after.chip : "n/a",
+    navigationEntries: after.nav,
+  }
+}
+
 async function runV2ConnectorTypingIndicators(page: Page) {
   await openSimulatorConnectorThread(page)
   const sessionID = "external:telegram-sim-1"
@@ -6580,6 +6689,24 @@ async function main() {
       run: () => runV2ConnectorMediaSendStaysPinned(page),
     },
     {
+      /**
+       * A connected-chat reply survives a REMOUNT with no navigation.
+       *
+       * From the live reports of 2026-09-12: text disappeared from a Telegram
+       * reply composer, once with a perceived refresh and once with none at
+       * all. The composer's draft used to be a bare `createSignal("")`, so any
+       * remount lost it — no reload required.
+       *
+       * This asserts the three things that distinguish the failure modes:
+       * the view really did remount (composer node identity changed), the page
+       * did NOT navigate (navigation entry count unchanged), and both the text
+       * AND the reply target came back.
+       */
+      id: "v2-connector-reply-survives-remount-without-navigation",
+      shell: "v2" as const,
+      run: () => runV2ConnectorReplySurvivesRemount(page),
+    },
+    {
       id: "v2-connector-typing-indicators",
       shell: "v2" as const,
       run: () => runV2ConnectorTypingIndicators(page),
@@ -6648,6 +6775,25 @@ async function main() {
 
   const results: ScenarioResult[] = []
   for (const scenario of scenarios) {
+    // Composer drafts are durable, and these scenarios share one browser
+    // profile: without this, a scenario that types into a composer leaves its
+    // text for whatever opens that thread next, and the failure lands on the
+    // innocent scenario. (Measured: v2-connector-typing-indicators passes in
+    // isolation and failed in sequence for exactly this reason.)
+    for (const target of [
+      page,
+      mobilePage,
+      narrowPhonePage,
+      narrowPhonePage,
+      compactIOSPage,
+      touchPortraitPage,
+      touchLandscapePage,
+      compactPage,
+    ]) {
+      await target
+        .evaluate(() => window.__dittoSimulator?.clearComposerDrafts?.())
+        .catch(() => undefined)
+    }
     results.push({
       ...(await runScenario(scenario.page ?? page, scenario.id, scenario.run, {
         allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,

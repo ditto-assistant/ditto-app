@@ -87,6 +87,22 @@ export interface DraftScope {
  * trip through the server cannot silently reshape it.
  */
 export type DraftMeta = AgentDraftMetadata
+
+/**
+ * Whether a draft's metadata is worth keeping on its own, with no text.
+ *
+ * A reply target IS content: the user picked a message to answer, and losing
+ * that banner is a visible loss even when the textarea was still empty —
+ * reported live on 2026-09-12, where the "Replying to …" banner vanished
+ * together with the input. `composerMode` deliberately does NOT count; it is a
+ * UI preference, not something the user composed.
+ */
+export const hasRestorableMeta = (meta?: DraftMeta): boolean =>
+  !!meta &&
+  (!!meta.replyTo ||
+    (meta.attachments?.length ?? 0) > 0 ||
+    (meta.mentions?.length ?? 0) > 0 ||
+    !!meta.editingMessageId)
 export type DraftAttachmentRef = NonNullable<DraftMeta["attachments"]>[number]
 
 export interface DraftRecord {
@@ -94,6 +110,17 @@ export interface DraftRecord {
   /** Client clock (epoch ms) of the edit this record represents. */
   updatedAt: number
   meta?: DraftMeta
+  /**
+   * This edit has not reached the server yet.
+   *
+   * `updatedAt` above is a CLIENT clock and the server's is its own, so
+   * comparing them decides a conflict by clock skew. While an edit is unsynced
+   * there is nothing to compare: it is the newest thing that exists for this
+   * scope, whatever either clock says. Cleared, with the server's own
+   * timestamp adopted, once a write succeeds -- after which any remaining
+   * comparison is server-clock against server-clock.
+   */
+  dirty?: boolean
 }
 
 /**
@@ -136,7 +163,7 @@ const parseDraftRecord = (raw: string | null): DraftRecord | null => {
   try {
     const parsed: unknown = JSON.parse(raw)
     if (!isRecord(parsed)) return null
-    const { prompt, updatedAt, meta } = parsed
+    const { prompt, updatedAt, meta, dirty } = parsed
     if (typeof prompt !== "string") return null
     return {
       prompt,
@@ -145,6 +172,13 @@ const parseDraftRecord = (raw: string | null): DraftRecord | null => {
           ? updatedAt
           : 0,
       ...(isRecord(meta) ? { meta: meta as DraftMeta } : {}),
+      // Carried through deliberately. This function rebuilds the record field
+      // by field, so a field it does not name is written to storage and then
+      // dropped on every read -- which made the unsynced flag inert in
+      // production while every precedence test still passed. Strict `=== true`
+      // because storage is untrusted: anything else means "not unsynced",
+      // which falls back to comparing timestamps exactly as before.
+      ...(dirty === true ? { dirty: true } : {}),
     }
   } catch {
     return null
@@ -165,6 +199,7 @@ export const readLocalDraft = (scope: DraftScope): DraftRecord | null => {
   // job was to outlive a stale server copy, and it has.
   if (
     record.prompt === "" &&
+    !hasRestorableMeta(record.meta) &&
     Date.now() - record.updatedAt > DRAFT_TOMBSTONE_TTL_MS
   ) {
     clearLocalDraft(scope)
@@ -332,6 +367,8 @@ export const resolveDraftHydration = (
       updatedAt: local.updatedAt,
     }
   }
+  // Identical text on both sides still has to pick the richer metadata: a
+  // reply-only draft has prompt "" on both and differs only in its meta.
   const localRecord = local as DraftRecord
   const serverDraft = server as ServerDraft
   if (localRecord.prompt === serverDraft.prompt) {
@@ -344,10 +381,42 @@ export const resolveDraftHydration = (
       updatedAt: Math.max(serverDraft.updatedAt, localRecord.updatedAt),
     }
   }
+  // An edit that has not reached the server is the newest thing that exists
+  // for this scope, and no timestamp comparison can say otherwise: `updatedAt`
+  // here is a CLIENT clock and the server's is its own, so comparing them
+  // decides the conflict by clock skew. A client running behind the server
+  // would lose the text it just typed to a row that is older in real time —
+  // and, worse, a tombstone whose DELETE failed offline would lose to the row
+  // it was meant to retract, putting already-sent text back in the composer.
+  //
+  // Placed AFTER the identical-text branch on purpose: when both sides carry
+  // the same text there is no conflict to resolve, and that branch picks the
+  // richer metadata, which is better than preferring the local side blindly.
+  if (localRecord.dirty) {
+    return {
+      prompt: localRecord.prompt,
+      ...(localRecord.meta ? { meta: localRecord.meta } : {}),
+      source: "local",
+      updatedAt: localRecord.updatedAt,
+    }
+  }
   if (serverDraft.updatedAt > localRecord.updatedAt) {
     return {
       prompt: serverDraft.prompt,
-      ...(serverDraft.meta ? { meta: serverDraft.meta } : {}),
+      // Take the newer text, but do NOT drop a reply target the server row
+      // simply does not carry: a reply target is content the user chose, and
+      // losing it while replacing the text is the reported symptom — the
+      // "Replying to …" banner vanishing. Same fallback as the identical-text
+      // branch above; it was considered there and not carried down to here.
+      //
+      // Known, narrower race left standing: if the newer server row has no
+      // meta because ANOTHER device explicitly dismissed its reply target,
+      // this restores it. Dismissing on the same device clears the local meta
+      // too, so that needs two devices, and silently losing a target the user
+      // just picked is the worse of the two failures.
+      ...((serverDraft.meta ?? localRecord.meta)
+        ? { meta: serverDraft.meta ?? localRecord.meta }
+        : {}),
       source: "server",
       updatedAt: serverDraft.updatedAt,
     }
@@ -394,20 +463,53 @@ const runWrite = async (key: string): Promise<void> => {
   // A debounced write belongs to the account that typed it. If auth moved on
   // before the timer fired, drop it rather than writing A's text as B.
   if (writeGuard && !writeGuard(scope)) return
-  const result =
-    record.prompt === ""
-      ? await deleteAgentDraft(scope.agentID, scope.kgID)
-      : await saveAgentDraft(
-          scope.agentID,
-          scope.kgID,
-          record.prompt,
-          record.meta
-        )
-  if (result.err) {
-    // The local mirror already holds this text, so a failed write is recoverable
-    // rather than lost. Surface it for diagnosis and leave the mirror in place.
-    console.error("Error saving draft:", result.err)
+  if (record.prompt === "" && !hasRestorableMeta(record.meta)) {
+    const deleted = await deleteAgentDraft(scope.agentID, scope.kgID)
+    if (deleted.err) {
+      // The local mirror already holds this text, so a failed write is
+      // recoverable rather than lost. Surface it and leave the mirror alone —
+      // the tombstone stays `dirty`, which is what keeps the retracted text
+      // from coming back on the next GET.
+      console.error("Error saving draft:", deleted.err)
+    }
+    return
   }
+  // An empty prompt with a reply target is still a draft: the v5 endpoint
+  // stores `metadata`, so PATCH it rather than deleting the row and losing the
+  // target.
+  const result = await saveAgentDraft(
+    scope.agentID,
+    scope.kgID,
+    record.prompt,
+    record.meta
+  )
+  if (result.err) {
+    console.error("Error saving draft:", result.err)
+    return
+  }
+  // The write landed, so adopt the SERVER's timestamp and drop `dirty`. This
+  // is what makes the comparison in `resolveDraftHydration` honest: after a
+  // successful sync both sides of it are server-stamped, and anything typed
+  // since is `dirty` and wins outright. Without this the mirror keeps a client
+  // timestamp forever and the two clocks are compared directly.
+  const serverAt = "ok" in result && result.ok ? result.ok.updatedAt : 0
+  if (serverAt <= 0) return
+  // Only if the mirror still holds exactly what was sent. A keystroke that
+  // landed while this request was in flight is newer than the response, and
+  // overwriting it here would be the very race this file exists to prevent.
+  const current = readLocalDraft(scope)
+  if (!current || current.prompt !== record.prompt) return
+  if (
+    JSON.stringify(current.meta ?? null) !== JSON.stringify(record.meta ?? null)
+  ) {
+    return
+  }
+  writeLocalDraft(scope, {
+    prompt: record.prompt,
+    ...(record.meta ? { meta: record.meta } : {}),
+    updatedAt: serverAt,
+    dirty: false,
+  })
 }
 
 /**
@@ -417,7 +519,9 @@ const runWrite = async (key: string): Promise<void> => {
  * case where the text is genuinely at risk.
  */
 export const saveDraft = (scope: DraftScope, record: DraftRecord): boolean => {
-  const mirrored = writeLocalDraft(scope, record)
+  // Every local write is unsynced until a server write confirms it. Set here
+  // rather than at each call site so no caller can forget.
+  const mirrored = writeLocalDraft(scope, { ...record, dirty: true })
   if (scope.localOnly) return mirrored
   const key = draftStorageKey(scope)
   const existing = pending.get(key)
@@ -454,7 +558,7 @@ export const discardDraft = (scope: DraftScope): void => {
     clearLocalDraft(scope)
     return
   }
-  writeLocalDraft(scope, { prompt: "", updatedAt: Date.now() })
+  writeLocalDraft(scope, { prompt: "", updatedAt: Date.now(), dirty: true })
   void deleteAgentDraft(scope.agentID, scope.kgID).then((result) => {
     if (result.err) console.error("Error clearing draft:", result.err)
   })

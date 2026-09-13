@@ -1,6 +1,8 @@
 import type { QueryClient } from "@tanstack/solid-query"
 import type { ConnectorTypingAction } from "@/api/connectors"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
+import { forgetConnectorScrollAnchors } from "@/components/v2/v2ConnectorScrollMemory"
+import { cancelDraftWrites, clearAllLocalDrafts } from "@/lib/composerDrafts"
 import {
   seedSimulatorConnectorThread,
   simulatorTypingPingsFor,
@@ -221,6 +223,27 @@ declare global {
        * and per-update costs scale with. Returns the new row count.
        */
       seedConnectorThread: (sessionId: string, count: number) => Promise<number>
+      /**
+       * Clear one connector thread's message query and let it repopulate.
+       *
+       * This is the CACHE RESET path, distinct from a remount and from a page
+       * reload: for a moment the transcript is empty, the scroller's content
+       * height collapses, and the browser clamps scrollTop to 0. What the
+       * reader's position does across that window is exactly what the
+       * connected-chat scroll scenarios measure.
+       */
+      resetConnectorMessages: (sessionId: string) => Promise<void>
+      /**
+       * Forget every mirrored composer draft AND every remembered reading
+       * position.
+       *
+       * Both are durable now, and the harnesses share one browser profile
+       * across scenarios — so a scenario that types into a composer leaves
+       * text behind, and one that scrolls up leaves an anchor that the next
+       * scenario's surface restores mid-assertion. This is the reset hook for
+       * that, not a product affordance.
+       */
+      clearComposerDrafts: () => void
       /** Outbound typing pings the composer has sent for one thread. */
       connectorTypingPings: (sessionId: string) => {
         typing: number
@@ -1139,6 +1162,20 @@ export function installSimulatorControls(
         queryKey: ["connector-messages", SIMULATOR_USER_ID, sessionId],
       })
       return seeded
+    },
+    clearComposerDrafts: () => {
+      cancelDraftWrites()
+      clearAllLocalDrafts()
+      forgetConnectorScrollAnchors()
+      // The optimistic query-cache copy too, not just the local mirror: a
+      // saved draft is written to both, and the cache is what a composer
+      // mounting in the same page session actually reads first.
+      queryClient.removeQueries({ queryKey: ["agentDraft"] })
+    },
+    resetConnectorMessages: async (sessionId: string) => {
+      await queryClient.resetQueries({
+        queryKey: ["connector-messages", SIMULATOR_USER_ID, sessionId],
+      })
     },
     connectorTypingPings: (sessionId: string) =>
       simulatorTypingPingsFor(sessionId),

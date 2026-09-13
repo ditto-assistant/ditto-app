@@ -15,6 +15,9 @@ const api = vi.hoisted(() => ({
 
 let currentUser: () => { uid: string } | null = () => ({ uid: "user-a" })
 let currentVersion: () => number = () => 0
+/** Bumped by `deliverServer` so the non-reactive mock becomes observable. */
+let serverTick: () => number
+let setServerTick: (value: number) => void
 let serverState: {
   isPending: boolean
   data: { prompt: string; updatedAt: number } | undefined
@@ -46,15 +49,25 @@ vi.mock("@/api/userDrafts", () => ({
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
     get isPending() {
+      serverTick()
       return serverState.isPending
     },
     get isSuccess() {
+      serverTick()
       return serverState.isSuccess ?? !serverState.isPending
     },
     get dataUpdatedAt() {
+      // Tracked, so `deliverServer` below is actually OBSERVED. Without this
+      // the mock is a plain object: reassigning it notifies nothing, and a
+      // test that "delivers a server answer" may assert against a value the
+      // hook never read. (That is why the stale-server-answer test above
+      // re-keys nothing yet still passes: local already wins before the answer
+      // is seen.)
+      serverTick()
       return serverState.dataUpdatedAt ?? 0
     },
     get data() {
+      serverTick()
       return serverState.data
     },
     error: null,
@@ -95,6 +108,9 @@ beforeEach(() => {
   currentUser = () => ({ uid: "user-a" })
   currentVersion = () => 0
   serverState = { isPending: true, data: undefined }
+  const tick = createSignal(0)
+  serverTick = tick[0]
+  setServerTick = tick[1]
   queryClient = new QueryClient()
 })
 
@@ -189,6 +205,75 @@ describe("useComposerDraft restoration", () => {
     setUID("user-a")
     await waitFor(() =>
       expect(localStorage.getItem(draftStorageKey(other))).toBeNull()
+    )
+  })
+})
+
+/** Deliver a server answer AND notify, the way a real query would. */
+const deliverServer = (next: typeof serverState) => {
+  serverState = next
+  setServerTick(serverTick() + 1)
+}
+
+describe("useComposerDraft staleness after a successful sync", () => {
+  it("does not let a stale unsynced record mask a newer remote draft", async () => {
+    const scope = {
+      accountVersion: 0,
+      uid: "user-a",
+      agentID: "main",
+      kgID: "",
+    }
+    // Typed here, not yet synced.
+    writeLocalDraft(scope, {
+      prompt: "typed here",
+      updatedAt: 1000,
+      dirty: true,
+    })
+    const draft = mount({ agentID: () => "main" })
+    expect(draft().hydration()?.prompt).toBe("typed here")
+
+    // The server write lands. `runWrite` clears the flag in STORAGE and adopts
+    // the server's timestamp -- it lives in a module with no reactivity, so it
+    // cannot touch this hook's memo.
+    writeLocalDraft(scope, { prompt: "typed here", updatedAt: 4000 })
+
+    // Now another device's newer draft arrives.
+    deliverServer({
+      isPending: false,
+      isSuccess: true,
+      dataUpdatedAt: 4001,
+      data: { prompt: "newer from another device", updatedAt: 9000 },
+    })
+
+    // Without re-reading the mirror when server data arrives, the memo still
+    // holds the unsynced copy, local wins, and the remote draft is masked.
+    await waitFor(() =>
+      expect(draft().hydration()?.prompt).toBe("newer from another device")
+    )
+  })
+
+  it("still prefers a genuinely unsynced local edit over a remote draft", async () => {
+    const scope = {
+      accountVersion: 0,
+      uid: "user-a",
+      agentID: "main",
+      kgID: "",
+    }
+    writeLocalDraft(scope, {
+      prompt: "typed here and never synced",
+      updatedAt: 1000,
+      dirty: true,
+    })
+    const draft = mount({ agentID: () => "main" })
+    deliverServer({
+      isPending: false,
+      isSuccess: true,
+      dataUpdatedAt: 1,
+      data: { prompt: "older but server-stamped later", updatedAt: 9000 },
+    })
+    // The flag is still set, so the local edit must survive the arrival.
+    await waitFor(() =>
+      expect(draft().hydration()?.prompt).toBe("typed here and never synced")
     )
   })
 })
