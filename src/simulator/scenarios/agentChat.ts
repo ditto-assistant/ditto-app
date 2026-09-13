@@ -11,20 +11,32 @@
  */
 
 import {
-  defineScenario,
   type ScenarioDefinition,
   type SimSocket,
   ws,
 } from "@omniaura/scenario-sim"
-import {
-  CHAT_COMMAND_CAPABILITY,
-  parseThreadTopic,
-  threadTopic,
-  userTopic,
-} from "@/api/chatSocket"
 import { SIMULATOR_USER_ID } from "@/simulator/simulatorConfig"
 
 export const AGENT_CHAT_WS_PATH = "/api/v5/agents/chat/ws"
+
+// Topic helpers duplicated from src/api/chatSocket.ts on purpose: importing
+// chatSocket here would create a cycle (chatSocket → fetchDittoAPI → the
+// simulator mock → this scenario). Keep in step with THREAD_TOPIC_SEPARATOR.
+const THREAD_TOPIC_SEPARATOR = "\u0000"
+export const userTopic = (uid: string) => `user:${uid}`
+export const threadTopic = (ownerUid: string, threadID: string) =>
+  `thread:${ownerUid}${THREAD_TOPIC_SEPARATOR}${threadID}`
+/** Sends go over the socket only when the server advertises this (see chatQueueTransport.ts). */
+export const CHAT_COMMAND_CAPABILITY = "chat_commands_v2"
+export function parseThreadTopic(
+  topic: string
+): { ownerUid: string; threadID: string } | null {
+  if (!topic.startsWith("thread:")) return null
+  const rest = topic.slice("thread:".length)
+  const sep = rest.indexOf(THREAD_TOPIC_SEPARATOR)
+  if (sep < 0) return null
+  return { ownerUid: rest.slice(0, sep), threadID: rest.slice(sep + 1) }
+}
 
 const REPLY_WORDS = [
   "Sure",
@@ -409,59 +421,63 @@ const actions: ScenarioDefinition["actions"] = {
     streams.publish(userTopic(SIMULATOR_USER_ID), { type: "sync.required" }),
 }
 
-const base = (
-  name: string,
-  label: string,
-  description: string,
-  timing: Timing,
-  extra: Partial<ScenarioDefinition> = {}
-) =>
-  defineScenario({
-    name,
-    label,
-    description,
-    streams: agentChatStreams(timing),
-    actions,
-    tags: ["ditto", "agent-chat", "websocket"],
-    ...extra,
-  })
+export interface AgentChatVariant {
+  name: string
+  label: string
+  description: string
+  timing: Timing
+  clock?: ScenarioDefinition["clock"]
+}
 
-export const agentChatLive = base(
-  "agent-chat-live",
-  "Agent chat over WebSocket",
-  "Real ditto-agent-chat client against an in-page server: enqueue → queued message → streamed assistant reply (40 ms chunks).",
-  { startMs: 120, chunkMs: 40, dropAfterChunk: 0, failStream: false }
-)
-export const agentChatSlow = base(
-  "agent-chat-slow",
-  "Slow stream",
-  "Chunks every 350 ms — long streaming for scroll/reader-position checks.",
-  { startMs: 400, chunkMs: 350, dropAfterChunk: 0, failStream: false }
-)
-export const agentChatDrop = base(
-  "agent-chat-drop",
-  "Socket drop mid-stream",
-  "The socket is hard-dropped after the 4th chunk of every reply; the client must reconnect with sinceEventID and the UI must not lose scroll or focus.",
-  { startMs: 120, chunkMs: 60, dropAfterChunk: 4, failStream: false }
-)
-export const agentChatError = base(
-  "agent-chat-error",
-  "Stream error",
-  "Every reply ends in stream.error (retryable).",
-  { startMs: 120, chunkMs: 40, dropAfterChunk: 0, failStream: true }
-)
-export const agentChatManual = base(
-  "agent-chat-manual",
-  "Manual clock",
-  "Nothing streams until the clock is stepped (`solid-pulse scenario.step ms=100`) — deterministic frame-by-frame repros.",
-  { startMs: 100, chunkMs: 100, dropAfterChunk: 0, failStream: false },
-  { clock: { mode: "manual" } }
-)
-
-export const dittoScenarios: ScenarioDefinition[] = [
-  agentChatLive,
-  agentChatSlow,
-  agentChatDrop,
-  agentChatError,
-  agentChatManual,
+/** WebSocket behaviour variants; scenarioSim.ts composes each with the REST routes. */
+export const agentChatVariants: AgentChatVariant[] = [
+  {
+    name: "agent-chat-live",
+    label: "Agent chat over WebSocket",
+    description:
+      "Real ditto-agent-chat client against an in-page server: enqueue → queued message → streamed assistant reply (40 ms chunks).",
+    timing: { startMs: 120, chunkMs: 40, dropAfterChunk: 0, failStream: false },
+  },
+  {
+    name: "agent-chat-slow",
+    label: "Slow stream",
+    description:
+      "Chunks every 350 ms — long streaming for scroll/reader-position checks.",
+    timing: {
+      startMs: 400,
+      chunkMs: 350,
+      dropAfterChunk: 0,
+      failStream: false,
+    },
+  },
+  {
+    name: "agent-chat-drop",
+    label: "Socket drop mid-stream",
+    description:
+      "The socket is hard-dropped after the 4th chunk of every reply; the client must reconnect with sinceEventID and the UI must not lose scroll or focus.",
+    timing: { startMs: 120, chunkMs: 60, dropAfterChunk: 4, failStream: false },
+  },
+  {
+    name: "agent-chat-error",
+    label: "Stream error",
+    description: "Every reply ends in stream.error (retryable).",
+    timing: { startMs: 120, chunkMs: 40, dropAfterChunk: 0, failStream: true },
+  },
+  {
+    name: "agent-chat-manual",
+    label: "Manual clock",
+    description:
+      "Nothing streams until the clock is stepped (`solid-pulse scenario.step ms=100`) — deterministic frame-by-frame repros.",
+    timing: {
+      startMs: 100,
+      chunkMs: 100,
+      dropAfterChunk: 0,
+      failStream: false,
+    },
+    clock: { mode: "manual" },
+  },
 ]
+
+export const agentChatStreamsFor = (v: AgentChatVariant) =>
+  agentChatStreams(v.timing)
+export const agentChatActions = actions
