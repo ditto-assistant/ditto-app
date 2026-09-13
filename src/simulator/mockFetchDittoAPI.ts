@@ -3333,7 +3333,7 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: {
-        baseUrl: "https://api.heyditto.ai/v1",
+        baseUrl: "https://router.heyditto.ai/v1",
         endpoints: [simInferenceEndpoint],
         limit: -1,
         used: 1,
