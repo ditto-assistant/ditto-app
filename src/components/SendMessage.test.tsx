@@ -826,18 +826,32 @@ const mockUseMCPServersList = vi.hoisted(() =>
     status: "success" as const,
   }))
 )
+// `data` may be absent while `status` still reads "success": they are separate
+// properties of Solid Query's result store, which is the state #2713 is about.
+// The mock's type has to be able to express it, or the regression is untestable.
+type MockComposioAppsResult = {
+  data?: {
+    pages: Array<{
+      apps: Array<Record<string, unknown>>
+      total?: number
+      categories?: string[]
+    }>
+  }
+  dataUpdatedAt?: number
+  fetchStatus?: string
+  isPending: boolean
+  status: "success" | "pending" | "error"
+}
 const mockUseComposioApps = vi.hoisted(() =>
-  vi.fn((_options?: () => unknown) => ({
-    data: {
-      pages: [] as Array<{
-        apps: Array<Record<string, unknown>>
-        total?: number
-        categories?: string[]
-      }>,
-    },
-    isPending: false,
-    status: "success" as const,
-  }))
+  vi.fn(
+    (_options?: () => unknown): MockComposioAppsResult => ({
+      data: { pages: [] },
+      dataUpdatedAt: 0,
+      fetchStatus: "idle",
+      isPending: false,
+      status: "success",
+    })
+  )
 )
 const mockRepoMentionPopover = vi.hoisted(() =>
   vi.fn((_: MockRepoMentionPopoverProps) => null)
@@ -1339,6 +1353,13 @@ beforeEach(() => {
   })
   mockUseComposioApps.mockReturnValue({
     data: { pages: [] },
+    // The helper's reactive source. Without these the catalog has no trigger in
+    // the other tests, so one that updated the mock and expected the mention
+    // list to pick it up would never recompute — and would pass or fail for the
+    // wrong reason. `mockUseMCPServersList` above carries it for the same
+    // reason.
+    dataUpdatedAt: 0,
+    fetchStatus: "idle",
     isPending: false,
     status: "success",
   })
@@ -1574,6 +1595,125 @@ describe("SendMessage", () => {
           },
         ],
       })
+    })
+
+    it("keeps the composer usable when the app catalog reports success with no data", async () => {
+      // #2713. `status` and `data` are separate properties of Solid Query's
+      // result store, so a guard on `status` cannot witness `data`. Supply
+      // exactly the state that guard admits — successful status, absent data —
+      // and require the composer to degrade the app slice instead of throwing
+      // "Cannot read properties of undefined (reading 'pages')" out of the
+      // mention memo, where it would reach the app-root Suspense owner and
+      // take the shell (draft, focus and popup) with it.
+      mockUseComposioApps.mockReturnValue({
+        get data() {
+          return undefined
+        },
+        dataUpdatedAt: 1,
+        status: "success" as const,
+        fetchStatus: "idle" as const,
+        isPending: false,
+      })
+      mockQueryClient.getQueryData.mockReturnValue({
+        servers: [
+          {
+            id: "server-1",
+            name: "Linear",
+            description: "Project context",
+            enabled: true,
+          },
+        ],
+      })
+      renderSendMessage()
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      textarea.focus()
+      fireEvent.input(textarea, { target: { value: "Draft survives @lin" } })
+
+      // The popup is still mounted and still lists the catalog's other
+      // sources; only the app slice is missing.
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(props?.visible).toBe(true)
+      expect(
+        props?.items.find((item) => item.key === "mcp:server-1")
+      ).toMatchObject({ detail: "Project context" })
+      // The unsent draft and the caret's focus are untouched.
+      expect(textarea.value).toBe("Draft survives @lin")
+      expect(document.activeElement).toBe(textarea)
+
+      // And the composer still sends, carrying the mention it did resolve.
+      fireEvent.input(textarea, {
+        target: { value: "Draft survives @mcp:linear-server1 " },
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        contextMentions: [
+          {
+            type: "mcp_server",
+            id: "server-1",
+            token: "@mcp:linear-server1",
+          },
+        ],
+      })
+    })
+
+    it("does not subscribe the mention catalog to the app query's data resource", async () => {
+      // The other half of #2713: even a CHAINED read registers the nearest
+      // <Suspense> owner (here the app-root AppSkeleton) when it happens in
+      // the mention memo, and solid-query refetches the resource behind
+      // `.data` on every observer emission — detaching the composer's DOM, so
+      // focus and scroll are lost with nothing disposed and nothing painted.
+      // Oracle is behavioural: make reading `data` touch a signal and prove
+      // the memo does not re-enter when that signal changes. Asserting on the
+      // string `untrack` would pass with and without the fix.
+      const [dataResourceRevision, setDataResourceRevision] = createSignal(0)
+      let dataReads = 0
+      mockUseComposioApps.mockReturnValue({
+        get data() {
+          // A tracked read here subscribes the mention memo to this signal.
+          dataResourceRevision()
+          dataReads += 1
+          return {
+            pages: [
+              {
+                apps: [
+                  {
+                    slug: "notion",
+                    name: "Notion",
+                    description: "Workspace docs",
+                    connectionStatus: "connected",
+                    iconUrl: "https://example.com/notion.png",
+                  },
+                ],
+                total: 1,
+                categories: [],
+              },
+            ],
+          }
+        },
+        dataUpdatedAt: 1,
+        status: "success" as const,
+        fetchStatus: "idle" as const,
+        isPending: false,
+      })
+      renderSendMessage()
+      const textarea = screen.getByTestId("message-textarea")
+      fireEvent.input(textarea, { target: { value: "Use @not" } })
+      expect(
+        mockRepoMentionPopover.mock.calls
+          .at(-1)?.[0]
+          .items.find((item) => item.kind === "app")
+      ).toMatchObject({ detail: "Workspace docs" })
+
+      // Guard against a vacuous pass: the catalog must actually have been read.
+      const readsAfterOpen = dataReads
+      expect(readsAfterOpen).toBeGreaterThan(0)
+
+      // An emission of the data resource must not re-enter the memo.
+      setDataResourceRevision(1)
+      expect(dataReads).toBe(readsAfterOpen)
     })
 
     it("clears the retained mention catalog after closing and changing threads", async () => {
