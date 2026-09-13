@@ -68,6 +68,9 @@ export function installDevtools(): Pulse | null {
     initPulse({
       bridge: import.meta.env.DEV ? true : bridgeUrlFromOptIn(),
       banner: true,
+      // A streaming reply produces ~2k events/s of flush + mutation churn; the
+      // default 2000-event ring evicts the send's own frames within seconds.
+      bufferSize: 20_000,
       // Build-time feature preset, e.g. VITE_PULSE_FEATURES='{"flash":false}' —
       // lets a harness build isolate one instrument without code changes.
       // Simulator builds default the two purely visual overlays OFF: with them
