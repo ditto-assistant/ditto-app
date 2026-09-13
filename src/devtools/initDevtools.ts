@@ -39,7 +39,7 @@ export function installDevtools(): Pulse | null {
     })
   if (!pulse.controller.has("inspect.queries")) setup(pulse)
   if (!window.__SOLID_PULSE_PANEL__) {
-    window.__SOLID_PULSE_PANEL__ = mountPanel(pulse, {
+    const panel = mountPanel(pulse, {
       position: "bottom-left",
       tabs: [
         {
@@ -55,6 +55,30 @@ export function installDevtools(): Pulse | null {
         },
       ],
     })
+    // In simulator builds the floating ◉ button must not exist: on a mobile
+    // viewport it sits exactly over the bottom tab bar and intercepts taps
+    // (the stability harness's "Chats" click). The panel stays reachable via
+    // Alt+Shift+P, `solid-pulse panel.open`, or window.__SOLID_PULSE__.
+    if (import.meta.env.VITE_SIMULATOR) {
+      panel.root
+        .querySelector<HTMLElement>(".sp-fab")
+        ?.setAttribute("hidden", "")
+      document.addEventListener(
+        "keydown",
+        (e) => {
+          if (e.altKey && e.shiftKey && e.key.toLowerCase() === "p") {
+            e.preventDefault()
+            void pulse.run("panel.toggle")
+            if (!panel.root.querySelector<HTMLElement>(".sp-fab")?.hidden)
+              panel.root
+                .querySelector<HTMLElement>(".sp-fab")
+                ?.setAttribute("hidden", "")
+          }
+        },
+        true
+      )
+    }
+    window.__SOLID_PULSE_PANEL__ = panel
   }
   return pulse
 }
