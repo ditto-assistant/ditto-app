@@ -10236,6 +10236,26 @@ ${instruction}`
                             </span>
                           </Button>
                         </Show>
+                        <Show
+                          when={canDownloadArtifactFile(
+                            artifact,
+                            draftContent()
+                          )}
+                        >
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            class="h-8 min-w-0 px-1 text-xs md:h-7 md:shrink-0 md:px-2"
+                            disabled={downloadingFileId() === artifact.id}
+                            onClick={() => void handleDownloadFile(artifact)}
+                            aria-label={t(msg("Download file"))}
+                          >
+                            <Download class="h-4 w-4 text-primary" />
+                            <span class="hidden md:inline">
+                              <T>Download</T>
+                            </span>
+                          </Button>
+                        </Show>
                         <Show when={getArtifactOpenURL(artifact)}>
                           <Button
                             size="sm"
