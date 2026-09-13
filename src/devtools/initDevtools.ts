@@ -17,7 +17,7 @@ import { mountPanel } from "@omniaura/solid-pulse/panel"
 import { tanstackQueryTab } from "@omniaura/solid-pulse/tanstack"
 import { queryClient } from "@/lib/queryClient"
 import setup from "./pulse-setup"
-import { installDittoScenarioSim } from "./simulatorSim"
+import { installDittoScenarioSim } from "@/simulator/scenarioSim"
 
 declare global {
   interface Window {

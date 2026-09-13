@@ -9,7 +9,10 @@ import type { Pulse } from "@omniaura/solid-pulse"
 import { attachQueryClient } from "@omniaura/solid-pulse/query"
 import { attachScenarioCommands } from "@omniaura/scenario-sim/pulse"
 import { queryClient } from "@/lib/queryClient"
-import { getDittoScenarioSim, installDittoScenarioSim } from "./simulatorSim"
+import {
+  getDittoScenarioSim,
+  installDittoScenarioSim,
+} from "@/simulator/scenarioSim"
 
 /** Names on window.__dittoSimulator mirrored as `ditto.<name>` commands. */
 const DITTO_CONTROLS = [
