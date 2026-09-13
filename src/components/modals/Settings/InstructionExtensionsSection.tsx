@@ -115,13 +115,17 @@ export default function InstructionExtensionsSection() {
   const save = useMutation(() => ({
     mutationFn: async () => {
       const view = draft.view
+      const user = auth.user()
+      if (!user || view?.scope.userId !== user.uid)
+        throw new Error("Account changed; reload instructions")
       if (!view) throw new Error("Settings have not loaded")
       const revision = editRevision
       const key = storageKey()
       const result = await saveInstructionExtensions(
         url(),
         JSON.parse(JSON.stringify(view.settings)),
-        view.revision
+        view.revision,
+        user
       )
       if (result.err) throw result.err
       return { view: result.ok, revision, key }

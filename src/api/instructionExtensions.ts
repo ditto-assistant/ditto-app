@@ -1,3 +1,4 @@
+import type { User } from "firebase/auth"
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 
@@ -63,9 +64,11 @@ export function instructionUrl(agentId = "", kgId = "") {
 export function saveInstructionExtensions(
   url: string,
   settings: InstructionSettings,
-  revision: number
+  revision: number,
+  user: User
 ) {
   return fetchDittoAPI(url, InstructionViewSchema, {
+    user,
     method: "PUT",
     body: { settings, revision },
   })
