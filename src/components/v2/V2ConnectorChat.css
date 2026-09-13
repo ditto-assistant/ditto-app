@@ -1339,3 +1339,25 @@ button.v2-connector-attachment-state {
   max-height: calc(100dvh - 16px);
   overflow-y: auto;
 }
+
+/* A restored draft names the attachments it could not bring back (file bytes
+   do not survive a reload), so the user re-attaches deliberately instead of
+   discovering the loss after sending. */
+.v2-connector-draft-restored-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  margin: 0 0 6px;
+  border-radius: 10px;
+  background: var(--v2-surface-raised, rgb(255 255 255 / 6%));
+  color: var(--v2-text-muted, inherit);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.v2-connector-draft-restored-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
