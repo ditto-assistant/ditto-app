@@ -93,6 +93,10 @@ import {
   parseArtifactDeleteProposal,
 } from "./ArtifactDeleteApprovalCard"
 import {
+  FeedbackApprovalCard,
+  parseFeedbackApprovalProposal,
+} from "./FeedbackApprovalCard"
+import {
   parseRecipeApprovalProposal,
   RecipeApprovalCard,
 } from "./RecipeApprovalCard"
