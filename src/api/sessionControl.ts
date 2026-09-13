@@ -32,7 +32,24 @@ export const SessionTurnStatusSchema = z.enum([
   "finished",
   "interrupted",
   "failed",
+  // The harness finished the turn without being able to run what was asked
+  // (a command it does not know, or a TUI-only command in headless mode).
+  "unsupported",
 ])
+
+/**
+ * A question the harness is blocked on (a permission check, an
+ * AskUserQuestion, a multiple-choice pick). Answered through
+ * `POST /api/v5/sessions/{threadId}/prompts/{promptId}/answer`.
+ */
+export const PendingPromptSchema = z.object({
+  promptId: z.string(),
+  kind: z.enum(["permission", "question", "choice"]).catch("question"),
+  text: z.string(),
+  options: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
+  default: z.string().optional(),
+})
+export type PendingPrompt = z.infer<typeof PendingPromptSchema>
 
 export const SessionControlSchema = z.object({
   placement: z.object({
@@ -48,10 +65,46 @@ export const SessionControlSchema = z.object({
       turnId: z.string(),
       status: SessionTurnStatusSchema.catch("finished"),
       startedAt: z.string().optional(),
+      reason: z.string().optional(),
     })
     .optional(),
+  pendingPrompt: PendingPromptSchema.nullish(),
 })
 export type SessionControl = z.infer<typeof SessionControlSchema>
+
+// Harness commands (`/compact`, `/review-pr`, …) and skills the session can
+// run. Skills and the repo's custom commands lead the palette; builtins and
+// plugin commands follow.
+export const CommandSourceSchema = z.enum([
+  "builtin",
+  "custom",
+  "skill",
+  "plugin",
+])
+export type CommandSource = z.infer<typeof CommandSourceSchema>
+
+export const SessionCommandSchema = z.object({
+  name: z.string(),
+  description: z.string().default(""),
+  source: CommandSourceSchema.catch("builtin"),
+  argsHint: z.string().optional(),
+  /** False when the command only works in the interactive TUI. */
+  headless: z.boolean().default(true),
+})
+export type SessionCommand = z.infer<typeof SessionCommandSchema>
+
+export const CommandCatalogSchema = z.object({
+  mode: z.enum(["tui", "headless"]).optional(),
+  commands: z.array(SessionCommandSchema).default([]),
+})
+export type CommandCatalog = z.infer<typeof CommandCatalogSchema>
+
+export const COMMAND_SOURCE_ORDER: Record<CommandSource, number> = {
+  skill: 0,
+  custom: 1,
+  plugin: 2,
+  builtin: 3,
+}
 
 export const SubmitTurnResponseSchema = z.object({
   turnId: z.string(),
@@ -112,6 +165,9 @@ export type SubmitTurnParams = {
   text: string
   /** Upload ids from the uploads API (`fileID`); any mime type. */
   attachmentIds: string[]
+  /** `command` runs a harness command or skill; `prompt` (default) is text. */
+  kind?: "prompt" | "command"
+  command?: { name: string; args: string }
 }
 
 export async function submitSessionTurn(
@@ -136,6 +192,93 @@ export async function interruptSessionTurn(threadId: string): Promise<void> {
     z.object({ status: z.string().optional() }).passthrough(),
     { method: "POST", body: {} }
   )
+}
+
+export async function getSessionCommands(
+  threadId: string
+): Promise<CommandCatalog> {
+  const result = await fetchDittoAPI(
+    `${sessionPath(threadId)}/commands`,
+    CommandCatalogSchema
+  )
+  if (result.err) throw result.err
+  return result.ok ?? { commands: [] }
+}
+
+export async function answerSessionPrompt(
+  threadId: string,
+  promptId: string,
+  value: string
+): Promise<void> {
+  await fetchDittoAPIOrThrow(
+    `${sessionPath(threadId)}/prompts/${encodeURIComponent(promptId)}/answer`,
+    z.object({ status: z.string().optional() }).passthrough(),
+    { method: "POST", body: { value } }
+  )
+}
+
+/** `/name rest of line` → `{name, args}`; anything else → null. */
+export function parseCommandInput(
+  text: string
+): { name: string; args: string } | null {
+  const match = text.trim().match(/^\/([^\s/]+)(?:\s+([\s\S]*))?$/)
+  if (!match) return null
+  return { name: match[1], args: (match[2] ?? "").trim() }
+}
+
+/** True when the command cannot run in the session's current mode. */
+export function commandUnavailable(
+  command: Pick<SessionCommand, "headless">,
+  mode: "tui" | "headless" | undefined
+): boolean {
+  return mode === "headless" && command.headless === false
+}
+
+/**
+ * Subsequence match: higher is better, null is no match. Prefix beats
+ * substring beats scattered characters, so "/rev" ranks review-pr first.
+ */
+export function fuzzyScore(query: string, text: string): number | null {
+  const q = query.toLowerCase()
+  const s = text.toLowerCase()
+  if (!q) return 0
+  if (s.startsWith(q)) return 1000 - s.length
+  const at = s.indexOf(q)
+  if (at >= 0) return 500 - at
+  let cursor = 0
+  let gaps = 0
+  for (const ch of q) {
+    const found = s.indexOf(ch, cursor)
+    if (found < 0) return null
+    gaps += found - cursor
+    cursor = found + 1
+  }
+  return 100 - gaps
+}
+
+/** Palette order: skills, custom, plugin, builtin; then best match, then name. */
+export function filterCommands(
+  commands: SessionCommand[],
+  query: string
+): SessionCommand[] {
+  const q = query.trim().toLowerCase()
+  const scored: { command: SessionCommand; score: number }[] = []
+  for (const command of commands) {
+    const byName = fuzzyScore(q, command.name)
+    const byDescription =
+      q && command.description.toLowerCase().includes(q) ? 50 : null
+    const score = Math.max(byName ?? -Infinity, byDescription ?? -Infinity)
+    if (score === -Infinity) continue
+    scored.push({ command, score })
+  }
+  scored.sort(
+    (a, b) =>
+      COMMAND_SOURCE_ORDER[a.command.source] -
+        COMMAND_SOURCE_ORDER[b.command.source] ||
+      b.score - a.score ||
+      a.command.name.localeCompare(b.command.name)
+  )
+  return scored.map((s) => s.command)
 }
 
 export async function listHosts(): Promise<Host[]> {

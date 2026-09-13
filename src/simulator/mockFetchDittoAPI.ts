@@ -3334,11 +3334,72 @@ const handleSimulatorRequest = (
   // legacy one has no live placement (plain chat composer).
   {
     const sessionMatch = path.match(
-      /^\/api\/v5\/sessions\/([^/]+)(\/turns|\/interrupt)?(\?.*)?$/
+      /^\/api\/v5\/sessions\/([^/]+)(\/turns|\/interrupt|\/commands|\/prompts\/[^/]+\/answer)?(\?.*)?$/
     )
     if (sessionMatch) {
       const threadId = decodeURIComponent(sessionMatch[1])
       const action = sessionMatch[2]
+      const headless = threadId === "external:inference-sim-placeholder"
+      if (method === "GET" && action === "/commands") {
+        return {
+          handled: true,
+          status: 200,
+          body: {
+            mode: headless ? "headless" : "tui",
+            commands: [
+              {
+                name: "review-pr",
+                description:
+                  "Review a pull request against the repo's checklist",
+                source: "skill",
+                argsHint: "<pr-number>",
+                headless: true,
+              },
+              {
+                name: "release-notes",
+                description: "Draft release notes from merged PRs",
+                source: "skill",
+                headless: true,
+              },
+              {
+                name: "deploy-preview",
+                description: "Deploy this branch to a preview lane",
+                source: "custom",
+                argsHint: "[lane]",
+                headless: true,
+              },
+              {
+                name: "compact",
+                description: "Compact the conversation context",
+                source: "builtin",
+                argsHint: "[focus]",
+                headless: true,
+              },
+              {
+                name: "clear",
+                description: "Start a fresh conversation",
+                source: "builtin",
+                headless: true,
+              },
+              {
+                name: "model",
+                description: "Pick the model interactively",
+                source: "builtin",
+                headless: false,
+              },
+              {
+                name: "plan",
+                description: "Switch into plan mode",
+                source: "plugin",
+                headless: false,
+              },
+            ],
+          },
+        }
+      }
+      if (method === "POST" && action?.startsWith("/prompts/")) {
+        return { handled: true, status: 200, body: { status: "answered" } }
+      }
       if (method === "POST" && action === "/turns") {
         const offline = threadId.endsWith("sim-offline")
         return {
@@ -3388,6 +3449,17 @@ const handleSimulatorRequest = (
                 turnId: "sim-turn-1",
                 status: "running",
                 startedAt: simulatorTimestamp,
+              },
+              pendingPrompt: {
+                promptId: "sim-prompt-1",
+                kind: "permission",
+                text: "Allow Bash: bun run build?",
+                options: [
+                  { id: "allow", label: "Allow" },
+                  { id: "allow-session", label: "Allow for this session" },
+                  { id: "deny", label: "Deny" },
+                ],
+                default: "allow",
               },
             },
           }

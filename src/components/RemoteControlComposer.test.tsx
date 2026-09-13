@@ -10,6 +10,8 @@ const mocks = vi.hoisted(() => ({
   submitSessionTurn: vi.fn(),
   interruptSessionTurn: vi.fn(),
   continueSessionInCloud: vi.fn(),
+  getSessionCommands: vi.fn(),
+  answerSessionPrompt: vi.fn(),
   uploadFile: vi.fn(),
   touchSession: vi.fn(),
   setActiveThreadId: vi.fn(),
@@ -32,6 +34,10 @@ vi.mock("@/api/sessionControl", async (importOriginal) => {
       mocks.interruptSessionTurn(...args),
     continueSessionInCloud: (...args: unknown[]) =>
       mocks.continueSessionInCloud(...args),
+    getSessionCommands: (...args: unknown[]) =>
+      mocks.getSessionCommands(...args),
+    answerSessionPrompt: (...args: unknown[]) =>
+      mocks.answerSessionPrompt(...args),
   }
 })
 vi.mock("@/api/userContent", () => ({
@@ -109,6 +115,36 @@ describe("RemoteControlComposer", () => {
       if (typeof m === "function") (m as ReturnType<typeof vi.fn>).mockReset()
     })
     mocks.uploadFile.mockResolvedValue({ fileID: "file-1" })
+    mocks.getSessionCommands.mockResolvedValue({
+      mode: "tui",
+      commands: [
+        {
+          name: "compact",
+          description: "Compact the conversation",
+          source: "builtin",
+          headless: true,
+        },
+        {
+          name: "review-pr",
+          description: "Review a pull request",
+          source: "skill",
+          argsHint: "<pr>",
+          headless: true,
+        },
+        {
+          name: "model",
+          description: "Pick the model interactively",
+          source: "builtin",
+          headless: false,
+        },
+        {
+          name: "deploy",
+          description: "Deploy a preview",
+          source: "custom",
+          headless: true,
+        },
+      ],
+    })
   })
 
   it("shows the host strip for a local placement and posts a turn with uploaded attachments", async () => {
@@ -138,7 +174,7 @@ describe("RemoteControlComposer", () => {
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledWith(
         "external:inference-abc",
-        { text: "read notes.txt", attachmentIds: ["file-1"] }
+        { text: "read notes.txt", attachmentIds: ["file-1"], kind: "prompt" }
       )
     )
     expect(mocks.uploadFile).toHaveBeenCalledWith(file, "remote-control")
@@ -167,7 +203,7 @@ describe("RemoteControlComposer", () => {
     await waitFor(() =>
       expect(mocks.submitSessionTurn).toHaveBeenCalledWith(
         "external:inference-abc",
-        { text: "summarize", attachmentIds: [] }
+        { text: "summarize", attachmentIds: [], kind: "prompt" }
       )
     )
   })
@@ -238,5 +274,173 @@ describe("RemoteControlComposer", () => {
     fireEvent.click(screen.getByText("Upgrade"))
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("usage")
     expect(mocks.requestSettings).toHaveBeenCalled()
+  })
+
+  it("opens the palette on /, lists skills and custom first, fuzzy-filters, and disables TUI-only entries when headless", async () => {
+    renderComposer({ ...localOnline, mode: "headless" })
+    const box = input()
+    fireEvent.input(box, { target: { value: "/" } })
+    await waitFor(() =>
+      expect(screen.getByTestId("remote-control-palette")).toBeTruthy()
+    )
+    const names = () =>
+      Array.from(
+        screen
+          .getByTestId("remote-control-palette")
+          .querySelectorAll("[role=option]")
+      ).map((el) => el.getAttribute("data-testid"))
+    expect(names()).toEqual([
+      "remote-control-command-review-pr",
+      "remote-control-command-deploy",
+      "remote-control-command-compact",
+      "remote-control-command-model",
+    ])
+    const model = screen.getByTestId("remote-control-command-model")
+    expect(model.getAttribute("aria-disabled")).toBe("true")
+    expect(model.textContent).toContain("Needs the TUI")
+
+    fireEvent.input(box, { target: { value: "/rvw" } })
+    await waitFor(() =>
+      expect(names()).toEqual(["remote-control-command-review-pr"])
+    )
+
+    // A disabled entry cannot be inserted; a plain one is inserted on Enter.
+    fireEvent.input(box, { target: { value: "/mod" } })
+    await waitFor(() =>
+      expect(names()).toEqual(["remote-control-command-model"])
+    )
+    fireEvent.keyDown(box, { key: "Enter" })
+    expect(box.value).toBe("/mod")
+    expect(mocks.submitSessionTurn).not.toHaveBeenCalled()
+
+    // Description matches count too: "prev" hits "Deploy a preview".
+    fireEvent.input(box, { target: { value: "/prev" } })
+    await waitFor(() =>
+      expect(names()).toEqual(["remote-control-command-deploy"])
+    )
+
+    fireEvent.input(box, { target: { value: "/rvw" } })
+    await waitFor(() =>
+      expect(names()).toEqual(["remote-control-command-review-pr"])
+    )
+    fireEvent.keyDown(box, { key: "Enter" })
+    expect(box.value).toBe("/review-pr ")
+    expect(screen.queryByTestId("remote-control-palette")).toBeNull()
+  })
+
+  it("posts a known /command as a command turn and refuses a TUI-only one while headless", async () => {
+    mocks.submitSessionTurn.mockResolvedValue({
+      turnId: "t5",
+      status: "delivered",
+    })
+    renderComposer({ ...localOnline, mode: "headless" })
+    // The catalog must be loaded before a slash line can be recognised.
+    fireEvent.input(input(), { target: { value: "/" } })
+    await waitFor(() =>
+      expect(screen.getByTestId("remote-control-palette")).toBeTruthy()
+    )
+    fireEvent.input(input(), { target: { value: "/review-pr 42 --strict" } })
+    await waitFor(() =>
+      expect(screen.queryByTestId("remote-control-palette")).toBeNull()
+    )
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenCalledWith(
+        "external:inference-abc",
+        {
+          text: "/review-pr 42 --strict",
+          attachmentIds: [],
+          kind: "command",
+          command: { name: "review-pr", args: "42 --strict" },
+        }
+      )
+    )
+    await waitFor(() => expect(input().value).toBe(""))
+
+    fireEvent.input(input(), { target: { value: "/model sonnet" } })
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() => expect(mocks.toast.error).toHaveBeenCalled())
+    expect(mocks.submitSessionTurn).toHaveBeenCalledTimes(1)
+
+    // Unknown slash text is still a plain prompt.
+    fireEvent.input(input(), { target: { value: "/whatever now" } })
+    fireEvent.click(screen.getByTestId("remote-control-send"))
+    await waitFor(() =>
+      expect(mocks.submitSessionTurn).toHaveBeenLastCalledWith(
+        "external:inference-abc",
+        { text: "/whatever now", attachmentIds: [], kind: "prompt" }
+      )
+    )
+  })
+
+  it("renders a pending prompt card and posts the chosen option", async () => {
+    mocks.answerSessionPrompt.mockResolvedValue(undefined)
+    renderComposer({
+      ...localOnline,
+      lastTurn: { turnId: "t6", status: "running" },
+      pendingPrompt: {
+        promptId: "p1",
+        kind: "permission",
+        text: "Allow Bash: bun run build?",
+        options: [
+          { id: "allow", label: "Allow" },
+          { id: "deny", label: "Deny" },
+        ],
+        default: "allow",
+      },
+    })
+    const card = screen.getByTestId("remote-control-prompt")
+    expect(card.textContent).toContain("Allow Bash: bun run build?")
+    expect(card.textContent).toContain("Permission")
+    fireEvent.click(screen.getByTestId("remote-control-prompt-option-allow"))
+    await waitFor(() =>
+      expect(mocks.answerSessionPrompt).toHaveBeenCalledWith(
+        "external:inference-abc",
+        "p1",
+        "allow"
+      )
+    )
+    await waitFor(() =>
+      expect(screen.queryByTestId("remote-control-prompt")).toBeNull()
+    )
+  })
+
+  it("renders a free-text question and posts the typed answer", async () => {
+    mocks.answerSessionPrompt.mockResolvedValue(undefined)
+    renderComposer({
+      ...localOnline,
+      pendingPrompt: {
+        promptId: "p2",
+        kind: "question",
+        text: "Which package manager should I use?",
+      },
+    })
+    fireEvent.input(screen.getByTestId("remote-control-prompt-input"), {
+      target: { value: "bun" },
+    })
+    fireEvent.click(screen.getByTestId("remote-control-prompt-answer"))
+    await waitFor(() =>
+      expect(mocks.answerSessionPrompt).toHaveBeenCalledWith(
+        "external:inference-abc",
+        "p2",
+        "bun"
+      )
+    )
+  })
+
+  it("shows an inline notice when the last turn finished unsupported", () => {
+    renderComposer({
+      ...localOnline,
+      lastTurn: {
+        turnId: "t7",
+        status: "unsupported",
+        reason: "/model is interactive only",
+      },
+    })
+    const notice = screen.getByTestId("remote-control-unsupported")
+    expect(notice.textContent).toContain("could not run that here")
+    expect(notice.textContent).toContain("/model is interactive only")
+    fireEvent.click(screen.getByLabelText("Dismiss"))
+    expect(screen.queryByTestId("remote-control-unsupported")).toBeNull()
   })
 })

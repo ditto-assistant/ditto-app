@@ -1,11 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ErrorPaymentRequired } from "@/types/errors"
 import {
+  answerSessionPrompt,
+  CommandCatalogSchema,
+  commandUnavailable,
+  filterCommands,
+  getSessionCommands,
   getSessionControl,
   isRemoteControlTierError,
   listHosts,
+  parseCommandInput,
   placementLabel,
   RemoteControlTierError,
+  type SessionCommand,
   SessionControlSchema,
   submitSessionTurn,
 } from "./sessionControl"
@@ -107,5 +114,143 @@ describe("sessionControl API", () => {
     const hosts = await listHosts()
     expect(hosts).toHaveLength(1)
     expect(hosts[0].sessions[0].threadId).toBe("t1")
+  })
+
+  it("parses a pending prompt and an unsupported last turn", () => {
+    const parsed = SessionControlSchema.parse({
+      placement: { kind: "local", hostId: "h1" },
+      lastTurn: {
+        turnId: "t9",
+        status: "unsupported",
+        reason: "/model is interactive",
+      },
+      pendingPrompt: {
+        promptId: "p1",
+        kind: "permission",
+        text: "Allow Bash?",
+        options: [{ id: "allow", label: "Allow" }],
+        default: "allow",
+      },
+    })
+    expect(parsed.lastTurn?.status).toBe("unsupported")
+    expect(parsed.pendingPrompt?.kind).toBe("permission")
+    expect(parsed.pendingPrompt?.options?.[0].id).toBe("allow")
+  })
+
+  it("loads the command catalog with defaults and posts prompt answers", async () => {
+    mocks.fetchDittoAPI.mockResolvedValue({
+      ok: CommandCatalogSchema.parse({
+        mode: "headless",
+        commands: [{ name: "compact", source: "builtin" }],
+      }),
+    })
+    const catalog = await getSessionCommands("thread/1")
+    expect(mocks.fetchDittoAPI.mock.calls[0][0]).toBe(
+      "/api/v5/sessions/thread%2F1/commands"
+    )
+    expect(catalog.commands[0]).toMatchObject({
+      name: "compact",
+      description: "",
+      headless: true,
+    })
+
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({ status: "answered" })
+    await answerSessionPrompt("thread-1", "p 1", "allow")
+    expect(mocks.fetchDittoAPIOrThrow.mock.calls[0][0]).toBe(
+      "/api/v5/sessions/thread-1/prompts/p%201/answer"
+    )
+    expect(mocks.fetchDittoAPIOrThrow.mock.calls[0][2]).toEqual({
+      method: "POST",
+      body: { value: "allow" },
+    })
+  })
+
+  it("posts command turns with kind and command", async () => {
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      turnId: "t1",
+      status: "delivered",
+    })
+    await submitSessionTurn("thread-1", {
+      text: "/review-pr 42",
+      attachmentIds: [],
+      kind: "command",
+      command: { name: "review-pr", args: "42" },
+    })
+    expect(mocks.fetchDittoAPIOrThrow.mock.calls[0][2]).toEqual({
+      method: "POST",
+      body: {
+        text: "/review-pr 42",
+        attachmentIds: [],
+        kind: "command",
+        command: { name: "review-pr", args: "42" },
+      },
+    })
+  })
+
+  it("parses /command input", () => {
+    expect(parseCommandInput("/review-pr 42 --strict")).toEqual({
+      name: "review-pr",
+      args: "42 --strict",
+    })
+    expect(parseCommandInput("  /compact  ")).toEqual({
+      name: "compact",
+      args: "",
+    })
+    expect(parseCommandInput("compact")).toBeNull()
+    expect(parseCommandInput("/")).toBeNull()
+    expect(parseCommandInput("//nope")).toBeNull()
+  })
+
+  it("orders the palette skills and custom first, fuzzy-filters, and flags TUI-only commands when headless", () => {
+    const catalog: SessionCommand[] = [
+      {
+        name: "compact",
+        description: "Compact context",
+        source: "builtin",
+        headless: true,
+      },
+      {
+        name: "review-pr",
+        description: "Review a PR",
+        source: "skill",
+        headless: true,
+      },
+      {
+        name: "deploy",
+        description: "Deploy a preview",
+        source: "custom",
+        headless: false,
+      },
+      {
+        name: "clear",
+        description: "Fresh conversation",
+        source: "builtin",
+        headless: true,
+      },
+      {
+        name: "plan",
+        description: "Plan mode",
+        source: "plugin",
+        headless: false,
+      },
+    ]
+    expect(filterCommands(catalog, "").map((c) => c.name)).toEqual([
+      "review-pr",
+      "deploy",
+      "plan",
+      "clear",
+      "compact",
+    ])
+    expect(filterCommands(catalog, "rvw").map((c) => c.name)).toEqual([
+      "review-pr",
+    ])
+    expect(filterCommands(catalog, "c").map((c) => c.name)).toEqual([
+      "clear",
+      "compact",
+    ])
+    expect(filterCommands(catalog, "zzz")).toEqual([])
+    expect(commandUnavailable(catalog[2], "headless")).toBe(true)
+    expect(commandUnavailable(catalog[2], "tui")).toBe(false)
+    expect(commandUnavailable(catalog[1], "headless")).toBe(false)
   })
 })
