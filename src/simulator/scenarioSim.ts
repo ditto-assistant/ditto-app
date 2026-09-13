@@ -93,7 +93,7 @@ type RestResult = {
  */
 export async function handleRestViaScenarioSim(
   path: string,
-  options: { method?: string; body?: unknown }
+  options: { method?: string; body?: unknown; headers?: HeadersInit }
 ): Promise<RestResult | null> {
   const installed = installDittoScenarioSim()
   if (!installed) return null
@@ -112,12 +112,16 @@ export async function handleRestViaScenarioSim(
     typeof FormData !== "undefined" && options.body instanceof FormData
   const bodyless =
     method === "GET" || method === "HEAD" || options.body === undefined
+  // Forward the caller's headers (X-Sim-Latency / X-Sim-Fail and any
+  // header-sensitive route see the same inputs as the real client would).
+  const headers = new Headers(options.headers ?? undefined)
+  headers.set("x-sim-run", runId)
+  if (!isForm && !headers.has("content-type"))
+    headers.set("content-type", "application/json")
   const response = await sim.handle(
     new Request(url, {
       method,
-      headers: isForm
-        ? { "x-sim-run": runId }
-        : { "content-type": "application/json", "x-sim-run": runId },
+      headers,
       body: bodyless
         ? undefined
         : isForm
