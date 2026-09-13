@@ -44,6 +44,7 @@ type HarnessReport = {
     total: number
     passed: number
     failed: number
+    skipped: number
     passRate: string
   }
   results: ScenarioResult[]
@@ -5292,8 +5293,82 @@ async function main() {
               `remount with a remembered place passed through ${warmTransient.length} transient frame(s) (first at f${warmTransient[0].f}, top ${warmTransient[0].top}/${warmTransient[0].max})`
             )
           }
+          // Remembered place whose row is GONE (deleted, or beyond the loaded
+          // page), cache reset while away: the remount fetches a transcript
+          // with different ids, so the restore cannot land — cold-open
+          // behaviour, not a scroller left at 0 waiting for the next message
+          // to drag it down. Every reseed mints new row ids.
+          await page.waitForTimeout(400)
+          await parkConnectorReader(page, 0.4)
+          const orphan = await readConnector(page)
+          if (!orphan?.first) throw new Error("could not park the reader")
+          await page.evaluate(() => window.__dittoSimulator!.openThread("main"))
+          await page.waitForTimeout(600)
+          await page.evaluate(async (id) => {
+            window.__dittoSimulator!.seedConnectorThread(id, 60)
+            await window.__dittoSimulator!.resetConnectorMessages(id)
+          }, A)
+          await page.waitForTimeout(400)
+          const orphaned = await sampleConnectorPaints(page, 120, {
+            control: "openThread",
+            args: [A],
+          })
+          const orphanedLast = orphaned[orphaned.length - 1]
+          if (
+            orphanedLast.rows === 0 ||
+            orphanedLast.max - orphanedLast.top > 48
+          ) {
+            throw new Error(
+              `remount with a remembered row that no longer exists did not land on the newest message: ${orphanedLast.top}/${orphanedLast.max} (first ${orphanedLast.first})`
+            )
+          }
+          if (connectorTopFrames(orphaned).length > 0) {
+            throw new Error(
+              `remount with an orphaned anchor painted ${connectorTopFrames(orphaned).length} frame(s) at the top`
+            )
+          }
+          // The same replacement landing while the reader is mid-history (a
+          // stale transcript refetched on mount). Whether the rows collapse
+          // depends on their heights: when they do, the scroller reads 0 with
+          // no user intent behind it and the reset guard has no row to
+          // restore — it must hand the reader the newest message rather than
+          // leave them at the top of a page they never scrolled to. When they
+          // do not, the reader keeps a mid-history offset in the new rows,
+          // which is not a jump. Either way: never stranded at the top.
+          await page.waitForTimeout(400)
+          await parkConnectorReader(page, 0.4)
+          const midway = await readConnector(page)
+          if (!midway?.first) throw new Error("could not park the reader")
+          await page.evaluate(() => window.__dittoSimulator!.openThread("main"))
+          await page.waitForTimeout(600)
+          await page.evaluate(
+            (id) => window.__dittoSimulator!.seedConnectorThread(id, 45),
+            A
+          )
+          await page.waitForTimeout(400)
+          const replaced = await sampleConnectorPaints(page, 150, {
+            control: "openThread",
+            args: [A],
+          })
+          const replacedLast = replaced[replaced.length - 1]
+          if (
+            replacedLast.rows === 0 ||
+            (replacedLast.max > 200 && replacedLast.top < 50)
+          ) {
+            throw new Error(
+              `transcript replaced under a mid-history reader stranded them at the top: ${replacedLast.top}/${replacedLast.max} (first ${replacedLast.first})`
+            )
+          }
           await connectorResetBetweenScenarios(page)
-          return { cold: coldLast, parked: parked.first, warm: warmLast }
+          return {
+            cold: coldLast,
+            parked: parked.first,
+            warm: warmLast,
+            orphanedAnchor: orphan.first,
+            orphaned: orphanedLast,
+            replacedFrom: midway.first,
+            replaced: replacedLast,
+          }
         },
       },
       {
@@ -5384,6 +5459,11 @@ async function main() {
   await browser.close()
 
   const passed = results.filter((r) => r.pass).length
+  // A scenario that returns `{ skipped }` did not assert anything; it must
+  // not be read as a pass in the headline.
+  const skipped = results.filter(
+    (r) => r.pass && r.metrics !== undefined && "skipped" in r.metrics
+  ).length
   const report: HarnessReport = {
     generatedAt: new Date().toISOString(),
     simulatorUrl: process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/",
@@ -5391,6 +5471,7 @@ async function main() {
       total: results.length,
       passed,
       failed: results.length - passed,
+      skipped,
       passRate: `${((passed / results.length) * 100).toFixed(1)}%`,
     },
     results,
@@ -5404,10 +5485,16 @@ async function main() {
     console.log("==============================")
     console.log(`URL: ${report.simulatorUrl}`)
     console.log(
-      `Result: ${report.summary.passed}/${report.summary.total} passed (${report.summary.passRate})\n`
+      `Result: ${report.summary.passed}/${report.summary.total} passed (${report.summary.passRate})` +
+        (skipped > 0 ? ` — ${skipped} skipped, counted above` : "") +
+        "\n"
     )
     for (const result of results) {
-      const status = result.pass ? "PASS" : "FAIL"
+      const isSkipped =
+        result.pass &&
+        result.metrics !== undefined &&
+        "skipped" in result.metrics
+      const status = isSkipped ? "SKIP" : result.pass ? "PASS" : "FAIL"
       console.log(
         `${status} [${result.viewport}] ${result.id} (${result.durationMs}ms)`
       )

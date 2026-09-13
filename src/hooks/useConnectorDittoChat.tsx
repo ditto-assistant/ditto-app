@@ -202,6 +202,8 @@ export function useConnectorDittoChat(
     // Guarded AND untracked: `.data` only after isPending, and never as a
     // tracked read — an unguarded read would suspend the surface's boundary
     // on every cold open, and a tracked one would flip it on every refetch.
+    void sessionID()
+    void user()?.uid
     const stored = pairsQuery.isPending
       ? []
       : (untrackedQueryData(pairsQuery) ?? [])

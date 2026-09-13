@@ -63,7 +63,10 @@ import {
   reconcileConnectorReactionMessage,
 } from "@/lib/connectorReactionReconciliation"
 import { useAuth } from "@/hooks/useAuth"
-import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import {
+  untrackedQueryData,
+  useQueryCacheRevision,
+} from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const CONNECTOR_MESSAGES_PAGE_SIZE = 50
@@ -268,14 +271,22 @@ export function useConnectorSurfaceDecision(
   // ChatFeed, above every per-surface boundary, so a tracked `.data` read here
   // would register the shell's boundary and detach the whole feed on the next
   // poll. And it is read whatever the status, so rows already loaded keep the
-  // native view through a failed refetch.
-  return createMemo(() =>
-    connectorSurfaceDecision({
+  // native view through a failed refetch. The key is read here too: the
+  // helper cannot tell two threads' caches apart when one realtime event wrote
+  // both in the same millisecond.
+  const revision = useQueryCacheRevision(() =>
+    messagesQueryKey(user()?.uid, sessionID())
+  )
+  return createMemo(() => {
+    void sessionID()
+    void user()?.uid
+    void revision()
+    return connectorSurfaceDecision({
       isSuccess: query.isSuccess,
       isError: query.isError,
       messageCount: untrackedQueryData(query) ?? 0,
     })
-  )
+  })
 }
 
 export function useConnectorMessages(
@@ -315,11 +326,22 @@ export function useConnectorMessages(
   // poll, a realtime push, an invalidation — then swapped the live surface for
   // its skeleton and back within a task. Measured: the scroller went 1390 → 0
   // and the focused composer blurred, with no cleanup and no scroll event.
-  const messages = createMemo(() =>
-    query.isPending
+  // The key is read alongside it: one realtime event writes every cached
+  // thread in one loop, so A and B can share `dataUpdatedAt`, and a switch
+  // between them would otherwise not recompute this memo. The cache revision
+  // covers the other collision — an optimistic row and its reconciled
+  // replacement written to THIS entry in the same millisecond.
+  const revision = useQueryCacheRevision(() =>
+    messagesQueryKey(user()?.uid, sessionID())
+  )
+  const messages = createMemo(() => {
+    void sessionID()
+    void user()?.uid
+    void revision()
+    return query.isPending
       ? []
       : flattenConnectorPages(untrackedQueryData(query)?.pages)
-  )
+  })
 
   const decision = createMemo(() =>
     connectorSurfaceDecision({
@@ -693,11 +715,15 @@ export function useConnectorMessages(
         requestID: crypto.randomUUID(),
       })
     },
-    reactionOptions: () =>
-      untrackedQueryData(reactionOptionsQuery) ?? {
-        reactions: [],
-        customAllowed: false,
-      },
+    reactionOptions: () => {
+      void sessionID()
+      return (
+        untrackedQueryData(reactionOptionsQuery) ?? {
+          reactions: [],
+          customAllowed: false,
+        }
+      )
+    },
     edit: (messageID: string, text: string) => {
       const id = sessionID()
       const trimmed = text.trim()

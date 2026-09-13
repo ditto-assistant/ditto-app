@@ -1644,14 +1644,15 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // <Suspense> boundary, and the next connections refetch swapped the whole
   // surface out for its skeleton and back — blurring the composer and zeroing
   // the scroller — inside one task.
-  const connection = createMemo(() =>
-    connections.isPending
+  const connection = createMemo(() => {
+    void user()?.uid // the connections key
+    return connections.isPending
       ? null
       : connectionForProvider(
           untrackedQueryData(connections) ?? [],
           props.session.metadata?.provider
         )
-  )
+  })
   const composer = createMemo(() =>
     connectorComposerState({
       connectorsEnabled: connectorsEnabled(),
@@ -1775,8 +1776,28 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (Date.now() - lastUnconsentedRecoveryAt < USER_SCROLL_GRACE_MS) {
       return false
     }
-    if (!restoreConnectorScrollAnchor(el, anchor)) return false
+    if (restoreConnectorScrollAnchor(el, anchor)) {
+      lastUnconsentedRecoveryAt = Date.now()
+      return true
+    }
+    // Reset to the top, and the remembered row is not among the loaded rows:
+    // the transcript was replaced under the reader (a refetch after a resync
+    // returned different ids, or their message was deleted). There is no
+    // place to put them back; leaving them at the top of a page they never
+    // scrolled to is the strand this guard exists to prevent. Cold-open
+    // behaviour instead. Measured: a reseeded transcript collapsed the
+    // scroller to 0/4972 and the reader sat there for the whole window.
+    if (
+      el.clientHeight <= 0 ||
+      el.querySelectorAll("[data-message-id]").length === 0 ||
+      el.querySelector(`[data-message-id="${CSS.escape(anchor.messageId)}"]`)
+    ) {
+      return false
+    }
+    rememberConnectorScrollAnchor(readerKey(), null)
     lastUnconsentedRecoveryAt = Date.now()
+    setPinned(true)
+    scrollToBottom()
     return true
   }
 
@@ -1831,9 +1852,12 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       }
       if (anchorRestoreFramesLeft <= 0) {
         // The anchor row never arrived — the transcript has not paged back
-        // that far. Stop owing a restore so the reader's own scrolling is
-        // recorded again instead of being ignored forever.
+        // that far, or the message is gone. Stop owing a restore so the
+        // reader's own scrolling is recorded again, and give them the
+        // cold-open behaviour: the newest message, not a scroller left at 0
+        // (or at the previous thread's clamped position).
         anchorRestorePending = false
+        if (pinned()) scrollToBottom()
         return
       }
       anchorRestoreFramesLeft -= 1
@@ -1978,6 +2002,16 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   onCleanup(() => {
     landingToken += 1
   })
+  /** The remembered row is among the loaded rows (so a restore can succeed). */
+  const anchorRowLoaded = (): boolean => {
+    const anchor = connectorScrollAnchor(readerKey())
+    return (
+      !!anchor &&
+      !!scrollRef?.querySelector(
+        `[data-message-id="${CSS.escape(anchor.messageId)}"]`
+      )
+    )
+  }
   const land = (): void => {
     if (anchorRestorePending) {
       // Try now: the rows are in the DOM. A container that is not laid out
@@ -1987,8 +2021,13 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         anchorRestorePending = false
         return
       }
-      scheduleAnchorRestore()
-      return
+      if (!scrollRef || scrollRef.clientHeight <= 0 || anchorRowLoaded()) {
+        scheduleAnchorRestore()
+        return
+      }
+      // Laid out, rows present, remembered row not among them: it is beyond
+      // the loaded page or was deleted. Cold-open behaviour, right now.
+      anchorRestorePending = false
     }
     if (!pinned()) return
     scrollToBottom()
@@ -2224,6 +2263,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const mentionMatches = createMemo(() => {
     const active = activeMention()
     if (!active) return []
+    void props.session.id // the participants key
     const people = participants.isSuccess
       ? (untrackedQueryData(participants) ?? [])
       : []
