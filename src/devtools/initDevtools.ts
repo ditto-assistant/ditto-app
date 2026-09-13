@@ -1,0 +1,62 @@
+/**
+ * Dev/simulator-only devtools bootstrap: solid-pulse runtime + panel (with a
+ * TanStack Query devtools tab), the Solid Query adapter, the in-page scenario
+ * simulator and the `ditto.*` command mirror. Never part of production
+ * builds: callers import this module behind `import.meta.env.DEV` /
+ * `VITE_SIMULATOR_DEVTOOLS` guards that Vite constant-folds away.
+ *
+ * Bridge: under the Vite dev server the solid-pulse plugin already created the
+ * runtime and mounted the bridge at /__pulse. In a built simulator there is no
+ * dev server, so the runtime dials a standalone bridge (`bunx solid-pulse
+ * bridge`, ws://127.0.0.1:4567) and keeps retrying quietly if none is running;
+ * `window.__SOLID_PULSE__.run(...)` works regardless.
+ */
+
+import { getPulse, initPulse, type Pulse } from "@omniaura/solid-pulse"
+import { mountPanel } from "@omniaura/solid-pulse/panel"
+import { render } from "solid-js/web"
+import { SolidQueryDevtoolsPanel } from "@tanstack/solid-query-devtools"
+import { queryClient } from "@/lib/queryClient"
+import setup from "./pulse-setup"
+import { installDittoScenarioSim } from "./simulatorSim"
+
+declare global {
+  interface Window {
+    __SOLID_PULSE_PANEL__?: ReturnType<typeof mountPanel>
+  }
+}
+
+export function installDevtools(): Pulse | null {
+  if (typeof window === "undefined") return null
+  // The in-page simulator patches fetch/WebSocket; install it BEFORE pulse so
+  // pulse wraps it and still sees the app's calls (they cooperate either way).
+  if (import.meta.env.VITE_SIMULATOR) installDittoScenarioSim()
+  const pulse =
+    getPulse() ??
+    initPulse({
+      bridge: import.meta.env.DEV ? true : "ws://127.0.0.1:4567/__pulse/ws",
+      banner: true,
+    })
+  if (!pulse.controller.has("inspect.queries")) setup(pulse)
+  if (!window.__SOLID_PULSE_PANEL__) {
+    window.__SOLID_PULSE_PANEL__ = mountPanel(pulse, {
+      position: "bottom-left",
+      tabs: [
+        {
+          id: "tanstack",
+          title: "TanStack",
+          mount(el) {
+            el.style.minHeight = "260px"
+            return render(
+              () => SolidQueryDevtoolsPanel({ client: queryClient }),
+              el
+            )
+          },
+        },
+      ],
+    })
+  }
+  return pulse
+}
+
+export const devtools = installDevtools()

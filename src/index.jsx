@@ -1,6 +1,14 @@
 // Early Firebase initialization - must be first to ensure auth state is ready ASAP
 import "./lib/firebase"
 
+// Dev/simulator devtools (solid-pulse panel + bridge, Solid Query adapter,
+// scenario simulator, `ditto.*` command mirror). Awaited so Solid's dev hooks
+// see the very first mounts. Both conditions are build-time constants, so
+// production builds drop this branch and never emit the chunk.
+if (import.meta.env.DEV || import.meta.env.VITE_SIMULATOR_DEVTOOLS === "true") {
+  await import("./devtools/initDevtools")
+}
+
 import { render } from "solid-js/web"
 import "./styles/global.css"
 import App from "./App"
