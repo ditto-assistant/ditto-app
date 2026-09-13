@@ -7,7 +7,7 @@ import { z } from "zod"
  * recorded with its anchor (the newest pair that was folded), so the client
  * can place a marker where the fold happened and browse the summaries.
  *
- * - `GET /api/v5/threads/{id}/compactions` — history, newest first (a thread
+ * - `GET /api/v5/threads/{id}/compactions?kg=${encodeURIComponent(kgID)}` — history, newest first (a thread
  *   compacted before the history table existed yields one synthesized entry).
  * - the `compaction.status` frame on the `user:<uid>` chat-socket topic, whose
  *   `data` is `CompactionStatusPayloadSchema` (pending → running → completed |
@@ -120,12 +120,12 @@ export function compactionEntryTimestamp(entry: ThreadCompactionEntry): number {
 }
 
 /**
- * Cache key PREFIX for a thread's compaction history. `useDittoQuery` appends
- * the signed-in uid, so module-level writers must use prefix matching
+ * Versioned graph/thread key excludes previously persisted unscoped history. `useDittoQuery` appends
+ * the signed-in uid; socket writers append that uid and match exactly
  * (`setQueriesData` / `invalidateQueries`).
  */
-export const threadCompactionsKey = (threadId: string) =>
-  ["threadCompactions", threadId] as const
+export const threadCompactionsKey = (threadId: string, kgID = "") =>
+  ["threadCompactions", "scope-v2", kgID, threadId] as const
 
-export const threadCompactionsUrl = (threadId: string) =>
-  `/api/v5/threads/${encodeURIComponent(threadId)}/compactions`
+export const threadCompactionsUrl = (threadId: string, kgID = "") =>
+  `/api/v5/threads/${encodeURIComponent(threadId)}/compactions?kg=${encodeURIComponent(kgID)}`
