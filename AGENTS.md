@@ -119,8 +119,10 @@ API-key inference traffic (Claude Code `ANTHROPIC_BASE_URL`, Codex
 `model_providers.ditto.base_url`, OpenAI SDK `base_url`) targets
 `https://router.heyditto.ai`, a DNS-only hostname that bypasses Cloudflare's
 125s proxy read timeout; `https://inference.heyditto.ai` is served as a
-compatibility alias. `api.heyditto.ai` keeps serving the app API and MCP. The
-app never hardcodes the production host on a loaded page: the base URL comes
+compatibility alias. `api.heyditto.ai` keeps serving the app API and MCP;
+inference there still works but is legacy-compatible only (the `translate.yml`
+workflow still uses it). The app never hardcodes the production host on a
+loaded page: the base URL comes
 from the `baseUrl` field of `GET /api/v5/inference/endpoints`, and `pr-N`
 previews keep returning their proxied `pr-N-api.heyditto.ai` host. The only
 client-side fallback is `INFERENCE_BASE_URL_FALLBACK` in
