@@ -7,7 +7,7 @@ import {
 import { queryClient } from "@/lib/queryClient"
 import {
   COMPACTION_LIVE_TERMINAL_TTL_MS,
-  handleCompactionStatusEvent,
+  handleCompactionStatusEvent as handleEvent,
   liveCompactionByThread,
   resetLiveCompactionForTests,
 } from "./useThreadCompaction"
@@ -27,6 +27,8 @@ function frame(partial: Record<string, unknown>) {
 }
 
 const uid = "u1"
+const handleCompactionStatusEvent = (event: ReturnType<typeof frame>) =>
+  handleEvent(event, uid)
 const cacheKey = [...threadCompactionsKey("main"), uid]
 const state = {
   currentObjective: "Plan the trip",
@@ -53,7 +55,9 @@ describe("handleCompactionStatusEvent", () => {
         data: { sessionID: "main", status: "pending", rawBufferCount: 12 },
       })
     )
-    expect(liveCompactionByThread().main).toMatchObject({
+    expect(
+      liveCompactionByThread()[JSON.stringify([uid, "", "main"])]
+    ).toMatchObject({
       status: "pending",
       pairs: 12,
     })
@@ -64,9 +68,13 @@ describe("handleCompactionStatusEvent", () => {
         data: { sessionID: "main", status: "running", rawBufferCount: 12 },
       })
     )
-    expect(liveCompactionByThread().main.status).toBe("running")
+    expect(
+      liveCompactionByThread()[JSON.stringify([uid, "", "main"])].status
+    ).toBe("running")
     vi.advanceTimersByTime(COMPACTION_LIVE_TERMINAL_TTL_MS * 2)
-    expect(liveCompactionByThread().main.status).toBe("running")
+    expect(
+      liveCompactionByThread()[JSON.stringify([uid, "", "main"])].status
+    ).toBe("running")
   })
 
   it("keeps a turn-scope pass on the live indicator and out of the history cache", () => {
@@ -87,7 +95,9 @@ describe("handleCompactionStatusEvent", () => {
         },
       })
     )
-    expect(liveCompactionByThread().main).toMatchObject({
+    expect(
+      liveCompactionByThread()[JSON.stringify([uid, "", "main"])]
+    ).toMatchObject({
       status: "running",
       scope: "turn",
       pairs: 4,
@@ -106,7 +116,9 @@ describe("handleCompactionStatusEvent", () => {
         },
       })
     )
-    expect(liveCompactionByThread().main).toMatchObject({
+    expect(
+      liveCompactionByThread()[JSON.stringify([uid, "", "main"])]
+    ).toMatchObject({
       status: "completed",
       scope: "turn",
     })
@@ -115,14 +127,18 @@ describe("handleCompactionStatusEvent", () => {
       queryClient.getQueryData<ThreadCompactions>(cacheKey)?.items
     ).toEqual([])
     vi.advanceTimersByTime(COMPACTION_LIVE_TERMINAL_TTL_MS + 1)
-    expect(liveCompactionByThread().main).toBeUndefined()
+    expect(
+      liveCompactionByThread()[JSON.stringify([uid, "", "main"])]
+    ).toBeUndefined()
   })
 
   it("falls back to the envelope thread id and status when data is absent", () => {
     handleCompactionStatusEvent(
       frame({ status: "pending", threadID: "thread-9", agentID: "thread-9" })
     )
-    expect(liveCompactionByThread()["thread-9"]).toMatchObject({
+    expect(
+      liveCompactionByThread()[JSON.stringify([uid, "", "thread-9"])]
+    ).toMatchObject({
       status: "pending",
       pairs: 0,
     })
@@ -171,7 +187,9 @@ describe("handleCompactionStatusEvent", () => {
         },
       })
     )
-    expect(liveCompactionByThread().main).toMatchObject({
+    expect(
+      liveCompactionByThread()[JSON.stringify([uid, "", "main"])]
+    ).toMatchObject({
       status: "completed",
       pairs: 12,
     })
@@ -202,7 +220,9 @@ describe("handleCompactionStatusEvent", () => {
     ).toBe(2)
 
     vi.advanceTimersByTime(COMPACTION_LIVE_TERMINAL_TTL_MS + 10)
-    expect(liveCompactionByThread().main).toBeUndefined()
+    expect(
+      liveCompactionByThread()[JSON.stringify([uid, "", "main"])]
+    ).toBeUndefined()
   })
 
   it("leaves the history alone on failure", () => {
@@ -229,7 +249,9 @@ describe("handleCompactionStatusEvent", () => {
     expect(
       queryClient.getQueryData<ThreadCompactions>(cacheKey)?.items.length
     ).toBe(1)
-    expect(liveCompactionByThread().main.status).toBe("failed")
+    expect(
+      liveCompactionByThread()[JSON.stringify([uid, "", "main"])].status
+    ).toBe("failed")
   })
 
   it("keeps a newer pass alive when an older terminal timer fires", () => {
@@ -249,6 +271,75 @@ describe("handleCompactionStatusEvent", () => {
       })
     )
     vi.advanceTimersByTime(200)
-    expect(liveCompactionByThread().main.status).toBe("pending")
+    expect(
+      liveCompactionByThread()[JSON.stringify([uid, "", "main"])].status
+    ).toBe("pending")
+  })
+})
+
+describe("compaction scope isolation", () => {
+  beforeEach(() => {
+    queryClient.clear()
+    resetLiveCompactionForTests()
+  })
+  afterEach(() => resetLiveCompactionForTests())
+  it("updates only the socket account, graph and thread, including replay", () => {
+    const scopes = ["u1", "u2"].flatMap((user) =>
+      ["", "org-a", "org-b"].flatMap((kg) =>
+        [
+          "main",
+          "agent-a-main",
+          "agent-a-thread",
+          "agent-b-main",
+          "agent-b-thread",
+        ].map((thread) => ({ user, kg, thread }))
+      )
+    )
+    for (const x of scopes)
+      queryClient.setQueryData(
+        [...threadCompactionsKey(x.thread, x.kg), x.user],
+        { threadID: x.thread, items: [] }
+      )
+    const event = frame({
+      graphID: "org-a",
+      threadID: "agent-a-thread",
+      status: "completed",
+      data: {
+        sessionID: "agent-a-thread",
+        status: "completed",
+        compactionID: 42,
+        compactedState: state,
+      },
+    })
+    handleEvent(event, "u1")
+    handleEvent(event, "u1")
+    for (const x of scopes) {
+      const expected =
+        x.user === "u1" && x.kg === "org-a" && x.thread === "agent-a-thread"
+      expect(
+        queryClient.getQueryData<ThreadCompactions>([
+          ...threadCompactionsKey(x.thread, x.kg),
+          x.user,
+        ])?.items.length
+      ).toBe(expected ? 1 : 0)
+    }
+    expect(Object.keys(liveCompactionByThread())).toEqual([
+      JSON.stringify(["u1", "org-a", "agent-a-thread"]),
+    ])
+  })
+  it("drops an old account socket event and never invents a durable zero-id marker", () => {
+    queryClient.setQueryData(cacheKey, { threadID: "main", items: [] })
+    const event = frame({
+      threadID: "main",
+      status: "completed",
+      data: { compactedState: state },
+    })
+    handleEvent(event, "u2")
+    expect(liveCompactionByThread()).toEqual({})
+    handleEvent(event, "u1")
+    handleEvent(event, "u1")
+    expect(
+      queryClient.getQueryData<ThreadCompactions>(cacheKey)?.items
+    ).toEqual([])
   })
 })

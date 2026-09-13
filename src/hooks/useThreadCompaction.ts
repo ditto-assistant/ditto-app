@@ -1,4 +1,6 @@
-import { type Accessor, createSignal } from "solid-js"
+import { useAuth } from "@/hooks/useAuth"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { type Accessor, createSignal, untrack } from "solid-js"
 import type { ChatSocketEvent } from "@/api/chatSocket"
 import {
   type CompactionLiveStatus,
@@ -72,8 +74,8 @@ function scheduleClear(threadId: string, at: number) {
   )
 }
 
-/** Test/reset hook — drops all live entries and timers. */
-export function resetLiveCompactionForTests() {
+/** Drop transient progress when the authenticated socket changes. */
+export function resetLiveCompaction() {
   for (const timer of clearTimers.values()) clearTimeout(timer)
   clearTimers.clear()
   setLiveByThread({})
@@ -88,7 +90,15 @@ export function resetLiveCompactionForTests() {
  *   cache (wrapped in the chat-scroll capture/restore because a marker mounts
  *   in the feed) and reconciles with the server.
  */
-export function handleCompactionStatusEvent(event: ChatSocketEvent) {
+export function handleCompactionStatusEvent(
+  event: ChatSocketEvent,
+  userID: string
+) {
+  if (
+    !userID ||
+    (event.topic.startsWith("user:") && event.topic !== "user:" + userID)
+  )
+    return
   const parsed = CompactionStatusPayloadSchema.safeParse(event.data ?? {})
   const payload = parsed.success ? parsed.data : null
   const threadId = payload?.sessionID || event.threadID || event.agentID
@@ -99,6 +109,9 @@ export function handleCompactionStatusEvent(event: ChatSocketEvent) {
     }
     return
   }
+  const kgID = event.graphID || ""
+  const liveKey = JSON.stringify([userID, kgID, threadId])
+  const cacheKey = [...threadCompactionsKey(threadId, kgID), userID]
   const at = Date.now()
   const scope: CompactionScope = payload?.scope ?? "thread"
   const pairs =
@@ -107,18 +120,22 @@ export function handleCompactionStatusEvent(event: ChatSocketEvent) {
       : (payload?.rawBufferCount ?? 0)
   setLiveByThread((prev) => ({
     ...prev,
-    [threadId]: { status, scope, pairs, at },
+    [liveKey]: { status, scope, pairs, at },
   }))
 
   const terminal =
     status === "completed" || status === "skipped" || status === "failed"
-  if (terminal) scheduleClear(threadId, at)
+  if (terminal) scheduleClear(liveKey, at)
 
   // A turn-scope pass changes nothing durable: no history entry, no marker,
   // no refetch. The indicator above is the whole story.
   if (scope === "turn") return
 
-  if (status === "completed" && hasCompactedContent(payload?.compactedState)) {
+  if (
+    status === "completed" &&
+    (payload?.compactionID ?? 0) > 0 &&
+    hasCompactedContent(payload?.compactedState)
+  ) {
     const entry: ThreadCompactionEntry = {
       id: payload?.compactionID ?? 0,
       createdAt: payload?.lastCompactedAt ?? new Date(at).toISOString(),
@@ -129,7 +146,7 @@ export function handleCompactionStatusEvent(event: ChatSocketEvent) {
     }
     const snapshot = captureChatScrollState()
     queryClient.setQueriesData<ThreadCompactions>(
-      { queryKey: threadCompactionsKey(threadId) },
+      { queryKey: cacheKey, exact: true },
       (old) => {
         const items = (old?.items ?? []).filter(
           (item) => entry.id === 0 || item.id !== entry.id
@@ -141,7 +158,8 @@ export function handleCompactionStatusEvent(event: ChatSocketEvent) {
   }
   if (terminal) {
     void queryClient.invalidateQueries({
-      queryKey: threadCompactionsKey(threadId),
+      queryKey: cacheKey,
+      exact: true,
     })
   }
 }
@@ -152,23 +170,38 @@ export function handleCompactionStatusEvent(event: ChatSocketEvent) {
  * boundary.
  */
 export function useThreadCompactions(threadId: Accessor<string>) {
+  const auth = useAuth()
+  const graph = useActiveGraphState()
   const query = useDittoQuery({
-    queryKey: () => [...threadCompactionsKey(threadId())],
-    url: () => threadCompactionsUrl(threadId()),
+    queryKey: () => [...threadCompactionsKey(threadId(), graph().kgID)],
+    url: () => threadCompactionsUrl(threadId(), graph().kgID),
     schema: ThreadCompactionsSchema,
-    enabled: () => threadId().length > 0,
+    enabled: () => graph().ready && threadId().length > 0,
     staleTime: 60_000,
     retry: 1,
   })
 
-  const entries = (): ThreadCompactionEntry[] =>
-    query.isPending
+  const entries = (): ThreadCompactionEntry[] => {
+    threadId()
+    void graph().kgID
+    void auth.user()?.uid
+    void query.dataUpdatedAt
+    void query.fetchStatus
+    return !graph().ready || query.isPending
       ? []
-      : (query.data?.items ?? []).filter((item) =>
+      : (untrack(() => query.data)?.items ?? []).filter((item) =>
           hasCompactedContent(item.compactedState)
         )
+  }
   const latest = (): ThreadCompactionEntry | null => entries()[0] ?? null
-  const live = (): LiveCompaction | null => liveByThread()[threadId()] ?? null
+  const live = (): LiveCompaction | null =>
+    graph().ready
+      ? (liveByThread()[
+          JSON.stringify([auth.user()?.uid ?? "", graph().kgID, threadId()])
+        ] ?? null)
+      : null
 
   return { entries, latest, live }
 }
+
+export const resetLiveCompactionForTests = resetLiveCompaction
