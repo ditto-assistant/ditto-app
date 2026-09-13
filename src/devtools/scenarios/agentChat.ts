@@ -169,6 +169,10 @@ function agentChatStreams(timing: Timing) {
                 socket.send({
                   type: "resume.miss",
                   streamID,
+                  topic:
+                    [...socket.subscriptions.keys()].find((t) =>
+                      t.startsWith("thread:")
+                    ) ?? "",
                   threadID: String(r.threadID ?? ""),
                   graphID: String(r.graphID ?? ""),
                 })
@@ -234,7 +238,7 @@ function reply(
         turnID,
         threadID,
         graphID: "",
-        seq: 0,
+        seq: 1,
       })
       if (timing.failStream) {
         ctx.clock.after(
@@ -246,7 +250,7 @@ function reply(
               turnID,
               threadID,
               graphID: "",
-              seq: 1,
+              seq: 2,
               error: "simulated upstream failure",
               retryable: true,
             }),
@@ -264,7 +268,7 @@ function reply(
               turnID,
               threadID,
               graphID: "",
-              seq: i + 1,
+              seq: i + 2,
               content: (i ? " " : "") + word,
             })
             if (timing.dropAfterChunk && i + 1 === timing.dropAfterChunk) {
@@ -291,7 +295,7 @@ function reply(
             turnID,
             threadID,
             graphID: "",
-            seq: words.length + 1,
+            seq: words.length + 2,
             messageID,
           })
           ctx.streams.publish(topic, {
