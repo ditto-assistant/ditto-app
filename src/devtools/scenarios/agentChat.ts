@@ -59,7 +59,11 @@ function agentChatStreams(timing: Timing) {
       onOpen(ctx, socket) {
         const uid = SIMULATOR_USER_ID
         socket.meta.uid = uid
-        socket.send({ type: "ready", protocolVersion: 1, capabilities: [] })
+        socket.send({
+          type: "ready",
+          protocolVersion: 1,
+          capabilities: [CHAT_COMMAND_CAPABILITY],
+        })
         // The server auto-subscribes the personal topic; honour the resume cursor from the URL.
         const since = ctx.query.get("sinceEventID")
         const r = socket.subscribe(userTopic(uid), { since: since || null })
@@ -181,14 +185,76 @@ function agentChatStreams(timing: Timing) {
             }
             return
           }
-          case "command":
+          case "command": {
+            // v5 command protocol: the composer sends turn.submit here when the
+            // server advertises chat_commands_v2; the ack must satisfy
+            // ChatCommandResultSchema (turnID, messageID, embedded message event).
+            const commandID = String(frame.commandID ?? "")
+            const name = String(frame.name ?? "")
+            const target =
+              (frame.target as
+                | { threadID?: string; graphID?: string }
+                | undefined) ?? {}
+            const payload =
+              (frame.payload as Record<string, unknown> | undefined) ?? {}
+            if (name !== "turn.submit") {
+              socket.send({
+                type: "command.nack",
+                commandID,
+                error: `command ${name} is not simulated`,
+                code: "unsupported",
+                retryable: false,
+              })
+              return
+            }
+            const threadID = String(target.threadID ?? "main")
+            const topic = threadTopic(SIMULATOR_USER_ID, threadID)
+            if (!socket.subscriptions.has(topic))
+              socket.subscribe(topic, { since: null })
+            const messageID = ctx.rng.id("msg")
+            const turnID = ctx.rng.id("turn")
+            const message = {
+              type: "message",
+              id: messageID,
+              messageID,
+              turnID,
+              clientMessageID: String(payload.clientMessageID ?? ""),
+              threadID,
+              graphID: String(target.graphID ?? ""),
+              role: "user",
+              status: "queued",
+              content: String(payload.content ?? ""),
+              metadata:
+                (payload.metadata as Record<string, unknown> | undefined) ??
+                null,
+              createdAt: ctx.clock.iso(),
+            }
+            const published = ctx.streams.publish(topic, message)
             socket.send({
-              type: "command.nack",
-              commandID: String(frame.commandID ?? ""),
-              error: "commands are not simulated",
-              code: "unsupported",
+              type: "command.ack",
+              commandID,
+              topic,
+              threadID,
+              data: {
+                turnID,
+                messageID,
+                disposition: "queued",
+                revision: 1,
+                queuePosition: 0,
+                message: { ...message, topic, eventID: published.eventID },
+              },
             })
+            reply(
+              ctx,
+              socket,
+              topic,
+              threadID,
+              String(payload.content ?? ""),
+              timing,
+              turnID
+            )
             return
+          }
           default:
             socket.send({
               type: "error",
@@ -217,10 +283,11 @@ function reply(
   topic: string,
   threadID: string,
   prompt: string,
-  timing: Timing
+  timing: Timing,
+  turnIDOverride?: string
 ) {
   const streamID = ctx.rng.id("stream")
-  const turnID = ctx.rng.id("turn")
+  const turnID = turnIDOverride ?? ctx.rng.id("turn")
   const words = [
     ...REPLY_WORDS,
     ...prompt
