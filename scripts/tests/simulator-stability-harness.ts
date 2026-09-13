@@ -2424,13 +2424,46 @@ async function runExpandedEndpointTracesResetStability(page: Page) {
     const roots = [element, session, trace]
     const removals: number[] = [],
       scrolls = [element.scrollTop]
+    // Keep the evidence the sibling endpoint scenario records: which node was
+    // detached, from where, and which observed queries were pending or in
+    // error at that moment, so a CI-only remount names its suspending query.
+    const removalEvents: Array<Record<string, unknown>> = []
+    const describe = (node: Node) =>
+      node instanceof HTMLElement
+        ? { tag: node.tagName, id: node.id, className: node.className }
+        : { nodeType: node.nodeType }
     const observer = new MutationObserver((mutations) =>
       mutations.forEach((mutation) =>
-        mutation.removedNodes.forEach((node) =>
+        mutation.removedNodes.forEach((node) => {
+          let hit = false
           roots.forEach((root, index) => {
-            if (node === root || node.contains(root)) removals.push(index)
+            if (node === root || node.contains(root)) {
+              removals.push(index)
+              hit = true
+            }
           })
-        )
+          if (hit)
+            removalEvents.push({
+              removedNode: describe(node),
+              parent: describe(mutation.target),
+              skeleton: !!document.querySelector(
+                '[role="status"][aria-label="Loading settings"]'
+              ),
+              queryStates: window.__dittoSimulator
+                ?.queryStates()
+                .filter(
+                  (query) =>
+                    query.observerCount > 0 &&
+                    (query.status === "pending" || query.status === "error")
+                )
+                .map((query) => ({
+                  queryKey: query.queryKey,
+                  status: query.status,
+                  fetchStatus: query.fetchStatus,
+                  hasData: query.hasData,
+                })),
+            })
+        })
       )
     )
     observer.observe(document.body, { childList: true, subtree: true })
@@ -2443,6 +2476,7 @@ async function runExpandedEndpointTracesResetStability(page: Page) {
         focus: document.activeElement === trace,
         connected: roots.every((root) => root.isConnected),
         removals: [...removals],
+        removalEvents: [...removalEvents],
         scrolls: [...scrolls],
       }),
       dispose: () => observer.disconnect(),
