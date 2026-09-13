@@ -26,6 +26,26 @@ declare global {
   }
 }
 
+/**
+ * Built simulators have no dev server, so a bridge exists only if someone
+ * started `bunx solid-pulse bridge`. Dialing one that is not there floods the
+ * console with ERR_CONNECTION_REFUSED (the scroll harness fails on console
+ * errors), so the bridge is opt-in: `?pulseBridge=ws://127.0.0.1:4567/__pulse/ws`
+ * or localStorage["solid-pulse:bridge"]. Without it the panel, Alt+Shift+P and
+ * window.__SOLID_PULSE__.run(...) (agent-browser eval) still work.
+ */
+function bridgeUrlFromOptIn(): string | false {
+  try {
+    const fromQuery = new URLSearchParams(window.location.search).get(
+      "pulseBridge"
+    )
+    if (fromQuery) return fromQuery
+    return window.localStorage?.getItem("solid-pulse:bridge") || false
+  } catch {
+    return false
+  }
+}
+
 export function installDevtools(): Pulse | null {
   if (typeof window === "undefined") return null
   // The in-page simulator patches fetch/WebSocket; install it BEFORE pulse so
@@ -34,7 +54,7 @@ export function installDevtools(): Pulse | null {
   const pulse =
     getPulse() ??
     initPulse({
-      bridge: import.meta.env.DEV ? true : "ws://127.0.0.1:4567/__pulse/ws",
+      bridge: import.meta.env.DEV ? true : bridgeUrlFromOptIn(),
       banner: true,
     })
   if (!pulse.controller.has("inspect.queries")) setup(pulse)
