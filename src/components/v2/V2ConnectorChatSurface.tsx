@@ -62,9 +62,11 @@ import {
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
 import { useComposerCamera } from "@/components/composer/useComposerCamera"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { hasRestorableMeta } from "@/lib/composerDrafts"
 import {
   captureConnectorScrollAnchor,
+  connectorReaderKey,
   connectorScrollAnchor,
   rememberConnectorScrollAnchor,
   restoreConnectorScrollAnchor,
@@ -76,6 +78,7 @@ import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
+import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -1242,6 +1245,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   props
 ) => {
   const t = useT()
+  const { user, accountScopedStateVersion } = useAuth()
+  /** Where THIS account's place in THIS thread is remembered. */
+  const readerKey = () =>
+    connectorReaderKey({
+      accountVersion: accountScopedStateVersion(),
+      uid: user()?.uid ?? "",
+      sessionID: props.session.id,
+    })
   const platform = () =>
     connectorPlatformForProvider(props.session.metadata?.provider)
   const chatLabel = () =>
@@ -1475,7 +1486,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     setThreadRetry(null)
     setDiscordPermissionError(false)
     setRestoredAttachments([])
-    anchorRestorePending = connectorScrollAnchor(id) !== undefined
     if (fieldRef) fieldRef.style.height = ""
   }
 
@@ -1630,14 +1640,19 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const connections = useConnectorConnections()
   useConnectorAutoSync(() => props.session)
 
-  const connection = createMemo(() =>
-    connections.isPending
+  // `.data` read untracked: a tracked read here registered this surface's
+  // <Suspense> boundary, and the next connections refetch swapped the whole
+  // surface out for its skeleton and back — blurring the composer and zeroing
+  // the scroller — inside one task.
+  const connection = createMemo(() => {
+    void user()?.uid // the connections key
+    return connections.isPending
       ? null
       : connectionForProvider(
-          connections.data ?? [],
+          untrackedQueryData(connections) ?? [],
           props.session.metadata?.provider
         )
-  )
+  })
   const composer = createMemo(() =>
     connectorComposerState({
       connectorsEnabled: connectorsEnabled(),
@@ -1754,15 +1769,35 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (el.scrollTop > TOP_RESET_TOLERANCE_PX) return false
     if (Date.now() - lastUserScrollIntentAt <= USER_SCROLL_GRACE_MS)
       return false
-    const anchor = connectorScrollAnchor(props.session.id)
+    const anchor = connectorScrollAnchor(readerKey())
     if (!anchor) return false
     // One recovery per burst: a reset that repeats every frame must not turn
     // into a fight that never settles.
     if (Date.now() - lastUnconsentedRecoveryAt < USER_SCROLL_GRACE_MS) {
       return false
     }
-    if (!restoreConnectorScrollAnchor(el, anchor)) return false
+    if (restoreConnectorScrollAnchor(el, anchor)) {
+      lastUnconsentedRecoveryAt = Date.now()
+      return true
+    }
+    // Reset to the top, and the remembered row is not among the loaded rows:
+    // the transcript was replaced under the reader (a refetch after a resync
+    // returned different ids, or their message was deleted). There is no
+    // place to put them back; leaving them at the top of a page they never
+    // scrolled to is the strand this guard exists to prevent. Cold-open
+    // behaviour instead. Measured: a reseeded transcript collapsed the
+    // scroller to 0/4972 and the reader sat there for the whole window.
+    if (
+      el.clientHeight <= 0 ||
+      el.querySelectorAll("[data-message-id]").length === 0 ||
+      el.querySelector(`[data-message-id="${CSS.escape(anchor.messageId)}"]`)
+    ) {
+      return false
+    }
+    rememberConnectorScrollAnchor(readerKey(), null)
     lastUnconsentedRecoveryAt = Date.now()
+    setPinned(true)
+    scrollToBottom()
     return true
   }
 
@@ -1782,13 +1817,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     // the automatic bottoming had already cleared it.
     if (anchorRestorePending) return
     rememberConnectorScrollAnchor(
-      props.session.id,
+      readerKey(),
       captureConnectorScrollAnchor(scrollRef, PIN_THRESHOLD_PX)
     )
   }
 
-  let anchorRestorePending =
-    connectorScrollAnchor(props.session.id) !== undefined
+  // Owed while a remembered place has not been put back yet. Set by the
+  // landing effect below, for the mounted thread and again on every switch.
+  let anchorRestorePending = false
   let anchorRestoreFramesLeft = 0
   let anchorRestoreScheduled = false
 
@@ -1816,9 +1852,12 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       }
       if (anchorRestoreFramesLeft <= 0) {
         // The anchor row never arrived — the transcript has not paged back
-        // that far. Stop owing a restore so the reader's own scrolling is
-        // recorded again instead of being ignored forever.
+        // that far, or the message is gone. Stop owing a restore so the
+        // reader's own scrolling is recorded again, and give them the
+        // cold-open behaviour: the newest message, not a scroller left at 0
+        // (or at the previous thread's clamped position).
         anchorRestorePending = false
+        if (pinned()) scrollToBottom()
         return
       }
       anchorRestoreFramesLeft -= 1
@@ -1835,7 +1874,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    */
   const restoreReaderAnchor = (): boolean => {
     if (!scrollRef) return false
-    const anchor = connectorScrollAnchor(props.session.id)
+    const anchor = connectorScrollAnchor(readerKey())
     if (!anchor) return false
     if (!restoreConnectorScrollAnchor(scrollRef, anchor)) return false
     setPinned(isAtBottom(scrollRef))
@@ -1893,17 +1932,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   onCleanup(cancelTyping)
 
   onMount(() => {
-    // A reader who was part-way up this conversation goes back there; a
-    // first-time or caught-up reader lands on the newest message. Restoring
-    // BEFORE the observer below is installed is what stops the restore from
-    // being immediately overwritten by the cold-open follow.
-    // Land on the newest message first, so a reader with no remembered place
-    // (or one whose anchor has scrolled out of the loaded history) gets the
-    // cold-open behaviour. The bounded restore below moves them back if we do
-    // know where they were.
-    scrollToBottom()
-    scheduleAnchorRestore()
-
+    // Where the reader lands — newest message, or their remembered place — is
+    // decided by the landing effect below, before the frame with the rows
+    // paints. This only installs the listeners.
     if (!scrollRef) return
 
     // Note the reader's own scroll gestures, so an unconsented reset can be
@@ -1936,46 +1967,113 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     onCleanup(() => observer.disconnect())
   })
 
-  // A remount arrives with an empty transcript and fills in a frame or two
-  // later, so the anchor row often does not exist yet at mount. Retry once the
-  // rows are actually there — bounded to the first successful restore, and
-  // only while the reader is not pinned, so it never fights the stream.
-  createEffect(
-    on(
-      () => items().length,
-      (count) => {
-        if (count > 0) scheduleAnchorRestore()
-      }
+  /**
+   * Puts the reader where they belong, BEFORE the frame paints.
+   *
+   * Runs for the mounted thread, on every thread switch, whenever the row
+   * count changes (a new message, an older page, a remount filling in) and
+   * along the streaming private response. One effect, keyed on the thread as
+   * well as the rows, for three measured reasons:
+   *
+   * 1. A cached thread switch does NOT recreate this surface, so the previous
+   *    thread's `pinned` flag and scrollTop were simply inherited: parked at
+   *    the top of A, opening B showed B at the top too, for as long as the
+   *    reader cared to look. Two fully paged threads also have the same row
+   *    count, so an effect keyed on the count alone never ran for the switch.
+   * 2. The bottom pin and the anchor restore both waited for a
+   *    requestAnimationFrame, and a scroller detached for a moment (see
+   *    untrackedQueryData) or measured against stale rows was left at the
+   *    top or short of the bottom until the next trigger — the "jumps to the
+   *    top, then the bottom" of the reports. The landing below runs in a
+   *    microtask after the rows are in the DOM and before the browser paints,
+   *    so the first painted frame is already the final position; the rAF
+   *    stays only as a second pass for layout that settles later (fonts,
+   *    media).
+   * 3. `pinned` is re-checked INSIDE that frame. It can change between
+   *    scheduling and running — a mid-history restore lands in a rAF of its
+   *    own, and a follow queued while the fresh surface still counted as
+   *    pinned used to run afterwards and drag the reader back to the bottom.
+   *
+   * The reset for a switch lives HERE rather than in the composer reset so the
+   * two cannot race: Solid makes no promise about the order of two effects.
+   */
+  let landedSessionID: string | null = null
+  let landingToken = 0
+  onCleanup(() => {
+    landingToken += 1
+  })
+  /** The remembered row is among the loaded rows (so a restore can succeed). */
+  const anchorRowLoaded = (): boolean => {
+    const anchor = connectorScrollAnchor(readerKey())
+    return (
+      !!anchor &&
+      !!scrollRef?.querySelector(
+        `[data-message-id="${CSS.escape(anchor.messageId)}"]`
+      )
     )
-  )
-
-  // Auto-scroll on new messages only while the reader is pinned to the bottom;
-  // a reader who scrolled up keeps their place. NOT deferred: the initial run
-  // covers the cold-open case where items are already populated at mount but
-  // the container gets its final height a frame later (onMount alone raced
-  // that layout and left the reader at the top).
-  // The tracked value also follows the streaming private response (its length
-  // changes every chunk, and drops when the pending card settles into the
-  // durable pair) so a pinned reader lands exactly on the bottom through the
-  // whole stream → settle handoff, not just when the item COUNT changes.
+  }
+  const land = (): void => {
+    if (anchorRestorePending) {
+      // Try now: the rows are in the DOM. A container that is not laid out
+      // yet (a remount still behind its Suspense fallback) says so, and the
+      // bounded frame retry takes over.
+      if (restoreReaderAnchor()) {
+        anchorRestorePending = false
+        return
+      }
+      if (!scrollRef || scrollRef.clientHeight <= 0 || anchorRowLoaded()) {
+        scheduleAnchorRestore()
+        return
+      }
+      // Laid out, rows present, remembered row not among them: it is beyond
+      // the loaded page or was deleted. Cold-open behaviour, right now.
+      anchorRestorePending = false
+    }
+    if (!pinned()) return
+    scrollToBottom()
+    requestAnimationFrame(() => {
+      if (!pinned() || anchorRestorePending) return
+      scrollToBottom()
+    })
+  }
   createEffect(
     on(
       () => {
         const pending = dittoChat.pendingExchange()
-        return items().length * 100_000 + (pending?.response.length ?? 0)
+        return {
+          sessionID: props.session.id,
+          count: items().length,
+          streamed: pending?.response.length ?? 0,
+        }
       },
-      () => {
-        if (!pinned()) return
-        // Re-check INSIDE the frame. `pinned` can change between scheduling
-        // and running — a mid-history anchor restore lands in a rAF of its
-        // own, and this callback, queued a moment earlier while the fresh
-        // surface still counted as pinned, used to run afterwards and drag
-        // the reader straight back to the newest message. Measured in the
-        // simulator: the restore reported success at scrollTop 540 and the
-        // reader was at 1542 by the next read.
-        requestAnimationFrame(() => {
-          if (!pinned() || anchorRestorePending) return
-          scrollToBottom()
+      ({ sessionID, count }) => {
+        if (sessionID !== landedSessionID) {
+          landedSessionID = sessionID
+          // Nothing the previous thread left behind applies here.
+          setPinned(true)
+          followSendUntil = 0
+          lastUserScrollIntentAt = Number.NEGATIVE_INFINITY
+          lastUnconsentedRecoveryAt = 0
+          anchorRestoreFramesLeft = 0
+          anchorRestorePending =
+            connectorScrollAnchor(readerKey()) !== undefined
+        }
+        // A remount and an uncached switch arrive with an empty transcript;
+        // the rows land a moment later and this runs again for them.
+        if (count === 0) return
+        // NOT synchronously. The store this effect keys on is written at once,
+        // but the <For> that renders it is a computation Solid queues behind
+        // the current batch of effects — so right here the DOM, and with it
+        // the scroller's height, still describes the PREVIOUS rows. Measured:
+        // opening B after A wrote scrollTop against A's 2136px of content,
+        // B's 5110px arrived a moment later, and the reader sat at 1498/4472
+        // with `pinned` cleared by the resulting scroll event. A microtask
+        // runs after that queue drains and before the frame paints, so the
+        // landing is both measured against the right rows and invisible.
+        const token = ++landingToken
+        queueMicrotask(() => {
+          if (token !== landingToken) return
+          land()
         })
       }
     )
@@ -2165,7 +2263,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const mentionMatches = createMemo(() => {
     const active = activeMention()
     if (!active) return []
-    const people = participants.isSuccess ? (participants.data ?? []) : []
+    void props.session.id // the participants key
+    const people = participants.isSuccess
+      ? (untrackedQueryData(participants) ?? [])
+      : []
     return filterConnectorParticipants(people, active.query)
   })
 
@@ -2276,7 +2377,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     setPinned(true)
     // Sending puts the reader back at the newest message on purpose, so any
     // remembered mid-history anchor is stale.
-    rememberConnectorScrollAnchor(props.session.id, null)
+    rememberConnectorScrollAnchor(readerKey(), null)
     anchorRestorePending = false
     // Media settles late; hold the bottom while it does.
     followSendUntil = Date.now() + SEND_FOLLOW_MS

@@ -234,6 +234,12 @@ declare global {
        */
       resetConnectorMessages: (sessionId: string) => Promise<void>
       /**
+       * Marks one connector transcript stale and refetches it in the background
+       * — the idle poll / realtime-invalidation path, NOT a reset: existing rows
+       * stay on screen while the request is in flight.
+       */
+      refetchConnectorMessages: (sessionId: string) => Promise<void>
+      /**
        * Forget every mirrored composer draft AND every remembered reading
        * position.
        *
@@ -1174,6 +1180,11 @@ export function installSimulatorControls(
     },
     resetConnectorMessages: async (sessionId: string) => {
       await queryClient.resetQueries({
+        queryKey: ["connector-messages", SIMULATOR_USER_ID, sessionId],
+      })
+    },
+    refetchConnectorMessages: async (sessionId: string) => {
+      await queryClient.invalidateQueries({
         queryKey: ["connector-messages", SIMULATOR_USER_ID, sessionId],
       })
     },
