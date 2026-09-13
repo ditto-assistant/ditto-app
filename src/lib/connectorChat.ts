@@ -948,17 +948,28 @@ export type ConnectorSurfaceDecision = "pending" | "native" | "legacy"
 /**
  * Whether an external connector thread gets the native per-message view.
  * Empty first page → legacy (connections synced before per-message storage
- * have no rows); error → legacy so a missing/broken endpoint degrades to the
- * exact behavior that shipped before this surface existed.
+ * have no rows); error with nothing loaded → legacy so a missing/broken
+ * endpoint degrades to the exact behavior that shipped before this surface
+ * existed.
+ *
+ * Rows already on screen win over a failed REFETCH. Solid Query keeps the
+ * data and flips `status` to "error" when a background poll fails, and
+ * answering "legacy" then tore the whole native surface down — composer,
+ * focus, reading position — replaced it with the batch cards for as long as
+ * the outage lasted, and remounted it cold when the next poll succeeded.
+ * Measured: two 500s on the poll, 159 frames of the legacy stage, then a
+ * fresh mount at scrollTop 0. `messageCount` is the retained count, whatever
+ * the status.
  */
 export function connectorSurfaceDecision(opts: {
   isSuccess: boolean
   isError: boolean
   messageCount: number
 }): ConnectorSurfaceDecision {
+  if (opts.messageCount > 0) return "native"
   if (opts.isError) return "legacy"
   if (!opts.isSuccess) return "pending"
-  return opts.messageCount > 0 ? "native" : "legacy"
+  return "legacy"
 }
 
 /**
