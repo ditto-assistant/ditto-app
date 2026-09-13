@@ -1,0 +1,328 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { ChatSidebarListSchema } from "@/api/chatSidebar"
+import { buildAgentSidebarModel } from "@/components/threads/agentFolders"
+import { simulatorSessions } from "./mockChatState"
+import { SIMULATOR_USER_ID } from "./simulatorConfig"
+import {
+  handleMockChatSidebar,
+  resetMockChatSidebarState,
+} from "./mockChatSidebar"
+
+const base = `/api/v3/users/${SIMULATOR_USER_ID}/chat-sidebar`
+
+describe("mock chat sidebar handler", () => {
+  it("renders a legacy main thread once when agent metadata is present", () => {
+    const body = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?q=Launch`)?.body
+    )
+    const model = buildAgentSidebarModel(body.items, body.agents)
+    const launch = model.chatFolders.find(
+      (folder) => folder.mainThread.id === "sim-history-long"
+    )
+    expect(launch).toBeDefined()
+    expect(
+      launch?.threads.some((thread) => thread.id === "sim-history-long")
+    ).toBe(false)
+  })
+  beforeEach(() => {
+    resetMockChatSidebarState()
+  })
+
+  afterEach(() => {
+    resetMockChatSidebarState()
+  })
+
+  it("returns bounded metadata pages with stable scoped cursors", () => {
+    const first = handleMockChatSidebar(`${base}?limit=2&pinnedLimit=1`)
+    expect(first?.status).toBe(200)
+    const firstBody = ChatSidebarListSchema.parse(first?.body)
+
+    expect(firstBody.items).toHaveLength(2)
+    expect(firstBody.nextCursor).toContain("%1F")
+    expect(decodeURIComponent(firstBody.nextCursor)).toContain(
+      `${SIMULATOR_USER_ID}::recent`
+    )
+
+    const second = handleMockChatSidebar(
+      `${base}?limit=2&cursor=${encodeURIComponent(firstBody.nextCursor)}`
+    )
+    const secondBody = ChatSidebarListSchema.parse(second?.body)
+
+    expect(secondBody.items.map((item) => item.id)).not.toContain(
+      firstBody.items[0]?.id
+    )
+    expect(secondBody.items.map((item) => item.id)).not.toContain(
+      firstBody.items[1]?.id
+    )
+  })
+
+  it("continues from a descending tuple when the cursor row moves", () => {
+    const first = handleMockChatSidebar(`${base}?limit=2`)
+    const firstBody = ChatSidebarListSchema.parse(first?.body)
+    const cursorRow = simulatorSessions.find(
+      (session) => session.id === firstBody.items[1]?.id
+    )
+    if (!cursorRow) throw new Error("missing cursor row")
+    const previousUpdatedAt = cursorRow.updatedAt
+    cursorRow.updatedAt = "2026-09-13T00:00:00.000Z"
+    try {
+      const second = handleMockChatSidebar(
+        `${base}?limit=2&cursor=${encodeURIComponent(firstBody.nextCursor)}`
+      )
+      expect(second?.status).toBe(200)
+      const secondBody = ChatSidebarListSchema.parse(second?.body)
+
+      expect(secondBody.items.map((item) => item.id)).not.toContain(
+        firstBody.items[0]?.id
+      )
+      expect(secondBody.items.map((item) => item.id)).not.toContain(
+        firstBody.items[1]?.id
+      )
+    } finally {
+      cursorRow.updatedAt = previousUpdatedAt
+    }
+  })
+
+  it("continues from a descending tuple when the cursor row disappears", () => {
+    const first = handleMockChatSidebar(`${base}?limit=2`)
+    const firstBody = ChatSidebarListSchema.parse(first?.body)
+    const cursorRow = simulatorSessions.find(
+      (session) => session.id === firstBody.items[1]?.id
+    )
+    if (!cursorRow) throw new Error("missing cursor row")
+    const previousStatus = cursorRow.status
+    cursorRow.status = "archived"
+    try {
+      const second = handleMockChatSidebar(
+        `${base}?limit=2&cursor=${encodeURIComponent(firstBody.nextCursor)}`
+      )
+      expect(second?.status).toBe(200)
+      const secondBody = ChatSidebarListSchema.parse(second?.body)
+
+      expect(secondBody.items.map((item) => item.id)).not.toContain(
+        firstBody.items[0]?.id
+      )
+      expect(secondBody.items.map((item) => item.id)).not.toContain(
+        firstBody.items[1]?.id
+      )
+    } finally {
+      cursorRow.status = previousStatus
+    }
+  })
+
+  it("rejects malformed and cross-scope cursors instead of restarting", () => {
+    expect(handleMockChatSidebar(`${base}?cursor=not-a-cursor`)?.status).toBe(
+      400
+    )
+
+    const telegram = handleMockChatSidebar(`${base}?q=telegram&limit=1`)
+    const telegramBody = ChatSidebarListSchema.parse(telegram?.body)
+    expect(telegramBody.nextCursor).not.toBe("")
+
+    const crossScope = handleMockChatSidebar(
+      `${base}?q=slack&limit=1&cursor=${encodeURIComponent(
+        telegramBody.nextCursor
+      )}`
+    )
+    expect(crossScope?.status).toBe(400)
+    expect(crossScope?.body).toMatchObject({ error: "bad_cursor" })
+  })
+
+  it("rejects unsupported request providers and accepts googlemessages", () => {
+    const unsupported = handleMockChatSidebar(`${base}?provider=imap`)
+    expect(unsupported?.status).toBe(400)
+    expect(unsupported?.body).toMatchObject({ error: "bad_provider" })
+    expect(handleMockChatSidebar(`${base}?provider=foo-telegram`)?.status).toBe(
+      400
+    )
+
+    const googleMessages = handleMockChatSidebar(
+      `${base}?provider=googlemessages`
+    )
+    expect(googleMessages?.status).toBe(200)
+    const body = ChatSidebarListSchema.parse(googleMessages?.body)
+    expect(body.items).toEqual([])
+  })
+
+  it("searches title and connection metadata without reading messages", () => {
+    const result = handleMockChatSidebar(
+      `${base}?q=${encodeURIComponent("telegram")}&limit=5`
+    )
+    const body = ChatSidebarListSchema.parse(result?.body)
+
+    expect(body.items.length).toBeGreaterThan(0)
+    expect(
+      body.items.every((item) => item.metadata?.provider === "telegram")
+    ).toBe(true)
+    expect(body.agents.length).toBeGreaterThan(0)
+    expect(body.agents[0]?.connections[0]?.kind).toBe("connector")
+  })
+
+  it("keeps non-main graph scope isolated from main fixtures", () => {
+    const result = handleMockChatSidebar(
+      `${base}?kg=app_omniaura_simulator&limit=5`
+    )
+    const body = ChatSidebarListSchema.parse(result?.body)
+
+    expect(body.items).toEqual([])
+    expect(body.agents).toEqual([])
+    expect(body.agentsTotal).toBe(0)
+  })
+
+  it("caps generic pages at 100 and pinned pages at 50", () => {
+    const generic = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?limit=999`)?.body
+    )
+    expect(generic.items).toHaveLength(100)
+
+    const changed = simulatorSessions
+      .filter((session) => session.status === "active")
+      .slice(0, 60)
+    const previous = changed.map((session) => ({
+      session,
+      pinned: session.pinned,
+    }))
+    for (const session of changed) session.pinned = true
+    try {
+      const pinned = ChatSidebarListSchema.parse(
+        handleMockChatSidebar(`${base}?limit=1&pinnedLimit=999`)?.body
+      )
+      expect(pinned.pinned.items).toHaveLength(50)
+    } finally {
+      for (const item of previous) item.session.pinned = item.pinned
+    }
+  })
+
+  it("normalizes providers to backend provider names", () => {
+    const counts = handleMockChatSidebar(`${base}/counts`)?.body as {
+      providers: Array<{ provider: string }>
+    }
+    expect(counts.providers.map((row) => row.provider).sort()).toEqual(
+      expect.arrayContaining(["ditto", "inference", "telegram"])
+    )
+    expect(
+      counts.providers.every((row) =>
+        [
+          "ditto",
+          "inference",
+          "googlemessages",
+          "telegram",
+          "whatsapp",
+          "slack",
+          "discord",
+        ].includes(row.provider)
+      )
+    ).toBe(true)
+
+    const inference = handleMockChatSidebar(`${base}?q=inference&limit=5`)
+      ?.body as {
+      items: Array<{ provider: string }>
+    }
+    expect(inference.items.some((item) => item.provider === "inference")).toBe(
+      true
+    )
+  })
+
+  it("orders agents by descending activity tuple including descending id ties", () => {
+    const lower = simulatorSessions.find(
+      (session) => session.id === "sim-sidebar-agent-8"
+    )
+    const higher = simulatorSessions.find(
+      (session) => session.id === "sim-sidebar-agent-9"
+    )
+    if (!lower || !higher) throw new Error("missing tie sessions")
+    const previous = [
+      { session: lower, title: lower.title, updatedAt: lower.updatedAt },
+      { session: higher, title: higher.title, updatedAt: higher.updatedAt },
+    ]
+    lower.title = "tie-order lower"
+    higher.title = "tie-order higher"
+    lower.updatedAt = "2026-09-13T00:00:00.000Z"
+    higher.updatedAt = "2026-09-13T00:00:00.000Z"
+    try {
+      const body = ChatSidebarListSchema.parse(
+        handleMockChatSidebar(`${base}?q=tie-order&limit=5&agentLimit=5`)?.body
+      )
+      expect(body.agents.map((agent) => agent.id).slice(0, 2)).toEqual([
+        "sim-sidebar-agent-9",
+        "sim-sidebar-agent-8",
+      ])
+    } finally {
+      for (const item of previous) {
+        item.session.title = item.title
+        item.session.updatedAt = item.updatedAt
+      }
+    }
+  })
+
+  it("reports counts and unread rows, then marks one selected item read", () => {
+    const counts = handleMockChatSidebar(`${base}/counts`)
+    expect(counts?.body).toMatchObject({
+      unreadTotal: expect.any(Number),
+      unreadMessages: expect.any(Number),
+    })
+
+    const unread = handleMockChatSidebar(`${base}/unread?limit=1`)
+    expect(unread?.status).toBe(200)
+    const unreadBody = unread?.body as {
+      items: Array<{ id: string; readToken: string; unreadMessages: number }>
+    }
+    const item = unreadBody.items[0]
+    expect(item?.readToken).toMatch(/^sim-read:/)
+    expect(item?.unreadMessages).toBeGreaterThan(0)
+
+    const selected = handleMockChatSidebar(`${base}/items/${item.id}`)
+    expect(selected?.body).toMatchObject({
+      item: { id: item.id, readToken: item.readToken },
+    })
+
+    const read = handleMockChatSidebar(`${base}/items/${item.id}/read`, {
+      method: "POST",
+      body: JSON.stringify({ readToken: item.readToken }),
+    })
+    expect(read?.status).toBe(200)
+    expect(read?.body).toMatchObject({
+      id: item.id,
+      marked: true,
+      item: { id: item.id, unread: false, unreadMessages: 0 },
+    })
+  })
+
+  it("rejects a stale read token", () => {
+    const unread = handleMockChatSidebar(`${base}/unread?limit=1`)
+    expect(unread).not.toBeNull()
+    const item = (
+      unread!.body as {
+        items: Array<{ id: string; readToken: string }>
+      }
+    ).items[0]
+
+    const result = handleMockChatSidebar(`${base}/items/${item.id}/read`, {
+      method: "POST",
+      body: JSON.stringify({ readToken: `${item.readToken}:stale` }),
+    })
+
+    expect(result?.status).toBe(409)
+    expect(result?.body).toMatchObject({
+      id: item.id,
+      marked: false,
+    })
+  })
+
+  it("reflects pin state from existing simulator session mutation", () => {
+    const target = simulatorSessions.find(
+      (session) => session.status === "active" && !session.pinned
+    )
+    if (!target) throw new Error("missing active simulator session")
+    const previous = target.pinned
+    target.pinned = true
+    try {
+      const result = handleMockChatSidebar(`${base}?limit=1&pinnedLimit=5`)
+      const body = ChatSidebarListSchema.parse(result?.body)
+
+      expect(body.pinned.items.map((item) => item.id)).toContain(target.id)
+    } finally {
+      target.pinned = previous
+    }
+  })
+})

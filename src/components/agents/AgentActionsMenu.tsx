@@ -50,6 +50,9 @@ export const AgentActionsMenu: Component<{
   const agent = () =>
     props.agent && props.agent.id !== MAIN_AGENT_ID ? props.agent : undefined
   const candidates = createMemo(() => {
+    // Sorting every agent for every closed row magnifies sidebar updates.
+    // The merge dialog is the only consumer of these candidates.
+    if (dialog() !== "merge") return []
     const current = agent()
     return current ? mergeCandidates(props.agents, current.id) : []
   })

@@ -40,12 +40,14 @@ import {
   parseCapabilityDeepLink,
   searchCapabilities,
 } from "@/capabilities"
-import { useThreads } from "@/hooks/useThreads"
+import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
+import type { ChatAgent } from "@/api/chatAgents"
 import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
+import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import type { Subject } from "@/types/common"
 import { getMemoryText } from "@/lib/memory-utils"
 
@@ -86,6 +88,7 @@ type QuickSearchThreadResult = Pick<Session, "title" | "type" | "updatedAt"> & {
   id: string | null
   description?: string
   pinned?: boolean
+  session?: Session
 }
 
 type QuickSearchNavigationResult =
@@ -190,19 +193,42 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const t = useT()
   const unifiedSearch = useUnifiedMemorySearch()
   const { focusMainInput, message, setMessage } = useComposeContext()
-  const { activeThreadId, setActiveThreadId, sessions } = useThreads()
+  const {
+    activeThreadId,
+    setActiveThreadId,
+    sessions,
+    registerThreadMetadata,
+  } = useThreads()
 
   const [inputValue, setInputValue] = createSignal("")
   const [inputRef, setInputRef] = createSignal<HTMLInputElement | null>(null)
   const [selectedResultIndex, setSelectedResultIndex] = createSignal(-1)
+  const [memoryContentSearchEnabled, setMemoryContentSearchEnabled] =
+    createSignal(false)
   let panelRef: HTMLDivElement | undefined
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
 
   const sections = createMemo(() => props.sections ?? ALL_SECTIONS)
   const hasSection = (s: QuickSearchSection) => sections().includes(s)
-  // Memory/subject search only runs when those sections are enabled.
+  // Memory/subject content search only runs for an explicit memory/category
+  // invocation. The default global palette uses metadata search for people,
+  // contacts, agents and settings, and must not download old message bodies just
+  // because the user typed a name or handle.
   const memorySearchEnabled = createMemo(
-    () => hasSection("subjects") || hasSection("memories")
+    () =>
+      memoryContentSearchEnabled() ||
+      (props.sections !== undefined &&
+        (hasSection("subjects") || hasSection("memories")))
+  )
+  const canEnableMemoryContentSearch = createMemo(
+    () =>
+      props.sections === undefined &&
+      (hasSection("subjects") || hasSection("memories")) &&
+      !!inputValue().trim() &&
+      !memoryContentSearchEnabled()
+  )
+  const serverThreadSearch = useThreadSearch(() =>
+    hasSection("agents") ? inputValue() : ""
   )
 
   const threadResults = createMemo(() => {
@@ -227,27 +253,48 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       a: QuickSearchThreadResult,
       b: QuickSearchThreadResult
     ) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-    const sessionThreads = sessions().map<QuickSearchThreadResult>(
+    const sourceSessions = term ? serverThreadSearch.sessions() : sessions()
+    const sourceAgents = term ? serverThreadSearch.agents() : []
+    const sessionThreads = sourceSessions.map<QuickSearchThreadResult>(
       (session) => ({
         id: session.id,
         title: session.title,
         type: session.type,
         updatedAt: session.updatedAt,
         pinned: session.pinned,
+        session,
       })
     )
+    const standaloneAgentThreads = standaloneAgentSessions(
+      sourceSessions,
+      sourceAgents
+    ).map<QuickSearchThreadResult>((session) => ({
+      id: session.id,
+      title: session.title,
+      type: session.type,
+      updatedAt: session.updatedAt,
+      pinned: session.pinned,
+      session,
+      description: t(msg("Agent")),
+    }))
+    if (term) {
+      const mainMatches = searchableThreadText(mainThread).includes(term)
+        ? [mainThread]
+        : []
+      return dedupeThreadResults([
+        ...mainMatches,
+        ...sessionThreads,
+        ...standaloneAgentThreads,
+      ])
+    }
     const pinnedThreads = sessionThreads.filter((t) => t.pinned).sort(byRecency)
     const recentThreads = sessionThreads
       .filter((t) => !t.pinned)
       .sort(byRecency)
 
-    return [mainThread, ...pinnedThreads, ...recentThreads].filter((thread) => {
-      const searchableText = [thread.title, thread.type, thread.description]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-      return searchableText.includes(term)
-    })
+    return [mainThread, ...pinnedThreads, ...recentThreads].filter((thread) =>
+      searchableThreadText(thread).includes(term)
+    )
   })
 
   // Show every agent — the results container scrolls (max-h-[60vh]).
@@ -345,6 +392,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
           requestAnimationFrame(() => inputRef()?.focus())
         } else {
           setInputValue("")
+          setMemoryContentSearchEnabled(false)
           setSelectedResultIndex(-1)
           unifiedSearch.clear()
         }
@@ -420,6 +468,16 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     }, 300)
   }
 
+  const enableMemoryContentSearch = () => {
+    const term = inputValue().trim()
+    if (!term) return
+    clearTimeout(debounceTimer)
+    setMemoryContentSearchEnabled(true)
+    setSelectedResultIndex(0)
+    track("quick_search", { action: "search_memories" })
+    unifiedSearch.search(term)
+  }
+
   const handleMemoryClick = (memory: Memory) => {
     track("quick_search", { action: "memory_click" })
     props.onClose()
@@ -439,6 +497,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   const handleThreadClick = (thread: QuickSearchThreadResult) => {
     track("quick_search", { action: "thread_click" })
+    const selectedSession = thread.session
+    const selectedAgents = serverThreadSearch.agents()
+    if (selectedSession) {
+      registerThreadMetadata(selectedSession, selectedAgents)
+    }
     props.onClose()
     if (props.onSelectThread) {
       props.onSelectThread(thread)
@@ -610,7 +673,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               type="text"
               placeholder={
                 props.placeholder ??
-                t(msg("Search agents, settings, features, and memories…"))
+                t(msg("Search agents, settings, and features…"))
               }
               value={inputValue()}
               onInput={(e) => handleInput(e.currentTarget.value)}
@@ -621,7 +684,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               )}
               aria-label={
                 props.placeholder ??
-                t(msg("Search agents, settings, features, and memories"))
+                t(msg("Search agents, settings, and features"))
               }
               aria-activedescendant={
                 navigationResults()[selectedResultIndex()]?.key
@@ -646,8 +709,36 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               <div class="px-4 py-8 text-center text-sm text-muted-foreground">
                 {props.placeholder ??
                   t(
-                    msg("Search your agents, settings, features, and memories")
+                    msg(
+                      "Search agents, settings, and features. Use Search memories for saved content."
+                    )
                   )}
+              </div>
+            </Show>
+
+            <Show when={canEnableMemoryContentSearch()}>
+              <div class="px-3 pt-3">
+                <button
+                  type="button"
+                  class={cn(ROW_BASE, "border-dashed", ACCENTS.red.rowHover)}
+                  onClick={enableMemoryContentSearch}
+                  aria-label={t(msg("Search memories"))}
+                >
+                  <span
+                    class={cn(CHIP_BASE, ACCENTS.red.chip)}
+                    aria-hidden="true"
+                  >
+                    <MessageSquare />
+                  </span>
+                  <div class="flex-1 min-w-0">
+                    <div class="text-sm text-foreground">
+                      <T>Search memories</T>
+                    </div>
+                    <div class="text-[10px] text-muted-foreground mt-0.5 truncate">
+                      <T>Search saved memory content for this query</T>
+                    </div>
+                  </div>
+                </button>
               </div>
             </Show>
 
@@ -783,6 +874,24 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                       )
                     }}
                   </For>
+                  <Show
+                    when={
+                      inputValue().trim() && serverThreadSearch.hasNextPage()
+                    }
+                  >
+                    <button
+                      type="button"
+                      class="mt-1 w-full rounded-lg px-2.5 py-2 text-center text-xs text-muted-foreground transition-colors hover:bg-muted disabled:opacity-60"
+                      disabled={serverThreadSearch.isFetching()}
+                      onClick={() => void serverThreadSearch.fetchNextPage()}
+                    >
+                      {serverThreadSearch.isFetching() ? (
+                        <T>Loading more agents...</T>
+                      ) : (
+                        <T>Load more agents</T>
+                      )}
+                    </button>
+                  </Show>
                 </div>
               </div>
             </Show>
@@ -1116,4 +1225,46 @@ function getMemoryResultKey(memory: Memory) {
 
 function getFeatureResultKey(feature: Capability) {
   return `quick-search-feature-${feature.id}`
+}
+
+function searchableThreadText(thread: QuickSearchThreadResult) {
+  return [thread.title, thread.type, thread.description]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase()
+}
+
+function dedupeThreadResults(results: QuickSearchThreadResult[]) {
+  const out: QuickSearchThreadResult[] = []
+  const seen = new Set<string>()
+  for (const result of results) {
+    const key = result.id ?? "main"
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(result)
+  }
+  return out
+}
+
+function standaloneAgentSessions(
+  sessions: readonly Session[],
+  agents: readonly ChatAgent[]
+) {
+  const claimedAgentIds = new Set<string>()
+  const claimedMainThreadIds = new Set<string>()
+  for (const session of sessions) {
+    claimedMainThreadIds.add(session.id)
+    if (session.agentId) claimedAgentIds.add(session.agentId)
+    const parentThreadId = session.metadata?.inference?.parentThreadId
+    if (parentThreadId) claimedMainThreadIds.add(parentThreadId)
+  }
+  return agents
+    .filter((agent) => {
+      const mainThreadId = agent.mainThreadId || agent.id
+      return (
+        !claimedAgentIds.has(agent.id) &&
+        !claimedMainThreadIds.has(mainThreadId)
+      )
+    })
+    .map(synthesizeAgentMainThread)
 }
