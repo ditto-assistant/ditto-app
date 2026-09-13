@@ -57,9 +57,7 @@ bracketed marker to choose the backend compiled into the staging build:
 
 - `[backend:qa]` or `[backend=qa]` — the QA lane, same as no marker
 - `[backend:prod]`
-- `[backend:staging]` — also the QA lane (lane 1). It used to mean lane 4; pin
-  `[backend:staging-4]` if you actually want that lane.
-- `[backend:staging-1]` through `[backend:staging-16]`
+- `[backend:staging]` or `[backend:staging-1]` — the same QA lane, spelled out
 - `[backend:feature/my-branch]` for an existing branch in the backend repository
 
 **A PR with no marker builds against the QA lane (`qa` = compatibility lane 1,
@@ -69,6 +67,12 @@ mode, which is what exposes the backend's preview-test-account endpoint.
 Production refuses the reserved email domain, so `[backend:prod]` previews still
 get no accounts. A no-marker preview therefore cannot write to production data;
 pin `[backend:prod]` when you specifically need live production.
+
+`staging-2` through `staging-16` are **decommissioned**: their DNS records are
+gone and previewctl refuses to deploy them, so a `[backend:staging-N]` pin now
+fails the preview build with the alternatives in the error. Previews are
+spawn-and-die — use `[backend:<branch>]` for an isolated backend rather than
+asking for a lane.
 
 The QA lane is shared by every unpinned preview, so the workflow never links it
 to a preview URL (linking rewrites `APP_BASE_URL` and restarts the lane). App
