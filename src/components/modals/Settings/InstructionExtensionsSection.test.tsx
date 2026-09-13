@@ -6,15 +6,22 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { createSignal } from "solid-js"
 import { createStore } from "solid-js/store"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import InstructionExtensionsSection from "./InstructionExtensionsSection"
 
-const mocks = vi.hoisted(() => ({ save: vi.fn(), data: null as any }))
+const mocks = vi.hoisted(() => ({
+  save: vi.fn(),
+  data: null as any,
+  uid: (): string => "u",
+  version: (): number => 1,
+  stamp: (): number => 1,
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ uid: "u" }),
-    accountScopedStateVersion: () => 1,
+    user: () => ({ uid: mocks.uid() }),
+    accountScopedStateVersion: () => mocks.version(),
   }),
 }))
 vi.mock("@/hooks/useChatAgents", () => ({
@@ -27,7 +34,9 @@ vi.mock("@/lib/useDittoQuery", () => ({
     },
     isPending: false,
     isError: false,
-    dataUpdatedAt: 1,
+    get dataUpdatedAt() {
+      return mocks.stamp()
+    },
     status: "success",
     refetch: vi.fn(),
   }),
@@ -70,6 +79,9 @@ const mount = () =>
 beforeEach(() => {
   localStorage.clear()
   mocks.save.mockReset()
+  mocks.uid = () => "u"
+  mocks.version = () => 1
+  mocks.stamp = () => 1
   const [data] = createStore(initial())
   mocks.data = data
 })
@@ -112,4 +124,42 @@ it("keeps edits made while save is in flight and advances their revision", async
   const draft = JSON.parse(localStorage.getItem("ditto:instruction-draft:u:")!)
   expect(draft.revision).toBe(2)
   expect(draft.settings.extensions[0].text).toBe("Newer edit")
+})
+
+it("hydrates delayed data and hides the previous account while the next loads", async () => {
+  const [uid, setUid] = createSignal("u")
+  const [stamp, setStamp] = createSignal(0)
+  mocks.uid = uid
+  mocks.stamp = stamp
+  mocks.data = null
+  mount()
+  expect(screen.queryByRole("textbox", { name: "Style" })).toBeNull()
+  mocks.data = initial()
+  setStamp(1)
+  const input = await screen.findByRole("textbox", { name: "Style" })
+  fireEvent.input(input, { target: { value: "Private account draft" } })
+  setUid("other")
+  await waitFor(() =>
+    expect(screen.queryByRole("textbox", { name: "Style" })).toBeNull()
+  )
+  expect(localStorage.getItem("ditto:instruction-draft:u:")).toBeNull()
+  const other = initial()
+  other.scope.userId = "other"
+  other.settings.extensions[0].text = "Other account"
+  mocks.data = other
+  setStamp(2)
+  expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
+    "Other account"
+  )
+})
+
+it("rehydrates after account state reset without waiting for a new query timestamp", async () => {
+  const [version, setVersion] = createSignal(1)
+  mocks.version = version
+  mount()
+  await screen.findByRole("textbox", { name: "Style" })
+  setVersion(2)
+  expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
+    "Keep it clear"
+  )
 })

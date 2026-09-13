@@ -32,7 +32,10 @@ export default function InstructionExtensionsSection() {
     agents.isPending
       ? []
       : (agents.data?.agents ?? []).filter(
-          (a) => a.kgId === "" && a.id !== "main"
+          (a) =>
+            a.kgId === "" &&
+            a.id !== "main" &&
+            a.id !== "ditto-instruction-sync"
         )
   )
   const url = () => instructionUrl(agentId())
@@ -47,27 +50,35 @@ export default function InstructionExtensionsSection() {
     "ditto:instruction-draft:" + (auth.user()?.uid ?? "") + ":" + agentId()
   let loadedScope = ""
   let editRevision = 0
+  let activeAccount = ""
   createEffect(() => {
-    auth.accountScopedStateVersion()
     const uid = auth.user()?.uid ?? ""
-    setDraft("view", null)
-    setDirty(false)
-    loadedScope = ""
-    try {
-      for (let i = localStorage.length - 1; i >= 0; i--) {
-        const key = localStorage.key(i)
-        if (
-          key?.startsWith("ditto:instruction-draft:") &&
-          !key.startsWith("ditto:instruction-draft:" + uid + ":")
-        )
-          localStorage.removeItem(key)
+    const account = uid + ":" + auth.accountScopedStateVersion()
+    if (account !== activeAccount) {
+      activeAccount = account
+      setDraft("view", null)
+      setDirty(false)
+      setMessage("")
+      loadedScope = ""
+      editRevision++
+      try {
+        for (let i = localStorage.length - 1; i >= 0; i--) {
+          const key = localStorage.key(i)
+          if (
+            key?.startsWith("ditto:instruction-draft:") &&
+            !key.startsWith("ditto:instruction-draft:" + uid + ":")
+          )
+            localStorage.removeItem(key)
+        }
+      } catch {
+        /* Storage may be unavailable. */
       }
-    } catch {
-      /* Storage may be unavailable; save remains available. */
     }
-  })
-  createEffect(() => {
     const scope = agentId()
+    if (loadedScope && loadedScope !== uid + ":" + scope) {
+      setDraft("view", null)
+      loadedScope = ""
+    }
     void query.dataUpdatedAt
     void query.status
     const data = untrack(() => query.data)
