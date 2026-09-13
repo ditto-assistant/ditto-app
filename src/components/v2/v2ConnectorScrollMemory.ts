@@ -13,6 +13,23 @@
  * transcript on screen, so a stale or foreign anchor simply does not apply.
  */
 
+/**
+ * The key one reader's place is remembered under.
+ *
+ * A session id alone is not enough: two accounts on one device can both have
+ * the same Telegram group connected, and an account switch must not hand one
+ * user the other's reading position. The account-scoped state version rolls
+ * with sign-out/sign-in, so a re-login starts clean as well.
+ */
+export function connectorReaderKey(scope: {
+  accountVersion: number
+  uid: string
+  sessionID: string
+}): string {
+  if (!scope.uid || !scope.sessionID) return ""
+  return `${scope.accountVersion}\u0000${scope.uid}\u0000${scope.sessionID}`
+}
+
 export interface ConnectorScrollAnchor {
   /** The first row that was visible, by provider message id. */
   messageId: string
@@ -24,21 +41,21 @@ const anchors = new Map<string, ConnectorScrollAnchor>()
 
 /** Records the reader's position, or forgets it when they return to the bottom. */
 export function rememberConnectorScrollAnchor(
-  sessionID: string,
+  readerKey: string,
   anchor: ConnectorScrollAnchor | null
 ): void {
-  if (!sessionID) return
+  if (!readerKey) return
   if (!anchor) {
-    anchors.delete(sessionID)
+    anchors.delete(readerKey)
     return
   }
-  anchors.set(sessionID, anchor)
+  anchors.set(readerKey, anchor)
 }
 
 export function connectorScrollAnchor(
-  sessionID: string
+  readerKey: string
 ): ConnectorScrollAnchor | undefined {
-  return anchors.get(sessionID)
+  return readerKey ? anchors.get(readerKey) : undefined
 }
 
 export function forgetConnectorScrollAnchors(): void {

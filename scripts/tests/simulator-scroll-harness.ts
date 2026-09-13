@@ -436,6 +436,275 @@ async function waitForStreamParagraph(page: Page, n = 4) {
     })
 }
 
+// ---------------------------------------------------------------------------
+// Connected-chat (V2 connector surface) helpers
+//
+// These sample AFTER each paint — rAF, then a MessageChannel task — so a frame
+// that reads "top" here was painted at the top. The rAF-only sampler used
+// elsewhere reads before the app's own rAF callbacks in the same frame and
+// reports pre-paint state, which is the wrong oracle for "did the user SEE a
+// jump". They also never read message contents: ids, geometry and element
+// descriptors only.
+// ---------------------------------------------------------------------------
+
+const CONNECTOR_SCROLLER = ".v2-connector-chat-scroll"
+const CONNECTOR_FIELD = "textarea.v2-connector-composer-field"
+const CONNECTOR_TELEGRAM_A = "external:telegram-sim-1"
+const CONNECTOR_TELEGRAM_B = "external:telegram-sim-2"
+
+interface ConnectorPaintSample {
+  f: number
+  t: number
+  top: number
+  max: number
+  rows: number
+  first: string | null
+  surface: boolean
+  skeleton: boolean
+  legacy: boolean
+  active: string
+  fieldLength: number
+}
+
+interface ConnectorReading {
+  top: number
+  max: number
+  rows: number
+  first: string | null
+  fraction: number | null
+  atBottom: boolean
+  active: string
+  fieldLength: number
+}
+
+function describeActiveElement(): string {
+  const el = document.activeElement as HTMLElement | null
+  if (!el) return "null"
+  return `${el.tagName.toLowerCase()}.${(el.className || "").toString().split(" ")[0]}`
+}
+
+async function readConnector(page: Page): Promise<ConnectorReading | null> {
+  return page.evaluate(
+    ({ scroller, field, describe }) => {
+      const describeActive = new Function(
+        `return (${describe})()`
+      ) as () => string
+      const el = document.querySelector(scroller) as HTMLElement | null
+      if (!el) return null
+      const max = Math.max(0, el.scrollHeight - el.clientHeight)
+      const rows = el.querySelectorAll("[data-message-id]")
+      const viewportTop = el.getBoundingClientRect().top
+      let first: string | null = null
+      for (const row of rows) {
+        if (row.getBoundingClientRect().bottom > viewportTop + 1) {
+          first = row.getAttribute("data-message-id")
+          break
+        }
+      }
+      const textarea = document.querySelector(
+        field
+      ) as HTMLTextAreaElement | null
+      return {
+        top: Math.round(el.scrollTop),
+        max: Math.round(max),
+        rows: rows.length,
+        first,
+        fraction: max > 0 ? Number((el.scrollTop / max).toFixed(3)) : null,
+        atBottom: max - el.scrollTop <= 48,
+        active: describeActive(),
+        fieldLength: textarea ? textarea.value.length : -1,
+      }
+    },
+    {
+      scroller: CONNECTOR_SCROLLER,
+      field: CONNECTOR_FIELD,
+      describe: describeActiveElement.toString(),
+    }
+  )
+}
+
+/** Fires an optional simulator control, then samples the next `frames` paints. */
+async function sampleConnectorPaints(
+  page: Page,
+  frames: number,
+  trigger?: { control: string; args?: unknown[] }
+): Promise<ConnectorPaintSample[]> {
+  return page.evaluate(
+    ({ scroller, field, frames, trigger, describe }) =>
+      new Promise<ConnectorPaintSample[]>((resolve) => {
+        const describeActive = new Function(
+          `return (${describe})()`
+        ) as () => string
+        const out: ConnectorPaintSample[] = []
+        const t0 = performance.now()
+        const read = (f: number) => {
+          const el = document.querySelector(scroller) as HTMLElement | null
+          const rows = el ? el.querySelectorAll("[data-message-id]") : []
+          const max = el ? Math.max(0, el.scrollHeight - el.clientHeight) : 0
+          let first: string | null = null
+          if (el) {
+            const viewportTop = el.getBoundingClientRect().top
+            for (const row of rows) {
+              if (row.getBoundingClientRect().bottom > viewportTop + 1) {
+                first = row.getAttribute("data-message-id")
+                break
+              }
+            }
+          }
+          const textarea = document.querySelector(
+            field
+          ) as HTMLTextAreaElement | null
+          out.push({
+            f,
+            t: Math.round(performance.now() - t0),
+            top: el ? Math.round(el.scrollTop) : -1,
+            max: Math.round(max),
+            rows: rows.length,
+            first,
+            surface: !!document.querySelector(
+              '[data-testid="v2-connector-chat"]'
+            ),
+            skeleton: !!document.querySelector(
+              ".v2-connector-chat-skeleton-surface"
+            ),
+            legacy: !!document.querySelector(".messages-scroll-view"),
+            active: describeActive(),
+            fieldLength: textarea ? textarea.value.length : -1,
+          })
+        }
+        const channel = new MessageChannel()
+        let f = 0
+        channel.port1.onmessage = () => {
+          f += 1
+          read(f)
+          if (f < frames)
+            requestAnimationFrame(() => channel.port2.postMessage(0))
+          else resolve(out)
+        }
+        if (trigger) {
+          const sim = window.__dittoSimulator as unknown as Record<
+            string,
+            (...args: unknown[]) => unknown
+          >
+          void sim[trigger.control](...(trigger.args ?? []))
+        }
+        read(0)
+        requestAnimationFrame(() => channel.port2.postMessage(0))
+      }),
+    {
+      scroller: CONNECTOR_SCROLLER,
+      field: CONNECTOR_FIELD,
+      frames,
+      trigger,
+      describe: describeActiveElement.toString(),
+    }
+  )
+}
+
+/** Scrolls the way a reader does: a wheel gesture first, so the surface's
+ *  unconsented-reset guard sees a deliberate move rather than a reset. */
+async function parkConnectorReader(page: Page, fraction: number) {
+  await page.evaluate(
+    ({ scroller, fraction }) => {
+      const el = document.querySelector(scroller) as HTMLElement
+      el.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, bubbles: true }))
+      el.scrollTop = Math.round((el.scrollHeight - el.clientHeight) * fraction)
+      el.dispatchEvent(new Event("scroll"))
+    },
+    { scroller: CONNECTOR_SCROLLER, fraction }
+  )
+  // Past the surface's user-scroll grace window, so the next programmatic
+  // move is judged on its own.
+  await page.waitForTimeout(900)
+}
+
+async function openConnectorThread(page: Page, threadId: string) {
+  await page.evaluate((id) => window.__dittoSimulator!.openThread(id), threadId)
+  await page
+    .locator(CONNECTOR_SCROLLER)
+    .waitFor({ state: "attached", timeout: 45_000 })
+  await page.waitForTimeout(1000)
+}
+
+/**
+ * Records every swap of the live connector surface for its skeleton (or the
+ * legacy feed) under #main-content. A Suspense boundary that flips for a
+ * microtask detaches and re-inserts the same nodes: nothing paints, nothing is
+ * disposed, but scrollTop is 0 and the focused field is blurred. Only a
+ * MutationObserver can see it.
+ */
+async function watchConnectorSurfaceSwaps(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __connectorSwaps?: Array<{
+        t: number
+        removed: string[]
+        added: string[]
+      }>
+      __connectorSwapObserver?: MutationObserver
+    }
+    w.__connectorSwapObserver?.disconnect()
+    w.__connectorSwaps = []
+    const describe = (node: Node) =>
+      node instanceof HTMLElement
+        ? `${node.tagName.toLowerCase()}.${(node.className || "").toString().split(" ")[0]}`
+        : node.nodeName
+    const bearsSurface = (node: Node) =>
+      node instanceof Element &&
+      (node.matches(".v2-connector-chat") ||
+        !!node.querySelector(".v2-connector-chat"))
+    const main = document.querySelector("#main-content")
+    if (!main) return
+    w.__connectorSwapObserver = new MutationObserver((records) => {
+      for (const record of records) {
+        const removed = [...record.removedNodes]
+        const added = [...record.addedNodes]
+        if (!removed.some(bearsSurface) && !added.some(bearsSurface)) continue
+        w.__connectorSwaps!.push({
+          t: Math.round(performance.now()),
+          removed: removed.map(describe),
+          added: added.map(describe),
+        })
+      }
+    })
+    w.__connectorSwapObserver.observe(main, { childList: true, subtree: true })
+  })
+}
+
+async function connectorSurfaceSwaps(page: Page) {
+  return page.evaluate(() => {
+    const w = window as unknown as {
+      __connectorSwaps?: Array<{
+        t: number
+        removed: string[]
+        added: string[]
+      }>
+    }
+    return w.__connectorSwaps ?? []
+  })
+}
+
+/** Frames where rows were painted but the reader sat within 50px of the top. */
+function connectorTopFrames(samples: ConnectorPaintSample[]) {
+  return samples.filter(
+    (s) => s.f > 0 && s.rows > 0 && s.max > 200 && s.top < 50
+  )
+}
+
+/** Frames where rows were painted at (or within 48px of) the newest message. */
+function connectorBottomFrames(samples: ConnectorPaintSample[]) {
+  return samples.filter(
+    (s) => s.f > 0 && s.rows > 0 && s.max > 200 && s.max - s.top <= 48
+  )
+}
+
+function connectorResetBetweenScenarios(page: Page) {
+  return page.evaluate(() => {
+    window.__dittoSimulator!.clearEndpointOverrides()
+    window.__dittoSimulator!.clearComposerDrafts()
+  })
+}
+
 function assertNotTopReset(
   before: GoodScrollReading,
   after: GoodScrollReading
@@ -4607,6 +4876,424 @@ async function main() {
             afterSilentReset,
             strandedFrames: stranded.length,
           }
+        },
+      },
+      {
+        /**
+         * Each connected chat keeps ITS OWN reading position, and a first visit
+         * lands on the newest message.
+         *
+         * A cached thread switch does not recreate the surface (Solid's
+         * non-keyed <Match>), so the previous thread's `pinned` flag and
+         * scrollTop used to be inherited: parked at the top of A, opening B
+         * showed B at the top too. Two fully paged threads also share a row
+         * count, so nothing keyed on the count alone ever ran for the switch.
+         * Sampled after paint: a correct final position reached through a
+         * visible intermediate frame still fails.
+         */
+        id: "v2-connector-thread-switch-isolates-reading-position",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only connector surface" }
+          }
+          await connectorResetBetweenScenarios(page)
+          await page.evaluate(
+            (id) => window.__dittoSimulator!.seedConnectorThread(id, 120),
+            CONNECTOR_TELEGRAM_B
+          )
+          const A = CONNECTOR_TELEGRAM_A
+          const B = CONNECTOR_TELEGRAM_B
+
+          await openConnectorThread(page, A)
+          const firstA = await readConnector(page)
+          if (!firstA || firstA.rows === 0 || firstA.max < 200) {
+            return { skipped: "connector transcript too short to scroll" }
+          }
+          if (!firstA.atBottom) {
+            throw new Error(
+              `first visit to A did not land on the newest message (top ${firstA.top}/${firstA.max})`
+            )
+          }
+          await parkConnectorReader(page, 0)
+          const parkedA = await readConnector(page)
+          if (!parkedA?.first) throw new Error("could not park the reader in A")
+
+          // First visit to B: bottom, with no painted frame at the top.
+          const toB = await sampleConnectorPaints(page, 90, {
+            control: "openThread",
+            args: [B],
+          })
+          const lastToB = toB[toB.length - 1]
+          if (lastToB.rows === 0 || lastToB.max - lastToB.top > 48) {
+            throw new Error(
+              `B's first visit did not land on the newest message: top ${lastToB.top}/${lastToB.max}, rows ${lastToB.rows} (A's position leaked)`
+            )
+          }
+          const topFramesToB = connectorTopFrames(toB)
+          if (topFramesToB.length > 0) {
+            throw new Error(
+              `B's first visit painted ${topFramesToB.length} frame(s) at the top before landing (first at f${topFramesToB[0].f})`
+            )
+          }
+
+          // Back to A: its own place, with no painted frame at the bottom.
+          await page.waitForTimeout(400)
+          const toA = await sampleConnectorPaints(page, 90, {
+            control: "openThread",
+            args: [A],
+          })
+          const lastToA = toA[toA.length - 1]
+          if (lastToA.first !== parkedA.first || lastToA.top > 50) {
+            throw new Error(
+              `returning to A did not restore its place: expected ${parkedA.first} near the top, got ${lastToA.first} at ${lastToA.top}/${lastToA.max}`
+            )
+          }
+          const bottomFramesToA = connectorBottomFrames(toA)
+          if (bottomFramesToA.length > 0) {
+            throw new Error(
+              `returning to A painted ${bottomFramesToA.length} frame(s) at the bottom before restoring (first at f${bottomFramesToA[0].f})`
+            )
+          }
+
+          // B again: it was left at the bottom, so it opens at the bottom.
+          await page.waitForTimeout(400)
+          const backToB = await sampleConnectorPaints(page, 90, {
+            control: "openThread",
+            args: [B],
+          })
+          const lastBackToB = backToB[backToB.length - 1]
+          if (lastBackToB.max - lastBackToB.top > 48) {
+            throw new Error(
+              `revisiting B (left at the bottom) opened at ${lastBackToB.top}/${lastBackToB.max}`
+            )
+          }
+          if (connectorTopFrames(backToB).length > 0) {
+            throw new Error("revisiting B painted a frame at the top first")
+          }
+
+          // Park B mid-history; A must still be at the top; B must come back
+          // to the same row with no frame at the top or the bottom.
+          await parkConnectorReader(page, 0.4)
+          const parkedB = await readConnector(page)
+          if (!parkedB?.first) throw new Error("could not park the reader in B")
+          await page.waitForTimeout(300)
+          await openConnectorThread(page, A)
+          const aAgain = await readConnector(page)
+          if (aAgain?.first !== parkedA.first || (aAgain?.top ?? 99) > 50) {
+            throw new Error(
+              `A lost its place after B was read: ${aAgain?.first} at ${aAgain?.top}`
+            )
+          }
+          const bAgain = await sampleConnectorPaints(page, 90, {
+            control: "openThread",
+            args: [B],
+          })
+          const lastBAgain = bAgain[bAgain.length - 1]
+          if (lastBAgain.first !== parkedB.first) {
+            throw new Error(
+              `B did not restore its mid-history place: expected ${parkedB.first}, got ${lastBAgain.first} at ${lastBAgain.top}/${lastBAgain.max}`
+            )
+          }
+          const transient = [
+            ...connectorTopFrames(bAgain),
+            ...connectorBottomFrames(bAgain),
+          ]
+          if (transient.length > 0) {
+            throw new Error(
+              `B's restore passed through ${transient.length} transient frame(s) (first at f${transient[0].f}, top ${transient[0].top}/${transient[0].max})`
+            )
+          }
+          await connectorResetBetweenScenarios(page)
+          return {
+            parkedA: parkedA.first,
+            parkedB: parkedB.first,
+            firstVisitB: lastToB,
+            returnA: lastToA,
+            restoreB: lastBAgain,
+          }
+        },
+      },
+      {
+        /**
+         * Background query churn must not touch the composer or the scroller.
+         *
+         * Every observer emission on a Solid Query makes solid-query refetch
+         * the resource behind `.data`; a TRACKED read under the connector
+         * <Suspense> had registered that boundary, so the next refetch swapped
+         * the live surface for its skeleton and back inside one task. Nothing
+         * painted and nothing was disposed — but the DOM was detached, which
+         * zeroes scrollTop and blurs the focused textarea. Measured before the
+         * fix: scroller 1390 → 0, activeElement → body, two swaps 2ms apart.
+         */
+        id: "v2-connector-refetch-keeps-focus-and-place",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only connector surface" }
+          }
+          await connectorResetBetweenScenarios(page)
+          const A = CONNECTOR_TELEGRAM_A
+          await openConnectorThread(page, A)
+          const field = page.locator(CONNECTOR_FIELD)
+          await field.click()
+          await field.pressSequentially("kept through every refetch", {
+            delay: 5,
+          })
+          await parkConnectorReader(page, 0.5)
+          await field.click()
+          await page.waitForTimeout(300)
+          const before = await readConnector(page)
+          if (!before || before.rows === 0 || before.max < 200) {
+            return { skipped: "connector transcript too short to scroll" }
+          }
+          if (!before.active.startsWith("textarea")) {
+            throw new Error(`composer did not take focus (${before.active})`)
+          }
+          await watchConnectorSurfaceSwaps(page)
+
+          const triggers: Array<{ control: string; args?: unknown[] }> = [
+            { control: "refetchConnectorMessages", args: [A] },
+            { control: "invalidateConversations" },
+            { control: "refetchFeatures" },
+            { control: "refetchConnectorMessages", args: [A] },
+          ]
+          const perTrigger: Array<Record<string, unknown>> = []
+          for (const trigger of triggers) {
+            const frames = await sampleConnectorPaints(page, 75, trigger)
+            const blurred = frames.filter(
+              (s) => !s.active.startsWith("textarea")
+            )
+            const moved = frames.filter(
+              (s) => s.rows > 0 && Math.abs(s.top - before.top) > 4
+            )
+            const swaps = await connectorSurfaceSwaps(page)
+            perTrigger.push({
+              trigger: trigger.control,
+              blurredFrames: blurred.length,
+              movedFrames: moved.length,
+              skeletonFrames: frames.filter((s) => s.skeleton).length,
+              swaps: swaps.length,
+            })
+            if (blurred.length > 0) {
+              throw new Error(
+                `${trigger.control}: composer lost focus on ${blurred.length} frame(s) (activeElement ${blurred[0].active} at f${blurred[0].f})`
+              )
+            }
+            if (moved.length > 0) {
+              throw new Error(
+                `${trigger.control}: reader moved from ${before.top} to ${moved[0].top} at f${moved[0].f}`
+              )
+            }
+            if (swaps.length > 0) {
+              throw new Error(
+                `${trigger.control}: the connector surface was swapped out ${swaps.length} time(s): ${JSON.stringify(swaps[0])}`
+              )
+            }
+          }
+          const after = await readConnector(page)
+          if (after?.fieldLength !== before.fieldLength) {
+            throw new Error(
+              `composer text changed length ${before.fieldLength} -> ${after?.fieldLength}`
+            )
+          }
+          if (after.first !== before.first) {
+            throw new Error(
+              `reader moved off ${before.first} to ${after.first} across the refetches`
+            )
+          }
+          await connectorResetBetweenScenarios(page)
+          return { before, after, perTrigger }
+        },
+      },
+      {
+        /**
+         * A failed background poll must not tear the surface down.
+         *
+         * Solid Query keeps the rows and reports status "error" when a refetch
+         * fails. The native-vs-legacy decision answered "legacy" for that, so
+         * two 500s replaced the whole surface — composer, focus, place — with
+         * the legacy batch cards for the length of the outage (159 frames
+         * measured) and remounted it cold when the poll recovered.
+         */
+        id: "v2-connector-failed-poll-keeps-surface",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only connector surface" }
+          }
+          await connectorResetBetweenScenarios(page)
+          const A = CONNECTOR_TELEGRAM_A
+          await openConnectorThread(page, A)
+          const field = page.locator(CONNECTOR_FIELD)
+          await field.click()
+          await field.pressSequentially("still here after the outage", {
+            delay: 5,
+          })
+          await parkConnectorReader(page, 0.5)
+          await field.click()
+          await page.waitForTimeout(300)
+          const before = await readConnector(page)
+          if (!before || before.rows === 0 || before.max < 200) {
+            return { skipped: "connector transcript too short to scroll" }
+          }
+          // Element identity tells a remount apart from a detach/reattach.
+          const fieldIdBefore = await page.evaluate((sel) => {
+            const w = window as unknown as {
+              __fieldIds?: WeakMap<Element, number>
+            }
+            w.__fieldIds ??= new WeakMap()
+            const el = document.querySelector(sel)!
+            if (!w.__fieldIds.has(el)) w.__fieldIds.set(el, Date.now())
+            return w.__fieldIds.get(el)
+          }, CONNECTOR_FIELD)
+          await page.evaluate(
+            (id) =>
+              window.__dittoSimulator!.setEndpointOverride(
+                new RegExp(
+                  `connector-threads/${encodeURIComponent(id)}/messages(\\?|$)`
+                ),
+                {
+                  status: 500,
+                  method: "GET",
+                  times: 4,
+                  body: { error: "simulated outage" },
+                }
+              ),
+            A
+          )
+          await watchConnectorSurfaceSwaps(page)
+          // Long enough for the initial attempt plus Solid Query's one retry.
+          const outage = await sampleConnectorPaints(page, 200, {
+            control: "refetchConnectorMessages",
+            args: [A],
+          })
+          const gone = outage.filter(
+            (s) => !s.surface || s.legacy || s.skeleton
+          )
+          if (gone.length > 0) {
+            throw new Error(
+              `surface was replaced for ${gone.length} frame(s) during the outage (first at f${gone[0].f}: surface=${gone[0].surface} legacy=${gone[0].legacy} skeleton=${gone[0].skeleton})`
+            )
+          }
+          const blurred = outage.filter((s) => !s.active.startsWith("textarea"))
+          if (blurred.length > 0) {
+            throw new Error(
+              `composer lost focus during the outage on ${blurred.length} frame(s)`
+            )
+          }
+          await page.evaluate(() =>
+            window.__dittoSimulator!.clearEndpointOverrides()
+          )
+          const recovery = await sampleConnectorPaints(page, 120, {
+            control: "refetchConnectorMessages",
+            args: [A],
+          })
+          const goneOnRecovery = recovery.filter(
+            (s) => !s.surface || s.legacy || s.skeleton
+          )
+          if (goneOnRecovery.length > 0) {
+            throw new Error(
+              `surface was replaced for ${goneOnRecovery.length} frame(s) when the poll recovered`
+            )
+          }
+          const fieldIdAfter = await page.evaluate((sel) => {
+            const w = window as unknown as {
+              __fieldIds?: WeakMap<Element, number>
+            }
+            const el = document.querySelector(sel)
+            return el ? w.__fieldIds?.get(el) : undefined
+          }, CONNECTOR_FIELD)
+          if (fieldIdAfter !== fieldIdBefore) {
+            throw new Error("the composer was remounted across the outage")
+          }
+          const after = await readConnector(page)
+          if (
+            after?.fieldLength !== before.fieldLength ||
+            after.first !== before.first
+          ) {
+            throw new Error(
+              `outage changed the composer (${before.fieldLength} -> ${after?.fieldLength}) or the reader's place (${before.first} -> ${after?.first})`
+            )
+          }
+          const swaps = await connectorSurfaceSwaps(page)
+          if (swaps.length > 0) {
+            throw new Error(
+              `surface swapped ${swaps.length} time(s) across the outage`
+            )
+          }
+          await connectorResetBetweenScenarios(page)
+          return { before, after, outageFrames: outage.length }
+        },
+      },
+      {
+        /**
+         * A remount paints its FINAL position first: no frame at the top on
+         * the way to the newest message, and no frame at the bottom on the way
+         * back to a remembered place.
+         *
+         * The bottom pin used to wait for a requestAnimationFrame, so every
+         * remount painted one frame with the rows present and scrollTop 0 —
+         * the "jumps to the top, then the bottom" of the reports.
+         */
+        id: "v2-connector-remount-paints-no-transient-position",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only connector surface" }
+          }
+          await connectorResetBetweenScenarios(page)
+          const A = CONNECTOR_TELEGRAM_A
+          await openConnectorThread(page, A)
+          const first = await readConnector(page)
+          if (!first || first.rows === 0 || first.max < 200) {
+            return { skipped: "connector transcript too short to scroll" }
+          }
+          // Cold remount (no remembered place): the first painted frame with
+          // rows is already the bottom.
+          await page.evaluate(() => window.__dittoSimulator!.openThread("main"))
+          await page.waitForTimeout(800)
+          const cold = await sampleConnectorPaints(page, 90, {
+            control: "openThread",
+            args: [A],
+          })
+          const coldLast = cold[cold.length - 1]
+          if (coldLast.rows === 0 || coldLast.max - coldLast.top > 48) {
+            throw new Error(
+              `cold remount did not land on the newest message: ${coldLast.top}/${coldLast.max}`
+            )
+          }
+          const coldTop = connectorTopFrames(cold)
+          if (coldTop.length > 0) {
+            throw new Error(
+              `cold remount painted ${coldTop.length} frame(s) at the top before the bottom (first at f${coldTop[0].f})`
+            )
+          }
+          // Remount with a remembered place: the first painted frame with rows
+          // is already that place, never the bottom.
+          await page.waitForTimeout(400)
+          await parkConnectorReader(page, 0.4)
+          const parked = await readConnector(page)
+          if (!parked?.first) throw new Error("could not park the reader")
+          await page.evaluate(() => window.__dittoSimulator!.openThread("main"))
+          await page.waitForTimeout(800)
+          const warm = await sampleConnectorPaints(page, 90, {
+            control: "openThread",
+            args: [A],
+          })
+          const warmLast = warm[warm.length - 1]
+          if (warmLast.first !== parked.first) {
+            throw new Error(
+              `remount did not restore ${parked.first}: got ${warmLast.first} at ${warmLast.top}/${warmLast.max}`
+            )
+          }
+          const warmTransient = [
+            ...connectorBottomFrames(warm),
+            ...connectorTopFrames(warm),
+          ]
+          if (warmTransient.length > 0) {
+            throw new Error(
+              `remount with a remembered place passed through ${warmTransient.length} transient frame(s) (first at f${warmTransient[0].f}, top ${warmTransient[0].top}/${warmTransient[0].max})`
+            )
+          }
+          await connectorResetBetweenScenarios(page)
+          return { cold: coldLast, parked: parked.first, warm: warmLast }
         },
       },
       {

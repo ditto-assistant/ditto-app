@@ -23,6 +23,7 @@ import { z } from "zod"
 import { prompt, type PromptV2Content, type TokenUsage } from "@/api/LLM"
 import { MemorySchema } from "@/api/memories"
 import { useAuth } from "@/hooks/useAuth"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import {
   type ConnectorPrivateExchange,
   connectorPrivateExchangeFromMemory,
@@ -198,9 +199,12 @@ export function useConnectorDittoChat(
   }
 
   const exchanges = () => {
-    // Guarded read: `.data` only after isPending — an unguarded read here
-    // would suspend the surface's boundary on every cold open.
-    const stored = pairsQuery.isPending ? [] : (pairsQuery.data ?? [])
+    // Guarded AND untracked: `.data` only after isPending, and never as a
+    // tracked read — an unguarded read would suspend the surface's boundary
+    // on every cold open, and a tracked one would flip it on every refetch.
+    const stored = pairsQuery.isPending
+      ? []
+      : (untrackedQueryData(pairsQuery) ?? [])
     const run = activeRun()
     const duplicate = run?.settledPairID()
     return duplicate && run
