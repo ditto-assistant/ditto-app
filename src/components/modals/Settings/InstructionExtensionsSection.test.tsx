@@ -164,3 +164,18 @@ it("rehydrates after account state reset without waiting for a new query timesta
     "Keep it clear"
   )
 })
+
+it("preserves a saved draft while Firebase restores the principal after reload", async () => {
+  const restored = initial()
+  restored.settings.extensions[0].text = "Unsaved before reload"
+  localStorage.setItem("ditto:instruction-draft:u:", JSON.stringify(restored))
+  const [uid, setUid] = createSignal("")
+  mocks.uid = uid
+  mount()
+  expect(localStorage.getItem("ditto:instruction-draft:u:")).not.toBeNull()
+  expect(screen.queryByRole("textbox", { name: "Style" })).toBeNull()
+  setUid("u")
+  expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
+    "Unsaved before reload"
+  )
+})
