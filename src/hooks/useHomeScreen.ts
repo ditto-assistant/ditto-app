@@ -111,6 +111,7 @@ export type SettingsSurfaceTab =
   | "friends"
   | "groups"
   | "usage"
+  | "feedback"
   | "apps"
   | "agents"
   | "workflows"
@@ -141,6 +142,7 @@ export const normalizeSettingsSurfaceTab = (
     case "friends":
     case "groups":
     case "usage":
+    case "feedback":
     case "apps":
     case "agents":
     case "workflows":

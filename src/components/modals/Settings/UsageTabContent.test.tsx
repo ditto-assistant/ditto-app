@@ -15,6 +15,10 @@ vi.mock("@/components/modals/Settings/OrgUsageSection", () => ({
   default: () => <div>Org usage content</div>,
 }))
 
+vi.mock("@/components/modals/Settings/ReceiptsSection", () => ({
+  default: () => <div>Receipts content</div>,
+}))
+
 describe("UsageTabContent", () => {
   beforeEach(() => vi.clearAllMocks())
 
