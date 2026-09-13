@@ -1543,6 +1543,13 @@ beforeEach(() => {
   })
   mockUseComposioApps.mockReturnValue({
     data: { pages: [] },
+    // The helper's reactive source. Without these the catalog has no trigger in
+    // the other tests, so one that updated the mock and expected the mention
+    // list to pick it up would never recompute — and would pass or fail for the
+    // wrong reason. `mockUseMCPServersList` above carries it for the same
+    // reason.
+    dataUpdatedAt: 0,
+    fetchStatus: "idle",
     isPending: false,
     status: "success",
   })
