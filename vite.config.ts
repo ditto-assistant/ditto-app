@@ -1,5 +1,6 @@
 /// <reference types="vitest/config" />
 import tailwindcss from "@tailwindcss/vite"
+import solidPulse from "@omniaura/solid-pulse/vite"
 import { resolve } from "path"
 import solidGrab from "solid-grab/vite"
 import { solidTranslate } from "solid-translate/vite"
@@ -134,7 +135,11 @@ export default defineConfig(({ mode }) => ({
   },
   plugins: [
     tailwindcss(),
-    ...(isSimulator ? [] : [solidGrab()]),
+    // Dev-server-only devtools (both plugins are `apply: "serve"`): solid-pulse
+    // mounts the agent bridge at /__pulse; solid-grab injects data-solid-source
+    // attributes. The panel/adapters are mounted by src/devtools/initDevtools.ts.
+    solidPulse({ panel: false }),
+    solidGrab(),
     solidPlugin(),
     // Serve-only mode: virtual translation modules come from the committed
     // JSON in src/locales/. Extraction + AI translation run exclusively via
@@ -378,6 +383,10 @@ export default defineConfig(({ mode }) => ({
     ],
     extensions: [".js", ".jsx", ".ts", ".tsx"],
     dedupe: ["solid-js", "@tanstack/solid-query"],
+    // Simulator builds are QA builds: ship Solid's development build so its
+    // dev hooks (component/computation instrumentation) work in the built
+    // simulator, exactly as they do under `vite dev`.
+    ...(isSimulator ? { conditions: ["development"] } : {}),
   },
   publicDir: "public",
   server: {
@@ -386,6 +395,9 @@ export default defineConfig(({ mode }) => ({
   build: {
     outDir: "build",
     sourcemap: false,
+    // Simulator builds are QA builds: keep identifiers so component names in
+    // devtools/instrumentation read as names, not `Ue`/`ve`.
+    ...(isSimulator ? { minify: false } : {}),
     cssMinify: "esbuild",
     rolldownOptions: {
       input: {

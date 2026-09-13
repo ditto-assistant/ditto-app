@@ -567,6 +567,17 @@ const MINT_TICKET_TIMEOUT_MS = 30_000
 
 class ChatSocketUnavailableError extends Error {}
 
+function simulatorRealSocketRequested(): boolean {
+  if (typeof window === "undefined") return false
+  try {
+    if (new URLSearchParams(window.location.search).get("simWs") === "1")
+      return true
+    return window.localStorage?.getItem("ditto-simulator-real-ws") === "1"
+  } catch {
+    return false
+  }
+}
+
 interface PendingChatCommand {
   resolve: (event: ChatSocketEvent) => void
   reject: (error: Error) => void
@@ -585,7 +596,11 @@ interface ChatStreamSequenceState {
 export function createChatSocketClient(
   options: ChatSocketClientOptions
 ): ChatSocketClient {
-  if (import.meta.env.VITE_SIMULATOR) {
+  // Simulator builds use a local stub client unless the real transport is
+  // requested (`?simWs=1` or localStorage "ditto-simulator-real-ws"), in which
+  // case the real client below dials the in-page scenario simulator's
+  // ditto-agent-chat server (src/devtools/scenarios/agentChat.ts).
+  if (import.meta.env.VITE_SIMULATOR && !simulatorRealSocketRequested()) {
     return createSimulatorChatSocketClient(options)
   }
 
