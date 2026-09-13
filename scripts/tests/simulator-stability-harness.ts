@@ -873,12 +873,38 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
       alias,
     ]
     const removals: number[] = []
+    // What was removed, not just that something was. A bare index cannot tell a
+    // real remount from a re-parent: CI reports removals [1,2,3] with every
+    // captured reference still connected and scroll, focus, search, draft and
+    // dialog geometry all preserved, which is either a wrapper being moved or a
+    // genuine remount that happened to preserve state. Those need opposite
+    // fixes, and the index alone cannot choose between them.
+    //
+    // `self` separates "the target itself was removed" from "an ancestor was".
+    // `reconnected` is read INSIDE the mutation callback, so it distinguishes a
+    // move (insert-before-remove, still connected) from a real detach.
+    const removalDetail: string[] = []
+    const describe = (node: Node) => {
+      const el = node instanceof Element ? node : null
+      if (!el) return node.nodeName
+      const cls =
+        typeof el.className === "string" && el.className.trim()
+          ? "." + el.className.trim().split(/\s+/).slice(0, 3).join(".")
+          : ""
+      return `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}${cls}`
+    }
     const scrolls = [element.scrollTop]
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations)
         for (const node of mutation.removedNodes)
           targets.forEach((target, index) => {
-            if (node === target || node.contains(target)) removals.push(index)
+            if (node === target || node.contains(target)) {
+              removals.push(index)
+              if (removalDetail.length < 8)
+                removalDetail.push(
+                  `${index}:${describe(node)}|self=${node === target}|reconnected=${target.isConnected}`
+                )
+            }
           })
     })
     const onScroll = () => scrolls.push(element.scrollTop)
@@ -902,6 +928,7 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
         dialogTop: rect.top,
         dialogHeight: rect.height,
         removals: [...removals],
+        removalDetail: [...removalDetail],
         scrolls: [...scrolls],
         query: query
           ? { status: query.status, fetchStatus: query.fetchStatus }
@@ -949,6 +976,7 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
               dialogTop: number
               dialogHeight: number
               removals: number[]
+              removalDetail: string[]
               scrolls: number[]
               query: { status: string; fetchStatus: string } | null
             }
@@ -5358,24 +5386,70 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
       ...element.querySelectorAll("[data-companies-probe]"),
     ]
     const removals: number[] = []
+    // See the apps-catalog probe: an index alone cannot separate a real remount
+    // from a re-parent, and this scenario fails in CI the same way.
+    const removalDetail: string[] = []
+    const describe = (node: Node) => {
+      const el = node instanceof Element ? node : null
+      if (!el) return node.nodeName
+      const cls =
+        typeof el.className === "string" && el.className.trim()
+          ? "." + el.className.trim().split(/\s+/).slice(0, 3).join(".")
+          : ""
+      return `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}${cls}`
+    }
     const scrolls = [element.scrollTop]
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations)
         for (const node of mutation.removedNodes)
           targets.forEach((target, index) => {
-            if (node === target || node.contains(target)) removals.push(index)
+            if (node === target || node.contains(target)) {
+              removals.push(index)
+              if (removalDetail.length < 8)
+                removalDetail.push(
+                  `${index}:${describe(node)}|self=${node === target}|reconnected=${target.isConnected}`
+                )
+            }
           })
     })
     const onScroll = () => scrolls.push(element.scrollTop)
     observer.observe(document.body, { childList: true, subtree: true })
     element.addEventListener("scroll", onScroll)
     const snapshot = () => ({
+      // The sample's own position on THIS page's clock, so the failure payload
+      // carries the measurement window instead of leaving it to be inferred.
+      //
+      // Every count we tried as a discriminator came out anti-correlated —
+      // eviction count, eviction/skeleton coincidences, evictions after the
+      // scenario's first action — because each measures how much boot-and-reset
+      // churn happened, and the churn is background on passing runs too. What
+      // separates a failure is CONTAINMENT: whether a feed eviction falls
+      // strictly between `before.t` and a phase's snapshot `t`, which is a much
+      // narrower interval than "after the scenario started". These timestamps
+      // share a clock with the eviction trace, so that question is answerable
+      // from the payload alone.
+      //
+      // Correlating these against a per-page trace matches on VIEWPORT plus
+      // this clock, not a load id, and that is exact only because the runner
+      // loop is sequential (`for (const scenario of scenarios) { await
+      // runScenario(...) }`) — no second load of the same viewport is ever
+      // live at once. If that loop is ever parallelised, the correlation
+      // weakens silently rather than failing, so change this comment with it.
+      //
+      // `t` must be read in the SAME synchronous evaluate that reads the DOM
+      // below it. If anything ever puts an await between them, or hoists this
+      // timestamp out of the snapshot, the window is wrong and the correlation
+      // still looks clean — this is the only field here whose breakage is
+      // silent and biased toward a false negative (an in-window eviction
+      // attributed outside the window). Keep it first and keep it inline.
+      t: Math.round(performance.now()),
       top: element.scrollTop,
       marked: element.querySelectorAll("[data-companies-probe]").length,
       connected: targets.every((target) => target.isConnected),
       focused: document.activeElement === input,
       draft: input.value,
       removals: [...removals],
+      removalDetail: [...removalDetail],
       scrolls: [...scrolls],
     })
     ;(window as Window & { __companiesProbe?: unknown }).__companiesProbe = {
@@ -5393,6 +5467,9 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
     )
 
   const checks: Record<string, unknown>[] = []
+  // The sample immediately preceding the one under test, so a failure can name
+  // its own one-phase window without borrowing timings from another run.
+  let prev = before
   const sources = [
     "companies",
     "invitations",
@@ -5433,12 +5510,14 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
           window as typeof window & {
             __companiesProbe: {
               snapshot: () => {
+                t: number
                 top: number
                 marked: number
                 connected: boolean
                 focused: boolean
                 draft: string
                 removals: number[]
+                removalDetail: string[]
                 scrolls: number[]
               }
             }
@@ -5455,9 +5534,20 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
         snapshot.scrolls.some((top) => Math.abs(top - before.top) > 2)
       )
         throw new Error(
-          `Companies lost its expanded form during ${source} ${phase}: ${JSON.stringify({ before, snapshot })}`
+          // `prev` is the point of this: removals are CUMULATIVE from `before`,
+          // so the assertion fires at the first phase that OBSERVES an
+          // eviction, and the eviction itself happened between the previous
+          // sample and this one. Reporting only {before, snapshot} makes the
+          // window look like the whole scenario — 2226->8318 in one CI failure,
+          // which I misread as a six-second stall when it was before->phase-10.
+          // Recovering the real window then required a median phase gap from a
+          // PASSING run, i.e. a cross-run join, which is not evidence. With
+          // `prev` the window is exact, self-contained, and immune to phase
+          // cost changing on a loaded runner.
+          `Companies lost its expanded form during ${source} ${phase}: ${JSON.stringify({ before, prev, snapshot })}`
         )
       checks.push({ source, phase, ...snapshot })
+      prev = snapshot
     }
   }
   await page.evaluate(() =>
