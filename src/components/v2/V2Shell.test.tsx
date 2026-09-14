@@ -828,10 +828,9 @@ describe("V2Shell desktop sidebar", () => {
     expect(screen.queryByText("Compact memory selector")).toBeNull()
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
-    expect(screen.getByRole("button", { name: "Settings" })).toHaveAttribute(
-      "aria-current",
-      "page"
-    )
+    expect(
+      screen.getByRole("button", { name: "Back to Chats" })
+    ).toHaveAttribute("aria-current", "page")
     expect(
       screen.queryByRole("button", { name: /Open usage\. Balance/ })
     ).toBeNull()
@@ -1428,6 +1427,31 @@ describe("V2Shell desktop sidebar", () => {
       ).toBeNull()
       unmount()
     }
+  })
+
+  it("toggles the desktop Settings control back to chats", () => {
+    setIsDesktop(true)
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    const sidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Settings" }))
+    expect(mocks.openSettings).toHaveBeenCalledOnce()
+
+    setMainSurface("settings")
+    const back = within(sidebar).getByRole("button", {
+      name: "Back to Chats",
+    })
+    expect(back).toHaveAttribute("title", "Back to Chats")
+    fireEvent.click(back)
+    expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
+    expect(mocks.openSettings).toHaveBeenCalledOnce()
+
+    setMainSurface("chat")
+    expect(
+      within(sidebar).getByRole("button", { name: "Settings" })
+    ).toBeInTheDocument()
   })
 
   it("still shows the Settings directory in the desktop pane on Settings", () => {

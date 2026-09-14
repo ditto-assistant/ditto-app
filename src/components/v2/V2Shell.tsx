@@ -888,12 +888,16 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
             type="button"
             class="v2-desktop-rail-button"
             classList={{ "is-selected": settingsActive() }}
-            aria-label="Settings"
+            aria-label={settingsActive() ? "Back to Chats" : "Settings"}
             aria-current={settingsActive() ? "page" : undefined}
-            title="Settings"
-            onClick={() => surfaces.openSettings()}
+            title={settingsActive() ? "Back to Chats" : "Settings"}
+            onClick={() =>
+              settingsActive()
+                ? surfaces.openPrimary("chats")
+                : surfaces.openSettings()
+            }
           >
-            <V2Icon name="sliders" />
+            <V2Icon name={settingsActive() ? "back" : "sliders"} />
           </button>
           <button
             type="button"
