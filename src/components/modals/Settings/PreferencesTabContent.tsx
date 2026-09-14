@@ -1,3 +1,4 @@
+import InstructionExtensionsSection from "./InstructionExtensionsSection"
 import {
   Contrast,
   Keyboard,
@@ -556,6 +557,7 @@ const PreferencesTabContent: Component = () => {
         </aside>
 
         <div class="flex flex-col gap-5">
+          <InstructionExtensionsSection />
           <SettingsGroup title={t(msg("Language"))}>
             <SettingsSection
               title={t(msg("App language"))}
