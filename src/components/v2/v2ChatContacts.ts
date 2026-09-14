@@ -191,18 +191,32 @@ const inferenceEndpointSlug = (session: Session): string =>
   session.title.replace(/^inference:/, "").trim() ||
   "endpoint"
 
+/** An endpoint-derived agent id: the prefix plus exactly 12 hex characters. */
+const ENDPOINT_AGENT_ID = /^external:inference-[0-9a-f]{12}$/
+
 /**
  * The Router identity a thread belongs to.
  *
- * Mirrors the server rule exactly (`CountChatSidebarRouters`): the endpoint id
- * in the thread's own metadata is authoritative, and an endpoint thread
- * written before that key existed is identified by the agent id that encodes
- * the endpoint. The slug is only a last resort, because it is renameable.
+ * Mirrors the server rule exactly (`CountChatSidebarRouters` and both sidebar
+ * lanes): the endpoint id from the thread metadata, then the agent id ONLY
+ * when it is genuinely endpoint-shaped, then the lowercased slug. Both sides
+ * cap at 128 characters, so a long client-written endpointId cannot yield an
+ * id the other side refuses.
+ *
+ * The shape check is load-bearing: a Postgres trigger gives EVERY thread an
+ * agent id equal to its own id, so an unrestricted agent-id fallback would key
+ * an ordinary chat as a Router. The slug arm is equally load-bearing in the
+ * other direction — without it, an inference-classified thread carrying
+ * neither an endpointId nor an endpoint agent belongs to no Router at all
+ * while still counting toward the inference total.
  */
-export const routerIdentity = (session: Session): string =>
-  session.metadata?.inference?.endpointId?.trim() ||
-  session.agentId?.trim() ||
-  inferenceEndpointSlug(session).toLowerCase()
+export const routerIdentity = (session: Session): string => {
+  const endpointId = session.metadata?.inference?.endpointId?.trim()
+  if (endpointId) return endpointId.slice(0, 128)
+  const agentId = session.agentId?.trim()
+  if (agentId && ENDPOINT_AGENT_ID.test(agentId)) return agentId
+  return inferenceEndpointSlug(session).toLowerCase().slice(0, 128)
+}
 
 /**
  * One contact per Router — never one row for all of them.
