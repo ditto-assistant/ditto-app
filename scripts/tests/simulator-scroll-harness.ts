@@ -973,9 +973,46 @@ async function main() {
         id: "v2-desktop-chats-agent-hierarchy",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }
+          await page
+            .getByRole("button", { name: "Chats sidebar options" })
+            .click()
+          await page.getByRole("menuitem", { name: /Organize sidebar/ }).click()
+          await page.getByRole("menuitemradio", { name: "By agent" }).click()
+          // Kobalte keeps the submenu and its parent menu open after a radio
+          // choice. Close both overlays before asserting on the rail behind it.
+          await page.keyboard.press("Escape")
+          await page.keyboard.press("Escape")
+          const research = page.getByRole("button", {
+            name: "Research agent threads",
+            exact: true,
+          })
+          await research.waitFor({ state: "visible", timeout: 45_000 })
+
           // The rail loads bounded recent pages, and the first one stops
-          // partway through Ops' incidents. Page through every recent row
-          // first so the 11-thread group is judged on all 11 threads.
+          // partway through Ops' incidents — which is all a real user sees
+          // until they page. The default must follow the agent's
+          // authoritative threadCount, so judge it on that partial group
+          // BEFORE paging, then again once all 11 threads are loaded.
+          const ops = page.getByRole("button", {
+            name: "Ops agent threads",
+            exact: true,
+          })
+          await ops.waitFor({ state: "attached", timeout: 15_000 })
+          // A collapsed toggle announces how many threads it holds.
+          const opsLoadedThreads = async () =>
+            Number((await ops.locator(".sr-only").textContent())?.trim())
+          if ((await ops.getAttribute("aria-expanded")) !== "false") {
+            throw new Error(
+              "an 11-thread agent should start collapsed on the first recent page"
+            )
+          }
+          const opsThreadsOnFirstPage = await opsLoadedThreads()
+          if (!(opsThreadsOnFirstPage > 0 && opsThreadsOnFirstPage < 11)) {
+            throw new Error(
+              `expected a partial Ops group on the first recent page, got ${opsThreadsOnFirstPage} of 11 threads`
+            )
+          }
+
           const loadMoreRecent = page
             .locator(".v2-chat-contacts__overflow")
             .getByRole("button", { name: /^Load(ing)? (more )?recent/ })
@@ -997,20 +1034,7 @@ async function main() {
               { timeout: 15_000 }
             )
           }
-          await page
-            .getByRole("button", { name: "Chats sidebar options" })
-            .click()
-          await page.getByRole("menuitem", { name: /Organize sidebar/ }).click()
-          await page.getByRole("menuitemradio", { name: "By agent" }).click()
-          // Kobalte keeps the submenu and its parent menu open after a radio
-          // choice. Close both overlays before asserting on the rail behind it.
-          await page.keyboard.press("Escape")
-          await page.keyboard.press("Escape")
-          const research = page.getByRole("button", {
-            name: "Research agent threads",
-            exact: true,
-          })
-          await research.waitFor({ state: "visible", timeout: 45_000 })
+
           if ((await research.getAttribute("aria-expanded")) !== "true") {
             throw new Error("a 3-thread agent should start expanded")
           }
@@ -1021,12 +1045,16 @@ async function main() {
             .getByText("Literature pass 1", { exact: true })
             .waitFor({ state: "visible", timeout: 15_000 })
 
-          const ops = page.getByRole("button", {
-            name: "Ops agent threads",
-            exact: true,
-          })
           if ((await ops.getAttribute("aria-expanded")) !== "false") {
-            throw new Error("an 11-thread agent should start collapsed")
+            throw new Error(
+              "an 11-thread agent should stay collapsed with every page loaded"
+            )
+          }
+          const opsThreadsAfterPaging = await opsLoadedThreads()
+          if (opsThreadsAfterPaging !== 11) {
+            throw new Error(
+              `expected all 11 Ops threads after paging, got ${opsThreadsAfterPaging}`
+            )
           }
           await ops.click()
           await page
@@ -1060,6 +1088,8 @@ async function main() {
             recentPagesLoaded,
             researchExpanded: true,
             opsCollapsedByDefault: true,
+            opsThreadsOnFirstPage,
+            opsThreadsAfterPaging,
             standaloneAgentFoundBySearch: true,
           }
         },

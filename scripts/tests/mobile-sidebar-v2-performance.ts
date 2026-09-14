@@ -10,6 +10,12 @@ const manifest = JSON.parse(
   await readFile(join(buildDir, "sidebar-build-proof.json"), "utf8")
 )
 assert.match(manifest.sha, /^[a-f0-9]{40}$/)
+assert.match(process.env.EXPECTED_SOURCE_SHA ?? "", /^[a-f0-9]{40}$/)
+assert.equal(
+  manifest.sha,
+  process.env.EXPECTED_SOURCE_SHA,
+  "unexpected source build"
+)
 async function buildDigest() {
   const files = (
     await readdir(buildDir, { recursive: true, withFileTypes: true })

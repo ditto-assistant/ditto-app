@@ -780,6 +780,148 @@ describe("ThreadProvider", () => {
     expect(ids()).toContain("old-renamed")
   })
 
+  it.each([
+    {
+      action: "delete",
+      run: (threads: ThreadsContext) => threads.deleteThread("old-row"),
+      error: "Failed to delete thread",
+    },
+    {
+      action: "archive",
+      run: (threads: ThreadsContext) =>
+        threads.updateThread("old-row", { status: "archived", pinned: false }),
+      error: "Failed to update thread",
+    },
+  ])(
+    "keeps the row, selection and selected cache when $action fails",
+    async ({ run, error }) => {
+      threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+        ok: false,
+        status: 500,
+        json: async () => ({}),
+      })
+      const row = makeSession("old-row")
+      const selectedKey = ["sessions", "", "user-1", "selected", "old-row"]
+      const threads = renderThreadProvider()
+      threads().registerThreadMetadata(row)
+      threads().setActiveThreadId("old-row")
+      queryClient.setQueryData(selectedKey, { item: row, agents: [] })
+      await waitFor(() =>
+        expect(
+          threads()
+            .sessions()
+            .map((session) => session.id)
+        ).toContain("old-row")
+      )
+      const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+
+      await expect(run(threads())).rejects.toThrow(error)
+
+      expect(threads().activeThreadId()).toBe("old-row")
+      expect(
+        threads()
+          .sessions()
+          .map((session) => session.id)
+      ).toContain("old-row")
+      expect(queryClient.getQueryData(selectedKey)).toEqual({
+        item: row,
+        agents: [],
+      })
+      expect(invalidate).not.toHaveBeenCalled()
+    }
+  )
+
+  describe("selected item outside every loaded lane", () => {
+    const other = { ...makeSession("other"), readToken: "other-token" }
+
+    /** Serve selected items from a mutable table and record every item GET. */
+    function serveSelectedItems(items: Map<string, Session>) {
+      const itemUrls: string[] = []
+      threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+        async (urlFactory: unknown) => {
+          const url =
+            typeof urlFactory === "function"
+              ? String(urlFactory())
+              : String(urlFactory)
+          const id = /\/items\/([^/?]+)(?:\?|$)/.exec(url)?.[1]
+          if (id) {
+            itemUrls.push(url)
+            const item = items.get(decodeURIComponent(id))
+            if (!item) throw new Error(`Unexpected item request ${url}`)
+            return { item, agents: [] }
+          }
+          if (url.includes("/counts")) return sidebarCountsResponse()
+          if (url.includes("/unread")) return sidebarUnreadResponse()
+          return sidebarListResponse([other])
+        }
+      )
+      return (id: string) =>
+        itemUrls.filter((url) => url.includes(`/items/${id}`)).length
+    }
+
+    it.each([
+      { name: "Main", id: "main", select: null },
+      { name: "a deep-linked chat", id: "deep-1", select: "deep-1" },
+    ])(
+      "refetches $name on return after a terminal invalidated it while away",
+      async ({ id, select }) => {
+        queryClient.setQueryData(recentKey(), {
+          pages: [sidebarListResponse([other])],
+          pageParams: [""],
+        })
+        const items = new Map<string, Session>([
+          ["main", { ...makeSession("main"), readToken: "main-0" }],
+          [id, { ...makeSession(id), readToken: `${id}-old`, unread: false }],
+        ])
+        const itemRequests = serveSelectedItems(items)
+        const threads = renderThreadProvider()
+        threads().setActiveThreadId(select)
+        await waitFor(() =>
+          expect(threads().selectedReadState()?.readToken).toBe(`${id}-old`)
+        )
+        expect(itemRequests(id)).toBe(1)
+
+        // Leaving and returning inside staleTime reuses the cached item.
+        threads().setActiveThreadId("other")
+        await waitFor(() =>
+          expect(threads().selectedReadState()?.sessionId).toBe("other")
+        )
+        threads().setActiveThreadId(select)
+        await waitFor(() =>
+          expect(threads().selectedReadState()?.sessionId).toBe(id)
+        )
+        expect(itemRequests(id)).toBe(1)
+
+        // A reply lands while away: nothing observes the key, so no GET yet.
+        threads().setActiveThreadId("other")
+        await waitFor(() =>
+          expect(threads().selectedReadState()?.sessionId).toBe("other")
+        )
+        items.set(id, {
+          ...makeSession(id),
+          readToken: `${id}-new`,
+          unread: true,
+          unreadMessages: 1,
+        })
+        await threads().refreshSelectedThreadMetadata(id, "", "user-1")
+        expect(itemRequests(id)).toBe(1)
+
+        threads().setActiveThreadId(select)
+        await waitFor(() =>
+          expect(threads().selectedReadState()).toEqual({
+            sessionId: id,
+            readToken: `${id}-new`,
+            unread: true,
+            unreadMessages: 1,
+          })
+        )
+        expect(itemRequests(id)).toBe(2)
+        // A row in a loaded lane never runs its own selected-item query.
+        expect(itemRequests("other")).toBe(0)
+      }
+    )
+  })
+
   it("refreshes only the open row's read frontier after a reply lands", async () => {
     const selected = {
       ...makeSession("thread-1"),

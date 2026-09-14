@@ -353,10 +353,12 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         return { ...result, item: current }
       return { ...result, item: withLocalRead(uid, kgID, result.item) }
     },
+    // Only a loaded lane or a registered row may switch this query off: its own
+    // cached item must not, or an invalidation while away never refetches.
     enabled:
       !!user()?.uid &&
       activeKgID() !== undefined &&
-      !cachedSessionById(selectedSessionId()),
+      !loadedSessionById(selectedSessionId()),
     staleTime: 5 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
     retry: false,
@@ -464,13 +466,22 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const kgID = activeKgID()
     if (!uid || kgID === undefined) return null
     return (
-      collectSessionsFromCache(kgID, uid).find(
-        (session) => session.id === id
-      ) ??
-      registeredSessions().find((session) => session.id === id) ??
+      loadedSessionById(id) ??
       queryClient.getQueryData<ChatSidebarSelectedItem>(
         selectedSessionKey(kgID, uid, id)
       )?.item ??
+      null
+    )
+  }
+
+  // A row some other source keeps fresh: a loaded lane or registered metadata.
+  function loadedSessionById(id: string): Session | null {
+    const uid = user()?.uid
+    const kgID = activeKgID()
+    if (!uid || kgID === undefined) return null
+    return (
+      loadedLaneSessions(kgID, uid).find((session) => session.id === id) ??
+      registeredSessions().find((session) => session.id === id) ??
       null
     )
   }
@@ -523,15 +534,21 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     )
   }
 
-  function collectSessionsFromCache(kgID: string, uid: string): Session[] {
+  function loadedLaneSessions(kgID: string, uid: string): Session[] {
     const pinned = listLane(kgID, uid, pinnedSessionsKey(kgID, uid))
     const recent = listLane(kgID, uid, recentSessionsKey(kgID, uid))
+    return [
+      ...(pinned?.pages.flatMap((page) => page.pinned.items) ?? []),
+      ...(recent?.pages.flatMap((page) => page.items) ?? []),
+    ]
+  }
+
+  function collectSessionsFromCache(kgID: string, uid: string): Session[] {
     const selected = queryClient.getQueryData<ChatSidebarSelectedItem>(
       selectedSessionKey(kgID, uid, selectedSessionId())
     )
     return dedupeSessions([
-      ...(pinned?.pages.flatMap((page) => page.pinned.items) ?? []),
-      ...(recent?.pages.flatMap((page) => page.items) ?? []),
+      ...loadedLaneSessions(kgID, uid),
       ...(selected && selected.item.id !== MAIN_SESSION_ID
         ? [selected.item]
         : []),

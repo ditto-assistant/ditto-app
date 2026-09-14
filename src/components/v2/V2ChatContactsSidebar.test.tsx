@@ -567,7 +567,13 @@ describe("V2ChatContactsSidebar", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("keeps an 11-thread agent collapsed by default", () => {
+  // Ops' main thread plus the newest `loaded` of its incidents; `threadCount`
+  // is what the backend reports for the agent, main thread included.
+  const withOpsAgent = (
+    loaded: number,
+    threadCount: number,
+    run: () => void
+  ): void => {
     const added: Session[] = [
       {
         id: "ops-main",
@@ -581,21 +587,21 @@ describe("V2ChatContactsSidebar", () => {
         createdAt: "2026-08-28T12:00:00.000Z",
         updatedAt: "2026-08-28T17:00:00.000Z",
       },
-      ...Array.from(
-        { length: 11 },
-        (_, index): Session => ({
-          id: `ops-t${index + 1}`,
+      ...Array.from({ length: 11 }, (_, index): Session => {
+        const n = index + 1
+        return {
+          id: `ops-t${n}`,
           type: "chat",
-          title: `Incident ${String(index + 1).padStart(2, "0")}`,
+          title: `Incident ${String(n).padStart(2, "0")}`,
           status: "active",
           pinned: false,
           metadata: null,
           agentId: "ops",
           threadKind: "normal",
           createdAt: "2026-08-28T12:00:00.000Z",
-          updatedAt: `2026-08-28T${String(index + 1).padStart(2, "0")}:00:00.000Z`,
-        })
-      ),
+          updatedAt: `2026-08-28T${String(n).padStart(2, "0")}:00:00.000Z`,
+        }
+      }).slice(11 - loaded),
     ]
     sessions.push(...added)
     mocks.agents = [
@@ -607,21 +613,57 @@ describe("V2ChatContactsSidebar", () => {
         kgId: "",
         status: "active",
         pinned: true,
-        threadCount: 12,
+        threadCount,
         lastActivityAt: null,
         metadata: {},
         connections: [],
       },
     ]
     try {
+      run()
+    } finally {
+      sessions.splice(sessions.length - added.length, added.length)
+    }
+  }
+
+  it("keeps an 11-thread agent collapsed by default", () => {
+    withOpsAgent(11, 12, () => {
       render(() => <V2ChatContactsSidebar />)
 
       const ops = screen.getByRole("button", { name: "Ops agent threads" })
       expect(ops).toHaveAttribute("aria-expanded", "false")
+      expect(ops).toHaveTextContent("11")
       expect(screen.queryByText("Incident 01")).not.toBeInTheDocument()
-    } finally {
-      sessions.splice(sessions.length - added.length, added.length)
-    }
+    })
+  })
+
+  it("collapses an 11-thread agent when only its first page of threads is loaded", async () => {
+    // The first bounded recent page carries 3 of Ops' 11 threads. Judged on
+    // loaded rows alone that group would open; threadCount says it is busy.
+    withOpsAgent(3, 12, () => {
+      render(() => <V2ChatContactsSidebar />)
+
+      const ops = screen.getByRole("button", { name: "Ops agent threads" })
+      expect(ops).toHaveAttribute("aria-expanded", "false")
+      expect(ops).toHaveTextContent("3")
+      expect(screen.queryByText("Incident 11")).not.toBeInTheDocument()
+
+      // Toggling is judged on the same authoritative size, so one click opens.
+      fireEvent.click(ops)
+      expect(ops).toHaveAttribute("aria-expanded", "true")
+      expect(screen.getByText("Incident 11")).toBeInTheDocument()
+    })
+  })
+
+  it("keeps a small agent with a partial page expanded", () => {
+    withOpsAgent(3, 5, () => {
+      render(() => <V2ChatContactsSidebar />)
+
+      expect(
+        screen.getByRole("button", { name: "Ops agent threads" })
+      ).toHaveAttribute("aria-expanded", "true")
+      expect(screen.getByText("Incident 11")).toBeInTheDocument()
+    })
   })
 
   it("does not synthesize connector or inference agents as one-list rows", async () => {

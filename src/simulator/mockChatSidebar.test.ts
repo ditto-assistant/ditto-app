@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { ChatSidebarListSchema } from "@/api/chatSidebar"
+import type { Session } from "@/api/sessions"
 import { buildAgentSidebarModel } from "@/components/threads/agentFolders"
 import { simulatorSessions } from "./mockChatState"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
@@ -158,6 +159,142 @@ describe("mock chat sidebar handler", () => {
     ).toBe(true)
     expect(body.agents.length).toBeGreaterThan(0)
     expect(body.agents[0]?.connections[0]?.kind).toBe("connector")
+  })
+
+  describe("searches exactly the backend's columns", () => {
+    const session = (id: string, patch: Partial<Session>): Session => ({
+      id,
+      type: "chat",
+      title: "Plain row",
+      status: "active",
+      pinned: false,
+      metadata: null,
+      createdAt: "2026-04-01T00:00:00.000Z",
+      updatedAt: "2026-04-01T00:00:00.000Z",
+      ...patch,
+    })
+    const metadata = (value: Record<string, unknown>) =>
+      value as unknown as Session["metadata"]
+    const search = (q: string) =>
+      ChatSidebarListSchema.parse(
+        handleMockChatSidebar(
+          `${base}?q=${encodeURIComponent(q)}&limit=100&pinnedLimit=50`
+        )?.body
+      )
+    const rowIds = (body: ReturnType<typeof search>) =>
+      [...body.items, ...body.pinned.items].map((item) => item.id)
+    const withSessions = (added: Session[], run: () => void) => {
+      simulatorSessions.push(...added)
+      try {
+        run()
+      } finally {
+        simulatorSessions.splice(
+          simulatorSessions.length - added.length,
+          added.length
+        )
+      }
+    }
+
+    // ListChatSidebarThreads: title plus these metadata keys, case-insensitive.
+    it.each([
+      ["title", { title: "ZQ-Title-Token" }],
+      ["metadata.chat", { metadata: metadata({ chat: "ZQ-Title-Token" }) }],
+      [
+        "metadata.connector",
+        { metadata: metadata({ connector: "ZQ-Title-Token" }) },
+      ],
+      [
+        "metadata.threadId",
+        { metadata: metadata({ threadId: "ZQ-Title-Token" }) },
+      ],
+      [
+        "metadata.threadKind",
+        { metadata: metadata({ threadKind: "ZQ-Title-Token" }) },
+      ],
+      [
+        "metadata.contactName",
+        { metadata: metadata({ contactName: "ZQ-Title-Token" }) },
+      ],
+      [
+        "metadata.contactHandle",
+        { metadata: metadata({ contactHandle: "ZQ-Title-Token" }) },
+      ],
+    ] as const)("matches a row by %s", (_field, patch) => {
+      withSessions([session("zq-allowed", patch)], () => {
+        expect(rowIds(search("zq-title-token"))).toEqual(["zq-allowed"])
+      })
+    })
+
+    it("matches rows by their agent's name and description", () => {
+      const byName = search("ops agent")
+      expect(rowIds(byName)).toEqual(
+        expect.arrayContaining([
+          "sim-agent-ops-main",
+          ...Array.from({ length: 11 }, (_, i) => `sim-agent-ops-t${i + 1}`),
+        ])
+      )
+      expect(byName.agents.map((agent) => agent.id)).toContain(
+        "sim-chat-agent-ops"
+      )
+
+      withSessions(
+        [
+          session("zq-described-main", {
+            agentId: "zq-described",
+            threadKind: "main",
+            metadata: metadata({ description: "Watches ZQ-Description-Token" }),
+          }),
+          // No metadata of its own: only the joined agent can match it.
+          session("zq-described-child", {
+            agentId: "zq-described",
+            threadKind: "normal",
+            updatedAt: "2026-03-01T00:00:00.000Z",
+          }),
+        ],
+        () => {
+          const body = search("zq-description-token")
+          expect(rowIds(body).sort()).toEqual([
+            "zq-described-child",
+            "zq-described-main",
+          ])
+          expect(body.agents.map((agent) => agent.id)).toEqual(["zq-described"])
+        }
+      )
+    })
+
+    it("never matches columns the backend does not search", () => {
+      const excluded = session("zq-excluded-id-token", {
+        metadata: metadata({
+          provider: "zq-provider-token",
+          logoKey: "zq-logo-token",
+          source: "zq-source-token",
+          latestSenderName: "zq-sender-token",
+          // Only the AGENT's description is searched, never a thread's.
+          description: "zq-thread-description-token",
+          inference: { slug: "zq-slug-token", harness: "zq-harness-token" },
+        }),
+      })
+      withSessions([excluded], () => {
+        for (const q of [
+          "zq-excluded-id-token",
+          "zq-provider-token",
+          "zq-logo-token",
+          "zq-source-token",
+          "zq-sender-token",
+          "zq-thread-description-token",
+          "zq-slug-token",
+          "zq-harness-token",
+        ]) {
+          const body = search(q)
+          expect(rowIds(body), q).toEqual([])
+          expect(body.agents, q).toEqual([])
+        }
+      })
+      // Agent ids are not searched either; only name and description are.
+      expect(
+        search("sim-chat-agent-ops").agents.map((agent) => agent.id)
+      ).toEqual([])
+    })
   })
 
   it("keeps non-main graph scope isolated from main fixtures", () => {

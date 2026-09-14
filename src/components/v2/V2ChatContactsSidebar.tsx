@@ -215,6 +215,20 @@ export default function V2ChatContactsSidebar(props: {
     return [main, ...rest.sort(compare)]
   }
   const contacts = createMemo(() => anchoredOrder(prefs.sort()))
+  const agentThreadCounts = createMemo(
+    () => new Map(displayAgents().map((agent) => [agent.id, agent.threadCount]))
+  )
+  /**
+   * The size a group's default expansion is judged on. The rail pages recent
+   * rows, so an agent's loaded threads can be a fraction of what it owns; the
+   * authoritative `threadCount` (which includes its main thread) decides
+   * instead. Main Ditto folds agent-less rows too, so it keeps the loaded size.
+   */
+  const groupSize = (contact: V2ChatContact, loaded: number): number => {
+    if (contact.kind !== "agent" || !contact.agentId) return loaded
+    const total = agentThreadCounts().get(contact.agentId) ?? 0
+    return Math.max(loaded, total - 1)
+  }
   const threadsFor = (contact: V2ChatContact): V2ChatContactConversation[] => {
     const threads = contact.threads ?? []
     if (!grouped() || threads.length === 0) return []
@@ -484,7 +498,8 @@ export default function V2ChatContactsSidebar(props: {
                   `v2-chat-agent-threads-${(
                     contact.folderKey ?? contact.id
                   ).replace(/[^a-zA-Z0-9_-]/g, "-")}`
-                const open = () => isGroupOpen(contact, threads().length)
+                const open = () =>
+                  isGroupOpen(contact, groupSize(contact, threads().length))
                 const row = (
                   <button
                     ref={(element) => rowRefs.set(contact.id, element)}
@@ -566,7 +581,12 @@ export default function V2ChatContactsSidebar(props: {
                           aria-expanded={open()}
                           aria-controls={listId()}
                           aria-label={`${contact.name} threads`}
-                          onClick={() => toggleGroup(contact, threads().length)}
+                          onClick={() =>
+                            toggleGroup(
+                              contact,
+                              groupSize(contact, threads().length)
+                            )
+                          }
                         >
                           <V2Icon name="forward" />
                           <Show when={!open()}>

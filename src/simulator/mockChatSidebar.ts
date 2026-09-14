@@ -150,7 +150,8 @@ function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
   const q = (params.get("q") ?? "").trim().toLowerCase()
   const provider = requestProviderParam(params.get("provider") ?? "")
   const scoped = scopedSessions(userId, kgID)
-  const filtered = filterSessions(scoped, q, provider)
+  const registry = agentRegistry(userId, kgID)
+  const filtered = filterSessions(scoped, q, provider, registry)
   const recent = sortSessions(filtered.filter((session) => !session.pinned))
   const pinned = sortSessions(filtered.filter((session) => session.pinned))
   const recentPage = pageByCursor(
@@ -168,7 +169,6 @@ function sidebarList(userId: string, kgID: string, params: URLSearchParams) {
   // Mirrors chatSidebarAgentsForItems: the agents of the rows in THIS response,
   // then — only when searching — one fixed-size page of matching agents across
   // the scope, deduped against those. `agentCursor` pages that search alone.
-  const registry = agentRegistry(userId, kgID)
   const matchingAgents = filterAgents(
     sortAgents([...registry.values()]),
     q,
@@ -460,13 +460,14 @@ function connectionsFor(session: Session, agentId: string): AgentConnection[] {
 function filterSessions(
   sessions: readonly Session[],
   q: string,
-  provider: string
+  provider: string,
+  registry: ReadonlyMap<string, ChatAgent>
 ) {
   return sessions.filter((session) => {
     if (provider && providerFor(session).toLowerCase() !== provider)
       return false
     if (!q) return true
-    return searchableSessionText(session).includes(q)
+    return matchesSearch(searchableSessionFields(session, registry), q)
   })
 }
 
@@ -479,42 +480,59 @@ function filterAgents(
     const agentProvider = String(agent.metadata.provider ?? "").toLowerCase()
     if (provider && agentProvider !== provider) return false
     if (!q) return true
-    return [
-      agent.id,
-      agent.name,
-      agent.kind,
-      agent.mainThreadId,
-      agentProvider,
-      ...agent.connections.map((connection) =>
-        [connection.name, connection.refId, connection.kind].join(" ")
-      ),
-    ]
-      .join(" ")
-      .toLowerCase()
-      .includes(q)
+    // ListChatSidebarAgents: the agent's name and description, nothing else.
+    return matchesSearch(
+      [
+        truncate(agent.name, 512),
+        truncate(metadataText(agent.metadata, "description"), 512),
+      ],
+      q
+    )
   })
 }
 
-function searchableSessionText(session: Session) {
-  const metadata = session.metadata ?? {}
+/**
+ * Exactly the columns ListChatSidebarThreads searches, at the widths its base
+ * CTE truncates them to: the title, the joined agent's name and description,
+ * and six metadata keys. Ids, providers, sources, logos, sender names and
+ * inference fields are returned but never searched, so they are not here.
+ */
+function searchableSessionFields(
+  session: Session,
+  registry: ReadonlyMap<string, ChatAgent>
+) {
+  const metadata = (session.metadata ?? {}) as Record<string, unknown>
+  const agent = registry.get(simulatorSessionAgentId(session))
   return [
-    session.id,
-    session.title,
-    session.type,
-    metadata.provider,
-    metadata.logoKey,
-    metadata.connector,
-    metadata.source,
-    metadata.chat,
-    metadata.contactName,
-    metadata.contactHandle,
-    metadata.latestSenderName,
-    metadata.inference?.slug,
-    metadata.inference?.harness,
+    truncate(session.title, 512),
+    agent?.name,
+    truncate(metadataText(metadata, "chat"), 256),
+    truncate(metadataText(metadata, "connector"), 128),
+    truncate(metadataText(metadata, "threadId"), 256),
+    truncate(metadataText(metadata, "threadKind"), 64),
+    truncate(
+      metadataText(metadata, "contactName") ?? metadataText(metadata, "chat"),
+      256
+    ),
+    truncate(metadataText(metadata, "contactHandle"), 256),
+    agent && truncate(metadataText(agent.metadata, "description"), 512),
   ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase()
+}
+
+function matchesSearch(fields: ReadonlyArray<string | undefined>, q: string) {
+  return fields.some((field) => !!field && field.toLowerCase().includes(q))
+}
+
+function metadataText(
+  metadata: Record<string, unknown> | null | undefined,
+  key: string
+): string | undefined {
+  const value = metadata?.[key]
+  return value == null ? undefined : String(value)
+}
+
+function truncate(value: string | undefined, max: number) {
+  return value === undefined ? undefined : [...value].slice(0, max).join("")
 }
 
 function sortSessions(sessions: readonly Session[]) {
