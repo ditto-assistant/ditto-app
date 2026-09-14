@@ -5,6 +5,7 @@ import { forgetConnectorScrollAnchors } from "@/components/v2/v2ConnectorScrollM
 import { cancelDraftWrites, clearAllLocalDrafts } from "@/lib/composerDrafts"
 import {
   seedSimulatorConnectorThread,
+  simulatorConnectorReactionsFor,
   simulatorTypingPingsFor,
 } from "@/simulator/mockChatState"
 import { requestArtifactWorkspaceMode } from "@/hooks/useArtifactViewer"
@@ -254,6 +255,19 @@ declare global {
       connectorTypingPings: (sessionId: string) => {
         typing: number
         cancel: number
+      }
+      /**
+       * Reaction calls one thread has received, and the last emoji sent.
+       *
+       * The simulator answers a reaction before it becomes a network request,
+       * so a harness cannot tell one reaction from two by watching traffic —
+       * and "a double tap must not send two reactions" needs exactly that
+       * distinction.
+       */
+      connectorReactionCalls: (sessionId: string) => {
+        calls: number
+        lastEmoji: string
+        emojis: string[]
       }
       connectorTyping: (input: {
         sessionId: string
@@ -1214,6 +1228,8 @@ export function installSimulatorControls(
     },
     connectorTypingPings: (sessionId: string) =>
       simulatorTypingPingsFor(sessionId),
+    connectorReactionCalls: (sessionId: string) =>
+      simulatorConnectorReactionsFor(sessionId),
     connectorTyping: ({
       sessionId,
       senderName = "Maya Chen",

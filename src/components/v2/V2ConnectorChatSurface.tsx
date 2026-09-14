@@ -123,6 +123,13 @@ import {
   stripDittoPrefix,
 } from "@/lib/connectorChat"
 import { speakerAccent, speakerInitials } from "@/lib/connectorTranscript"
+import {
+  connectorGestureTargetIsInteractive,
+  connectorQuickReactionEmoji,
+  type ConnectorTapPoint,
+  createConnectorTapRecognizer,
+} from "@/lib/connectorMessageGestures"
+import { triggerGestureHaptic } from "@/lib/haptics"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
@@ -180,6 +187,123 @@ const SEND_FOLLOW_MS = 2000
  * of keystrokes into one request.
  */
 const TYPING_PING_INTERVAL_MS = 3500
+
+/**
+ * Simulator-only log of what the touch-gesture layer DECIDED.
+ *
+ * A tap that produces neither a menu nor a reaction is indistinguishable from
+ * one that never arrived, and the difference is invisible from outside the
+ * component — so the decisions are recorded where they are made, the same way
+ * `devMainContentGuard` records shell remounts. Tree-shaken out of production
+ * by the `VITE_SIMULATOR` guard; bounded so a long session cannot grow it.
+ */
+const gestureDecisions: string[] = []
+function noteGesture(entry: string): void {
+  if (!import.meta.env.VITE_SIMULATOR) return
+  gestureDecisions.push(`${Math.round(performance.now())} ${entry}`)
+  if (gestureDecisions.length > 60) gestureDecisions.shift()
+  ;(
+    window as unknown as { __connectorGestureLog?: string[] }
+  ).__connectorGestureLog = gestureDecisions
+}
+
+/**
+ * How long a quick reaction ignores clicks on its own row.
+ *
+ * A touch produces a COMPATIBILITY click tens of milliseconds after the
+ * pointer events, and a double tap renders its reaction pill directly under
+ * the finger — so that click lands on a pill that did not exist when the
+ * finger went down, and the pill's toggle takes the reaction straight back
+ * off. Measured in the simulator: one double tap served `["👍", ""]`, an add
+ * immediately undone, leaving no pill at all.
+ *
+ * Wider than the usual compatibility-click delay so the legacy ~300ms variant
+ * is covered too; short enough that a deliberate second tap on the pill still
+ * works.
+ */
+const QUICK_REACTION_CLICK_SHIELD_MS = 500
+
+/** How far a click may sit from the tap before it is a different gesture. */
+const CLICK_SHIELD_RADIUS_PX = 32
+
+/**
+ * One pending tap and one open menu across the whole transcript.
+ *
+ * Each row owns its own recognizer, and nothing else arbitrates between them:
+ * tapping message A and then message B inside the double-tap window opened
+ * BOTH deferred menus, each stealing focus in turn, with the stale one acting
+ * on a message the reader has already moved past. These two module-level
+ * handles are the arbitration — a row claims them as it arms a tap or opens a
+ * menu, and releases them on cleanup.
+ */
+let activePendingTapAbort: (() => void) | null = null
+let activeMenuDismiss: (() => void) | null = null
+
+/** Gap kept between a floating menu and every edge of the usable viewport. */
+const MENU_EDGE_GAP_PX = 8
+
+/** One safe-area inset, in px, or 0 where the value is not resolvable. */
+const safeAreaInset = (property: string): number => {
+  if (typeof document === "undefined") return 0
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(
+    property
+  )
+  const value = Number.parseFloat(raw)
+  return Number.isFinite(value) ? value : 0
+}
+
+/**
+ * The rectangle a floating menu may occupy.
+ *
+ * `visualViewport` rather than `innerHeight`: an open keyboard shrinks the
+ * VISUAL viewport and leaves the layout one alone, so a menu clamped to
+ * `innerHeight` opens behind the keyboard when the composer has focus — which
+ * is exactly when someone reaches for a message they are replying to. The
+ * safe-area insets keep it clear of the notch and the home indicator; they
+ * resolve to 0 wherever the custom properties cannot be read, which is the
+ * pre-existing behaviour rather than a regression.
+ */
+function connectorMenuViewport(): {
+  left: number
+  top: number
+  right: number
+  bottom: number
+} {
+  const visual = typeof window === "undefined" ? null : window.visualViewport
+  const width = visual?.width ?? globalThis.innerWidth ?? 0
+  const height = visual?.height ?? globalThis.innerHeight ?? 0
+  const offsetLeft = visual?.offsetLeft ?? 0
+  const offsetTop = visual?.offsetTop ?? 0
+  return {
+    left:
+      offsetLeft + safeAreaInset("--v2-connector-safe-left") + MENU_EDGE_GAP_PX,
+    top:
+      offsetTop + safeAreaInset("--v2-connector-safe-top") + MENU_EDGE_GAP_PX,
+    right:
+      offsetLeft +
+      width -
+      safeAreaInset("--v2-connector-safe-right") -
+      MENU_EDGE_GAP_PX,
+    bottom:
+      offsetTop +
+      height -
+      safeAreaInset("--v2-connector-safe-bottom") -
+      MENU_EDGE_GAP_PX,
+  }
+}
+
+/**
+ * Places one edge of the menu. A menu larger than the space available pins to
+ * the near edge rather than being pushed off the far one.
+ */
+function clampMenuAxis(
+  requested: number,
+  size: number,
+  min: number,
+  max: number
+): number {
+  return Math.max(min, Math.min(requested, Math.max(min, max - size)))
+}
 
 /**
  * The composer mode the user explicitly chose, per session id, for this app
@@ -551,6 +675,7 @@ export const ConnectorAttachmentView: Component<{
 interface MessageRowActions {
   onReply: (message: ConnectorMessage) => void
   onReact: (message: ConnectorMessage, emoji: string) => void
+  onCopy: (message: ConnectorMessage) => void
   onEdit: (message: ConnectorMessage) => void
   onDelete: (message: ConnectorMessage, forEveryone: boolean) => void
   reactionOptions: () => {
@@ -672,6 +797,36 @@ const MessageActions: Component<{
   createEffect(() => {
     if (!props.contextPoint && !menuOpen() && !pickerOpen()) return
     const requestedPoint = props.contextPoint
+    /**
+     * The menu's size, captured ONCE when it first places.
+     *
+     * Re-measuring inside `place()` on every transcript scroll event forced a
+     * synchronous layout per scroll — a read followed by two style writes —
+     * on the surface this repo already tracks for input latency, in the one
+     * state an active chat is always in (`scrollToBottom()` on every inbound
+     * message while pinned). The menu's size does not change while it is
+     * open, so one measurement serves every re-anchor.
+     */
+    let menuSize: { width: number; height: number } | undefined
+    /** Places the menu at a point, clamped to the usable viewport. */
+    const place = (point: { x: number; y: number }): void => {
+      const element = menu
+      if (!element?.isConnected) return
+      if (!menuSize) {
+        const rect = element.getBoundingClientRect()
+        menuSize = { width: rect.width, height: rect.height }
+      }
+      const viewport = connectorMenuViewport()
+      element.style.left = `${clampMenuAxis(point.x, menuSize.width, viewport.left, viewport.right)}px`
+      element.style.top = `${clampMenuAxis(point.y, menuSize.height, viewport.top, viewport.bottom)}px`
+    }
+    // Resolved PER EVENT rather than captured once: if the transcript
+    // remounts while a menu is open, a node captured here goes stale,
+    // `event.target === scroller` stops matching, and every scroll falls
+    // through to dismiss — reinstating the open-and-vanish behaviour this was
+    // written to remove.
+    let scrollBase = 0
+    let placedAt: { x: number; y: number } | undefined
     queueMicrotask(() => {
       const element = menu
       const anchor = moreButton?.getBoundingClientRect()
@@ -679,10 +834,20 @@ const MessageActions: Component<{
         requestedPoint ??
         (anchor ? { x: anchor.left, y: anchor.bottom } : undefined)
       if (!point || !element?.isConnected) return
-      const rect = element.getBoundingClientRect()
-      element.style.left = `${Math.max(8, Math.min(point.x, window.innerWidth - rect.width - 8))}px`
-      element.style.top = `${Math.max(8, Math.min(point.y, window.innerHeight - rect.height - 8))}px`
-      element.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+      placedAt = point
+      scrollBase =
+        document.querySelector<HTMLElement>(".v2-connector-chat-scroll")
+          ?.scrollTop ?? 0
+      place(point)
+      // The first TOP-LEVEL menuitem, not the first one in DOM order: the
+      // reaction bar now sits above the actions, so `[role="menuitem"]` alone
+      // focused "React with 👍" and a keyboard user pressing Enter after
+      // ContextMenu/Shift+F10 sent a reaction to a live chat instead of
+      // opening Reply.
+      const firstAction =
+        element.querySelector<HTMLElement>(':scope > [role="menuitem"]') ??
+        element.querySelector<HTMLElement>('[role="menuitem"]')
+      firstAction?.focus()
     })
     const dismiss = (event: Event): void => {
       if (
@@ -693,12 +858,36 @@ const MessageActions: Component<{
         return
       close()
     }
+    const onScroll = (event: Event): void => {
+      if (
+        menu?.contains(event.target as Node) ||
+        picker?.contains(event.target as Node)
+      )
+        return
+      // Re-anchor rather than dismiss when the TRANSCRIPT scrolls. In an
+      // active chat `scrollToBottom()` runs on every inbound message, so
+      // closing here meant the menu opened and vanished within a frame and
+      // the gesture again did nothing — the exact failure the deferred-tap
+      // re-anchor was introduced to remove.
+      const scrollTarget = event.target as HTMLElement | null
+      if (
+        scrollTarget?.classList?.contains("v2-connector-chat-scroll") &&
+        placedAt
+      ) {
+        const delta = scrollTarget.scrollTop - scrollBase
+        scrollBase = scrollTarget.scrollTop
+        placedAt = { x: placedAt.x, y: placedAt.y - delta }
+        place(placedAt)
+        return
+      }
+      dismiss(event)
+    }
     document.addEventListener("pointerdown", dismiss)
-    document.addEventListener("scroll", dismiss, true)
+    document.addEventListener("scroll", onScroll, true)
     window.addEventListener("resize", close)
     onCleanup(() => {
       document.removeEventListener("pointerdown", dismiss)
-      document.removeEventListener("scroll", dismiss, true)
+      document.removeEventListener("scroll", onScroll, true)
       window.removeEventListener("resize", close)
     })
   })
@@ -935,18 +1124,10 @@ const MessageActions: Component<{
                 }
               }}
             >
-              <Show when={props.contextPoint && allowed().canReply}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    close()
-                    props.actions.onReply(props.message)
-                  }}
-                >
-                  {t(msg("Reply"))}
-                </button>
-              </Show>
+              {/* Telegram puts the reactions ABOVE the action list, as a
+                  separate floating bar. It is the most-used thing in the menu,
+                  and on a phone the top of the menu is nearest the bubble the
+                  user just tapped. */}
               <Show when={props.contextPoint && allowed().canReact}>
                 <div
                   class="v2-connector-menu-reactions"
@@ -963,6 +1144,7 @@ const MessageActions: Component<{
                         })}
                         onClick={() => {
                           close()
+                          triggerGestureHaptic("reaction-added")
                           props.actions.onReact(props.message, choice.emoji)
                         }}
                       >
@@ -973,6 +1155,8 @@ const MessageActions: Component<{
                   <button
                     type="button"
                     role="menuitem"
+                    class="v2-connector-menu-reactions-more"
+                    aria-label={t(msg("More reactions"))}
                     onClick={() => {
                       setMenuOpen(false)
                       props.onCloseContext()
@@ -984,6 +1168,37 @@ const MessageActions: Component<{
                     {t(msg("More"))}
                   </button>
                 </div>
+              </Show>
+              <Show when={props.contextPoint && allowed().canReply}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close()
+                    triggerGestureHaptic("selection")
+                    props.actions.onReply(props.message)
+                  }}
+                >
+                  {t(msg("Reply"))}
+                </button>
+              </Show>
+              <Show
+                when={
+                  props.contextPoint && connectorMessageHasText(props.message)
+                }
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close()
+                    triggerGestureHaptic("selection")
+                    props.actions.onCopy(props.message)
+                  }}
+                  data-testid="action-copy"
+                >
+                  {t(msg("Copy"))}
+                </button>
               </Show>
               <Show when={allowed().canEdit}>
                 <button
@@ -1048,28 +1263,291 @@ const PlatformMessageRow: Component<{
     x: number
     y: number
   }>()
+  /**
+   * Stable identity, because the cross-row arbiter compares against it. An
+   * inline closure would be a different function every render and could never
+   * match, so a row would close its own menu.
+   */
+  const closeContext = (): void => {
+    setContextPoint(undefined)
+    if (activeMenuDismiss === closeContext) activeMenuDismiss = null
+  }
+  /** The one finger this row is following; other pointers are ignored. */
+  let activePointerId: number | null = null
+  /** Brief pop on the bubble after a double-tap reaction, Telegram-style. */
+  const [quickReacted, setQuickReacted] = createSignal(false)
   let row: HTMLDivElement | undefined = undefined
-  const openContext = (event: MouseEvent | KeyboardEvent): void => {
-    const allowed = connectorMessageActions(item().message)
-    if (!allowed.canReply && !allowed.canReact && !allowed.canDelete) return
-    const selection = window.getSelection()
-    if (selection?.toString() && row?.contains(selection.anchorNode)) return
-    // Keep browser link/image and text-editing menus available.
+  let quickReactedTimer: number | undefined
+  /** Until when this row ignores the touch's own compatibility click. */
+  let swallowClicksUntil = 0
+  /** Where that touch landed, so an unrelated click is not swallowed too. */
+  let swallowClicksNear: { x: number; y: number } | null = null
+
+  /**
+   * Swallows the compatibility click a touch emits after a quick reaction.
+   *
+   * A double tap renders its pill directly under the finger, and the click
+   * that the same touch generates tens of milliseconds later then lands on
+   * that pill and toggles the reaction straight back off. Measured in the
+   * simulator before this existed: one double tap served `["👍", ""]` and left
+   * no pill at all.
+   *
+   * Correlated by POSITION as well as time: where a browser suppresses the
+   * compatibility click itself, a time-only shield stays armed and eats the
+   * next deliberate tap in this row instead — a link, the reply quote, the new
+   * pill — with no visible cause.
+   */
+  const swallowCompatibilityClick = (event: Event): void => {
+    if (Date.now() > swallowClicksUntil) return
+    const near = swallowClicksNear
+    const pointer = event as Partial<MouseEvent>
     if (
-      (event.target as Element).closest(
-        "a, button, input, textarea, [contenteditable=true], [role=button], img, video, audio"
-      )
-    )
+      near &&
+      typeof pointer.clientX === "number" &&
+      typeof pointer.clientY === "number" &&
+      Math.hypot(pointer.clientX - near.x, pointer.clientY - near.y) >
+        CLICK_SHIELD_RADIUS_PX
+    ) {
       return
+    }
+    swallowClicksUntil = 0
+    swallowClicksNear = null
+    noteGesture(
+      `click-swallowed target=${(event.target as Element)?.className ?? "?"}`
+    )
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
+  /** Whether this message can be acted on at all (an in-flight send cannot). */
+  const rowIsActionable = (): boolean => {
+    const allowed = connectorMessageActions(item().message)
+    return allowed.canReply || allowed.canReact || allowed.canDelete
+  }
+
+  /**
+   * A gesture on the bubble BACKGROUND, rather than on something inside it
+   * that owns its own touch — a link, a photo, a reaction pill, the action
+   * bar. Also declines while the user has a selection in this row, so
+   * selecting text to copy is never interrupted by a menu.
+   */
+  const gestureTargetsBubble = (target: EventTarget | null): boolean => {
+    if (!rowIsActionable()) return false
+    if (connectorGestureTargetIsInteractive(target)) return false
+    const selection = window.getSelection()
+    if (selection?.toString() && row?.contains(selection.anchorNode)) {
+      return false
+    }
+    return true
+  }
+
+  const openContextAt = (point: { x: number; y: number }): void => {
+    if (!rowIsActionable()) return
+    // One menu at a time across the transcript: a menu still open on another
+    // row is acting on a message the reader has moved past, and both would
+    // fight over focus.
+    if (activeMenuDismiss && activeMenuDismiss !== closeContext) {
+      activeMenuDismiss()
+    }
+    activeMenuDismiss = closeContext
+    noteGesture("menu-open")
+    setContextPoint(point)
+    triggerGestureHaptic("menu-open")
+  }
+
+  const openContext = (event: MouseEvent | KeyboardEvent): void => {
+    if (!rowIsActionable()) return
+    // A long press that the browser turned into `contextmenu` has already
+    // decided; the deferred tap must not open a second menu behind it.
+    taps.abort()
+    if (!gestureTargetsBubble(event.target)) return
     event.preventDefault()
     event.stopPropagation()
     const rect = row!.getBoundingClientRect()
-    setContextPoint(
+    openContextAt(
       event instanceof MouseEvent && (event.clientX || event.clientY)
         ? { x: event.clientX, y: event.clientY }
         : { x: rect.left + 16, y: rect.top + 24 }
     )
   }
+
+  /**
+   * Double tap → the quick reaction, the way Telegram's does.
+   *
+   * Toggle semantics: a message this account has already reacted to has that
+   * reaction TAKEN BACK, so the same gesture undoes itself. Otherwise 👍, or
+   * the chat's first allowed reaction where an admin has restricted the set —
+   * and nothing at all where reactions are switched off, because guessing an
+   * emoji the provider forbids just produces an error toast.
+   *
+   * One call into `thread.react` per gesture: the reaction request, its
+   * optimistic projection and its ordering fence are all the existing
+   * reconciliation path (see connectorReactionReconciliation), untouched.
+   */
+  const quickReact = (): void => {
+    const message = item().message
+    if (!connectorMessageActions(message).canReact) {
+      noteGesture(`quick-react refused canReact=false id=${message.messageId}`)
+      return
+    }
+    // Armed for BOTH directions, before either branch. Removing a reaction
+    // collapses the pill row synchronously under the finger, so everything
+    // above shifts and the touch's own compatibility click lands on whatever
+    // moved into that spot — a neighbouring reaction gets toggled on, or a
+    // link in the bubble navigates. That is the same mechanism this shield
+    // was added for in the add direction; arming it only there left the
+    // remove direction wide open.
+    swallowClicksUntil = Date.now() + QUICK_REACTION_CLICK_SHIELD_MS
+    const mine =
+      connectorVisibleReactions(message.reactions).find(
+        (reaction) => reaction.byMe
+      )?.emoji ?? ""
+    if (mine) {
+      noteGesture("quick-react remove")
+      props.actions.onReact(message, "")
+      triggerGestureHaptic("reaction-removed")
+      return
+    }
+    const allowed = props.actions.reactionOptions().reactions
+    const emoji = connectorQuickReactionEmoji({
+      allowed,
+    })
+    if (!emoji) {
+      // The allow-list is empty while the reaction-options query is pending,
+      // and after it errors. Returning here gave the user NOTHING — no
+      // reaction, no menu, no message — because the first tap's deferred menu
+      // was already cancelled by the second tap. Open the menu instead: it
+      // surfaces the unavailable state honestly.
+      noteGesture(`quick-react refused no-emoji allowed=${allowed.length}`)
+      // The shield armed above STAYS armed. This branch opens a menu at the
+      // tap point — under the finger — and the touch's own compatibility
+      // click arrives tens of ms later, which is exactly the mechanism the
+      // shield exists for. Disarming here put a fresh menu under an
+      // unshielded click, and it is reachable on every thread open because
+      // reaction options are empty while the query is pending.
+      const fallback = swallowClicksNear ?? rowAnchorPoint()
+      if (fallback) openContextAt(fallback)
+      return
+    }
+    noteGesture(`quick-react add ${emoji}`)
+    props.actions.onReact(message, emoji)
+    triggerGestureHaptic("reaction-added")
+    setQuickReacted(true)
+    window.clearTimeout(quickReactedTimer)
+    quickReactedTimer = window.setTimeout(() => setQuickReacted(false), 600)
+  }
+
+  /** Where to put a menu when there is no tap point to anchor it to. */
+  const rowAnchorPoint = (): { x: number; y: number } | undefined => {
+    const rect = row?.getBoundingClientRect()
+    return rect ? { x: rect.left + 16, y: rect.top + 24 } : undefined
+  }
+
+  /**
+   * Touch only. A mouse keeps the hover action bar and the right-click menu it
+   * has always had, so nothing about the desktop surface changes.
+   */
+  const recognizer = createConnectorTapRecognizer({
+    onMenu: (point) => {
+      releasePendingClaim()
+      // Re-anchor rather than cancel. The menu is deferred by the double-tap
+      // window, and in that gap the transcript can move — `scrollToBottom()`
+      // runs on every inbound message while the reader is pinned, which is the
+      // normal state of an active chat. Cancelling there made the primary
+      // gesture do nothing at all, with no feedback and nothing to retry
+      // against; following the row keeps the menu on the message the finger
+      // actually touched.
+      const nowTop = row?.getBoundingClientRect().top
+      const shift =
+        typeof nowTop === "number" && pendingAnchorTop !== null
+          ? nowTop - pendingAnchorTop
+          : 0
+      openContextAt({ x: point.x, y: point.y + shift })
+    },
+    onQuickReaction: () => {
+      releasePendingClaim()
+      quickReact()
+    },
+  })
+
+  /** The row's position when the tap landed, for the re-anchor above. */
+  let pendingAnchorTop: number | null = null
+
+  const releasePendingClaim = (): void => {
+    // Deliberately does NOT clear `pendingAnchorTop`: `onMenu` releases the
+    // claim first and reads the anchor immediately after, so clearing it here
+    // nulled the value one line before it was read and the re-anchor silently
+    // became a no-op — measured as a menu opening at exactly the stale tap
+    // point while its row had moved 240px. The anchor is rewritten every time
+    // a tap arms, and is only ever read for the tap it belongs to.
+    if (activePendingTapAbort === abortTaps) activePendingTapAbort = null
+  }
+
+  const abortTaps = (reason = "unknown"): void => {
+    if (recognizer.isPending()) noteGesture(`abort reason=${reason}`)
+    recognizer.abort()
+    releasePendingClaim()
+  }
+
+  /** The recognizer plus the single-pending-tap claim, as one handle. */
+  const taps = {
+    down: (point: ConnectorTapPoint) => recognizer.down(point),
+    move: (point: ConnectorTapPoint) => {
+      const pendingBefore = recognizer.isPending()
+      recognizer.move(point)
+      if (pendingBefore && !recognizer.isPending()) {
+        noteGesture(
+          `move-cancelled x=${Math.round(point.x)} y=${Math.round(point.y)}`
+        )
+        releasePendingClaim()
+      }
+    },
+    up: (point: ConnectorTapPoint) => {
+      const pendingBefore = recognizer.isPending()
+      recognizer.up(point)
+      const pendingAfter = recognizer.isPending()
+      noteGesture(
+        `up at=${Math.round(point.at)} x=${Math.round(point.x)} y=${Math.round(point.y)} pendingBefore=${pendingBefore} pendingAfter=${pendingAfter}`
+      )
+      if (pendingAfter) {
+        // Only one row may hold a deferred menu at a time.
+        if (activePendingTapAbort && activePendingTapAbort !== abortTaps) {
+          activePendingTapAbort()
+        }
+        activePendingTapAbort = abortTaps
+        pendingAnchorTop = row?.getBoundingClientRect().top ?? null
+        swallowClicksNear = { x: point.x, y: point.y }
+      } else {
+        releasePendingClaim()
+      }
+    },
+    abort: abortTaps,
+    isPending: () => recognizer.isPending(),
+  }
+
+  const isTouchGesture = (event: PointerEvent): boolean =>
+    event.pointerType === "touch" || event.pointerType === "pen"
+
+  /**
+   * The event's own timestamp drives the double-tap window, so the decision
+   * uses when the FINGER landed rather than when the main thread got round to
+   * the handler — a busy transcript must not turn a double tap into two taps.
+   */
+  const gesturePoint = (event: PointerEvent) => ({
+    x: event.clientX,
+    y: event.clientY,
+    at: event.timeStamp || performance.now(),
+  })
+
+  onCleanup(() => {
+    taps.abort()
+    window.clearTimeout(quickReactedTimer)
+    row?.removeEventListener("click", swallowCompatibilityClick, true)
+    // A disposed row must not keep the transcript-wide claims, or the next
+    // tap anywhere would be arbitrated against a component that is gone.
+    if (activeMenuDismiss === closeContext) activeMenuDismiss = null
+    activePointerId = null
+  })
   return (
     <div
       class="connector-message"
@@ -1077,12 +1555,78 @@ const PlatformMessageRow: Component<{
         "is-own": item().message.isFromSelf,
         "is-continuation": item().continuation,
         "is-unattributed": !senderName() && !item().message.isFromSelf,
+        "is-quick-reacted": quickReacted(),
       }}
       ref={(element) => {
         row = element
+        // Attached here rather than as JSX: this Solid version has no
+        // `oncapture:*` attribute in its JSX types, and the shield is only
+        // useful ahead of the reaction pill's own click handler.
+        element.addEventListener("click", swallowCompatibilityClick, true)
       }}
       tabIndex={0}
       onContextMenu={openContext}
+      onPointerDown={(event) => {
+        if (!isTouchGesture(event)) return
+        // A second finger is not the second tap of a double tap. Without this
+        // the machine takes down/down/up/up from a two-finger touch and fires
+        // the quick reaction on the second release.
+        if (activePointerId !== null && event.pointerId !== activePointerId) {
+          return
+        }
+        // A tap while this row's menu is open must DISMISS it. The same
+        // pointerdown already reaches the menu's own dismiss handler, so
+        // starting a fresh tap here reopened the menu a moment later and made
+        // the user's natural second tap send a reaction.
+        if (contextPoint()) {
+          taps.abort("menu-open")
+          return
+        }
+        if (!gestureTargetsBubble(event.target)) {
+          noteGesture(
+            `down rejected target=${(event.target as Element)?.className ?? "?"}`
+          )
+          taps.abort("target")
+          return
+        }
+        activePointerId = event.pointerId
+        noteGesture(`down accepted pending=${taps.isPending()}`)
+        taps.down(gesturePoint(event))
+      }}
+      onPointerMove={(event) => {
+        if (!isTouchGesture(event)) return
+        // Strict: no active finger, or a different one, means this event is
+        // not part of the gesture being followed.
+        if (activePointerId === null || event.pointerId !== activePointerId) {
+          return
+        }
+        taps.move(gesturePoint(event))
+      }}
+      onPointerUp={(event) => {
+        if (!isTouchGesture(event)) return
+        // Must be `=== null`, not `!== null`: clearing the id on the FIRST
+        // release would otherwise let a second finger's release through, and
+        // it would be classified as the second tap of a double tap — the very
+        // thing the pointer id is here to prevent.
+        if (activePointerId === null || event.pointerId !== activePointerId) {
+          return
+        }
+        activePointerId = null
+        taps.up(gesturePoint(event))
+      }}
+      onPointerCancel={(event) => {
+        // Guarded like the other three. A second finger that pointerdown
+        // deliberately rejected still delivers its own pointercancel as soon
+        // as the compositor claims the touch for panning, and an unguarded
+        // handler let that kill the PRIMARY finger's gesture — the menu never
+        // opened and nothing said why.
+        if (!isTouchGesture(event)) return
+        if (activePointerId === null || event.pointerId !== activePointerId) {
+          return
+        }
+        activePointerId = null
+        taps.abort("pointercancel")
+      }}
       onKeyDown={(event) => {
         if (
           event.key === "ContextMenu" ||
@@ -1164,7 +1708,7 @@ const PlatformMessageRow: Component<{
         message={item().message}
         actions={props.actions}
         contextPoint={contextPoint()}
-        onCloseContext={() => setContextPoint(undefined)}
+        onCloseContext={closeContext}
         restoreContextFocus={() => row?.focus()}
       />
     </div>
@@ -2238,9 +2782,20 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (fieldRef) fieldRef.style.height = ""
   }
 
+  const copyMessage = (message: ConnectorMessage): void => {
+    void copyTextToClipboard(message.text).then((copied) => {
+      if (copied) {
+        toast.success(t(msg("Message copied")))
+        return
+      }
+      toast.error(t(msg("Couldn't copy the message")))
+    })
+  }
+
   const messageActions: MessageRowActions = {
     onReply: beginReply,
     onReact: (message, emoji) => thread.react(message.messageId, emoji),
+    onCopy: copyMessage,
     onEdit: beginEdit,
     onDelete: (message, forEveryone) =>
       thread.remove(message.messageId, forEveryone),

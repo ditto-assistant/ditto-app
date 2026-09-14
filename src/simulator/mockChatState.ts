@@ -1999,6 +1999,29 @@ export const simulatorTypingPingsFor = (
 ): { typing: number; cancel: number } =>
   simulatorTypingPings.get(sessionId) ?? { typing: 0, cancel: 0 }
 
+/**
+ * How many reaction calls a thread has received, and the last emoji sent.
+ *
+ * Same reason as the typing pings above: the simulator answers a reaction
+ * before it becomes a network request, so a harness watching the network sees
+ * NOTHING — it cannot tell one reaction from two, and "a double tap must not
+ * send two reactions" is exactly the kind of claim that needs counting rather
+ * than eyeballing a pill that looks identical either way.
+ */
+const simulatorConnectorReactionCalls = new Map<
+  string,
+  { calls: number; lastEmoji: string; emojis: string[] }
+>()
+
+export const simulatorConnectorReactionsFor = (
+  sessionId: string
+): { calls: number; lastEmoji: string; emojis: string[] } =>
+  simulatorConnectorReactionCalls.get(sessionId) ?? {
+    calls: 0,
+    lastEmoji: "",
+    emojis: [],
+  }
+
 /** Finds one message in a simulated thread, with the list it belongs to. */
 const findSimulatorConnectorMessage = (
   sessionId: string,
@@ -2020,6 +2043,24 @@ export const reactToSimulatorConnectorMessage = (
   messageId: string,
   emoji: string
 ): SimulatorConnectorMessage | null => {
+  // Counted BEFORE the lookup, and before any early return: this exists to
+  // detect duplicate reaction calls, and the duplicate most worth catching is
+  // a second call fired against a stale or optimistic message id — exactly the
+  // one that misses the lookup. Counting after it reported "exactly 1" while
+  // two calls had been made.
+  const calls = simulatorConnectorReactionCalls.get(sessionId) ?? {
+    calls: 0,
+    lastEmoji: "",
+    emojis: [] as string[],
+  }
+  // The SEQUENCE, not just the count: "👍 then 👍" is a double send, while
+  // "👍 then empty" is a reaction immediately toggled back off. They produce
+  // the same count and very different bugs.
+  simulatorConnectorReactionCalls.set(sessionId, {
+    calls: calls.calls + 1,
+    lastEmoji: emoji,
+    emojis: [...calls.emojis, emoji].slice(-20),
+  })
   const found = findSimulatorConnectorMessage(sessionId, messageId)
   if (!found) return null
   const current = found.list[found.index]

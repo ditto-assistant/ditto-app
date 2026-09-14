@@ -1361,3 +1361,190 @@ button.v2-connector-attachment-state {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* ============================================================ touch gestures
+   Telegram's mobile message grammar: tap a bubble for its menu, double tap to
+   send the quick reaction. The menu below is modelled on Telegram iOS —
+   reaction bar floating above a rounded action list — and sized for thumbs
+   rather than cursors. */
+
+/* Read by connectorMenuViewport() to keep a floating menu clear of the notch
+   and the home indicator. Declared here rather than inline so the value is one
+   computed custom property instead of an env() the JS would have to parse. */
+:root {
+  --v2-connector-safe-top: env(safe-area-inset-top, 0px);
+  --v2-connector-safe-right: env(safe-area-inset-right, 0px);
+  --v2-connector-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --v2-connector-safe-left: env(safe-area-inset-left, 0px);
+}
+
+/* The message menu. Wider, softer and more elevated than the old list: on a
+   phone this is a primary surface, not a hover affordance. */
+.v2-connector-message-menu {
+  gap: 2px;
+  min-width: 196px;
+  max-width: min(280px, calc(100vw - 16px));
+  padding: 6px;
+  border-radius: 14px;
+  box-shadow:
+    0 12px 32px rgb(0 0 0 / 0.22),
+    0 2px 8px rgb(0 0 0 / 0.12);
+}
+
+/* The reaction bar Telegram floats above the action list. Its own rounded
+   container, scrollable when a chat allows more reactions than fit, so a long
+   allowed set never widens the menu past the screen. */
+.v2-connector-menu-reactions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-bottom: 4px;
+  padding: 2px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--muted) 70%, transparent);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.v2-connector-menu-reactions::-webkit-scrollbar {
+  display: none;
+}
+
+/* Layout only. The base block above already sets the 44px target height, and
+   repeating a smaller one here silently overrode it at equal specificity —
+   invisible to the harness, which only asserts on a coarse-pointer page, but
+   a real regression on a touch device reporting `pointer: fine`. */
+.v2-connector-menu-reactions button {
+  flex: 0 0 auto;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 21px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.v2-connector-menu-reactions button:hover {
+  background: var(--card);
+}
+
+/* "More" is a word among emoji: give it the type treatment of the action list
+   so it does not read as a reaction. */
+.v2-connector-menu-reactions-more {
+  font-size: 13px !important;
+  font-weight: 600;
+  padding-inline: 10px !important;
+  color: var(--muted-foreground);
+}
+
+/* Action rows: comfortable targets, with the separator Telegram uses between
+   the ordinary actions and the destructive one. */
+.v2-connector-message-menu > button {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  font-size: 14px;
+}
+
+/* The separator Telegram draws between the ordinary actions and the
+   destructive one. The previous rule matched only a destructive button
+   FOLLOWING another destructive button and set a margin nothing had set, so
+   no separator was ever rendered. */
+.v2-connector-message-menu > button + button.is-destructive {
+  margin-top: 5px;
+  padding-top: 13px;
+  border-top: 1px solid var(--border);
+}
+
+.v2-connector-message-menu > button.is-destructive + button.is-destructive {
+  margin-top: 0;
+  padding-top: 9px;
+  border-top: none;
+}
+
+/* Everything reachable by thumb on a touch screen. 44px is the platform
+   minimum on both iOS and Android, and these are the controls a mis-tap
+   punishes most — a stray Delete is not undoable. */
+@media (pointer: coarse) {
+  .v2-connector-message-menu {
+    min-width: 216px;
+  }
+  .v2-connector-message-menu > button {
+    min-height: 44px;
+  }
+  .v2-connector-menu-reactions button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .v2-connector-reaction-choice {
+    width: 44px;
+    height: 44px;
+  }
+  /* The pills under a bubble are toggles, not decoration. */
+  .v2-connector-reaction {
+    min-height: 32px;
+    padding-inline: 10px;
+  }
+}
+
+/* The full picker on a phone: a bottom-anchored sheet rather than a tooltip
+   pinned to a bubble that may be at the top of the screen. */
+@media (max-width: 640px) {
+  .v2-connector-reaction-picker.is-expanded {
+    position: fixed;
+    left: 50%;
+    right: auto;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    transform: translateX(-50%);
+    width: min(360px, calc(100vw - 24px));
+    max-height: min(50dvh, 420px);
+    z-index: 60;
+  }
+}
+
+/* Double-tap feedback: the bubble acknowledges the reaction it just sent.
+   Telegram plays a full reaction animation here; this is the restrained
+   version — one pop, no library, no layout shift (transform only). */
+.connector-message.is-quick-reacted .connector-bubble {
+  animation: v2-connector-quick-react 420ms ease-out;
+}
+
+@keyframes v2-connector-quick-react {
+  0% {
+    transform: scale(1);
+  }
+  38% {
+    transform: scale(1.045);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Motion is the feedback here, so removing it needs a replacement: the bubble
+   holds a brief accent ring instead of scaling. */
+@media (prefers-reduced-motion: reduce) {
+  .connector-message.is-quick-reacted .connector-bubble {
+    animation: none;
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 55%, transparent);
+  }
+}
+
+/* A tapped bubble should look tapped while its menu is deciding. Touch only —
+   a mouse already has hover. */
+@media (hover: none) {
+  .connector-message:active .connector-bubble {
+    filter: brightness(0.96);
+  }
+}
+
+/* Double-tap-to-zoom is the browser's gesture, and on a message row it fights
+   double-tap-to-react: it also keeps the legacy ~300ms click delay alive,
+   which widens the window in which a synthesized click can land on a reaction
+   pill that was not there when the finger went down. `manipulation` keeps
+   panning and pinch-zoom, and does not affect text selection. */
+.connector-message {
+  touch-action: manipulation;
+}
