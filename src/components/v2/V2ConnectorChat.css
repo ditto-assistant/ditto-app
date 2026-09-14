@@ -1528,3 +1528,12 @@ button.v2-connector-attachment-state {
     filter: brightness(0.96);
   }
 }
+
+/* Double-tap-to-zoom is the browser's gesture, and on a message row it fights
+   double-tap-to-react: it also keeps the legacy ~300ms click delay alive,
+   which widens the window in which a synthesized click can land on a reaction
+   pill that was not there when the finger went down. `manipulation` keeps
+   panning and pinch-zoom, and does not affect text selection. */
+.connector-message {
+  touch-action: manipulation;
+}

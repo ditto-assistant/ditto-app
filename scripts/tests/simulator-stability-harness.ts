@@ -4298,8 +4298,9 @@ async function runV2ConnectorTouchGestures(page: Page) {
     throw new Error("touch gesture page does not expose a coarse pointer")
   }
 
-  let reactionPosts = 0
-  const countReactionPosts = (request: { method(): string; url(): string }) => {
+  // Kept only to PROVE it stays zero: see reactionCalls() below.
+  let networkReactionPosts = 0
+  const countNetworkPosts = (request: { method(): string; url(): string }) => {
     if (request.method() !== "POST") return
     if (
       !/\/connector-threads\/[^/]+\/messages\/[^/]+\/reactions/.test(
@@ -4308,32 +4309,122 @@ async function runV2ConnectorTouchGestures(page: Page) {
     ) {
       return
     }
-    reactionPosts += 1
+    networkReactionPosts += 1
   }
-  page.on("request", countReactionPosts)
+  page.on("request", countNetworkPosts)
 
   try {
     const menu = page.getByTestId("message-menu")
+    const sessionID = "external:telegram-sim-1"
 
-    /** Taps the centre of a row's bubble — never its pills or action bar. */
-    const bubbleCentre = async (row: Locator) => {
-      const bubble = row.locator(".connector-bubble").first()
-      await bubble.scrollIntoViewIfNeeded()
-      const box = await bubble.boundingBox()
-      if (!box) throw new Error("a message bubble is not rendered")
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
-    }
+    /**
+     * Reaction calls the simulator has actually served for this thread.
+     *
+     * NOT page.on("request"): in simulator builds Vite aliases the app's fetch
+     * helpers to in-module mocks, so an API call never becomes an HTTP request
+     * and a network watcher counts zero on a perfectly working build — an
+     * assertion that cannot fail. The simulator counts the calls itself, the
+     * same way it already counts outbound typing pings. A missing control
+     * returns -1, so it reads as a failure rather than as a convincing zero.
+     */
+    const reactionCalls = async (): Promise<number> =>
+      page.evaluate(
+        (session) =>
+          window.__dittoSimulator?.connectorReactionCalls?.(session)?.calls ??
+          -1,
+        sessionID
+      )
+
+    /**
+     * The bubble itself, tapped as an ELEMENT.
+     *
+     * Not hand-computed coordinates: boundingBox() then touchscreen.tap() is
+     * two operations with a scroll-shaped gap between them, and a transcript
+     * that moves in that gap sends the tap somewhere else entirely — measured
+     * here as two delivered taps that reached document and no message row.
+     * Locator.tap() re-checks actionability and hit-testing at tap time, so it
+     * either hits this bubble or fails saying what covered it.
+     */
+    const bubbleOf = (row: Locator) => row.locator(".connector-bubble").first()
 
     // A row with no reaction of mine, so the add direction is unambiguous.
+    // Pinned by message id straight away: a locator FILTERED on "has no
+    // aria-pressed" stops matching the moment the reaction lands, so every
+    // later assertion against it would silently address a different row.
     const plainRow = page
       .locator(".connector-message")
       .filter({ hasNot: page.locator("[aria-pressed=true]") })
       .last()
     await plainRow.waitFor({ state: "visible", timeout: 10_000 })
+    const messageID = await plainRow.getAttribute("data-message-id")
+    if (!messageID) throw new Error("the chosen message row carries no id")
+    const row = page.locator(`[data-message-id="${messageID}"]`)
+    const bubble = bubbleOf(row)
+    const mine = row.locator("[aria-pressed=true]").first()
+
+    const baselineCalls = await reactionCalls()
+    if (baselineCalls < 0) {
+      throw new Error(
+        "the simulator exposes no connectorReactionCalls control, so a" +
+          " duplicate reaction could not be detected"
+      )
+    }
+
+    // Records where every tap actually LANDS, so a failure names the element
+    // that received it instead of leaving it to be inferred.
+    await page.evaluate(() => {
+      const probe = {
+        ups: [] as number[],
+        scrolls: [] as number[],
+        targets: [] as string[],
+      }
+      ;(window as unknown as { __tapProbe: typeof probe }).__tapProbe = probe
+      document.addEventListener(
+        "pointerdown",
+        (event) => {
+          const element = event.target as Element | null
+          const landed = element?.closest?.("[data-message-id]")
+          probe.targets.push(
+            landed?.getAttribute("data-message-id") ??
+              element?.className?.toString?.().slice(0, 40) ??
+              "unknown"
+          )
+        },
+        true
+      )
+      document.addEventListener(
+        "pointerup",
+        (event) => probe.ups.push(Math.round(event.timeStamp)),
+        true
+      )
+      document.addEventListener(
+        "scroll",
+        () => probe.scrolls.push(Math.round(performance.now())),
+        true
+      )
+    })
+    const readProbe = async () =>
+      page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              __tapProbe?: {
+                ups: number[]
+                scrolls: number[]
+                targets: string[]
+              }
+            }
+          ).__tapProbe ?? { ups: [], scrolls: [], targets: [] }
+      )
+    const readDecisions = async () =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __connectorGestureLog?: string[] })
+            .__connectorGestureLog ?? []
+      )
 
     // --- 1. ONE tap opens the menu -----------------------------------------
-    const target = await bubbleCentre(plainRow)
-    await page.touchscreen.tap(target.x, target.y)
+    await bubble.tap()
     await menu.waitFor({ state: "visible", timeout: 5_000 })
 
     // It must be reachable and on-screen: a menu clamped to the layout
@@ -4355,25 +4446,68 @@ async function runV2ConnectorTouchGestures(page: Page) {
     if (!(await reactionBar.isVisible())) {
       throw new Error("the tapped menu has no reaction bar")
     }
+    // The emoji options themselves, NOT merely "a button": the bar also holds
+    // the "More" button, so counting any button passes even when the chat
+    // offers zero reactions — which is exactly the state that makes a double
+    // tap a silent no-op.
+    const reactionChoices = reactionBar.locator(
+      'button[aria-label^="React with"]'
+    )
+    const reactionChoiceCount = await reactionChoices.count()
+    if (reactionChoiceCount === 0) {
+      throw new Error(
+        "the reaction bar offers no emoji, so a quick reaction cannot be chosen"
+      )
+    }
     const firstAction = menu.locator("> button").first()
     const actionTarget = await measureTouchTarget(firstAction, "menu action")
     const reactionTarget = await measureTouchTarget(
-      reactionBar.locator("button").first(),
+      reactionChoices.first(),
       "menu reaction"
     )
 
-    // Dismissed by a tap outside, the way every sheet on a phone is.
-    await page.touchscreen.tap(viewport.width / 2, 8)
+    // Dismissed by a tap outside, the way every sheet on a phone is. The
+    // composer is the safe outside target — the top edge of a phone viewport
+    // belongs to the shell header, and tapping it would navigate.
+    await page.locator("[data-testid=v2-connector-composer] textarea").tap()
     await menu.waitFor({ state: "hidden", timeout: 5_000 })
 
     // --- 2. TWO taps react, exactly once, with no menu ---------------------
-    const beforeAdd = reactionPosts
-    const addTarget = await bubbleCentre(plainRow)
-    await page.touchscreen.tap(addTarget.x, addTarget.y)
-    await page.touchscreen.tap(addTarget.x, addTarget.y)
+    // A double tap that silently becomes two SINGLE taps looks identical to a
+    // gesture that never fired: both end with no pill. The decision timeline,
+    // the landing targets and the served call count separate them.
+    const beforeAdd = await reactionCalls()
+    await bubble.tap()
+    await bubble.tap()
 
-    const mine = plainRow.locator("[aria-pressed=true]").first()
-    await mine.waitFor({ state: "visible", timeout: 10_000 })
+    try {
+      await mine.waitFor({ state: "visible", timeout: 10_000 })
+    } catch {
+      const probe = await readProbe()
+      const menuOpened = await menu.isVisible().catch(() => false)
+      const served = (await reactionCalls()) - beforeAdd
+      const servedEmojis = await page.evaluate(
+        (session) =>
+          window.__dittoSimulator?.connectorReactionCalls?.(session)?.emojis ??
+          [],
+        sessionID
+      )
+      console.log("reaction emojis served:", JSON.stringify(servedEmojis))
+      console.log(
+        "gesture decision timeline:",
+        JSON.stringify(await readDecisions())
+      )
+      console.log("row html:", await row.innerHTML())
+      throw new Error(
+        `no reaction pill after a double tap: reactionsServed=${served}` +
+          ` (0 means it never reached the simulator, 2 means it double-sent)` +
+          `, menuOpen=${menuOpened} (true means the double tap was split into` +
+          ` two single taps), wantedRow=${messageID}` +
+          `, landedOn=${JSON.stringify(probe.targets)}` +
+          `, pointerups=${JSON.stringify(probe.ups)}` +
+          `, scrolls=${JSON.stringify(probe.scrolls)}`
+      )
+    }
     const addedEmoji = ((await mine.textContent()) ?? "").trim()
     if (!addedEmoji.startsWith("👍")) {
       throw new Error(
@@ -4386,20 +4520,20 @@ async function runV2ConnectorTouchGestures(page: Page) {
     if (await menu.isVisible().catch(() => false)) {
       throw new Error("a double tap left the first tap's menu on screen")
     }
-    const addPosts = reactionPosts - beforeAdd
-    if (addPosts !== 1) {
-      throw new Error(`a double tap sent ${addPosts} reaction requests, want 1`)
+    const addCalls = (await reactionCalls()) - beforeAdd
+    if (addCalls !== 1) {
+      throw new Error(`a double tap sent ${addCalls} reactions, want exactly 1`)
     }
 
     // --- 3. Double tapping again TAKES IT BACK -----------------------------
-    const beforeRemove = reactionPosts
-    await page.touchscreen.tap(addTarget.x, addTarget.y)
-    await page.touchscreen.tap(addTarget.x, addTarget.y)
+    const beforeRemove = await reactionCalls()
+    await bubble.tap()
+    await bubble.tap()
     await mine.waitFor({ state: "hidden", timeout: 10_000 })
-    const removePosts = reactionPosts - beforeRemove
-    if (removePosts !== 1) {
+    const removeCalls = (await reactionCalls()) - beforeRemove
+    if (removeCalls !== 1) {
       throw new Error(
-        `taking a reaction back sent ${removePosts} requests, want 1`
+        `taking a reaction back sent ${removeCalls} reactions, want exactly 1`
       )
     }
     await page.waitForTimeout(600)
@@ -4408,11 +4542,12 @@ async function runV2ConnectorTouchGestures(page: Page) {
     }
 
     // --- 4. The gesture must not fight scrolling ---------------------------
-    const scrollTarget = await bubbleCentre(plainRow)
+    // A tap whose menu has not appeared yet, and then the transcript moves —
+    // a new message, the keyboard, a flick with momentum. Opening the menu
+    // afterwards would put it at coordinates that no longer mean anything.
     const scroller = page.locator(".v2-connector-chat-scroll")
     const scrollBefore = await scroller.evaluate((el) => el.scrollTop)
-    await page.touchscreen.tap(scrollTarget.x, scrollTarget.y)
-    // A flick that begins on the bubble, immediately after a tap.
+    await bubble.tap()
     await scroller.evaluate((el) => {
       el.scrollTop = Math.max(0, el.scrollTop - 240)
       el.dispatchEvent(new Event("scroll", { bubbles: true }))
@@ -4422,17 +4557,33 @@ async function runV2ConnectorTouchGestures(page: Page) {
       throw new Error("a menu opened over a scroll the reader started")
     }
     const scrollAfter = await scroller.evaluate((el) => el.scrollTop)
+    const finalProbe = await readProbe()
 
     return {
-      reactionPostsTotal: reactionPosts,
       addedEmoji,
+      reactionsServed: (await reactionCalls()) - baselineCalls,
+      // Zero is EXPECTED, and is why the in-app counter above exists: the
+      // simulator answers API calls in-module, so nothing reaches the network.
+      networkReactionPosts,
       menuActionTarget: actionTarget,
       menuReactionTarget: reactionTarget,
       menuBox,
       scrolledWhileTapping: scrollBefore !== scrollAfter,
+      // Every tap landed on the row it aimed at, and the gaps between them
+      // stayed inside the double-tap window: the two things that make the
+      // assertions above mean what they say.
+      tapsLandedOn: finalProbe.targets,
+      tapGapsMs: finalProbe.ups
+        .slice(1)
+        .map((up, index) => up - finalProbe.ups[index]),
+      reactionChoiceCount,
+      // The gesture layer's own decisions, on the PASSING path too: this is
+      // what shows the compatibility click being swallowed, which is the
+      // whole reason the double tap survives to render a pill.
+      gestureDecisions: await readDecisions(),
     }
   } finally {
-    page.off("request", countReactionPosts)
+    page.off("request", countNetworkPosts)
   }
 }
 

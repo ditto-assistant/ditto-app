@@ -126,6 +126,7 @@ import { speakerAccent, speakerInitials } from "@/lib/connectorTranscript"
 import {
   connectorGestureTargetIsInteractive,
   connectorQuickReactionEmoji,
+  type ConnectorTapPoint,
   createConnectorTapRecognizer,
 } from "@/lib/connectorMessageGestures"
 import { triggerGestureHaptic } from "@/lib/haptics"
@@ -186,6 +187,41 @@ const SEND_FOLLOW_MS = 2000
  * of keystrokes into one request.
  */
 const TYPING_PING_INTERVAL_MS = 3500
+
+/**
+ * Simulator-only log of what the touch-gesture layer DECIDED.
+ *
+ * A tap that produces neither a menu nor a reaction is indistinguishable from
+ * one that never arrived, and the difference is invisible from outside the
+ * component — so the decisions are recorded where they are made, the same way
+ * `devMainContentGuard` records shell remounts. Tree-shaken out of production
+ * by the `VITE_SIMULATOR` guard; bounded so a long session cannot grow it.
+ */
+const gestureDecisions: string[] = []
+function noteGesture(entry: string): void {
+  if (!import.meta.env.VITE_SIMULATOR) return
+  gestureDecisions.push(`${Math.round(performance.now())} ${entry}`)
+  if (gestureDecisions.length > 60) gestureDecisions.shift()
+  ;(
+    window as unknown as { __connectorGestureLog?: string[] }
+  ).__connectorGestureLog = gestureDecisions
+}
+
+/**
+ * How long a quick reaction ignores clicks on its own row.
+ *
+ * A touch produces a COMPATIBILITY click tens of milliseconds after the
+ * pointer events, and a double tap renders its reaction pill directly under
+ * the finger — so that click lands on a pill that did not exist when the
+ * finger went down, and the pill's toggle takes the reaction straight back
+ * off. Measured in the simulator: one double tap served `["👍", ""]`, an add
+ * immediately undone, leaving no pill at all.
+ *
+ * Wider than the usual compatibility-click delay so the legacy ~300ms variant
+ * is covered too; short enough that a deliberate second tap on the pill still
+ * works.
+ */
+const QUICK_REACTION_CLICK_SHIELD_MS = 500
 
 /** Gap kept between a floating menu and every edge of the usable viewport. */
 const MENU_EDGE_GAP_PX = 8
@@ -1148,6 +1184,30 @@ const PlatformMessageRow: Component<{
   const [quickReacted, setQuickReacted] = createSignal(false)
   let row: HTMLDivElement | undefined = undefined
   let quickReactedTimer: number | undefined
+  /** Until when this row ignores the touch's own compatibility click. */
+  let swallowClicksUntil = 0
+
+  /**
+   * Swallows the compatibility click a touch emits after a quick reaction.
+   *
+   * A double tap renders its pill directly under the finger, and the click
+   * that the same touch generates tens of milliseconds later then lands on
+   * that pill and toggles the reaction straight back off. Measured in the
+   * simulator before this existed: one double tap served `["👍", ""]` and left
+   * no pill at all.
+   *
+   * Capture phase on the row, so it never reaches the pill's own handler, and
+   * time-boxed so nothing else is affected — a mouse click never arms it.
+   */
+  const swallowCompatibilityClick = (event: Event): void => {
+    if (Date.now() > swallowClicksUntil) return
+    swallowClicksUntil = 0
+    noteGesture(
+      `click-swallowed target=${(event.target as Element)?.className ?? "?"}`
+    )
+    event.preventDefault()
+    event.stopPropagation()
+  }
 
   /** Whether this message can be acted on at all (an in-flight send cannot). */
   const rowIsActionable = (): boolean => {
@@ -1173,6 +1233,7 @@ const PlatformMessageRow: Component<{
 
   const openContextAt = (point: { x: number; y: number }): void => {
     if (!rowIsActionable()) return
+    noteGesture("menu-open")
     setContextPoint(point)
     triggerGestureHaptic("menu-open")
   }
@@ -1208,21 +1269,33 @@ const PlatformMessageRow: Component<{
    */
   const quickReact = (): void => {
     const message = item().message
-    if (!connectorMessageActions(message).canReact) return
+    if (!connectorMessageActions(message).canReact) {
+      noteGesture(`quick-react refused canReact=false id=${message.messageId}`)
+      return
+    }
     const mine =
       connectorVisibleReactions(message.reactions).find(
         (reaction) => reaction.byMe
       )?.emoji ?? ""
     if (mine) {
+      noteGesture("quick-react remove")
       props.actions.onReact(message, "")
       triggerGestureHaptic("reaction-removed")
       return
     }
+    const allowed = props.actions.reactionOptions().reactions
     const emoji = connectorQuickReactionEmoji({
       mine: "",
-      allowed: props.actions.reactionOptions().reactions,
+      allowed,
     })
-    if (!emoji) return
+    if (!emoji) {
+      noteGesture(`quick-react refused no-emoji allowed=${allowed.length}`)
+      return
+    }
+    noteGesture(`quick-react add ${emoji}`)
+    // Before the reaction, not after: the pill renders synchronously and the
+    // compatibility click is already on its way.
+    swallowClicksUntil = Date.now() + QUICK_REACTION_CLICK_SHIELD_MS
     props.actions.onReact(message, emoji)
     triggerGestureHaptic("reaction-added")
     setQuickReacted(true)
@@ -1234,10 +1307,81 @@ const PlatformMessageRow: Component<{
    * Touch only. A mouse keeps the hover action bar and the right-click menu it
    * has always had, so nothing about the desktop surface changes.
    */
-  const taps = createConnectorTapRecognizer({
-    onMenu: openContextAt,
-    onQuickReaction: quickReact,
+  const recognizer = createConnectorTapRecognizer({
+    onMenu: (point) => {
+      detachScrollCancel()
+      openContextAt(point)
+    },
+    onQuickReaction: () => {
+      detachScrollCancel()
+      quickReact()
+    },
   })
+
+  /**
+   * A tap whose menu has not opened yet does not survive the transcript moving
+   * under it.
+   *
+   * The menu is deferred by the double-tap window, and in that gap a new
+   * message can arrive, the keyboard can open, or a flick can carry on with
+   * momentum. Opening the menu afterwards would place it at coordinates that
+   * no longer point at the message the user touched. `pointermove` already
+   * cancels a drag; this covers the scrolls that produce no further pointer
+   * events on this row.
+   *
+   * The listener exists ONLY while a tap is pending — a document listener per
+   * message row, times a long transcript, is exactly the kind of idle work
+   * this surface has had to remove before.
+   */
+  let scrollCancelAttached = false
+  const cancelOnScroll = (): void => {
+    recognizer.abort()
+    detachScrollCancel()
+  }
+  const attachScrollCancel = (): void => {
+    if (scrollCancelAttached) return
+    scrollCancelAttached = true
+    document.addEventListener("scroll", cancelOnScroll, {
+      capture: true,
+      passive: true,
+    })
+  }
+  function detachScrollCancel(): void {
+    if (!scrollCancelAttached) return
+    scrollCancelAttached = false
+    document.removeEventListener("scroll", cancelOnScroll, { capture: true })
+  }
+
+  /** The recognizer plus the pending-tap scroll guard, as one handle. */
+  const taps = {
+    down: (point: ConnectorTapPoint) => recognizer.down(point),
+    move: (point: ConnectorTapPoint) => {
+      const pendingBefore = recognizer.isPending()
+      recognizer.move(point)
+      if (pendingBefore && !recognizer.isPending()) {
+        noteGesture(
+          `move-cancelled x=${Math.round(point.x)} y=${Math.round(point.y)}`
+        )
+      }
+      if (!recognizer.isPending()) detachScrollCancel()
+    },
+    up: (point: ConnectorTapPoint) => {
+      const pendingBefore = recognizer.isPending()
+      recognizer.up(point)
+      const pendingAfter = recognizer.isPending()
+      noteGesture(
+        `up at=${Math.round(point.at)} x=${Math.round(point.x)} y=${Math.round(point.y)} pendingBefore=${pendingBefore} pendingAfter=${pendingAfter}`
+      )
+      if (pendingAfter) attachScrollCancel()
+      else detachScrollCancel()
+    },
+    abort: (reason = "unknown") => {
+      if (recognizer.isPending()) noteGesture(`abort reason=${reason}`)
+      recognizer.abort()
+      detachScrollCancel()
+    },
+    isPending: () => recognizer.isPending(),
+  }
 
   const isTouchGesture = (event: PointerEvent): boolean =>
     event.pointerType === "touch" || event.pointerType === "pen"
@@ -1256,6 +1400,7 @@ const PlatformMessageRow: Component<{
   onCleanup(() => {
     taps.abort()
     window.clearTimeout(quickReactedTimer)
+    row?.removeEventListener("click", swallowCompatibilityClick, true)
   })
   return (
     <div
@@ -1268,15 +1413,23 @@ const PlatformMessageRow: Component<{
       }}
       ref={(element) => {
         row = element
+        // Attached here rather than as JSX: this Solid version has no
+        // `oncapture:*` attribute in its JSX types, and the shield is only
+        // useful ahead of the reaction pill's own click handler.
+        element.addEventListener("click", swallowCompatibilityClick, true)
       }}
       tabIndex={0}
       onContextMenu={openContext}
       onPointerDown={(event) => {
         if (!isTouchGesture(event)) return
         if (!gestureTargetsBubble(event.target)) {
-          taps.abort()
+          noteGesture(
+            `down rejected target=${(event.target as Element)?.className ?? "?"}`
+          )
+          taps.abort("target")
           return
         }
+        noteGesture(`down accepted pending=${taps.isPending()}`)
         taps.down(gesturePoint(event))
       }}
       onPointerMove={(event) => {
@@ -1287,7 +1440,7 @@ const PlatformMessageRow: Component<{
         if (!isTouchGesture(event)) return
         taps.up(gesturePoint(event))
       }}
-      onPointerCancel={() => taps.abort()}
+      onPointerCancel={() => taps.abort("pointercancel")}
       onKeyDown={(event) => {
         if (
           event.key === "ContextMenu" ||
