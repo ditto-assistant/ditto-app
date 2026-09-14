@@ -3966,6 +3966,25 @@ const handleSimulatorRequest = (
       status: 200,
       body: {
         agents: [
+          ...(simulatorOnboardingJourney
+            ? [
+                {
+                  id: "sim-template-agent",
+                  kind: "chat",
+                  name: "Docs to Notion assistant",
+                  mainThreadId: "sim-template-thread",
+                  kgId: "",
+                  status: "active",
+                  pinned: false,
+                  threadCount: 1,
+                  lastActivityAt: simulatorTimestamp,
+                  createdAt: simulatorTimestamp,
+                  updatedAt: simulatorTimestamp,
+                  metadata: {},
+                  connections: [],
+                },
+              ]
+            : []),
           {
             id: "sim-chat-agent",
             kind: "chat",

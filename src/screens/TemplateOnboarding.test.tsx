@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   refetch: vi.fn(),
   journey: {} as Record<string, unknown>,
   agents: [] as Array<Record<string, unknown>>,
+  refetchAgents: vi.fn(),
   queuePrefill: vi.fn(),
 }))
 
@@ -118,6 +119,7 @@ vi.mock("@/hooks/useChatAgents", () => ({
     dataUpdatedAt: 1,
     isSuccess: true,
     data: { agents: mocks.agents },
+    refetch: mocks.refetchAgents,
   }),
 }))
 vi.mock("@/lib/pendingComposerPrefill", () => ({
@@ -353,6 +355,29 @@ describe("TemplateOnboarding", () => {
       "thread-9",
       "Choose a source."
     )
+  })
+
+  it("refreshes the agent list when its chat is not cached yet", async () => {
+    mocks.refetchAgents.mockResolvedValue({
+      data: { agents: [{ id: "agent-1", mainThreadId: "fresh-thread" }] },
+    })
+    mocks.journey = journey("ready")
+    // Activation is exercised separately; this is the saved-ready retry path.
+    render(() => <TemplateOnboarding />)
+    fireEvent.click(screen.getByRole("button", { name: "Open agent" }))
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith("/chat/fresh-thread")
+    )
+  })
+
+  it("never substitutes an agent ID for a missing chat thread", async () => {
+    mocks.journey = journey("ready")
+    mocks.refetchAgents.mockResolvedValue({ data: { agents: [] } })
+    render(() => <TemplateOnboarding />)
+    fireEvent.click(screen.getByRole("button", { name: "Open agent" }))
+    await waitFor(() => expect(mocks.refetchAgents).toHaveBeenCalled())
+    await Promise.resolve()
+    expect(mocks.navigate).not.toHaveBeenCalled()
   })
 
   it("leaves setup only after finish-later is acknowledged", async () => {
