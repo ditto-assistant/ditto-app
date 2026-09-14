@@ -200,3 +200,27 @@ it("restores an agent draft when selecting an already cached scope", async () =>
     "Cached agent draft"
   )
 })
+
+it("saves a named user-defined preference topic without rewriting its instruction", async () => {
+  mount()
+  fireEvent.input(screen.getByLabelText("Extension name"), {
+    target: { value: "Recipe style" },
+  })
+  fireEvent.input(screen.getByLabelText("Keep a topic in sync (optional)"), {
+    target: { value: "Recipe measurements and formatting" },
+  })
+  fireEvent.change(screen.getByLabelText("Maintain as"), {
+    target: { value: "preference" },
+  })
+  mocks.save.mockImplementation(async (_url, settings) => ({
+    ok: { ...initial(), revision: 2, settings },
+  }))
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  await waitFor(() => expect(mocks.save).toHaveBeenCalled())
+  expect(mocks.save.mock.calls[0][1].extensions[0]).toMatchObject({
+    title: "Recipe style",
+    text: "Keep it clear",
+    syncKind: "preference",
+    syncQuery: "Recipe measurements and formatting",
+  })
+})

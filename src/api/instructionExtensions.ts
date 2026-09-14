@@ -12,6 +12,8 @@ export const InstructionExtensionSchema = z.object({
   title: z.string(),
   text: z.string(),
   syncQuery: z.string().optional(),
+  syncKind: z.enum(["context", "preference"]).optional(),
+  syncStatus: z.string().optional(),
   context: z
     .array(
       z.object({
