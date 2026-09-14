@@ -285,10 +285,21 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       if (user()?.uid !== uid || activeKgID() !== kgID) return result
       const current = cachedSessionById(selected)
       if (current?.readToken !== observedToken && current) {
+        // A concurrent list response may be older OR newer. Preserve the
+        // current projection for this flush, then reconcile after this fetch
+        // settles instead of treating an opaque token as an ordered version.
+        setTimeout(() => {
+          if (user()?.uid !== uid || activeKgID() !== kgID) return
+          void queryClient.invalidateQueries({
+            queryKey: selectedSessionKey(kgID, uid, selected),
+            exact: true,
+          })
+        }, 0)
         return { ...result, item: current }
       }
       const item =
-        current && current.updatedAt > result.item.updatedAt
+        current &&
+        Date.parse(current.updatedAt) > Date.parse(result.item.updatedAt)
           ? { ...result.item, updatedAt: current.updatedAt }
           : result.item
       patchSidebarSession(selected, item)
@@ -407,6 +418,9 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         (session) => session.id === id
       ) ??
       registeredSessions().find((session) => session.id === id) ??
+      queryClient.getQueryData<ChatSidebarSelectedItem>(
+        selectedSessionKey(kgID, uid, id)
+      )?.item ??
       null
     )
   }
@@ -428,7 +442,9 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     return dedupeSessions([
       ...(pinned?.pages.flatMap((page) => page.pinned.items) ?? []),
       ...(recent?.pages.flatMap((page) => page.items) ?? []),
-      ...(selected ? [selected.item] : []),
+      ...(selected && selected.item.id !== MAIN_SESSION_ID
+        ? [selected.item]
+        : []),
       ...registeredSessions(),
     ])
   }

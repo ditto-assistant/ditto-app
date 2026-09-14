@@ -237,13 +237,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   ) {
     if (!sessionId) return
     if (sessionId === MAIN_SESSION_ID) {
-      scheduleLightweightMetadataRefresh(
-        kgID,
-        uid,
-        activeThreadId() === null || activeThreadId() === MAIN_SESSION_ID
-          ? MAIN_SESSION_ID
-          : ""
-      )
+      scheduleLightweightMetadataRefresh(kgID, uid, MAIN_SESSION_ID)
       return
     }
     const recentKey = recentSessionsKey(kgID, uid)
@@ -260,11 +254,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           page.items.some(rowMatches) || page.pinned.items.some(rowMatches)
       )
     if (!known) {
-      scheduleLightweightMetadataRefresh(
-        kgID,
-        uid,
-        activeThreadId() === sessionId ? sessionId : ""
-      )
+      scheduleLightweightMetadataRefresh(kgID, uid, sessionId)
       scheduleSessionsInvalidation(kgID, uid)
       return
     }
@@ -289,11 +279,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     }
     queryClient.setQueryData(recentKey, patch)
     queryClient.setQueryData(pinnedKey, patch)
-    scheduleLightweightMetadataRefresh(
-      kgID,
-      uid,
-      activeThreadId() === sessionId ? sessionId : ""
-    )
+    scheduleLightweightMetadataRefresh(kgID, uid, sessionId)
   }
 
   // Surface a server `error` frame. Prefer the human-readable `error` string,

@@ -202,10 +202,8 @@ describe("ThreadProvider", () => {
     const threads = renderThreadProvider()
     await waitFor(() =>
       expect(
-        threads()
-          .sessions()
-          .some((row) => row.id === "main")
-      ).toBe(true)
+        queryClient.getQueryData(["sessions", "", "user-1", "selected", "main"])
+      ).toBeDefined()
     )
     let resolveItem!: (value: unknown) => void
     threadMocks.fetchDittoAPIOrThrow.mockImplementation(
@@ -277,6 +275,11 @@ describe("ThreadProvider", () => {
       queryClient.getQueryData<{ pages: { items: Session[] }[] }>(recentKey())
         ?.pages[0].items
     ).toEqual([])
+    expect(
+      threads()
+        .sessions()
+        .some((row) => row.id === "main")
+    ).toBe(false)
   })
 
   it("refreshes the selected cached read frontier without fetching other rows or bodies", async () => {

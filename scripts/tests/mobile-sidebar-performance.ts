@@ -661,7 +661,7 @@ export async function init(page: Page) {
   )
 }
 
-export async function instrument(page: Page) {
+async function instrument(page: Page) {
   const patches: Record<string, any> = {}
   await page.route("**/assets/*.js", async (route) => {
     const name = new URL(route.request().url()).pathname.split("/").at(-1)!
@@ -679,56 +679,60 @@ export async function instrument(page: Page) {
     }
     if (name.startsWith("mockFetchDittoAPI-")) {
       const marker =
-        /const (\w+) = requestPathFor\(url\);\n\t\tconst (\w+) = firstHandled\(handleSimulatorRequest\(\1, options\)\) \?\? await handleRestViaScenarioSim\(\1, options\) \?\? \{ handled: false \};/
+        /let (\w+)=(\w+)\(e\),(\w+)=(\w+)\(\1,r\);if\(\3.handled\)\{/
       ensure(
         marker.test(body),
         "Simulator fetch marker missing; refuse uninstrumented run"
       )
       body = body.replace(
         marker,
-        (_all, requestPath, simulatorResponse) =>
-          `const ${requestPath} = requestPathFor(url);\n\t\tconst __fixture = globalThis.__dittoFixtureHandle?.(${requestPath}, options);\n\t\tconst ${simulatorResponse} = __fixture ?? firstHandled(handleSimulatorRequest(${requestPath}, options)) ?? await handleRestViaScenarioSim(${requestPath}, options) ?? { handled: false };\n\t\tglobalThis.__mobileRecord?.(${requestPath}, options, ${simulatorResponse}, !!__fixture);`
+        (_all, p, normalize, result, handler) =>
+          `let ${p}=${normalize}(e),__fixture=globalThis.__dittoFixtureHandle?.(${p},r),${result}=__fixture??${handler}(${p},r);globalThis.__mobileRecord(${p},r,${result},!!__fixture);if(${result}.handled){`
       )
       patches[name].hooks.push("raw-logical-response")
     } else if (name.startsWith("mockFetch-")) {
       const marker =
-        /const (\w+) = new URL\(url\);\n\tconst (\w+) = \1\.pathname \+ \1\.search;\n\tconst (\w+) = options\.method \?\? "GET";/
+        /let (\w+)=new URL\((\w+)\),(\w+)=\1\.pathname\+\1\.search,(\w+)=(\w+)\.method\?\?`GET`,/
       ensure(marker.test(body), "Raw mutation fetch marker missing")
       body = body.replace(
         marker,
-        (_all, parsed, pathName, method) =>
-          "const " +
+        (_all, parsed, url, pathName, method, options) =>
+          "let " +
           parsed +
-          " = new URL(url);\n\tconst " +
+          "=new URL(" +
+          url +
+          ")," +
           pathName +
-          " = " +
+          "=" +
           parsed +
-          ".pathname + " +
+          ".pathname+" +
           parsed +
-          ".search;\n\tconst " +
+          ".search," +
           method +
-          ' = options.method ?? "GET";' +
+          "=" +
+          options +
+          ".method??'GET';" +
           "if(" +
           method +
           "!=='GET'){let fixture=globalThis.__dittoFixtureHandle?.(" +
           pathName +
           "," +
-          "options" +
+          options +
           ");if(fixture?.handled){globalThis.__mobileRecord(" +
           pathName +
           "," +
-          "options" +
-          ",fixture,true);return new Response(JSON.stringify(fixture.body),{status:fixture.status,headers:{'content-type':'application/json'}})}}"
+          options +
+          ",fixture,true);return new Response(JSON.stringify(fixture.body),{status:fixture.status,headers:{'content-type':'application/json'}})}}let "
       )
       patches[name].hooks.push("raw-mutation-response")
     } else {
       const marker =
-        /queryStates: \(\) => (\w+)\.getQueryCache\(\)\.getAll\(\)\.map/
+        /queryStates:\(\)=>(\w+)\.getQueryCache\(\)\.getAll\(\)\.map/
       ensure(marker.test(body), "Query snapshot marker missing")
       body = body.replace(
         marker,
         (_all, q) =>
-          `queryStates: () => (globalThis.__mobileQueryClient = ${q}, ${q}).getQueryCache().getAll().map`
+          `queryStates:()=>(globalThis.__mobileQueryClient=${q},${q}).getQueryCache().getAll().map`
       )
       patches[name].hooks.push("query-cache")
       for (const method of [
@@ -757,7 +761,7 @@ export async function instrument(page: Page) {
   return patches
 }
 
-export async function cacheSnapshot(page: Page) {
+async function cacheSnapshot(page: Page) {
   return page.evaluate(() => {
     const w = window as any
     w.__dittoSimulator.queryStates()
