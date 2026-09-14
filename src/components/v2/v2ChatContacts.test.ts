@@ -215,7 +215,7 @@ describe("buildV2ChatContacts", () => {
     })
   })
 
-  it("folds every inference endpoint into one contact, sectioned by endpoint", () => {
+  it("gives every Router its own contact, never one folded row", () => {
     const inference = (slug: string, session_?: string, harness?: string) => ({
       kind: "inference_endpoint",
       source: `inference:${slug}`,
@@ -252,31 +252,36 @@ describe("buildV2ChatContacts", () => {
       }),
     ])
 
+    // One row per Router, newest first — not a single "Inference endpoints".
     expect(contacts.slice(1).map((contact) => contact.id)).toEqual([
-      "inference",
+      "router:ep-work",
+      "router:ep-lab",
     ])
     expect(contacts[1]).toMatchObject({
-      kind: "inference",
-      name: "Inference endpoints",
-      subtitle: "2 endpoints · 2 sessions",
-      resourceAgentId: undefined,
+      kind: "router",
+      name: "work",
+      subtitle: "2 sessions",
+      routerId: "ep-work",
+      resourceAgentId: "external:inference-work",
     })
+    expect(contacts[2]).toMatchObject({
+      kind: "router",
+      name: "lab",
+      subtitle: "0 sessions",
+      routerId: "ep-lab",
+    })
+    // A Router holds only its own threads: the endpoint's own conversation
+    // first, then its harness sessions, newest first.
     expect(
-      contacts[1].sections?.map((section) => [
-        section.label,
-        section.conversations.map((chat) => [chat.title, chat.detail]),
-      ])
+      contacts[1].conversations.map((chat) => [chat.title, chat.detail])
     ).toEqual([
-      [
-        "work",
-        [
-          ["work", "Endpoint"],
-          ["Fix the login redirect", "Claude Code"],
-          ["codex 5282a1f0", "Codex"],
-        ],
-      ],
-      ["lab", [["lab", "Endpoint"]]],
+      ["work", "Endpoint"],
+      ["Fix the login redirect", "Claude Code"],
+      ["codex 5282a1f0", "Codex"],
     ])
+    expect(
+      contacts[2].conversations.map((chat) => [chat.title, chat.detail])
+    ).toEqual([["lab", "Endpoint"]])
   })
 
   it("scopes a lone endpoint's resources to its main thread", () => {
@@ -288,7 +293,9 @@ describe("buildV2ChatContacts", () => {
       }),
     ])
     expect(contacts[1]).toMatchObject({
-      subtitle: "1 endpoint · 0 sessions",
+      kind: "router",
+      name: "work",
+      subtitle: "0 sessions",
       resourceAgentId: "external:inference-work",
     })
   })

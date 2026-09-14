@@ -15,17 +15,16 @@ import {
 /**
  * `ditto`: Main Ditto — the Main Agent, holding its own threads. `agent`: one
  * other chat agent, holding that agent's threads. `app`: one chat provider
- * (Telegram, Slack, …), containing every account's conversations. `inference`:
- * every inference endpoint and the coding-agent sessions under them, as ONE
- * contact. `agents`: every external agent (an MCP client such as claude.ai or
- * Cursor, one thread per source), as ONE contact.
+ * (Telegram, Slack, …), containing every account's conversations. `router`:
+ * ONE Router — a single inference endpoint — holding the coding-agent sessions
+ * that ran against it. `agents`: every external agent (an MCP client such as
+ * claude.ai or Cursor, one thread per source), as ONE contact.
+ *
+ * A Router is deliberately NOT an `app`. Chat apps are how people reach the
+ * user; a Router is an endpoint harnesses call. They are separate kinds so the
+ * directory can list, count and scope them independently.
  */
-export type V2ChatContactKind =
-  | "ditto"
-  | "agent"
-  | "app"
-  | "inference"
-  | "agents"
+export type V2ChatContactKind = "ditto" | "agent" | "app" | "router" | "agents"
 
 export interface V2ChatContactConversation {
   id: string | null
@@ -53,6 +52,12 @@ export interface V2ChatContact {
   name: string
   subtitle: string
   provider?: string
+  /**
+   * Set on a `router` contact: the endpoint identity the SERVER counts by
+   * (`counts.routers[].routerId`), so an authoritative total can be matched to
+   * the row without re-deriving it from whichever threads happen to be loaded.
+   */
+  routerId?: string
   logoKey?: string
   resourceAgentId?: string
   status: string
@@ -186,83 +191,85 @@ const inferenceEndpointSlug = (session: Session): string =>
   session.title.replace(/^inference:/, "").trim() ||
   "endpoint"
 
+/** An endpoint-derived agent id: the prefix plus exactly 12 hex characters. */
+const ENDPOINT_AGENT_ID = /^external:inference-[0-9a-f]{12}$/
+
 /**
- * Folds every inference endpoint into one contact. Each endpoint is a section
- * of the detail: its main thread first (the endpoint's own conversation), then
- * the coding-agent sessions under it, newest first, each naming its harness.
- * The chats rail lists identities, and "the endpoints" is one identity — two
- * raw "inference:endpoint-…" rows told the user nothing the sections don't.
+ * The Router identity a thread belongs to.
+ *
+ * Mirrors the server rule exactly (`CountChatSidebarRouters` and both sidebar
+ * lanes): the endpoint id from the thread metadata, then the agent id ONLY
+ * when it is genuinely endpoint-shaped, then the lowercased slug. Both sides
+ * cap at 128 characters, so a long client-written endpointId cannot yield an
+ * id the other side refuses.
+ *
+ * The shape check is load-bearing: a Postgres trigger gives EVERY thread an
+ * agent id equal to its own id, so an unrestricted agent-id fallback would key
+ * an ordinary chat as a Router. The slug arm is equally load-bearing in the
+ * other direction — without it, an inference-classified thread carrying
+ * neither an endpointId nor an endpoint agent belongs to no Router at all
+ * while still counting toward the inference total.
  */
-function buildInferenceContact(
-  sessions: readonly Session[]
-): V2ChatContact | null {
-  if (sessions.length === 0) return null
+export const routerIdentity = (session: Session): string => {
+  const endpointId = session.metadata?.inference?.endpointId?.trim()
+  if (endpointId) return endpointId.slice(0, 128)
+  const agentId = session.agentId?.trim()
+  if (agentId && ENDPOINT_AGENT_ID.test(agentId)) return agentId
+  return inferenceEndpointSlug(session).toLowerCase().slice(0, 128)
+}
+
+/**
+ * One contact per Router — never one row for all of them.
+ *
+ * A Router is a single inference endpoint: its own thread, plus the harness
+ * sessions that ran against it. Folding every endpoint into one "Inference
+ * endpoints" row hid which Router was actually busy, made its session list
+ * unbounded in practice (every endpoint's sessions in one array), and used a
+ * name the product has retired. Each Router now owns its row, its own bounded
+ * session list, and a count the server can state authoritatively.
+ */
+function buildRouterContacts(sessions: readonly Session[]): V2ChatContact[] {
+  if (sessions.length === 0) return []
   const byEndpoint = new Map<string, Session[]>()
   for (const session of sessions) {
-    const key =
-      session.metadata?.inference?.endpointId?.trim() ||
-      inferenceEndpointSlug(session).toLowerCase()
+    const key = routerIdentity(session)
     byEndpoint.set(key, [...(byEndpoint.get(key) ?? []), session])
   }
-  const sections: V2ChatContactSection[] = [...byEndpoint.entries()]
-    .map(([key, group]) => {
-      const slug = inferenceEndpointSlug(newestSession(group))
-      const main = group.find(
-        (session) => !session.metadata?.inference?.session
+  const contacts: V2ChatContact[] = []
+  for (const [key, group] of byEndpoint) {
+    const slug = inferenceEndpointSlug(newestSession(group))
+    // The endpoint's own thread is the one with no harness session on it.
+    const main = group.find((session) => !session.metadata?.inference?.session)
+    const runs = group
+      .filter((session) => session !== main)
+      .map(
+        (session): V2ChatContactConversation => ({
+          ...toConversation(session),
+          detail:
+            inferenceHarnessLabel(session.metadata?.inference?.harness) ||
+            "Session",
+        })
       )
-      const runs = group
-        .filter((session) => session !== main)
-        .map(
-          (session): V2ChatContactConversation => ({
-            ...toConversation(session),
-            detail:
-              inferenceHarnessLabel(session.metadata?.inference?.harness) ||
-              "Session",
-          })
-        )
-        .sort(newestFirst)
-      const conversations = main
-        ? [
-            {
-              ...toConversation(main),
-              title: slug,
-              detail: "Endpoint",
-            },
-            ...runs,
-          ]
-        : runs
-      return { key, label: slug, conversations }
+      .sort(newestFirst)
+    const conversations = main
+      ? [{ ...toConversation(main), title: slug, detail: "Endpoint" }, ...runs]
+      : runs
+    contacts.push({
+      id: `router:${key}`,
+      kind: "router",
+      name: slug,
+      subtitle: plural(runs.length, "session"),
+      routerId: key,
+      // Files/Images scope to one agent; for a Router that is its own thread.
+      resourceAgentId: main?.id,
+      status: "Connected",
+      updatedAt: latestValue(conversations),
+      conversations,
     })
-    .sort(
-      (left, right) =>
-        timestamp(latestValue(right.conversations)) -
-        timestamp(latestValue(left.conversations))
-    )
-  const conversations = sections
-    .flatMap((section) => section.conversations)
-    .sort(newestFirst)
-  const runCount = sections.reduce(
-    (total, section) =>
-      total +
-      section.conversations.filter((chat) => chat.detail !== "Endpoint").length,
-    0
-  )
-  // Files/Images scope to one agent; with one endpoint that is its main thread.
-  const soleMain =
-    sections.length === 1
-      ? sessions.find((session) => !session.metadata?.inference?.session)
-      : undefined
-  return {
-    id: "inference",
-    kind: "inference",
-    name: "Inference endpoints",
-    subtitle: `${plural(sections.length, "endpoint")} · ${plural(runCount, "session")}`,
-    resourceAgentId: soleMain?.id,
-    status: "Connected",
-    updatedAt: latestValue(conversations),
-    conversations,
-    sections,
   }
+  return contacts.sort(
+    (left, right) => timestamp(right.updatedAt) - timestamp(left.updatedAt)
+  )
 }
 
 /**
@@ -477,8 +484,7 @@ export function buildV2ChatContacts(
     })
   }
 
-  const inference = buildInferenceContact(inferenceSessions)
-  if (inference) contacts.push(inference)
+  contacts.push(...buildRouterContacts(inferenceSessions))
   const agents = buildExternalAgentsContact(agentGroups)
   if (agents) contacts.push(agents)
 

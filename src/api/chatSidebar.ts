@@ -141,6 +141,20 @@ export const ChatSidebarProviderCountSchema = z.object({
   unreadMessages: z.number().int().optional(),
 })
 
+/**
+ * One Router — a single inference endpoint — with server-authoritative totals.
+ * Separate from `providers` because a Router is not a chat app: it gets its
+ * own row in the directory rather than being folded into one "inference" row.
+ */
+export const ChatSidebarRouterCountSchema = z.object({
+  routerId: z.string(),
+  slug: z.string().optional().default(""),
+  name: z.string().optional().default(""),
+  total: z.number().int().default(0),
+  pinned: z.number().int().default(0),
+  lastActivityAt: z.string().optional().default(""),
+})
+
 export const ChatSidebarCountsSchema = z.object({
   total: z.number().int().default(0),
   pinnedTotal: z.number().int().default(0),
@@ -148,6 +162,9 @@ export const ChatSidebarCountsSchema = z.object({
   unreadMessages: z.number().int().default(0),
   agentsTotal: z.number().int().optional(),
   providers: z.array(ChatSidebarProviderCountSchema).default([]),
+  // Absent on a backend that predates per-Router counts; an empty list then
+  // means "no authoritative totals", not "no Routers".
+  routers: z.array(ChatSidebarRouterCountSchema).optional().default([]),
 })
 
 export const ChatSidebarUnreadSchema = z.object({
@@ -186,6 +203,12 @@ export function chatSidebarListUrl(
     kgID: string
     q?: string
     provider?: string
+    /**
+     * One Router (inference endpoint) identity. Scopes the lane to that
+     * endpoint's threads; the server applies it inside the SQL lane under the
+     * caller's own user/graph scope.
+     */
+    router?: string
     limit?: number
     cursor?: string
     pinnedLimit?: number
@@ -198,6 +221,7 @@ export function chatSidebarListUrl(
   if (options.kgID) params.set("kg", options.kgID)
   if (options.q) params.set("q", options.q)
   if (options.provider) params.set("provider", options.provider)
+  if (options.router) params.set("router", options.router)
   if (options.limit) params.set("limit", String(options.limit))
   if (options.cursor) params.set("cursor", options.cursor)
   if (options.pinnedLimit)
