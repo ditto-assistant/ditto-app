@@ -51,7 +51,7 @@ function ensure(value: unknown, reason: string): asserts value {
   if (!value) throw new Error(reason)
 }
 
-async function init(page: Page) {
+export async function init(page: Page) {
   await page.addInitScript(
     ({ providers, oldId, poison }) => {
       const w = window as any
@@ -561,6 +561,10 @@ async function init(page: Page) {
             cap(50, 100),
             "recent"
           )
+          // Backend contract (chat_sidebar.go chatSidebarAgentsForItems): the
+          // agents of the returned rows, plus standalone agents ONLY for a
+          // search, one fixed page (sidebarAgentLimit) per agentCursor. There
+          // is no agentLimit and no default agent lane.
           const matchingAgents =
             !scope && q
               ? standaloneAgents.filter((agent) =>
@@ -569,8 +573,8 @@ async function init(page: Page) {
               : []
           const agentPage = slice(
             matchingAgents,
-            p.get("agentCursor"),
-            cap(50, 100),
+            q ? p.get("agentCursor") : null,
+            100,
             "agent"
           )
           const pagedAgents = agentPage.items.map((item) =>
@@ -618,8 +622,9 @@ async function init(page: Page) {
             phase = probe.phase,
             target = event.target as HTMLElement
           const trusted = event.isTrusted,
-            composer =
-              target?.getAttribute("data-testid") === "message-textarea"
+            composer = ["message-textarea", "chat-composer-textarea"].includes(
+              target?.getAttribute("data-testid") ?? ""
+            )
           requestAnimationFrame(() => {
             const channel = new MessageChannel()
             channel.port1.onmessage = () => {
@@ -1349,18 +1354,19 @@ async function run() {
         .getByText("Archive Specialist 000", { exact: true })
         .first()
         .waitFor()
-      for (let index = 0; index < 2; index++) {
-        await page
-          .getByRole("button", { name: "Load more agents", exact: true })
-          .click()
-        await page
-          .getByText(
-            index === 0 ? "Archive Specialist 099" : "Archive Specialist 104",
-            { exact: true }
-          )
-          .first()
-          .waitFor()
-      }
+      // The first search page carries 100 standalone agents (000-099); one
+      // agentCursor page brings the remaining five.
+      await page
+        .getByText("Archive Specialist 099", { exact: true })
+        .first()
+        .waitFor()
+      await page
+        .getByRole("button", { name: "Load more agents", exact: true })
+        .click()
+      await page
+        .getByText("Archive Specialist 104", { exact: true })
+        .first()
+        .waitFor()
       acceptance.standaloneAgentSearchPagination = true
       const agentRequests = await page.evaluate(
         () => (window as any).__mobileProbe.requests
@@ -1644,4 +1650,4 @@ async function run() {
     await server?.close()
   }
 }
-await run()
+if (import.meta.main) await run()

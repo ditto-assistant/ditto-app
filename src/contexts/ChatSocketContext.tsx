@@ -196,7 +196,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     const scopeKey = `${kgID}\u0000${uid}`
     const sessions =
       pendingLightweightMetadataRefreshes.get(scopeKey) ?? new Set<string>()
-    if (sessionId && sessionId !== MAIN_SESSION_ID) sessions.add(sessionId)
+    if (sessionId) sessions.add(sessionId)
     pendingLightweightMetadataRefreshes.set(scopeKey, sessions)
     if (lightweightMetadataRefreshTimer !== null) return
     lightweightMetadataRefreshTimer = setTimeout(() => {
@@ -237,7 +237,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   ) {
     if (!sessionId) return
     if (sessionId === MAIN_SESSION_ID) {
-      scheduleLightweightMetadataRefresh(kgID, uid, "")
+      scheduleLightweightMetadataRefresh(kgID, uid, MAIN_SESSION_ID)
       return
     }
     const recentKey = recentSessionsKey(kgID, uid)
@@ -254,11 +254,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           page.items.some(rowMatches) || page.pinned.items.some(rowMatches)
       )
     if (!known) {
-      scheduleLightweightMetadataRefresh(
-        kgID,
-        uid,
-        activeThreadId() === sessionId ? sessionId : ""
-      )
+      scheduleLightweightMetadataRefresh(kgID, uid, sessionId)
       scheduleSessionsInvalidation(kgID, uid)
       return
     }
@@ -283,11 +279,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     }
     queryClient.setQueryData(recentKey, patch)
     queryClient.setQueryData(pinnedKey, patch)
-    scheduleLightweightMetadataRefresh(
-      kgID,
-      uid,
-      activeThreadId() === sessionId ? sessionId : ""
-    )
+    scheduleLightweightMetadataRefresh(kgID, uid, sessionId)
   }
 
   // Surface a server `error` frame. Prefer the human-readable `error` string,

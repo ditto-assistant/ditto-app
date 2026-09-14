@@ -269,24 +269,54 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     queryKey: selectedSessionKey(
       activeKgID() ?? "",
       user()?.uid ?? "",
-      activeThreadId() ?? ""
+      selectedSessionId()
     ),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const uid = user()?.uid
-      const selected = activeThreadId()
+      const selected = selectedSessionId()
       if (!uid || !selected) throw new Error("No selected thread")
       const kgID = activeKgID()
       if (kgID === undefined) throw new Error("Workspace scope is not resolved")
-      return fetchDittoAPIOrThrow(
+      const observedToken = cachedSessionById(selected)?.readToken
+      const result = await fetchDittoAPIOrThrow(
         () => chatSidebarItemUrl(uid, selected, kgID),
-        ChatSidebarSelectedItemSchema
+        ChatSidebarSelectedItemSchema,
+        { signal }
       )
+      // A mark-read invalidation cancels this fetch while keeping the same
+      // read token, so the token check below cannot tell the response is
+      // stale. Never patch from a cancelled fetch, even if transport ignored
+      // the abort and resolved anyway.
+      if (signal.aborted) {
+        throw new DOMException(
+          "Selected sidebar item fetch cancelled",
+          "AbortError"
+        )
+      }
+      if (user()?.uid !== uid || activeKgID() !== kgID) return result
+      const current = cachedSessionById(selected)
+      if (current?.readToken !== observedToken && current) {
+        // A concurrent list response may be older OR newer. Preserve the
+        // current projection for this flush, then reconcile after this fetch
+        // settles instead of treating an opaque token as an ordered version.
+        setTimeout(() => {
+          if (user()?.uid !== uid || activeKgID() !== kgID) return
+          void queryClient.invalidateQueries({
+            queryKey: selectedSessionKey(kgID, uid, selected),
+            exact: true,
+          })
+        }, 0)
+        return { ...result, item: current }
+      }
+      const item =
+        current &&
+        Date.parse(current.updatedAt) > Date.parse(result.item.updatedAt)
+          ? { ...result.item, updatedAt: current.updatedAt }
+          : result.item
+      patchSidebarSession(selected, item)
+      return { ...result, item }
     },
-    enabled:
-      !!user()?.uid &&
-      activeKgID() !== undefined &&
-      !!activeThreadId() &&
-      !cachedSessionById(activeThreadId()!),
+    enabled: !!user()?.uid && activeKgID() !== undefined,
     staleTime: 5 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
     retry: false,
@@ -367,6 +397,20 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       }
     )
     if (!res.ok) throw new Error("Failed to update thread")
+    if (
+      params.status === "archived" &&
+      user()?.uid === uid &&
+      activeKgID() === kgID
+    ) {
+      setRegisteredSessions((rows) =>
+        rows.filter((row) => row.id !== sessionId)
+      )
+      if (activeThreadId() === sessionId) setActiveThreadIdSignal(null)
+      queryClient.removeQueries({
+        queryKey: selectedSessionKey(kgID, uid, sessionId),
+        exact: true,
+      })
+    }
     queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
   }
 
@@ -385,6 +429,9 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         (session) => session.id === id
       ) ??
       registeredSessions().find((session) => session.id === id) ??
+      queryClient.getQueryData<ChatSidebarSelectedItem>(
+        selectedSessionKey(kgID, uid, id)
+      )?.item ??
       null
     )
   }
@@ -400,15 +447,15 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const recent = queryClient.getQueryData<InfiniteData<ChatSidebarList>>(
       recentSessionsKey(kgID, uid)
     )
-    const selected = activeThreadId()
-      ? queryClient.getQueryData<ChatSidebarSelectedItem>(
-          selectedSessionKey(kgID, uid, activeThreadId()!)
-        )
-      : undefined
+    const selected = queryClient.getQueryData<ChatSidebarSelectedItem>(
+      selectedSessionKey(kgID, uid, selectedSessionId())
+    )
     return dedupeSessions([
       ...(pinned?.pages.flatMap((page) => page.pinned.items) ?? []),
       ...(recent?.pages.flatMap((page) => page.items) ?? []),
-      ...(selected ? [selected.item] : []),
+      ...(selected && selected.item.id !== MAIN_SESSION_ID
+        ? [selected.item]
+        : []),
       ...registeredSessions(),
     ])
   }
@@ -423,11 +470,9 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const unread = queryClient.getQueryData<InfiniteData<ChatSidebarUnread>>(
       unreadSessionsKey(kgID, uid)
     )
-    const selected = activeThreadId()
-      ? queryClient.getQueryData<ChatSidebarSelectedItem>(
-          selectedSessionKey(kgID, uid, activeThreadId()!)
-        )
-      : undefined
+    const selected = queryClient.getQueryData<ChatSidebarSelectedItem>(
+      selectedSessionKey(kgID, uid, selectedSessionId())
+    )
     return dedupeAgents([
       ...(pinned?.pages.flatMap((page) => page.agents) ?? []),
       ...(recent?.pages.flatMap((page) => page.agents) ?? []),
@@ -505,6 +550,12 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       if (!response.ok) throw new Error("Failed to mark thread read")
       const data: unknown = await response.json()
       const marked = ChatSidebarMarkReadSchema.parse(data)
+      // Invalidation only cancels refetches that already have cached data.
+      // Cancel explicitly so a first item GET cannot undo this successful ack.
+      await queryClient.cancelQueries({
+        queryKey: selectedSessionKey(kgID, uid, sessionId),
+        exact: true,
+      })
       if (
         user()?.uid !== uid ||
         activeKgID() !== kgID ||
@@ -610,8 +661,21 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     if (!uid) throw new Error("Not authenticated")
     const kgID = activeKgID()
     if (kgID === undefined) throw new Error("Workspace scope is not resolved")
-    await fetchWithDittoHeaders(sessionEndpoint(uid, kgID, sessionId), {
-      method: "DELETE",
+    const response = await fetchWithDittoHeaders(
+      sessionEndpoint(uid, kgID, sessionId),
+      {
+        method: "DELETE",
+      }
+    )
+    if (!response.ok) throw new Error("Failed to delete thread")
+    if (user()?.uid === uid && activeKgID() === kgID) {
+      setRegisteredSessions((rows) =>
+        rows.filter((row) => row.id !== sessionId)
+      )
+    }
+    queryClient.removeQueries({
+      queryKey: selectedSessionKey(kgID, uid, sessionId),
+      exact: true,
     })
     if (
       user()?.uid === uid &&
@@ -731,8 +795,8 @@ export function useThreadSearch(query: Accessor<string>) {
           chatSidebarListUrl(uid, {
             kgID,
             q: searchQuery(),
-            limit: RECENT_PAGE_SIZE,
-            pinnedLimit: PINNED_PAGE_SIZE,
+            limit: cursors.recentDone ? 1 : RECENT_PAGE_SIZE,
+            pinnedLimit: cursors.pinnedDone ? 1 : PINNED_PAGE_SIZE,
             cursor: cursors.recentDone ? undefined : cursors.cursor,
             pinnedCursor: cursors.pinnedDone ? undefined : cursors.pinnedCursor,
             agentCursor: cursors.agentsDone ? undefined : cursors.agentCursor,
