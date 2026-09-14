@@ -11,6 +11,7 @@ import {
 import { createStore } from "solid-js/store"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
 import { useAuth } from "@/hooks/useAuth"
+import { consumeComposerPrefill } from "@/lib/pendingComposerPrefill"
 
 type CallbackDisposer = () => void
 
@@ -205,8 +206,20 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     if (identity === lastAppliedHydration) return
     lastAppliedHydration = identity
     untrack(() => {
+      const starter = consumeComposerPrefill(
+        user()?.uid ?? "",
+        promptStorage.agentId()
+      )
       if (userHasTyped()) return
       if (editingMessage()) return
+      if (!resolved.prompt && localMessage() === "" && starter) {
+        setLocalMessage(starter)
+        // A queued onboarding request is now this session's draft. Keep a
+        // later server response from replacing it, just like locally typed text.
+        setUserHasTyped(true)
+        promptStorage.savePrompt(starter)
+        return
+      }
       if (localMessage() === resolved.prompt) return
       setLocalMessage(resolved.prompt)
     })
