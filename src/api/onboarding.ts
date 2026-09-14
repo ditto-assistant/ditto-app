@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { ComposioConnectionSchema } from "@/api/composio"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 export const AcquisitionSchema = z
@@ -39,7 +40,7 @@ export const OnboardingRequirementSchema = TemplateRequirementSchema.extend({
   status: z.enum(["unresolved", "connected", "needs_attention"]),
   connectionId: z.string().optional(),
   accounts: z.array(
-    z.object({ id: z.string(), label: z.string(), status: z.string() })
+    ComposioConnectionSchema.extend({ alias: z.string().default("") })
   ),
 })
 

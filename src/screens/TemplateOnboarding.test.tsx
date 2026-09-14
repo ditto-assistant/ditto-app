@@ -1,7 +1,14 @@
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import TemplateOnboarding from "./TemplateOnboarding"
+import type { ComposioConnection } from "@/api/composio"
 
 const mocks = vi.hoisted(() => ({
   params: { journey: "journey-1", template: undefined as string | undefined },
@@ -73,7 +80,12 @@ vi.mock("@/lib/pendingComposerPrefill", () => ({
   queueComposerPrefill: mocks.queuePrefill,
 }))
 
-const account = (id: string, label: string) => ({ id, label, status: "ACTIVE" })
+const account = (id: string, label: string): ComposioConnection => ({
+  id,
+  label,
+  alias: label,
+  status: "ACTIVE",
+})
 const requirement = (
   id: "google-docs" | "notion",
   accounts = [account(`${id}-1`, `${id} account`)]
@@ -153,9 +165,6 @@ describe("TemplateOnboarding", () => {
 
   it("resolves the account explicitly selected for a requirement", () => {
     render(() => <TemplateOnboarding />)
-    fireEvent.change(screen.getByLabelText("Choose Google Docs account"), {
-      target: { value: "google-docs-1" },
-    })
     fireEvent.click(
       screen.getAllByRole("button", { name: "Use this account" })[0]
     )
@@ -168,6 +177,85 @@ describe("TemplateOnboarding", () => {
       },
       expect.any(Object)
     )
+  })
+
+  it("shows Settings app identities privately and binds the exact chosen account", () => {
+    const data = journey()
+    data.data.requirements[0].accounts = [
+      {
+        id: "ca_work",
+        label: "Work",
+        alias: "work",
+        status: "ACTIVE",
+        identity: { name: "Taylor", email: "taylor@example.com" },
+      },
+      {
+        id: "ca_personal",
+        label: "Personal",
+        alias: "personal",
+        status: "ACTIVE",
+        identity: { name: "Taylor", email: "personal@example.com" },
+      },
+      {
+        id: "ca_expired",
+        label: "Old workspace",
+        alias: "old",
+        status: "EXPIRED",
+      },
+    ] as (typeof data.data.requirements)[0]["accounts"]
+    mocks.journey = data
+    render(() => <TemplateOnboarding />)
+    const accounts = within(
+      screen.getByRole("group", { name: "Google Docs accounts" })
+    )
+    expect(accounts.getByText("Work")).toBeInTheDocument()
+    expect(accounts.getByText("Personal")).toBeInTheDocument()
+    expect(accounts.queryByText("ca_work")).not.toBeInTheDocument()
+    expect(accounts.queryByText("taylor@example.com")).not.toBeInTheDocument()
+    expect(accounts.getByText("t•••••@example.com")).toBeInTheDocument()
+    fireEvent.click(
+      accounts.getAllByRole("button", { name: "Reveal account email" })[0]
+    )
+    expect(accounts.getByText("taylor@example.com")).toBeInTheDocument()
+    fireEvent.click(
+      accounts.getByRole("button", { name: "Hide account email" })
+    )
+    expect(accounts.queryByText("taylor@example.com")).not.toBeInTheDocument()
+    expect(
+      accounts.getAllByRole("button", { name: "Use this account" })[2]
+    ).toBeDisabled()
+    fireEvent.click(
+      accounts.getAllByRole("button", { name: "Use this account" })[1]
+    )
+    expect(mocks.resolve).toHaveBeenCalledWith(
+      {
+        journeyId: "journey-1",
+        slot: "google-docs",
+        revision: 3,
+        connectionId: "ca_personal",
+      },
+      expect.any(Object)
+    )
+  })
+
+  it("keeps the selected identity visible after binding", () => {
+    const data = journey()
+    Object.assign(data.data.requirements[0], {
+      status: "connected",
+      connectionId: "ca_selected",
+      accounts: [
+        { id: "ca_selected", status: "ACTIVE", alias: "Work", label: "Work" },
+        { id: "ca_other", status: "ACTIVE", alias: "Other", label: "Other" },
+      ],
+    })
+    mocks.journey = data
+    render(() => <TemplateOnboarding />)
+    const accounts = within(
+      screen.getByRole("group", { name: "Google Docs accounts" })
+    )
+    expect(accounts.getByText("Work")).toBeInTheDocument()
+    expect(accounts.getByText("Selected account")).toBeInTheDocument()
+    expect(accounts.queryByText("Other")).not.toBeInTheDocument()
   })
 
   it("masks the prior account journey while the switched identity loads", () => {
