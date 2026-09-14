@@ -1,6 +1,7 @@
 import { Capacitor } from "@capacitor/core"
 import type { User } from "firebase/auth"
 import { getAPIBaseURL } from "@/lib/apiBase"
+import { getActiveAuth } from "@/lib/firebase"
 
 /**
  * Mirrors the app's Firebase accounts into the first-party session cookies
@@ -109,6 +110,43 @@ export async function mirrorSignIn(user: User): Promise<boolean> {
     return response.ok
   } catch (error) {
     warn("sign-in mirror", error)
+    return false
+  }
+}
+
+/**
+ * Re-mints this browser's shared session cookie after a credential change.
+ *
+ * Changing a password revokes every token minted before it — including the
+ * `__session` cookie held right here, which the backend verifies with
+ * `VerifySessionCookieAndCheckRevoked`. Without this, the user who changes
+ * their own password is quietly signed out of the consoles and share pages on
+ * the very browser they did it from, while the app itself carries on because
+ * the Firebase SDK refreshed its own tokens.
+ *
+ * Takes a fresh ID token so the backend's recent-sign-in gate sees the
+ * re-authentication that just happened; `forceRefresh: false` is for callers
+ * that have already forced one and would otherwise pay for a second round
+ * trip. Best effort like the rest of this module: a failure here never turns a
+ * successful password change into a failed one.
+ */
+export async function remintActiveSession(
+  user: User,
+  options: { forceRefresh?: boolean } = {}
+): Promise<boolean> {
+  if (!sharedSessionSupported()) return false
+  try {
+    if (getActiveAuth().currentUser !== user) return false
+    const token = await user.getIdToken(options.forceRefresh ?? true)
+    // Refreshing may outlive an account switch; never reactivate its old cookie.
+    if (getActiveAuth().currentUser !== user) return false
+    const response = await sessionFetch("/api/v5/auth/session", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    return response.ok
+  } catch (error) {
+    warn("session re-mint", error)
     return false
   }
 }

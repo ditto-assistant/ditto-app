@@ -10,14 +10,15 @@ type MockUser = {
   getIdToken: ReturnType<typeof vi.fn>
 }
 
-const { auth, mockFetch } = vi.hoisted(() => {
+const { auth, mockFetch, revalidateCredential } = vi.hoisted(() => {
   const auth = {
     currentUser: null as MockUser | null,
     onAuthStateChanged: vi.fn(),
     app: { name: "[DEFAULT]" },
   }
   const mockFetch = vi.fn()
-  return { auth, mockFetch }
+  const revalidateCredential = vi.fn(async (_user: unknown) => true)
+  return { auth, mockFetch, revalidateCredential }
 })
 
 vi.mock("./deviceId", () => ({
@@ -30,6 +31,8 @@ vi.mock("./platform", () => ({
 }))
 
 vi.mock("@/lib/firebase", () => ({ auth, getActiveAuth: () => auth }))
+
+vi.mock("./sessionRevocation", () => ({ revalidateCredential }))
 
 // Replace global fetch with our mock
 globalThis.fetch = mockFetch as unknown as typeof fetch
@@ -395,5 +398,63 @@ describe("fetchWithDittoHeaders", () => {
         fetchWithDittoHeaders((uid: string) => `/api/users/${uid}`)
       ).rejects.toThrow("Token expired")
     })
+  })
+})
+
+// ============================================================================
+// Tests: reacting to a revoked session
+// ============================================================================
+
+describe("revoked session detection", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    auth.currentUser = {
+      uid: "user-401",
+      email: "user@test.com",
+      getIdToken: vi.fn().mockResolvedValue("stale-token"),
+    }
+    setupAuthCallback(auth.currentUser)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("asks Firebase whether the session survived when the API answers 401", async () => {
+    mockFetch.mockResolvedValue(new Response(null, { status: 401 }))
+
+    await fetchWithDittoHeaders("https://api.test.com/data")
+
+    expect(revalidateCredential).toHaveBeenCalledOnce()
+    expect(revalidateCredential.mock.calls[0][0]).toBe(auth.currentUser)
+  })
+
+  it("never replays the request, so a 401 cannot run a mutation twice", async () => {
+    mockFetch.mockResolvedValue(new Response(null, { status: 401 }))
+
+    const response = await fetchWithDittoHeaders("https://api.test.com/data", {
+      method: "POST",
+    })
+
+    expect(mockFetch).toHaveBeenCalledOnce()
+    expect(response.status).toBe(401)
+  })
+
+  it("leaves a successful request alone", async () => {
+    mockFetch.mockResolvedValue(new Response("{}", { status: 200 }))
+
+    await fetchWithDittoHeaders("https://api.test.com/data")
+
+    expect(revalidateCredential).not.toHaveBeenCalled()
+  })
+
+  it("has nobody to revalidate when signed out", async () => {
+    auth.currentUser = null
+    setupAuthCallback(null)
+    mockFetch.mockResolvedValue(new Response(null, { status: 401 }))
+
+    await fetchWithDittoHeaders("https://api.test.com/data")
+
+    expect(revalidateCredential).not.toHaveBeenCalled()
   })
 })
