@@ -185,11 +185,12 @@ function AddFriendCombobox() {
         onBlur={() => setIsOpen(false)}
       />
       <Show when={showListbox()}>
+        {/* Mobile Settings cards clip overflow, so results must grow the card. */}
         <ul
           id={LISTBOX_ID}
           role="listbox"
           aria-label={t(msg("User search results"))}
-          class="absolute z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md"
+          class="relative z-20 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-md min-[560px]:absolute"
         >
           <For each={options()}>
             {(option, index) => (
