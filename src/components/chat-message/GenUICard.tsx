@@ -11,21 +11,32 @@ import {
   createSignal,
   For,
   Match,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
+import { Dynamic } from "solid-js/web"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import { requestGenUIResponse } from "@/lib/genUIEvents"
 import { genUIAnswerFor } from "@/lib/genUIAnswers"
+import {
+  clearGenUIDraft,
+  genUIDraftFor,
+  saveGenUIDraft,
+} from "@/lib/genUIDrafts"
 import { findAction, runAction } from "@/a2ui/actions/registry"
 import { useActionHost } from "./useActionHost"
 import {
   buildA2UIClientAction,
+  GEN_UI_OTHER_VALUE,
   type GenUICardValue,
   type GenUIInput,
   type GenUIItem,
   type GenUISection,
+  isGenUIOptionControl,
+  resolveGenUIControl,
 } from "./genUIProtocol"
+import { GenUIField, genUIOptionLabel } from "./GenUIFields"
 import { GenUISettingControl } from "./GenUISettingControl"
 
 const ItemMark: Component<{ item: GenUIItem; picked?: boolean }> = (props) => (
@@ -193,87 +204,18 @@ const GenUISectionView: Component<{
   </section>
 )
 
-const GenUIField: Component<{
-  input: GenUIInput
-  value: string
-  error?: string
-  disabled?: boolean
-  onChange: (next: string) => void
-}> = (props) => {
-  const fieldId = () => `gen-ui-field-${props.input.id}`
-  const errorId = () => `${fieldId()}-error`
-  const helpId = () => `${fieldId()}-help`
-  const describedBy = () =>
-    [props.error ? errorId() : "", props.input.help ? helpId() : ""]
-      .filter(Boolean)
-      .join(" ") || undefined
-
-  return (
-    <div
-      class="v2-gen-ui-field"
-      data-invalid={props.error ? "true" : undefined}
-    >
-      <label for={fieldId()}>
-        {props.input.label}
-        <Show when={props.input.required}>
-          <span aria-hidden="true"> *</span>
-        </Show>
-      </label>
-      <Switch
-        fallback={
-          <input
-            id={fieldId()}
-            type={props.input.kind === "number" ? "number" : "text"}
-            value={props.value}
-            placeholder={props.input.placeholder}
-            required={props.input.required}
-            disabled={props.disabled}
-            aria-invalid={props.error ? "true" : undefined}
-            aria-describedby={describedBy()}
-            onInput={(event) => props.onChange(event.currentTarget.value)}
-          />
-        }
-      >
-        <Match when={props.input.kind === "textarea"}>
-          <textarea
-            id={fieldId()}
-            rows="3"
-            value={props.value}
-            placeholder={props.input.placeholder}
-            required={props.input.required}
-            disabled={props.disabled}
-            aria-invalid={props.error ? "true" : undefined}
-            aria-describedby={describedBy()}
-            onInput={(event) => props.onChange(event.currentTarget.value)}
-          />
-        </Match>
-        <Match when={props.input.kind === "select"}>
-          <select
-            id={fieldId()}
-            value={props.value}
-            required={props.input.required}
-            disabled={props.disabled}
-            aria-invalid={props.error ? "true" : undefined}
-            aria-describedby={describedBy()}
-            onChange={(event) => props.onChange(event.currentTarget.value)}
-          >
-            <option value="">Choose…</option>
-            <For each={props.input.options}>
-              {(option) => <option value={option.value}>{option.label}</option>}
-            </For>
-          </select>
-        </Match>
-      </Switch>
-      <Show when={props.input.help}>
-        <small id={helpId()}>{props.input.help}</small>
-      </Show>
-      <Show when={props.error}>
-        <small id={errorId()} class="v2-gen-ui-field-error" role="alert">
-          {props.error}
-        </small>
-      </Show>
-    </div>
-  )
+/**
+ * The card's own seed value for a field, in the one list shape every control
+ * speaks. A multi-select seed arrives comma-separated because the wire field
+ * is a plain string for every kind.
+ */
+const seedValuesFor = (input: GenUIInput): string[] => {
+  if (!input.value.trim()) return []
+  if (resolveGenUIControl(input) !== "multiselect") return [input.value]
+  return input.value
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean)
 }
 
 export const GenUICard: Component<{
@@ -287,15 +229,35 @@ export const GenUICard: Component<{
     label: string
   }) => void
 }> = (props) => {
-  // Field values, keyed by input id, seeded from whatever the card shipped.
-  const [fieldValues, setFieldValues] = createSignal<Record<string, string>>(
+  // Everything the user has entered lives in the DRAFT STORE, not in a signal
+  // owned by this component: the modal host mounts the card inside a <Show>,
+  // so closing the modal destroys the component — and with it, when this
+  // state was local, every answer the user had typed. Keying by uiId also
+  // means the inline copy in the transcript and the modal copy are two views
+  // of one form rather than two forms. See lib/genUIDrafts.
+  const draft = () => genUIDraftFor(props.value.uiId)
+
+  /**
+   * What the card itself shipped, before any edit.
+   *
+   * A draft entry always wins, including an EMPTY one: "I cleared this field"
+   * is an edit, and re-seeding it from `input.value` on the next open would
+   * undo it in front of the user.
+   */
+  const seededFields = createMemo<Record<string, string[]>>(() =>
     Object.fromEntries(
-      props.value.inputs.map((input) => [input.id, input.value])
+      props.value.inputs.map((input) => [input.id, seedValuesFor(input)])
     )
   )
+  const fieldValues = createMemo<Record<string, string[]>>(() => ({
+    ...seededFields(),
+    ...(draft()?.fields ?? {}),
+  }))
+  const valuesFor = (id: string): string[] => fieldValues()[id] ?? []
+  const otherTextFor = (id: string): string => draft()?.other?.[id] ?? ""
+
   const [fieldErrors, setFieldErrors] = createSignal<Record<string, string>>({})
-  const setField = (id: string, next: string): void => {
-    setFieldValues((current) => ({ ...current, [id]: next }))
+  const clearFieldError = (id: string): void => {
     // Clear the error as soon as the user acts on it; re-validated on submit.
     setFieldErrors((current) => {
       if (!current[id]) return current
@@ -303,53 +265,125 @@ export const GenUICard: Component<{
       return rest
     })
   }
+  const setField = (id: string, next: string[]): void => {
+    saveGenUIDraft(props.value.uiId, {
+      fields: { ...(draft()?.fields ?? {}), [id]: next },
+    })
+    clearFieldError(id)
+  }
+  const setOtherText = (id: string, next: string): void => {
+    saveGenUIDraft(props.value.uiId, {
+      other: { ...(draft()?.other ?? {}), [id]: next },
+    })
+    clearFieldError(id)
+  }
 
   /**
    * Returns the first problem per field, or an empty object when the form is
-   * good. Validation is deliberately shallow — required and numeric only —
-   * because anything stricter would be the model guessing at rules it cannot
-   * enforce on its own side anyway.
+   * good. Validation is deliberately shallow — required, "Other" with nothing
+   * in it, and numeric bounds — because anything stricter would be the model
+   * guessing at rules it cannot enforce on its own side anyway.
    */
   const validateFields = (): Record<string, string> => {
     const errors: Record<string, string> = {}
     for (const input of props.value.inputs) {
-      const raw = (fieldValues()[input.id] ?? "").trim()
-      if (input.required && !raw) {
+      const values = valuesFor(input.id).filter((value) => value.trim())
+      if (input.required && values.length === 0) {
         errors[input.id] = `${input.label} is required.`
         continue
       }
-      if (input.kind === "number" && raw && Number.isNaN(Number(raw))) {
+      if (
+        values.includes(GEN_UI_OTHER_VALUE) &&
+        !otherTextFor(input.id).trim()
+      ) {
+        errors[input.id] = `Say what "other" means for ${input.label}.`
+        continue
+      }
+      if (resolveGenUIControl(input) !== "number") continue
+      const raw = values[0] ?? ""
+      if (!raw) continue
+      const numeric = Number(raw)
+      if (Number.isNaN(numeric)) {
         errors[input.id] = `${input.label} must be a number.`
+      } else if (input.min !== undefined && numeric < input.min) {
+        errors[input.id] = `${input.label} must be at least ${input.min}.`
+      } else if (input.max !== undefined && numeric > input.max) {
+        errors[input.id] = `${input.label} must be at most ${input.max}.`
       }
     }
     return errors
   }
 
+  /**
+   * One field's answer as the user would say it.
+   *
+   * Option values are model tokens ("mid_century", "3plus"); sending those
+   * back would make Ditto read its own machine ids as the user's words. The
+   * label is what was on screen, so the label is what gets sent.
+   */
+  const formatFieldAnswer = (input: GenUIInput): string => {
+    const values = valuesFor(input.id).filter((value) => value.trim())
+    if (values.length === 0) return ""
+    const control = resolveGenUIControl(input)
+    if (control === "boolean") return values[0] === "yes" ? "Yes" : "No"
+    if (!isGenUIOptionControl(control)) return values[0].trim()
+    return values
+      .map((value) =>
+        value === GEN_UI_OTHER_VALUE
+          ? otherTextFor(input.id).trim()
+          : genUIOptionLabel(input, value)
+      )
+      .filter(Boolean)
+      .join(", ")
+  }
+
   /** Field answers appended to the response so Ditto receives them as text. */
   const formatFieldAnswers = (): string =>
     props.value.inputs
-      .map((input) => [input, (fieldValues()[input.id] ?? "").trim()] as const)
-      .filter(([, raw]) => raw)
-      .map(([input, raw]) => `${input.label}: ${raw}`)
+      .map((input) => [input, formatFieldAnswer(input)] as const)
+      .filter(([, answer]) => answer)
+      .map(([input, answer]) => `${input.label}: ${answer}`)
       .join("\n")
+
+  /**
+   * Fields rendered as groups: consecutive inputs sharing a `group` label sit
+   * in one fieldset. This is what keeps a long form from reading as a stack
+   * of unrelated boxes — "Budget", "Home", "Timing" instead of six questions
+   * in a column — while leaving ungrouped cards exactly as they were.
+   */
+  const fieldGroups = createMemo<
+    Array<{ key: string; label: string; inputs: GenUIInput[] }>
+  >(() => {
+    const groups: Array<{ key: string; label: string; inputs: GenUIInput[] }> =
+      []
+    for (const input of props.value.inputs) {
+      const label = input.group.trim()
+      const last = groups.at(-1)
+      if (last && last.label === label) last.inputs.push(input)
+      else groups.push({ key: `${label}::${input.id}`, label, inputs: [input] })
+    }
+    return groups
+  })
 
   // Choices picked from `options` sections, by item id. Multi-select: the
   // model uses this section for "pick what applies" as readily as "pick one",
   // and picking a single item covers the exclusive case anyway.
-  const [pickedItems, setPickedItems] = createSignal<string[]>(
+  const seededPicks = createMemo<string[]>(() =>
     props.value.sections
       .filter(isChoiceSection)
       .flatMap((section) =>
         section.items.filter((i) => i.status === "selected").map((i) => i.id)
       )
   )
+  const pickedItems = (): string[] => draft()?.picked ?? seededPicks()
   const togglePicked = (itemId: string): void => {
     setError("")
-    setPickedItems((current) =>
-      current.includes(itemId)
+    const current = pickedItems()
+    saveGenUIDraft(props.value.uiId, {
+      picked: current.includes(itemId)
         ? current.filter((id) => id !== itemId)
-        : [...current, itemId]
-    )
+        : [...current, itemId],
+    })
   }
   const hasChoiceSection = createMemo(() =>
     props.value.sections.some(isChoiceSection)
@@ -371,7 +405,9 @@ export const GenUICard: Component<{
       .join("\n")
   }
 
-  const [reply, setReply] = createSignal("")
+  const reply = (): string => draft()?.reply ?? ""
+  const setReply = (next: string): void =>
+    saveGenUIDraft(props.value.uiId, { reply: next })
   const [sendingReply, setSendingReply] = createSignal(false)
   const [error, setError] = createSignal("")
   const isResolved = createMemo(
@@ -420,7 +456,9 @@ export const GenUICard: Component<{
   // card, with no way to know which one "counted". Buttons are selections
   // now, fields are fields, and a single Submit passes the whole answer to
   // the agent at once.
-  const [selectedActionId, setSelectedActionId] = createSignal<string>()
+  const selectedActionId = (): string => draft()?.actionId ?? ""
+  const setSelectedActionId = (next: string): void =>
+    saveGenUIDraft(props.value.uiId, { actionId: next })
   const selectedAction = createMemo(() => {
     const picked = props.value.actions.find(
       (action) => action.id === selectedActionId()
@@ -431,6 +469,14 @@ export const GenUICard: Component<{
   })
   const [sending, setSending] = createSignal(false)
   const [sent, setSent] = createSignal(false)
+
+  // A sent card keeps its answers ON SCREEN — blanking the form the instant
+  // it sends reads as losing it — but must not reopen holding a form that has
+  // already gone to the agent, next to the "You answered" receipt for it. So
+  // the draft is dropped when this card goes away, not when it sends.
+  onCleanup(() => {
+    if (sent()) clearGenUIDraft(props.value.uiId)
+  })
 
   const priorAnswer = () => genUIAnswerFor(props.value.uiId)
 
@@ -544,7 +590,7 @@ export const GenUICard: Component<{
       receipt.status === "queued" ||
       receipt.status === "completed"
     ) {
-      setReply("")
+      clearGenUIDraft(props.value.uiId)
       props.onSubmitted?.({
         receipt,
         actionId: syntheticAction.id,
@@ -610,15 +656,35 @@ export const GenUICard: Component<{
 
       <Show when={!isResolved() && props.value.inputs.length > 0}>
         <div class="v2-gen-ui-fields">
-          <For each={props.value.inputs}>
-            {(input) => (
-              <GenUIField
-                input={input}
-                value={fieldValues()[input.id] ?? ""}
-                error={fieldErrors()[input.id]}
-                disabled={sending() || sent() || !!activeAction()}
-                onChange={(next) => setField(input.id, next)}
-              />
+          <For each={fieldGroups()}>
+            {(group) => (
+              // A labelled group is a real <fieldset>, so a screen reader
+              // announces "Budget" before each question inside it. An
+              // ungrouped card gets a plain wrapper instead: a fieldset per
+              // single field would announce a group that is not one.
+              <Dynamic
+                component={group.label ? "fieldset" : "div"}
+                class={
+                  group.label ? "v2-gen-ui-fieldgroup" : "v2-gen-ui-fieldset"
+                }
+              >
+                <Show when={group.label}>
+                  <legend>{group.label}</legend>
+                </Show>
+                <For each={group.inputs}>
+                  {(input) => (
+                    <GenUIField
+                      input={input}
+                      values={valuesFor(input.id)}
+                      otherText={otherTextFor(input.id)}
+                      error={fieldErrors()[input.id]}
+                      disabled={sending() || sent() || !!activeAction()}
+                      onChange={(next) => setField(input.id, next)}
+                      onOtherChange={(next) => setOtherText(input.id, next)}
+                    />
+                  )}
+                </For>
+              </Dynamic>
             )}
           </For>
         </div>
