@@ -1,8 +1,12 @@
 import { GitMerge } from "lucide-solid"
 import { type Component, createMemo, createSignal, Show } from "solid-js"
 import { type ChatAgent, chatAgentDisplayName } from "@/api/chatAgents"
-import { bothInferenceEndpoints } from "@/components/agents/agentMoveMerge"
+import {
+  bothInferenceEndpoints,
+  mergeCandidates,
+} from "@/components/agents/agentMoveMerge"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import {
   Dialog,
   DialogContent,
@@ -14,6 +18,7 @@ import {
 import { Label } from "@/components/ui/label"
 import { ThemedSelect } from "@/components/ui/themed-select"
 import { useMergeChatAgents } from "@/hooks/useChatAgents"
+import { useThreadSearch } from "@/hooks/useThreads"
 import { msg, T, useT, Var } from "@/i18n"
 
 /**
@@ -33,20 +38,30 @@ export const MergeAgentsDialog: Component<{
 }> = (props) => {
   const t = useT()
   const merge = useMergeChatAgents()
+  const [searchText, setSearchText] = createSignal("")
+  const search = useThreadSearch(() => (props.open ? searchText() : ""))
+  const [selectedTarget, setSelectedTarget] = createSignal<ChatAgent>()
+  const candidates = createMemo(() => {
+    const results = searchText().trim()
+      ? mergeCandidates(search.agents(), props.agent.id)
+      : props.candidates
+    const selected = selectedTarget()
+    return selected && !results.some((item) => item.id === selected.id)
+      ? [selected, ...results]
+      : results
+  })
   const [targetId, setTargetId] = createSignal(props.candidates[0]?.id ?? "")
 
   const displayName = (agent: ChatAgent) =>
     chatAgentDisplayName(agent, t(msg("Main Agent")), t(msg("Untitled agent")))
   const sourceName = () => displayName(props.agent)
-  const target = createMemo(() =>
-    props.candidates.find((c) => c.id === targetId())
-  )
+  const target = createMemo(() => candidates().find((c) => c.id === targetId()))
   const targetName = () => {
     const found = target()
     return found ? displayName(found) : ""
   }
   const options = createMemo(() =>
-    props.candidates.map((c) => ({ value: c.id, label: displayName(c) }))
+    candidates().map((c) => ({ value: c.id, label: displayName(c) }))
   )
   const endpointMerge = createMemo(() => {
     const found = target()
@@ -84,8 +99,23 @@ export const MergeAgentsDialog: Component<{
         </DialogHeader>
 
         <div class="space-y-4">
+          <Input
+            aria-label={t(msg("Search agents"))}
+            placeholder={t(msg("Search agents"))}
+            value={searchText()}
+            onInput={(event) => setSearchText(event.currentTarget.value)}
+          />
+          <Show when={search.hasNextPage()}>
+            <Button
+              variant="outline"
+              disabled={search.isFetching()}
+              onClick={() => search.fetchNextPage()}
+            >
+              <T>Load more</T>
+            </Button>
+          </Show>
           <Show
-            when={props.candidates.length > 0}
+            when={candidates().length > 0}
             fallback={
               <p class="text-sm text-muted-foreground">
                 <T>There is no other agent in this Ditto to merge into.</T>
@@ -101,7 +131,10 @@ export const MergeAgentsDialog: Component<{
                 aria-label={t(msg("Merge into"))}
                 value={targetId()}
                 options={options()}
-                onChange={setTargetId}
+                onChange={(id) => {
+                  setSelectedTarget(candidates().find((item) => item.id === id))
+                  setTargetId(id)
+                }}
               />
             </div>
           </Show>

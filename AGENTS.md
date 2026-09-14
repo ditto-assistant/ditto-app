@@ -447,7 +447,7 @@ query. This is the #1845 cascade described above, and an `isPending` /
 guarded read is not enough here, the first of which needs no argument because
 it is already documented in the code:
 
-1. **The flag can be stale.** `useThreads.tsx:358`: _"Query reset clears data
+1. **The flag can be stale.** `useThreads.tsx (settledLane)`: _"Query reset clears data
    before Solid Query publishes its pending flag."_ On a reset the query's own
    `isPending` is still `false` while `.data` is already gone, so the guard is
    not merely insufficient — it is **wrong about availability** at exactly the
@@ -479,10 +479,10 @@ if (!cached) {
 }
 ```
 
-`useThreads.tsx:352` is the reference implementation, and the invariant is
+`useThreads.tsx (listLane / settledLane)` is the reference implementation, and the invariant is
 enforced: the `ancestor-suspense-subscription` mutation in
 `scripts/tests/ui-stability-mutations.ts` rewrites that `getQueryData` call
-into `sessionsQuery.isPending ? undefined : sessionsQuery.data` — the exact
+into `recentQuery.isPending ? undefined : recentQuery.data` — the exact
 form this file prescribes above — and
 `useThreads.test.tsx` then fails with the parent rendering "Suspended". So the
 guarded read is _proven_ insufficient for Mode 2 by a test in this repo.

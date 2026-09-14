@@ -76,8 +76,8 @@ const mutations: Mutation[] = [
       "does not suspend a parent when the successful sessions query resets",
     edits: [
       [
-        'const cached = queryClient.getQueryData<InfiniteData<SessionList>>([\n      "sessions",\n      kgID,\n      uid,\n    ])',
-        "const cached = sessionsQuery.isPending ? undefined : sessionsQuery.data",
+        "return settledLane(kgID, uid, key, () =>\n      queryClient.getQueryData<InfiniteData<ChatSidebarList>>(key)\n    )",
+        "return settledLane(kgID, uid, key, () =>\n      recentQuery.isPending ? undefined : recentQuery.data\n    )",
       ],
     ],
   },

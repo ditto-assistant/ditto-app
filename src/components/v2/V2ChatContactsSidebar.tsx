@@ -14,23 +14,24 @@ import {
   Image as ImageIcon,
   Link2,
   MessageCircle,
+  Search,
   Settings,
   UserRound,
+  X,
 } from "lucide-solid"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ConnectionListSchema } from "@/api/connectors"
 import type { AgentArtifact } from "@/api/agentArtifacts"
-import type { ChatAgent } from "@/api/chatAgents"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
-import { useChatAgents } from "@/hooks/useChatAgents"
 import { startNewAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { useThreads } from "@/hooks/useThreads"
+import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useV2ChatsSidebarPrefs } from "@/hooks/useV2ChatsSidebarPrefs"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import {
   buildV2ChatContacts,
   type V2ChatContact,
@@ -97,14 +98,26 @@ const settingsTabForContact = (
 const isBookmarkArtifact = (artifact: AgentArtifact): boolean =>
   artifact.artifactType === "bookmark"
 
+const countLabel = (count: number, singular: string, plural = `${singular}s`) =>
+  `${count} ${count === 1 ? singular : plural}`
+
 export default function V2ChatContactsSidebar(props: {
   onNavigate?: () => void
 }) {
   const {
     activeThreadId,
+    fetchNextPage,
+    fetchNextPinnedPage,
+    hasNextPage,
+    hasPinnedNextPage,
     isError,
+    isFetchingNextPage,
+    isFetchingPinnedNextPage,
     isPending,
     isThreadUnread,
+    registerThreadMetadata,
+    sidebarAgents,
+    sidebarCounts,
     sessions,
     threadActivityAt,
   } = useThreads()
@@ -126,25 +139,54 @@ export default function V2ChatContactsSidebar(props: {
   const connections = createMemo(() =>
     connectionsQuery.isPending ? [] : (connectionsQuery.data?.connections ?? [])
   )
-  // GUARDED: this rail sits under the app-shell Suspense boundary, so a
-  // pending/failed agents query must yield undefined rather than suspend. With
-  // no agents the model falls back to the flat list it always produced, so an
-  // older backend loses nothing.
-  const agentsQuery = useChatAgents()
-  const chatAgents = (): ChatAgent[] | undefined =>
-    agentsQuery.isSuccess ? agentsQuery.data?.agents : undefined
   const prefs = useV2ChatsSidebarPrefs()
   const grouped = () => prefs.organize() === "by-agent"
+  const [searchQuery, setSearchQuery] = createSignal("")
+  const normalizedSearchQuery = createMemo(() => searchQuery().trim())
+  const isSearching = createMemo(() => normalizedSearchQuery().length > 0)
+  const serverThreadSearch = useThreadSearch(normalizedSearchQuery)
+  const displaySessions = createMemo(() => {
+    const rows = isSearching() ? serverThreadSearch.sessions() : sessions()
+    if (grouped() || isSearching()) return rows
+    const ids = new Set(rows.map((row) => row.id))
+    // Only chat agents fold into Main Ditto here, matching By agent. Connector
+    // and inference agents arrive for loaded rows too; a stand-in thread for
+    // one whose own row is not loaded would be a phantom external contact.
+    return [
+      ...rows,
+      ...sidebarAgents()
+        .filter(
+          (agent) =>
+            (agent.kind === "chat" || agent.kind === "main") &&
+            agent.status !== "archived" &&
+            agent.status !== "deleted"
+        )
+        .map(synthesizeAgentMainThread)
+        .filter((row) => !ids.has(row.id)),
+    ]
+  })
+  const displayAgents = createMemo(() =>
+    isSearching() ? serverThreadSearch.agents() : sidebarAgents()
+  )
   const modelContacts = createMemo(() =>
     buildV2ChatContacts(
-      sessions(),
+      displaySessions(),
       connections(),
       threadActivityAt,
-      grouped() ? chatAgents() : undefined
+      grouped() || isSearching() ? displayAgents() : undefined
     )
   )
   const sessionById = createMemo(
-    () => new Map(sessions().map((session) => [session.id, session]))
+    () => new Map(displaySessions().map((session) => [session.id, session]))
+  )
+  const agentMainSessionById = createMemo(
+    () =>
+      new Map(
+        displayAgents().map((agent) => {
+          const session = synthesizeAgentMainThread(agent)
+          return [session.id, session]
+        })
+      )
   )
   const isRowUnread = (id: string | null): boolean => {
     if (!id) return false
@@ -173,6 +215,20 @@ export default function V2ChatContactsSidebar(props: {
     return [main, ...rest.sort(compare)]
   }
   const contacts = createMemo(() => anchoredOrder(prefs.sort()))
+  const agentThreadCounts = createMemo(
+    () => new Map(displayAgents().map((agent) => [agent.id, agent.threadCount]))
+  )
+  /**
+   * The size a group's default expansion is judged on. The rail pages recent
+   * rows, so an agent's loaded threads can be a fraction of what it owns; the
+   * authoritative `threadCount` (which includes its main thread) decides
+   * instead. Main Ditto folds agent-less rows too, so it keeps the loaded size.
+   */
+  const groupSize = (contact: V2ChatContact, loaded: number): number => {
+    if (contact.kind !== "agent" || !contact.agentId) return loaded
+    const total = agentThreadCounts().get(contact.agentId) ?? 0
+    return Math.max(loaded, total - 1)
+  }
   const threadsFor = (contact: V2ChatContact): V2ChatContactConversation[] => {
     const threads = contact.threads ?? []
     if (!grouped() || threads.length === 0) return []
@@ -334,9 +390,18 @@ export default function V2ChatContactsSidebar(props: {
   }
 
   const openConversation = (id: string | null): void => {
+    if (id !== null) {
+      const session = sessionById().get(id) ?? agentMainSessionById().get(id)
+      if (session) registerThreadMetadata(session, displayAgents())
+    }
     if (id === null) surfaces.openMainAgent()
     else surfaces.openThread(id)
     props.onNavigate?.()
+  }
+
+  const loadOlder = async (kind: "recent" | "pinned") => {
+    if (kind === "recent") await fetchNextPage()
+    else await fetchNextPinnedPage()
   }
 
   const openLatestConversation = (contact: V2ChatContact): void => {
@@ -352,9 +417,66 @@ export default function V2ChatContactsSidebar(props: {
         when={selectedContact()}
         fallback={
           <nav class="v2-chat-contacts__directory" aria-label="Chat contacts">
+            <div class="v2-chat-contacts__tools">
+              <label class="sr-only" for="v2-chat-contacts-search">
+                Search chats
+              </label>
+              <div class="v2-chat-contacts__search">
+                <Search size={16} aria-hidden="true" />
+                <input
+                  id="v2-chat-contacts-search"
+                  type="search"
+                  value={searchQuery()}
+                  placeholder="Search chats"
+                  onInput={(event) => setSearchQuery(event.currentTarget.value)}
+                />
+                <Show when={searchQuery().trim()}>
+                  <button
+                    type="button"
+                    aria-label="Clear chat search"
+                    onClick={() => setSearchQuery("")}
+                  >
+                    <X size={15} />
+                  </button>
+                </Show>
+              </div>
+              <Show when={sidebarCounts()}>
+                {(summary) => (
+                  <p class="v2-chat-contacts__counts">
+                    <span>{countLabel(summary().total, "chat")}</span>
+                    <Show when={summary().unreadTotal > 0}>
+                      <span>
+                        {countLabel(summary().unreadTotal, "unread", "unread")}
+                      </span>
+                    </Show>
+                    <Show when={summary().pinnedTotal > 0}>
+                      <span>
+                        {countLabel(summary().pinnedTotal, "pinned", "pinned")}
+                      </span>
+                    </Show>
+                    <Show when={(summary().agentsTotal ?? 0) > 0}>
+                      <span>
+                        {countLabel(summary().agentsTotal ?? 0, "agent")}
+                      </span>
+                    </Show>
+                  </p>
+                )}
+              </Show>
+            </div>
             <Show when={isPending()}>
               <div class="v2-chat-contacts__state" role="status">
                 Loading chat contacts…
+              </div>
+            </Show>
+            <Show
+              when={
+                isSearching() &&
+                !serverThreadSearch.isFetching() &&
+                contacts().length === 0
+              }
+            >
+              <div class="v2-chat-contacts__state">
+                No chats found for "{normalizedSearchQuery()}".
               </div>
             </Show>
             <Show when={isError() && contacts().length === 1}>
@@ -376,7 +498,8 @@ export default function V2ChatContactsSidebar(props: {
                   `v2-chat-agent-threads-${(
                     contact.folderKey ?? contact.id
                   ).replace(/[^a-zA-Z0-9_-]/g, "-")}`
-                const open = () => isGroupOpen(contact, threads().length)
+                const open = () =>
+                  isGroupOpen(contact, groupSize(contact, threads().length))
                 const row = (
                   <button
                     ref={(element) => rowRefs.set(contact.id, element)}
@@ -421,7 +544,21 @@ export default function V2ChatContactsSidebar(props: {
                       <strong>{contact.name}</strong>
                       <StreamingSubtitle
                         streaming={isContactStreaming(contact)}
-                        text={contact.subtitle}
+                        text={
+                          contact.kind === "app" && !isSearching()
+                            ? countLabel(
+                                sidebarCounts()?.providers.find(
+                                  (row) =>
+                                    row.provider ===
+                                    (contact.provider ?? "")
+                                      .trim()
+                                      .toLowerCase()
+                                      .replace(/[ _-]/g, "")
+                                )?.total ?? contact.conversations.length,
+                                "chat"
+                              )
+                            : contact.subtitle
+                        }
                       />
                     </span>
                     <V2Icon name="forward" />
@@ -444,7 +581,12 @@ export default function V2ChatContactsSidebar(props: {
                           aria-expanded={open()}
                           aria-controls={listId()}
                           aria-label={`${contact.name} threads`}
-                          onClick={() => toggleGroup(contact, threads().length)}
+                          onClick={() =>
+                            toggleGroup(
+                              contact,
+                              groupSize(contact, threads().length)
+                            )
+                          }
                         >
                           <V2Icon name="forward" />
                           <Show when={!open()}>
@@ -497,6 +639,44 @@ export default function V2ChatContactsSidebar(props: {
                 )
               }}
             </For>
+            <Show when={isSearching() && serverThreadSearch.hasNextPage()}>
+              <button
+                type="button"
+                class="v2-chat-contacts__load-more"
+                disabled={serverThreadSearch.isFetching()}
+                onClick={() => void serverThreadSearch.fetchNextPage()}
+              >
+                {serverThreadSearch.isFetching()
+                  ? "Loading matches..."
+                  : "Load more matches"}
+              </button>
+            </Show>
+            <Show when={!isSearching()}>
+              <div class="v2-chat-contacts__overflow">
+                <Show when={hasPinnedNextPage()}>
+                  <button
+                    type="button"
+                    disabled={isFetchingPinnedNextPage()}
+                    onClick={() => void loadOlder("pinned")}
+                  >
+                    {isFetchingPinnedNextPage()
+                      ? "Loading pinned..."
+                      : "Load more pinned"}
+                  </button>
+                </Show>
+                <Show when={hasNextPage()}>
+                  <button
+                    type="button"
+                    disabled={isFetchingNextPage()}
+                    onClick={() => void loadOlder("recent")}
+                  >
+                    {isFetchingNextPage()
+                      ? "Loading recent..."
+                      : "Load more recent"}
+                  </button>
+                </Show>
+              </div>
+            </Show>
             <p class="sr-only" role="status" aria-live="polite">
               {reorderStatus()}
             </p>

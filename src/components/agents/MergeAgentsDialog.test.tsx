@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 
 const mocks = vi.hoisted(() => ({
+  searchAgents: vi.fn(() => [] as ChatAgent[]),
+  searchQuery: vi.fn(),
   merge: vi.fn(),
   onOpenChange: vi.fn(),
 }))
@@ -60,6 +62,18 @@ vi.mock("@/components/ui/themed-select", () => ({
 
 vi.mock("@/hooks/useChatAgents", () => ({
   useMergeChatAgents: () => ({ mutate: mocks.merge, isPending: false }),
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreadSearch: (query: () => string) => ({
+    agents: () => {
+      mocks.searchQuery(query())
+      return mocks.searchAgents()
+    },
+    isFetching: () => false,
+    hasNextPage: () => false,
+    fetchNextPage: vi.fn(),
+  }),
 }))
 
 import MergeAgentsDialog from "@/components/agents/MergeAgentsDialog"
@@ -121,6 +135,8 @@ function renderDialog(currentKgID = "") {
 
 describe("MergeAgentsDialog", () => {
   beforeEach(() => {
+    mocks.searchAgents.mockReturnValue([])
+    mocks.searchQuery.mockClear()
     mocks.merge.mockReset()
     mocks.onOpenChange.mockReset()
   })
@@ -163,6 +179,25 @@ describe("MergeAgentsDialog", () => {
       input: { sourceAgentIds: ["research"] },
       kg: "app_acme_u9",
     })
+  })
+
+  it("finds an unloaded old agent through metadata search and preserves the selection", () => {
+    mocks.searchAgents.mockReturnValue([
+      agent("old", { name: "Old colleague" }),
+    ])
+    renderDialog()
+    fireEvent.input(screen.getByLabelText("Search agents"), {
+      target: { value: "Old" },
+    })
+    expect(mocks.searchQuery).toHaveBeenCalledWith("Old")
+    fireEvent.change(screen.getByLabelText("Merge into"), {
+      target: { value: "old" },
+    })
+    fireEvent.input(screen.getByLabelText("Search agents"), {
+      target: { value: "" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Merge agents" }))
+    expect(mocks.merge.mock.calls[0][0].targetAgentId).toBe("old")
   })
 
   it("omits the kg scope for personal main and can be cancelled", () => {

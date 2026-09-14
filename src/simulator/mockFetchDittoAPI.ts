@@ -3,6 +3,7 @@
  * Uses mockFetch directly — no Firebase, no BASE_URL from firebaseConfig.
  */
 
+import { handleMockChatSidebar } from "./mockChatSidebar"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 
 import { z, ZodType } from "zod"
@@ -1869,6 +1870,12 @@ const handleSimulatorRequest = (
       delayMs: override.delayMs,
     }
   }
+
+  const sidebar = handleMockChatSidebar(path, {
+    method,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  })
+  if (sidebar) return sidebar
 
   // --- Agent chat realtime (chatSocket.ts) ---
   // The simulator websocket client is a local stub, but the ticket mint and

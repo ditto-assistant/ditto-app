@@ -24,7 +24,24 @@ const BASE_SESSIONS = [
 ]
 
 const mocks = vi.hoisted(() => ({
-  markThreadRead: vi.fn(),
+  counts: null as null | {
+    total: number
+    pinnedTotal: number
+    unreadTotal: number
+    unreadMessages: number
+    providers: Array<{
+      provider: string
+      total: number
+      pinned: number
+      unread?: number
+    }>
+  },
+  totalUnread: null as number | null,
+  overflow: false,
+  fetchNextPage: vi.fn(),
+  fetchNextPinnedPage: vi.fn(),
+  fetchNextUnreadPage: vi.fn(),
+  registerThreadMetadata: vi.fn(),
   openMainAgent: vi.fn(),
   openThread: vi.fn(),
   sessions: [] as unknown[],
@@ -35,14 +52,53 @@ mocks.sessions = BASE_SESSIONS
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
+    sidebarCounts: () => mocks.counts,
+    hasNextPage: () => mocks.overflow,
+    hasPinnedNextPage: () => mocks.overflow,
+    hasUnreadNextPage: () => mocks.overflow,
+    isFetchingNextPage: () => false,
+    isFetchingPinnedNextPage: () => false,
+    isFetchingUnreadNextPage: () => false,
+    fetchNextPage: mocks.fetchNextPage,
+    fetchNextPinnedPage: mocks.fetchNextPinnedPage,
+    fetchNextUnreadPage: mocks.fetchNextUnreadPage,
     activeThreadId: () => null,
     isError: () => false,
     isPending: () => false,
     isThreadUnread: (session: { id: string }) =>
       mocks.unreadSessionIDs.includes(session.id),
-    markThreadRead: mocks.markThreadRead,
+    registerThreadMetadata: mocks.registerThreadMetadata,
     sessions: () => mocks.sessions,
-    unreadCount: () => mocks.unreadSessionIDs.length,
+    unreadSessions: () =>
+      mocks.sessions.filter((session) =>
+        mocks.unreadSessionIDs.includes((session as { id: string }).id)
+      ),
+    unreadCount: () => mocks.totalUnread ?? mocks.unreadSessionIDs.length,
+  }),
+  useThreadSearch: (query: () => string) => ({
+    sessions: () => {
+      const term = query().trim().toLowerCase()
+      if (!term) return []
+      return mocks.sessions.filter((session) =>
+        [
+          (session as { title?: string }).title,
+          (session as { metadata?: Record<string, unknown> }).metadata
+            ?.provider,
+          (session as { metadata?: Record<string, unknown> }).metadata
+            ?.connector,
+          (session as { metadata?: Record<string, unknown> }).metadata?.chat,
+          (session as { metadata?: Record<string, unknown> }).metadata?.source,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase()
+          .includes(term)
+      )
+    },
+    agents: () => [],
+    isFetching: () => false,
+    hasNextPage: () => false,
+    fetchNextPage: vi.fn(),
   }),
 }))
 
@@ -76,10 +132,13 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 }))
 
 beforeEach(() => {
+  mocks.counts = null
+  mocks.totalUnread = null
+  mocks.overflow = false
   mocks.sessions = BASE_SESSIONS
   mocks.unreadSessionIDs = []
   mocks.streamingSessionIDs = []
-  mocks.markThreadRead.mockReset()
+  mocks.registerThreadMetadata.mockReset()
   mocks.openMainAgent.mockReset()
   mocks.openThread.mockReset()
 })
@@ -215,6 +274,74 @@ describe("V2ThreadList", () => {
     } finally {
       mocks.sessions = BASE_SESSIONS
       localStorage.removeItem("ditto:sidebar:external-agents-open")
+    }
+  })
+
+  it("keeps Search-card sessions out of server chat search results", () => {
+    mocks.sessions = [
+      ...BASE_SESSIONS,
+      {
+        id: "search-card-roadmap",
+        type: "chat",
+        title: "Roadmap search",
+        status: "active",
+        updatedAt: "2026-08-21T12:00:00Z",
+        metadata: { searchCard: { version: 1, state: "active" } },
+      },
+    ]
+    try {
+      render(() => <V2ThreadList />)
+      fireEvent.input(screen.getByRole("searchbox", { name: "Search chats" }), {
+        target: { value: "roadmap" },
+      })
+
+      const results = screen.getByRole("region", {
+        name: "Chat search results",
+      })
+      expect(results).toHaveTextContent("1 chat")
+      expect(
+        within(results).getByRole("button", { name: /^Roadmap/ })
+      ).toBeInTheDocument()
+      expect(within(results).queryByText("Roadmap search")).toBeNull()
+    } finally {
+      mocks.sessions = BASE_SESSIONS
+    }
+  })
+
+  it("counts only connector providers in the Chat apps header", () => {
+    mocks.sessions = [
+      ...BASE_SESSIONS,
+      {
+        id: "tg-1",
+        type: "external",
+        title: "Mom",
+        status: "connected",
+        updatedAt: "2026-07-21T12:00:00Z",
+        metadata: { provider: "telegram", connector: "Telegram" },
+      },
+    ]
+    mocks.counts = {
+      total: 69,
+      pinnedTotal: 0,
+      unreadTotal: 9,
+      unreadMessages: 9,
+      providers: [
+        { provider: "ditto", total: 50, pinned: 0, unread: 4 },
+        { provider: "inference", total: 7, pinned: 0, unread: 3 },
+        { provider: "telegram", total: 12, pinned: 0, unread: 2 },
+      ],
+    }
+    try {
+      render(() => <V2ThreadList />)
+      const header = within(
+        screen.getByRole("region", { name: "Chat apps" })
+      ).getByRole("button", { name: /^Chat apps/ })
+      expect(
+        header.querySelector(".v2-connector-folder-count")
+      ).toHaveTextContent(/^12$/)
+      expect(header).toHaveTextContent("2 unread")
+    } finally {
+      mocks.sessions = BASE_SESSIONS
     }
   })
 
@@ -397,9 +524,9 @@ describe("V2ThreadList", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Unread older.*Unread/ })
     )
-    expect(mocks.markThreadRead).toHaveBeenCalledWith(
-      "unread-older",
-      "2026-07-18T12:00:00Z"
+    expect(mocks.registerThreadMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "unread-older" }),
+      []
     )
     expect(mocks.openThread).toHaveBeenCalledWith("unread-older")
   })
@@ -692,4 +819,28 @@ describe("V2ThreadList", () => {
     const { container } = render(() => <V2ThreadList />)
     expect(container.querySelector(".v2-source-scroll-indicator")).toBeNull()
   })
+})
+
+it("keeps authoritative unread and overflow beyond loaded rows", async () => {
+  mocks.totalUnread = 234
+  mocks.overflow = true
+  render(() => <V2ThreadList />)
+  expect(
+    screen.getByRole("button", { name: "Unread chats, 234 unread" })
+  ).toBeInTheDocument()
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Load more recent" })
+  )
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Load more pinned" })
+  )
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Unread chats, 234 unread" })
+  )
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Load more unread" })
+  )
+  expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
+  expect(mocks.fetchNextPinnedPage).toHaveBeenCalledOnce()
+  expect(mocks.fetchNextUnreadPage).toHaveBeenCalledOnce()
 })

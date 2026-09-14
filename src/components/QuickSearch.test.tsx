@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mockOnClose = vi.fn()
 const mockSetActiveThreadId = vi.fn()
+const mockRegisterThreadMetadata = vi.fn()
 const mockFocusMainInput = vi.fn()
 const mockTrack = vi.fn()
 const mockSetPendingMemory = vi.fn()
@@ -39,6 +40,29 @@ const mockSessions = [
   },
 ]
 
+const mockThreadSearchState = {
+  queryAccessor: undefined as undefined | (() => string),
+  sessions: [] as typeof mockSessions,
+  agents: [] as Array<{
+    id: string
+    kind: string
+    name: string
+    mainThreadId: string
+    kgId: string
+    status: string
+    pinned?: boolean
+    threadCount?: number
+    lastActivityAt?: Date | string | null
+    createdAt?: Date | string
+    updatedAt?: Date | string
+    metadata?: Record<string, unknown>
+    connections?: unknown[]
+  }>,
+  hasNextPage: false,
+  isFetching: false,
+  fetchNextPage: vi.fn(),
+}
+
 type TestHotkeyDefinition = {
   hotkey: string
   callback: (event: KeyboardEvent, context: { hotkey: string }) => void
@@ -60,6 +84,7 @@ vi.mock("lucide-solid", () => {
     Loader2: Icon,
     MessageSquare: Icon,
     Network: Icon,
+    Pin: Icon,
     Search: Icon,
     Sparkles: Icon,
     X: Icon,
@@ -146,7 +171,23 @@ vi.mock("@/hooks/useThreads", () => ({
     activeThreadId: () => null,
     setActiveThreadId: mockSetActiveThreadId,
     sessions: () => mockSessions,
+    registerThreadMetadata: mockRegisterThreadMetadata,
   }),
+  useThreadSearch: (query: () => string) => {
+    mockThreadSearchState.queryAccessor = query
+    return {
+      sessions: () => {
+        const term = query().trim().toLowerCase()
+        if (term === "ditto") return mockSessions
+        return mockThreadSearchState.sessions
+      },
+      agents: () => mockThreadSearchState.agents,
+      isPending: () => false,
+      isFetching: () => mockThreadSearchState.isFetching,
+      hasNextPage: () => mockThreadSearchState.hasNextPage,
+      fetchNextPage: mockThreadSearchState.fetchNextPage,
+    }
+  },
 }))
 
 vi.mock("@/hooks/useUser", () => ({
@@ -159,16 +200,26 @@ vi.mock("@/lib/analytics", () => ({
 
 import QuickSearch from "@/components/QuickSearch"
 
+const searchInput = () =>
+  screen.getByLabelText("Search agents, settings, and features")
+
 describe("QuickSearch keyboard navigation", () => {
   beforeEach(() => {
     mockOnClose.mockReset()
     mockSetActiveThreadId.mockReset()
+    mockRegisterThreadMetadata.mockReset()
     mockFocusMainInput.mockReset()
     mockTrack.mockReset()
     mockSetPendingMemory.mockReset()
     mockRequestThreadView.mockReset()
     mockRequestSettings.mockReset()
     mockSetSettingsSurfaceTab.mockReset()
+    mockThreadSearchState.sessions = []
+    mockThreadSearchState.agents = []
+    mockThreadSearchState.hasNextPage = false
+    mockThreadSearchState.isFetching = false
+    mockThreadSearchState.queryAccessor = undefined
+    mockThreadSearchState.fetchNextPage.mockReset()
     mockUnifiedSearchState.search.mockClear()
     mockUnifiedSearchState.clear.mockClear()
 
@@ -177,19 +228,19 @@ describe("QuickSearch keyboard navigation", () => {
 
   afterEach(() => {
     cleanup()
+    vi.useRealTimers()
   })
 
   it("opens the top agent result when Enter is pressed", async () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
-    const input = screen.getByLabelText(
-      "Search agents, settings, features, and memories"
-    )
+    const input = searchInput()
     fireEvent.input(input, { target: { value: "ditto" } })
     fireEvent.keyDown(input, { key: "Enter" })
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
+    expect(mockRegisterThreadMetadata).toHaveBeenCalledWith(mockSessions[0], [])
     expect(mockRequestThreadView).toHaveBeenCalledOnce()
     expect(mockOnClose).toHaveBeenCalledOnce()
     expect(mockFocusMainInput).toHaveBeenCalledOnce()
@@ -199,9 +250,7 @@ describe("QuickSearch keyboard navigation", () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
-    const input = screen.getByLabelText(
-      "Search agents, settings, features, and memories"
-    )
+    const input = searchInput()
     fireEvent.input(input, { target: { value: "ditto" } })
     fireEvent.keyDown(input, { key: "ArrowDown" })
     fireEvent.keyDown(input, { key: "Enter" })
@@ -215,9 +264,7 @@ describe("QuickSearch keyboard navigation", () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
-    const input = screen.getByLabelText(
-      "Search agents, settings, features, and memories"
-    )
+    const input = searchInput()
     fireEvent.input(input, { target: { value: "ditto" } })
     fireEvent.keyDown(input, { key: "ArrowUp" })
     fireEvent.keyDown(input, { key: "Enter" })
@@ -226,22 +273,33 @@ describe("QuickSearch keyboard navigation", () => {
   })
 
   it("does not duplicate Search-card sessions in global agent results", async () => {
-    mockSessions.push({
+    const searchCard = {
       id: "search-session-1",
       title: "Hidden Search Card",
       type: "chat",
       updatedAt: "2026-08-21T12:00:00.000Z",
       metadata: { searchCard: { version: 1, state: "active" } },
-    } as (typeof mockSessions)[number])
+    } as (typeof mockSessions)[number]
+    mockThreadSearchState.sessions = [searchCard]
+    mockSessions.push(searchCard)
     try {
-      render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+      render(() => (
+        <QuickSearch
+          isOpen={true}
+          onClose={mockOnClose}
+          showAgentsWhenEmpty={true}
+        />
+      ))
       await Promise.resolve()
 
-      const input = screen.getByLabelText(
-        "Search agents, settings, features, and memories"
-      )
-      fireEvent.input(input, { target: { value: "Hidden Search Card" } })
+      // Empty picker lists loaded sidebar sessions.
+      expect(screen.getByText("Ditto Features")).toBeInTheDocument()
+      expect(screen.queryByText("Hidden Search Card")).toBeNull()
 
+      // Server metadata search results.
+      fireEvent.input(searchInput(), {
+        target: { value: "Hidden Search Card" },
+      })
       expect(screen.queryByText("Hidden Search Card")).toBeNull()
     } finally {
       mockSessions.pop()
@@ -252,14 +310,193 @@ describe("QuickSearch keyboard navigation", () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
-    const input = screen.getByLabelText(
-      "Search agents, settings, features, and memories"
-    )
+    const input = searchInput()
     fireEvent.input(input, { target: { value: "preferences" } })
     fireEvent.keyDown(input, { key: "Enter" })
 
     expect(mockSetSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
     expect(mockRequestSettings).toHaveBeenCalledOnce()
     expect(mockOnClose).toHaveBeenCalledOnce()
+  })
+
+  it("keeps server contact-handle matches even when the title does not match", async () => {
+    mockThreadSearchState.sessions = [
+      {
+        id: "contact-thread",
+        title: "Family Chat",
+        type: "external",
+        updatedAt: "2026-05-02T12:00:00.000Z",
+      },
+    ]
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    const input = searchInput()
+    fireEvent.input(input, { target: { value: "@peyton" } })
+
+    expect(screen.getByText("Family Chat")).toBeInTheDocument()
+  })
+
+  it("does not run memory content search for default agent/contact input", async () => {
+    vi.useFakeTimers()
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    const input = searchInput()
+    fireEvent.input(input, { target: { value: "aaliyah_legacy_handle" } })
+    vi.advanceTimersByTime(350)
+
+    expect(mockUnifiedSearchState.search).not.toHaveBeenCalled()
+  })
+
+  it("runs memory content search after the explicit global memory action", async () => {
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), {
+      target: { value: "aaliyah_legacy_handle" },
+    })
+
+    expect(mockUnifiedSearchState.search).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Search memories" }))
+
+    expect(mockUnifiedSearchState.search).toHaveBeenCalledWith(
+      "aaliyah_legacy_handle"
+    )
+  })
+
+  it("runs memory content search for explicit memory search mode", async () => {
+    vi.useFakeTimers()
+    render(() => (
+      <QuickSearch
+        isOpen={true}
+        onClose={mockOnClose}
+        sections={["memories"]}
+      />
+    ))
+    await Promise.resolve()
+
+    const input = searchInput()
+    fireEvent.input(input, { target: { value: "aaliyah_legacy_handle" } })
+    await vi.runOnlyPendingTimersAsync()
+
+    expect(mockUnifiedSearchState.search).toHaveBeenCalledWith(
+      "aaliyah_legacy_handle"
+    )
+  })
+
+  it("renders and opens standalone agent search matches", async () => {
+    mockThreadSearchState.agents = [
+      {
+        id: "agent-standalone",
+        kind: "chat",
+        name: "Standalone Research",
+        mainThreadId: "thread-standalone",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: "2026-05-02T12:00:00.000Z",
+        metadata: {},
+        connections: [],
+      },
+    ]
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    const input = searchInput()
+    fireEvent.input(input, { target: { value: "research" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-standalone")
+    expect(mockRegisterThreadMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "thread-standalone",
+        title: "Standalone Research",
+        agentId: "agent-standalone",
+      }),
+      mockThreadSearchState.agents
+    )
+  })
+
+  it("registers selected server metadata before close clears search state", async () => {
+    const oldSession = {
+      id: "old-contact",
+      title: "Aaliyah Ledger Old Telegram",
+      type: "external",
+      updatedAt: "2026-05-02T12:00:00.000Z",
+    }
+    const oldAgent = {
+      id: "agent-old-contact",
+      kind: "connector",
+      name: "Aaliyah Ledger",
+      mainThreadId: "old-contact",
+      kgId: "",
+      status: "active",
+      pinned: false,
+      threadCount: 1,
+      lastActivityAt: "2026-05-02T12:00:00.000Z",
+      metadata: {},
+      connections: [],
+    }
+    mockThreadSearchState.sessions = [oldSession]
+    mockThreadSearchState.agents = [oldAgent]
+    const closeAndClear = vi.fn(() => {
+      mockThreadSearchState.sessions = []
+      mockThreadSearchState.agents = []
+      mockOnClose()
+    })
+    render(() => <QuickSearch isOpen={true} onClose={closeAndClear} />)
+    await Promise.resolve()
+
+    const input = searchInput()
+    fireEvent.input(input, { target: { value: "aaliyah_legacy_handle" } })
+    fireEvent.click(
+      screen.getByRole("button", { name: /Aaliyah Ledger Old Telegram/ })
+    )
+
+    expect(closeAndClear).toHaveBeenCalledOnce()
+    expect(mockRegisterThreadMetadata).toHaveBeenCalledWith(oldSession, [
+      oldAgent,
+    ])
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith("old-contact")
+  })
+
+  it("shows search overflow and fetches the next server page", async () => {
+    mockThreadSearchState.sessions = [
+      {
+        id: "contact-thread",
+        title: "Family Chat",
+        type: "external",
+        updatedAt: "2026-05-02T12:00:00.000Z",
+      },
+    ]
+    mockThreadSearchState.hasNextPage = true
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    const input = searchInput()
+    fireEvent.input(input, { target: { value: "@peyton" } })
+    fireEvent.click(screen.getByRole("button", { name: "Load more agents" }))
+
+    expect(mockThreadSearchState.fetchNextPage).toHaveBeenCalledOnce()
+  })
+
+  it("does not run thread metadata search when agents are not visible", async () => {
+    render(() => (
+      <QuickSearch
+        isOpen={true}
+        onClose={mockOnClose}
+        sections={["settings"]}
+      />
+    ))
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "models" } })
+
+    expect(mockThreadSearchState.queryAccessor?.()).toBe("")
+    expect(mockThreadSearchState.sessions).toEqual([])
+    expect(screen.getByText("Models")).toBeInTheDocument()
   })
 })

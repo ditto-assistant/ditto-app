@@ -9,12 +9,12 @@ import {
   publishChatSocketConnected,
 } from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
-import { loadThreadReadState } from "@/lib/threadReadState"
 import {
   CONNECTOR_SESSIONS_RECOVERY_POLL_MS,
   connectorSessionsRecoveryInterval,
   ThreadProvider,
   useThreads,
+  useThreadSearch,
 } from "./useThreads"
 
 const authMocks = vi.hoisted(() => ({
@@ -24,25 +24,23 @@ const authMocks = vi.hoisted(() => ({
 
 const threadMocks = vi.hoisted(() => ({
   activeKgID: vi.fn<() => string | undefined>(() => ""),
-  connectorReadStates: [] as Array<{
-    sessionId: string
-    provider: string
-    unreadCount: number
-  }>,
   fetchWithDittoHeaders: vi.fn(),
-  fetchDittoAPIOrThrow: vi.fn(async () => ({
-    items: [] as unknown[],
-    nextCursor: "",
-  })),
-  fetchDittoAPI: vi.fn(async () => ({
-    ok: {
-      sessionId: "",
-      provider: "",
-      unreadCount: 0,
-      nativeSupported: false,
-      providerSynced: false,
-    },
-  })),
+  fetchDittoAPIOrThrow: vi.fn<(urlFactory: unknown) => Promise<unknown>>(
+    async () => ({
+      items: [],
+      nextCursor: "",
+      agents: [],
+      agentNextCursor: "",
+      pinned: {
+        items: [],
+        nextCursor: "",
+        total: 0,
+        returned: 0,
+        hasMore: false,
+      },
+      warnings: [],
+    })
+  ),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -63,15 +61,11 @@ vi.mock("@/lib/fetch", () => ({
 
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: threadMocks.fetchDittoAPIOrThrow,
-  fetchDittoAPI: threadMocks.fetchDittoAPI,
 }))
 
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
-    get data() {
-      return { threads: threadMocks.connectorReadStates }
-    },
-    isSuccess: true,
+    data: { items: [] },
     isPending: false,
     isLoading: false,
     isFetching: false,
@@ -96,6 +90,59 @@ function makeSession(id: string): Session {
   }
 }
 
+function sidebarListResponse(
+  items: Session[] = [],
+  nextCursor = "",
+  options: {
+    pinnedNextCursor?: string
+    agentNextCursor?: string
+    pinnedItems?: Session[]
+  } = {}
+) {
+  return {
+    items,
+    nextCursor,
+    agents: [],
+    agentsTotal: 0,
+    agentNextCursor: options.agentNextCursor ?? "",
+    pinned: {
+      items: options.pinnedItems ?? [],
+      nextCursor: options.pinnedNextCursor ?? "",
+      total: 0,
+      returned: 0,
+      hasMore: false,
+    },
+    warnings: [],
+  }
+}
+
+function sidebarUnreadResponse(items: Session[] = [], nextCursor = "") {
+  return {
+    items,
+    agents: [],
+    agentsTotal: 0,
+    nextCursor,
+    total: items.length,
+    unreadMessages: 0,
+  }
+}
+
+function sidebarCountsResponse() {
+  return {
+    total: 0,
+    pinnedTotal: 0,
+    unreadTotal: 0,
+    unreadMessages: 0,
+    agentsTotal: 0,
+    providers: [],
+  }
+}
+
+const recentKey = (kgID = "", uid = "user-1") =>
+  ["sessions", kgID, uid, "recent", ""] as const
+const unreadKey = (kgID = "", uid = "user-1") =>
+  ["sessions", kgID, uid, "unread", ""] as const
+
 function renderThreadProvider() {
   let threads!: ThreadsContext
 
@@ -116,7 +163,6 @@ function renderThreadProvider() {
 }
 
 beforeEach(() => {
-  localStorage.clear()
   publishChatSocketCapabilities([])
   publishChatSocketConnected(false)
   queryClient = new QueryClient({
@@ -130,18 +176,315 @@ beforeEach(() => {
   setAccountScopedStateVersion = setVersion
   threadMocks.activeKgID.mockReset()
   threadMocks.activeKgID.mockReturnValue("")
-  threadMocks.connectorReadStates = []
   threadMocks.fetchWithDittoHeaders.mockReset()
-  threadMocks.fetchDittoAPIOrThrow.mockClear()
+  threadMocks.fetchDittoAPIOrThrow.mockReset()
+  threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+    async (urlFactory: unknown) => {
+      const url =
+        typeof urlFactory === "function"
+          ? String(urlFactory())
+          : String(urlFactory)
+      if (url.includes("/counts")) return sidebarCountsResponse()
+      if (url.includes("/unread")) return sidebarUnreadResponse()
+      if (url.includes("/items/"))
+        return { item: makeSession("thread-1"), agents: [] }
+      return sidebarListResponse()
+    }
+  )
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   queryClient.clear()
 })
 
+/** Hold every selected-item GET for `sessionId` until the test resolves it. */
+function deferSelectedItems(sessionId: string) {
+  const resolvers: ((value: unknown) => void)[] = []
+  threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+    async (urlFactory: unknown) => {
+      const url =
+        typeof urlFactory === "function"
+          ? String(urlFactory())
+          : String(urlFactory)
+      if (url.includes(`/items/${sessionId}`))
+        return new Promise((resolve) => {
+          resolvers.push(resolve)
+        })
+      if (url.includes("/counts")) return sidebarCountsResponse()
+      if (url.includes("/unread")) return sidebarUnreadResponse()
+      if (url.includes("/items/"))
+        return { item: makeSession("main"), agents: [] }
+      return sidebarListResponse()
+    }
+  )
+  return resolvers
+}
+
 describe("ThreadProvider", () => {
-  it("polls sessions unless a connected socket negotiated connector events", async () => {
+  it("re-reads a late terminal response that raced a newer lane frontier", async () => {
+    const row = {
+      ...makeSession("thread-1"),
+      readToken: "old",
+      unread: true,
+      unreadMessages: 1,
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([row])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-1")
+    await waitFor(() =>
+      expect(threads().selectedReadState()?.readToken).toBe("old")
+    )
+    const resolvers = deferSelectedItems("thread-1")
+    const refresh = threads().refreshSelectedThreadMetadata(
+      "thread-1",
+      "",
+      "user-1"
+    )
+    await waitFor(() => expect(resolvers).toHaveLength(1))
+    const newer = { ...row, readToken: "new", unread: false, unreadMessages: 0 }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([newer])],
+      pageParams: [""],
+    })
+    resolvers[0]?.({ item: row, agents: [] })
+
+    // The stale response is not applied, and not silently dropped either.
+    await waitFor(() => expect(resolvers).toHaveLength(2))
+    expect(threads().selectedReadState()?.readToken).toBe("new")
+    resolvers[1]?.({ item: newer, agents: [] })
+    await refresh
+
+    expect(threads().selectedReadState()).toEqual({
+      sessionId: "thread-1",
+      readToken: "new",
+      unread: false,
+      unreadMessages: 0,
+    })
+    expect(resolvers).toHaveLength(2)
+  })
+
+  it("keeps a same-token mark-read when an older metadata response lands after the ack", async () => {
+    const row = {
+      ...makeSession("thread-1"),
+      readToken: "t1",
+      unread: true,
+      unreadMessages: 2,
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([row])],
+      pageParams: [""],
+    })
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: "thread-1", provider: "", marked: true }),
+    })
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-1")
+    await waitFor(() =>
+      expect(threads().selectedReadState()?.unread).toBe(true)
+    )
+    const resolvers = deferSelectedItems("thread-1")
+
+    // The GET leaves before the ack and returns after it, carrying the same
+    // token but the pre-ack unread state.
+    const refresh = threads().refreshSelectedThreadMetadata(
+      "thread-1",
+      "",
+      "user-1"
+    )
+    await waitFor(() => expect(resolvers).toHaveLength(1))
+    await threads().acknowledgeSelectedThreadRead("thread-1")
+    await waitFor(() =>
+      expect(threads().selectedReadState()?.unread).toBe(false)
+    )
+    resolvers[0]?.({ item: { ...row, title: "Renamed" }, agents: [] })
+    await refresh
+
+    expect(threads().selectedReadState()).toEqual({
+      sessionId: "thread-1",
+      readToken: "t1",
+      unread: false,
+      unreadMessages: 0,
+    })
+    // Other fields of the response still apply.
+    expect(
+      threads()
+        .sessions()
+        .find((session) => session.id === "thread-1")?.title
+    ).toBe("Renamed")
+    expect(resolvers).toHaveLength(1)
+  })
+
+  it("converges a stale local frontier onto a newer server frontier", async () => {
+    const row = {
+      ...makeSession("thread-1"),
+      readToken: "stale",
+      unread: false,
+      unreadMessages: 0,
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([row])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-1")
+    await waitFor(() =>
+      expect(threads().selectedReadState()?.readToken).toBe("stale")
+    )
+    const resolvers = deferSelectedItems("thread-1")
+    const serverItem = {
+      ...row,
+      readToken: "server-new",
+      unread: true,
+      unreadMessages: 1,
+    }
+    const refresh = threads().refreshSelectedThreadMetadata(
+      "thread-1",
+      "",
+      "user-1"
+    )
+    await waitFor(() => expect(resolvers).toHaveLength(1))
+    // A lagging lane refetch lands mid-request with yet another old token.
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([{ ...row, readToken: "stale-replica" }])],
+      pageParams: [""],
+    })
+    resolvers[0]?.({ item: serverItem, agents: [] })
+    await waitFor(() => expect(resolvers).toHaveLength(2))
+    resolvers[1]?.({ item: serverItem, agents: [] })
+    await refresh
+
+    expect(threads().selectedReadState()).toEqual({
+      sessionId: "thread-1",
+      readToken: "server-new",
+      unread: true,
+      unreadMessages: 1,
+    })
+  })
+
+  it("bounds re-reads when every selected metadata response races a cache write", async () => {
+    const row = { ...makeSession("thread-1"), readToken: "local-0" }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([row])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-1")
+    await waitFor(() =>
+      expect(threads().selectedReadState()?.readToken).toBe("local-0")
+    )
+    let itemCalls = 0
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url = String((urlFactory as () => string)())
+        if (!url.includes("/items/thread-1")) return sidebarListResponse()
+        itemCalls += 1
+        queryClient.setQueryData(recentKey(), {
+          pages: [
+            sidebarListResponse([{ ...row, readToken: `local-${itemCalls}` }]),
+          ],
+          pageParams: [""],
+        })
+        return {
+          item: { ...row, readToken: `server-${itemCalls}` },
+          agents: [],
+        }
+      }
+    )
+
+    await threads().refreshSelectedThreadMetadata("thread-1", "", "user-1")
+
+    expect(itemCalls).toBe(3)
+    expect(threads().selectedReadState()?.readToken).toBe("local-3")
+  })
+
+  it("applies fetched metadata to its row after the selection moves on, but not across scopes", async () => {
+    const [graph, setGraph] = createSignal<string | undefined>("")
+    threadMocks.activeKgID.mockImplementation(graph)
+    const row = { ...makeSession("thread-1"), readToken: "before" }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([row, makeSession("other")])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-1")
+    await waitFor(() =>
+      expect(threads().selectedReadState()?.readToken).toBe("before")
+    )
+    const resolvers = deferSelectedItems("thread-1")
+    const tokenOf = () =>
+      queryClient
+        .getQueryData<{ pages: { items: Session[] }[] }>(recentKey())
+        ?.pages[0]?.items.find((session) => session.id === "thread-1")
+        ?.readToken
+
+    const moved = threads().refreshSelectedThreadMetadata(
+      "thread-1",
+      "",
+      "user-1"
+    )
+    await waitFor(() => expect(resolvers).toHaveLength(1))
+    threads().setActiveThreadId("other")
+    resolvers[0]?.({ item: { ...row, readToken: "after" }, agents: [] })
+    await moved
+    expect(tokenOf()).toBe("after")
+
+    threads().setActiveThreadId("thread-1")
+    const switched = threads().refreshSelectedThreadMetadata(
+      "thread-1",
+      "",
+      "user-1"
+    )
+    await waitFor(() => expect(resolvers).toHaveLength(2))
+    setGraph("org-b")
+    resolvers[1]?.({ item: { ...row, readToken: "leaked" }, agents: [] })
+    await switched
+    expect(tokenOf()).toBe("after")
+    expect(
+      queryClient.getQueryData(["sessions", "org-b", "user-1", "recent", ""])
+    ).toBeUndefined()
+  })
+
+  it("projects Main metadata even when no Main row is in recent or pinned", async () => {
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (factory: unknown) => {
+        const url = String((factory as () => string)())
+        if (url.includes("/items/main"))
+          return {
+            item: {
+              ...makeSession("main"),
+              readToken: "main-fresh",
+              unread: true,
+              unreadMessages: 1,
+            },
+            agents: [],
+          }
+        if (url.includes("/counts")) return sidebarCountsResponse()
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse()
+      }
+    )
+    const threads = renderThreadProvider()
+    await waitFor(() =>
+      expect(threads().selectedReadState()).toEqual({
+        sessionId: "main",
+        readToken: "main-fresh",
+        unread: true,
+        unreadMessages: 1,
+      })
+    )
+    expect(
+      queryClient.getQueryData<{ pages: { items: Session[] }[] }>(recentKey())
+        ?.pages[0].items
+    ).toEqual([])
+  })
+
+  it("polls bounded sessions metadata unless a connected socket negotiated connector events", async () => {
     expect(connectorSessionsRecoveryInterval(false, false)).toBe(
       CONNECTOR_SESSIONS_RECOVERY_POLL_MS
     )
@@ -150,38 +493,50 @@ describe("ThreadProvider", () => {
     )
     expect(connectorSessionsRecoveryInterval(true, true)).toBe(false)
 
-    renderThreadProvider()
-    const refetchInterval = () =>
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-1")
+    const refetchInterval = (lane: string, id = "") =>
       (
         queryClient.getQueryCache().find({
-          queryKey: ["sessions", "", "user-1"],
+          queryKey: ["sessions", "", "user-1", lane, id],
+          exact: true,
         })?.options as { refetchInterval?: number | false } | undefined
       )?.refetchInterval
+    const polledLanes = ["recent", "unread", "counts"]
+    const expectPolling = (interval: number | false) => {
+      for (const lane of polledLanes) {
+        expect(refetchInterval(lane)).toBe(interval)
+      }
+      // Recovery never re-polls pinned pages or the selected item's read
+      // token.
+      expect(refetchInterval("pinned")).toBeFalsy()
+      expect(refetchInterval("selected", "thread-1")).toBeFalsy()
+    }
 
-    await waitFor(() =>
-      expect(refetchInterval()).toBe(CONNECTOR_SESSIONS_RECOVERY_POLL_MS)
-    )
+    await waitFor(() => expectPolling(CONNECTOR_SESSIONS_RECOVERY_POLL_MS))
     publishChatSocketConnected(true)
-    await waitFor(() =>
-      expect(refetchInterval()).toBe(CONNECTOR_SESSIONS_RECOVERY_POLL_MS)
-    )
+    await waitFor(() => expectPolling(CONNECTOR_SESSIONS_RECOVERY_POLL_MS))
     publishChatSocketCapabilities([CONNECTOR_MESSAGE_EVENTS_CAPABILITY])
-    await waitFor(() => expect(refetchInterval()).toBe(false))
+    await waitFor(() => expectPolling(false))
     publishChatSocketConnected(false)
-    await waitFor(() =>
-      expect(refetchInterval()).toBe(CONNECTOR_SESSIONS_RECOVERY_POLL_MS)
-    )
+    await waitFor(() => expectPolling(CONNECTOR_SESSIONS_RECOVERY_POLL_MS))
+    expect(
+      threadMocks.fetchDittoAPIOrThrow.mock.calls.some(([urlFactory]) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        return /\/sessions(?:\?|$)/.test(url)
+      })
+    ).toBe(false)
   })
 
   it("projects session titles when cache updates share a timestamp", async () => {
     const first = makeSession("thread-1")
     const updatedAt = Date.now()
     queryClient.setQueryData(
-      ["sessions", "", "user-1"],
-      {
-        pages: [{ items: [first], nextCursor: "" }],
-        pageParams: [""],
-      },
+      recentKey(),
+      { pages: [sidebarListResponse([first])], pageParams: [""] },
       { updatedAt }
     )
     const threads = renderThreadProvider()
@@ -189,9 +544,9 @@ describe("ThreadProvider", () => {
     await waitFor(() => expect(threads().sessions()[0]?.title).toBe("Work"))
 
     queryClient.setQueryData(
-      ["sessions", "", "user-1"],
+      recentKey(),
       {
-        pages: [{ items: [{ ...first, title: "Growth" }], nextCursor: "" }],
+        pages: [sidebarListResponse([{ ...first, title: "Growth" }])],
         pageParams: [""],
       },
       { updatedAt }
@@ -201,8 +556,8 @@ describe("ThreadProvider", () => {
 
   it("does not suspend a parent when the successful sessions query resets", async () => {
     const session = makeSession("thread-1")
-    queryClient.setQueryData(["sessions", "", "user-1"], {
-      pages: [{ items: [session], nextCursor: "" }],
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([session])],
       pageParams: [""],
     })
     threadMocks.fetchDittoAPIOrThrow.mockImplementation(
@@ -223,14 +578,14 @@ describe("ThreadProvider", () => {
     ))
 
     expect(screen.getByText("Work")).toBeInTheDocument()
-    void queryClient.resetQueries({ queryKey: ["sessions", "", "user-1"] })
+    void queryClient.resetQueries({ queryKey: recentKey() })
 
     await waitFor(() => {
       expect(screen.queryByText("Suspended")).toBeNull()
       expect(screen.getByText("Work")).toBeInTheDocument()
     })
-    queryClient.setQueryData(["sessions", "", "user-1"], {
-      pages: [{ items: [], nextCursor: "" }],
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([])],
       pageParams: [""],
     })
     await waitFor(() =>
@@ -244,70 +599,36 @@ describe("ThreadProvider", () => {
     threadMocks.fetchDittoAPIOrThrow.mockImplementation(
       () => new Promise(() => {})
     )
-    queryClient.setQueryData(["sessions", "", "user-1"], {
-      pages: [{ items: [makeSession("thread-1")], nextCursor: "" }],
+    const pinned = { ...makeSession("pinned-1"), pinned: true }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([makeSession("thread-1")])],
+      pageParams: [""],
+    })
+    queryClient.setQueryData(["sessions", "", "user-1", "pinned", ""], {
+      pages: [sidebarListResponse([], "", { pinnedItems: [pinned] })],
       pageParams: [""],
     })
     const threads = renderThreadProvider()
-    expect(threads().sessions()).toHaveLength(1)
-    void queryClient.resetQueries({ queryKey: ["sessions", "", "user-1"] })
-    await waitFor(() => expect(threads().sessions()).toHaveLength(1))
+    expect(threads().sessions()).toHaveLength(2)
+    void queryClient.resetQueries({ queryKey: recentKey() })
+    void queryClient.resetQueries({
+      queryKey: ["sessions", "", "user-1", "pinned", ""],
+    })
+    await waitFor(() =>
+      expect(queryClient.getQueryData(recentKey())).toBeUndefined()
+    )
+    expect(threads().sessions()).toHaveLength(2)
     setAccountScopedStateVersion(1)
     await waitFor(() => expect(threads().sessions()).toHaveLength(0))
-    queryClient.setQueryData(["sessions", "", "user-1"], {
-      pages: [{ items: [makeSession("thread-1")], nextCursor: "" }],
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([makeSession("thread-1")])],
       pageParams: [""],
     })
     await waitFor(() => expect(threads().sessions()).toHaveLength(1))
     setGraph("another-graph")
     await waitFor(() => expect(threads().sessions()).toHaveLength(0))
-  })
-
-  it("clears selected and edited thread state when account-scoped state resets", async () => {
-    const threads = renderThreadProvider()
-
-    threads().setActiveThreadId("thread-1")
-    threads().setEditingSession(makeSession("thread-1"))
-
-    expect(threads().activeThreadId()).toBe("thread-1")
-    expect(threads().editingSession()?.id).toBe("thread-1")
-
-    setAccountScopedStateVersion(1)
-
-    await waitFor(() => {
-      expect(threads().activeThreadId()).toBeNull()
-      expect(threads().editingSession()).toBeNull()
-    })
-  })
-
-  it("scopes agent mutations to the active company graph", async () => {
-    const graphKgID = "app_omniaura-b6ea13_owner-1"
-    threadMocks.activeKgID.mockReturnValue(graphKgID)
-    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
-      ok: true,
-      json: async () => makeSession("thread-1"),
-    })
-    const threads = renderThreadProvider()
-
-    await threads().createThread({ title: "Marketing" })
-    await threads().updateThread("thread-1", { title: "Growth" })
-    await threads().deleteThread("thread-1")
-
-    const expectedBase = "/api/v3/users/user-1/sessions"
-    expect(threadMocks.fetchWithDittoHeaders).toHaveBeenNthCalledWith(
-      1,
-      expect.stringContaining(`${expectedBase}?kg=${graphKgID}`),
-      expect.objectContaining({ method: "POST" })
-    )
-    expect(threadMocks.fetchWithDittoHeaders).toHaveBeenNthCalledWith(
-      2,
-      expect.stringContaining(`${expectedBase}/thread-1?kg=${graphKgID}`),
-      expect.objectContaining({ method: "PATCH" })
-    )
-    expect(threadMocks.fetchWithDittoHeaders).toHaveBeenNthCalledWith(
-      3,
-      expect.stringContaining(`${expectedBase}/thread-1?kg=${graphKgID}`),
-      expect.objectContaining({ method: "DELETE" })
+    expect(queryClient.getQueryState(recentKey("another-graph"))?.status).toBe(
+      "pending"
     )
   })
 
@@ -346,6 +667,916 @@ describe("ThreadProvider", () => {
     })
   })
 
+  it("clears selected and edited thread state when account-scoped state resets", async () => {
+    const threads = renderThreadProvider()
+
+    threads().setActiveThreadId("thread-1")
+    threads().setEditingSession(makeSession("thread-1"))
+
+    expect(threads().activeThreadId()).toBe("thread-1")
+    expect(threads().editingSession()?.id).toBe("thread-1")
+
+    setAccountScopedStateVersion(1)
+
+    await waitFor(() => {
+      expect(threads().activeThreadId()).toBeNull()
+      expect(threads().editingSession()).toBeNull()
+    })
+  })
+
+  it("keeps pagination explicit instead of auto-draining old metadata pages", async () => {
+    const seenUrls: string[] = []
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        seenUrls.push(url)
+        if (url.includes("/counts")) return sidebarCountsResponse()
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse(
+          [],
+          url.includes("cursor=next") ? "" : "next"
+        )
+      }
+    )
+    const threads = renderThreadProvider()
+
+    await waitFor(() =>
+      expect(seenUrls.some((url) => url.includes("/chat-sidebar?"))).toBe(true)
+    )
+    await Promise.resolve()
+
+    expect(seenUrls.some((url) => url.includes("cursor=next"))).toBe(false)
+
+    await waitFor(() => expect(threads().hasNextPage()).toBe(true))
+    await threads().fetchNextPage()
+
+    expect(seenUrls.some((url) => url.includes("cursor=next"))).toBe(true)
+  })
+
+  it("requests no default standalone agent lane", async () => {
+    const seenUrls: string[] = []
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        seenUrls.push(url)
+        if (url.includes("/counts")) return sidebarCountsResponse()
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse([], "", { agentNextCursor: "ignored" })
+      }
+    )
+    const threads = renderThreadProvider()
+
+    await waitFor(() =>
+      expect(seenUrls.filter((url) => url.includes("/counts"))).toHaveLength(1)
+    )
+    await waitFor(() => expect(threads().isFetching()).toBe(false))
+    const listUrls = seenUrls.filter((url) => url.includes("/chat-sidebar?"))
+    // Recent and pinned only; the backend pages agents for search alone.
+    expect(listUrls).toHaveLength(2)
+    expect(listUrls.some((url) => /agent(Cursor|Limit)/.test(url))).toBe(false)
+    expect(
+      queryClient.getQueryCache().find({
+        queryKey: ["sessions", "", "user-1", "agents", ""],
+      })
+    ).toBeUndefined()
+  })
+
+  it("prunes a registered search row once it is deleted or archived", async () => {
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({}),
+    })
+    const threads = renderThreadProvider()
+    const ids = () =>
+      threads()
+        .sessions()
+        .map((session) => session.id)
+    threads().registerThreadMetadata(makeSession("old-deleted"))
+    threads().registerThreadMetadata(makeSession("old-archived"))
+    threads().registerThreadMetadata(makeSession("old-renamed"))
+    await waitFor(() =>
+      expect(ids()).toEqual(
+        expect.arrayContaining(["old-deleted", "old-archived", "old-renamed"])
+      )
+    )
+
+    await threads().deleteThread("old-deleted")
+    await threads().updateThread("old-archived", {
+      status: "archived",
+      pinned: false,
+    })
+    await threads().updateThread("old-renamed", { title: "Renamed" })
+
+    await waitFor(() => {
+      expect(ids()).not.toContain("old-deleted")
+      expect(ids()).not.toContain("old-archived")
+    })
+    expect(ids()).toContain("old-renamed")
+  })
+
+  it.each([
+    {
+      action: "delete",
+      run: (threads: ThreadsContext) => threads.deleteThread("old-row"),
+      error: "Failed to delete thread",
+    },
+    {
+      action: "archive",
+      run: (threads: ThreadsContext) =>
+        threads.updateThread("old-row", { status: "archived", pinned: false }),
+      error: "Failed to update thread",
+    },
+  ])(
+    "keeps the row, selection and selected cache when $action fails",
+    async ({ run, error }) => {
+      threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+        ok: false,
+        status: 500,
+        json: async () => ({}),
+      })
+      const row = makeSession("old-row")
+      const selectedKey = ["sessions", "", "user-1", "selected", "old-row"]
+      const threads = renderThreadProvider()
+      threads().registerThreadMetadata(row)
+      threads().setActiveThreadId("old-row")
+      queryClient.setQueryData(selectedKey, { item: row, agents: [] })
+      await waitFor(() =>
+        expect(
+          threads()
+            .sessions()
+            .map((session) => session.id)
+        ).toContain("old-row")
+      )
+      const invalidate = vi.spyOn(queryClient, "invalidateQueries")
+
+      await expect(run(threads())).rejects.toThrow(error)
+
+      expect(threads().activeThreadId()).toBe("old-row")
+      expect(
+        threads()
+          .sessions()
+          .map((session) => session.id)
+      ).toContain("old-row")
+      expect(queryClient.getQueryData(selectedKey)).toEqual({
+        item: row,
+        agents: [],
+      })
+      expect(invalidate).not.toHaveBeenCalled()
+    }
+  )
+
+  describe("selected item outside every loaded lane", () => {
+    const other = { ...makeSession("other"), readToken: "other-token" }
+
+    /** Serve selected items from a mutable table and record every item GET. */
+    function serveSelectedItems(items: Map<string, Session>) {
+      const itemUrls: string[] = []
+      threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+        async (urlFactory: unknown) => {
+          const url =
+            typeof urlFactory === "function"
+              ? String(urlFactory())
+              : String(urlFactory)
+          const id = /\/items\/([^/?]+)(?:\?|$)/.exec(url)?.[1]
+          if (id) {
+            itemUrls.push(url)
+            const item = items.get(decodeURIComponent(id))
+            if (!item) throw new Error(`Unexpected item request ${url}`)
+            return { item, agents: [] }
+          }
+          if (url.includes("/counts")) return sidebarCountsResponse()
+          if (url.includes("/unread")) return sidebarUnreadResponse()
+          return sidebarListResponse([other])
+        }
+      )
+      return (id: string) =>
+        itemUrls.filter((url) => url.includes(`/items/${id}`)).length
+    }
+
+    it.each([
+      { name: "Main", id: "main", select: null },
+      { name: "a deep-linked chat", id: "deep-1", select: "deep-1" },
+    ])(
+      "refetches $name on return after a terminal invalidated it while away",
+      async ({ id, select }) => {
+        queryClient.setQueryData(recentKey(), {
+          pages: [sidebarListResponse([other])],
+          pageParams: [""],
+        })
+        const items = new Map<string, Session>([
+          ["main", { ...makeSession("main"), readToken: "main-0" }],
+          [id, { ...makeSession(id), readToken: `${id}-old`, unread: false }],
+        ])
+        const itemRequests = serveSelectedItems(items)
+        const threads = renderThreadProvider()
+        threads().setActiveThreadId(select)
+        await waitFor(() =>
+          expect(threads().selectedReadState()?.readToken).toBe(`${id}-old`)
+        )
+        expect(itemRequests(id)).toBe(1)
+
+        // Leaving and returning inside staleTime reuses the cached item.
+        threads().setActiveThreadId("other")
+        await waitFor(() =>
+          expect(threads().selectedReadState()?.sessionId).toBe("other")
+        )
+        threads().setActiveThreadId(select)
+        await waitFor(() =>
+          expect(threads().selectedReadState()?.sessionId).toBe(id)
+        )
+        expect(itemRequests(id)).toBe(1)
+
+        // A reply lands while away: nothing observes the key, so no GET yet.
+        threads().setActiveThreadId("other")
+        await waitFor(() =>
+          expect(threads().selectedReadState()?.sessionId).toBe("other")
+        )
+        items.set(id, {
+          ...makeSession(id),
+          readToken: `${id}-new`,
+          unread: true,
+          unreadMessages: 1,
+        })
+        await threads().refreshSelectedThreadMetadata(id, "", "user-1")
+        expect(itemRequests(id)).toBe(1)
+
+        threads().setActiveThreadId(select)
+        await waitFor(() =>
+          expect(threads().selectedReadState()).toEqual({
+            sessionId: id,
+            readToken: `${id}-new`,
+            unread: true,
+            unreadMessages: 1,
+          })
+        )
+        expect(itemRequests(id)).toBe(2)
+        // A row in a loaded lane never runs its own selected-item query.
+        expect(itemRequests("other")).toBe(0)
+      }
+    )
+  })
+
+  it("refreshes only the open row's read frontier after a reply lands", async () => {
+    const selected = {
+      ...makeSession("thread-1"),
+      unread: false,
+      unreadMessages: 0,
+      readToken: "before-reply",
+    }
+    const other = { ...makeSession("other"), readToken: "other-token" }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([selected, other])],
+      pageParams: [""],
+    })
+    const seenUrls: string[] = []
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        seenUrls.push(url)
+        if (url.includes("/items/thread-1")) {
+          return {
+            item: {
+              ...selected,
+              unread: true,
+              unreadMessages: 1,
+              readToken: "after-reply",
+            },
+            agents: [],
+          }
+        }
+        if (url.includes("/counts")) return sidebarCountsResponse()
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse()
+      }
+    )
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: "thread-1", provider: "ditto", marked: true }),
+    })
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-1")
+    await waitFor(() =>
+      expect(threads().selectedReadState()?.readToken).toBe("before-reply")
+    )
+    await waitFor(() => expect(threads().isFetching()).toBe(false))
+    seenUrls.length = 0
+
+    // A terminal burst coalesces to one item request.
+    await Promise.all([
+      threads().refreshSelectedThreadMetadata("thread-1", "", "user-1"),
+      threads().refreshSelectedThreadMetadata("thread-1", "", "user-1"),
+    ])
+
+    expect(seenUrls).toEqual([
+      "/api/v3/users/user-1/chat-sidebar/items/thread-1",
+    ])
+    await waitFor(() =>
+      expect(threads().selectedReadState()).toEqual({
+        sessionId: "thread-1",
+        readToken: "after-reply",
+        unread: true,
+        unreadMessages: 1,
+      })
+    )
+    expect(
+      threads()
+        .sessions()
+        .find((session) => session.id === "other")?.readToken
+    ).toBe("other-token")
+
+    // The fresh frontier is what gets acknowledged.
+    await threads().acknowledgeSelectedThreadRead("thread-1")
+    expect(threadMocks.fetchWithDittoHeaders).toHaveBeenCalledWith(
+      "/api/v3/users/user-1/chat-sidebar/items/thread-1/read",
+      expect.objectContaining({
+        body: JSON.stringify({ readToken: "after-reply" }),
+      })
+    )
+
+    // Once the user moved on, a late terminal fetches nothing.
+    threads().setActiveThreadId("other")
+    seenUrls.length = 0
+    await threads().refreshSelectedThreadMetadata("thread-1", "", "user-1")
+    expect(seenUrls.some((url) => url.includes("/items/"))).toBe(false)
+  })
+
+  it("registers server search metadata so an unloaded selection is visible locally", async () => {
+    const old = makeSession("old-thread")
+    const threads = renderThreadProvider()
+
+    expect(
+      threads()
+        .sessions()
+        .some((session) => session.id === old.id)
+    ).toBe(false)
+
+    threads().registerThreadMetadata(old)
+
+    await waitFor(() =>
+      expect(
+        threads()
+          .sessions()
+          .some((session) => session.id === old.id)
+      ).toBe(true)
+    )
+  })
+
+  it("keeps an old selected search row available outside loaded sidebar pages", async () => {
+    const old = {
+      ...makeSession("old-aaliyah"),
+      title: "Aaliyah Ledger Old Telegram",
+      type: "external" as const,
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([makeSession("visible-thread")])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider()
+
+    threads().registerThreadMetadata(old)
+    threads().setActiveThreadId(old.id)
+
+    await waitFor(() => {
+      expect(threads().activeThreadId()).toBe(old.id)
+      expect(
+        threads()
+          .sessions()
+          .some((session) => session.title === "Aaliyah Ledger Old Telegram")
+      ).toBe(true)
+    })
+  })
+
+  it("posts the selected read token exactly after selected content is acknowledged", async () => {
+    const unread = {
+      ...makeSession("thread-1"),
+      metadata: { provider: "slack" },
+      unread: true,
+      unreadMessages: 2,
+      readToken: "read-token-1",
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([unread])],
+      pageParams: [""],
+    })
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        id: "thread-1",
+        provider: "slack",
+        marked: true,
+        readAt: "2026-09-13T20:00:00.000Z",
+      }),
+    })
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-1")
+
+    await threads().acknowledgeSelectedThreadRead("thread-1")
+
+    expect(threadMocks.fetchWithDittoHeaders).toHaveBeenCalledWith(
+      "/api/v3/users/user-1/chat-sidebar/items/thread-1/read?provider=slack",
+      expect.objectContaining({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ readToken: "read-token-1" }),
+      })
+    )
+    const firstReadCall = threadMocks.fetchWithDittoHeaders.mock.calls[0]
+    if (!firstReadCall) throw new Error("Missing mark-read request")
+    expect((firstReadCall[1] as RequestInit).body).not.toContain("readAt")
+    await waitFor(() => {
+      const session = threads()
+        .sessions()
+        .find((candidate) => candidate.id === "thread-1")
+      expect(session?.unread).toBe(false)
+      expect(session?.unreadMessages).toBe(0)
+    })
+  })
+
+  it("does not acknowledge a token seen only in the background unread lane", async () => {
+    const unread = {
+      ...makeSession("thread-1"),
+      unread: true,
+      unreadMessages: 1,
+      readToken: "unread-only-token",
+    }
+    queryClient.setQueryData(unreadKey(), {
+      pages: [sidebarUnreadResponse([unread])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-1")
+
+    await threads().acknowledgeSelectedThreadRead("thread-1")
+
+    expect(threadMocks.fetchWithDittoHeaders).not.toHaveBeenCalled()
+  })
+
+  it("acknowledges Main when the visible selected session is implicit", async () => {
+    const main = {
+      ...makeSession("main"),
+      title: "Main Agent",
+      unread: true,
+      unreadMessages: 1,
+      readToken: "main-read-token",
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([main])],
+      pageParams: [""],
+    })
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        id: "main",
+        provider: "ditto",
+        marked: true,
+        readAt: "2026-09-13T20:00:00.000Z",
+      }),
+    })
+    const threads = renderThreadProvider()
+
+    await threads().acknowledgeSelectedThreadRead("main")
+
+    expect(threadMocks.fetchWithDittoHeaders).toHaveBeenCalledWith(
+      "/api/v3/users/user-1/chat-sidebar/items/main/read",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ readToken: "main-read-token" }),
+      })
+    )
+    await waitFor(() =>
+      expect(threads().selectedReadState()?.unread).toBe(false)
+    )
+  })
+
+  it("updates selected read state when metadata arrives after the body", async () => {
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("late-thread")
+
+    expect(threads().selectedReadState()).toBeNull()
+
+    threads().registerThreadMetadata({
+      ...makeSession("late-thread"),
+      unread: true,
+      unreadMessages: 1,
+      readToken: "late-read-token",
+    })
+
+    await waitFor(() =>
+      expect(threads().selectedReadState()).toEqual({
+        sessionId: "late-thread",
+        readToken: "late-read-token",
+        unread: true,
+        unreadMessages: 1,
+      })
+    )
+  })
+
+  it("preserves unread when newer activity changes the selected read token before mark completes", async () => {
+    const unread = {
+      ...makeSession("thread-1"),
+      unread: true,
+      unreadMessages: 1,
+      readToken: "old-token",
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([unread])],
+      pageParams: [""],
+    })
+    let resolveResponse!: (value: unknown) => void
+    threadMocks.fetchWithDittoHeaders.mockReturnValue(
+      new Promise((resolve) => {
+        resolveResponse = resolve
+      })
+    )
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-1")
+    const mark = threads().acknowledgeSelectedThreadRead("thread-1")
+
+    queryClient.setQueryData(recentKey(), {
+      pages: [
+        sidebarListResponse([
+          { ...unread, unreadMessages: 2, readToken: "new-token" },
+        ]),
+      ],
+      pageParams: [""],
+    })
+    await waitFor(() =>
+      expect(
+        threads()
+          .sessions()
+          .find((candidate) => candidate.id === "thread-1")?.readToken
+      ).toBe("new-token")
+    )
+    resolveResponse({
+      ok: true,
+      json: async () => ({
+        id: "thread-1",
+        provider: "",
+        marked: true,
+        readAt: "2026-09-13T20:00:00.000Z",
+      }),
+    })
+    await mark
+
+    const session = threads()
+      .sessions()
+      .find((candidate) => candidate.id === "thread-1")
+    expect(session?.unread).toBe(true)
+    expect(session?.unreadMessages).toBe(2)
+    expect(session?.readToken).toBe("new-token")
+  })
+
+  it("applies the authoritative mark-read item instead of blindly clearing unread", async () => {
+    const unread = {
+      ...makeSession("thread-1"),
+      unread: true,
+      unreadMessages: 1,
+      readToken: "old-token",
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([unread])],
+      pageParams: [""],
+    })
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        id: "thread-1",
+        provider: "ditto",
+        marked: true,
+        readAt: "2026-09-13T20:00:00.000Z",
+        unreadMessages: 4,
+        item: {
+          id: "thread-1",
+          kgID: "",
+          type: "chat",
+          title: "Work",
+          status: "active",
+          pinned: false,
+          metadata: null,
+          createdAt: "2026-07-03T00:00:00.000Z",
+          updatedAt: "2026-07-03T00:01:00.000Z",
+          unread: true,
+          unreadMessages: 4,
+          readToken: "new-server-token",
+        },
+      }),
+    })
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-1")
+
+    await threads().acknowledgeSelectedThreadRead("thread-1")
+
+    const session = threads()
+      .sessions()
+      .find((candidate) => candidate.id === "thread-1")
+    expect(session?.unread).toBe(true)
+    expect(session?.unreadMessages).toBe(4)
+    expect(session?.readToken).toBe("new-server-token")
+  })
+
+  it("does not apply a stale authoritative item after cached token advances", async () => {
+    const unread = {
+      ...makeSession("thread-1"),
+      unread: true,
+      unreadMessages: 1,
+      readToken: "old-token",
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([unread])],
+      pageParams: [""],
+    })
+    let resolveResponse!: (value: unknown) => void
+    threadMocks.fetchWithDittoHeaders.mockReturnValue(
+      new Promise((resolve) => {
+        resolveResponse = resolve
+      })
+    )
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-1")
+    const mark = threads().acknowledgeSelectedThreadRead(
+      "thread-1",
+      "old-token"
+    )
+
+    queryClient.setQueryData(recentKey(), {
+      pages: [
+        sidebarListResponse([
+          { ...unread, unreadMessages: 3, readToken: "new-token" },
+        ]),
+      ],
+      pageParams: [""],
+    })
+    await waitFor(() =>
+      expect(
+        threads()
+          .sessions()
+          .find((candidate) => candidate.id === "thread-1")?.readToken
+      ).toBe("new-token")
+    )
+    resolveResponse({
+      ok: true,
+      json: async () => ({
+        id: "thread-1",
+        provider: "ditto",
+        marked: true,
+        readAt: "2026-09-13T20:00:00.000Z",
+        item: {
+          id: "thread-1",
+          kgID: "",
+          type: "chat",
+          title: "Stale server item",
+          status: "active",
+          pinned: false,
+          metadata: null,
+          createdAt: "2026-07-03T00:00:00.000Z",
+          updatedAt: "2026-07-03T00:01:00.000Z",
+          unread: false,
+          unreadMessages: 0,
+          readToken: "old-token",
+        },
+      }),
+    })
+    await mark
+
+    const session = threads()
+      .sessions()
+      .find((candidate) => candidate.id === "thread-1")
+    expect(session?.title).toBe("Work")
+    expect(session?.unread).toBe(true)
+    expect(session?.unreadMessages).toBe(3)
+    expect(session?.readToken).toBe("new-token")
+  })
+
+  it("leaves unread intact when selected mark-read fails", async () => {
+    const unread = {
+      ...makeSession("thread-1"),
+      unread: true,
+      unreadMessages: 1,
+      readToken: "read-token-1",
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([unread])],
+      pageParams: [""],
+    })
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: false,
+      json: async () => ({}),
+    })
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-1")
+
+    await expect(
+      threads().acknowledgeSelectedThreadRead("thread-1")
+    ).rejects.toThrow("Failed to mark thread read")
+
+    const session = threads()
+      .sessions()
+      .find((candidate) => candidate.id === "thread-1")
+    expect(session?.unread).toBe(true)
+    expect(session?.unreadMessages).toBe(1)
+  })
+
+  it("does not let an old graph mark-read response update the current scope cache", async () => {
+    const unread = {
+      ...makeSession("thread-1"),
+      unread: true,
+      unreadMessages: 1,
+      readToken: "read-token-1",
+    }
+    threadMocks.activeKgID.mockReturnValue("org-a")
+    queryClient.setQueryData(recentKey("org-a"), {
+      pages: [sidebarListResponse([unread])],
+      pageParams: [""],
+    })
+    let resolveResponse!: (value: unknown) => void
+    threadMocks.fetchWithDittoHeaders.mockReturnValue(
+      new Promise((resolve) => {
+        resolveResponse = resolve
+      })
+    )
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-1")
+    const mark = threads().acknowledgeSelectedThreadRead("thread-1")
+
+    threadMocks.activeKgID.mockReturnValue("org-b")
+    queryClient.setQueryData(recentKey("org-b"), {
+      pages: [sidebarListResponse([{ ...unread, readToken: "org-b-token" }])],
+      pageParams: [""],
+    })
+    resolveResponse({
+      ok: true,
+      json: async () => ({
+        id: "thread-1",
+        provider: "",
+        marked: true,
+        readAt: "2026-09-13T20:00:00.000Z",
+      }),
+    })
+    await mark
+
+    const current = queryClient.getQueryData<{
+      pages: ReturnType<typeof sidebarListResponse>[]
+    }>(recentKey("org-b"))
+    expect(current?.pages[0]?.items[0]?.unread).toBe(true)
+    expect(current?.pages[0]?.items[0]?.readToken).toBe("org-b-token")
+  })
+
+  it("debounces search and does not restart exhausted search lanes", async () => {
+    const seenUrls: string[] = []
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        seenUrls.push(url)
+        if (url.includes("pinnedCursor=pinned-final")) {
+          return sidebarListResponse([], "", {
+            pinnedNextCursor: "",
+            agentNextCursor: "",
+          })
+        }
+        if (url.includes("cursor=recent-next")) {
+          return sidebarListResponse([], "", {
+            pinnedNextCursor: "pinned-final",
+            agentNextCursor: "",
+          })
+        }
+        return sidebarListResponse([], "recent-next", {
+          pinnedNextCursor: "pinned-next",
+          agentNextCursor: "agent-next",
+        })
+      }
+    )
+    const [query, setQuery] = createSignal("")
+    let search!: ReturnType<typeof useThreadSearch>
+    const Harness = () => {
+      search = useThreadSearch(query)
+      return null
+    }
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+
+    setQuery("Aaliyah")
+    expect(seenUrls).toHaveLength(0)
+    await new Promise((resolve) => setTimeout(resolve, 280))
+
+    await waitFor(() => expect(search.hasNextPage()).toBe(true))
+    await search.fetchNextPage()
+    await waitFor(() => expect(search.hasNextPage()).toBe(true))
+    await search.fetchNextPage()
+
+    expect(
+      seenUrls.some(
+        (url) =>
+          url.includes("cursor=recent-next") &&
+          url.includes("pinnedCursor=pinned-next") &&
+          url.includes("agentCursor=agent-next")
+      )
+    ).toBe(true)
+    const finalPage = seenUrls.find((url) =>
+      url.includes("pinnedCursor=pinned-final")
+    )
+    expect(finalPage).toBeDefined()
+    const finalParams = new URL(finalPage!, "https://x.test").searchParams
+    // Finished recent and agent lanes are neither restarted at full size nor
+    // re-cursored: recent shrinks to one row, and the agent cursor is gone.
+    expect(finalParams.get("cursor")).toBeNull()
+    expect(finalParams.get("agentCursor")).toBeNull()
+    expect(finalParams.get("limit")).toBe("1")
+    expect(finalParams.get("pinnedLimit")).toBe("10")
+  })
+
+  it("still pages standalone agent search results when thread lanes are exhausted", async () => {
+    const seenUrls: string[] = []
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (urlFactory: unknown) => {
+        const url =
+          typeof urlFactory === "function"
+            ? String(urlFactory())
+            : String(urlFactory)
+        seenUrls.push(url)
+        return sidebarListResponse([], "", {
+          agentNextCursor: url.includes("agentCursor=agent-next")
+            ? ""
+            : "agent-next",
+        })
+      }
+    )
+    const [query, setQuery] = createSignal("")
+    let search!: ReturnType<typeof useThreadSearch>
+    const Harness = () => {
+      search = useThreadSearch(query)
+      return null
+    }
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+
+    setQuery("agent")
+    await new Promise((resolve) => setTimeout(resolve, 280))
+
+    await waitFor(() => expect(search.hasNextPage()).toBe(true))
+    await search.fetchNextPage()
+    await waitFor(() => expect(search.hasNextPage()).toBe(false))
+
+    const agentPage = seenUrls.find((url) =>
+      url.includes("agentCursor=agent-next")
+    )
+    expect(agentPage).toBeDefined()
+    const params = new URL(agentPage!, "https://x.test").searchParams
+    expect(params.get("cursor")).toBeNull()
+    expect(params.get("pinnedCursor")).toBeNull()
+    expect(params.get("limit")).toBe("1")
+    expect(params.get("pinnedLimit")).toBe("1")
+    expect(params.get("agentLimit")).toBeNull()
+  })
+
+  it("scopes agent mutations to the active company graph", async () => {
+    const graphKgID = "app_omniaura-b6ea13_owner-1"
+    threadMocks.activeKgID.mockReturnValue(graphKgID)
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => makeSession("thread-1"),
+    })
+    const threads = renderThreadProvider()
+
+    await threads().createThread({ title: "Marketing" })
+    await threads().updateThread("thread-1", { title: "Growth" })
+    await threads().deleteThread("thread-1")
+
+    const expectedBase = "/api/v3/users/user-1/sessions"
+    expect(threadMocks.fetchWithDittoHeaders).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining(`${expectedBase}?kg=${graphKgID}`),
+      expect.objectContaining({ method: "POST" })
+    )
+    expect(threadMocks.fetchWithDittoHeaders).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining(`${expectedBase}/thread-1?kg=${graphKgID}`),
+      expect.objectContaining({ method: "PATCH" })
+    )
+    expect(threadMocks.fetchWithDittoHeaders).toHaveBeenNthCalledWith(
+      3,
+      expect.stringContaining(`${expectedBase}/thread-1?kg=${graphKgID}`),
+      expect.objectContaining({ method: "DELETE" })
+    )
+  })
+
   it("performs no Personal Main reads or writes for an unresolved alias", async () => {
     threadMocks.activeKgID.mockReturnValue(undefined)
     const threads = renderThreadProvider()
@@ -356,112 +1587,5 @@ describe("ThreadProvider", () => {
       threads().createThread({ title: "Must not leak" })
     ).rejects.toThrow("Workspace scope is not resolved")
     expect(threadMocks.fetchWithDittoHeaders).not.toHaveBeenCalled()
-  })
-
-  it("baselines existing threads, surfaces later activity, and clears it on read", async () => {
-    const initial = makeSession("thread-1")
-    threadMocks.fetchDittoAPIOrThrow.mockResolvedValueOnce({
-      items: [initial],
-      nextCursor: "",
-    })
-    const threads = renderThreadProvider()
-
-    await waitFor(() => expect(threads().sessions()).toHaveLength(1))
-    expect(threads().isThreadUnread(initial)).toBe(false)
-
-    const updated = {
-      ...initial,
-      updatedAt: "2026-07-03T00:05:00.000Z",
-    }
-    queryClient.setQueryData(["sessions", "", "user-1"], {
-      pages: [{ items: [updated], nextCursor: "" }],
-      pageParams: [""],
-    })
-
-    await waitFor(() => {
-      expect(threads().isThreadUnread(updated)).toBe(true)
-      expect(threads().unreadCount()).toBe(1)
-    })
-
-    threads().markThreadRead(updated.id, updated.updatedAt)
-    expect(threads().isThreadUnread(updated)).toBe(false)
-    expect(loadThreadReadState("user-1", "")?.readThrough[updated.id]).toBe(
-      updated.updatedAt
-    )
-
-    threads().touchSession(updated.id)
-    expect(threads().isThreadUnread(threads().sessions()[0])).toBe(false)
-  })
-
-  it("repairs bulk-maintenance timestamps but keeps one-off activity unread", async () => {
-    const initial = [
-      makeSession("gaming"),
-      makeSession("cooking"),
-      makeSession("legal"),
-      makeSession("research"),
-    ]
-    threadMocks.fetchDittoAPIOrThrow.mockResolvedValueOnce({
-      items: initial,
-      nextCursor: "",
-    })
-    const threads = renderThreadProvider()
-
-    await waitFor(() => expect(threads().sessions()).toHaveLength(4))
-
-    const maintenanceAt = "2026-09-05T03:17:23.303055+02:00"
-    const refreshed = initial.map((item, index) => ({
-      ...item,
-      updatedAt: index < 3 ? maintenanceAt : "2026-09-05T04:09:02.387034+02:00",
-    }))
-    queryClient.setQueryData(["sessions", "", "user-1"], {
-      pages: [{ items: refreshed, nextCursor: "" }],
-      pageParams: [""],
-    })
-
-    await waitFor(() => {
-      expect(threads().isThreadUnread(refreshed[0])).toBe(false)
-      expect(threads().isThreadUnread(refreshed[1])).toBe(false)
-      expect(threads().isThreadUnread(refreshed[2])).toBe(false)
-      expect(threads().isThreadUnread(refreshed[3])).toBe(true)
-      expect(threads().unreadCount()).toBe(1)
-    })
-    expect(loadThreadReadState("user-1", "")?.readThrough.gaming).toBe(
-      maintenanceAt
-    )
-  })
-
-  it("uses server message receipts for connector threads and writes read state", async () => {
-    const connector: Session = {
-      ...makeSession("external:slack:C123"),
-      type: "external",
-      metadata: { provider: "slack" },
-    }
-    threadMocks.connectorReadStates = [
-      { sessionId: connector.id, provider: "slack", unreadCount: 3 },
-    ]
-    threadMocks.fetchDittoAPIOrThrow.mockResolvedValueOnce({
-      items: [connector],
-      nextCursor: "",
-    })
-    threadMocks.fetchDittoAPI.mockImplementationOnce(async () => {
-      threadMocks.connectorReadStates[0].unreadCount = 0
-      return {
-        ok: {
-          sessionId: connector.id,
-          provider: "slack",
-          unreadCount: 0,
-          nativeSupported: true,
-          providerSynced: true,
-        },
-      }
-    })
-    const threads = renderThreadProvider()
-
-    await waitFor(() => expect(threads().sessions()).toHaveLength(1))
-    expect(threads().isThreadUnread(connector)).toBe(true)
-
-    threads().markThreadRead(connector.id, connector.updatedAt)
-    expect(threads().isThreadUnread(connector)).toBe(false)
-    await waitFor(() => expect(threadMocks.fetchDittoAPI).toHaveBeenCalled())
   })
 })

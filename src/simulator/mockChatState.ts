@@ -1,3 +1,4 @@
+import type { ChatAgent } from "@/api/chatAgents"
 import type { PromptV2Content } from "@/api/LLM"
 import type { Session } from "@/api/sessions"
 import type { ContentV2, Memory } from "@/types/memory"
@@ -746,6 +747,55 @@ export const simulatorSessions: Session[] = [
     })
   ),
 ]
+
+/**
+ * The chat_agents rows behind the agent hierarchy fixtures, matching the
+ * /api/v5/chat-agents mock in mockFetchDittoAPI.ts. Research and Ops own
+ * sessions above. Scratch is standalone: no session names it, so — as on the
+ * backend — the sidebar never attaches it to a row and it is reachable only
+ * through server search.
+ */
+export const simulatorChatAgentRows: ReadonlyArray<
+  Pick<ChatAgent, "id" | "kind" | "name" | "mainThreadId" | "pinned">
+> = [
+  {
+    id: "sim-chat-agent",
+    kind: "chat",
+    name: "Research agent",
+    mainThreadId: "sim-agent-research-main",
+    pinned: false,
+  },
+  {
+    id: "sim-chat-agent-ops",
+    kind: "chat",
+    name: "Ops agent",
+    mainThreadId: "sim-agent-ops-main",
+    pinned: true,
+  },
+  {
+    id: "sim-chat-agent-empty",
+    kind: "chat",
+    name: "Scratch agent",
+    mainThreadId: "sim-agent-empty-main",
+    pinned: false,
+  },
+]
+
+/**
+ * The agent id the backend stores for a fixture session. Most fixtures predate
+ * agents and omit `agentId`, so this fills it the way the agents backfill did:
+ * an external (connector, MCP, endpoint) thread is its own agent, an endpoint
+ * session belongs to its endpoint, and `main` is the Main Agent's thread. A
+ * plain chat that never had an agent — the 96 "Sidebar Agent" rows — stays
+ * agent-less and returns "".
+ */
+export function simulatorSessionAgentId(session: Session): string {
+  if (session.agentId) return session.agentId
+  const parent = session.metadata?.inference?.parentThreadId
+  if (parent) return parent
+  if (session.type === "external" || session.id === "main") return session.id
+  return ""
+}
 
 // A Claude Code question and the answers it collected, as an inference trace
 // records them: the questions ride on the tool call, and the whole answer is

@@ -340,6 +340,22 @@ declare global {
 
 const conversationsQueryKey = () => ["conversations", SIMULATOR_USER_ID]
 
+/** The bounded recent sidebar lane: ["sessions", kgID, uid, "recent", ""]. */
+export const isRecentSidebarQueryKey = (key: readonly unknown[]): boolean =>
+  key.length === 5 &&
+  key[0] === "sessions" &&
+  key[2] === SIMULATOR_USER_ID &&
+  key[3] === "recent" &&
+  key[4] === ""
+
+/**
+ * First page of the recent lane only. The pinned (`pinnedLimit=10`), search
+ * (`q=`), counts and unread requests share the chat-sidebar base path and must
+ * keep their own responses during a reset.
+ */
+export const RECENT_CHAT_SIDEBAR_FIRST_PAGE =
+  /^\/api\/v3\/users\/[^/]+\/chat-sidebar\?status=active(?:&kg=[^&]*)?&limit=\d+&pinnedLimit=1$/
+
 export function installSimulatorControls(
   threads: ThreadsContext,
   queryClient: QueryClient
@@ -882,29 +898,29 @@ export function installSimulatorControls(
                       "agentThreads",
                       `/api/v5/agents/${encodeURIComponent(agentId)}/threads`,
                     ]
-                  : [
-                      "sessions",
-                      `/api/v3/users/${encodeURIComponent(SIMULATOR_USER_ID)}/sessions`,
-                    ]
+                  : ["sessions", ""]
       const query = queryClient
         .getQueryCache()
         .getAll()
         .find(
           (candidate) =>
             candidate.queryKey[0] === prefix &&
+            (source !== "sessions" ||
+              isRecentSidebarQueryKey(candidate.queryKey)) &&
             candidate.getObserversCount() > 0
         )
       const cached = query?.state.data && structuredClone(query.state.data)
       const body =
         source === "sessions" && cached
-          ? (cached as { pages: unknown[] }).pages[0]
+          ? (cached as { pages?: unknown[] }).pages?.[0]
           : cached
       if (!query || body === undefined)
         throw new Error(`Cannot reset cold Agents query: ${source}`)
       const matcher =
         source === "sessions"
-          ? /^\/api\/v3\/users\/[^/]+\/sessions(?:\?.*)?$/
+          ? RECENT_CHAT_SIDEBAR_FIRST_PAGE
           : new RegExp(`^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)
+      const settledAt = query.state.dataUpdatedAt
       setSimulatorOverride(matcher, {
         method: "GET",
         status: 200,
@@ -919,6 +935,14 @@ export function installSimulatorControls(
       } finally {
         clearSimulatorOverride(matcher)
       }
+      // A harness check is only meaningful if the reset actually cleared and
+      // refetched the mounted recent lane through the overridden route.
+      if (
+        source === "sessions" &&
+        (query.state.status !== "success" ||
+          query.state.dataUpdatedAt <= settledAt)
+      )
+        throw new Error("Sessions reset did not refetch the recent lane")
     },
     resetArchivedQuery: async (delayMs = 0) => {
       const query = queryClient

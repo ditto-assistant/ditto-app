@@ -9,11 +9,13 @@ import {
   Switch,
 } from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import type { ChatAgent } from "@/api/chatAgents"
 import { isSearchCardSession, type Session } from "@/api/sessions"
+import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
-import { useThreads } from "@/hooks/useThreads"
+import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { msg, type TranslateFn, useT } from "@/i18n"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import {
@@ -49,11 +51,23 @@ export default function V2ThreadList(props: {
   const t = useT()
   const {
     activeThreadId,
+    unreadCount,
+    sidebarCounts,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+    hasPinnedNextPage,
+    fetchNextPinnedPage,
+    isFetchingPinnedNextPage,
+    hasUnreadNextPage,
+    fetchNextUnreadPage,
+    isFetchingUnreadNextPage,
     isError,
     isPending,
     isThreadUnread,
-    markThreadRead,
+    registerThreadMetadata,
     sessions,
+    unreadSessions: sidebarUnreadSessions,
   } = useThreads()
   const surfaces = useSurfaceCoordinator()
   // Which chats have a reply in flight right now (local send or background
@@ -71,6 +85,7 @@ export default function V2ThreadList(props: {
     searchQuery().trim().toLocaleLowerCase()
   )
   const isSearching = createMemo(() => normalizedSearchQuery().length > 0)
+  const serverThreadSearch = useThreadSearch(() => searchQuery())
   const searchShortcutParts = () =>
     shortcutDisplayParts(keyboardShortcut("search-chats"), isMac)
   const directorySessions = createMemo(() =>
@@ -118,21 +133,28 @@ export default function V2ThreadList(props: {
   const connectorTitles = createMemo(() =>
     disambiguateConnectorTitles(externalSessions())
   )
-  const searchableSessions = createMemo(() =>
-    sortSessionsForDirectory(directorySessions(), isThreadUnread)
-  )
   const unreadSessions = createMemo(() =>
     sortSessionsByRecency(
-      searchableSessions().filter((session) => isThreadUnread(session))
+      sidebarUnreadSessions().filter((session) => !isSearchCardSession(session))
     )
   )
   const searchResults = createMemo(() => {
     const query = normalizedSearchQuery()
     if (!query) return []
-    return searchableSessions().filter(
-      (session) =>
-        (filter() === "all" || isThreadUnread(session)) &&
-        sessionSearchText(session).includes(query)
+    const source = [
+      ...serverThreadSearch.sessions(),
+      ...standaloneAgentSessions(
+        serverThreadSearch.sessions(),
+        serverThreadSearch.agents()
+      ),
+    ]
+    return sortSessionsForDirectory(
+      dedupeSessions(source).filter(
+        (session) =>
+          !isSearchCardSession(session) &&
+          (filter() === "all" || isThreadUnread(session))
+      ),
+      isThreadUnread
     )
   })
   // Sessions arrive newest-first, but sort defensively: the collapsed header
@@ -146,14 +168,26 @@ export default function V2ThreadList(props: {
   )
   const [externalOpen, setExternalOpen] = createSignal(loadExternalAgentsOpen())
   const [chatAppsOpen, setChatAppsOpen] = createSignal(loadChatAppsOpen())
-  const connectorThreadCount = createMemo(() =>
-    connectorFolders().reduce(
-      (total, folder) => total + folder.sessions.length,
-      0
+  // The server reports Ditto chats and inference-endpoint threads as providers
+  // too; neither belongs in the Chat apps total.
+  const connectorProviderCounts = () =>
+    sidebarCounts()?.providers.filter((row) =>
+      isConnectorProviderCount(row.provider)
     )
+  const connectorThreadCount = createMemo(
+    () =>
+      connectorProviderCounts()?.reduce((sum, row) => sum + row.total, 0) ??
+      connectorFolders().reduce(
+        (total, folder) => total + folder.sessions.length,
+        0
+      )
   )
   const connectorUnreadCount = createMemo(
     () =>
+      connectorProviderCounts()?.reduce(
+        (sum, row) => sum + (row.unread ?? 0),
+        0
+      ) ??
       externalSessions().filter(
         (session) => session.metadata?.provider && isThreadUnread(session)
       ).length
@@ -170,7 +204,9 @@ export default function V2ThreadList(props: {
     streamingCount(externalAgents())
   )
   const folderUnreadCount = (items: Session[]): number =>
-    items.filter(isThreadUnread).length
+    sidebarCounts()?.providers.find(
+      (row) => row.provider === sidebarProvider(items[0]?.metadata?.provider)
+    )?.unread ?? items.filter(isThreadUnread).length
   const toggleChatApps = (): void => {
     const next = !chatAppsOpen()
     setChatAppsOpen(next)
@@ -197,14 +233,12 @@ export default function V2ThreadList(props: {
   }
 
   const openMain = (): void => {
-    const session = mainSession()
-    if (session) markThreadRead(session.id, session.updatedAt)
     surfaces.openMainAgent()
     props.onNavigate?.()
   }
 
   const openSession = (session: Session): void => {
-    markThreadRead(session.id, session.updatedAt)
+    registerThreadMetadata(session, serverThreadSearch.agents())
     surfaces.openThread(session.id)
     props.onNavigate?.()
   }
@@ -279,9 +313,9 @@ export default function V2ThreadList(props: {
         <button
           type="button"
           aria-label={
-            unreadSessions().length > 0
+            unreadCount() > 0
               ? t(msg("Unread chats, {{count}} unread"), {
-                  count: unreadSessions().length,
+                  count: unreadCount(),
                 })
               : t(msg("Unread chats"))
           }
@@ -289,8 +323,8 @@ export default function V2ThreadList(props: {
           onClick={() => setFilter("unread")}
         >
           {t(msg("Unread"))}
-          <Show when={unreadSessions().length > 0}>
-            <span class="v2-chat-filter-count">{unreadSessions().length}</span>
+          <Show when={unreadCount() > 0}>
+            <span class="v2-chat-filter-count">{unreadCount()}</span>
           </Show>
         </button>
       </div>
@@ -361,6 +395,25 @@ export default function V2ThreadList(props: {
                 </button>
               )}
             </For>
+            <Show when={serverThreadSearch.hasNextPage()}>
+              <button
+                type="button"
+                class="v2-thread-row"
+                disabled={serverThreadSearch.isFetching()}
+                onClick={() => void serverThreadSearch.fetchNextPage()}
+              >
+                <span class="v2-thread-mark" aria-hidden="true">
+                  <V2Icon name="search" />
+                </span>
+                <span>
+                  <strong>
+                    {serverThreadSearch.isFetching()
+                      ? t(msg("Loading more chats…"))
+                      : t(msg("Load more chats"))}
+                  </strong>
+                </span>
+              </button>
+            </Show>
           </Show>
         </section>
       </Show>
@@ -433,6 +486,16 @@ export default function V2ThreadList(props: {
               )}
             </For>
           </Show>
+          <Show when={hasUnreadNextPage()}>
+            <button
+              type="button"
+              class="v2-thread-row"
+              disabled={isFetchingUnreadNextPage()}
+              onClick={() => void fetchNextUnreadPage()}
+            >
+              Load more unread
+            </button>
+          </Show>
         </section>
       </Show>
 
@@ -499,7 +562,13 @@ export default function V2ThreadList(props: {
                           {folder.label}
                         </span>
                         <span class="v2-connector-folder-count">
-                          {folder.sessions.length}
+                          {sidebarCounts()?.providers.find(
+                            (row) =>
+                              row.provider ===
+                              sidebarProvider(
+                                folder.sessions[0]?.metadata?.provider
+                              )
+                          )?.total ?? folder.sessions.length}
                         </span>
                         <Show when={folderUnreadCount(folder.sessions) > 0}>
                           <span class="v2-unread-count">
@@ -698,6 +767,26 @@ export default function V2ThreadList(props: {
           </span>
         </button>
 
+        <Show when={hasPinnedNextPage()}>
+          <button
+            type="button"
+            class="v2-thread-row"
+            disabled={isFetchingPinnedNextPage()}
+            onClick={() => void fetchNextPinnedPage()}
+          >
+            Load more pinned
+          </button>
+        </Show>
+        <Show when={hasNextPage()}>
+          <button
+            type="button"
+            class="v2-thread-row"
+            disabled={isFetchingNextPage()}
+            onClick={() => void fetchNextPage()}
+          >
+            Load more recent
+          </button>
+        </Show>
         <Show when={isPending()}>
           <div class="v2-thread-state" role="status">
             {t(msg("Loading conversations…"))}
@@ -811,28 +900,63 @@ function sortSessionsForDirectory(
   )
 }
 
+const CONNECTOR_PROVIDERS = new Set([
+  "telegram",
+  "whatsapp",
+  "slack",
+  "discord",
+  "googlemessages",
+])
+
+function sidebarProvider(provider: string | undefined): string {
+  return (provider ?? "").trim().toLowerCase().replace(/[ _-]/g, "")
+}
+
+function isConnectorProviderCount(provider: string): boolean {
+  return CONNECTOR_PROVIDERS.has(sidebarProvider(provider))
+}
+
 function sortSessionsByRecency(items: Session[]): Session[] {
   return [...items].sort(
     (a, b) => sessionUpdatedAtTime(b) - sessionUpdatedAtTime(a)
   )
 }
 
+function dedupeSessions(items: readonly Session[]): Session[] {
+  const out: Session[] = []
+  const seen = new Set<string>()
+  for (const item of items) {
+    if (seen.has(item.id)) continue
+    seen.add(item.id)
+    out.push(item)
+  }
+  return out
+}
+
+function standaloneAgentSessions(
+  sessions: readonly Session[],
+  agents: readonly ChatAgent[]
+) {
+  const sessionIds = new Set(sessions.map((session) => session.id))
+  const agentIds = new Set(
+    sessions
+      .map((session) => session.agentId)
+      .filter((id): id is string => Boolean(id))
+  )
+  return agents
+    .filter(
+      (agent) =>
+        agent.status !== "archived" &&
+        agent.status !== "deleted" &&
+        !sessionIds.has(agent.mainThreadId || agent.id) &&
+        !agentIds.has(agent.id)
+    )
+    .map((agent) => synthesizeAgentMainThread(agent))
+}
+
 function sessionUpdatedAtTime(session: Session): number {
   const value = Date.parse(session.updatedAt)
   return Number.isNaN(value) ? 0 : value
-}
-
-function sessionSearchText(session: Session): string {
-  return [
-    session.title,
-    session.metadata?.chat,
-    session.metadata?.connector,
-    session.metadata?.provider,
-    session.metadata?.source,
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLocaleLowerCase()
 }
 
 function formatSearchResultSubtitle(session: Session, t: TranslateFn): string {
