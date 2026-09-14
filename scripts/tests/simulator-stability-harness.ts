@@ -4541,22 +4541,62 @@ async function runV2ConnectorTouchGestures(page: Page) {
       throw new Error("taking a reaction back opened a menu")
     }
 
-    // --- 4. The gesture must not fight scrolling ---------------------------
-    // A tap whose menu has not appeared yet, and then the transcript moves —
-    // a new message, the keyboard, a flick with momentum. Opening the menu
-    // afterwards would put it at coordinates that no longer mean anything.
+    // --- 4. A scroll inside the pending window RE-ANCHORS, it does not eat
+    // the gesture ------------------------------------------------------------
+    // The menu is deferred, and `scrollToBottom()` runs on every inbound
+    // message while the reader is pinned — the normal state of an active chat.
+    // Cancelling there made the primary gesture silently do nothing, so the
+    // menu now follows its row instead. Asserting the scroll DELTA is what
+    // makes this step falsifiable: a synthetic `scroll` event on a container
+    // that never moved would pass against any implementation.
     const scroller = page.locator(".v2-connector-chat-scroll")
     const scrollBefore = await scroller.evaluate((el) => el.scrollTop)
+    const rowTopBefore = (await row.boundingBox())?.y ?? 0
+    // THIS tap's own anchor. The step-1 menu is a different tap at a different
+    // position, and using its box as the baseline measured nothing but the
+    // distance between two unrelated anchors.
+    const tapBox = await bubble.boundingBox()
+    if (!tapBox) throw new Error("the bubble has no box before the scroll tap")
+    const tapAnchorY = tapBox.y + tapBox.height / 2
     await bubble.tap()
     await scroller.evaluate((el) => {
       el.scrollTop = Math.max(0, el.scrollTop - 240)
-      el.dispatchEvent(new Event("scroll", { bubbles: true }))
     })
-    await page.waitForTimeout(700)
-    if (await menu.isVisible().catch(() => false)) {
-      throw new Error("a menu opened over a scroll the reader started")
-    }
     const scrollAfter = await scroller.evaluate((el) => el.scrollTop)
+    if (scrollBefore === scrollAfter) {
+      throw new Error(
+        `the transcript did not actually scroll (${scrollBefore} -> ${scrollAfter}),` +
+          " so this step proves nothing about the pending-tap guard"
+      )
+    }
+    await menu.waitFor({ state: "visible", timeout: 5_000 })
+    const rowTopAfter = (await row.boundingBox())?.y ?? 0
+    const menuAfterScroll = await menu.boundingBox()
+    if (!menuAfterScroll) throw new Error("re-anchored menu has no box")
+    const rowShift = rowTopAfter - rowTopBefore
+    if (Math.abs(rowShift) < 1) {
+      throw new Error(
+        `the row did not move (${rowShift}px), so re-anchoring is untested here`
+      )
+    }
+    // The menu follows its row: it opens at this tap's anchor, shifted by
+    // however far the row travelled while the menu was still pending.
+    const expectedMenuY = tapAnchorY + rowShift
+    const menuDrift = Math.abs(menuAfterScroll.y - expectedMenuY)
+    if (menuDrift > 24) {
+      throw new Error(
+        `the menu did not follow its row: drifted ${Math.round(menuDrift)}px.` +
+          ` tapAnchorY=${Math.round(tapAnchorY)}` +
+          ` rowTop ${Math.round(rowTopBefore)}->${Math.round(rowTopAfter)}` +
+          ` (shift ${Math.round(rowShift)})` +
+          ` expectedMenuY=${Math.round(expectedMenuY)}` +
+          ` actualMenuY=${Math.round(menuAfterScroll.y)}` +
+          ` — an actual near tapAnchorY means the re-anchor never applied,` +
+          ` an actual near expectedMenuY with large drift means this baseline` +
+          ` is still wrong`
+      )
+    }
+    await page.keyboard.press("Escape")
     const finalProbe = await readProbe()
 
     return {
@@ -4569,6 +4609,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
       menuReactionTarget: reactionTarget,
       menuBox,
       scrolledWhileTapping: scrollBefore !== scrollAfter,
+      menuReanchorDriftPx: Math.round(menuDrift),
       // Every tap landed on the row it aimed at, and the gaps between them
       // stayed inside the double-tap window: the two things that make the
       // assertions above mean what they say.

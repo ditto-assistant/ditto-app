@@ -223,6 +223,22 @@ function noteGesture(entry: string): void {
  */
 const QUICK_REACTION_CLICK_SHIELD_MS = 500
 
+/** How far a click may sit from the tap before it is a different gesture. */
+const CLICK_SHIELD_RADIUS_PX = 32
+
+/**
+ * One pending tap and one open menu across the whole transcript.
+ *
+ * Each row owns its own recognizer, and nothing else arbitrates between them:
+ * tapping message A and then message B inside the double-tap window opened
+ * BOTH deferred menus, each stealing focus in turn, with the stale one acting
+ * on a message the reader has already moved past. These two module-level
+ * handles are the arbitration — a row claims them as it arms a tap or opens a
+ * menu, and releases them on cleanup.
+ */
+let activePendingTapAbort: (() => void) | null = null
+let activeMenuDismiss: (() => void) | null = null
+
 /** Gap kept between a floating menu and every edge of the usable viewport. */
 const MENU_EDGE_GAP_PX = 8
 
@@ -254,8 +270,8 @@ function connectorMenuViewport(): {
   bottom: number
 } {
   const visual = typeof window === "undefined" ? null : window.visualViewport
-  const width = visual?.width ?? window.innerWidth
-  const height = visual?.height ?? window.innerHeight
+  const width = visual?.width ?? globalThis.innerWidth ?? 0
+  const height = visual?.height ?? globalThis.innerHeight ?? 0
   const offsetLeft = visual?.offsetLeft ?? 0
   const offsetTop = visual?.offsetTop ?? 0
   return {
@@ -1180,12 +1196,25 @@ const PlatformMessageRow: Component<{
     x: number
     y: number
   }>()
+  /**
+   * Stable identity, because the cross-row arbiter compares against it. An
+   * inline closure would be a different function every render and could never
+   * match, so a row would close its own menu.
+   */
+  const closeContext = (): void => {
+    setContextPoint(undefined)
+    if (activeMenuDismiss === closeContext) activeMenuDismiss = null
+  }
+  /** The one finger this row is following; other pointers are ignored. */
+  let activePointerId: number | null = null
   /** Brief pop on the bubble after a double-tap reaction, Telegram-style. */
   const [quickReacted, setQuickReacted] = createSignal(false)
   let row: HTMLDivElement | undefined = undefined
   let quickReactedTimer: number | undefined
   /** Until when this row ignores the touch's own compatibility click. */
   let swallowClicksUntil = 0
+  /** Where that touch landed, so an unrelated click is not swallowed too. */
+  let swallowClicksNear: { x: number; y: number } | null = null
 
   /**
    * Swallows the compatibility click a touch emits after a quick reaction.
@@ -1196,12 +1225,26 @@ const PlatformMessageRow: Component<{
    * simulator before this existed: one double tap served `["👍", ""]` and left
    * no pill at all.
    *
-   * Capture phase on the row, so it never reaches the pill's own handler, and
-   * time-boxed so nothing else is affected — a mouse click never arms it.
+   * Correlated by POSITION as well as time: where a browser suppresses the
+   * compatibility click itself, a time-only shield stays armed and eats the
+   * next deliberate tap in this row instead — a link, the reply quote, the new
+   * pill — with no visible cause.
    */
   const swallowCompatibilityClick = (event: Event): void => {
     if (Date.now() > swallowClicksUntil) return
+    const near = swallowClicksNear
+    const pointer = event as Partial<MouseEvent>
+    if (
+      near &&
+      typeof pointer.clientX === "number" &&
+      typeof pointer.clientY === "number" &&
+      Math.hypot(pointer.clientX - near.x, pointer.clientY - near.y) >
+        CLICK_SHIELD_RADIUS_PX
+    ) {
+      return
+    }
     swallowClicksUntil = 0
+    swallowClicksNear = null
     noteGesture(
       `click-swallowed target=${(event.target as Element)?.className ?? "?"}`
     )
@@ -1233,6 +1276,13 @@ const PlatformMessageRow: Component<{
 
   const openContextAt = (point: { x: number; y: number }): void => {
     if (!rowIsActionable()) return
+    // One menu at a time across the transcript: a menu still open on another
+    // row is acting on a message the reader has moved past, and both would
+    // fight over focus.
+    if (activeMenuDismiss && activeMenuDismiss !== closeContext) {
+      activeMenuDismiss()
+    }
+    activeMenuDismiss = closeContext
     noteGesture("menu-open")
     setContextPoint(point)
     triggerGestureHaptic("menu-open")
@@ -1309,50 +1359,47 @@ const PlatformMessageRow: Component<{
    */
   const recognizer = createConnectorTapRecognizer({
     onMenu: (point) => {
-      detachScrollCancel()
-      openContextAt(point)
+      releasePendingClaim()
+      // Re-anchor rather than cancel. The menu is deferred by the double-tap
+      // window, and in that gap the transcript can move — `scrollToBottom()`
+      // runs on every inbound message while the reader is pinned, which is the
+      // normal state of an active chat. Cancelling there made the primary
+      // gesture do nothing at all, with no feedback and nothing to retry
+      // against; following the row keeps the menu on the message the finger
+      // actually touched.
+      const nowTop = row?.getBoundingClientRect().top
+      const shift =
+        typeof nowTop === "number" && pendingAnchorTop !== null
+          ? nowTop - pendingAnchorTop
+          : 0
+      openContextAt({ x: point.x, y: point.y + shift })
     },
     onQuickReaction: () => {
-      detachScrollCancel()
+      releasePendingClaim()
       quickReact()
     },
   })
 
-  /**
-   * A tap whose menu has not opened yet does not survive the transcript moving
-   * under it.
-   *
-   * The menu is deferred by the double-tap window, and in that gap a new
-   * message can arrive, the keyboard can open, or a flick can carry on with
-   * momentum. Opening the menu afterwards would place it at coordinates that
-   * no longer point at the message the user touched. `pointermove` already
-   * cancels a drag; this covers the scrolls that produce no further pointer
-   * events on this row.
-   *
-   * The listener exists ONLY while a tap is pending — a document listener per
-   * message row, times a long transcript, is exactly the kind of idle work
-   * this surface has had to remove before.
-   */
-  let scrollCancelAttached = false
-  const cancelOnScroll = (): void => {
-    recognizer.abort()
-    detachScrollCancel()
-  }
-  const attachScrollCancel = (): void => {
-    if (scrollCancelAttached) return
-    scrollCancelAttached = true
-    document.addEventListener("scroll", cancelOnScroll, {
-      capture: true,
-      passive: true,
-    })
-  }
-  function detachScrollCancel(): void {
-    if (!scrollCancelAttached) return
-    scrollCancelAttached = false
-    document.removeEventListener("scroll", cancelOnScroll, { capture: true })
+  /** The row's position when the tap landed, for the re-anchor above. */
+  let pendingAnchorTop: number | null = null
+
+  const releasePendingClaim = (): void => {
+    // Deliberately does NOT clear `pendingAnchorTop`: `onMenu` releases the
+    // claim first and reads the anchor immediately after, so clearing it here
+    // nulled the value one line before it was read and the re-anchor silently
+    // became a no-op — measured as a menu opening at exactly the stale tap
+    // point while its row had moved 240px. The anchor is rewritten every time
+    // a tap arms, and is only ever read for the tap it belongs to.
+    if (activePendingTapAbort === abortTaps) activePendingTapAbort = null
   }
 
-  /** The recognizer plus the pending-tap scroll guard, as one handle. */
+  const abortTaps = (reason = "unknown"): void => {
+    if (recognizer.isPending()) noteGesture(`abort reason=${reason}`)
+    recognizer.abort()
+    releasePendingClaim()
+  }
+
+  /** The recognizer plus the single-pending-tap claim, as one handle. */
   const taps = {
     down: (point: ConnectorTapPoint) => recognizer.down(point),
     move: (point: ConnectorTapPoint) => {
@@ -1362,8 +1409,8 @@ const PlatformMessageRow: Component<{
         noteGesture(
           `move-cancelled x=${Math.round(point.x)} y=${Math.round(point.y)}`
         )
+        releasePendingClaim()
       }
-      if (!recognizer.isPending()) detachScrollCancel()
     },
     up: (point: ConnectorTapPoint) => {
       const pendingBefore = recognizer.isPending()
@@ -1372,14 +1419,19 @@ const PlatformMessageRow: Component<{
       noteGesture(
         `up at=${Math.round(point.at)} x=${Math.round(point.x)} y=${Math.round(point.y)} pendingBefore=${pendingBefore} pendingAfter=${pendingAfter}`
       )
-      if (pendingAfter) attachScrollCancel()
-      else detachScrollCancel()
+      if (pendingAfter) {
+        // Only one row may hold a deferred menu at a time.
+        if (activePendingTapAbort && activePendingTapAbort !== abortTaps) {
+          activePendingTapAbort()
+        }
+        activePendingTapAbort = abortTaps
+        pendingAnchorTop = row?.getBoundingClientRect().top ?? null
+        swallowClicksNear = { x: point.x, y: point.y }
+      } else {
+        releasePendingClaim()
+      }
     },
-    abort: (reason = "unknown") => {
-      if (recognizer.isPending()) noteGesture(`abort reason=${reason}`)
-      recognizer.abort()
-      detachScrollCancel()
-    },
+    abort: abortTaps,
     isPending: () => recognizer.isPending(),
   }
 
@@ -1401,6 +1453,10 @@ const PlatformMessageRow: Component<{
     taps.abort()
     window.clearTimeout(quickReactedTimer)
     row?.removeEventListener("click", swallowCompatibilityClick, true)
+    // A disposed row must not keep the transcript-wide claims, or the next
+    // tap anywhere would be arbitrated against a component that is gone.
+    if (activeMenuDismiss === closeContext) activeMenuDismiss = null
+    activePointerId = null
   })
   return (
     <div
@@ -1422,6 +1478,20 @@ const PlatformMessageRow: Component<{
       onContextMenu={openContext}
       onPointerDown={(event) => {
         if (!isTouchGesture(event)) return
+        // A second finger is not the second tap of a double tap. Without this
+        // the machine takes down/down/up/up from a two-finger touch and fires
+        // the quick reaction on the second release.
+        if (activePointerId !== null && event.pointerId !== activePointerId) {
+          return
+        }
+        // A tap while this row's menu is open must DISMISS it. The same
+        // pointerdown already reaches the menu's own dismiss handler, so
+        // starting a fresh tap here reopened the menu a moment later and made
+        // the user's natural second tap send a reaction.
+        if (contextPoint()) {
+          taps.abort("menu-open")
+          return
+        }
         if (!gestureTargetsBubble(event.target)) {
           noteGesture(
             `down rejected target=${(event.target as Element)?.className ?? "?"}`
@@ -1429,18 +1499,35 @@ const PlatformMessageRow: Component<{
           taps.abort("target")
           return
         }
+        activePointerId = event.pointerId
         noteGesture(`down accepted pending=${taps.isPending()}`)
         taps.down(gesturePoint(event))
       }}
       onPointerMove={(event) => {
         if (!isTouchGesture(event)) return
+        // Strict: no active finger, or a different one, means this event is
+        // not part of the gesture being followed.
+        if (activePointerId === null || event.pointerId !== activePointerId) {
+          return
+        }
         taps.move(gesturePoint(event))
       }}
       onPointerUp={(event) => {
         if (!isTouchGesture(event)) return
+        // Must be `=== null`, not `!== null`: clearing the id on the FIRST
+        // release would otherwise let a second finger's release through, and
+        // it would be classified as the second tap of a double tap — the very
+        // thing the pointer id is here to prevent.
+        if (activePointerId === null || event.pointerId !== activePointerId) {
+          return
+        }
+        activePointerId = null
         taps.up(gesturePoint(event))
       }}
-      onPointerCancel={() => taps.abort("pointercancel")}
+      onPointerCancel={() => {
+        activePointerId = null
+        taps.abort("pointercancel")
+      }}
       onKeyDown={(event) => {
         if (
           event.key === "ContextMenu" ||
@@ -1522,7 +1609,7 @@ const PlatformMessageRow: Component<{
         message={item().message}
         actions={props.actions}
         contextPoint={contextPoint()}
-        onCloseContext={() => setContextPoint(undefined)}
+        onCloseContext={closeContext}
         restoreContextFocus={() => row?.focus()}
       />
     </div>

@@ -2255,16 +2255,17 @@ describe("V2ConnectorChatSurface touch gestures", () => {
   })
 
   /**
-   * The menu is deferred by the double-tap window, and the transcript can move
-   * inside that gap — a message arrives, the keyboard opens, a flick carries
-   * on with momentum. A menu placed afterwards would point at coordinates that
-   * have since moved.
+   * The menu is deferred by the double-tap window, and the transcript moves
+   * inside that gap on every inbound message while the reader is pinned —
+   * `scrollToBottom()` assigns `scrollTop`, which is the normal state of an
+   * active chat. Cancelling the tap there made the primary gesture silently do
+   * nothing, with no feedback and nothing to retry against, so the menu now
+   * FOLLOWS its row instead of being abandoned.
    *
    * The scroll event is dispatched on the scroll CONTAINER and does not
-   * bubble, which is the realistic shape: only a capturing document listener
-   * sees it, so this also proves the guard is registered the way it must be.
+   * bubble, which is the realistic shape.
    */
-  it("abandons a pending menu when the transcript scrolls", async () => {
+  it("keeps a pending menu when the transcript scrolls", async () => {
     mocks.messages = [touchable]
     render(() => <V2ConnectorChatSurface session={session()} />)
 
@@ -2273,7 +2274,61 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     scroller.dispatchEvent(new Event("scroll"))
 
     await afterDoubleTapWindow()
+    expect(screen.getByTestId("message-menu")).toBeTruthy()
+    expect(mocks.threadReact).not.toHaveBeenCalled()
+  })
+
+  /**
+   * Tapping a bubble whose menu is open must DISMISS it. The same pointerdown
+   * reaches the menu's own dismiss handler, so starting a fresh tap here
+   * reopened the menu 260ms later — and the user's natural second tap then
+   * landed inside the double-tap window and sent a reaction to a real chat as
+   * a side effect of trying to close a menu.
+   */
+  it("dismisses an open menu on the next tap, without reacting", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+
+    tap(row, 120, 140)
+    await afterDoubleTapWindow()
+    expect(screen.getByTestId("message-menu")).toBeTruthy()
+
+    tap(row, 120, 140)
+    await afterDoubleTapWindow()
     expect(screen.queryByTestId("message-menu")).toBeNull()
+    expect(mocks.threadReact).not.toHaveBeenCalled()
+  })
+
+  /**
+   * Two fingers are not a double tap. Without a pointer-id guard the machine
+   * takes down/down/up/up from a single two-finger touch — a thumb resting
+   * plus an index finger — and fires the quick reaction on the second release.
+   */
+  it("ignores a second finger instead of reading it as a double tap", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+
+    const send = (type: string, pointerId: number) => {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.assign(event, {
+        pointerType: "touch",
+        clientX: 120,
+        clientY: 140,
+        pointerId,
+      })
+      row.dispatchEvent(event)
+    }
+    send("pointerdown", 1)
+    send("pointerdown", 2)
+    send("pointerup", 1)
+    send("pointerup", 2)
+
+    expect(mocks.threadReact).not.toHaveBeenCalled()
+    await afterDoubleTapWindow()
+    // The first finger is still a legitimate single tap.
+    expect(screen.getByTestId("message-menu")).toBeTruthy()
     expect(mocks.threadReact).not.toHaveBeenCalled()
   })
 })

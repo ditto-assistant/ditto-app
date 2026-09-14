@@ -2022,10 +2022,6 @@ export const simulatorConnectorReactionsFor = (
     emojis: [],
   }
 
-export const resetSimulatorConnectorReactions = (): void => {
-  simulatorConnectorReactionCalls.clear()
-}
-
 /** Finds one message in a simulated thread, with the list it belongs to. */
 const findSimulatorConnectorMessage = (
   sessionId: string,
@@ -2047,11 +2043,11 @@ export const reactToSimulatorConnectorMessage = (
   messageId: string,
   emoji: string
 ): SimulatorConnectorMessage | null => {
-  const found = findSimulatorConnectorMessage(sessionId, messageId)
-  if (!found) return null
-  // Counted here rather than in the route handler: the handler calls this once
-  // per request, and this keeps the count in the same module as the state it
-  // describes.
+  // Counted BEFORE the lookup, and before any early return: this exists to
+  // detect duplicate reaction calls, and the duplicate most worth catching is
+  // a second call fired against a stale or optimistic message id — exactly the
+  // one that misses the lookup. Counting after it reported "exactly 1" while
+  // two calls had been made.
   const calls = simulatorConnectorReactionCalls.get(sessionId) ?? {
     calls: 0,
     lastEmoji: "",
@@ -2065,6 +2061,8 @@ export const reactToSimulatorConnectorMessage = (
     lastEmoji: emoji,
     emojis: [...calls.emojis, emoji].slice(-20),
   })
+  const found = findSimulatorConnectorMessage(sessionId, messageId)
+  if (!found) return null
   const current = found.list[found.index]
   const reactions = [...(current.reactions ?? [])]
   const mineIndex = reactions.findIndex((reaction) => reaction.byMe)
