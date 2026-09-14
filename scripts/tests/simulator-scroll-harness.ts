@@ -1021,7 +1021,9 @@ async function main() {
             if (recentPagesLoaded >= 10) {
               throw new Error("recent sidebar pages never ran out")
             }
-            await loadMoreRecent.click()
+            // The V2 rail renders its sentinels `quiet` (visually hidden but
+            // focusable, #2758), so a visibility-gated click would wait forever.
+            await loadMoreRecent.first().dispatchEvent("click")
             recentPagesLoaded += 1
             await page.waitForFunction(
               () =>
@@ -4037,6 +4039,17 @@ async function main() {
           }
 
           const sidebar = page.getByTestId("agent-sidebar-scroll")
+          // The sidebar initially loads a bounded page. Explicitly page in the
+          // large fixture before exercising the long-list fast-scroll invariant.
+          const loadMore = sidebar.getByRole("button", {
+            name: "Load older chats",
+            exact: true,
+          })
+          for (let pageIndex = 0; pageIndex < 5; pageIndex++) {
+            if (!(await loadMore.isVisible())) break
+            await loadMore.click()
+            await page.waitForTimeout(300)
+          }
           await page.waitForFunction(
             () => {
               const element = document.querySelector<HTMLElement>(

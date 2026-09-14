@@ -189,6 +189,7 @@ vi.mock("@/hooks/useThreads", () => ({
     sidebarCounts: () => threadState.sidebarCounts,
     unreadSessions: () => threadState.unreadSessions,
     hasUnreadNextPage: () => threadState.hasUnreadNextPage,
+    isFetchingUnreadNextPage: () => false,
     fetchNextUnreadPage: vi.fn(),
     sidebarAgents: () => agentsState.agents ?? [],
     registerThreadMetadata: vi.fn(),
@@ -435,7 +436,7 @@ describe("ThreadSidebarContent", () => {
       screen.getByRole("button", { name: "Old unread contact" })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Load more unread" })
+      screen.getByRole("button", { name: "Load older unread chats" })
     ).toBeInTheDocument()
   })
 
@@ -1234,7 +1235,7 @@ describe("ThreadSidebarContent", () => {
       screen.getByRole("button", { name: "Standalone Research" })
     ).toBeInTheDocument()
     fireEvent.click(
-      screen.getByRole("button", { name: "Load more search results" })
+      screen.getByRole("button", { name: "Load older search results" })
     )
     expect(searchState.fetchNextPage).toHaveBeenCalledOnce()
   })
