@@ -267,8 +267,12 @@ const TeleportTabContent: Component = () => {
   )
   // Locked below the teleport tier, or when the server reports no capsule
   // allowance for this plan (capsuleLimit 0; -1 is unlimited).
+  // An API without the teleport routes (targets fails) disables every action
+  // instead of surfacing raw request errors.
+  const unavailable = createMemo(() => targetsQuery.isError)
   const locked = createMemo(
     () =>
+      unavailable() ||
       (userQuery.isSuccess && userTier() < TELEPORT_TIER) ||
       (targetsQuery.isSuccess && targetsQuery.data.capsuleLimit === 0)
   )
@@ -360,7 +364,7 @@ const TeleportTabContent: Component = () => {
           <h2 class="text-lg font-semibold">
             <T>Teleport</T>
           </h2>
-          <Show when={locked()}>
+          <Show when={locked() && !unavailable()}>
             <span class="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-500">
               <Lock class="h-3 w-3" /> {tierName()}
             </span>
@@ -375,7 +379,15 @@ const TeleportTabContent: Component = () => {
             project from your disk safe.
           </T>
         </p>
-        <Show when={locked()}>
+        <Show when={unavailable()}>
+          <p
+            class="text-sm text-muted-foreground"
+            data-testid="teleport-unavailable-notice"
+          >
+            <T>Teleport isn't available on this server yet.</T>
+          </p>
+        </Show>
+        <Show when={locked() && !unavailable()}>
           <p
             class="text-sm text-amber-600 dark:text-amber-400"
             data-testid="teleport-locked-notice"
@@ -389,7 +401,7 @@ const TeleportTabContent: Component = () => {
         </Show>
       </section>
 
-      <Show when={capsulesQuery.isError}>
+      <Show when={capsulesQuery.isError && !unavailable()}>
         <p class="text-sm text-destructive" role="alert">
           {capsulesQuery.error?.message || t(msg("Could not load capsules."))}
         </p>

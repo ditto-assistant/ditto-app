@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   mirrors: [] as unknown[],
   offloadReady: false,
   capsuleLimit: -1,
+  targetsError: false,
   planTier: 3,
   launch: vi.fn(),
   verify: vi.fn(),
@@ -134,6 +135,14 @@ vi.mock("@/lib/useDittoQuery", () => ({
       }
     }
     if (name === "teleportTargets") {
+      if (mocks.targetsError) {
+        return {
+          isSuccess: false,
+          isPending: false,
+          isError: true,
+          data: undefined,
+        }
+      }
       return {
         isSuccess: true,
         isPending: false,
@@ -249,6 +258,7 @@ describe("TeleportTabContent", () => {
     mocks.mirrors = []
     mocks.offloadReady = false
     mocks.capsuleLimit = -1
+    mocks.targetsError = false
     mocks.planTier = 3
     mocks.launch.mockReset()
     mocks.verify.mockReset()
@@ -294,6 +304,17 @@ describe("TeleportTabContent", () => {
     mocks.capsuleLimit = 0
     renderTab()
     expect(screen.getByTestId("teleport-locked-notice")).toBeInTheDocument()
+    expect(screen.getByLabelText("Verify heyditto-stack")).toBeDisabled()
+  })
+
+  it("disables actions with a plain notice when the API has no teleport routes", () => {
+    mocks.capsules = [capsule]
+    mocks.targetsError = true
+    renderTab()
+    expect(
+      screen.getByTestId("teleport-unavailable-notice")
+    ).toBeInTheDocument()
+    expect(screen.queryByTestId("teleport-locked-notice")).toBeNull()
     expect(screen.getByLabelText("Verify heyditto-stack")).toBeDisabled()
   })
 

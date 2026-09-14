@@ -50,6 +50,7 @@ import {
   useTestHippiusStorage,
   useToggleHippiusStorage,
 } from "@/hooks/useHippiusStorage"
+import { useTeleportTargets } from "@/hooks/useTeleport"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 
@@ -142,6 +143,8 @@ const BucketConnectionRow: Component<{
   onToggle: (enabled: boolean) => void
   onDefaultToggle: (defaultSelected: boolean) => void
   onTeleportMirrorToggle: (mirror: boolean) => void
+  /** Only when the API serves teleport; an older server ignores the flag. */
+  teleportMirrorAvailable: boolean
   onEdit: () => void
   onRemove: () => void
 }> = (props) => {
@@ -222,19 +225,21 @@ const BucketConnectionRow: Component<{
             <T>Default for new files</T>
           </span>
         </div>
-        <div class="flex items-center gap-2">
-          <Switch
-            checked={!!props.bucket.teleportMirror}
-            onChange={props.onTeleportMirrorToggle}
-            disabled={cardControlsDisabled()}
-            aria-label={t(msg("Teleport mirror for {{bucket}}"), {
-              bucket: props.bucket.bucket,
-            })}
-          />
-          <span>
-            <T>Teleport mirror</T>
-          </span>
-        </div>
+        <Show when={props.teleportMirrorAvailable}>
+          <div class="flex items-center gap-2">
+            <Switch
+              checked={!!props.bucket.teleportMirror}
+              onChange={props.onTeleportMirrorToggle}
+              disabled={cardControlsDisabled()}
+              aria-label={t(msg("Teleport mirror for {{bucket}}"), {
+                bucket: props.bucket.bucket,
+              })}
+            />
+            <span>
+              <T>Teleport mirror</T>
+            </span>
+          </div>
+        </Show>
         <Show when={props.bucket.providerKind === "s3"}>
           <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide">
             S3
@@ -291,6 +296,7 @@ const StorageTabContent: Component = () => {
   const toggleMutation = useToggleHippiusStorage()
   const deleteMutation = useDeleteHippiusStorage()
   const testMutation = useTestHippiusStorage()
+  const teleportTargetsQuery = useTeleportTargets()
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const [accessKeyID, setAccessKeyID] = createSignal("")
@@ -968,6 +974,9 @@ const StorageTabContent: Component = () => {
                           }
                           onTeleportMirrorToggle={(checked) =>
                             handleTeleportMirrorBucket(item.id, checked)
+                          }
+                          teleportMirrorAvailable={
+                            teleportTargetsQuery.isSuccess
                           }
                           onEdit={() => handleEditBucket(item)}
                           onRemove={() => handleRemoveBucket(item)}
