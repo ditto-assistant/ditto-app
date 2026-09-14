@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { HapticPattern, triggerHaptic, VibrationPatterns } from "./haptics"
+import {
+  HapticPattern,
+  hapticsAvailable,
+  triggerGestureHaptic,
+  triggerHaptic,
+  VibrationPatterns,
+} from "./haptics"
 
 // ============================================================================
 // Tests for haptics.ts
@@ -289,6 +295,150 @@ describe("haptics", () => {
         triggerHaptic(customPattern)
         expect(vibrateMock.mock.calls[0]?.[0]).toBe(customPattern)
       })
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Gesture feedback + the native bridge
+  // --------------------------------------------------------------------------
+
+  describe("triggerGestureHaptic", () => {
+    let vibrateMock: ReturnType<typeof vi.fn>
+
+    const setCapacitor = (value: unknown) => {
+      Object.defineProperty(window, "Capacitor", {
+        value,
+        writable: true,
+        configurable: true,
+      })
+    }
+
+    beforeEach(() => {
+      vibrateMock = vi.fn(() => true)
+      Object.defineProperty(navigator, "vibrate", {
+        value: vibrateMock,
+        writable: true,
+        configurable: true,
+      })
+      setCapacitor(undefined)
+    })
+
+    afterEach(() => {
+      setCapacitor(undefined)
+      vi.restoreAllMocks()
+    })
+
+    it("uses the web vibration pattern when there is no native engine", () => {
+      expect(triggerGestureHaptic("menu-open")).toBe(true)
+      expect(vibrateMock).toHaveBeenCalledWith(HapticPattern.Medium)
+    })
+
+    it("distinguishes a reaction from a menu", () => {
+      triggerGestureHaptic("reaction-added")
+      expect(vibrateMock).toHaveBeenCalledWith(HapticPattern.Light)
+    })
+
+    /**
+     * The iOS case. There is no `navigator.vibrate` inside the WKWebView the
+     * Capacitor shell runs in, so a web-only implementation is silent on the
+     * platform whose haptics people actually notice.
+     */
+    it("prefers the native engine and does not also vibrate", () => {
+      const impact = vi.fn()
+      const selectionChanged = vi.fn()
+      setCapacitor({
+        isNativePlatform: () => true,
+        isPluginAvailable: () => true,
+        Plugins: { Haptics: { impact, selectionChanged } },
+      })
+
+      expect(triggerGestureHaptic("menu-open")).toBe(true)
+      expect(impact).toHaveBeenCalledWith({ style: "MEDIUM" })
+      expect(vibrateMock).not.toHaveBeenCalled()
+
+      triggerGestureHaptic("reaction-removed")
+      expect(selectionChanged).toHaveBeenCalledTimes(1)
+    })
+
+    it("falls back to the web pattern when the native plugin is absent", () => {
+      // A native shell that has not added @capacitor/haptics yet.
+      setCapacitor({
+        isNativePlatform: () => true,
+        isPluginAvailable: () => false,
+        Plugins: {},
+      })
+      triggerGestureHaptic("menu-open")
+      expect(vibrateMock).toHaveBeenCalledWith(HapticPattern.Medium)
+    })
+
+    it("stays silent, and does not throw, where nothing is available", () => {
+      Object.defineProperty(navigator, "vibrate", {
+        value: undefined,
+        writable: true,
+        configurable: true,
+      })
+      expect(() => triggerGestureHaptic("selection")).not.toThrow()
+      expect(triggerGestureHaptic("selection")).toBe(false)
+    })
+
+    /**
+     * `vibrate()` returns false when the request is REFUSED — no motor, or
+     * the sticky-user-activation rule on a page the user has not interacted
+     * with yet. This function is documented as reporting whether anything
+     * actually played, so swallowing that refusal made the very instrument
+     * added to keep haptics claims honest answer a confident true on a device
+     * that stayed silent.
+     */
+    it("reports false when the browser refuses to vibrate", () => {
+      vibrateMock.mockReturnValue(false)
+      expect(triggerGestureHaptic("reaction-added")).toBe(false)
+      expect(vibrateMock).toHaveBeenCalledWith(HapticPattern.Light)
+    })
+
+    it("survives a native bridge that throws", () => {
+      setCapacitor({
+        isNativePlatform: () => true,
+        isPluginAvailable: () => true,
+        Plugins: {
+          Haptics: {
+            impact: () => {
+              throw new Error("no taptic engine")
+            },
+          },
+        },
+      })
+      expect(() => triggerGestureHaptic("menu-open")).not.toThrow()
+      // It still reports honestly that nothing played natively, and the web
+      // channel takes over.
+      expect(vibrateMock).toHaveBeenCalledWith(HapticPattern.Medium)
+    })
+  })
+
+  describe("hapticsAvailable", () => {
+    afterEach(() => {
+      Object.defineProperty(window, "Capacitor", {
+        value: undefined,
+        writable: true,
+        configurable: true,
+      })
+    })
+
+    it("is true when the browser can vibrate", () => {
+      Object.defineProperty(navigator, "vibrate", {
+        value: vi.fn(),
+        writable: true,
+        configurable: true,
+      })
+      expect(hapticsAvailable()).toBe(true)
+    })
+
+    it("is false on a device with no haptic channel at all", () => {
+      Object.defineProperty(navigator, "vibrate", {
+        value: undefined,
+        writable: true,
+        configurable: true,
+      })
+      expect(hapticsAvailable()).toBe(false)
     })
   })
 })
