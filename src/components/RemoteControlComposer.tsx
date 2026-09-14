@@ -332,7 +332,7 @@ export default function RemoteControlComposer(
 
   return (
     <div
-      class="w-full min-w-0 max-w-full border-t border-border bg-background px-3 py-2"
+      class="w-full min-w-0 max-w-full border-t border-border bg-background px-3 py-2 [contain:inline-size]"
       data-testid="remote-control-composer"
       onDragOver={(e) => e.preventDefault()}
       onDrop={onDrop}
