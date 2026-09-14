@@ -4385,6 +4385,23 @@ const handleSimulatorRequest = (
   }
 
   if (
+    method === "POST" &&
+    /^\/api\/v2\/users\/[^/]+\/composio\/apps\/[^/]+\/connections\/[^/]+\/complete$/.test(
+      path
+    )
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        connectedAccountId: "sim-connected-account",
+        status: "active",
+        reused: false,
+      },
+    }
+  }
+
+  if (
     method === "DELETE" &&
     /^\/api\/v2\/users\/[^/]+\/composio\/apps\/[^/]+\/connections\/[^/]+$/.test(
       path

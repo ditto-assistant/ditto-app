@@ -1,3 +1,4 @@
+import { isComposioConnectionPending } from "@/hooks/useComposioConnectionCompletion"
 import ConnectionAccountIdentity from "@/components/apps/ConnectionAccountIdentity"
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import {
@@ -388,10 +389,20 @@ export default function TemplateOnboarding() {
                                           )
                                         }
                                         disabled={
-                                          account.status !== "ACTIVE" || busy()
+                                          account.status !== "ACTIVE" ||
+                                          busy() ||
+                                          isComposioConnectionPending(
+                                            user()?.uid ?? "",
+                                            account.id
+                                          )
                                         }
                                       >
-                                        Use this account
+                                        {isComposioConnectionPending(
+                                          user()?.uid ?? "",
+                                          account.id
+                                        )
+                                          ? "Verifying account…"
+                                          : "Use this account"}
                                       </Button>
                                     </Show>
                                   </div>
