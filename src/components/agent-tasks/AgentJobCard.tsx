@@ -56,7 +56,7 @@ function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
       class={cn(
         "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium tabular-nums",
         remaining() <= 60
-          ? "bg-amber-400/15 text-amber-400"
+          ? "bg-[color-mix(in_oklch,var(--v2-warning,var(--status-warning))_10%,var(--card))] text-[var(--v2-warning,var(--status-warning))]"
           : "bg-muted text-muted-foreground"
       )}
       title={t(msg("Time remaining"))}

@@ -110,7 +110,7 @@ function TimeRemaining(props: { startISO: string; timeoutSeconds: number }) {
       class={cn(
         "flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium tabular-nums",
         remaining() <= 60
-          ? "bg-amber-400/15 text-amber-400"
+          ? "bg-[color-mix(in_oklch,var(--v2-warning,var(--status-warning))_10%,var(--card))] text-[var(--v2-warning,var(--status-warning))]"
           : "bg-muted text-muted-foreground"
       )}
       title={t(msg("Time remaining"))}
@@ -311,7 +311,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               timeoutSeconds={props.job.timeoutSeconds}
             />
             <Show when={!isDocx() && paused()}>
-              <span class="rounded-md bg-sky-400/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-400">
+              <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground">
                 <T>Paused</T>
               </span>
             </Show>
@@ -320,7 +320,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               failure, so a retry is never silent. */}
           <Show when={(props.job.attempt ?? 1) > 1}>
             <span
-              class="flex items-center gap-1 rounded-md bg-blue-400/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-400"
+              class="flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground"
               title={t(
                 msg(
                   "This job was automatically retried after its runner failed to start."
@@ -358,7 +358,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               type="button"
               onClick={handlePauseResume}
               disabled={acting()}
-              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-400/10 px-3 text-[11px] font-medium text-sky-400 transition-colors hover:bg-sky-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-400/10 px-3 text-[11px] font-medium text-foreground transition-colors hover:bg-sky-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <Show when={paused()} fallback={<Pause class="h-3.5 w-3.5" />}>
                 <Play class="h-3.5 w-3.5" />
@@ -382,7 +382,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               type="button"
               onClick={handleDelete}
               disabled={acting()}
-              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-red-400/30 bg-red-400/10 px-3 text-[11px] font-medium text-red-400 transition-colors hover:bg-red-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--v2-danger,var(--status-danger))]/30 bg-[color-mix(in_oklch,var(--v2-danger,var(--status-danger))_10%,var(--card))] px-3 text-[11px] font-medium text-[var(--v2-danger,var(--status-danger))] transition-colors hover:bg-[var(--v2-danger,var(--status-danger))]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <Trash2 class="h-3.5 w-3.5" />
               <T>Delete</T>
@@ -495,17 +495,17 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
 
       {/* Error */}
       <Show when={props.job.errorMessage}>
-        <div class="rounded-xl border border-red-400/20 bg-red-400/5 p-4">
-          <div class="flex items-center gap-2 text-[13px] font-medium text-red-400">
+        <div class="rounded-xl border border-[var(--v2-danger,var(--status-danger))]/30 bg-[var(--v2-danger,var(--status-danger))]/5 p-4">
+          <div class="flex items-center gap-2 text-[13px] font-medium text-[var(--v2-danger,var(--status-danger))]">
             <AlertTriangle class="h-4 w-4" />
             <T>Error</T>
             <Show when={props.job.errorCode}>
-              <span class="rounded bg-red-400/10 px-1.5 py-0.5 text-[10px]">
+              <span class="rounded bg-[color-mix(in_oklch,var(--v2-danger,var(--status-danger))_10%,var(--card))] px-1.5 py-0.5 text-[10px]">
                 {t(errorCodeLabel(props.job.errorCode!))}
               </span>
             </Show>
           </div>
-          <p class="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-red-300/85">
+          <p class="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-foreground">
             {props.job.errorMessage}
           </p>
         </div>

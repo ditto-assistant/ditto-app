@@ -1,30 +1,31 @@
 .ditto-wave-banner {
-  --foreground: oklch(14% 0.004 260);
   position: relative;
   isolation: isolate;
   width: 100%;
   min-height: clamp(270px, 32vw, 440px);
   overflow: hidden;
-  border-bottom: 1px solid oklch(31% 0.006 260);
-  background: oklch(14% 0.006 260);
-  color: var(--foreground);
+  border-bottom: 1px solid var(--ditto-rule);
+  background: var(--ditto-canvas);
+  color: var(--ditto-ink);
 }
 
 .ditto-wave-banner.is-mark-only {
   background: transparent;
 }
 
-.ditto-wave-banner__canvas {
+.ditto-wave-banner__field {
   position: absolute;
-  inset: -3%;
-  width: 106%;
-  height: 106%;
+  inset: 0;
+  background-image: var(--ditto-wavegrid-poster);
+  background-position: center;
+  background-size: cover;
+  pointer-events: none;
 }
 
 .ditto-wave-banner__mark {
   position: absolute;
   inset: 0;
-  z-index: 1;
+  z-index: 2;
   display: grid;
   place-items: center;
 }
@@ -32,566 +33,46 @@
 .ditto-wave-banner__logo {
   width: clamp(190px, 29vw, 410px);
   height: auto;
-  filter: drop-shadow(0 3px 9px oklch(98% 0.002 260 / 0.39))
-    drop-shadow(0 8px 22px oklch(98% 0.002 260 / 0.23));
+  color: var(--ditto-ink);
 }
 
 .ditto-wave-banner.is-square {
   width: 100%;
   min-height: 0;
   aspect-ratio: 1;
-  border: 1px solid oklch(31% 0.006 260);
+  border: 1px solid var(--ditto-rule);
   border-radius: clamp(22px, 4vw, 44px);
 }
 
-.ditto-wave-banner__face {
+.ditto-wave-banner__app-icon {
   width: 38%;
   height: auto;
-  color: oklch(14% 0.004 260);
-  filter: drop-shadow(0 3px 9px oklch(98% 0.002 260 / 0.39))
-    drop-shadow(0 8px 22px oklch(98% 0.002 260 / 0.23));
-}
-
-.ditto-wave-round-mark {
-  display: block;
-  overflow: visible;
-  color: oklch(14% 0.004 260);
-}
-
-.ditto-wave-round-mark .ditto-wave-eye,
-.ditto-wave-round-mark .ditto-wave-letter {
-  fill: currentColor;
-}
-
-.ditto-wave-round-mark .ditto-wave-eye-light {
-  fill: #ffffff;
-}
-
-.ditto-wave-round-mark .ditto-wave-eye,
-.ditto-wave-round-mark .ditto-wave-letter {
-  transform-box: fill-box;
-  transform-origin: center;
-}
-
-.ditto-wave-round-mark .ditto-wave-stroke {
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-}
-
-.ditto-wave-round-mark .ditto-wave-infill {
-  fill: none;
-  stroke: #ffffff;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  opacity: 0.62;
-  filter: drop-shadow(0 0 0.6px oklch(100% 0 0 / 0.68))
-    drop-shadow(0 0 2px oklch(100% 0 0 / 0.28));
-}
-
-.ditto-live-wordmark-morph {
-  position: relative;
-  display: block;
-  width: calc(var(--ditto-live-wordmark-height) * 2.9737);
-  aspect-ratio: 226 / 76;
-  container-type: inline-size;
-  color: oklch(14% 0.004 260);
-}
-
-.ditto-live-wordmark-morph__face,
-.ditto-live-wordmark-morph__wordmark {
-  position: absolute;
-  inset: 0 auto 0 0;
-  z-index: 1;
-  display: block;
-  height: 100%;
-}
-
-.ditto-live-wordmark-morph__pill {
-  position: absolute;
-  z-index: 0;
-  inset: -12.5% -7%;
-  overflow: visible;
-}
-
-.ditto-live-wordmark-morph__pill-silhouette {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-
-.ditto-live-wordmark-morph__pill-shape {
-  fill: oklch(98% 0.002 260);
-  stroke: currentColor;
-  stroke-width: 2.67cqi;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-}
-
-.ditto-live-wordmark-morph__face {
-  width: 33.63%;
-  overflow: visible;
-  transform: translateX(98%);
-}
-
-.ditto-live-wordmark-morph__wordmark {
-  width: 100%;
-}
-
-.ditto-wave-banner__logo.ditto-live-wordmark-morph {
-  width: clamp(220px, 33vw, 440px);
-  height: auto;
-}
-
-.ditto-live-wordmark-morph:not(.is-animating) .ditto-live-wordmark-morph__face {
-  display: none;
-}
-
-.ditto-live-wordmark-morph__paper {
-  fill: oklch(98% 0.002 260);
-}
-
-.ditto-live-wordmark-morph__outline,
-.ditto-live-wordmark-morph__brow,
-.ditto-live-wordmark-morph__smile {
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-}
-
-.ditto-live-wordmark-morph__outline {
-  stroke-width: 1.2;
-  stroke-linejoin: round;
-}
-
-.ditto-live-wordmark-morph__brow {
-  stroke-width: 4.62;
-}
-
-.ditto-live-wordmark-morph__smile {
-  stroke-width: 5.04;
-}
-
-.ditto-live-wordmark-morph__eye {
-  fill: currentColor;
-  transform-box: view-box;
-}
-
-.ditto-live-wordmark-morph__eye-top {
-  transform-origin: 33.09px 45.94px;
-}
-
-.ditto-live-wordmark-morph__eye-bottom {
-  transform-origin: 62.91px 45.94px;
-}
-
-.ditto-live-wordmark-morph__glint {
-  fill: oklch(98% 0.002 260);
-}
-
-.ditto-live-wordmark-morph__features {
-  transform-box: view-box;
-  transform-origin: center;
-}
-
-/*
- * The final O closes at 3744ms. BrandWaveBanner then gives the wave a separate
- * two-second follow-through before freezing the reveal asset.
- */
-.ditto-live-wordmark-morph.is-animating .ditto-live-wordmark-morph__features {
-  animation: ditto-live-features-dock 1120ms cubic-bezier(0.22, 1, 0.36, 1)
-    1120ms both;
-}
-
-.ditto-live-wordmark-morph.is-animating .ditto-live-wordmark-morph__pill {
-  animation: ditto-live-bubble-to-pill 1440ms cubic-bezier(0.22, 1, 0.36, 1)
-    640ms both;
-}
-
-.ditto-live-wordmark-morph.is-animating .ditto-live-wordmark-morph__pill-shape {
-  animation: ditto-live-pill-stroke-grow 1440ms cubic-bezier(0.22, 1, 0.36, 1)
-    640ms both;
-}
-
-.ditto-live-wordmark-morph.is-animating .ditto-live-wordmark-morph__paper {
-  animation: ditto-live-paper-to-glow 1040ms cubic-bezier(0.22, 1, 0.36, 1)
-    1040ms both;
-}
-
-.ditto-live-wordmark-morph.is-animating .ditto-live-wordmark-morph__outline {
-  stroke-dasharray: 1;
-  animation: ditto-live-outline-unspool 288ms cubic-bezier(0.22, 1, 0.36, 1)
-    640ms both;
-}
-
-.ditto-live-wordmark-morph.is-animating .ditto-live-wordmark-morph__brow,
-.ditto-live-wordmark-morph.is-animating .ditto-live-wordmark-morph__smile {
-  animation: ditto-live-feature-release 640ms cubic-bezier(0.22, 1, 0.36, 1)
-    1360ms both;
-}
-
-.ditto-live-wordmark-morph.is-animating .ditto-live-wordmark-morph__eye-top {
-  animation: ditto-live-eye-to-colon-top 1040ms cubic-bezier(0.22, 1, 0.36, 1)
-    1280ms both;
-}
-
-.ditto-live-wordmark-morph.is-animating .ditto-live-wordmark-morph__eye-bottom {
-  animation: ditto-live-eye-to-colon-bottom 1040ms
-    cubic-bezier(0.22, 1, 0.36, 1) 1344ms both;
-}
-
-.ditto-live-wordmark-morph.is-animating
-  .ditto-live-wordmark-morph__wordmark
-  .ditto-wave-eye {
-  opacity: 0;
-  animation: ditto-live-colon-arrive 352ms cubic-bezier(0.22, 1, 0.36, 1) 2s
-    both;
-}
-
-.ditto-live-wordmark-morph.is-animating
-  .ditto-live-wordmark-morph__wordmark
-  .ditto-wave-bowl {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: ditto-live-ink-draw 736ms cubic-bezier(0.22, 1, 0.36, 1) 1888ms
-    both;
-}
-
-.ditto-live-wordmark-morph.is-animating
-  .ditto-live-wordmark-morph__wordmark
-  .ditto-wave-i {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: ditto-live-ink-draw 512ms cubic-bezier(0.22, 1, 0.36, 1) 1680ms
-    both;
-}
-
-.ditto-live-wordmark-morph.is-animating
-  .ditto-live-wordmark-morph__wordmark
-  .ditto-wave-t-mask-stroke-1 {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: ditto-live-ink-draw 736ms cubic-bezier(0.22, 1, 0.36, 1) 2176ms
-    both;
-}
-
-.ditto-live-wordmark-morph.is-animating
-  .ditto-live-wordmark-morph__wordmark
-  .ditto-wave-t-mask-stroke-2 {
-  stroke-dasharray: 1;
-  stroke-dashoffset: 1;
-  animation: ditto-live-ink-draw 736ms cubic-bezier(0.22, 1, 0.36, 1) 2464ms
-    both;
-}
-
-.ditto-live-wordmark-morph.is-animating
-  .ditto-live-wordmark-morph__wordmark
-  .ditto-wave-o {
-  opacity: 0;
-  stroke-dasharray: 1 1;
-  stroke-dashoffset: -1;
-  transform: rotate(-90deg);
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: ditto-live-o-draw 992ms cubic-bezier(0.22, 1, 0.36, 1) 2752ms both;
-}
-
-@keyframes ditto-live-paper-to-glow {
-  from {
-    opacity: 1;
-    transform: scale(1);
-  }
-
-  to {
-    opacity: 0;
-    transform: scale(1.08);
-  }
-}
-
-@keyframes ditto-live-bubble-to-pill {
-  0% {
-    inset: 8.65% 35.4%;
-    opacity: 0;
-  }
-
-  16% {
-    inset: 8.65% 35.4%;
-    opacity: 0.3;
-  }
-
-  54% {
-    inset: -4% 10%;
-    opacity: 1;
-  }
-
-  100% {
-    inset: -12.5% -7%;
-    opacity: 1;
-  }
-}
-
-@keyframes ditto-live-pill-stroke-grow {
-  0%,
-  16% {
-    stroke-width: 1.77cqi;
-  }
-
-  54% {
-    stroke-width: 2.31cqi;
-  }
-
-  100% {
-    stroke-width: 2.67cqi;
-  }
-}
-
-@keyframes ditto-live-features-dock {
-  0%,
-  18% {
-    transform: translateX(0);
-  }
-
-  100% {
-    transform: translateX(-98%);
-  }
-}
-
-@keyframes ditto-live-outline-unspool {
-  from {
-    opacity: 1;
-    stroke-dashoffset: 0;
-  }
-
-  to {
-    opacity: 0;
-    stroke-dashoffset: -1;
-  }
-}
-
-@keyframes ditto-live-feature-release {
-  from {
-    opacity: 1;
-    stroke-dashoffset: 0;
-  }
-
-  to {
-    opacity: 0;
-    stroke-dashoffset: -1;
-    transform: translateX(8px);
-  }
-}
-
-@keyframes ditto-live-eye-to-colon-top {
-  0%,
-  24% {
-    opacity: 1;
-    transform: none;
-  }
-
-  82% {
-    opacity: 1;
-    transform: translate(-25px, -14px) scale(0.88);
-  }
-
-  100% {
-    opacity: 0;
-    transform: translate(-25px, -14px) scale(0.88);
-  }
-}
-
-@keyframes ditto-live-eye-to-colon-bottom {
-  0%,
-  24% {
-    opacity: 1;
-    transform: none;
-  }
-
-  82% {
-    opacity: 1;
-    transform: translate(-55px, 13px) scale(0.88);
-  }
-
-  100% {
-    opacity: 0;
-    transform: translate(-55px, 13px) scale(0.88);
-  }
-}
-
-@keyframes ditto-live-colon-arrive {
-  from {
-    opacity: 0;
-  }
-
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes ditto-live-ink-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes ditto-live-o-draw {
-  0% {
-    opacity: 0;
-    stroke-dasharray: 1 1;
-    stroke-dashoffset: -1;
-  }
-
-  1% {
-    opacity: 1;
-  }
-
-  99.8% {
-    opacity: 1;
-    stroke-dasharray: 1 1;
-    stroke-dashoffset: 0;
-  }
-
-  100% {
-    opacity: 1;
-    stroke-dasharray: none;
-    stroke-dashoffset: 0;
-  }
-}
-
-.ditto-wave-round-mark.is-assembling .ditto-wave-eye-1 {
-  animation: ditto-wave-part-pop 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.ditto-wave-round-mark.is-assembling .ditto-wave-eye-2 {
-  animation: ditto-wave-part-pop 400ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both;
-}
-
-.ditto-wave-round-mark.is-assembling .ditto-wave-bowl {
-  stroke-dasharray: 1;
-  animation: ditto-wave-part-draw 500ms cubic-bezier(0.22, 1, 0.36, 1) 160ms
-    both;
-}
-
-.ditto-wave-round-wordmark.is-assembling .ditto-wave-i {
-  stroke-dasharray: 1;
-  animation: ditto-wave-part-draw 300ms cubic-bezier(0.22, 1, 0.36, 1) 340ms
-    both;
-}
-
-.ditto-wave-round-wordmark.is-assembling .ditto-wave-t-mask-stroke-1 {
-  stroke-dasharray: 1;
-  animation: ditto-wave-part-draw 520ms cubic-bezier(0.22, 1, 0.36, 1) 500ms
-    both;
-}
-
-.ditto-wave-round-wordmark.is-assembling .ditto-wave-t-mask-stroke-2 {
-  stroke-dasharray: 1;
-  animation: ditto-wave-part-draw 520ms cubic-bezier(0.22, 1, 0.36, 1) 680ms
-    both;
-}
-
-.ditto-wave-round-wordmark.is-assembling .ditto-wave-o {
-  opacity: 0;
-  stroke-dasharray: 1 1;
-  stroke-dashoffset: -1;
-  transform: rotate(-90deg);
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: ditto-wave-o-draw 750ms cubic-bezier(0.22, 1, 0.36, 1) 900ms both;
-}
-
-@keyframes ditto-wave-part-pop {
-  from {
-    opacity: 0;
-    transform: scale(0.3);
-  }
-
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes ditto-wave-part-draw {
-  from {
-    stroke-dashoffset: 1;
-  }
-
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes ditto-wave-o-draw {
-  0% {
-    opacity: 0;
-    stroke-dasharray: 1 1;
-    stroke-dashoffset: -1;
-  }
-
-  1% {
-    opacity: 1;
-    stroke-dasharray: 1 1;
-    stroke-dashoffset: -0.992;
-  }
-
-  99.8% {
-    opacity: 1;
-    stroke-dasharray: 1 1;
-    stroke-dashoffset: 0;
-  }
-
-  100% {
-    opacity: 1;
-    stroke-dasharray: none;
-    stroke-dashoffset: 0;
-  }
+  aspect-ratio: 1;
 }
 
 .ditto-wave-banner__replay {
   position: absolute;
   right: clamp(16px, 2.4vw, 32px);
   bottom: clamp(16px, 2.4vw, 28px);
-  z-index: 2;
+  z-index: 3;
   min-width: 72px;
   min-height: 44px;
   padding: 0 16px;
-  border: 1px solid oklch(69% 0.006 260 / 0.48);
+  border: 1px solid var(--ditto-rule);
   border-radius: 999px;
-  background: oklch(13% 0.006 260 / 0.9);
-  color: oklch(94% 0.004 260);
+  background: var(--ditto-surface);
+  color: var(--ditto-ink);
   font-size: 0.8125rem;
-  font-weight: 650;
-  opacity: 0;
-  transform: translateY(6px);
-  transition:
-    opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 240ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 160ms cubic-bezier(0.25, 1, 0.5, 1);
-}
-
-.ditto-wave-banner.is-frozen .ditto-wave-banner__replay,
-.ditto-wave-banner:focus-within .ditto-wave-banner__replay {
-  opacity: 1;
-  transform: translateY(0);
+  font-weight: 600;
+  transition: background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .ditto-wave-banner__replay:hover {
-  background: oklch(24% 0.006 260 / 0.94);
-}
-
-.ditto-wave-banner__replay:disabled {
-  pointer-events: none;
+  background: var(--ditto-raised);
 }
 
 .ditto-wave-banner__replay:focus-visible {
-  outline: 2px solid oklch(94% 0.004 260);
+  outline: 2px solid var(--ditto-ink);
   outline-offset: 3px;
 }
 
@@ -606,28 +87,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ditto-wave-round-mark * {
-    animation: none !important;
-  }
-
-  .ditto-wave-round-mark .ditto-wave-stroke {
-    opacity: 1;
-    stroke-dasharray: none;
-    stroke-dashoffset: 0;
-  }
-
-  .ditto-wave-round-mark .ditto-wave-t-mask-stroke {
-    stroke-dasharray: none;
-    stroke-dashoffset: 0;
-  }
-
-  .ditto-wave-round-mark .ditto-wave-eye,
-  .ditto-wave-round-mark .ditto-wave-letter,
-  .ditto-wave-round-mark .ditto-wave-o {
-    opacity: 1;
-    transform: none;
-  }
-
   .ditto-wave-banner__replay {
     transition: none;
   }

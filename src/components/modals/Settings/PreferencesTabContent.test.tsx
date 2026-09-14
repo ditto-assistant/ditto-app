@@ -213,10 +213,9 @@ describe("PreferencesTabContent", () => {
       "tabindex",
       "0"
     )
-    expect(advanced.getByRole("radio", { name: "Sepia" })).toHaveAttribute(
-      "tabindex",
-      "0"
-    )
+    expect(
+      advanced.getByRole("radio", { name: "Carbon light" })
+    ).toHaveAttribute("tabindex", "0")
   })
 
   it("keeps the realistic appearance preview visible at a mobile width", () => {

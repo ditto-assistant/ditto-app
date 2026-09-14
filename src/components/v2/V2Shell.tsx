@@ -19,7 +19,7 @@ import type { LoadOlderMessagesControl } from "@/components/ChatFeed"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
-import { V2AppMark, V2Glyph, V2Icon } from "@/components/v2/V2Brand"
+import { V2AppMark, V2Icon } from "@/components/v2/V2Brand"
 import { V2ChatsSidebarMenu } from "@/components/v2/V2ChatsSidebarMenu"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
@@ -669,6 +669,10 @@ export default function V2Shell(props: V2ShellProps) {
           Skip to main content
         </a>
 
+        <div class="v2-shell-brand-wave" aria-hidden="true">
+          <V2MobileSidebarWave />
+        </div>
+
         <Show when={isDesktop()}>
           <aside
             ref={observeDesktopSidebarBounds}
@@ -840,7 +844,7 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
     <div class="v2-desktop-sidebar-layout">
       <div class="v2-desktop-global-rail">
         <div class="v2-desktop-rail-brand" aria-label="Ditto">
-          <V2Glyph />
+          <V2AppMark size={32} label="Ditto" />
         </div>
         <div class="v2-desktop-rail-toggle-slot">
           <button
@@ -1332,6 +1336,12 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
           "has-chat-action": section() === "menu",
         }}
       >
+        <span class="v2-mobile-utility-title">
+          <Show when={section() === "menu"}>
+            <V2AppMark class="v2-mobile-sidebar-app-mark" label="Ditto" />
+          </Show>
+          <strong>{title()}</strong>
+        </span>
         <Show when={section() !== "menu"}>
           <button
             ref={(element) => {
@@ -1349,12 +1359,6 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
             <V2Icon name="back" />
           </button>
         </Show>
-        <span class="v2-mobile-utility-title">
-          <Show when={section() === "menu"}>
-            <V2AppMark class="v2-mobile-sidebar-app-mark" label="Ditto" />
-          </Show>
-          <strong>{title()}</strong>
-        </span>
         <Show when={section() === "menu"}>
           <button
             type="button"
@@ -1404,7 +1408,7 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
       <Switch>
         <Match when={section() === "menu"}>
           <div class="v2-mobile-utility-directory is-chats-directory">
-            <V2CreateControl variant="compact" />
+            <V2CreateControl variant="sidebar" />
             <V2SidebarContext
               forceDestination="chats"
               onNavigate={props.onClose}
@@ -1420,7 +1424,6 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
           >
             <V2Icon name="sliders" />
             <span>Settings</span>
-            <V2Icon name="forward" />
           </button>
           <Show when={!props.onClose}>
             <V2UnifiedSidebarNavigation />
@@ -1468,10 +1471,32 @@ function V2UnifiedSidebarNavigation(props: { onNavigate?: () => void }) {
 }
 
 function V2MobileSettingsDirectory(props: { onClose?: () => void }) {
+  const surfaces = useSurfaceCoordinator()
+  const goBack = (event: MouseEvent): void => {
+    const sidebar = (event.currentTarget as HTMLElement).closest(
+      "#v2-mobile-sidebar"
+    )
+    surfaces.openPrimary("chats")
+    queueMicrotask(() => {
+      sidebar
+        ?.querySelector<HTMLButtonElement>(".v2-mobile-sidebar-settings-entry")
+        ?.focus({ preventScroll: true })
+    })
+  }
+
   return (
     <div class="v2-mobile-settings-directory">
       <header class="v2-mobile-settings-header">
         <span>Settings</span>
+        <button
+          type="button"
+          class="v2-mobile-utility-back"
+          onClick={goBack}
+          aria-label="Back to Chats"
+          title="Back to Chats"
+        >
+          <V2Icon name="back" />
+        </button>
         <Show when={props.onClose}>
           {(onClose) => (
             <button

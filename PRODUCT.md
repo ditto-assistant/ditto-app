@@ -8,13 +8,15 @@ using native iOS, Android, and PWA surfaces.
 
 ## Source Of Truth
 
+- Brand assets, typography, palettes, and wavegrids: `docs/brand/brand-kit-integration-2026-09-14.md`
+  (brand-kit commit `a22d0d4ba1cd3e06836be4a720fd71e2f8953db9`).
 - `docs/design/ditto-v2-onboarding-screen-review-live.html`
 - `docs/design/v2-onboarding-flow.md`
 - `docs/ditto-v2-product-spec.md`
 - `pattern-demo.html` and `src/components/brand/PatternDemo.tsx`
 
-When an older screen, theme, or asset conflicts with these references, the V2
-references win.
+The September 14 brand-kit integration supersedes older branding in the V2
+references. Their interaction and layout contracts continue to apply.
 
 ## Users
 
@@ -33,18 +35,20 @@ the task.
 
 ## Visual System
 
-- Dark-first monochrome surfaces with a near-neutral blue-violet tint.
-- System UI typography only: `-apple-system`, `BlinkMacSystemFont`,
-  `SF Pro Text`, `Segoe UI`, `sans-serif`.
+- Use the kit's Carbon, Parchment, Signal, Vermilion, or Tide light/dark palette.
+- Use Ditto Brand Local: body 400, controls 600, headings 800. Preserve a user's
+  explicit chat font preference and monospace code. System fonts are fallbacks.
 - Hierarchy comes from lightness, weight, spacing, and one-pixel boundaries.
-- Primary controls invert the current surface. They do not introduce a brand
-  color.
-- Semantic color is reserved for states that require it, such as destructive,
-  warning, or success feedback.
+- Pair each palette's action with action-ink, paper with paper-ink, and island
+  with island-ink. Retain semantic destructive, warning, and success feedback.
 - Rounded containers are allowed when they clarify ownership. Avoid nested
   cards and excessive interior padding.
 
-## Core Dark Tokens
+## Legacy Dark Tokens
+
+These historical values remain reference only. Current brand palettes use the
+170 exact roles in `src/styles/brand-kit-themes.css`; accessibility and custom
+themes retain their own settings.
 
 - Ground: `oklch(13.5% 0.006 265)`
 - Raised ground: `oklch(17.5% 0.006 265)`
@@ -61,9 +65,16 @@ switch to a separate material or brand language.
 
 ## Brand And Icons
 
-- Canonical glyph: `public/assets/v2-onboarding/ditto-glyph.svg`
-- Thinking glyph: `public/assets/v2-onboarding/ditto-thinking.svg`
-- Wordmark: `public/assets/v2-onboarding/ditto-wordmark.svg`
+- App identity: the kit's sculptural D through `V2AppMark`; favicon, PWA, and
+  native launchers are generated from `public/assets/brand-kit/svg/ditto-app-icon-dark.svg`.
+- Assistant identity: the Live Mode face through `DittoGlyph` and `DITTO_AVATAR`.
+  Never use the avatar as the app icon or logo.
+- Full name: the hybrid `DittoLogo` / `V2Wordmark`, with opt-in `ss20` text and
+  the exact `public/assets/brand-kit/svg/DITTO.svg` outline as a font-load fallback.
+  Do not pair the full wordmark with another D or avatar. The sidebar remains
+  D + the destination title “Chats.”
+- Wave backgrounds use the kit's eight-second loop, with the matching poster
+  for reduced motion or static exports. Brand marks themselves stay still.
 - Product icons use the square-dot Ditto vocabulary documented by the pattern
   demo. Lucide icons may be used where no product icon exists, but must inherit
   the current monochrome foreground.

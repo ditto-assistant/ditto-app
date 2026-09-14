@@ -425,6 +425,7 @@ describe("V2Shell desktop sidebar", () => {
     setRightSidebarOpen(false)
     showV2Chat()
     vi.clearAllMocks()
+    mocks.openPrimary.mockReset()
   })
 
   it("pairs one persistent global rail with Chats context", () => {
@@ -1072,11 +1073,16 @@ describe("V2Shell desktop sidebar", () => {
     const profileTrigger = screen.getByRole("button", {
       name: "Open profile menu",
     })
+    const shellWave = document.querySelector(".v2-shell-brand-wave")
+    expect(shellWave).toHaveAttribute("aria-hidden", "true")
+    expect(shellWave?.querySelector(".v2-mobile-sidebar-wave")).toBeTruthy()
     expect(profileTrigger).toHaveAttribute("aria-haspopup", "dialog")
     expect(profileTrigger).toHaveAttribute("aria-expanded", "false")
     expect(profileTrigger).toHaveAttribute("aria-controls", "v2-mobile-sidebar")
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(screen.queryByTestId("v2-mobile-sidebar-wave")).toBeNull()
+    expect(
+      document.querySelector(".v2-sidebar-overlay .v2-mobile-sidebar-wave")
+    ).toBeNull()
 
     const main = screen.getByRole("main")
     const stage = main.closest(".v2-shell-stage")
@@ -1088,7 +1094,9 @@ describe("V2Shell desktop sidebar", () => {
       name: "Chats sidebar",
     })
     const drawerQueries = within(drawer)
-    const wave = screen.getByTestId("v2-mobile-sidebar-wave")
+    const wave = drawer
+      .closest(".v2-sidebar-overlay")!
+      .querySelector<HTMLElement>(".v2-mobile-sidebar-wave")!
     const canvas = wave.querySelector("canvas")
     expect(wave).toHaveAttribute("aria-hidden", "true")
     expect(wave).toHaveAttribute("data-loop-duration", "8000")
@@ -1104,12 +1112,17 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       drawerQueries.getByRole("button", { name: "Settings" })
     ).toBeVisible()
+    expect(
+      drawerQueries
+        .getByRole("button", { name: "Settings" })
+        .querySelector('[data-v2-icon="forward"]')
+    ).toBeNull()
     expect(drawerQueries.queryByText("Memory selector")).toBeNull()
     expect(drawer).toHaveAttribute("data-sidebar-state", "unified")
     expect(drawer).toHaveAttribute("id", "v2-mobile-sidebar")
     expect(drawerQueries.getByRole("img", { name: "Ditto" })).toHaveAttribute(
       "data-v2-app-mark",
-      "wave-grid-tile"
+      "sculptural-d"
     )
     expect(profileTrigger).toHaveAttribute("aria-expanded", "true")
     expect(shell).toHaveClass("is-mobile-sidebar-open")
@@ -1129,7 +1142,9 @@ describe("V2Shell desktop sidebar", () => {
     expect(drawer.closest(".v2-sidebar-overlay")).toHaveClass("is-closing")
     expect(screen.getByRole("main", { hidden: true })).toBe(main)
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-    expect(screen.queryByTestId("v2-mobile-sidebar-wave")).toBeNull()
+    expect(
+      document.querySelector(".v2-sidebar-overlay .v2-mobile-sidebar-wave")
+    ).toBeNull()
     expect(screen.getByRole("main")).toBe(main)
     expect(profileTrigger).toHaveAttribute("aria-expanded", "false")
   })
@@ -1146,7 +1161,50 @@ describe("V2Shell desktop sidebar", () => {
       within(drawer).getByRole("button", { name: "Settings" })
     )
     const back = within(drawer).getByRole("button", { name: "Back to Chats" })
+    expect(back.previousElementSibling).toHaveClass("v2-mobile-utility-title")
+    expect(back.nextElementSibling).toBe(
+      within(drawer).getByRole("button", { name: "Close sidebar" })
+    )
     await fireEvent.click(back)
+    await waitFor(() =>
+      expect(
+        within(drawer).getByRole("button", { name: "Settings" })
+      ).toHaveFocus()
+    )
+  })
+
+  it("returns from direct Settings navigation to the open Chats sidebar", async () => {
+    setIsDesktop(false)
+    mocks.mainSurface = "settings"
+    mocks.activeThreadID = "saved-chat"
+    mocks.openPrimary.mockImplementationOnce((destination) => {
+      if (destination === "chats") setMainSurface("chat")
+    })
+
+    render(() => (
+      <V2Shell chatFeed={<V2ProfileMenu label="Open settings navigation" />} />
+    ))
+    const main = screen.getByRole("main")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open settings navigation" })
+    )
+    const drawer = await screen.findByRole("dialog", {
+      name: "Settings navigation",
+    })
+    const back = within(drawer).getByRole("button", { name: "Back to Chats" })
+    expect(back.nextElementSibling).toBe(
+      within(drawer).getByRole("button", { name: "Close settings navigation" })
+    )
+
+    await fireEvent.click(back)
+
+    expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
+    expect(mocks.activeThreadID).toBe("saved-chat")
+    expect(screen.getByRole("main", { hidden: true })).toBe(main)
+    expect(screen.getByRole("dialog", { name: "Chats sidebar" })).toBe(drawer)
+    expect(drawer.closest(".v2-sidebar-overlay")).not.toHaveClass("is-closing")
+    expect(within(drawer).getByRole("region", { name: "Chats" })).toBeVisible()
     await waitFor(() =>
       expect(
         within(drawer).getByRole("button", { name: "Settings" })
