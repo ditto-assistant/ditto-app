@@ -873,6 +873,17 @@ async function main() {
           }
 
           const sidebar = page.getByTestId("agent-sidebar-scroll")
+          // The sidebar initially loads a bounded page. Explicitly page in the
+          // large fixture before exercising the long-list fast-scroll invariant.
+          const loadMore = sidebar.getByRole("button", {
+            name: "Load more recent",
+            exact: true,
+          })
+          for (let pageIndex = 0; pageIndex < 5; pageIndex++) {
+            if (!(await loadMore.isVisible())) break
+            await loadMore.click()
+            await page.waitForTimeout(300)
+          }
           await page.waitForFunction(
             () => {
               const element = document.querySelector<HTMLElement>(
@@ -1293,12 +1304,12 @@ async function main() {
               return { left, right, top, bottom, width, height }
             }
             const actionRow = button.parentElement
-            const buttons = actionRow?.querySelectorAll("button") ?? []
+            const buttons = actionRow?.querySelectorAll("button")
             return {
               actionRow: rect(actionRow),
               approvalCard: rect(button.closest(".my-2")),
-              createButton: rect(buttons.item(0)),
-              editButton: rect(buttons.item(1)),
+              createButton: rect(buttons?.item(0) ?? null),
+              editButton: rect(buttons?.item(1) ?? null),
               dismissButton: rect(button),
             }
           })

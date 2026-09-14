@@ -143,10 +143,12 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           API_URL: ${{ steps.backend_alias.outputs.api_url }}
           BACKEND_BRANCH: ${{ steps.backend_alias.outputs.backend_label }}
+          DATABASE_MODE: ${{ steps.backend_alias.outputs.database_mode }}
           PREVIEW_URL: ${{ steps.backend_alias.outputs.kind == 'branch' && format('https://pr-{0}-app.heyditto.ai', github.event.pull_request.number) || steps.firebase_deploy.outputs.details_url }}
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          PREVIEW_ROSTER_OUT: ${{ runner.temp }}/preview-roster.json
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: bun scripts/manage-preview-test-accounts.ts seed
@@ -162,6 +164,7 @@ jobs:
           PR_BODY: ${{ github.event.pull_request.body }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
           PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
+          PREVIEW_ROSTER_FILE: ${{ runner.temp }}/preview-roster.json
         run: bun scripts/tests/unified-preview-smoke.ts
 
       - name: Upload unified preview QA evidence
@@ -201,13 +204,9 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.14
-      - name: Remove the closed PR backend and database
-        env:
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
-        run: bun scripts/manage-preview-backend.ts destroy
+      # Accounts first: the sweep asks the lane for the roster it minted from,
+      # so the lane must still be answering when the accounts are removed.
       - name: Remove the closed PR test accounts
-        if: always()
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_BODY: ${{ github.event.pull_request.body }}
@@ -216,3 +215,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: bun scripts/manage-preview-test-accounts.ts destroy
+      - name: Remove the closed PR backend and database
+        if: always()
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts destroy

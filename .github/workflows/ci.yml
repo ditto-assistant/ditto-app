@@ -7,6 +7,11 @@ on:
       - main
   workflow_dispatch:
 
+# Superseded PR checks can stop safely; main and manual runs stay independent.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Every job here is read-only: each one checks out with
 # `persist-credentials: false` and runs a local tool. Nothing writes to the
 # repo, comments on PRs, or publishes. Declaring the floor once at the
@@ -16,8 +21,8 @@ permissions:
 
 jobs:
   changes:
-    if: ${{ always() }}
-    runs-on: [self-hosted]
+    if: ${{ !cancelled() }}
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
     outputs:
       js: ${{ steps.changed.outputs.js }}
     steps:
@@ -61,7 +66,7 @@ jobs:
   lint:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: [self-hosted]
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
 
     steps:
       - name: Checkout
@@ -85,7 +90,7 @@ jobs:
   knip:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: [self-hosted]
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
 
     steps:
       - name: Checkout
@@ -103,7 +108,7 @@ jobs:
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
-          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "$PWD/.bun-cache"
+          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
 
       - name: Run knip (unused deps & dead code)
         run: ./scripts/run-tool.ts knip
@@ -111,7 +116,7 @@ jobs:
   faircopy:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: [self-hosted]
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
 
     steps:
       - name: Checkout
@@ -129,7 +134,7 @@ jobs:
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
-          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "$PWD/.bun-cache"
+          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
 
       - name: Lint product copy
         run: bun run lint:copy
@@ -137,7 +142,7 @@ jobs:
   typecheck:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: [self-hosted]
+    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
 
     steps:
       - name: Checkout
@@ -155,7 +160,7 @@ jobs:
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
-          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "$PWD/.bun-cache"
+          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
 
       - name: Run typecheck (tsgo)
         run: bun typecheck
@@ -163,7 +168,7 @@ jobs:
   capabilities:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: [self-hosted]
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
 
     steps:
       - name: Checkout
@@ -181,7 +186,7 @@ jobs:
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
-          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "$PWD/.bun-cache"
+          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
 
       # Fails if a Settings tab lacks a prose entry, or if the committed
       # manifest is stale (prose/settingsNav changed without regenerating).
@@ -191,7 +196,7 @@ jobs:
   test:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: [self-hosted]
+    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
 
     steps:
       - name: Checkout
@@ -216,7 +221,7 @@ jobs:
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
-          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "$PWD/.bun-cache"
+          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
 
       - name: Run tests
         run: bun run test
@@ -239,7 +244,7 @@ jobs:
     # re-download the browser each run. Running on the host (not a root container)
     # also avoids leaving root-owned files in the runner workspace, which
     # previously broke later jobs' checkout ("cannot lock ref ...: Permission denied").
-    runs-on: [self-hosted, linux]
+    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
     env:
       # All runners share the github-runner HOME, so one cache serves them all.
       PLAYWRIGHT_BROWSERS_PATH: /opt/github-runners/.playwright-browsers
@@ -260,7 +265,7 @@ jobs:
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
-          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "$PWD/.bun-cache"
+          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
 
       # Idempotent: no-op when the host already has the matching browser cached
       # (the normal case). Only downloads if the pinned playwright version bumps.
@@ -288,7 +293,7 @@ jobs:
     # Same host setup as simulator-scroll: Chromium + system libs are
     # provisioned once on the self-hosted runners and shared via the
     # persistent PLAYWRIGHT_BROWSERS_PATH below.
-    runs-on: [self-hosted, linux]
+    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
     strategy:
       fail-fast: false
       matrix:
@@ -313,7 +318,7 @@ jobs:
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
-          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "$PWD/.bun-cache"
+          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
 
       # Idempotent: no-op when the host already has the matching browser cached.
       - name: Ensure Chromium is installed
@@ -333,7 +338,7 @@ jobs:
   ui-stability-contracts:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: [self-hosted, linux]
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
@@ -349,7 +354,7 @@ jobs:
       - name: Install dependencies
         run: |
           mkdir -p .tmp .bun-cache
-          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "$PWD/.bun-cache"
+          TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
       - run: bun scripts/tests/ui-stability-mutations.ts
       - if: always()
         uses: actions/upload-artifact@v4
@@ -372,8 +377,9 @@ jobs:
         simulator-stability,
         ui-stability-contracts,
       ]
-    if: always()
-    runs-on: [self-hosted]
+    # Still evaluate failures/skips, but never enqueue a gate for a cancelled run.
+    if: ${{ !cancelled() }}
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
     steps:
       - name: Checkout exact tested revision
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3

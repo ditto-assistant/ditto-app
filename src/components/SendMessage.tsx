@@ -187,6 +187,7 @@ import {
   validateDocxFilename,
 } from "@/lib/docx"
 import { getModelIcon } from "@/lib/vendor-utils"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import {
   type MentionOption,
   RepoMentionPopover,
@@ -1284,10 +1285,23 @@ export default function SendMessage(props: SendMessageProps) {
 
     const nativeGitHubConnected =
       githubStatus.status === "success" && !!githubStatus.data?.connected
+    // Read THIS query without owning its Solid Query data resource, and
+    // without treating `status` as a witness that `data` is present: they are
+    // separate properties of the result store, so the guard below admits a
+    // successful status with absent data, and `.data.pages` would throw out of
+    // this memo into the app-root boundary. `AppCatalog` reads the same query
+    // from a `createEffect`, which cannot register either. (#2713)
+    //
+    // Scope, so the next reader does not over-trust this: the memo is NOT free
+    // of resource ownership. `mentionFiles.data.pages` further down and
+    // `githubRepos.data` above are still tracked `.data` reads, and
+    // `mentionFiles` sets no `placeholderData`, so it registers this boundary
+    // on the first mention-open and can still throw the same shape. Those are
+    // #2716's to fix; only the composio read is hardened here.
     const connectedApps =
       composioApps.status !== "success"
         ? []
-        : composioApps.data.pages
+        : (untrackedQueryData(composioApps)?.pages ?? [])
             .flatMap((page) => page.apps)
             .filter((app) => app.connectionStatus === "connected")
             .filter(
@@ -4718,6 +4732,11 @@ export default function SendMessage(props: SendMessageProps) {
     liveMode.startLiveMode()
   }
 
+  const startMeetingMode = () => {
+    if (isSimulator) return gate()
+    liveMode.startMeetingMode()
+  }
+
   const handleVoiceAttachAudio = (audioFile: File) => {
     setIsVoiceRecording(false)
     if (rejectUnsupportedAudioInput()) return
@@ -6027,6 +6046,30 @@ export default function SendMessage(props: SendMessageProps) {
                                   <Button
                                     variant="ghost"
                                     size="icon"
+                                    onClick={startMeetingMode}
+                                    disabled={
+                                      isUploading() || isWaitingForResponse()
+                                    }
+                                    aria-label={t(msg("Meeting mode"))}
+                                    class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                    onPointerDown={vibrateLight}
+                                  >
+                                    <FileText class="h-5 w-5" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  {isUploading()
+                                    ? t(msg("Uploading files..."))
+                                    : isWaitingForResponse()
+                                      ? t(msg("Waiting for response..."))
+                                      : t(msg("Meeting mode"))}
+                                </TooltipContent>
+                              </Tooltip>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
                                     onClick={startVoiceRecording}
                                     disabled={isUploading()}
                                     aria-label={t(msg("Audio message"))}
@@ -6075,6 +6118,19 @@ export default function SendMessage(props: SendMessageProps) {
                                 <PhoneCall class="mr-2 h-4 w-4" />
                                 <span>
                                   <T>Live Mode</T>
+                                </span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={startMeetingMode}
+                                disabled={
+                                  isUploading() || isWaitingForResponse()
+                                }
+                                onPointerDown={vibrateLight}
+                                class="h-12"
+                              >
+                                <FileText class="mr-2 h-4 w-4" />
+                                <span>
+                                  <T>Meeting Mode</T>
                                 </span>
                               </DropdownMenuItem>
                               <DropdownMenuItem

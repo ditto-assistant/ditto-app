@@ -26,6 +26,7 @@ import {
 } from "@/api/LLM"
 import { Memory, MemorySchema } from "@/api/memories"
 import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration"
+import { findBrowserSessionInToolResult } from "@/lib/browserToolResult"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
   captureChatScrollState,
@@ -45,6 +46,7 @@ import {
   onMemoryUpdated,
 } from "@/lib/memoryEvents"
 import { useAuth } from "@/hooks/useAuth"
+import { autoOpenBrowser, rearmBrowserAutoOpen } from "@/hooks/useHomeScreen"
 import { useThreads } from "./useThreads"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 
@@ -499,7 +501,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const activeKgID = useActiveGraphKgID()
   const activeConversationGraphID = () => activeKgID() ?? UNRESOLVED_GRAPH_SCOPE
   const queryClient = useQueryClient()
-  const { activeThreadId, touchSession } = useThreads()
+  const {
+    activeThreadId,
+    acknowledgeSelectedThreadRead,
+    selectedReadState,
+    touchSession,
+  } = useThreads()
   const getConversationSessionId = (sessionId?: string | null) =>
     sessionId ?? "main"
   const getConversationStreamKey = (
@@ -896,6 +903,106 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     refetchOnReconnect: false,
   }))
 
+  let lastSelectedReadAckKey = ""
+  let inFlightSelectedReadAckKey = ""
+  let requestedSelectedReadBodyKey = ""
+  let inFlightSelectedReadBodyKey = ""
+  let failedSelectedReadBodyKey = ""
+  let failedSelectedReadBodyDataUpdatedAt = 0
+  const [selectedReadBodyProofKey, setSelectedReadBodyProofKey] =
+    createSignal("")
+  createEffect(() => {
+    const uid = user()?.uid
+    const kgID = activeKgID()
+    const readState = selectedReadState()
+    if (!uid || kgID === undefined || !readState) return
+    if (
+      typeof document !== "undefined" &&
+      document.visibilityState !== "visible"
+    )
+      return
+    if (!readState.unread && readState.unreadMessages <= 0) return
+    const sessionId = readState.sessionId
+    if (sessionId !== currentConversationSessionId()) return
+    const tokenKey = `${uid}\u0000${kgID}\u0000${sessionId}\u0000${readState.readToken}`
+    if (selectedReadBodyProofKey() !== tokenKey) {
+      if (failedSelectedReadBodyKey === tokenKey) {
+        if (
+          query.status === "success" &&
+          !query.isPlaceholderData &&
+          query.fetchStatus === "idle" &&
+          query.dataUpdatedAt > failedSelectedReadBodyDataUpdatedAt
+        ) {
+          failedSelectedReadBodyKey = ""
+          failedSelectedReadBodyDataUpdatedAt = 0
+          setSelectedReadBodyProofKey(tokenKey)
+        }
+        return
+      }
+      if (
+        query.fetchStatus !== "idle" ||
+        requestedSelectedReadBodyKey === tokenKey ||
+        inFlightSelectedReadBodyKey === tokenKey
+      )
+        return
+      requestedSelectedReadBodyKey = tokenKey
+      inFlightSelectedReadBodyKey = tokenKey
+      const observedToken = readState.readToken
+      void query
+        .refetch()
+        .then((result) => {
+          if (
+            result.status === "success" &&
+            user()?.uid === uid &&
+            activeKgID() === kgID &&
+            currentConversationSessionId() === sessionId &&
+            selectedReadState()?.readToken === observedToken
+          ) {
+            requestedSelectedReadBodyKey = ""
+            failedSelectedReadBodyKey = ""
+            failedSelectedReadBodyDataUpdatedAt = 0
+            setSelectedReadBodyProofKey(tokenKey)
+          } else {
+            failedSelectedReadBodyKey = tokenKey
+            failedSelectedReadBodyDataUpdatedAt = query.dataUpdatedAt
+          }
+        })
+        .catch(() => {
+          failedSelectedReadBodyKey = tokenKey
+          failedSelectedReadBodyDataUpdatedAt = query.dataUpdatedAt
+          requestedSelectedReadBodyKey = ""
+        })
+        .finally(() => {
+          if (inFlightSelectedReadBodyKey === tokenKey)
+            inFlightSelectedReadBodyKey = ""
+        })
+      return
+    }
+    if (
+      query.status !== "success" ||
+      query.isPlaceholderData ||
+      query.fetchStatus !== "idle" ||
+      !query.dataUpdatedAt
+    )
+      return
+    const ackKey = tokenKey
+    if (
+      lastSelectedReadAckKey === ackKey ||
+      inFlightSelectedReadAckKey === ackKey
+    )
+      return
+    inFlightSelectedReadAckKey = ackKey
+    void acknowledgeSelectedThreadRead(sessionId, readState.readToken)
+      .then(() => {
+        lastSelectedReadAckKey = ackKey
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (inFlightSelectedReadAckKey === ackKey)
+          inFlightSelectedReadAckKey = ""
+      })
+  })
+
   // Once-per-app-open freshness: refresh ONLY the currently-active feed once, the
   // first time we have an authenticated uid (NOT on every thread switch). This
   // preserves the "reopen shows the newest message" fix while refetchOnMount:true
@@ -1181,6 +1288,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // — it was already set via setRollbackData() and lives at the top level.
     setStreamingArgs(new Map())
     resetModerationRevealState()
+    // A new ask re-arms the live browser's auto-open, even if the user closed
+    // the window during the previous turn.
+    rearmBrowserAutoOpen()
     setStreamingStore("bySession", streamKey, {
       pendingMessageId: tempPairId,
       pendingSessionId: cacheSessionId,
@@ -1883,6 +1993,27 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         }
       }
     })
+
+    // A browser tool just handed back a live view; show it. Only live stream
+    // ingestion reaches this, so rendering history never pops the window open —
+    // and, as on the remote path, a turn the user has navigated away from must
+    // not throw a window over whatever they are looking at now.
+    //
+    // Compare the turn's own thread, not its stream key: the key carries the
+    // graph, which can resolve from the unresolved sentinel *during* a turn
+    // started right after load — a data race, not a navigation.
+    const activeKey = activeStreamKey()
+    const turnSessionId =
+      (activeKey == null
+        ? undefined
+        : streamingStore.bySession[activeKey]?.pendingSessionId) ??
+      currentConversationSessionId()
+    if (
+      turnSessionId === currentConversationSessionId() &&
+      findBrowserSessionInToolResult(toolResult.output)
+    ) {
+      autoOpenBrowser()
+    }
   }
 
   // Refetch a single conversation feed (by resolved session id, "main" for the
@@ -2028,6 +2159,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!existingRemote) {
       if (existing) retireRemoteStream(existing, sessionId, graphID)
       clearRemoteStreamingArgs(key)
+      // A queued or command-scheduled turn never touches addOptimisticMessage,
+      // so this is where those turns earn a fresh auto-open. Only on a NEW
+      // remote stream: `stream.start` repeats within one turn, and re-arming on
+      // every frame would undo the user's close mid-run.
+      rearmBrowserAutoOpen()
     }
     setStreamingStore("bySession", key, {
       pendingMessageId: existingRemote
@@ -2314,6 +2450,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       graphID,
       identity
     )
+
+    // A queued turn on some other thread still drives the shared browser, but
+    // only the thread on screen may throw a window over the user's work.
+    const isViewedThread =
+      getConversationStreamKey(sessionId, graphID) ===
+      getConversationStreamKey(currentConversationSessionId())
+    if (isViewedThread && findBrowserSessionInToolResult(output)) {
+      autoOpenBrowser()
+    }
   }
 
   const applyRemoteImage = (

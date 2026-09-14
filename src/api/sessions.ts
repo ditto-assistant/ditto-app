@@ -1,38 +1,52 @@
 import { z } from "zod"
 
-const SessionMetadataSchema = z.object({
-  thought_train_id: z.number().optional(),
-  allowed_tools: z.array(z.string()).optional(),
-  // Connector-backed external threads (chatconnect) carry their origin so the
-  // sidebar can render the service's brand mark instead of the generic external
-  // glyph. Unknown keys are stripped by Zod, so these must be declared to survive.
-  provider: z.string().optional(),
-  logoKey: z.string().optional(),
-  connector: z.string().optional(),
-  source: z.string().optional(),
-  chat: z.string().optional(),
-  // Inference-endpoint threads (the OpenAI/Anthropic-compatible gateway) carry
-  // their endpoint identity here. This — not the "inference:<slug>" default
-  // title — is what identifies the thread, so renames never break it.
-  kind: z.string().optional(),
-  inference: z
-    .object({
-      endpointId: z.string().optional(),
-      slug: z.string().optional(),
-      model: z.string().optional(),
-      // Empty for the endpoint's main thread; set for every coding-agent
-      // session, which gets its own thread nested under the endpoint.
-      session: z.string().optional(),
-      // "claude-code", "codex", … — the harness the gateway detected on the
-      // wire (or nothing when the client declared X-Ditto-Session-Id itself).
-      harness: z.string().optional(),
-      // The endpoint's main thread id; present only on session threads.
-      parentThreadId: z.string().optional(),
-      // The inference_sessions row backing this thread (traces live there).
-      sessionId: z.string().optional(),
-    })
-    .optional(),
-})
+export const SessionMetadataSchema = z
+  .object({
+    thought_train_id: z.number().optional(),
+    allowed_tools: z.array(z.string()).optional(),
+    // Connector-backed external threads (chatconnect) carry their origin so the
+    // sidebar can render the service's brand mark instead of the generic external
+    // glyph. Keep compact display metadata from the bounded sidebar API too.
+    provider: z.string().optional(),
+    logoKey: z.string().optional(),
+    connector: z.string().optional(),
+    source: z.string().optional(),
+    chat: z.string().optional(),
+    contactName: z.string().optional(),
+    contactHandle: z.string().optional(),
+    connectorThreadKind: z.string().optional(),
+    latestSenderName: z.string().optional(),
+    // Inference-endpoint threads (the OpenAI/Anthropic-compatible gateway) carry
+    // their endpoint identity here. This — not the "inference:<slug>" default
+    // title — is what identifies the thread, so renames never break it.
+    kind: z.string().optional(),
+    inference: z
+      .object({
+        endpointId: z.string().optional(),
+        slug: z.string().optional(),
+        model: z.string().optional(),
+        // Empty for the endpoint's main thread; set for every coding-agent
+        // session, which gets its own thread nested under the endpoint.
+        session: z.string().optional(),
+        // "claude-code", "codex", … — the harness the gateway detected on the
+        // wire (or nothing when the client declared X-Ditto-Session-Id itself).
+        harness: z.string().optional(),
+        // The endpoint's main thread id; present only on session threads.
+        parentThreadId: z.string().optional(),
+        // The inference_sessions row backing this thread (traces live there).
+        sessionId: z.string().optional(),
+        // Working-state capsule for Remote Control cloud continuation.
+        teleport: z
+          .object({
+            capsuleId: z.string().optional(),
+            generation: z.number().optional(),
+          })
+          .optional(),
+      })
+      .passthrough()
+      .optional(),
+  })
+  .passthrough()
 
 /** Human label for a coding harness detected by the inference gateway. */
 export function inferenceHarnessLabel(harness: string | undefined): string {
@@ -69,6 +83,9 @@ const SessionBaseSchema = z.object({
   status: z.string(),
   pinned: z.boolean().optional().default(false),
   metadata: SessionMetadataSchema.optional().nullable(),
+  unread: z.boolean().optional(),
+  unreadMessages: z.number().int().optional(),
+  readToken: z.string().optional(),
   // First-class agents: every thread belongs to one. Absent on payloads from a
   // backend without chat_agents, in which case the thread is its own agent.
   agentId: z.string().optional(),
@@ -108,7 +125,7 @@ export function inferenceSessionDisplayTitle(session: {
   return legacy ? legacy[1] : session.title
 }
 
-const SessionSchema = SessionBaseSchema.transform((session) => ({
+export const SessionSchema = SessionBaseSchema.transform((session) => ({
   ...session,
   title: inferenceSessionDisplayTitle(session),
 }))

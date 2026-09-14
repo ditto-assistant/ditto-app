@@ -1,6 +1,6 @@
 import type { User } from "firebase/auth"
 
-const PASSWORD_PROVIDER_ID = "password"
+export const PASSWORD_PROVIDER_ID = "password"
 
 export function hasNonPasswordProvider(user: Pick<User, "providerData">) {
   return user.providerData.some(

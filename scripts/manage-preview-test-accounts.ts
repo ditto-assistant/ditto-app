@@ -7,7 +7,8 @@
  * `seed` creates or refreshes one Firebase Auth user per roster entry (verified
  * email, per-PR password), signs in as each user through the Identity Toolkit
  * REST API, and asks the preview backend to provision that user's plan tier,
- * balance and seeded memories via POST /api/v2/users/{uid}/preview-test-account.
+ * balance, seeded memories and organization membership (`orgRole`, default org
+ * `<scope>-org`) via POST /api/v2/users/{uid}/preview-test-account.
  * It then upserts a sticky PR comment with the credentials.
  *
  * Environment: PR_NUMBER, PR_BODY, API_URL (or API_BASE_URL), PREVIEW_URL,
@@ -22,6 +23,13 @@
  * backend PR. Without a token that can write there, the markdown goes to
  * stdout, the job summary (password redacted) and PREVIEW_ACCOUNTS_COMMENT_FILE
  * for upload as an artifact.
+ *
+ * Backroom-only previews (`br-N` lanes, see .github/workflows/backroom-preview.yml)
+ * set PREVIEW_SCOPE=br<N>: the default roster is scripts/preview-test-accounts.backroom.json
+ * (staff accounts carry `backroomRole`, which the preview backend turns into an
+ * active @omniaura membership), LOGIN_URL defaults to
+ * https://br-N-backroom.heyditto.ai/login, and the comment goes to the Backroom
+ * PR through COMMENT_REPO/COMMENT_PR/COMMENT_TOKEN as above.
  *
  *   bun run test-accounts:local      # == seed --local
  *
@@ -41,20 +49,37 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs"
+import {
+  lookup,
+  resolve4,
+  resolve6,
+  resolveNs,
+  Resolver,
+} from "node:dns/promises"
 import { homedir, userInfo } from "node:os"
 import { dirname, join } from "node:path"
-import { stagingAppLoginURL } from "./preview-backend"
+import { describePreviewDNS, probePreviewDNS } from "../src/lib/previewDNS"
+import {
+  backendPreviewAPIURL,
+  backroomPreviewLoginURL,
+  previewAPIURL,
+  stagingAppLoginURL,
+} from "./preview-backend"
 import {
   accountScope,
   COMMENT_MARKER,
   decodeCommentState,
+  defaultOrgSlug,
   deriveAccounts,
   type DerivedAccount,
   isBackendPreviewScope,
+  isBackroomPreviewScope,
+  loadRoster,
   type ProvisionOutcome,
   prScope,
   renderComment,
-  resolveRoster,
+  rosterCleanupUIDs,
+  type RosterLookup,
 } from "./preview-test-accounts"
 
 const LOCAL = process.argv.includes("--local")
@@ -196,6 +221,119 @@ function required(name: string): string {
 
 function log(message: string) {
   process.stderr.write(message + "\n")
+}
+
+/**
+ * Asks the zone's AUTHORITATIVE nameservers for a hostname, bypassing every
+ * cache between here and them.
+ *
+ * This is the whole point of the cross-check. `dns.resolve4` would not do: it
+ * uses the recursives in `dns.getServers()` — the same ones the OS resolver
+ * forwards to — and they honour the zone's negative TTL, so in the exact case
+ * this exists to diagnose both paths can fail and the gate would confidently
+ * report a lane that is actually up as missing.
+ *
+ * A and AAAA both, because a lane whose AAAA publishes first would otherwise
+ * look absent on an A-only check.
+ */
+async function resolveAuthoritatively(host: string): Promise<string[]> {
+  const labels = host.replace(/\.$/, "").split(".")
+  // Walk up to the first zone that actually has nameservers, rather than
+  // assuming the last two labels are one. `slice(-2)` alone asks the registry
+  // servers for a multi-label suffix (co.uk) or a delegated subzone, and c-ares
+  // reports their referral as ENOTFOUND — which this function would then hand
+  // back as an authoritative "no such name". Confidently wrong is the one
+  // outcome this whole path exists to avoid.
+  let nameservers: string[] = []
+  // Most specific FIRST: the zone holding the record is the longest suffix that
+  // has nameservers. Walking from the two-label suffix upward finds co.uk (a
+  // registry) before bbc.co.uk, and a registry answers a referral, which
+  // c-ares reports as ENOTFOUND — a confident false "not published".
+  for (let i = 1; i <= labels.length - 2; i++) {
+    try {
+      const found = await resolveNs(labels.slice(i).join("."))
+      if (found.length > 0) {
+        nameservers = found
+        break
+      }
+    } catch {
+      // Not a zone cut; try one label up.
+    }
+  }
+  if (nameservers.length === 0)
+    throw Object.assign(new Error("no authoritative nameservers for " + host), {
+      code: "ESERVFAIL",
+    })
+  const addresses: string[] = []
+  for (const ns of nameservers) {
+    // A and AAAA: collecting only A would strand an IPv6-only runner, the same
+    // family blindness this function fixes for the target host.
+    for (const lookup of [resolve4(ns), resolve6(ns)]) {
+      try {
+        addresses.push(...(await lookup))
+      } catch {
+        // One unreachable nameserver is not an answer; try the next.
+      }
+    }
+  }
+  if (addresses.length === 0)
+    throw Object.assign(new Error("no authoritative nameserver addresses"), {
+      code: "ESERVFAIL",
+    })
+  // Bounded explicitly: c-ares defaults let a set of unreachable servers burn
+  // over a minute per probe, which would blow the caller's whole budget in two
+  // polls and make its timeout meaningless.
+  const resolver = new Resolver({ timeout: 3_000, tries: 2 })
+  resolver.setServers(addresses)
+  const found: string[] = []
+  const errors: string[] = []
+  for (const query of [resolver.resolve4(host), resolver.resolve6(host)]) {
+    try {
+      found.push(...(await query))
+    } catch (cause) {
+      errors.push((cause as NodeJS.ErrnoException).code ?? String(cause))
+    }
+  }
+  // ENOTFOUND/ENODATA from the authority is a real negative answer. Anything
+  // else means the question could not be put — and the code reported has to be
+  // THAT one, not whichever family happened to answer first: reporting a benign
+  // ENOTFOUND when the other family failed to ask turns "we do not know" into a
+  // confident "not published".
+  const blocking = errors.find(
+    (code) => code !== "ENOTFOUND" && code !== "ENODATA"
+  )
+  if (found.length === 0 && blocking !== undefined)
+    throw Object.assign(new Error(errors.join("/")), { code: blocking })
+  return found
+}
+
+/** The gate: diagnose, report, and let the caller carry on either way. */
+async function awaitPreviewDNS(apiURL: string) {
+  try {
+    await diagnosePreviewDNS(apiURL)
+  } catch (cause) {
+    // A diagnostic must never be the thing that fails the job. getaddrinfo can
+    // surface codes outside the retryable set (EAI_FAIL, EAI_SYSTEM), and
+    // letting one escape would kill seed() before the sticky comment — the
+    // exact regression this gate was written to remove.
+    log(
+      "preview-accounts: DNS pre-check could not run (" +
+        String(cause) +
+        "); continuing"
+    )
+  }
+}
+
+async function diagnosePreviewDNS(apiURL: string) {
+  const verdict = await probePreviewDNS(apiURL, {
+    lookup: (host) => lookup(host),
+    authoritative: resolveAuthoritatively,
+    sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+    now: () => Date.now(),
+    log,
+  })
+  const explanation = describePreviewDNS(verdict)
+  if (explanation) log(explanation)
 }
 
 interface ServiceAccount {
@@ -382,13 +520,17 @@ interface ProvisionResponse {
   balance: number
   memoriesInserted: number
   memoriesSkipped: number
+  backroomRole?: string
+  orgRole?: string
+  orgSlug?: string
 }
 
 async function provision(
   apiURL: string,
   idToken: string,
   uid: string,
-  account: DerivedAccount
+  account: DerivedAccount,
+  scope: string
 ): Promise<ProvisionResponse | "unsupported"> {
   const body: Record<string, unknown> = {
     planTier: account.planTier,
@@ -398,6 +540,17 @@ async function provision(
   if (account.balanceTokens !== undefined)
     body.balanceTokens = account.balanceTokens
   if (account.memories) body.memories = account.memories
+  if (account.backroomRole) body.backroomRole = account.backroomRole
+  if (account.orgRole) {
+    body.orgRole = account.orgRole
+    // Every account of one scope joins the same default org unless the roster
+    // names one, so owner and members of a PR land in one organization.
+    body.orgSlug = account.orgSlug ?? defaultOrgSlug(scope)
+    if (!account.orgSlug) body.orgName = "Preview QA " + scope
+    // The backend verifies the scope against this account's uid and email and
+    // requires orgSlug to start with it, so previews cannot share an org.
+    body.scope = scope
+  }
   const response = await fetch(
     apiURL +
       "/api/v2/users/" +
@@ -420,7 +573,16 @@ async function provision(
   if (response.status === 404) return "unsupported"
   if (!response.ok)
     throw new Error("provision failed: " + response.status + " " + text)
-  return JSON.parse(text) as ProvisionResponse
+  // A backend without this route does not reliably 404: an older build answers
+  // an unmatched authenticated path with its 200 HTML shell, which used to fail
+  // the whole mint step on `JSON Parse error: Unrecognized token '<'` instead of
+  // degrading to Firebase-only logins. Anything that is not the JSON contract
+  // means the endpoint is not there.
+  try {
+    return JSON.parse(text) as ProvisionResponse
+  } catch {
+    return "unsupported"
+  }
 }
 
 interface GitHubComment {
@@ -510,13 +672,42 @@ function isAccessDenied(error: unknown): boolean {
   )
 }
 
-function loadDefaultRoster(): unknown {
-  return JSON.parse(
-    readFileSync(
-      new URL("./preview-test-accounts.json", import.meta.url),
-      "utf8"
-    )
-  )
+/**
+ * Backroom-only previews mint staff-capable accounts by default; every other
+ * scope gets the app roster. A PR-body block still overrides either.
+ */
+function loadDefaultRoster(scope: string): unknown {
+  const file = isBackroomPreviewScope(scope)
+    ? "./preview-test-accounts.backroom.json"
+    : "./preview-test-accounts.json"
+  return JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8"))
+}
+
+/** Everything the shared roster precedence reads from this environment. */
+function rosterLookup(apiURL: string, scope: string): RosterLookup {
+  return {
+    scope,
+    apiURL,
+    prBody: process.env.PR_BODY,
+    defaultRoster: () => loadDefaultRoster(scope),
+  }
+}
+
+/**
+ * The API URL to ask for the served roster during teardown, which the destroy
+ * steps do not pass: a previewctl-managed lane's hostname follows from its
+ * scope, and the accounts go before the lane does, so the lane is usually still
+ * answering. Any miss just falls back to the checked-in roster, so this stays
+ * best-effort; "" means there is nothing to ask.
+ */
+function teardownAPIURL(scope: string): string {
+  const configured = process.env.API_BASE_URL ?? process.env.API_URL
+  if (configured) return configured.replace(/\/+$/, "")
+  const pr = Number(scope.replace(/^[a-z]+/, ""))
+  if (!Number.isSafeInteger(pr) || pr <= 0) return ""
+  if (isBackendPreviewScope(scope)) return backendPreviewAPIURL(pr)
+  if (/^pr\d+$/.test(scope)) return previewAPIURL(pr)
+  return ""
 }
 
 async function seed() {
@@ -531,9 +722,27 @@ async function seed() {
   // staging frontend with `?apiBase=<api url>` on the first navigation.
   const loginURL =
     process.env.LOGIN_URL ??
-    (isBackendPreviewScope(scope) ? stagingAppLoginURL(apiURL) : undefined)
+    (isBackendPreviewScope(scope)
+      ? stagingAppLoginURL(apiURL)
+      : isBackroomPreviewScope(scope)
+        ? backroomPreviewLoginURL(pr)
+        : undefined)
   const backendBranch = process.env.BACKEND_BRANCH ?? "unknown"
-  const roster = resolveRoster(loadDefaultRoster(), process.env.PR_BODY)
+  const databaseMode = process.env.DATABASE_MODE || undefined
+  // Before anything talks to the preview: a name this runner cannot resolve
+  // fails every account identically and says nothing about why.
+  await awaitPreviewDNS(apiURL)
+  const { roster, source: rosterSource } = await loadRoster(
+    rosterLookup(apiURL, scope)
+  )
+  log("preview-accounts: roster source " + rosterSource)
+  // Hand the effective roster to later steps (the unified smoke) so they judge
+  // the accounts that were actually minted, not the repository default.
+  if (process.env.PREVIEW_ROSTER_OUT)
+    writeFileSync(
+      process.env.PREVIEW_ROSTER_OUT,
+      JSON.stringify({ source: rosterSource, ...roster }, null, 2) + "\n"
+    )
   if (roster.accounts.length === 0) {
     log("preview-accounts: roster is empty; nothing to mint")
     return
@@ -559,7 +768,7 @@ async function seed() {
       const uid = await ensureFirebaseUser(admin, account)
       outcome.uid = uid
       const idToken = await signIn(apiKey, account.email, account.password)
-      const result = await provision(apiURL, idToken, uid, account)
+      const result = await provision(apiURL, idToken, uid, account, scope)
       if (result === "unsupported") {
         outcome.status = "unsupported"
         log(
@@ -573,6 +782,28 @@ async function seed() {
       if (account.memories) {
         outcome.memoriesInserted = result.memoriesInserted
         outcome.memoriesSkipped = result.memoriesSkipped
+      }
+      if (account.backroomRole) {
+        // A staff account that cannot open Backroom is the one thing a Backroom
+        // preview exists to provide, so a backend that ignored the role fails
+        // the mint instead of quietly minting an ordinary user.
+        if (result.backroomRole !== account.backroomRole) {
+          throw new Error(
+            "backend did not grant the Backroom role; rebase the backend branch onto main"
+          )
+        }
+        outcome.backroomRole = result.backroomRole
+      }
+      if (account.orgRole) {
+        // Org QA on the admin/platform consoles is the point of the role; a
+        // backend that ignored it would mint a plain personal account.
+        if (result.orgRole !== account.orgRole || !result.orgSlug) {
+          throw new Error(
+            "backend did not seed the organization; rebase the backend branch onto main"
+          )
+        }
+        outcome.orgRole = result.orgRole
+        outcome.orgSlug = result.orgSlug
       }
       log(
         account.handle +
@@ -595,6 +826,8 @@ async function seed() {
     password: accounts[0].password,
     outcomes,
     loginURL,
+    rosterSource,
+    databaseMode,
   })
   const target = commentTarget()
   if (!target) {
@@ -657,17 +890,26 @@ async function destroy() {
       log("preview-accounts: cannot read the sticky comment; using the roster")
     }
   }
-  // Also cover the roster-derived uids in case the comment was edited or deleted.
+  // Also cover the roster-derived uids in case the comment was edited, deleted,
+  // or written by a token this step does not have. Resolve the roster the way
+  // seed() did — a PR-body override, else the roster the lane serves, else the
+  // checked-in file — so a handle that only ever existed in Backroom's roster
+  // is swept too, and an unresolvable roster still leaves the comment's uids.
   const secret =
     process.env.PREVIEW_TEST_ACCOUNT_SECRET ??
     "0123456789abcdef0123456789abcdef"
-  for (const account of deriveAccounts(
-    resolveRoster(loadDefaultRoster(), process.env.PR_BODY),
-    scope,
+  const cleanup = await rosterCleanupUIDs(
+    rosterLookup(teardownAPIURL(scope), scope),
     secret
-  )) {
-    uids.add(account.uid)
+  )
+  if (cleanup.error) {
+    log(
+      "preview-accounts: cannot resolve the roster (" +
+        cleanup.error +
+        "); removing only the uids the comment recorded"
+    )
   }
+  for (const uid of cleanup.uids) uids.add(uid)
   let removed = 0
   for (const uid of uids) {
     if (!uid.startsWith("preview-" + scope + "-")) continue

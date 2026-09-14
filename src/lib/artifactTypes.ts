@@ -41,6 +41,12 @@ export type ArtifactActionCapabilities = {
   canDownloadMarkdown: boolean
   canDownloadPdf: boolean
   canDownloadCsv: boolean
+  /**
+   * The stored file itself (image, PDF, audio, HTML, DOCX, attachment) can be
+   * saved through the authenticated content route. Markdown and CSV keep their
+   * export menu instead; bookmarks and URL-only rows have no stored body.
+   */
+  canDownloadFile: boolean
   canPublish: boolean
 }
 
@@ -307,6 +313,12 @@ export const artifactActionCapabilities = (
     canDownloadMarkdown: markdownSource,
     canDownloadPdf: markdownSource,
     canDownloadCsv: csvSource,
+    canDownloadFile:
+      !markdownSource &&
+      !csvSource &&
+      !isBookmarkArtifact(artifact) &&
+      (!!artifact.storageKey ||
+        (sourceKind !== "external" && sourceKind !== "unknown")),
     // Publishable source kinds: markdown, HTML, image, and CSV. The share flow
     // renders CSV server-side as an HTML table (phase 3 of #1885).
     canPublish: markdownSource || sourceKind === "html" || image || csvSource,

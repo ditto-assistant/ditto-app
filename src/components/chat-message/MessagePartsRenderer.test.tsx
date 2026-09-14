@@ -8,6 +8,7 @@ import {
 } from "@/lib/androidModeration"
 
 const mockViewArtifact = vi.fn()
+const mockHandleImageClick = vi.fn()
 const platformMock = vi.hoisted(() => ({
   info: {
     isMobile: false,
@@ -30,7 +31,7 @@ vi.mock("@/hooks/useArtifactViewer", () => ({
 
 vi.mock("@/hooks/useImageViewerHandler", () => ({
   useImageViewerHandler: () => ({
-    handleImageClick: vi.fn(),
+    handleImageClick: mockHandleImageClick,
   }),
 }))
 
@@ -87,8 +88,24 @@ vi.mock("@/hooks/useFeedbackReports", () => ({
     isPending: false,
     mutateAsync: vi.fn(),
   }),
+  useSubmitFeedbackDraft: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useDeleteFeedbackDraft: () => ({ isPending: false, mutate: vi.fn() }),
+  useFeedbackReport: () => ({
+    data: undefined,
+    isSuccess: false,
+    isError: false,
+    isPending: true,
+  }),
+  useFeedbackMessages: () => ({ data: [], isSuccess: true, isPending: false }),
+  useSendFeedbackFollowUp: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useAddFeedbackAttachment: () => ({ isPending: false, mutate: vi.fn() }),
+  useSetFeedbackAttachmentIncluded: () => ({
+    isPending: false,
+    mutate: vi.fn(),
+  }),
   useFeedbackReportByToolCall: () => ({
     data: undefined,
+    isSuccess: false,
     isPending: false,
   }),
 }))
@@ -1190,6 +1207,34 @@ describe("MessagePartsRenderer tool call statuses", () => {
 })
 
 describe("MessagePartsRenderer attachments", () => {
+  it.each([
+    ["text/markdown", "Markdown file", "pasted.md"],
+    ["text/csv", "CSV file", "data.csv"],
+    ["application/pdf", "PDF", "report.pdf"],
+  ])(
+    "preserves %s metadata when opening a URL-only attachment",
+    (type, kind, filename) => {
+      mockHandleImageClick.mockClear()
+      render(() => (
+        <MessagePartsRenderer
+          parts={[
+            {
+              type: type as ContentV2["type"],
+              content: "https://storage.example/download?id=123",
+              originalFilename: filename,
+            },
+          ]}
+          keyPrefix="url-attachment"
+        />
+      ))
+      fireEvent.click(screen.getByLabelText("Open " + kind + ": " + filename))
+      expect(mockHandleImageClick).toHaveBeenCalledWith(
+        "https://storage.example/download?id=123",
+        { contentType: type, filename }
+      )
+    }
+  )
+
   it("renders Markdown attachments as documents", () => {
     const parts: ContentV2[] = [
       {
@@ -1333,6 +1378,98 @@ describe("MessagePartsRenderer run_code rendering", () => {
     expect(screen.getByText("hello from console")).toBeInTheDocument()
   })
 
+  it("surfaces the live browser a Code Mode script opened", () => {
+    const session = {
+      id: "session-1",
+      viewUrl: "/api/v5/browser/sessions/session-1/view/",
+      page: { title: "Ditto", url: "https://heyditto.ai" },
+    }
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "rc-3",
+          name: "run_code",
+          args: JSON.stringify({
+            code: 'return mcp.browser_navigate({action:"open"});',
+          }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "rc-3",
+          output: JSON.stringify({ return: session, console: "" }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="run-code-browser" />
+    ))
+
+    // The session card is the point of the result, so the activity group opens
+    // itself rather than burying it in a collapsed "Worked" row.
+    expect(
+      screen.getByRole("button", { name: /Working|Worked/i })
+    ).toHaveAttribute("aria-expanded", "true")
+    expect(screen.getByText("Remote browser ready")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open browser" })
+    ).toBeInTheDocument()
+    // The raw envelope stays available underneath.
+    expect(screen.getByText("Output")).toBeInTheDocument()
+  })
+
+  it("surfaces the live browser when the script returned only a title", () => {
+    // ditto-assistant/backend#2659 attaches the session as `browser` because a
+    // script that replies with a page title leaves nothing in `return`.
+    const session = {
+      id: "session-2",
+      viewUrl: "/api/v5/browser/sessions/session-2/view/",
+      page: { title: "DittoBench", url: "https://heyditto.ai/dittobench" },
+    }
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "rc-4",
+          name: "run_code",
+          args: JSON.stringify({
+            code: "const r = mcp.browser_navigate({}); return r.page.title;",
+          }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "rc-4",
+          output: JSON.stringify({
+            return: "DittoBench",
+            console: "",
+            browser: session,
+          }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="run-code-envelope" />
+    ))
+
+    expect(screen.getByText("Remote browser ready")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open browser" })
+    ).toBeInTheDocument()
+    // Twice: the card names the page, and the envelope below still shows what
+    // the script actually returned.
+    expect(screen.getAllByText("DittoBench")).toHaveLength(2)
+  })
+
   it("surfaces run_code errors", () => {
     const parts: ContentV2[] = [
       {
@@ -1370,5 +1507,80 @@ describe("MessagePartsRenderer run_code rendering", () => {
     ).toBeGreaterThan(0)
     expect(screen.getByText("Console")).toBeInTheDocument()
     expect(screen.getByText(/partial log before timeout/)).toBeInTheDocument()
+  })
+})
+
+describe("MessagePartsRenderer AskUserQuestion", () => {
+  const askParts: ContentV2[] = [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: {
+        id: "ask-1",
+        name: "AskUserQuestion",
+        args: JSON.stringify({
+          questions: [
+            {
+              question: "Which backend should the preview point at?",
+              header: "Backend target",
+              multiSelect: false,
+              options: [
+                { label: "Shared QA staging lane (Recommended)" },
+                { label: "Production, with guardrails" },
+              ],
+            },
+          ],
+        }),
+      },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: {
+        id: "ask-1",
+        output:
+          'Your questions have been answered: "Which backend should the preview point at?"="Shared QA staging lane (Recommended)". You can now continue with these answers in mind.',
+      },
+    },
+  ]
+
+  it("renders the exchange once, without the JSON arguments or the answer prose", () => {
+    render(() => (
+      <MessagePartsRenderer parts={askParts} keyPrefix="ask-user-question" />
+    ))
+
+    // An answered question opens its activity group instead of hiding under
+    // "Worked" — seeing what you answered is the point of the trace.
+    expect(screen.getAllByTestId("ask-user-question")).toHaveLength(1)
+    expect(screen.getByTestId("ask-user-answer").textContent).toContain(
+      "Shared QA staging lane (Recommended)"
+    )
+    expect(screen.queryByText(/multiSelect/)).toBeNull()
+    expect(screen.queryByText(/Your questions have been answered/)).toBeNull()
+  })
+
+  it("leaves other tools alone", () => {
+    render(() => (
+      <MessagePartsRenderer
+        parts={[
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: "read-1",
+              name: "Read",
+              args: '{"file_path":"src/auth/callback.ts"}',
+            },
+          },
+        ]}
+        keyPrefix="other-tool"
+      />
+    ))
+    openActivity()
+    expect(screen.queryByTestId("ask-user-question")).toBeNull()
+    fireEvent.click(screen.getAllByText("Read").at(-1)!)
+    expect(
+      screen.getByText('{"file_path":"src/auth/callback.ts"}')
+    ).toBeInTheDocument()
   })
 })

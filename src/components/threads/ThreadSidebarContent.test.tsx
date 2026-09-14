@@ -45,6 +45,30 @@ const threadState = {
   streamingSessionId: null as string | null,
   mainSurface: "chat" as "chat" | "settings" | "new-chat" | "files",
   writable: true,
+  sidebarCounts: null as {
+    total: number
+    pinnedTotal: number
+    unreadTotal: number
+    unreadMessages: number
+    agentsTotal?: number
+    providers: Array<{
+      provider: string
+      total: number
+      pinned: number
+      unread?: number
+      unreadMessages?: number
+    }>
+  } | null,
+  unreadSessions: [] as Array<{
+    id: string
+    title: string
+    type?: string
+    updatedAt: string
+    pinned?: boolean
+    unread?: boolean
+    unreadMessages?: number
+  }>,
+  hasUnreadNextPage: false,
 }
 
 vi.mock("lucide-solid", () => {
@@ -134,7 +158,7 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/api/chatSocket", () => ({
   chatSocketRoutesAvailable: () => false,
-  listChatMessagesREST: vi.fn().mockResolvedValue({ items: [] }),
+  listChatQueueSummariesREST: vi.fn().mockResolvedValue({ items: [] }),
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -150,9 +174,35 @@ vi.mock("@/hooks/useThreads", () => ({
     isLoading: () => threadState.isLoading,
     isFetching: () => threadState.isFetching,
     isFetchingNextPage: () => false,
+    hasNextPage: () => false,
+    fetchNextPage: vi.fn(),
+    hasPinnedNextPage: () => false,
+    isFetchingPinnedNextPage: () => false,
+    fetchNextPinnedPage: vi.fn(),
     isError: () => threadState.isError,
     refetchThreads: mockRefetchThreads,
     updateThread: mockUpdateThread,
+    sidebarCounts: () => threadState.sidebarCounts,
+    unreadSessions: () => threadState.unreadSessions,
+    hasUnreadNextPage: () => threadState.hasUnreadNextPage,
+    fetchNextUnreadPage: vi.fn(),
+    sidebarAgents: () => agentsState.agents ?? [],
+    registerThreadMetadata: vi.fn(),
+  }),
+  useThreadSearch: (query: () => string) => ({
+    sessions: () => {
+      if (searchState.sessions !== undefined) return searchState.sessions
+      const term = query().trim().toLowerCase()
+      if (!term) return []
+      return threadState.sessions.filter((session) =>
+        session.title.toLowerCase().includes(term)
+      )
+    },
+    agents: () => searchState.agents ?? agentsState.agents ?? [],
+    isPending: () => false,
+    isFetching: () => searchState.isFetching,
+    hasNextPage: () => searchState.hasNextPage,
+    fetchNextPage: searchState.fetchNextPage,
   }),
 }))
 
@@ -178,6 +228,13 @@ const agentsState = {
         threadCount?: number
       }>
     | undefined,
+}
+const searchState = {
+  sessions: undefined as typeof threadState.sessions | undefined,
+  agents: undefined as typeof agentsState.agents,
+  hasNextPage: false,
+  isFetching: false,
+  fetchNextPage: vi.fn(),
 }
 vi.mock("@/hooks/useChatAgents", () => ({
   useChatAgents: () => ({
@@ -272,6 +329,14 @@ describe("ThreadSidebarContent", () => {
     threadState.streamingSessionId = null
     threadState.mainSurface = "chat"
     threadState.writable = true
+    threadState.sidebarCounts = null
+    threadState.unreadSessions = []
+    threadState.hasUnreadNextPage = false
+    searchState.sessions = undefined
+    searchState.agents = undefined
+    searchState.hasNextPage = false
+    searchState.isFetching = false
+    searchState.fetchNextPage.mockReset()
     mockCreateOpenHandler.mockClear()
     mockOpenNewThread.mockClear()
     mockSetEditingSession.mockClear()
@@ -323,6 +388,51 @@ describe("ThreadSidebarContent", () => {
 
     expect(screen.getByText("Work")).toBeInTheDocument()
     expect(screen.queryByText("Couldn't load agents")).not.toBeInTheDocument()
+  })
+
+  it("renders authoritative counts and unread rows outside the loaded list", () => {
+    threadState.sidebarCounts = {
+      total: 791,
+      pinnedTotal: 12,
+      unreadTotal: 3,
+      unreadMessages: 9,
+      agentsTotal: 52,
+      providers: [
+        { provider: "telegram", total: 439, pinned: 2, unread: 3 },
+        { provider: "ditto", total: 141, pinned: 4 },
+        { provider: "whatsapp", total: 22, pinned: 1 },
+        { provider: "slack", total: 18, pinned: 0 },
+        { provider: "discord", total: 9, pinned: 0 },
+        { provider: "googlemessages", total: 7, pinned: 0 },
+      ],
+    }
+    threadState.unreadSessions = [
+      {
+        id: "old-unread",
+        title: "Old unread contact",
+        type: "external",
+        updatedAt: "2025-09-12T12:00:00.000Z",
+        unread: true,
+        unreadMessages: 3,
+      },
+    ]
+    threadState.hasUnreadNextPage = true
+
+    renderSidebar(() => <ThreadSidebarContent />)
+
+    expect(screen.getByLabelText("Sidebar counts")).toHaveTextContent("791")
+    expect(screen.getByLabelText("Sidebar counts")).toHaveTextContent("52")
+    expect(screen.getByLabelText("Sidebar counts")).toHaveTextContent("439")
+    expect(screen.getByLabelText("Sidebar counts")).toHaveTextContent(
+      "Googlemessages"
+    )
+    expect(screen.getByLabelText("Unread threads")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Old unread contact" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Load more unread" })
+    ).toBeInTheDocument()
   })
 
   it("uses the compact header action instead of cramped empty-state copy", () => {
@@ -935,6 +1045,32 @@ describe("ThreadSidebarContent", () => {
       restoredB.compareDocumentPosition(endpointC) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
+  })
+
+  it("renders standalone server agent search matches with explicit overflow", async () => {
+    searchState.sessions = []
+    searchState.agents = [
+      {
+        id: "agent-standalone",
+        kind: "chat",
+        name: "Standalone Research",
+        mainThreadId: "thread-standalone",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+      },
+    ]
+    searchState.hasNextPage = true
+
+    renderSidebar(() => <ThreadSidebarContent searchFilter="research" />)
+
+    expect(
+      screen.getByRole("button", { name: "Standalone Research" })
+    ).toBeInTheDocument()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Load more search results" })
+    )
+    expect(searchState.fetchNextPage).toHaveBeenCalledOnce()
   })
 
   it("moves rows across the pinned boundary while preserving their nodes", async () => {

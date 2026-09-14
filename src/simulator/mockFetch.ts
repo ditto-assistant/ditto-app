@@ -3,6 +3,7 @@
  * Bypasses Firebase auth entirely — no TDZ issues.
  */
 
+import { handleMockChatSidebar } from "./mockChatSidebar"
 import {
   SIMULATOR_EMAIL,
   SIMULATOR_TOKEN,
@@ -126,6 +127,10 @@ export async function fetchWithDittoHeadersForUser(
   const parsedURL = new URL(url)
   const path = parsedURL.pathname + parsedURL.search
   const method = options.method ?? "GET"
+  const sidebar = handleMockChatSidebar(path, options)
+  if (sidebar) {
+    return simulatorRawResponse(sidebar.body, { status: sidebar.status })
+  }
   const sessionsMatch = parsedURL.pathname.match(
     /^\/api\/v3\/users\/[^/]+\/sessions(?:\/([^/]+))?$/
   )

@@ -76,8 +76,8 @@ const mutations: Mutation[] = [
       "does not suspend a parent when the successful sessions query resets",
     edits: [
       [
-        'const cached = queryClient.getQueryData<InfiniteData<SessionList>>([\n      "sessions",\n      kgID,\n      uid,\n    ])',
-        "const cached = sessionsQuery.isPending ? undefined : sessionsQuery.data",
+        "function collectSessionsFromCache(kgID: string, uid: string): Session[] {",
+        "function collectSessionsFromCache(kgID: string, uid: string): Session[] {\n    if (!recentQuery.isPending) void recentQuery.data",
       ],
     ],
   },

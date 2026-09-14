@@ -970,7 +970,7 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
     }
     const snapshot = await page.evaluate(() =>
       (
-        window as Window & {
+        window as typeof window & {
           __appsCatalogProbe: {
             snapshot: () => {
               top: number
@@ -1010,7 +1010,7 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __appsCatalogProbe: { dispose: () => void } }
+      window as typeof window & { __appsCatalogProbe: { dispose: () => void } }
     ).__appsCatalogProbe.dispose()
   )
   return { before, checks }
@@ -1032,7 +1032,9 @@ async function runSettingsAccountQueryStability(page: Page) {
 
   const before = await panel.evaluate((element) => {
     const card = element.querySelector("[data-slot='card']")
-    const input = card?.querySelector("input[name='firstName']")
+    const input = card?.querySelector<HTMLInputElement>(
+      "input[name='firstName']"
+    )
     if (!card || !input)
       throw new Error("Account probe targets are not mounted")
     element.scrollTop = Math.max(
@@ -1229,7 +1231,9 @@ async function runSettingsFriendsQueryStability(page: Page) {
   const before = await panel.evaluate((element) => {
     const root = element.querySelector("#friends-add-heading")?.parentElement
       ?.parentElement
-    const input = element.querySelector("#friend-search-input")
+    const input = element.querySelector<HTMLInputElement>(
+      "#friend-search-input"
+    )
     const row = Array.from(element.querySelectorAll("li")).find((item) =>
       item.textContent?.includes("Jordan Lee")
     )
@@ -1566,7 +1570,7 @@ async function runSettingsUsageQueryStability(page: Page) {
       state.orgDraft !== "123456" ||
       !state.selectedProvider ||
       state.focused !== focus ||
-      Object.values(state.removals).some((count) => count > 0)
+      Object.values<number>(state.removals).some((count) => count > 0)
     )
       throw new Error(`Usage lost state ${phase}: ${JSON.stringify(state)}`)
   }
@@ -1696,7 +1700,7 @@ async function runSettingsInterfaceUserResetStability(page: Page) {
       !state.focused ||
       state.language !== before.language ||
       state.checked !== before.checked ||
-      Object.values(state.removals).some((count) => count > 0)
+      Object.values<number>(state.removals).some((count) => count > 0)
     )
       throw new Error(`Interface lost state ${phase}: ${JSON.stringify(state)}`)
   }
@@ -1820,7 +1824,7 @@ async function runSettingsKeyboardRecorderStability(page: Page) {
     !canceled.focused ||
     canceled.help ||
     canceled.label !== canceled.originalLabel ||
-    Object.values(canceled.removals).some((count) => count > 0)
+    Object.values<number>(canceled.removals).some((count) => count > 0)
   )
     throw new Error(
       `Keyboard recorder lost state: ${JSON.stringify({ recording, canceled })}`
@@ -2181,7 +2185,7 @@ async function runExpandedEndpointResetStability(page: Page) {
     }))
     if (
       pending.top < 100 ||
-      Math.abs(pending.top - before.top) > (source === "accessible" ? 70 : 2) ||
+      Math.abs(pending.top - before.top) > 2 ||
       !pending.samePanel ||
       !pending.sameCard ||
       !pending.sameName ||
@@ -2395,13 +2399,46 @@ async function runExpandedEndpointTracesResetStability(page: Page) {
     const roots = [element, session, trace]
     const removals: number[] = [],
       scrolls = [element.scrollTop]
+    // Keep the evidence the sibling endpoint scenario records: which node was
+    // detached, from where, and which observed queries were pending or in
+    // error at that moment, so a CI-only remount names its suspending query.
+    const removalEvents: Array<Record<string, unknown>> = []
+    const describe = (node: Node) =>
+      node instanceof HTMLElement
+        ? { tag: node.tagName, id: node.id, className: node.className }
+        : { nodeType: node.nodeType }
     const observer = new MutationObserver((mutations) =>
       mutations.forEach((mutation) =>
-        mutation.removedNodes.forEach((node) =>
+        mutation.removedNodes.forEach((node) => {
+          let hit = false
           roots.forEach((root, index) => {
-            if (node === root || node.contains(root)) removals.push(index)
+            if (node === root || node.contains(root)) {
+              removals.push(index)
+              hit = true
+            }
           })
-        )
+          if (hit)
+            removalEvents.push({
+              removedNode: describe(node),
+              parent: describe(mutation.target),
+              skeleton: !!document.querySelector(
+                '[role="status"][aria-label="Loading settings"]'
+              ),
+              queryStates: window.__dittoSimulator
+                ?.queryStates()
+                .filter(
+                  (query) =>
+                    query.observerCount > 0 &&
+                    (query.status === "pending" || query.status === "error")
+                )
+                .map((query) => ({
+                  queryKey: query.queryKey,
+                  status: query.status,
+                  fetchStatus: query.fetchStatus,
+                  hasData: query.hasData,
+                })),
+            })
+        })
       )
     )
     observer.observe(document.body, { childList: true, subtree: true })
@@ -2414,12 +2451,13 @@ async function runExpandedEndpointTracesResetStability(page: Page) {
         focus: document.activeElement === trace,
         connected: roots.every((root) => root.isConnected),
         removals: [...removals],
+        removalEvents: [...removalEvents],
         scrolls: [...scrolls],
       }),
       dispose: () => observer.disconnect(),
     }
     return (
-      window as Window & {
+      window as typeof window & {
         __endpointTraceProbe: { snapshot: () => { top: number } }
       }
     ).__endpointTraceProbe.snapshot()
@@ -2470,7 +2508,7 @@ async function runExpandedEndpointTracesResetStability(page: Page) {
       const state = await panel.evaluate(
         (_element, { query, sessionId }) => ({
           ...(
-            window as Window & {
+            window as typeof window & {
               __endpointTraceProbe: {
                 snapshot: () => {
                   top: number
@@ -2509,12 +2547,14 @@ async function runExpandedEndpointTracesResetStability(page: Page) {
           `trace ${query} ${phase} lost state: ${JSON.stringify(state)}`
         )
       }
-      checks.push({ query, phase, ...state })
+      checks.push({ phase, ...state })
     }
   }
   await page.evaluate(() =>
     (
-      window as Window & { __endpointTraceProbe: { dispose: () => void } }
+      window as typeof window & {
+        __endpointTraceProbe: { dispose: () => void }
+      }
     ).__endpointTraceProbe.dispose()
   )
   return { before, checks }
@@ -2568,7 +2608,9 @@ async function runSettingsImportPasteStability(page: Page) {
       dispose: () => observer.disconnect(),
     }
     return (
-      window as Window & { __importProbe: { snapshot: () => { top: number } } }
+      window as typeof window & {
+        __importProbe: { snapshot: () => { top: number } }
+      }
     ).__importProbe.snapshot()
   })
   if (before.top < 100)
@@ -2591,8 +2633,17 @@ async function runSettingsImportPasteStability(page: Page) {
     else await refetch
     const state = await panel.evaluate(() =>
       (
-        window as Window & {
-          __importProbe: { snapshot: () => Record<string, unknown> }
+        window as typeof window & {
+          __importProbe: {
+            snapshot: () => {
+              top: number
+              connected: boolean
+              focused: boolean
+              value: string
+              removals: number[]
+              scrolls: number[]
+            }
+          }
         }
       ).__importProbe.snapshot()
     )
@@ -2616,7 +2667,7 @@ async function runSettingsImportPasteStability(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __importProbe: { dispose: () => void } }
+      window as typeof window & { __importProbe: { dispose: () => void } }
     ).__importProbe.dispose()
   )
   return { before }
@@ -2697,7 +2748,7 @@ async function runSettingsPassportResetStability(page: Page) {
       dispose: () => observer.disconnect(),
     }
     return (
-      window as Window & {
+      window as typeof window & {
         __passportProbe: { snapshot: () => { top: number } }
       }
     ).__passportProbe.snapshot()
@@ -2721,8 +2772,16 @@ async function runSettingsPassportResetStability(page: Page) {
     if (phase === "settled") await reset
     const state = await panel.evaluate(() =>
       (
-        window as Window & {
-          __passportProbe: { snapshot: () => Record<string, unknown> }
+        window as typeof window & {
+          __passportProbe: {
+            snapshot: () => {
+              top: number
+              connected: boolean
+              focused: boolean
+              removals: number[]
+              scrolls: number[]
+            }
+          }
         }
       ).__passportProbe.snapshot()
     )
@@ -2745,7 +2804,7 @@ async function runSettingsPassportResetStability(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __passportProbe: { dispose: () => void } }
+      window as typeof window & { __passportProbe: { dispose: () => void } }
     ).__passportProbe.dispose()
   )
   await page.evaluate(() => window.__dittoSimulator!.clearEndpointOverrides())
@@ -2837,7 +2896,7 @@ async function runSettingsConnectionsProjectionStability(page: Page) {
         dispose: () => observer.disconnect(),
       }
     return (
-      window as Window & {
+      window as typeof window & {
         __connectionsProbe: { snapshot: () => { top: number; value: string } }
       }
     ).__connectionsProbe.snapshot()
@@ -2876,7 +2935,7 @@ async function runSettingsConnectionsProjectionStability(page: Page) {
       throw new Error("Connections delay did not remain pending")
     const state = await panel.evaluate(() =>
       (
-        window as Window & {
+        window as typeof window & {
           __connectionsProbe: {
             snapshot: () => {
               top: number
@@ -2904,7 +2963,7 @@ async function runSettingsConnectionsProjectionStability(page: Page) {
   }
   await page.evaluate(async () => {
     ;(
-      window as Window & { __connectionsProbe: { dispose: () => void } }
+      window as typeof window & { __connectionsProbe: { dispose: () => void } }
     ).__connectionsProbe.dispose()
     window.__dittoSimulator!.clearEndpointOverrides()
     await window.__dittoSimulator!.refetchFeatures()
@@ -3013,7 +3072,7 @@ async function runSettingsMCPInteractionStability(page: Page) {
   await page.waitForTimeout(900)
 
   const afterColdReset = await panel.evaluate((element) => element.scrollTop)
-  const coldState = await panel.evaluate((element) => ({
+  const coldState = await panel.evaluate((element: HTMLElement) => ({
     scrollTop: element.scrollTop,
     scrollHeight: element.scrollHeight,
     clientHeight: element.clientHeight,
@@ -4718,7 +4777,7 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
       }
       const snapshot = await page.evaluate(() =>
         (
-          window as Window & {
+          window as typeof window & {
             __companiesProbe: {
               snapshot: () => {
                 top: number
@@ -4750,7 +4809,7 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __companiesProbe: { dispose: () => void } }
+      window as typeof window & { __companiesProbe: { dispose: () => void } }
     ).__companiesProbe.dispose()
   )
   await panel
@@ -4833,7 +4892,7 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
       }
       const snapshot = await page.evaluate(() =>
         (
-          window as Window & {
+          window as typeof window & {
             __companyDialogProbe: {
               snapshot: () => {
                 top: number
@@ -4865,7 +4924,9 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __companyDialogProbe: { dispose: () => void } }
+      window as typeof window & {
+        __companyDialogProbe: { dispose: () => void }
+      }
     ).__companyDialogProbe.dispose()
   )
   await dialog.getByRole("button", { name: "Cancel", exact: true }).click()
@@ -4982,7 +5043,7 @@ async function runSettingsWorkflowsResetPreservesRows(page: Page) {
       }
       const snapshot = await page.evaluate(() =>
         (
-          window as Window & {
+          window as typeof window & {
             __workflowsProbe: {
               snapshot: () => {
                 top: number
@@ -5032,7 +5093,7 @@ async function runSettingsWorkflowsResetPreservesRows(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __workflowsProbe: { dispose: () => void } }
+      window as typeof window & { __workflowsProbe: { dispose: () => void } }
     ).__workflowsProbe.dispose()
   )
   return { before, checks }
@@ -5135,7 +5196,7 @@ async function runSettingsDittoCodeReset(page: Page) {
       const state = await page.evaluate(
         (prefix) => ({
           snapshot: (
-            window as Window & { __dittoCodeProbe: DittoCodeProbe }
+            window as typeof window & { __dittoCodeProbe: DittoCodeProbe }
           ).__dittoCodeProbe.snapshot(),
           query: window
             .__dittoSimulator!.queryStates()
@@ -5168,7 +5229,7 @@ async function runSettingsDittoCodeReset(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __dittoCodeProbe: DittoCodeProbe }
+      window as typeof window & { __dittoCodeProbe: DittoCodeProbe }
     ).__dittoCodeProbe.dispose()
   )
   return { before, checks }
@@ -5275,7 +5336,7 @@ async function runSettingsCodeModeResetPreservesCatalog(page: Page) {
     }
     const snapshot = await page.evaluate(() =>
       (
-        window as Window & {
+        window as typeof window & {
           __codeModeProbe: {
             snapshot: () => {
               top: number
@@ -5313,7 +5374,7 @@ async function runSettingsCodeModeResetPreservesCatalog(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __codeModeProbe: { dispose: () => void } }
+      window as typeof window & { __codeModeProbe: { dispose: () => void } }
     ).__codeModeProbe.dispose()
   )
   return { before, checks }
@@ -5444,7 +5505,7 @@ async function runSettingsMCPPopulatedReset(page: Page) {
       },
     }
     ;(
-      window as Window & { __mcpResetProbe: SettingsResetProbe }
+      window as typeof window & { __mcpResetProbe: SettingsResetProbe }
     ).__mcpResetProbe = probe
     return probe.snapshot()
   })
@@ -5461,7 +5522,7 @@ async function runSettingsMCPPopulatedReset(page: Page) {
       const state = await page.evaluate(
         (source) => ({
           snapshot: (
-            window as Window & { __mcpResetProbe: SettingsResetProbe }
+            window as typeof window & { __mcpResetProbe: SettingsResetProbe }
           ).__mcpResetProbe.snapshot(),
           query: window
             .__dittoSimulator!.queryStates()
@@ -5501,7 +5562,7 @@ async function runSettingsMCPPopulatedReset(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __mcpResetProbe: SettingsResetProbe }
+      window as typeof window & { __mcpResetProbe: SettingsResetProbe }
     ).__mcpResetProbe.dispose()
   )
   return { before, checks }
@@ -5598,7 +5659,7 @@ async function runSettingsStorageReset(page: Page) {
       },
     }
     return (
-      window as Window & {
+      window as typeof window & {
         __storageProbe: { snapshot: () => SettingsResetSnapshot }
       }
     ).__storageProbe.snapshot()
@@ -5622,7 +5683,7 @@ async function runSettingsStorageReset(page: Page) {
         .find((q) => q.queryKey[0] === "hippiusStorage")
       return {
         ...(
-          window as Window & {
+          window as typeof window & {
             __storageProbe: { snapshot: () => SettingsResetSnapshot }
           }
         ).__storageProbe.snapshot(),
@@ -5650,7 +5711,7 @@ async function runSettingsStorageReset(page: Page) {
   }
   await page.evaluate(() =>
     (
-      window as Window & { __storageProbe: { dispose: () => void } }
+      window as typeof window & { __storageProbe: { dispose: () => void } }
     ).__storageProbe.dispose()
   )
   return { before, checks }

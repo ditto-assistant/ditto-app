@@ -7,7 +7,7 @@ import { z } from "zod"
  * recorded with its anchor (the newest pair that was folded), so the client
  * can place a marker where the fold happened and browse the summaries.
  *
- * - `GET /api/v5/threads/{id}/compactions` — history, newest first (a thread
+ * - `GET /api/v5/threads/{id}/compactions?kg=${encodeURIComponent(kgID)}` — history, newest first (a thread
  *   compacted before the history table existed yields one synthesized entry).
  * - the `compaction.status` frame on the `user:<uid>` chat-socket topic, whose
  *   `data` is `CompactionStatusPayloadSchema` (pending → running → completed |
@@ -43,13 +43,28 @@ export const ThreadCompactionsSchema = z.object({
 
 export type ThreadCompactions = z.infer<typeof ThreadCompactionsSchema>
 
+/**
+ * `thread`: the between-turns pass that folds whole user/assistant pairs into
+ * the durable compacted state (history rows, timeline markers).
+ * `turn`: a mid-turn working-context pass — the running agent turn cleared or
+ * folded its own older tool rounds to keep going. Event-only, nothing durable.
+ */
+export const COMPACTION_SCOPES = ["thread", "turn"] as const
+export type CompactionScope = (typeof COMPACTION_SCOPES)[number]
+
 export const CompactionStatusPayloadSchema = z.object({
   sessionID: z.string().optional().default(""),
   status: z.string().optional().default(""),
+  scope: z.enum(COMPACTION_SCOPES).catch("thread").default("thread"),
+  /** turn scope only: "microcompact" (tool results cleared) or "fold" (LLM note). */
+  stage: z.string().optional().default(""),
+  turn: z.number().optional().default(0),
+  charsBefore: z.number().optional().default(0),
+  charsAfter: z.number().optional().default(0),
   foldedPairs: z.number().optional().default(0),
   rawBufferCount: z.number().optional().default(0),
-  triggerThreshold: z.number().optional().default(12),
-  keepCount: z.number().optional().default(5),
+  triggerThreshold: z.number().optional().default(8),
+  keepCount: z.number().optional().default(3),
   compactionID: z.number().optional().default(0),
   anchorPairID: z.string().optional().default(""),
   anchorTimestamp: z.string().nullable().optional(),
@@ -105,12 +120,12 @@ export function compactionEntryTimestamp(entry: ThreadCompactionEntry): number {
 }
 
 /**
- * Cache key PREFIX for a thread's compaction history. `useDittoQuery` appends
- * the signed-in uid, so module-level writers must use prefix matching
+ * Versioned graph/thread key excludes previously persisted unscoped history. `useDittoQuery` appends
+ * the signed-in uid; socket writers append that uid and match exactly
  * (`setQueriesData` / `invalidateQueries`).
  */
-export const threadCompactionsKey = (threadId: string) =>
-  ["threadCompactions", threadId] as const
+export const threadCompactionsKey = (threadId: string, kgID = "") =>
+  ["threadCompactions", "scope-v2", kgID, threadId] as const
 
-export const threadCompactionsUrl = (threadId: string) =>
-  `/api/v5/threads/${encodeURIComponent(threadId)}/compactions`
+export const threadCompactionsUrl = (threadId: string, kgID = "") =>
+  `/api/v5/threads/${encodeURIComponent(threadId)}/compactions?kg=${encodeURIComponent(kgID)}`

@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import {
+  autoOpenBrowser,
   browserOpen,
   closeBrowser,
   mainSurface,
   normalizeSettingsSurfaceTab,
+  rearmBrowserAutoOpen,
   requestAgentTasks,
   requestBrowser,
   requestedFilesWorkspaceId,
@@ -149,6 +151,12 @@ describe("useHomeScreen files navigation", () => {
 })
 
 describe("useHomeScreen browser navigation", () => {
+  beforeEach(() => {
+    // Closed and re-armed: the state a fresh session starts in.
+    closeBrowser()
+    rearmBrowserAutoOpen()
+  })
+
   it("opens and closes the browser independently from the main surface", () => {
     setMainSurface("chat")
     requestBrowser()
@@ -161,5 +169,37 @@ describe("useHomeScreen browser navigation", () => {
     closeBrowser()
     expect(browserOpen()).toBe(false)
     expect(mainSurface()).toBe("settings")
+  })
+})
+
+describe("useHomeScreen browser auto-open", () => {
+  beforeEach(() => {
+    closeBrowser()
+    rearmBrowserAutoOpen()
+  })
+
+  it("opens the browser for an agent-driven browser tool call", () => {
+    autoOpenBrowser()
+    expect(browserOpen()).toBe(true)
+  })
+
+  it("stops reopening once the user closes it, until their next turn", () => {
+    autoOpenBrowser()
+    closeBrowser()
+    expect(browserOpen()).toBe(false)
+
+    autoOpenBrowser()
+    expect(browserOpen()).toBe(false)
+
+    rearmBrowserAutoOpen()
+    autoOpenBrowser()
+    expect(browserOpen()).toBe(true)
+  })
+
+  it("always honors an explicit request, even while suppressed", () => {
+    autoOpenBrowser()
+    closeBrowser()
+    requestBrowser()
+    expect(browserOpen()).toBe(true)
   })
 })

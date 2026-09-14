@@ -54,6 +54,7 @@ vi.mock("lucide-solid", () => {
     KeyRound: Icon,
     LayoutGrid: Icon,
     Luggage: Icon,
+    Megaphone: Icon,
     MemoryStick: Icon,
     Network: Icon,
     Palette: Icon,
@@ -96,6 +97,9 @@ vi.mock("@/components/modals/Settings/AboutTabContent", () => ({
 
 vi.mock("@/components/modals/Settings/ArchivedTabContent", () => ({
   default: () => <div>Archived settings content</div>,
+}))
+vi.mock("@/components/modals/Settings/FeedbackTabContent", () => ({
+  default: () => <div>Feedback settings content</div>,
 }))
 
 vi.mock("@/components/modals/Settings/AppsTabContent", () => ({

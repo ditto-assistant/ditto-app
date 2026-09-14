@@ -3,6 +3,7 @@ import {
   artifactFromChecks,
   type BuildCheck,
   parseServiceSelection,
+  verifyBackroomLink,
   verifyUnifiedLink,
 } from "../../scripts/preview-services"
 const sha = "a".repeat(40)
@@ -146,6 +147,60 @@ describe("unified link acknowledgement", () => {
     const extra = manifest()
     Object.assign(extra.services, { landing: artifacts.app })
     expect(() => verifyUnifiedLink(2607, artifacts, extra)).toThrow(
+      /controller/
+    )
+  })
+})
+
+describe("backroom link acknowledgement", () => {
+  const artifact = {
+    url: "https://abc12345-backroom.omni-aura.workers.dev",
+    sha,
+  }
+  const manifest = () => ({
+    status: "ready",
+    api_url: "https://br-146-api.heyditto.ai",
+    app_url: "https://staging-app.heyditto.ai",
+    services: { backroom: structuredClone(artifact) },
+    service_urls: {
+      backroom: "https://br-146-backroom.heyditto.ai",
+      api: "https://br-146-api.heyditto.ai",
+      share: "https://br-146-share.heyditto.ai",
+      inference: "https://br-146-inference.heyditto.ai",
+    },
+  })
+  it("accepts the exact canonical backroom service and revision", () => {
+    expect(() => verifyBackroomLink(146, artifact, manifest())).not.toThrow()
+  })
+  it("rejects an old controller that linked nothing", () => {
+    expect(() =>
+      verifyBackroomLink(146, artifact, {
+        status: "ready",
+        api_url: manifest().api_url,
+      })
+    ).toThrow(/controller/)
+  })
+  it("rejects stale revisions, wrong routes, and an app that should not exist", () => {
+    const stale = manifest()
+    stale.services.backroom.sha = "b".repeat(40)
+    expect(() => verifyBackroomLink(146, artifact, stale)).toThrow(/revision/)
+    const wrongRoute = manifest()
+    wrongRoute.service_urls.backroom = "https://backroom.heyditto.ai"
+    expect(() => verifyBackroomLink(146, artifact, wrongRoute)).toThrow(
+      /revision and URL/
+    )
+    const wrongShare = manifest()
+    wrongShare.service_urls.share = "https://share.heyditto.ai"
+    expect(() => verifyBackroomLink(146, artifact, wrongShare)).toThrow(/share/)
+    const withApp = manifest()
+    Object.assign(withApp.services, {
+      app: { url: "https://ditto-app-dev--qa.web.app", sha },
+    })
+    expect(() => verifyBackroomLink(146, artifact, withApp)).toThrow(
+      /controller/
+    )
+    const otherPR = manifest()
+    expect(() => verifyBackroomLink(147, artifact, otherPR)).toThrow(
       /controller/
     )
   })

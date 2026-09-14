@@ -1,32 +1,9 @@
 import { Monitor } from "lucide-solid"
-import { z } from "zod"
+import type { BrowserSession } from "@/api/browserSessions"
 import { requestBrowser } from "@/hooks/useHomeScreen"
 import { Button } from "@/components/ui/button"
 
-const BrowserToolResultSchema = z.object({
-  id: z.string(),
-  viewUrl: z.string(),
-  page: z.object({ title: z.string(), url: z.string() }),
-})
-
-export const isBrowserToolName = (name: string | undefined) =>
-  name?.startsWith("browser_") ?? false
-
-export function parseBrowserToolResult(value: unknown) {
-  if (typeof value === "string") {
-    try {
-      return parseBrowserToolResult(JSON.parse(value))
-    } catch {
-      return null
-    }
-  }
-  const result = BrowserToolResultSchema.safeParse(value)
-  return result.success ? result.data : null
-}
-
-export function BrowserSessionCard(props: {
-  session: z.infer<typeof BrowserToolResultSchema>
-}) {
+export function BrowserSessionCard(props: { session: BrowserSession }) {
   return (
     <div class="rounded-xl border border-border/70 bg-card p-4 shadow-sm">
       <div class="flex items-start gap-3">

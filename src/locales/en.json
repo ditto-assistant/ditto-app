@@ -1,4 +1,6 @@
 {
+  "Failed to download file": "Failed to download file",
+  "Wait for the active workspace to load before opening files.": "Wait for the active workspace to load before opening files.",
   "— needs setup": "— needs setup",
   "— set an App link under Listing & links —": "— set an App link under Listing & links —",
   ", confirms the Ed25519 signature via WebCrypto, and re-hashes every file, all in your browser. Your passport never leaves your machine.": ", confirms the Ed25519 signature via WebCrypto, and re-hashes every file, all in your browser. Your passport never leaves your machine.",
@@ -1589,6 +1591,7 @@
   "Don't have an export yet? Send this prompt to your other AI, then paste its reply below.": "Don't have an export yet? Send this prompt to your other AI, then paste its reply below.",
   "Don't try to impress or perform. Just be genuine in your conversations. Ditto learns best when you're being authentically you.": "Don't try to impress or perform. Just be genuine in your conversations. Ditto learns best when you're being authentically you.",
   "Done": "Done",
+  "Download": "Download",
   "Download a signed": "Download a signed",
   "Download CSV": "Download CSV",
   "Download file": "Download file",
@@ -1849,6 +1852,8 @@
   "Failed to disconnect account": "Failed to disconnect account",
   "Failed to disconnect GitHub": "Failed to disconnect GitHub",
   "Failed to dismiss suggestion": "Failed to dismiss suggestion",
+  "Failed to download CSV": "Failed to download CSV",
+  "Failed to download Markdown": "Failed to download Markdown",
   "Failed to download PDF": "Failed to download PDF",
   "Failed to download project": "Failed to download project",
   "Failed to load endpoints": "Failed to load endpoints",

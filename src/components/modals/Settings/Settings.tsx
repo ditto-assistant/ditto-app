@@ -24,6 +24,7 @@ import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import ConnectionsTabContent from "@/components/modals/Settings/ConnectionsTabContent"
 import ArchivedTabContent from "@/components/modals/Settings/ArchivedTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
+import FeedbackTabContent from "@/components/modals/Settings/FeedbackTabContent"
 import DittoCodeTabContent from "@/components/modals/Settings/DittoCodeTabContent"
 import FriendsTabContent from "@/components/modals/Settings/FriendsTabContent"
 import ImportTabContent from "@/components/modals/Settings/ImportTabContent"
@@ -202,6 +203,8 @@ function useSettingsContent() {
         return <KnowledgeGraphsTabContent />
       case "usage":
         return <UsageTabContent />
+      case "feedback":
+        return <FeedbackTabContent />
       case "apps":
         return <AppsTabContent />
       case "agents":
@@ -463,6 +466,9 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "usage"}>
               {content.tabContent("usage")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "feedback"}>
+              {content.tabContent("feedback")}
             </Match>
             <Match when={settingsSurfaceTab() === "apps"}>
               {content.tabContent("apps")}

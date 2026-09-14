@@ -5,6 +5,11 @@ import {
   backendPreviewAPIURL,
   backendPreviewName,
   backendPreviewShareURL,
+  backroomPreviewAPIURL,
+  backroomPreviewLoginURL,
+  backroomPreviewName,
+  backroomPreviewOrigin,
+  backroomPreviewShareURL,
   isValidBackendBranch,
   laneHost,
   mintsTestAccounts,
@@ -84,9 +89,17 @@ describe("PR backend selection", () => {
 describe("backend alias resolution", () => {
   it("maps aliases to their compatibility lane", () => {
     expect(aliasLane("qa")).toBe(QA_LANE)
-    expect(aliasLane("staging")).toBe(4)
-    expect(aliasLane("staging-1")).toBe(1)
-    expect(aliasLane("STAGING-12")).toBe(12)
+    // QA runs on the canonical staging lane, so `staging-1` is the same host:
+    // manage-preview-backend must therefore skip `link` for both spellings.
+    expect(QA_LANE).toBe(1)
+    // `staging` is the same lane too — it used to mean 4, which made a bare
+    // marker build against a different host than the name implied.
+    expect(aliasLane("staging")).toBe(QA_LANE)
+    expect(aliasLane("staging-1")).toBe(QA_LANE)
+    // Lanes 2..16 are decommissioned: naming one is an error with the
+    // alternatives in it, not a preview pinned to a dead hostname.
+    expect(() => aliasLane("staging-4")).toThrow(/decommissioned/)
+    expect(() => aliasLane("STAGING-12")).toThrow(/decommissioned/)
     expect(aliasLane("prod")).toBeNull()
     expect(aliasLane("production")).toBeNull()
     expect(() => aliasLane("nope")).toThrow()
@@ -99,15 +112,16 @@ describe("backend alias resolution", () => {
     expect(() => laneHost(17, "api")).toThrow()
   })
   it("resolves the API URL each alias builds against", () => {
-    expect(aliasAPIURL("qa")).toBe("https://staging-api-16.heyditto.ai")
-    expect(aliasAPIURL("staging")).toBe("https://staging-api-4.heyditto.ai")
+    expect(aliasAPIURL("qa")).toBe("https://staging-api.heyditto.ai")
+    expect(aliasAPIURL("staging")).toBe("https://staging-api.heyditto.ai")
+    expect(() => aliasAPIURL("staging-4")).toThrow(/decommissioned/)
     expect(aliasAPIURL("prod")).toBe("https://api.heyditto.ai")
   })
   it("mints on every backend except production", () => {
     expect(mintsTestAccounts(parseBackendSelection("feat: test"))).toBe(true)
     expect(mintsTestAccounts(parseBackendSelection("[backend:qa]"))).toBe(true)
     expect(
-      mintsTestAccounts(parseBackendSelection("[backend:staging-3]"))
+      mintsTestAccounts(parseBackendSelection("[backend:staging-1]"))
     ).toBe(true)
     expect(mintsTestAccounts(parseBackendSelection("[backend:feat/x]"))).toBe(
       true
@@ -202,5 +216,22 @@ describe("backend-only previews", () => {
     expect(isValidBackendBranch("a..b")).toBe(false)
     expect(isValidBackendBranch("x/.hidden")).toBe(false)
     expect(isValidBackendBranch("feat/x.lock")).toBe(false)
+  })
+})
+
+describe("backroom-only preview names (br-N)", () => {
+  it("derives every br-N host from the Backroom PR number", () => {
+    expect(backroomPreviewName(146)).toBe("br-146")
+    expect(backroomPreviewAPIURL(146)).toBe("https://br-146-api.heyditto.ai")
+    expect(backroomPreviewShareURL(146)).toBe(
+      "https://br-146-share.heyditto.ai"
+    )
+    expect(backroomPreviewOrigin(146)).toBe(
+      "https://br-146-backroom.heyditto.ai"
+    )
+    expect(backroomPreviewLoginURL(146)).toBe(
+      "https://br-146-backroom.heyditto.ai/login"
+    )
+    expect(() => backroomPreviewName(0)).toThrow(/PR number/)
   })
 })

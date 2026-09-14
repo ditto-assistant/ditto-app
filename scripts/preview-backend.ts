@@ -1,19 +1,30 @@
-// Named compatibility staging lanes on prod-2. Keep in sync with
-// STAGING_LANE_COUNT in src/lib/apiBase.ts (this script must stay free of
-// Vite-only imports because CI runs it directly with bun).
+// The widest `staging-N` name this script will still parse. It deliberately
+// exceeds src/lib/apiBase.ts's STAGING_LANE_COUNT of 1: lanes 2..16 are
+// decommissioned and `aliasLane` refuses to build against one, but an operator
+// retiring a lingering lane must still be able to name it, whereas the app must
+// never offer a host that no longer resolves. Track previewctl's
+// MAX_STAGING_LANES, not the app. (This script must stay free of Vite-only
+// imports because CI runs it directly with bun.)
 export const STAGING_LANE_COUNT = 16
 
 /**
- * Compatibility lane reserved for frontend-preview QA, addressed by the `qa`
- * alias. A frontend PR with no `[backend:...]` marker builds against this lane
- * instead of production so the workflow can mint test-account logins on it:
- * previewctl deploys every lane in preview mode, which is what makes the
- * backend's preview-test-account endpoint available. Keep in sync with QA_LANE
- * in src/lib/apiBase.ts, and do not pin unrelated backend branches to it.
+ * Compatibility lane used for frontend-preview QA, addressed by the `qa` alias.
+ * A frontend PR with no `[backend:...]` marker builds against this lane instead
+ * of production so the workflow can mint test-account logins on it: previewctl
+ * deploys every lane in preview mode, which is what makes the backend's
+ * preview-test-account endpoint available. This is lane 1, the canonical
+ * `staging-api.heyditto.ai` the backend's own staging deploys default to. Keep
+ * in sync with QA_LANE in src/lib/apiBase.ts.
  */
-export const QA_LANE = 16
-/** `[backend:staging]` has always meant this lane; keep the two in agreement. */
-export const DEFAULT_STAGING_LANE = 4
+export const QA_LANE = 1
+/**
+ * `[backend:staging]` resolves to the same lane as `qa`. It used to mean lane 4,
+ * so a bare `staging` marker quietly built against `staging-api-4` while the
+ * backend's own staging deploys, and every unpinned preview, were on
+ * `staging-api` — a name trap with no upside. Lane 4 no longer exists to
+ * address deliberately: only the QA lane survives.
+ */
+export const DEFAULT_STAGING_LANE = QA_LANE
 
 export const backendAliases = new Set([
   "prod",
@@ -48,6 +59,43 @@ export function parseBackendSelection(title: string): BackendSelection {
   if (!isValidBackendBranch(value))
     throw new Error("Invalid backend branch in PR title")
   return { kind: "branch", value }
+}
+
+/**
+ * Which production data a branch preview's database starts from. Previews
+ * default to `trimmed`: a clone of the production snapshot reduced to the
+ * allowlisted tester accounts (every @omniaura.ai user plus the addresses
+ * listed in Backroom) and all of their data, which keeps ordinary users' data
+ * off staging hosts and makes provisioning faster. `[db:full]` (or
+ * `[database:full]`) in the PR title opts into the complete production clone
+ * — legitimate for rehearsing migrations against real data, so it stays
+ * available. Compatibility lanes (`staging-api*.heyditto.ai`) always keep the
+ * full clone regardless of this marker.
+ */
+export type DatabaseMode = "trimmed" | "full"
+
+const DATABASE_MARKER = /\[(?:db|database)[=:]\s*([^\]]*)\]/gi
+
+export function parseDatabaseSelection(title: string): DatabaseMode {
+  const markers = [...title.matchAll(DATABASE_MARKER)]
+  if (markers.length > 1) throw new Error("Use only one [db:...] marker")
+  if (!markers.length) {
+    if (/\[(?:db|database)[=:]/i.test(title))
+      throw new Error("Unclosed database marker")
+    return "trimmed"
+  }
+  const value = markers[0][1].trim().toLowerCase()
+  if (value === "full") return "full"
+  if (value === "trimmed" || value === "testers" || value === "allowlist")
+    return "trimmed"
+  throw new Error("Invalid database marker in PR title (use [db:full])")
+}
+
+/** Human wording for summaries and the sticky test-account comment. */
+export function describeDatabaseMode(mode: DatabaseMode): string {
+  return mode === "full"
+    ? "full production clone"
+    : "trimmed to allowlisted testers (add [db:full] to the PR title for a full clone)"
 }
 
 /**
@@ -87,7 +135,7 @@ export function previewAPIURL(pr: number) {
  * staging frontend with `?apiBase=<api url>` on first load. Keep the hostname
  * shapes in sync with src/lib/apiBase.ts, which must accept them as overrides.
  */
-export type PreviewKind = "frontend" | "backend"
+export type PreviewKind = "frontend" | "backend" | "backroom"
 
 export const STAGING_APP_URL = "https://staging-app.heyditto.ai"
 
@@ -102,6 +150,34 @@ export function backendPreviewAPIURL(pr: number) {
 
 export function backendPreviewShareURL(pr: number) {
   return "https://" + backendPreviewName(pr) + "-share.heyditto.ai"
+}
+
+/**
+ * Backroom-only previews. A Backroom PR N gets its own lane `br-N` on prod-2
+ * (backend `main` unless the Backroom PR title pins `[backend:<branch>]`) and
+ * that PR's immutable Cloudflare Worker version is routed at
+ * `https://br-N-backroom.heyditto.ai`. Sign-in happens on the Backroom login
+ * page itself with `br<N>-*` test accounts, so no ditto-app frontend is linked.
+ */
+export function backroomPreviewName(pr: number) {
+  assertPRNumber(pr)
+  return "br-" + pr
+}
+
+export function backroomPreviewAPIURL(pr: number) {
+  return "https://" + backroomPreviewName(pr) + "-api.heyditto.ai"
+}
+
+export function backroomPreviewShareURL(pr: number) {
+  return "https://" + backroomPreviewName(pr) + "-share.heyditto.ai"
+}
+
+export function backroomPreviewOrigin(pr: number) {
+  return "https://" + backroomPreviewName(pr) + "-backroom.heyditto.ai"
+}
+
+export function backroomPreviewLoginURL(pr: number) {
+  return backroomPreviewOrigin(pr) + "/login"
 }
 
 /**
@@ -132,7 +208,21 @@ export function aliasLane(alias: string): number | null {
   if (value === "staging") return DEFAULT_STAGING_LANE
   const lane = /^staging-([0-9]+)$/.exec(value)
   if (!lane) throw new Error("Unknown backend alias " + alias)
-  return Number(lane[1])
+  // `staging-N` names still parse, because an operator may need to name an old
+  // lane while retiring it, but a preview may not build against one: lanes
+  // 2..16 are decommissioned, previewctl refuses to deploy them and their DNS
+  // records are gone. Fail here with the alternatives rather than publishing a
+  // preview pinned to a hostname that no longer resolves.
+  if (Number(lane[1]) !== QA_LANE) {
+    throw new Error(
+      "Compatibility lane " +
+        lane[1] +
+        " is decommissioned. Use [backend:qa] for shared QA, " +
+        "[backend:<branch>] for an isolated preview backend, " +
+        "or [backend:prod] for production."
+    )
+  }
+  return QA_LANE
 }
 
 export function aliasAPIURL(alias: string): string {

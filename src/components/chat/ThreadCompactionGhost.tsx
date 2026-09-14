@@ -412,6 +412,7 @@ export const CompactionLiveIndicator: Component<
 > = (props) => {
   const t = useT()
   const status = () => props.live?.status ?? null
+  const turnScope = () => props.live?.scope === "turn"
   const visible = () => status() !== null && status() !== "skipped"
   return (
     <Show when={visible()}>
@@ -421,9 +422,34 @@ export const CompactionLiveIndicator: Component<
         aria-live="polite"
         data-testid="compaction-live"
         data-status={status() ?? undefined}
+        data-scope={props.live?.scope ?? undefined}
       >
         <div class="inline-flex max-w-[95%] items-center gap-2 rounded-full border border-dashed border-border/70 bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground">
           <Switch>
+            <Match
+              when={
+                turnScope() &&
+                (status() === "pending" || status() === "running")
+              }
+            >
+              <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              <span>
+                <T>Ditto is compacting its working context to keep going…</T>
+              </span>
+            </Match>
+            <Match when={turnScope() && status() === "completed"}>
+              <Check class="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+              <span>
+                <T>Working context compacted. Continuing.</T>
+              </span>
+            </Match>
+            <Match when={turnScope() && status() === "failed"}>
+              <span>
+                <T>
+                  Couldn't fold the working context; continuing with what fits.
+                </T>
+              </span>
+            </Match>
             <Match when={status() === "pending" || status() === "running"}>
               <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
               <span>

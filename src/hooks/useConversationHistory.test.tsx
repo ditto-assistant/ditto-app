@@ -1,6 +1,7 @@
 /// <reference lib="dom" />
-import { cleanup, render } from "@solidjs/testing-library"
+import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ConversationProvider,
@@ -8,6 +9,12 @@ import {
   useConversationHistory,
 } from "./useConversationHistory"
 import type { MemoryUpdatedEventDetail } from "@/lib/memoryEvents"
+import {
+  autoOpenBrowser,
+  browserOpen,
+  closeBrowser,
+  rearmBrowserAutoOpen,
+} from "@/hooks/useHomeScreen"
 
 // Keep module-scope firebase/network inert; the query feeds off the mock below.
 vi.mock("@/firebaseConfig", () => ({
@@ -31,10 +38,27 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
 }))
 
+type SelectedReadState = {
+  sessionId: string
+  readToken: string
+  unread: boolean
+  unreadMessages: number
+} | null
+
+let activeThreadIdAccessor: () => string | null = () => null
+let selectedReadStateAccessor: () => SelectedReadState = () => null
+let setSelectedReadState: (state: SelectedReadState) => void = () => undefined
+const threadMocks = vi.hoisted(() => ({
+  acknowledgeSelectedThreadRead: vi.fn(async () => {}),
+  touchSession: vi.fn(),
+}))
+
 vi.mock("./useThreads", () => ({
   useThreads: () => ({
-    activeThreadId: () => "main",
-    touchSession: vi.fn(),
+    activeThreadId: activeThreadIdAccessor,
+    acknowledgeSelectedThreadRead: threadMocks.acknowledgeSelectedThreadRead,
+    selectedReadState: selectedReadStateAccessor,
+    touchSession: threadMocks.touchSession,
   }),
 }))
 
@@ -92,6 +116,13 @@ function renderProvider() {
 }
 
 beforeEach(() => {
+  activeThreadIdAccessor = () => null
+  const [selectedReadState, setNextSelectedReadState] =
+    createSignal<SelectedReadState>(null)
+  selectedReadStateAccessor = selectedReadState
+  setSelectedReadState = setNextSelectedReadState
+  threadMocks.acknowledgeSelectedThreadRead.mockClear()
+  threadMocks.touchSession.mockClear()
   fetchMock.mockReset()
   fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
   chatScrollMocks.capture.mockReset()
@@ -109,6 +140,191 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+})
+
+describe("selected read acknowledgement", () => {
+  it("acknowledges implicit Main when metadata arrives after the body", async () => {
+    renderProvider()
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled())
+
+    setSelectedReadState({
+      sessionId: "main",
+      readToken: "main-read-token",
+      unread: true,
+      unreadMessages: 1,
+    })
+
+    await waitFor(() =>
+      expect(threadMocks.acknowledgeSelectedThreadRead).toHaveBeenCalledWith(
+        "main",
+        "main-read-token"
+      )
+    )
+  })
+
+  it("waits for a selected body fetch before acknowledging a newer read token", async () => {
+    activeThreadIdAccessor = () => "thread-a"
+    queryClient.setQueryData(["conversations", "user-1", "", "thread-a"], {
+      pages: [{ items: [], nextCursor: "" }],
+      pageParams: [""],
+    })
+    const resolvers: Array<(value: { items: []; nextCursor: "" }) => void> = []
+    fetchMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(
+            resolve as (value: { items: []; nextCursor: "" }) => void
+          )
+        })
+    )
+    renderProvider()
+
+    await waitFor(() => expect(resolvers).toHaveLength(1))
+    resolvers[0]?.({ items: [], nextCursor: "" })
+
+    setSelectedReadState({
+      sessionId: "thread-a",
+      readToken: "token-t2",
+      unread: true,
+      unreadMessages: 1,
+    })
+
+    await waitFor(() => expect(resolvers).toHaveLength(2))
+    expect(threadMocks.acknowledgeSelectedThreadRead).not.toHaveBeenCalled()
+
+    resolvers[1]?.({ items: [], nextCursor: "" })
+
+    await waitFor(() =>
+      expect(threadMocks.acknowledgeSelectedThreadRead).toHaveBeenCalledWith(
+        "thread-a",
+        "token-t2"
+      )
+    )
+  })
+
+  it("does not acknowledge an older token when metadata advances during the body fetch", async () => {
+    activeThreadIdAccessor = () => "thread-a"
+    queryClient.setQueryData(["conversations", "user-1", "", "thread-a"], {
+      pages: [{ items: [], nextCursor: "" }],
+      pageParams: [""],
+    })
+    const resolvers: Array<(value: { items: []; nextCursor: "" }) => void> = []
+    fetchMock.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvers.push(
+            resolve as (value: { items: []; nextCursor: "" }) => void
+          )
+        })
+    )
+    renderProvider()
+
+    await waitFor(() => expect(resolvers).toHaveLength(1))
+    resolvers[0]?.({ items: [], nextCursor: "" })
+
+    setSelectedReadState({
+      sessionId: "thread-a",
+      readToken: "token-t2",
+      unread: true,
+      unreadMessages: 1,
+    })
+    await waitFor(() => expect(resolvers).toHaveLength(2))
+
+    setSelectedReadState({
+      sessionId: "thread-a",
+      readToken: "token-t3",
+      unread: true,
+      unreadMessages: 2,
+    })
+    resolvers[1]?.({ items: [], nextCursor: "" })
+
+    await waitFor(() => expect(resolvers).toHaveLength(3))
+    expect(threadMocks.acknowledgeSelectedThreadRead).not.toHaveBeenCalledWith(
+      "thread-a",
+      "token-t2"
+    )
+
+    resolvers[2]?.({ items: [], nextCursor: "" })
+
+    await waitFor(() =>
+      expect(threadMocks.acknowledgeSelectedThreadRead).toHaveBeenCalledWith(
+        "thread-a",
+        "token-t3"
+      )
+    )
+  })
+
+  it("does not loop retries or acknowledge while selected body refetch keeps failing", async () => {
+    activeThreadIdAccessor = () => "thread-a"
+    queryClient.setQueryData(["conversations", "user-1", "", "thread-a"], {
+      pages: [{ items: [], nextCursor: "" }],
+      pageParams: [""],
+    })
+    let calls = 0
+    fetchMock.mockImplementation(() => {
+      calls += 1
+      if (calls === 1) return Promise.resolve({ items: [], nextCursor: "" })
+      return Promise.reject(new Error("network down"))
+    })
+    renderProvider()
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    setSelectedReadState({
+      sessionId: "thread-a",
+      readToken: "token-t2",
+      unread: true,
+      unreadMessages: 1,
+    })
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(threadMocks.acknowledgeSelectedThreadRead).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it("acknowledges the same token after a failed selected body refetch later recovers", async () => {
+    activeThreadIdAccessor = () => "thread-a"
+    queryClient.setQueryData(["conversations", "user-1", "", "thread-a"], {
+      pages: [{ items: [], nextCursor: "" }],
+      pageParams: [""],
+    })
+    let calls = 0
+    fetchMock.mockImplementation(() => {
+      calls += 1
+      if (calls === 1) return Promise.resolve({ items: [], nextCursor: "" })
+      if (calls === 2) return Promise.reject(new Error("network down"))
+      return Promise.resolve({ items: [], nextCursor: "" })
+    })
+    renderProvider()
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+
+    setSelectedReadState({
+      sessionId: "thread-a",
+      readToken: "token-t2",
+      unread: true,
+      unreadMessages: 1,
+    })
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(threadMocks.acknowledgeSelectedThreadRead).not.toHaveBeenCalled()
+
+    await queryClient.refetchQueries({
+      queryKey: ["conversations", "user-1", "", "thread-a"],
+    })
+
+    await waitFor(() =>
+      expect(threadMocks.acknowledgeSelectedThreadRead).toHaveBeenCalledWith(
+        "thread-a",
+        "token-t2"
+      )
+    )
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+  })
 })
 
 describe("memory deletion cache scope", () => {
@@ -281,6 +497,70 @@ describe("remote stream ingestion", () => {
         .messages()
         .some((m) => m.id === pendingId)
     ).toBe(false)
+  })
+
+  it("re-arms the live browser for a queued turn the composer never touched", () => {
+    // A command-scheduled or dequeued turn never calls addOptimisticMessage, so
+    // without this the user's close during one turn would suppress auto-open
+    // for the rest of the session.
+    const get = renderProvider()
+    autoOpenBrowser()
+    closeBrowser()
+    autoOpenBrowser()
+    expect(browserOpen()).toBe(false)
+
+    get().startRemoteStream("main", "Queued question")
+    autoOpenBrowser()
+    expect(browserOpen()).toBe(true)
+
+    closeBrowser()
+    rearmBrowserAutoOpen()
+  })
+
+  it("does not re-arm on a repeated stream.start within one turn", () => {
+    // `stream.start` repeats for the same turn; re-arming on every frame would
+    // reopen a window the user just closed mid-run.
+    const get = renderProvider()
+    const identity = { turnID: "turn-1" }
+    get().startRemoteStream("main", "Queued question", undefined, identity)
+    autoOpenBrowser()
+    expect(browserOpen()).toBe(true)
+
+    closeBrowser()
+    get().startRemoteStream("main", "Queued question", undefined, identity)
+    autoOpenBrowser()
+    expect(browserOpen()).toBe(false)
+
+    rearmBrowserAutoOpen()
+  })
+
+  it("does not open the live browser for a turn on a thread you left", () => {
+    // The viewed thread is "main" (mocked useThreads). A turn that belongs to
+    // another thread must not throw the window over what the user is reading.
+    const get = renderProvider()
+    autoOpenBrowser()
+    closeBrowser()
+    rearmBrowserAutoOpen()
+
+    const session = {
+      id: "s-1",
+      viewUrl: "/api/v5/browser/sessions/s-1/view/",
+      page: { title: "Ditto", url: "https://heyditto.ai" },
+    }
+    get().addOptimisticMessage(
+      [{ type: "text", content: "browse for me" }],
+      "some-other-thread"
+    )
+    get().addToolResult({ id: "call-1", output: JSON.stringify(session) })
+    expect(browserOpen()).toBe(false)
+
+    // The same result on the thread being viewed does open it.
+    get().addOptimisticMessage([{ type: "text", content: "browse for me" }])
+    get().addToolResult({ id: "call-2", output: JSON.stringify(session) })
+    expect(browserOpen()).toBe(true)
+
+    closeBrowser()
+    rearmBrowserAutoOpen()
   })
 
   it("isolates identical session IDs across graphs", () => {

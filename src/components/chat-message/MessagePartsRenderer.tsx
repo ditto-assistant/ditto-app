@@ -18,6 +18,7 @@ import {
   Link,
   Loader2,
   Megaphone,
+  MessageCircleQuestion,
   Minus,
   Palette,
   Pause,
@@ -53,6 +54,11 @@ import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import type { TokenUsage } from "@/api/LLM"
 import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
+import {
+  isAskUserQuestionResult,
+  isAskUserQuestionTool,
+  parseAskUserQuestions,
+} from "@/lib/askUserQuestion"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -68,10 +74,11 @@ import { ImageCarousel } from "./ImageCarousel"
 import { MemoryResultCard } from "./MemoryResultCard"
 import { SubjectResultCard } from "./SubjectResultCard"
 import {
-  BrowserSessionCard,
+  findBrowserSessionInToolResult,
   isBrowserToolName,
   parseBrowserToolResult,
-} from "./BrowserSessionCard"
+} from "@/lib/browserToolResult"
+import { BrowserSessionCard } from "./BrowserSessionCard"
 import {
   BrowserActionApprovalCard,
   parseBrowserActionProposal,
@@ -103,6 +110,10 @@ import {
   parseFeedbackApprovalProposal,
 } from "./FeedbackApprovalCard"
 import {
+  FeedbackFollowUpCard,
+  parseFeedbackFollowUpProposal,
+} from "./FeedbackFollowUpCard"
+import {
   ArtifactDeleteApprovalCard,
   parseArtifactDeleteProposal,
 } from "./ArtifactDeleteApprovalCard"
@@ -116,6 +127,7 @@ import {
   ToolSearchResultsCard,
 } from "./ToolSearchResultsCard"
 import { parseCapabilityWalkthrough, WalkthroughCard } from "./WalkthroughCard"
+import { AskUserQuestionToolCard } from "./AskUserQuestionCard"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
@@ -207,6 +219,13 @@ const TOOL_META: Record<
     icon: Wrench,
     activeLabel: msg("Finding tools..."),
     doneLabel: msg("Found tools"),
+  },
+  // Claude Code's own question tool, seen on inference traces. Without an entry
+  // it reads as an unknown MCP tool with a plug icon.
+  AskUserQuestion: {
+    icon: MessageCircleQuestion,
+    activeLabel: msg("Asking you a question..."),
+    doneLabel: msg("Asked you a question"),
   },
   file_feedback_for_team: {
     icon: Megaphone,
@@ -577,6 +596,7 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "browser_action_proposal",
   "capability_walkthrough",
   "composio_action_proposal",
+  "feedback_followup_proposal",
   "feedback_proposal",
   "job_approval_proposal",
   "recipe_proposal",
@@ -617,7 +637,10 @@ const isInteractiveToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
   return (
     !!getInteractiveToolResultRecord(part.toolCallResponse?.output) ||
-    !!parseBrowserToolResult(part.toolCallResponse?.output)
+    // A Code Mode run nests the browser session inside the run_code envelope,
+    // so search the whole result rather than only its root.
+    !!findBrowserSessionInToolResult(part.toolCallResponse?.output) ||
+    isAskUserQuestionResult(part.toolCallResponse?.output)
   )
 }
 
@@ -952,6 +975,23 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       case "tool_call": {
         if (!part.toolCall) return null
         const { name } = part.toolCall
+        // Claude Code asked you something. Show the exchange itself — the
+        // paired result carries the answers, so this one card is the whole
+        // story and the result part below renders nothing.
+        if (
+          isAskUserQuestionTool(name) &&
+          parseAskUserQuestions(getToolCallArgsText(part))
+        ) {
+          return (
+            <AskUserQuestionToolCard
+              args={getToolCallArgsText(part)}
+              result={
+                toolResultPartsById().get(part.toolCall.id)?.toolCallResponse
+                  ?.output
+              }
+            />
+          )
+        }
         const toolCallKey = `${key}-tool-call`
         const meta = getToolMeta(name)
         const ToolIcon = meta.icon
@@ -1296,6 +1336,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const originToolName = part.toolCallResponse?.id
           ? toolCallNames().get(part.toolCallResponse.id)
           : undefined
+
+        // The answers already render on the question card at the tool call.
+        if (
+          isAskUserQuestionTool(originToolName) &&
+          parseAskUserQuestions(
+            toolCallArgsById().get(part.toolCallResponse.id)
+          )
+        )
+          return null
+
         const resultError = getToolResultError(parsedOutput, t, originToolName)
 
         if (resultError) {
@@ -1441,6 +1491,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 idempotencyKey={part.toolCallResponse?.id}
               />
             )
+          }
+        }
+        if (interactiveOutput?.kind === "feedback_followup_proposal") {
+          const proposal = parseFeedbackFollowUpProposal(interactiveOutput)
+          if (proposal) {
+            return <FeedbackFollowUpCard proposal={proposal} />
           }
         }
 
@@ -1934,68 +1990,84 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               : ""
           const runErr =
             typeof parsedOutput?.error === "string" ? parsedOutput.error : ""
+          // A script that drove the remote browser gets the same card a direct
+          // browser tool call does; the envelope stays below it. Search the
+          // whole envelope, not just `return`: a script that replied with only
+          // a page title leaves the session in the backend's `browser` field
+          // (ditto-assistant/backend#2659).
+          const runBrowserSession = findBrowserSessionInToolResult(parsedOutput)
           const getRunOpen = () => collapsedStates()[toolResultKey] ?? true
           return (
-            <Collapsible
-              open={getRunOpen()}
-              onOpenChange={(isOpen) => setOpenState(toolResultKey, isOpen)}
-            >
-              <div class="bg-muted/30 rounded-md border border-border">
-                <CollapsibleTrigger asChild>
-                  <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/50 transition-colors">
-                    <Terminal size={16} class="text-muted-foreground" />
-                    <div class="flex-1">
-                      <span class="text-sm font-medium text-muted-foreground">
-                        <T>Output</T>
-                      </span>
+            <div class="space-y-3">
+              <Show when={runBrowserSession} keyed>
+                {(browserSession) => (
+                  <BrowserSessionCard session={browserSession} />
+                )}
+              </Show>
+              <Collapsible
+                open={getRunOpen()}
+                onOpenChange={(isOpen) => setOpenState(toolResultKey, isOpen)}
+              >
+                <div class="bg-muted/30 rounded-md border border-border">
+                  <CollapsibleTrigger asChild>
+                    <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/50 transition-colors">
+                      <Terminal size={16} class="text-muted-foreground" />
+                      <div class="flex-1">
+                        <span class="text-sm font-medium text-muted-foreground">
+                          <T>Output</T>
+                        </span>
+                      </div>
+                      <Show
+                        when={getRunOpen()}
+                        fallback={
+                          <ChevronRight
+                            size={16}
+                            class="text-muted-foreground"
+                          />
+                        }
+                      >
+                        <ChevronDown size={16} class="text-muted-foreground" />
+                      </Show>
                     </div>
-                    <Show
-                      when={getRunOpen()}
-                      fallback={
-                        <ChevronRight size={16} class="text-muted-foreground" />
-                      }
-                    >
-                      <ChevronDown size={16} class="text-muted-foreground" />
+                  </CollapsibleTrigger>
+                  <CollapsibleContent class="px-3 pb-3 space-y-2">
+                    <Show when={runErr}>
+                      <div class="text-xs text-destructive">
+                        <span class="font-medium">
+                          <T>Error:</T>{" "}
+                        </span>
+                        {runErr}
+                      </div>
                     </Show>
-                  </div>
-                </CollapsibleTrigger>
-                <CollapsibleContent class="px-3 pb-3 space-y-2">
-                  <Show when={runErr}>
-                    <div class="text-xs text-destructive">
-                      <span class="font-medium">
-                        <T>Error:</T>{" "}
-                      </span>
-                      {runErr}
-                    </div>
-                  </Show>
-                  <Show when={hasReturn}>
-                    <div class="space-y-1">
-                      <div class="text-xs font-medium text-muted-foreground">
-                        <T>Result</T>
+                    <Show when={hasReturn}>
+                      <div class="space-y-1">
+                        <div class="text-xs font-medium text-muted-foreground">
+                          <T>Result</T>
+                        </div>
+                        <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
+                          {retText}
+                        </pre>
                       </div>
-                      <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
-                        {retText}
-                      </pre>
-                    </div>
-                  </Show>
-                  <Show when={consoleText}>
-                    <div class="space-y-1">
-                      <div class="text-xs font-medium text-muted-foreground">
-                        <T>Console</T>
+                    </Show>
+                    <Show when={consoleText}>
+                      <div class="space-y-1">
+                        <div class="text-xs font-medium text-muted-foreground">
+                          <T>Console</T>
+                        </div>
+                        <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
+                          {consoleText}
+                        </pre>
                       </div>
-                      <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
-                        {consoleText}
-                      </pre>
-                    </div>
-                  </Show>
-                  <Show when={!hasReturn && !consoleText && !runErr}>
-                    <div class="text-xs text-muted-foreground italic">
-                      <T>No output.</T>
-                    </div>
-                  </Show>
-                </CollapsibleContent>
-              </div>
-            </Collapsible>
+                    </Show>
+                    <Show when={!hasReturn && !consoleText && !runErr}>
+                      <div class="text-xs text-muted-foreground italic">
+                        <T>No output.</T>
+                      </div>
+                    </Show>
+                  </CollapsibleContent>
+                </div>
+              </Collapsible>
+            </div>
           )
         }
 
@@ -2216,7 +2288,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               if (editableArtifactId) {
                 viewArtifact(editableArtifactId)
               } else {
-                handleImageClick(part.content)
+                handleImageClick(part.content, {
+                  contentType: part.type,
+                  filename: part.originalFilename || fallbackFilename,
+                })
               }
             }}
             aria-label={t(msg("Open {{kind}}: {{name}}"), {

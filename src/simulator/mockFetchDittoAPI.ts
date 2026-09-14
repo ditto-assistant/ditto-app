@@ -3,6 +3,7 @@
  * Uses mockFetch directly — no Firebase, no BASE_URL from firebaseConfig.
  */
 
+import { handleMockChatSidebar } from "./mockChatSidebar"
 import { z, ZodType } from "zod"
 import { Result } from "@/types/common"
 import {
@@ -1619,6 +1620,12 @@ const handleSimulatorRequest = (
       delayMs: override.delayMs,
     }
   }
+
+  const sidebar = handleMockChatSidebar(path, {
+    method,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+  })
+  if (sidebar) return sidebar
 
   // --- Agent chat realtime (chatSocket.ts) ---
   // The simulator websocket client is a local stub, but the ticket mint and
@@ -3564,12 +3571,194 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Remote Control: placement + host presence for Router session threads, the
+  // account's linked devices, and turn delivery. The "named" simulator session
+  // runs on an online laptop, the "placeholder" one in Ditto Code, and the
+  // legacy one has no live placement (plain chat composer).
+  {
+    const sessionMatch = path.match(
+      /^\/api\/v5\/sessions\/([^/]+)(\/turns|\/interrupt|\/commands|\/prompts\/[^/]+\/answer)?(\?.*)?$/
+    )
+    if (sessionMatch) {
+      const threadId = decodeURIComponent(sessionMatch[1])
+      const action = sessionMatch[2]
+      const headless = threadId === "external:inference-sim-placeholder"
+      if (method === "GET" && action === "/commands") {
+        return {
+          handled: true,
+          status: 200,
+          body: {
+            mode: headless ? "headless" : "tui",
+            commands: [
+              {
+                name: "review-pr",
+                description:
+                  "Review a pull request against the repo's checklist",
+                source: "skill",
+                argsHint: "<pr-number>",
+                headless: true,
+              },
+              {
+                name: "release-notes",
+                description: "Draft release notes from merged PRs",
+                source: "skill",
+                headless: true,
+              },
+              {
+                name: "deploy-preview",
+                description: "Deploy this branch to a preview lane",
+                source: "custom",
+                argsHint: "[lane]",
+                headless: true,
+              },
+              {
+                name: "compact",
+                description: "Compact the conversation context",
+                source: "builtin",
+                argsHint: "[focus]",
+                headless: true,
+              },
+              {
+                name: "clear",
+                description: "Start a fresh conversation",
+                source: "builtin",
+                headless: true,
+              },
+              {
+                name: "model",
+                description: "Pick the model interactively",
+                source: "builtin",
+                headless: false,
+              },
+              {
+                name: "plan",
+                description: "Switch into plan mode",
+                source: "plugin",
+                headless: false,
+              },
+            ],
+          },
+        }
+      }
+      if (method === "POST" && action?.startsWith("/prompts/")) {
+        return { handled: true, status: 200, body: { status: "answered" } }
+      }
+      if (method === "POST" && action === "/turns") {
+        const offline = threadId.endsWith("sim-offline")
+        return {
+          handled: true,
+          status: 200,
+          body: {
+            turnId: `sim-turn-${Date.now()}`,
+            status: offline ? "host_offline" : "delivered",
+          },
+        }
+      }
+      if (method === "POST" && action === "/interrupt") {
+        return { handled: true, status: 200, body: { status: "interrupted" } }
+      }
+      if (method === "GET" && !action) {
+        if (threadId === "external:inference-sim-named") {
+          return {
+            handled: true,
+            status: 200,
+            body: {
+              placement: { kind: "local", hostId: "sim-host-laptop" },
+              host: {
+                id: "sim-host-laptop",
+                name: "Peyton's MacBook Pro",
+                kind: "cli",
+                platform: "darwin",
+                online: true,
+                lastSeenAt: simulatorTimestamp,
+              },
+              harness: "claude-code",
+              mode: "tui",
+            },
+          }
+        }
+        if (threadId === "external:inference-sim-placeholder") {
+          return {
+            handled: true,
+            status: 200,
+            body: {
+              placement: {
+                kind: "cloud",
+                executionRef: "sim-execution",
+              },
+              harness: "codex",
+              mode: "headless",
+              lastTurn: {
+                turnId: "sim-turn-1",
+                status: "running",
+                startedAt: simulatorTimestamp,
+              },
+              pendingPrompt: {
+                promptId: "sim-prompt-1",
+                kind: "permission",
+                text: "Allow Bash: bun run build?",
+                options: [
+                  { id: "allow", label: "Allow" },
+                  { id: "allow-session", label: "Allow for this session" },
+                  { id: "deny", label: "Deny" },
+                ],
+                default: "allow",
+              },
+            },
+          }
+        }
+        return {
+          handled: true,
+          status: 200,
+          body: { placement: { kind: "none" } },
+        }
+      }
+    }
+  }
+
+  if (path === "/api/v5/hosts") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        hosts: [
+          {
+            id: "sim-host-laptop",
+            name: "Peyton's MacBook Pro",
+            kind: "cli",
+            platform: "darwin",
+            online: true,
+            lastSeenAt: simulatorTimestamp,
+            sessions: [
+              {
+                threadId: "external:inference-sim-named",
+                harness: "claude-code",
+                cwd: "~/code/ditto/ditto-app",
+                mode: "tui",
+                status: "idle",
+              },
+            ],
+          },
+          {
+            id: "sim-host-mini",
+            name: "Mac mini",
+            kind: "desktop",
+            platform: "darwin",
+            online: false,
+            lastSeenAt: "2026-04-29T21:10:00.000Z",
+            sessions: [],
+          },
+        ],
+      },
+    }
+  }
+
   if (path === "/api/v5/inference/endpoints") {
     return {
       handled: true,
       status: 200,
       body: {
-        baseUrl: "https://api.heyditto.ai/v1",
+        baseUrl: "https://router.heyditto.ai/v1",
         endpoints: [simInferenceEndpoint],
         limit: -1,
         used: 1,
@@ -5080,6 +5269,260 @@ const handleSimulatorRequest = (
         content: artifact.content,
         hint: "",
       },
+    }
+  }
+
+  // ----- Settings ▸ Usage receipts and Settings ▸ Feedback -----
+  // Both surfaces are query-backed and always reachable from Settings, so the
+  // stability harness needs deterministic answers here or the queries fall
+  // through to a real fetch and retry for the whole scenario.
+  if (method === "GET" && path.startsWith("/api/v5/me/receipts")) {
+    const legParam = new URL(path, "http://sim").searchParams.get("leg") ?? ""
+    const receipts = [
+      {
+        id: 9101,
+        timestamp: simulatorTimestamp,
+        leg: "ditto",
+        serviceName: "chat",
+        model: "openai/gpt-5.6-luna",
+        provider: "openai",
+        dittoTokens: 42_000,
+        estimatedTokens: 42_000,
+        inputTokens: 1_200,
+        outputTokens: 380,
+        totalTokens: 1_580,
+        cachedInputTokens: 0,
+      },
+      {
+        id: 9102,
+        timestamp: simulatorTimestamp,
+        leg: "ditto",
+        serviceName: "inference",
+        appID: "sim-app-dittobench",
+        model: "screener",
+        provider: "openai",
+        billing: "user",
+        dittoTokens: 15_500,
+        estimatedTokens: 15_500,
+        inputTokens: 900,
+        outputTokens: 120,
+        totalTokens: 1_020,
+        cachedInputTokens: 300,
+      },
+      {
+        id: 9103,
+        timestamp: simulatorTimestamp,
+        leg: "byok",
+        serviceName: "chat",
+        model: "anthropic/claude-sonnet-5",
+        provider: "anthropic",
+        dittoTokens: 0,
+        estimatedTokens: 8_800,
+        inputTokens: 640,
+        outputTokens: 210,
+        totalTokens: 850,
+        cachedInputTokens: 0,
+      },
+    ].filter((receipt) => !legParam || receipt.leg === legParam)
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        since: simulatorTimestamp,
+        receipts,
+        summary: [
+          {
+            leg: "ditto",
+            calls: 1,
+            dittoTokens: 42_000,
+            estimatedTokens: 42_000,
+          },
+          {
+            leg: "ditto",
+            appID: "sim-app-dittobench",
+            appName: "DittoBench",
+            calls: 1,
+            dittoTokens: 15_500,
+            estimatedTokens: 15_500,
+          },
+          { leg: "byok", calls: 1, dittoTokens: 0, estimatedTokens: 8_800 },
+        ],
+        limit: 100,
+        offset: 0,
+      },
+    }
+  }
+
+  const feedbackReports = [
+    {
+      id: "sim-feedback-1",
+      userId: SIMULATOR_USER_ID,
+      category: "bug",
+      status: "in_progress",
+      statusSource: "issue_sync",
+      title: "Voice input stops after a few seconds",
+      summary: "Recording ends by itself on iOS when the screen dims.",
+      userMessageQuote: "the mic keeps cutting out on my phone",
+      ticketNumber: 12,
+      draftRevision: 2,
+      createdAt: simulatorTimestamp,
+      updatedAt: simulatorTimestamp,
+      submittedAt: simulatorTimestamp,
+      lastTeamReplyAt: simulatorTimestamp,
+      expectedBehavior: "Recording continues until I stop it.",
+      actualBehavior: "It stops after roughly three seconds.",
+      impact: "medium",
+      reproductionSteps: ["Open a chat", "Hold the mic button", "Wait"],
+      attachments: [
+        {
+          id: "sim-feedback-att-1",
+          kind: "screenshot",
+          filename: "voice.png",
+          contentType: "image/png",
+          included: true,
+          addedBy: "agent",
+          url: "",
+        },
+      ],
+      engineering: { state: "in_progress", linkedCount: 1 },
+    },
+    {
+      id: "sim-feedback-2",
+      userId: SIMULATOR_USER_ID,
+      category: "feature",
+      status: "new",
+      statusSource: "system",
+      title: "Pin favourite Dittos to the top",
+      summary: "A way to keep three Dittos always visible in the sidebar.",
+      userMessageQuote: "let me pin my favourite dittos",
+      ticketNumber: 13,
+      draftRevision: 1,
+      createdAt: simulatorTimestamp,
+      updatedAt: simulatorTimestamp,
+      submittedAt: simulatorTimestamp,
+      attachments: [],
+      engineering: { state: "untracked", linkedCount: 0 },
+    },
+    {
+      id: "sim-feedback-3",
+      userId: SIMULATOR_USER_ID,
+      category: "improvement",
+      status: "resolved",
+      statusSource: "issue_sync",
+      title: "Export includes archived memories",
+      summary: "The backup should skip archived memories by default.",
+      userMessageQuote: "my export has stuff I archived",
+      ticketNumber: 9,
+      draftRevision: 1,
+      createdAt: simulatorTimestamp,
+      updatedAt: simulatorTimestamp,
+      submittedAt: simulatorTimestamp,
+      lastTeamReplyAt: simulatorTimestamp,
+      attachments: [],
+      engineering: { state: "shipped", linkedCount: 1 },
+    },
+  ]
+  const feedbackBase = `/api/v4/users/${SIMULATOR_USER_ID}/feedback-`
+  if (path.startsWith(feedbackBase)) {
+    const url = new URL(path, "http://sim")
+    const rest = url.pathname.slice(feedbackBase.length)
+    if (method === "GET" && rest === "summary") {
+      return {
+        handled: true,
+        status: 200,
+        body: { counts: { new: 1, in_progress: 1, resolved: 1 }, total: 3 },
+      }
+    }
+    if (method === "GET" && rest === "reports") {
+      const status = url.searchParams.get("status") ?? ""
+      const open = new Set(["new", "triaging", "planned", "in_progress"])
+      const filtered = feedbackReports.filter((report) => {
+        if (!status) return true
+        if (status === "open") return open.has(report.status)
+        if (status === "closed") return !open.has(report.status)
+        return report.status === status
+      })
+      return { handled: true, status: 200, body: filtered }
+    }
+    if (rest.startsWith("report-by-ticket/")) {
+      const ticket = Number(
+        rest.slice("report-by-ticket/".length).replace(/^FB-/i, "")
+      )
+      const report = feedbackReports.find(
+        (entry) => entry.ticketNumber === ticket
+      )
+      return report
+        ? { handled: true, status: 200, body: report }
+        : { handled: true, status: 404, body: { message: "no such ticket" } }
+    }
+    if (rest.startsWith("report-by-tool-call/")) {
+      return { handled: true, status: 404, body: { message: "not filed yet" } }
+    }
+    if (rest.startsWith("reports/")) {
+      const [reportId, sub] = rest.slice("reports/".length).split("/")
+      const report = feedbackReports.find((entry) => entry.id === reportId)
+      if (!report)
+        return {
+          handled: true,
+          status: 404,
+          body: { message: "no such report" },
+        }
+      if (sub === "messages") {
+        if (method === "POST") {
+          return {
+            handled: true,
+            status: 201,
+            body: {
+              id: `sim-feedback-msg-${Date.now()}`,
+              reportId,
+              authorType: "human",
+              visibility: "user",
+              body: String(
+                (options.body as { body?: string } | undefined)?.body ?? ""
+              ),
+              createdAt: simulatorTimestamp,
+            },
+          }
+        }
+        return {
+          handled: true,
+          status: 200,
+          body:
+            reportId === "sim-feedback-1"
+              ? [
+                  {
+                    id: "sim-feedback-msg-1",
+                    reportId,
+                    authorType: "human",
+                    visibility: "user",
+                    body: "Thanks — we can reproduce this on iOS 26 and an engineer is on it.",
+                    createdAt: simulatorTimestamp,
+                  },
+                ]
+              : [],
+        }
+      }
+      if (sub === "attachments") {
+        if (method === "GET")
+          return { handled: true, status: 200, body: report.attachments }
+        return { handled: true, status: 200, body: report.attachments[0] ?? {} }
+      }
+      if (sub === "submit" && method === "POST") {
+        return {
+          handled: true,
+          status: 200,
+          body: { ...report, status: "new" },
+        }
+      }
+      if (method === "DELETE") return { handled: true, status: 204 }
+      if (method === "PATCH") {
+        return {
+          handled: true,
+          status: 200,
+          body: { ...report, ...((options.body as object) ?? {}) },
+        }
+      }
+      return { handled: true, status: 200, body: report }
     }
   }
 

@@ -1,7 +1,8 @@
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 
-const shouldFetchWithDittoHeaders = (url: string) => {
+/** Same-origin or API-origin URLs need Ditto auth headers; storage URLs must not get them. */
+export const isDittoAPIURL = (url: string): boolean => {
   if (url.startsWith("/")) return true
   if (typeof window === "undefined") return false
 
@@ -18,7 +19,7 @@ const shouldFetchWithDittoHeaders = (url: string) => {
 }
 
 export const fetchPdfPreviewBlob = async (url: string) => {
-  const response = shouldFetchWithDittoHeaders(url)
+  const response = isDittoAPIURL(url)
     ? await fetchWithDittoHeaders(url)
     : await fetch(url)
 
