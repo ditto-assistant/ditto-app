@@ -486,6 +486,22 @@ describe("GraphEncryptionPanel — status", () => {
       renderPanel()
       expect(rowValue("Concept names")).toBe(label)
       expect(rowValue("Embeddings")).toBe(label)
+      for (const title of ["Encrypt concept names", "Encrypt embeddings"]) {
+        const card = screen
+          .getByRole("heading", { name: title })
+          .closest("section")
+        expect(card?.textContent).toContain(
+          state === "done"
+            ? title === "Encrypt concept names"
+              ? "Concept names are encrypted"
+              : "Embeddings are encrypted"
+            : label
+        )
+        if (state !== "done") {
+          expect(card?.textContent).not.toContain("are encrypted")
+          expect(card?.querySelector(".text-emerald-600")).toBeNull()
+        }
+      }
       if (state === "failed") {
         expect(
           screen.getByText(/Some existing content has not finished converting/)

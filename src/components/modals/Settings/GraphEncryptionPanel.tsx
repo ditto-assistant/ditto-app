@@ -94,6 +94,7 @@ const OptIn: Component<{
   protects: JSX.Element
   costs: JSX.Element
   enabled: boolean
+  complete: boolean
   enabledLabel: JSX.Element
   actionLabel: JSX.Element
   /** Disables the action; `blockedReason` says why and is announced with it. */
@@ -112,8 +113,19 @@ const OptIn: Component<{
       <Show
         when={!props.enabled}
         fallback={
-          <p class="mt-3 flex items-center gap-2 text-sm font-medium text-emerald-600 dark:text-emerald-500">
-            <ShieldCheck class="size-4" aria-hidden="true" />
+          <p
+            class="mt-3 flex items-center gap-2 text-sm font-medium"
+            classList={{
+              "text-emerald-600 dark:text-emerald-500": props.complete,
+              "text-muted-foreground": !props.complete,
+            }}
+          >
+            <Show
+              when={props.complete}
+              fallback={<Lock class="size-4" aria-hidden="true" />}
+            >
+              <ShieldCheck class="size-4" aria-hidden="true" />
+            </Show>
             {props.enabledLabel}
           </p>
         }
@@ -144,6 +156,28 @@ const OptIn: Component<{
   )
 }
 
+/** One conversion state shared by the summary and the option cards. */
+const EncryptionModeStatus: Component<{
+  state: GraphEncryption
+  mode: GraphEncryption["embeddingMode"]
+  doneLabel?: JSX.Element
+}> = (props) => (
+  <Switch fallback={<T>Encrypting…</T>}>
+    <Match when={props.mode !== "encrypted"}>
+      <T>Not encrypted</T>
+    </Match>
+    <Match when={props.state.backfillState === "failed"}>
+      <T>Encryption failed</T>
+    </Match>
+    <Match when={props.state.backfillState === "decrypting"}>
+      <T>Decrypting…</T>
+    </Match>
+    <Match when={props.state.backfillState === "done"}>
+      {props.doneLabel ?? <T>Encrypted</T>}
+    </Match>
+  </Switch>
+)
+
 /** The summary at the top: what is true about this graph right now. */
 const EncryptionStatus: Component<{
   s: Accessor<GraphEncryption>
@@ -155,20 +189,7 @@ const EncryptionStatus: Component<{
     s().backfillState === "pending" || s().backfillState === "running"
   const failed = () => s().enrolled && s().backfillState === "failed"
   const modeLabel = (mode: GraphEncryption["embeddingMode"]) => (
-    <Switch fallback={<T>Encrypted</T>}>
-      <Match when={mode !== "encrypted"}>
-        <T>Not encrypted</T>
-      </Match>
-      <Match when={converting()}>
-        <T>Encrypting…</T>
-      </Match>
-      <Match when={failed()}>
-        <T>Encryption failed</T>
-      </Match>
-      <Match when={s().backfillState === "decrypting"}>
-        <T>Decrypting…</T>
-      </Match>
-    </Switch>
+    <EncryptionModeStatus state={s()} mode={mode} />
   )
 
   return (
@@ -594,7 +615,14 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                   </T>
                 }
                 enabled={s().subjectTextMode === "encrypted"}
-                enabledLabel={<T>Concept names are encrypted</T>}
+                complete={s().backfillState === "done"}
+                enabledLabel={
+                  <EncryptionModeStatus
+                    state={s()}
+                    mode={s().subjectTextMode}
+                    doneLabel={<T>Concept names are encrypted</T>}
+                  />
+                }
                 actionLabel={<T>Encrypt concept names</T>}
                 pending={sealSubjects.isPending}
                 onEnable={confirmConceptNames}
@@ -618,7 +646,14 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
                   </T>
                 }
                 enabled={s().embeddingMode === "encrypted"}
-                enabledLabel={<T>Embeddings are encrypted</T>}
+                complete={s().backfillState === "done"}
+                enabledLabel={
+                  <EncryptionModeStatus
+                    state={s()}
+                    mode={s().embeddingMode}
+                    doneLabel={<T>Embeddings are encrypted</T>}
+                  />
+                }
                 actionLabel={<T>Encrypt embeddings</T>}
                 blocked={aboveCap(s())}
                 blockedReason={
