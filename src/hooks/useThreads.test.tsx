@@ -14,22 +14,26 @@ const authMocks = vi.hoisted(() => ({
 const threadMocks = vi.hoisted(() => ({
   activeKgID: vi.fn<() => string | undefined>(() => ""),
   fetchWithDittoHeaders: vi.fn(),
-  fetchDittoAPIOrThrow: vi.fn<(urlFactory: unknown) => Promise<unknown>>(
-    async () => ({
+  fetchDittoAPIOrThrow: vi.fn<
+    (
+      urlFactory: unknown,
+      schema?: unknown,
+      options?: unknown
+    ) => Promise<unknown>
+  >(async () => ({
+    items: [],
+    nextCursor: "",
+    agents: [],
+    agentNextCursor: "",
+    pinned: {
       items: [],
       nextCursor: "",
-      agents: [],
-      agentNextCursor: "",
-      pinned: {
-        items: [],
-        nextCursor: "",
-        total: 0,
-        returned: 0,
-        hasMore: false,
-      },
-      warnings: [],
-    })
-  ),
+      total: 0,
+      returned: 0,
+      hasMore: false,
+    },
+    warnings: [],
+  })),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -198,49 +202,193 @@ afterEach(() => {
 })
 
 describe("ThreadProvider", () => {
-  it("does not replace a registered newer frontier with an in-flight selected response", async () => {
-    const threads = renderThreadProvider()
-    await waitFor(() =>
-      expect(
-        queryClient.getQueryData(["sessions", "", "user-1", "selected", "main"])
-      ).toBeDefined()
-    )
-    let resolveItem!: (value: unknown) => void
-    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
-      async () =>
-        new Promise((resolve) => {
-          resolveItem = resolve
-        })
-    )
-    threads().setActiveThreadId("old-deep-link")
-    await waitFor(() => expect(resolveItem).toBeTypeOf("function"))
-    threads().registerThreadMetadata({
-      ...makeSession("old-deep-link"),
-      readToken: "new",
-      unread: false,
-      unreadMessages: 0,
-    })
-    resolveItem({
-      item: {
+  it.each([
+    {
+      order: "newer local, stale in-flight server",
+      localToken: "new",
+      firstServerToken: "stale",
+      authoritativeToken: "new",
+    },
+    {
+      order: "stale local, newer in-flight server",
+      localToken: "stale-local",
+      firstServerToken: "server-new",
+      authoritativeToken: "server-new",
+    },
+  ])(
+    "reconciles a mismatched selected frontier to the authoritative read ($order)",
+    async ({ localToken, firstServerToken, authoritativeToken }) => {
+      const threads = renderThreadProvider()
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryData([
+            "sessions",
+            "",
+            "user-1",
+            "selected",
+            "main",
+          ])
+        ).toBeDefined()
+      )
+      let resolveFirst!: (value: unknown) => void
+      let itemFetches = 0
+      threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+        async (factory: unknown) => {
+          const url = String((factory as () => string)())
+          if (!url.includes("/items/old-deep-link"))
+            return sidebarListResponse()
+          itemFetches += 1
+          if (itemFetches === 1)
+            return new Promise((resolve) => {
+              resolveFirst = resolve
+            })
+          return {
+            item: {
+              ...makeSession("old-deep-link"),
+              readToken: authoritativeToken,
+              unread: false,
+              unreadMessages: 0,
+            },
+            agents: [],
+          }
+        }
+      )
+      threads().setActiveThreadId("old-deep-link")
+      await waitFor(() => expect(resolveFirst).toBeTypeOf("function"))
+      threads().registerThreadMetadata({
         ...makeSession("old-deep-link"),
-        readToken: "stale",
-        unread: true,
-        unreadMessages: 1,
-      },
-      agents: [],
+        readToken: localToken,
+        unread: localToken === "stale-local",
+        unreadMessages: localToken === "stale-local" ? 1 : 0,
+      })
+      resolveFirst({
+        item: {
+          ...makeSession("old-deep-link"),
+          readToken: firstServerToken,
+          unread: firstServerToken === "stale",
+          unreadMessages: firstServerToken === "stale" ? 1 : 0,
+        },
+        agents: [],
+      })
+      await waitFor(() => expect(itemFetches).toBe(2))
+      await waitFor(() =>
+        expect(threads().selectedReadState()?.readToken).toBe(
+          authoritativeToken
+        )
+      )
+      expect(threads().selectedReadState()?.unread).toBe(false)
+      // Converged: the reconcile refetch matched and did not schedule another.
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(itemFetches).toBe(2)
+      expect(threads().selectedReadState()?.readToken).toBe(authoritativeToken)
+    }
+  )
+
+  it("ignores a cancelled same-token selected response after mark-read succeeds", async () => {
+    const unreadRow = {
+      ...makeSession("thread-1"),
+      readToken: "t0",
+      unread: true,
+      unreadMessages: 1,
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([unreadRow])],
+      pageParams: [""],
     })
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-1")
     await waitFor(() =>
       expect(
-        queryClient.getQueryData<{ item: Session }>([
+        queryClient.getQueryData([
           "sessions",
           "",
           "user-1",
           "selected",
-          "old-deep-link",
-        ])?.item.readToken
-      ).toBe("new")
+          "thread-1",
+        ])
+      ).toBeDefined()
+    )
+
+    // Fetch A: deferred, and the transport ignores abort so it still resolves.
+    // Fetch B: the post-ack authoritative read.
+    let resolveStale!: (value: unknown) => void
+    let staleSignal: AbortSignal | undefined
+    let itemFetches = 0
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (factory: unknown, _schema?: unknown, options?: unknown) => {
+        const url = String((factory as () => string)())
+        if (url.includes("/counts")) return sidebarCountsResponse()
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        if (!url.includes("/items/thread-1")) return sidebarListResponse()
+        itemFetches += 1
+        if (itemFetches === 1) {
+          staleSignal = (options as { signal?: AbortSignal } | undefined)
+            ?.signal
+          return new Promise((resolve) => {
+            resolveStale = resolve
+          })
+        }
+        return {
+          item: { ...unreadRow, unread: false, unreadMessages: 0 },
+          agents: [],
+        }
+      }
+    )
+    void queryClient.refetchQueries({
+      queryKey: ["sessions", "", "user-1", "selected", "thread-1"],
+      exact: true,
+    })
+    await waitFor(() => expect(resolveStale).toBeTypeOf("function"))
+
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        id: "thread-1",
+        provider: "",
+        marked: true,
+        readAt: "2026-09-13T20:00:00.000Z",
+        unreadMessages: 0,
+      }),
+    })
+    await threads().acknowledgeSelectedThreadRead("thread-1", "t0")
+
+    await waitFor(() => expect(itemFetches).toBe(2))
+    expect(staleSignal?.aborted).toBe(true)
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryState([
+          "sessions",
+          "",
+          "user-1",
+          "selected",
+          "thread-1",
+        ])?.fetchStatus
+      ).toBe("idle")
     )
     expect(threads().selectedReadState()?.unread).toBe(false)
+
+    // The cancelled request now resolves with the pre-ack, same-token row.
+    resolveStale({ item: unreadRow, agents: [] })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+
+    const row = threads()
+      .sessions()
+      .find((candidate) => candidate.id === "thread-1")
+    expect(row?.readToken).toBe("t0")
+    expect(row?.unread).toBe(false)
+    expect(row?.unreadMessages).toBe(0)
+    expect(threads().selectedReadState()).toMatchObject({
+      readToken: "t0",
+      unread: false,
+      unreadMessages: 0,
+    })
+    expect(
+      queryClient
+        .getQueryData<{ pages: { items: Session[] }[] }>(recentKey())
+        ?.pages[0].items.find((candidate) => candidate.id === "thread-1")
+        ?.unread
+    ).toBe(false)
+    expect(itemFetches).toBe(2)
   })
 
   it("projects Main metadata even when no Main row is in recent or pinned", async () => {

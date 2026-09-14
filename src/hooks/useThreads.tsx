@@ -271,7 +271,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       user()?.uid ?? "",
       selectedSessionId()
     ),
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const uid = user()?.uid
       const selected = selectedSessionId()
       if (!uid || !selected) throw new Error("No selected thread")
@@ -280,8 +280,19 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       const observedToken = cachedSessionById(selected)?.readToken
       const result = await fetchDittoAPIOrThrow(
         () => chatSidebarItemUrl(uid, selected, kgID),
-        ChatSidebarSelectedItemSchema
+        ChatSidebarSelectedItemSchema,
+        { signal }
       )
+      // A mark-read invalidation cancels this fetch while keeping the same
+      // read token, so the token check below cannot tell the response is
+      // stale. Never patch from a cancelled fetch, even if transport ignored
+      // the abort and resolved anyway.
+      if (signal.aborted) {
+        throw new DOMException(
+          "Selected sidebar item fetch cancelled",
+          "AbortError"
+        )
+      }
       if (user()?.uid !== uid || activeKgID() !== kgID) return result
       const current = cachedSessionById(selected)
       if (current?.readToken !== observedToken && current) {
