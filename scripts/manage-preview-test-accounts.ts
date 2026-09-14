@@ -59,7 +59,12 @@ import {
 import { homedir, userInfo } from "node:os"
 import { dirname, join } from "node:path"
 import { describePreviewDNS, probePreviewDNS } from "../src/lib/previewDNS"
-import { backroomPreviewLoginURL, stagingAppLoginURL } from "./preview-backend"
+import {
+  backendPreviewAPIURL,
+  backroomPreviewLoginURL,
+  previewAPIURL,
+  stagingAppLoginURL,
+} from "./preview-backend"
 import {
   accountScope,
   COMMENT_MARKER,
@@ -67,19 +72,16 @@ import {
   defaultOrgSlug,
   deriveAccounts,
   type DerivedAccount,
-  fetchServerRoster,
   isBackendPreviewScope,
   isBackroomPreviewScope,
+  loadRoster,
   missingRequiredFeatures,
-  parseRoster,
   type ProvisionOutcome,
   prScope,
   renderComment,
   requiredPreviewFeatures,
-  resolveRoster,
-  type Roster,
-  rosterFromPRBody,
-  type RosterSource,
+  rosterCleanupUIDs,
+  type RosterLookup,
 } from "./preview-test-accounts"
 
 const LOCAL = process.argv.includes("--local")
@@ -720,24 +722,31 @@ function loadDefaultRoster(scope: string): unknown {
   return JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8"))
 }
 
-/**
- * Roster precedence: a PR-body override wins; otherwise the roster the preview
- * backend serves (maintained in Backroom); otherwise the checked-in file.
- * Backroom-only (`br-N`) previews skip the served roster: it describes app QA
- * personas, while a Backroom lane exists to sign staff in, so it takes the
- * checked-in staff roster unless the PR body overrides it.
- */
-async function loadRoster(
-  apiURL: string,
-  scope: string
-): Promise<{ roster: Roster; source: RosterSource }> {
-  const override = rosterFromPRBody(process.env.PR_BODY)
-  if (override) return { roster: override, source: "pr-body" }
-  if (!isBackroomPreviewScope(scope)) {
-    const served = await fetchServerRoster(apiURL)
-    if (served) return { roster: served, source: "backroom" }
+/** Everything the shared roster precedence reads from this environment. */
+function rosterLookup(apiURL: string, scope: string): RosterLookup {
+  return {
+    scope,
+    apiURL,
+    prBody: process.env.PR_BODY,
+    defaultRoster: () => loadDefaultRoster(scope),
   }
-  return { roster: parseRoster(loadDefaultRoster(scope)), source: "repo" }
+}
+
+/**
+ * The API URL to ask for the served roster during teardown, which the destroy
+ * steps do not pass: a previewctl-managed lane's hostname follows from its
+ * scope, and the accounts go before the lane does, so the lane is usually still
+ * answering. Any miss just falls back to the checked-in roster, so this stays
+ * best-effort; "" means there is nothing to ask.
+ */
+function teardownAPIURL(scope: string): string {
+  const configured = process.env.API_BASE_URL ?? process.env.API_URL
+  if (configured) return configured.replace(/\/+$/, "")
+  const pr = Number(scope.replace(/^[a-z]+/, ""))
+  if (!Number.isSafeInteger(pr) || pr <= 0) return ""
+  if (isBackendPreviewScope(scope)) return backendPreviewAPIURL(pr)
+  if (/^pr\d+$/.test(scope)) return previewAPIURL(pr)
+  return ""
 }
 
 async function seed() {
@@ -762,7 +771,9 @@ async function seed() {
   // Before anything talks to the preview: a name this runner cannot resolve
   // fails every account identically and says nothing about why.
   await awaitPreviewDNS(apiURL)
-  const { roster, source: rosterSource } = await loadRoster(apiURL, scope)
+  const { roster, source: rosterSource } = await loadRoster(
+    rosterLookup(apiURL, scope)
+  )
   log("preview-accounts: roster source " + rosterSource)
   // Hand the effective roster to later steps (the unified smoke) so they judge
   // the accounts that were actually minted, not the repository default.
@@ -922,17 +933,26 @@ async function destroy() {
       log("preview-accounts: cannot read the sticky comment; using the roster")
     }
   }
-  // Also cover the roster-derived uids in case the comment was edited or deleted.
+  // Also cover the roster-derived uids in case the comment was edited, deleted,
+  // or written by a token this step does not have. Resolve the roster the way
+  // seed() did — a PR-body override, else the roster the lane serves, else the
+  // checked-in file — so a handle that only ever existed in Backroom's roster
+  // is swept too, and an unresolvable roster still leaves the comment's uids.
   const secret =
     process.env.PREVIEW_TEST_ACCOUNT_SECRET ??
     "0123456789abcdef0123456789abcdef"
-  for (const account of deriveAccounts(
-    resolveRoster(loadDefaultRoster(scope), process.env.PR_BODY),
-    scope,
+  const cleanup = await rosterCleanupUIDs(
+    rosterLookup(teardownAPIURL(scope), scope),
     secret
-  )) {
-    uids.add(account.uid)
+  )
+  if (cleanup.error) {
+    log(
+      "preview-accounts: cannot resolve the roster (" +
+        cleanup.error +
+        "); removing only the uids the comment recorded"
+    )
   }
+  for (const uid of cleanup.uids) uids.add(uid)
   let removed = 0
   for (const uid of uids) {
     if (!uid.startsWith("preview-" + scope + "-")) continue

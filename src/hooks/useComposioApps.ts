@@ -1,4 +1,8 @@
 import {
+  assertNoPendingComposioConnection,
+  useComposioConnectionCompletion,
+} from "./useComposioConnectionCompletion"
+import {
   useInfiniteQuery,
   useMutation,
   useQueryClient,
@@ -125,6 +129,7 @@ function useInvalidateComposioCaches() {
 }
 
 export function useConnectComposioApp() {
+  const trackCompletion = useComposioConnectionCompletion()
   const { user } = useAuth()
   const invalidateCaches = useInvalidateComposioCaches()
 
@@ -133,13 +138,18 @@ export function useConnectComposioApp() {
     Error,
     ConnectComposioAppVariables
   >(() => ({
-    mutationFn: async ({ slug, alias }) =>
-      unwrap(
+    mutationFn: async ({ slug, alias }) => {
+      assertNoPendingComposioConnection(user()!.uid, slug)
+      return unwrap(
         await connectComposioApp(user()!.uid, slug, {
           ...(alias ? { alias } : {}),
         })
-      ),
-    onSuccess: invalidateCaches,
+      )
+    },
+    onSuccess: (result, variables) => {
+      trackCompletion(variables.slug, result.connectedAccountId)
+      invalidateCaches()
+    },
   }))
 }
 

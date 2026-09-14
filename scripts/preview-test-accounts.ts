@@ -340,6 +340,71 @@ export async function fetchServerRoster(
   }
 }
 
+export interface RosterLookup {
+  scope: string
+  /**
+   * Preview backend to ask for the Backroom-managed roster. An empty string
+   * skips it, for a scope whose lane is not (or no longer) reachable.
+   */
+  apiURL: string
+  prBody?: string | null
+  /** The checked-in roster for the scope, read only if it is needed. */
+  defaultRoster: () => unknown
+  fetchImpl?: RosterFetch
+}
+
+/**
+ * Roster precedence: a PR-body override wins; otherwise the roster the preview
+ * backend serves (maintained in Backroom); otherwise the checked-in file.
+ * Backroom-only (`br-N`) previews skip the served roster: it describes app QA
+ * personas, while a Backroom lane exists to sign staff in, so it takes the
+ * checked-in staff roster unless the PR body overrides it.
+ *
+ * Both minting and cleanup resolve the roster through here, so teardown looks
+ * for the accounts minting actually created.
+ */
+export async function loadRoster(
+  lookup: RosterLookup
+): Promise<{ roster: Roster; source: RosterSource }> {
+  const override = rosterFromPRBody(lookup.prBody)
+  if (override) return { roster: override, source: "pr-body" }
+  if (lookup.apiURL && !isBackroomPreviewScope(lookup.scope)) {
+    const served = await fetchServerRoster(lookup.apiURL, lookup.fetchImpl)
+    if (served) return { roster: served, source: "backroom" }
+  }
+  return { roster: parseRoster(lookup.defaultRoster()), source: "repo" }
+}
+
+export interface RosterCleanup {
+  uids: string[]
+  source?: RosterSource
+  /** Why the roster could not be resolved, when it could not. */
+  error?: string
+}
+
+/**
+ * The uids a mint for this scope would have created, for teardown to delete.
+ * A roster that cannot be resolved at all — an unparseable PR-body block, a
+ * broken roster file — is reported rather than thrown, because the caller also
+ * knows the uids the sticky comment recorded and deleting those still beats
+ * leaving every account behind.
+ */
+export async function rosterCleanupUIDs(
+  lookup: RosterLookup,
+  secret: string
+): Promise<RosterCleanup> {
+  try {
+    const { roster, source } = await loadRoster(lookup)
+    const accounts = deriveAccounts(roster, lookup.scope, secret)
+    return { uids: accounts.map((account) => account.uid), source }
+  } catch (error) {
+    return {
+      uids: [],
+      error: error instanceof Error ? error.message : String(error),
+    }
+  }
+}
+
 const SCOPE_PATTERN = /^[a-z0-9][a-z0-9-]{0,40}$/
 
 /**

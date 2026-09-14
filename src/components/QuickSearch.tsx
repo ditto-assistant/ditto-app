@@ -1258,19 +1258,25 @@ function standaloneAgentSessions(
   sessions: readonly Session[],
   agents: readonly ChatAgent[]
 ) {
-  const sessionIds = new Set(sessions.map((session) => session.id))
-  const agentIds = new Set(
-    sessions
-      .map((session) => session.agentId)
-      .filter((id): id is string => Boolean(id))
-  )
+  // v2 hides archived/deleted agents; main (#2743) also treats an inference
+  // session's parent thread as claimed so its endpoint agent is not duplicated.
+  const claimedAgentIds = new Set<string>()
+  const claimedMainThreadIds = new Set<string>()
+  for (const session of sessions) {
+    claimedMainThreadIds.add(session.id)
+    if (session.agentId) claimedAgentIds.add(session.agentId)
+    const parentThreadId = session.metadata?.inference?.parentThreadId
+    if (parentThreadId) claimedMainThreadIds.add(parentThreadId)
+  }
   return agents
-    .filter(
-      (agent) =>
+    .filter((agent) => {
+      const mainThreadId = agent.mainThreadId || agent.id
+      return (
         agent.status !== "archived" &&
         agent.status !== "deleted" &&
-        !sessionIds.has(agent.mainThreadId || agent.id) &&
-        !agentIds.has(agent.id)
-    )
+        !claimedAgentIds.has(agent.id) &&
+        !claimedMainThreadIds.has(mainThreadId)
+      )
+    })
     .map((agent) => synthesizeAgentMainThread(agent))
 }

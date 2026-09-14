@@ -195,6 +195,7 @@ export type SettingsSurfaceTab =
   | "models"
   | "voice"
   | "storage"
+  | "teleport"
   | "mcp"
   | "secrets"
   | "endpoints"
@@ -227,6 +228,7 @@ export const normalizeSettingsSurfaceTab = (
     case "models":
     case "voice":
     case "storage":
+    case "teleport":
     case "mcp":
     case "secrets":
     case "endpoints":

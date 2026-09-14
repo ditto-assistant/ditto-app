@@ -78,6 +78,7 @@ import {
   firstNameFromDisplayName,
   lastNameFromDisplayName,
 } from "@/lib/displayName"
+import { isGoogleDocsNotionDestination } from "@/lib/onboardingIntent"
 
 const VERIFICATION_MESSAGES = {
   EMAIL_NOT_VERIFIED: msg("Please verify your email before signing in."),
@@ -240,6 +241,9 @@ const Login = () => {
   // the device code itself is only looked up once they are signed in.
   const cliConnectLabel = createMemo(() =>
     deviceFunnelLabel(postLoginDestination)
+  )
+  const templateSignup = createMemo(() =>
+    isGoogleDocsNotionDestination(postLoginDestination)
   )
 
   let verificationResendCooldownTimeout:
@@ -1184,6 +1188,8 @@ const Login = () => {
               <T>
                 Connect <Var>{cliConnectLabel()}</Var>
               </T>
+            ) : templateSignup() ? (
+              <T>Set up your Docs to Notion agent</T>
             ) : isCreatingAccount() ? (
               <T>Create account</T>
             ) : (
@@ -1209,6 +1215,11 @@ const Login = () => {
               <T>
                 Sign in to connect <Var>{cliConnectLabel()}</Var> to Ditto, then
                 finish in your terminal.
+              </T>
+            ) : templateSignup() ? (
+              <T>
+                Sign in or create an account, then review the agent and connect
+                the exact Google Docs and Notion accounts it may use.
               </T>
             ) : isCreatingAccount() ? (
               <T>Create your account to start building memory with Ditto.</T>

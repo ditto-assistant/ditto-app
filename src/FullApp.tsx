@@ -92,6 +92,7 @@ const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
 const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
 const KgKeyClaim = lazy(() => import("@/screens/KgKeyClaim"))
 const AppConsent = lazy(() => import("@/screens/AppConsent"))
+const TemplateOnboarding = lazy(() => import("@/screens/TemplateOnboarding"))
 
 const PersonalitySkeletonModal = () => {
   const t = useT()
@@ -354,6 +355,16 @@ const FullApp = () => {
                                         <Login />
                                       </Suspense>
                                     </Layout>
+                                  )}
+                                />
+                                <Route
+                                  path="/onboarding"
+                                  component={() => (
+                                    <Suspense fallback={<FullScreenSpinner />}>
+                                      <AuthenticatedRoute signedOutPath="/signup">
+                                        <TemplateOnboarding />
+                                      </AuthenticatedRoute>
+                                    </Suspense>
                                   )}
                                 />
                                 <Route

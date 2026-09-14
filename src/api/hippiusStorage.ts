@@ -5,6 +5,30 @@ import { Result } from "@/types/common"
 
 export const HIPPIUS_STORAGE_DEFAULT_ENDPOINT = "https://s3.hippius.com"
 export const HIPPIUS_STORAGE_DEFAULT_REGION = "decentralized"
+/** Region sent for a non-Hippius S3-compatible endpoint when the user leaves it blank. */
+export const S3_STORAGE_DEFAULT_REGION = "us-east-1"
+
+/**
+ * Private storage accepts any S3-compatible bucket. Hippius is the default and
+ * keeps its endpoint/region defaults and token rules; every other endpoint
+ * (AWS S3, Cloudflare R2, MinIO, Backblaze S3) is a generic S3 bucket.
+ */
+export type StorageProviderKind = "hippius" | "s3"
+
+export function storageProviderKindForEndpoint(
+  endpoint: string | undefined
+): StorageProviderKind {
+  const value = endpoint?.trim()
+  if (!value) return "hippius"
+  try {
+    const host = new URL(value).hostname.toLowerCase()
+    return host === "hippius.com" || host.endsWith(".hippius.com")
+      ? "hippius"
+      : "s3"
+  } catch {
+    return "s3"
+  }
+}
 
 export const HippiusStorageCredentialStateSchema = z
   .enum(["ready", "reconnect_required"])
@@ -31,6 +55,10 @@ export const HippiusStorageBucketSchema = z.object({
   name: z.string().optional(),
   enabled: z.boolean(),
   default: z.boolean(),
+  // "hippius" (default) or "s3" for any other S3-compatible endpoint.
+  providerKind: z.enum(["hippius", "s3"]).or(z.string()).optional(),
+  // Receives a copy of every teleport capsule the user pushes.
+  teleportMirror: z.boolean().optional().default(false),
   keyHint: z.string().optional(),
   bucket: z.string(),
   endpoint: z.string(),
@@ -69,6 +97,7 @@ export const HippiusStorageSettingsInputSchema = z.object({
   region: z.string().optional(),
   enabled: z.boolean().optional(),
   default: z.boolean().optional(),
+  teleportMirror: z.boolean().optional(),
 })
 
 export const HippiusStorageTestResponseSchema = z.object({
@@ -195,6 +224,7 @@ export interface PatchHippiusStorageInput {
   bucketID?: string
   enabled?: boolean
   default?: boolean
+  teleportMirror?: boolean
 }
 
 export const hippiusStorageUrl = (userId: string) =>
@@ -241,16 +271,31 @@ export const hippiusStorageObjectPresignUrl = (userId: string) =>
 export const hippiusStorageObjectAdoptUrl = (userId: string) =>
   `${hippiusStorageUrl(userId)}/objects/adopt`
 
-function normalizeHippiusStorageBody(input: HippiusStorageSettingsInput) {
+/**
+ * Request body for saving a bucket. Hippius endpoints (or a blank endpoint)
+ * get the Hippius defaults; any other S3-compatible endpoint is sent as
+ * providerKind "s3" with its own region (us-east-1 when blank, which is what
+ * R2/MinIO expect for SigV4).
+ */
+export function buildHippiusStorageBody(input: HippiusStorageSettingsInput) {
+  const endpoint = input.endpoint?.trim() || HIPPIUS_STORAGE_DEFAULT_ENDPOINT
+  const providerKind = storageProviderKindForEndpoint(endpoint)
   const body: Record<string, unknown> = {
     accessKeyID: input.accessKeyID.trim(),
     secretAccessKey: input.secretAccessKey.trim(),
     bucket: input.bucket.trim(),
-    endpoint: input.endpoint?.trim() || HIPPIUS_STORAGE_DEFAULT_ENDPOINT,
-    region: input.region?.trim() || HIPPIUS_STORAGE_DEFAULT_REGION,
+    endpoint,
+    region:
+      input.region?.trim() ||
+      (providerKind === "hippius"
+        ? HIPPIUS_STORAGE_DEFAULT_REGION
+        : S3_STORAGE_DEFAULT_REGION),
+    providerKind,
   }
   if (input.enabled !== undefined) body.enabled = input.enabled
   if (input.default !== undefined) body.default = input.default
+  if (input.teleportMirror !== undefined)
+    body.teleportMirror = input.teleportMirror
   if (input.id) body.id = input.id
   if (input.bucketID) body.bucketID = input.bucketID
   if (input.name?.trim()) body.name = input.name.trim()
@@ -275,7 +320,7 @@ export function putHippiusStorage(
 ): Promise<Result<HippiusStorageStatus>> {
   return fetchDittoAPI(hippiusStorageUrl, HippiusStorageStatusSchema, {
     method: "PUT",
-    body: normalizeHippiusStorageBody(input),
+    body: buildHippiusStorageBody(input),
   })
 }
 
@@ -311,7 +356,7 @@ export function testHippiusStorage(
       method: "POST",
       body: input
         ? input.kind === "draft"
-          ? normalizeHippiusStorageBody(input.settings)
+          ? buildHippiusStorageBody(input.settings)
           : normalizeHippiusStorageStoredTestBody(input)
         : undefined,
     }

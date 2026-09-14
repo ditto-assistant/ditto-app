@@ -1,3 +1,4 @@
+import PendingOnboardingSetups from "@/components/PendingOnboardingSetups"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   Bot,
@@ -42,6 +43,7 @@ import {
 } from "./agentFolders"
 import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
+import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   Tooltip,
@@ -177,6 +179,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     sidebarCounts,
     unreadSessions,
     hasUnreadNextPage,
+    isFetchingUnreadNextPage,
     fetchNextUnreadPage,
     updateThread,
   } = useThreads()
@@ -650,6 +653,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           props.compact ? "w-full px-0 py-2" : "w-full py-1"
         )}
       >
+        <Show when={!props.compact && !searching()}>
+          <PendingOnboardingSetups sidebar />
+        </Show>
         {/* Main Agent — hidden when searching */}
         <Show when={!searching()}>
           <MainAgentItem
@@ -684,6 +690,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           <UnreadThreadsSection
             sessions={sidebarUnreadSessions()}
             hasNextPage={hasUnreadNextPage()}
+            isFetching={isFetchingUnreadNextPage()}
             onLoadMore={() => void fetchNextUnreadPage()}
             queueRevision={() => queueSummaryQuery.dataUpdatedAt}
             {...folderProps()}
@@ -843,62 +850,33 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             }}
           </For>
         </Show>
-        <Show when={searching() && search.hasNextPage()}>
-          <div class="px-3 py-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-8 w-full justify-center text-xs"
-              disabled={search.isFetching()}
-              onClick={() => void search.fetchNextPage()}
-            >
-              {search.isFetching() ? (
-                <T>Loading search results...</T>
-              ) : (
-                <T>Load more search results</T>
-              )}
-            </Button>
-          </div>
+        <Show when={searching()}>
+          <InfiniteListSentinel
+            hasMore={() => search.hasNextPage()}
+            isFetching={() => search.isFetching()}
+            fetchNext={() => void search.fetchNextPage()}
+            label={t(msg("search results"))}
+          />
         </Show>
-        <Show
-          when={
-            !searching() &&
-            !isPending() &&
-            (hasPinnedNextPage() || hasNextPage())
-          }
-        >
-          <div class="flex flex-col gap-1 px-3 py-2">
-            <Show when={hasPinnedNextPage()}>
-              <Button
-                variant="ghost"
-                size="sm"
-                class="h-8 justify-center text-xs"
-                disabled={isFetchingPinnedNextPage()}
-                onClick={() => void fetchNextPinnedPage()}
-              >
-                {isFetchingPinnedNextPage() ? (
-                  <T>Loading pinned...</T>
-                ) : (
-                  <T>Load more pinned</T>
-                )}
-              </Button>
-            </Show>
-            <Show when={hasNextPage()}>
-              <Button
-                variant="ghost"
-                size="sm"
-                class="h-8 justify-center text-xs"
-                disabled={isFetchingNextPage()}
-                onClick={() => void fetchNextPage()}
-              >
-                {isFetchingNextPage() ? (
-                  <T>Loading recent...</T>
-                ) : (
-                  <T>Load more recent</T>
-                )}
-              </Button>
-            </Show>
-          </div>
+        <Show when={!searching() && !isPending()}>
+          {/* Recent and pinned are separate lanes with separate cursors. Both
+              controls stay reachable, but only recent AUTO-loads while it has
+              pages: two armed sentinels would both fire on the same scroll to
+              the bottom and spend two lanes on one gesture. maxAutoPages={0}
+              leaves the pinned button fully working, just never self-arming. */}
+          <InfiniteListSentinel
+            hasMore={hasNextPage}
+            isFetching={isFetchingNextPage}
+            fetchNext={() => void fetchNextPage()}
+            label={t(msg("chats"))}
+          />
+          <InfiniteListSentinel
+            hasMore={hasPinnedNextPage}
+            isFetching={isFetchingPinnedNextPage}
+            fetchNext={() => void fetchNextPinnedPage()}
+            label={t(msg("pinned chats"))}
+            maxAutoPages={hasNextPage() ? 0 : 5}
+          />
         </Show>
       </div>
     </div>
@@ -917,6 +895,10 @@ interface FolderCommonProps {
 
 function providerLabel(provider: string) {
   if (!provider) return "Other"
+  // "Router" is the product name for the inference gateway. The wire value
+  // stays "inference" (rows, cursors and counts all carry it); only the label
+  // a person reads changes.
+  if (provider === "inference") return "Router"
   return provider
     .split(/[-_]/)
     .filter(Boolean)
@@ -1006,10 +988,12 @@ function UnreadThreadsSection(
   props: FolderCommonProps & {
     sessions: Session[]
     hasNextPage: boolean
+    isFetching: boolean
     onLoadMore: () => void
     queueRevision: Accessor<number>
   }
 ) {
+  const t = useT()
   return (
     <section class="mb-2" aria-label="Unread threads">
       <div class="mx-3 mb-1.5 mt-2 flex items-center gap-2">
@@ -1028,18 +1012,12 @@ function UnreadThreadsSection(
         onTogglePinned={props.onTogglePinned}
         onArchive={props.onArchive}
       />
-      <Show when={props.hasNextPage}>
-        <div class="px-3 py-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            class="h-8 w-full justify-center text-xs"
-            onClick={props.onLoadMore}
-          >
-            <T>Load more unread</T>
-          </Button>
-        </div>
-      </Show>
+      <InfiniteListSentinel
+        hasMore={() => props.hasNextPage}
+        isFetching={() => props.isFetching}
+        fetchNext={props.onLoadMore}
+        label={t(msg("unread chats"))}
+      />
     </section>
   )
 }

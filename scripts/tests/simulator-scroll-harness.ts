@@ -4037,6 +4037,17 @@ async function main() {
           }
 
           const sidebar = page.getByTestId("agent-sidebar-scroll")
+          // The sidebar initially loads a bounded page. Explicitly page in the
+          // large fixture before exercising the long-list fast-scroll invariant.
+          const loadMore = sidebar.getByRole("button", {
+            name: "Load older chats",
+            exact: true,
+          })
+          for (let pageIndex = 0; pageIndex < 5; pageIndex++) {
+            if (!(await loadMore.isVisible())) break
+            await loadMore.click()
+            await page.waitForTimeout(300)
+          }
           await page.waitForFunction(
             () => {
               const element = document.querySelector<HTMLElement>(

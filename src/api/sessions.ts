@@ -121,6 +121,9 @@ const SessionBaseSchema = z.object({
   status: z.string(),
   pinned: z.boolean().optional().default(false),
   metadata: SessionMetadataSchema.optional().nullable(),
+  unread: z.boolean().optional(),
+  unreadMessages: z.number().int().optional(),
+  readToken: z.string().optional(),
   // First-class agents: every thread belongs to one. Absent on payloads from a
   // backend without chat_agents, in which case the thread is its own agent.
   agentId: z.string().optional(),

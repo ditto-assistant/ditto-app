@@ -66,6 +66,19 @@ describe("InferenceIntegrations", () => {
     expect(text).not.toContain('wire_api = "chat"')
   })
 
+  it("targets the router host for API-key traffic", () => {
+    expect(apiRootOf("https://router.heyditto.ai/v1")).toBe(
+      "https://router.heyditto.ai"
+    )
+    const text = integrationText(
+      "claude-code",
+      "https://router.heyditto.ai/v1",
+      "m"
+    )
+    expect(text).toContain("ANTHROPIC_BASE_URL=https://router.heyditto.ai")
+    expect(text).not.toContain("api.heyditto.ai")
+  })
+
   it("builds copy text per integration", () => {
     expect(apiRootOf("https://api.test/v1")).toBe("https://api.test")
     expect(integrationText("curl", "https://api.test/v1", "m")).toContain(

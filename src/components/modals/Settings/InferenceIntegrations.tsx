@@ -163,7 +163,7 @@ export function integrationText(
   return snippet.lines(baseUrl, apiRootOf(baseUrl), model, key).join("\n")
 }
 
-/** "https://api.heyditto.ai/v1" → "https://api.heyditto.ai". */
+/** "https://router.heyditto.ai/v1" → "https://router.heyditto.ai". */
 export function apiRootOf(baseUrl: string): string {
   return baseUrl.replace(/\/v1\/?$/, "")
 }

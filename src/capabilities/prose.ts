@@ -356,6 +356,24 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
   },
   {
+    tab: "teleport",
+    category: "files",
+    summary:
+      "Teleport moves a coding session and its repos between your machines and Ditto Cloud: push a capsule from the CLI, resume it in a Ditto Code cloud session, mirror it to your own buckets, and offload projects from a full disk once every mirror is verified.",
+    exampleQueries: [
+      "teleport my project to the cloud",
+      "resume my coding session in ditto code",
+      "offload this repo to free disk space",
+      "show my teleport capsules",
+    ],
+    howTo: [
+      "Run npx -y @heyditto/cli teleport in the project folder (Hero plan)",
+      "Open Settings → Teleport to see the capsule, its generations and mirrors",
+      "Click Open in Ditto Code to resume the session in the cloud",
+      "Run npx -y @heyditto/cli offload once every mirror shows verified",
+    ],
+  },
+  {
     tab: "mcp",
     category: "integrations",
     summary:
