@@ -466,6 +466,34 @@ describe("GraphEncryptionPanel — status", () => {
     expect(rowValue("Memories")).toBe("Encrypted")
   })
 
+  it.each([
+    ["pending", "Encrypting…"],
+    ["running", "Encrypting…"],
+    ["failed", "Encryption failed"],
+    ["decrypting", "Decrypting…"],
+    ["done", "Encrypted"],
+  ] as const)(
+    "does not overstate vector or concept protection during %s",
+    (state, label) => {
+      setServerState(
+        graph({
+          backfillState: state,
+          subjectTextMode: "encrypted",
+          embeddingMode: "encrypted",
+          unencryptedMemories: 0,
+        })
+      )
+      renderPanel()
+      expect(rowValue("Concept names")).toBe(label)
+      expect(rowValue("Embeddings")).toBe(label)
+      if (state === "failed") {
+        expect(
+          screen.getByText(/Some existing content has not finished converting/)
+        ).toBeTruthy()
+      }
+    }
+  )
+
   it("shows what is not covered when the server says something is not", () => {
     setServerState(graph({ notYetProtected: ["agent chat messages"] }))
     renderPanel()

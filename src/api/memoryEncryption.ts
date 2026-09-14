@@ -17,8 +17,8 @@ import { Result } from "@/types/common"
  * un-enrol route and refuses to turn either mode back off (`mode_irreversible`).
  *
  * `tier` also exists. "sealed" is enforced as a POLICY check — the server keeps
- * the wrapping it needs to decrypt and refuses to use it unless the owner is
- * signed in and unlocked — and it is no longer offered: the backend refuses new
+ * the wrapping it needs to decrypt, but no user-present read path is wired.
+ * It is no longer offered: the backend refuses new
  * seals (`sealed_tier_unavailable`, `sealedTierAvailable` is always false). The
  * client still has to render a graph that is already sealed, and let its owner
  * unseal it.
@@ -99,7 +99,7 @@ export const GraphEncryptionSchema = z.object({
   /** Always false today. The client never offers sealing when false. */
   sealedTierAvailable: z.boolean(),
   lexicalSearchDisabled: z.boolean(),
-  /** What encryption does NOT cover. Empty today; rendered whenever it is not. */
+  /** Server-maintained exclusions; displayed before and after enrollment. */
   notYetProtected: z.array(z.string()).nullish(),
   /** Empty while sealing is not offered; used only to name what an unseal
    * turns back on, when the server still sends it. */
