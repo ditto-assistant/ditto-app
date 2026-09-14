@@ -190,8 +190,8 @@ export function chatSidebarListUrl(
     cursor?: string
     pinnedLimit?: number
     pinnedCursor?: string
+    /** Pages standalone agent SEARCH only; ignored without `q`. */
     agentCursor?: string
-    agentLimit?: number
   }
 ) {
   const params = new URLSearchParams({ status: "active" })
@@ -204,7 +204,6 @@ export function chatSidebarListUrl(
     params.set("pinnedLimit", String(options.pinnedLimit))
   if (options.pinnedCursor) params.set("pinnedCursor", options.pinnedCursor)
   if (options.agentCursor) params.set("agentCursor", options.agentCursor)
-  if (options.agentLimit) params.set("agentLimit", String(options.agentLimit))
   return `${chatSidebarBaseUrl(userId)}?${params}`
 }
 

@@ -106,14 +106,11 @@ export default function V2ChatContactsSidebar(props: {
 }) {
   const {
     activeThreadId,
-    fetchNextAgentPage,
     fetchNextPage,
     fetchNextPinnedPage,
-    hasAgentNextPage,
     hasNextPage,
     hasPinnedNextPage,
     isError,
-    isFetchingAgentNextPage,
     isFetchingNextPage,
     isFetchingPinnedNextPage,
     isPending,
@@ -152,9 +149,18 @@ export default function V2ChatContactsSidebar(props: {
     const rows = isSearching() ? serverThreadSearch.sessions() : sessions()
     if (grouped() || isSearching()) return rows
     const ids = new Set(rows.map((row) => row.id))
+    // Only chat agents fold into Main Ditto here, matching By agent. Connector
+    // and inference agents arrive for loaded rows too; a stand-in thread for
+    // one whose own row is not loaded would be a phantom external contact.
     return [
       ...rows,
       ...sidebarAgents()
+        .filter(
+          (agent) =>
+            (agent.kind === "chat" || agent.kind === "main") &&
+            agent.status !== "archived" &&
+            agent.status !== "deleted"
+        )
         .map(synthesizeAgentMainThread)
         .filter((row) => !ids.has(row.id)),
     ]
@@ -379,10 +385,9 @@ export default function V2ChatContactsSidebar(props: {
     props.onNavigate?.()
   }
 
-  const loadOlder = async (kind: "recent" | "pinned" | "agents") => {
+  const loadOlder = async (kind: "recent" | "pinned") => {
     if (kind === "recent") await fetchNextPage()
-    else if (kind === "pinned") await fetchNextPinnedPage()
-    else await fetchNextAgentPage()
+    else await fetchNextPinnedPage()
   }
 
   const openLatestConversation = (contact: V2ChatContact): void => {
@@ -528,7 +533,12 @@ export default function V2ChatContactsSidebar(props: {
                           contact.kind === "app" && !isSearching()
                             ? countLabel(
                                 sidebarCounts()?.providers.find(
-                                  (row) => row.provider === contact.provider
+                                  (row) =>
+                                    row.provider ===
+                                    (contact.provider ?? "")
+                                      .trim()
+                                      .toLowerCase()
+                                      .replace(/[ _-]/g, "")
                                 )?.total ?? contact.conversations.length,
                                 "chat"
                               )
@@ -643,17 +653,6 @@ export default function V2ChatContactsSidebar(props: {
                     {isFetchingNextPage()
                       ? "Loading recent..."
                       : "Load more recent"}
-                  </button>
-                </Show>
-                <Show when={hasAgentNextPage()}>
-                  <button
-                    type="button"
-                    disabled={isFetchingAgentNextPage()}
-                    onClick={() => void loadOlder("agents")}
-                  >
-                    {isFetchingAgentNextPage()
-                      ? "Loading agents..."
-                      : "Load more agents"}
                   </button>
                 </Show>
               </div>

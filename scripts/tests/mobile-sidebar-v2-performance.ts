@@ -1,14 +1,44 @@
 import assert from "node:assert/strict"
-import { mkdir, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
+import { createHash } from "node:crypto"
+import { join, relative, resolve } from "node:path"
 import { chromium } from "playwright"
 import { preview } from "vite"
 import { cacheSnapshot, init, instrument } from "./mobile-sidebar-performance"
+const buildDir = resolve(process.env.BUILD_DIR ?? "build")
+const manifest = JSON.parse(
+  await readFile(join(buildDir, "sidebar-build-proof.json"), "utf8")
+)
+assert.match(manifest.sha, /^[a-f0-9]{40}$/)
+async function buildDigest() {
+  const files = (
+    await readdir(buildDir, { recursive: true, withFileTypes: true })
+  )
+    .filter(
+      (entry) => entry.isFile() && entry.name !== "sidebar-build-proof.json"
+    )
+    .map((entry) => join(entry.parentPath, entry.name))
+    .sort()
+  assert(files.length > 0)
+  const hash = createHash("sha256")
+  for (const file of files) {
+    hash.update(relative(buildDir, file))
+    hash.update(await readFile(file))
+  }
+  return hash.digest("hex")
+}
+assert.equal(
+  await buildDigest(),
+  manifest.digest,
+  "frozen build must match its manifest"
+)
+const provenance = { ...manifest, buildDir }
 const baseline = process.env.BASELINE === "1"
 const output = process.env.OUTPUT ?? "../evidence/v2-mobile-proof.json"
 await mkdir("../evidence", { recursive: true })
 const server = await preview({
   configFile: false,
-  build: { outDir: process.env.BUILD_DIR ?? "build" },
+  build: { outDir: buildDir },
   preview: { host: "127.0.0.1", port: 0 },
 })
 const address = server.httpServer.address() as { port: number }
@@ -137,10 +167,16 @@ try {
   assert(typed.includes("mobile latency sample"))
   if (baseline) {
     const probe = await page.evaluate(() => (window as any).__mobileProbe)
+    assert.equal(
+      await buildDigest(),
+      manifest.digest,
+      "build changed during measurement"
+    )
     await writeFile(
       output,
       JSON.stringify(
         {
+          provenance,
           initial,
           requests,
           probe,
@@ -174,31 +210,6 @@ try {
     await drawer
       .getByRole("button", { name: "Load more pinned", exact: true })
       .click()
-    const agentMore = drawer.getByRole("button", {
-      name: "Load more agents",
-      exact: true,
-    })
-    await agentMore.click()
-    await agentMore.click()
-    await agentMore.waitFor({ state: "hidden" })
-    const agentCoverage = await page.evaluate(() => {
-      const queries = (window as any).__mobileQueryClient
-        .getQueryCache()
-        .getAll()
-      const ids = queries.flatMap((q: any) =>
-        (q.state.data?.pages ?? []).flatMap((p: any) =>
-          (p.agents ?? []).map((a: any) => a.id)
-        )
-      )
-      return [...new Set(ids)].filter((id: any) =>
-        id.startsWith("archive-agent-")
-      ).length
-    })
-    assert.equal(
-      agentCoverage,
-      105,
-      "all standalone agents reachable through bounded pages"
-    )
     const search = drawer.getByRole("searchbox", {
       name: "Search chats",
       exact: true,
@@ -307,10 +318,16 @@ try {
     )
     const probe = await page.evaluate(() => (window as any).__mobileProbe)
     await page.screenshot({ path: "../evidence/v2-mobile-sidebar-contact.png" })
+    assert.equal(
+      await buildDigest(),
+      manifest.digest,
+      "build changed during measurement"
+    )
     await writeFile(
       output,
       JSON.stringify(
         {
+          provenance,
           initial,
           requests,
           beforeOpen,
@@ -318,7 +335,7 @@ try {
           probe,
           typedLength: typed.length,
           sentCharacters: sent,
-          checks: 16,
+          checks: 13,
           errors,
           body: await page.locator("body").innerText(),
         },

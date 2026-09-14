@@ -108,8 +108,6 @@ const pinnedSessionsKey = (kgID: string, uid: string) =>
   ["sessions", kgID, uid, "pinned", ""] as const
 const unreadSessionsKey = (kgID: string, uid: string) =>
   ["sessions", kgID, uid, "unread", ""] as const
-const agentSessionsKey = (kgID: string, uid: string) =>
-  ["sessions", kgID, uid, "agents", ""] as const
 const countsKey = (kgID: string, uid: string) =>
   ["sessions", kgID, uid, "counts", ""] as const
 const selectedSessionKey = (kgID: string, uid: string, id: string) =>
@@ -211,7 +209,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
   const activeKgID = () => activeGraph().kgID
-  const { activeThreadId } = useThreads()
+  const { activeThreadId, refreshSelectedThreadMetadata } = useThreads()
   const conversation = useConversationHistory()
 
   const [status, setStatus] = createSignal<ChatSocketStatus>("idle")
@@ -281,9 +279,6 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           queryClient.invalidateQueries({
             queryKey: countsKey(kg, queuedUid),
           })
-          queryClient.invalidateQueries({
-            queryKey: agentSessionsKey(kg, queuedUid),
-          })
         }
       }
     }, 1500)
@@ -297,7 +292,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     const scopeKey = `${kgID}\u0000${uid}`
     const sessions =
       pendingLightweightMetadataRefreshes.get(scopeKey) ?? new Set<string>()
-    if (sessionId && sessionId !== MAIN_SESSION_ID) sessions.add(sessionId)
+    if (sessionId) sessions.add(sessionId)
     pendingLightweightMetadataRefreshes.set(scopeKey, sessions)
     if (lightweightMetadataRefreshTimer !== null) return
     lightweightMetadataRefreshTimer = setTimeout(() => {
@@ -313,10 +308,16 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         queryClient.invalidateQueries({
           queryKey: unreadSessionsKey(kg, queuedUid),
         })
+        // One metadata item per selected row, coalesced with the burst: the
+        // open chat's read token moves, and nothing else is refetched.
         for (const selectedId of sessionIds) {
-          queryClient.invalidateQueries({
-            queryKey: selectedSessionKey(kg, queuedUid, selectedId),
-          })
+          void refreshSelectedThreadMetadata(selectedId, kg, queuedUid).catch(
+            () => {
+              queryClient.invalidateQueries({
+                queryKey: selectedSessionKey(kg, queuedUid, selectedId),
+              })
+            }
+          )
         }
       }
     }, 1500)
@@ -338,7 +339,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   ) {
     if (!sessionId) return
     if (sessionId === MAIN_SESSION_ID) {
-      scheduleLightweightMetadataRefresh(kgID, uid, "")
+      scheduleLightweightMetadataRefresh(kgID, uid, MAIN_SESSION_ID)
       return
     }
     const recentKey = recentSessionsKey(kgID, uid)
@@ -355,11 +356,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           page.items.some(rowMatches) || page.pinned.items.some(rowMatches)
       )
     if (!known) {
-      scheduleLightweightMetadataRefresh(
-        kgID,
-        uid,
-        activeThreadId() === sessionId ? sessionId : ""
-      )
+      scheduleLightweightMetadataRefresh(kgID, uid, sessionId)
       scheduleSessionsInvalidation(kgID, uid)
       return
     }
@@ -384,11 +381,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     }
     queryClient.setQueryData(recentKey, patch)
     queryClient.setQueryData(pinnedKey, patch)
-    scheduleLightweightMetadataRefresh(
-      kgID,
-      uid,
-      activeThreadId() === sessionId ? sessionId : ""
-    )
+    scheduleLightweightMetadataRefresh(kgID, uid, sessionId)
   }
 
   // Surface a server `error` frame. Prefer the human-readable `error` string,

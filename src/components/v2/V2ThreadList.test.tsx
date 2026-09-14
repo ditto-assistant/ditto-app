@@ -24,6 +24,18 @@ const BASE_SESSIONS = [
 ]
 
 const mocks = vi.hoisted(() => ({
+  counts: null as null | {
+    total: number
+    pinnedTotal: number
+    unreadTotal: number
+    unreadMessages: number
+    providers: Array<{
+      provider: string
+      total: number
+      pinned: number
+      unread?: number
+    }>
+  },
   totalUnread: null as number | null,
   overflow: false,
   fetchNextPage: vi.fn(),
@@ -40,7 +52,7 @@ mocks.sessions = BASE_SESSIONS
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
-    sidebarCounts: () => null,
+    sidebarCounts: () => mocks.counts,
     hasNextPage: () => mocks.overflow,
     hasPinnedNextPage: () => mocks.overflow,
     hasUnreadNextPage: () => mocks.overflow,
@@ -120,6 +132,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 }))
 
 beforeEach(() => {
+  mocks.counts = null
   mocks.totalUnread = null
   mocks.overflow = false
   mocks.sessions = BASE_SESSIONS
@@ -261,6 +274,74 @@ describe("V2ThreadList", () => {
     } finally {
       mocks.sessions = BASE_SESSIONS
       localStorage.removeItem("ditto:sidebar:external-agents-open")
+    }
+  })
+
+  it("keeps Search-card sessions out of server chat search results", () => {
+    mocks.sessions = [
+      ...BASE_SESSIONS,
+      {
+        id: "search-card-roadmap",
+        type: "chat",
+        title: "Roadmap search",
+        status: "active",
+        updatedAt: "2026-08-21T12:00:00Z",
+        metadata: { searchCard: { version: 1, state: "active" } },
+      },
+    ]
+    try {
+      render(() => <V2ThreadList />)
+      fireEvent.input(screen.getByRole("searchbox", { name: "Search chats" }), {
+        target: { value: "roadmap" },
+      })
+
+      const results = screen.getByRole("region", {
+        name: "Chat search results",
+      })
+      expect(results).toHaveTextContent("1 chat")
+      expect(
+        within(results).getByRole("button", { name: /^Roadmap/ })
+      ).toBeInTheDocument()
+      expect(within(results).queryByText("Roadmap search")).toBeNull()
+    } finally {
+      mocks.sessions = BASE_SESSIONS
+    }
+  })
+
+  it("counts only connector providers in the Chat apps header", () => {
+    mocks.sessions = [
+      ...BASE_SESSIONS,
+      {
+        id: "tg-1",
+        type: "external",
+        title: "Mom",
+        status: "connected",
+        updatedAt: "2026-07-21T12:00:00Z",
+        metadata: { provider: "telegram", connector: "Telegram" },
+      },
+    ]
+    mocks.counts = {
+      total: 69,
+      pinnedTotal: 0,
+      unreadTotal: 9,
+      unreadMessages: 9,
+      providers: [
+        { provider: "ditto", total: 50, pinned: 0, unread: 4 },
+        { provider: "inference", total: 7, pinned: 0, unread: 3 },
+        { provider: "telegram", total: 12, pinned: 0, unread: 2 },
+      ],
+    }
+    try {
+      render(() => <V2ThreadList />)
+      const header = within(
+        screen.getByRole("region", { name: "Chat apps" })
+      ).getByRole("button", { name: /^Chat apps/ })
+      expect(
+        header.querySelector(".v2-connector-folder-count")
+      ).toHaveTextContent(/^12$/)
+      expect(header).toHaveTextContent("2 unread")
+    } finally {
+      mocks.sessions = BASE_SESSIONS
     }
   })
 

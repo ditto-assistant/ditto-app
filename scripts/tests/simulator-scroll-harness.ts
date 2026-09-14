@@ -973,6 +973,30 @@ async function main() {
         id: "v2-desktop-chats-agent-hierarchy",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }
+          // The rail loads bounded recent pages, and the first one stops
+          // partway through Ops' incidents. Page through every recent row
+          // first so the 11-thread group is judged on all 11 threads.
+          const loadMoreRecent = page
+            .locator(".v2-chat-contacts__overflow")
+            .getByRole("button", { name: /^Load(ing)? (more )?recent/ })
+          let recentPagesLoaded = 0
+          while ((await loadMoreRecent.count()) > 0) {
+            if (recentPagesLoaded >= 10) {
+              throw new Error("recent sidebar pages never ran out")
+            }
+            await loadMoreRecent.click()
+            recentPagesLoaded += 1
+            await page.waitForFunction(
+              () =>
+                ![
+                  ...document.querySelectorAll(
+                    ".v2-chat-contacts__overflow button"
+                  ),
+                ].some((button) => button.textContent?.includes("Loading")),
+              undefined,
+              { timeout: 15_000 }
+            )
+          }
           await page
             .getByRole("button", { name: "Chats sidebar options" })
             .click()
@@ -1013,7 +1037,11 @@ async function main() {
             .getByText("Incident 01", { exact: true })
             .waitFor({ state: "detached", timeout: 15_000 })
 
-          // An agent with no other thread IS its row — no chevron at all.
+          // A standalone agent has no session, so no loaded row brings it into
+          // the rail; like the backend, only server search reaches it. Found
+          // that way, an agent with no other thread IS its row — no chevron.
+          const search = page.locator("#v2-chat-contacts-search")
+          await search.fill("Scratch")
           await page
             .getByRole("button", { name: "Open Scratch agent details" })
             .waitFor({ state: "visible", timeout: 15_000 })
@@ -1024,9 +1052,15 @@ async function main() {
           ) {
             throw new Error("a thread-less agent must not render an expander")
           }
+          await page.getByRole("button", { name: "Clear chat search" }).click()
+          await page
+            .getByRole("button", { name: "Open Scratch agent details" })
+            .waitFor({ state: "detached", timeout: 15_000 })
           return {
+            recentPagesLoaded,
             researchExpanded: true,
             opsCollapsedByDefault: true,
+            standaloneAgentFoundBySearch: true,
           }
         },
       },

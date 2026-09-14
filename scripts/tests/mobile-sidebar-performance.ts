@@ -561,15 +561,20 @@ export async function init(page: Page) {
             cap(50, 100),
             "recent"
           )
-          const matchingAgents = !scope
-            ? standaloneAgents.filter(
-                (agent) => !q || agent.name.toLowerCase().includes(q)
-              )
-            : []
+          // Backend contract (chat_sidebar.go chatSidebarAgentsForItems): the
+          // agents of the returned rows, plus standalone agents ONLY for a
+          // search, one fixed page (sidebarAgentLimit) per agentCursor. There
+          // is no agentLimit and no default agent lane.
+          const matchingAgents =
+            !scope && q
+              ? standaloneAgents.filter((agent) =>
+                  agent.name.toLowerCase().includes(q)
+                )
+              : []
           const agentPage = slice(
             matchingAgents,
-            p.get("agentCursor"),
-            Math.max(1, Math.min(100, Number(p.get("agentLimit") || 50))),
+            q ? p.get("agentCursor") : null,
+            100,
             "agent"
           )
           const pagedAgents = agentPage.items.map((item) =>
@@ -1345,18 +1350,19 @@ async function run() {
         .getByText("Archive Specialist 000", { exact: true })
         .first()
         .waitFor()
-      for (let index = 0; index < 2; index++) {
-        await page
-          .getByRole("button", { name: "Load more agents", exact: true })
-          .click()
-        await page
-          .getByText(
-            index === 0 ? "Archive Specialist 099" : "Archive Specialist 104",
-            { exact: true }
-          )
-          .first()
-          .waitFor()
-      }
+      // The first search page carries 100 standalone agents (000-099); one
+      // agentCursor page brings the remaining five.
+      await page
+        .getByText("Archive Specialist 099", { exact: true })
+        .first()
+        .waitFor()
+      await page
+        .getByRole("button", { name: "Load more agents", exact: true })
+        .click()
+      await page
+        .getByText("Archive Specialist 104", { exact: true })
+        .first()
+        .waitFor()
       acceptance.standaloneAgentSearchPagination = true
       const agentRequests = await page.evaluate(
         () => (window as any).__mobileProbe.requests

@@ -11,7 +11,7 @@ describe("sessions reset targeting", () => {
     expect(
       isRecentSidebarQueryKey(["sessions", "", SIMULATOR_USER_ID, "recent", ""])
     ).toBe(true)
-    for (const lane of ["pinned", "unread", "agents", "counts"]) {
+    for (const lane of ["pinned", "unread", "counts"]) {
       expect(
         isRecentSidebarQueryKey(["sessions", "", SIMULATOR_USER_ID, lane, ""])
       ).toBe(false)
@@ -40,12 +40,6 @@ describe("sessions reset targeting", () => {
       ).toBe(true)
       const others = [
         chatSidebarListUrl(uid, { kgID, limit: 1, pinnedLimit: 10 }),
-        chatSidebarListUrl(uid, {
-          kgID,
-          limit: 1,
-          pinnedLimit: 1,
-          agentLimit: 50,
-        }),
         chatSidebarListUrl(uid, {
           kgID,
           limit: 50,

@@ -349,9 +349,9 @@ export const isRecentSidebarQueryKey = (key: readonly unknown[]): boolean =>
   key[4] === ""
 
 /**
- * First page of the recent lane only. The pinned (`pinnedLimit=10`), agents
- * (`&agentLimit=`), search (`q=`), counts and unread requests share the
- * chat-sidebar base path and must keep their own responses during a reset.
+ * First page of the recent lane only. The pinned (`pinnedLimit=10`), search
+ * (`q=`), counts and unread requests share the chat-sidebar base path and must
+ * keep their own responses during a reset.
  */
 export const RECENT_CHAT_SIDEBAR_FIRST_PAGE =
   /^\/api\/v3\/users\/[^/]+\/chat-sidebar\?status=active(?:&kg=[^&]*)?&limit=\d+&pinnedLimit=1$/

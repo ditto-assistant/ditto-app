@@ -33,12 +33,10 @@ const sessions: Session[] = [
 
 const mocks = vi.hoisted(() => ({
   activeThreadId: null as string | null,
-  fetchNextAgentPage: vi.fn(),
   fetchNextPage: vi.fn(),
   fetchNextPinnedPage: vi.fn(),
   fetchNextSearchPage: vi.fn(),
   fetchNextArtifactPage: vi.fn(),
-  hasAgentNextPage: false,
   hasNextPage: false,
   hasPinnedNextPage: false,
   hasSearchNextPage: false,
@@ -64,14 +62,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => mocks.activeThreadId,
-    fetchNextAgentPage: mocks.fetchNextAgentPage,
     fetchNextPage: mocks.fetchNextPage,
     fetchNextPinnedPage: mocks.fetchNextPinnedPage,
-    hasAgentNextPage: () => mocks.hasAgentNextPage,
     hasNextPage: () => mocks.hasNextPage,
     hasPinnedNextPage: () => mocks.hasPinnedNextPage,
     isError: () => false,
-    isFetchingAgentNextPage: () => false,
     isFetchingNextPage: () => false,
     isFetchingPinnedNextPage: () => false,
     isPending: () => false,
@@ -194,12 +189,10 @@ vi.mock("@/hooks/useArtifactViewer", () => ({
 describe("V2ChatContactsSidebar", () => {
   beforeEach(() => {
     mocks.activeThreadId = null
-    mocks.fetchNextAgentPage.mockReset()
     mocks.fetchNextPage.mockReset()
     mocks.fetchNextPinnedPage.mockReset()
     mocks.fetchNextSearchPage.mockReset()
     mocks.fetchNextArtifactPage.mockReset()
-    mocks.hasAgentNextPage = false
     mocks.hasNextPage = false
     mocks.hasPinnedNextPage = false
     mocks.hasSearchNextPage = false
@@ -535,7 +528,6 @@ describe("V2ChatContactsSidebar", () => {
     mocks.unreadSessionIDs = ["telegram-mom"]
     mocks.hasPinnedNextPage = true
     mocks.hasNextPage = true
-    mocks.hasAgentNextPage = true
     mocks.agents = [
       {
         id: "agent-old",
@@ -565,13 +557,107 @@ describe("V2ChatContactsSidebar", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Load more recent" })
     )
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Load more agents" })
-    )
 
     expect(mocks.fetchNextPinnedPage).toHaveBeenCalledOnce()
     expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
-    expect(mocks.fetchNextAgentPage).toHaveBeenCalledOnce()
+    // The backend pages standalone agents for search only; the default rail
+    // must not promise an agent lane it cannot serve.
+    expect(
+      screen.queryByRole("button", { name: /Load more agents/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it("keeps an 11-thread agent collapsed by default", () => {
+    const added: Session[] = [
+      {
+        id: "ops-main",
+        type: "chat",
+        title: "Ops agent",
+        status: "active",
+        pinned: true,
+        metadata: null,
+        agentId: "ops",
+        threadKind: "main",
+        createdAt: "2026-08-28T12:00:00.000Z",
+        updatedAt: "2026-08-28T17:00:00.000Z",
+      },
+      ...Array.from(
+        { length: 11 },
+        (_, index): Session => ({
+          id: `ops-t${index + 1}`,
+          type: "chat",
+          title: `Incident ${String(index + 1).padStart(2, "0")}`,
+          status: "active",
+          pinned: false,
+          metadata: null,
+          agentId: "ops",
+          threadKind: "normal",
+          createdAt: "2026-08-28T12:00:00.000Z",
+          updatedAt: `2026-08-28T${String(index + 1).padStart(2, "0")}:00:00.000Z`,
+        })
+      ),
+    ]
+    sessions.push(...added)
+    mocks.agents = [
+      {
+        id: "ops",
+        kind: "chat",
+        name: "Ops agent",
+        mainThreadId: "ops-main",
+        kgId: "",
+        status: "active",
+        pinned: true,
+        threadCount: 12,
+        lastActivityAt: null,
+        metadata: {},
+        connections: [],
+      },
+    ]
+    try {
+      render(() => <V2ChatContactsSidebar />)
+
+      const ops = screen.getByRole("button", { name: "Ops agent threads" })
+      expect(ops).toHaveAttribute("aria-expanded", "false")
+      expect(screen.queryByText("Incident 01")).not.toBeInTheDocument()
+    } finally {
+      sessions.splice(sessions.length - added.length, added.length)
+    }
+  })
+
+  it("does not synthesize connector or inference agents as one-list rows", async () => {
+    mocks.organize = "one-list"
+    const agent = (id: string, kind: string, name: string): ChatAgent => ({
+      id,
+      kind,
+      name,
+      mainThreadId: `${id}-main`,
+      kgId: "",
+      status: "active",
+      pinned: false,
+      threadCount: 3,
+      lastActivityAt: new Date("2026-08-29T12:00:00.000Z"),
+      metadata: {},
+      connections: [],
+    })
+    mocks.agents = [
+      agent("phantom-connector", "connector", "Phantom connector"),
+      agent("phantom-endpoint", "inference_endpoint", "Phantom endpoint"),
+      agent("chat-helper", "chat", "Chat helper"),
+    ]
+
+    render(() => <V2ChatContactsSidebar />)
+
+    expect(screen.queryByText(/Phantom/)).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Open External agents details" })
+    ).not.toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Main Ditto details" })
+    )
+    expect(
+      screen.getByRole("button", { name: /^Chat helper/ })
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/Phantom/)).not.toBeInTheDocument()
   })
 
   it("searches older contacts through server metadata and registers before opening", async () => {

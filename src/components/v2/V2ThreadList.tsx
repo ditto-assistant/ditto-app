@@ -150,7 +150,9 @@ export default function V2ThreadList(props: {
     ]
     return sortSessionsForDirectory(
       dedupeSessions(source).filter(
-        (session) => filter() === "all" || isThreadUnread(session)
+        (session) =>
+          !isSearchCardSession(session) &&
+          (filter() === "all" || isThreadUnread(session))
       ),
       isThreadUnread
     )
@@ -166,11 +168,15 @@ export default function V2ThreadList(props: {
   )
   const [externalOpen, setExternalOpen] = createSignal(loadExternalAgentsOpen())
   const [chatAppsOpen, setChatAppsOpen] = createSignal(loadChatAppsOpen())
+  // The server reports Ditto chats and inference-endpoint threads as providers
+  // too; neither belongs in the Chat apps total.
+  const connectorProviderCounts = () =>
+    sidebarCounts()?.providers.filter((row) =>
+      isConnectorProviderCount(row.provider)
+    )
   const connectorThreadCount = createMemo(
     () =>
-      sidebarCounts()
-        ?.providers.filter((row) => row.provider !== "ditto")
-        .reduce((sum, row) => sum + row.total, 0) ??
+      connectorProviderCounts()?.reduce((sum, row) => sum + row.total, 0) ??
       connectorFolders().reduce(
         (total, folder) => total + folder.sessions.length,
         0
@@ -178,9 +184,10 @@ export default function V2ThreadList(props: {
   )
   const connectorUnreadCount = createMemo(
     () =>
-      sidebarCounts()
-        ?.providers.filter((row) => row.provider !== "ditto")
-        .reduce((sum, row) => sum + (row.unread ?? 0), 0) ??
+      connectorProviderCounts()?.reduce(
+        (sum, row) => sum + (row.unread ?? 0),
+        0
+      ) ??
       externalSessions().filter(
         (session) => session.metadata?.provider && isThreadUnread(session)
       ).length
@@ -198,7 +205,7 @@ export default function V2ThreadList(props: {
   )
   const folderUnreadCount = (items: Session[]): number =>
     sidebarCounts()?.providers.find(
-      (row) => row.provider === items[0]?.metadata?.provider
+      (row) => row.provider === sidebarProvider(items[0]?.metadata?.provider)
     )?.unread ?? items.filter(isThreadUnread).length
   const toggleChatApps = (): void => {
     const next = !chatAppsOpen()
@@ -558,7 +565,9 @@ export default function V2ThreadList(props: {
                           {sidebarCounts()?.providers.find(
                             (row) =>
                               row.provider ===
-                              folder.sessions[0]?.metadata?.provider
+                              sidebarProvider(
+                                folder.sessions[0]?.metadata?.provider
+                              )
                           )?.total ?? folder.sessions.length}
                         </span>
                         <Show when={folderUnreadCount(folder.sessions) > 0}>
@@ -889,6 +898,22 @@ function sortSessionsForDirectory(
       Number(isUnread(b)) - Number(isUnread(a)) ||
       sessionUpdatedAtTime(b) - sessionUpdatedAtTime(a)
   )
+}
+
+const CONNECTOR_PROVIDERS = new Set([
+  "telegram",
+  "whatsapp",
+  "slack",
+  "discord",
+  "googlemessages",
+])
+
+function sidebarProvider(provider: string | undefined): string {
+  return (provider ?? "").trim().toLowerCase().replace(/[ _-]/g, "")
+}
+
+function isConnectorProviderCount(provider: string): boolean {
+  return CONNECTOR_PROVIDERS.has(sidebarProvider(provider))
 }
 
 function sortSessionsByRecency(items: Session[]): Session[] {
