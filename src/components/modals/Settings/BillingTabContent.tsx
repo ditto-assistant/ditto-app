@@ -395,6 +395,18 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                             description={
                               <span id={planDescriptionID}>
                                 {tier.description}
+                                <Show when={(tier.features?.length ?? 0) > 0}>
+                                  <ul class="mt-2 space-y-1">
+                                    <For each={tier.features ?? []}>
+                                      {(feature) => (
+                                        <li class="flex items-start gap-2 text-foreground/80">
+                                          <Check class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                                          <span>{feature}</span>
+                                        </li>
+                                      )}
+                                    </For>
+                                  </ul>
+                                </Show>
                               </span>
                             }
                             action={
@@ -422,6 +434,14 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                       }}
                     </For>
                   </ul>
+                  <p class="m-0 border-t px-4 py-3 text-xs text-muted-foreground">
+                    <T>
+                      Every account starts free with pay-as-you-go credits and
+                      includes memory, threads, and subjects. Bring your own
+                      provider keys under BYOK to unlock higher limits without a
+                      subscription. Prices in USD per month.
+                    </T>
+                  </p>
                 </Show>
               </Show>
 
