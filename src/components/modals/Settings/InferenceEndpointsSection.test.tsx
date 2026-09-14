@@ -164,6 +164,8 @@ vi.mock("@/lib/useDittoQuery", () => ({
         return { companies: mocks.companyStateSource().companies }
       }
       if (url.endsWith("/keys")) return { keys: [] }
+      // Devices (useHosts) reads the transformed host list.
+      if (url === "/api/v5/hosts") return []
       if (url.endsWith("/sessions")) return { sessions: [] }
       if (url.endsWith("/tools")) return { tools: [] }
       if (url.endsWith("/models-seen")) return { models: [] }
