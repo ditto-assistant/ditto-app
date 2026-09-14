@@ -2253,4 +2253,27 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     ).length
     expect(firstAction).toBe(reactionCount)
   })
+
+  /**
+   * The menu is deferred by the double-tap window, and the transcript can move
+   * inside that gap — a message arrives, the keyboard opens, a flick carries
+   * on with momentum. A menu placed afterwards would point at coordinates that
+   * have since moved.
+   *
+   * The scroll event is dispatched on the scroll CONTAINER and does not
+   * bubble, which is the realistic shape: only a capturing document listener
+   * sees it, so this also proves the guard is registered the way it must be.
+   */
+  it("abandons a pending menu when the transcript scrolls", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    tap(rowFor("500"), 120, 140)
+    const scroller = document.querySelector(".v2-connector-chat-scroll")!
+    scroller.dispatchEvent(new Event("scroll"))
+
+    await afterDoubleTapWindow()
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+    expect(mocks.threadReact).not.toHaveBeenCalled()
+  })
 })
