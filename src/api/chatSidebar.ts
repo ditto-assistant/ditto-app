@@ -186,6 +186,12 @@ export function chatSidebarListUrl(
     kgID: string
     q?: string
     provider?: string
+    /**
+     * One Router (inference endpoint) identity. Scopes the lane to that
+     * endpoint's threads; the server applies it inside the SQL lane under the
+     * caller's own user/graph scope.
+     */
+    router?: string
     limit?: number
     cursor?: string
     pinnedLimit?: number
@@ -197,6 +203,7 @@ export function chatSidebarListUrl(
   if (options.kgID) params.set("kg", options.kgID)
   if (options.q) params.set("q", options.q)
   if (options.provider) params.set("provider", options.provider)
+  if (options.router) params.set("router", options.router)
   if (options.limit) params.set("limit", String(options.limit))
   if (options.cursor) params.set("cursor", options.cursor)
   if (options.pinnedLimit)

@@ -107,6 +107,8 @@ interface ThreadContextType {
   /** Bounded unread metadata rows. */
   unreadSessions: Accessor<Session[]>
   hasUnreadNextPage: Accessor<boolean>
+  /** A further unread page is in flight; keeps the sentinel to one at a time. */
+  isFetchingUnreadNextPage: Accessor<boolean>
   fetchNextUnreadPage: () => Promise<unknown>
   /** Bounded agents associated with loaded rows. */
   sidebarAgents: Accessor<ChatAgent[]>
@@ -736,6 +738,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         sidebarCounts,
         unreadSessions,
         hasUnreadNextPage: () => !!unreadQuery.hasNextPage,
+        isFetchingUnreadNextPage: () => unreadQuery.isFetchingNextPage,
         fetchNextUnreadPage: () => unreadQuery.fetchNextPage(),
         sidebarAgents,
         registerThreadMetadata,
