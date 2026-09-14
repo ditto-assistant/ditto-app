@@ -33,6 +33,7 @@ import {
   stableOnboardingCreateKey,
 } from "@/lib/onboardingIntent"
 import { getErrorMessage } from "@/types/errors"
+import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
 
 const templatePath = "/api/v5/templates/google-docs-notion"
 
@@ -197,6 +198,13 @@ export default function TemplateOnboarding() {
       { id: current.id, revision: current.revision },
       { onError: (error) => toast.error(getErrorMessage(error)) }
     )
+  }
+
+  const openAgent = () => {
+    const threadId = agentThreadId()
+    const prompt = templateData()?.firstPrompt ?? ""
+    queueComposerPrefill(user()?.uid ?? "", threadId, prompt)
+    navigate(`/chat/${encodeURIComponent(threadId)}`)
   }
 
   return (
@@ -420,12 +428,7 @@ export default function TemplateOnboarding() {
                       </Button>
                     }
                   >
-                    <Button
-                      onClick={() =>
-                        navigate(`/chat/${encodeURIComponent(agentThreadId())}`)
-                      }
-                      disabled={!agentThreadId()}
-                    >
+                    <Button onClick={openAgent} disabled={!agentThreadId()}>
                       Open agent <ArrowRight class="ml-2 size-4" />
                     </Button>
                   </Show>

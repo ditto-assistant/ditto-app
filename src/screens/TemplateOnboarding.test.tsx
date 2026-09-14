@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   refetch: vi.fn(),
   journey: {} as Record<string, unknown>,
   agents: [] as Array<Record<string, unknown>>,
+  queuePrefill: vi.fn(),
 }))
 
 const mutation = (mutate: ReturnType<typeof vi.fn>) => ({
@@ -67,6 +68,9 @@ vi.mock("@/hooks/useChatAgents", () => ({
     isSuccess: true,
     data: { agents: mocks.agents },
   }),
+}))
+vi.mock("@/lib/pendingComposerPrefill", () => ({
+  queueComposerPrefill: mocks.queuePrefill,
 }))
 
 const account = (id: string, label: string) => ({ id, label, status: "ACTIVE" })
@@ -139,6 +143,11 @@ describe("TemplateOnboarding", () => {
     mocks.agents = [{ id: "agent-1", mainThreadId: "thread-9" }]
     render(() => <TemplateOnboarding />)
     fireEvent.click(screen.getByRole("button", { name: /Open agent/ }))
+    expect(mocks.queuePrefill).toHaveBeenCalledWith(
+      "user-a",
+      "thread-9",
+      "Choose a source."
+    )
     expect(mocks.navigate).toHaveBeenCalledWith("/chat/thread-9")
   })
 

@@ -2,6 +2,7 @@ import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ComposeProvider, useComposeContext } from "./ComposeContext"
+import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
 
 const promptStorageMock = vi.hoisted(() => ({
   agentId: (() => "main") as () => string,
@@ -55,6 +56,7 @@ function renderComposeProvider() {
 }
 
 beforeEach(() => {
+  sessionStorage.clear()
   promptStorageMock.agentId = () => "main"
   promptStorageMock.scopeKey = () => '["main",""]'
   promptStorageMock.promptData = undefined
@@ -210,6 +212,37 @@ describe("ComposeProvider message editing", () => {
 })
 
 describe("ComposeProvider graph-scoped drafts", () => {
+  it("seeds a queued starter only when the real thread draft is empty", async () => {
+    promptStorageMock.promptData = { prompt: "" }
+    queueComposerPrefill("user-a", "main", "Choose a source document")
+    const compose = renderComposeProvider()
+
+    await waitFor(() =>
+      expect(compose().message()).toBe("Choose a source document")
+    )
+    expect(promptStorageMock.savePrompt).toHaveBeenCalledWith(
+      "Choose a source document"
+    )
+  })
+
+  it("preserves an existing draft and consumes the queued starter", async () => {
+    promptStorageMock.promptData = { prompt: "My unfinished request" }
+    queueComposerPrefill("user-a", "main", "Template starter")
+    const compose = renderComposeProvider()
+
+    await waitFor(() =>
+      expect(compose().message()).toBe("My unfinished request")
+    )
+    expect(promptStorageMock.savePrompt).not.toHaveBeenCalledWith(
+      "Template starter"
+    )
+
+    cleanup()
+    promptStorageMock.promptData = { prompt: "" }
+    const remounted = renderComposeProvider()
+    await waitFor(() => expect(remounted().message()).toBe(""))
+  })
+
   it("replaces a same-agent draft when the canonical graph changes", async () => {
     const [scopeKey, setScopeKey] = createSignal('["main",""]')
     promptStorageMock.scopeKey = scopeKey
