@@ -1616,6 +1616,17 @@ const handleSimulatorRequest = (
   if (method === "GET" && path === "/api/v5/templates/google-docs-notion") {
     return { handled: true, status: 200, body: simulatorOnboardingTemplate }
   }
+  if (method === "GET" && path === "/api/v5/onboarding/journeys") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        journeys: simulatorOnboardingJourney
+          ? [simulatorOnboardingJourney]
+          : [],
+      },
+    }
+  }
   if (method === "POST" && path === "/api/v5/onboarding/journeys") {
     simulatorOnboardingJourney ??= simulatorJourney()
     return { handled: true, status: 200, body: simulatorOnboardingJourney }

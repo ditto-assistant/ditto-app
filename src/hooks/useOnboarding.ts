@@ -4,12 +4,26 @@ import {
   activateJourney,
   createJourney,
   OnboardingJourneySchema,
+  OnboardingJourneysSchema,
   patchJourney,
   resolveRequirement,
 } from "@/api/onboarding"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export const onboardingJourneyKey = (id: string) => ["onboarding-journey", id]
+
+export const onboardingJourneysKey = ["onboarding-journeys"]
+
+export function useOnboardingJourneys() {
+  return useDittoQuery({
+    queryKey: onboardingJourneysKey,
+    url: "/api/v5/onboarding/journeys",
+    schema: OnboardingJourneysSchema,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+    retry: false,
+  })
+}
 
 export function useOnboardingJourney(id: Accessor<string>) {
   return useDittoQuery({
@@ -28,6 +42,7 @@ export function useOnboardingMutations() {
     void client.invalidateQueries({
       queryKey: onboardingJourneyKey(journey.id),
     })
+    void client.invalidateQueries({ queryKey: onboardingJourneysKey })
     return journey
   }
   return {

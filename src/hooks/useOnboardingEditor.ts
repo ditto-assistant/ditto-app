@@ -14,7 +14,10 @@ import {
   resolveRequirement,
 } from "@/api/onboarding"
 import { useAuth } from "@/hooks/useAuth"
-import { onboardingJourneyKey } from "@/hooks/useOnboarding"
+import {
+  onboardingJourneyKey,
+  onboardingJourneysKey,
+} from "@/hooks/useOnboarding"
 import {
   type OnboardingCommand,
   OnboardingQueue,
@@ -64,8 +67,12 @@ export function useOnboardingEditor(
         }
       },
       saved: (saved) => {
-        if (untrack(currentScope) === nextScope)
+        if (untrack(currentScope) === nextScope) {
           client.setQueryData([...onboardingJourneyKey(id), uid], saved)
+          void client.invalidateQueries({
+            queryKey: [...onboardingJourneysKey, uid],
+          })
+        }
       },
       refresh: () => getJourney(id),
       send: (command, revision) => {

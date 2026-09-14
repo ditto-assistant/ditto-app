@@ -1,3 +1,5 @@
+import PendingOnboardingSetups from "@/components/PendingOnboardingSetups"
+import { useLocation } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   createEffect,
@@ -5,6 +7,7 @@ import {
   createSignal,
   Match,
   onMount,
+  Show,
   Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
@@ -43,6 +46,7 @@ import { prefetchModals } from "@/lib/prefetchModals"
 import { getUpdateState } from "@/lib/updateService"
 
 export default function HomeScreen() {
+  const location = useLocation()
   const t = useT()
   const modal = useModal()
   // Keep unresolved access distinct from read-only access. Writes stay blocked
@@ -253,7 +257,16 @@ export default function HomeScreen() {
   return (
     <>
       <LayoutSelector
-        topBar={<TopBar />}
+        topBar={
+          <>
+            <TopBar />
+            <Show when={location.pathname === "/"}>
+              <div class="px-4">
+                <PendingOnboardingSetups />
+              </div>
+            </Show>
+          </>
+        }
         chatFeed={
           <ChatFeedErrorBoundary>
             <ChatFeed
