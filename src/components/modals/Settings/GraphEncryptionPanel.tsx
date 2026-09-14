@@ -154,8 +154,22 @@ const EncryptionStatus: Component<{
   const converting = () =>
     s().backfillState === "pending" || s().backfillState === "running"
   const failed = () => s().enrolled && s().backfillState === "failed"
-  const modeLabel = (mode: GraphEncryption["embeddingMode"]) =>
-    mode === "encrypted" ? <T>Encrypted</T> : <T>Not encrypted</T>
+  const modeLabel = (mode: GraphEncryption["embeddingMode"]) => (
+    <Switch fallback={<T>Encrypted</T>}>
+      <Match when={mode !== "encrypted"}>
+        <T>Not encrypted</T>
+      </Match>
+      <Match when={converting()}>
+        <T>Encrypting…</T>
+      </Match>
+      <Match when={failed()}>
+        <T>Encryption failed</T>
+      </Match>
+      <Match when={s().backfillState === "decrypting"}>
+        <T>Decrypting…</T>
+      </Match>
+    </Switch>
+  )
 
   return (
     <div class="rounded-lg border border-border p-4">
@@ -228,10 +242,9 @@ const EncryptionStatus: Component<{
           </p>
           <p class="mt-1 text-muted-foreground">
             <T>
-              New memories are encrypted. The{" "}
-              <Var>{props.count(s().unencryptedMemories)}</Var> this graph
-              already had are not yet. Contact Ditto support to restart the
-              conversion.
+              Some existing content has not finished converting. New writes use
+              your selected encryption settings. Contact Ditto support to
+              restart the conversion.
             </T>
           </p>
         </div>
@@ -245,8 +258,7 @@ const EncryptionStatus: Component<{
         </p>
       </Show>
 
-      {/* Rendered only when the server says something is uncovered. It is
-          empty today; showing it when it is not is why the field exists. */}
+      {/* Keep exclusions visible even after conversion finishes. */}
       <Show when={notYetProtected().length > 0}>
         <div class="mt-3 rounded-md bg-amber-50 p-3 dark:bg-amber-950/40">
           <p class="text-sm font-medium text-amber-900 dark:text-amber-200">

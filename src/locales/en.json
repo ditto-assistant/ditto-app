@@ -4281,6 +4281,7 @@
   "New line": "New line",
   "New memories are encrypted. The {0} this graph already had are not yet. Contact Ditto support to restart the conversion.": "New memories are encrypted. The {0} this graph already had are not yet. Contact Ditto support to restart the conversion.",
   "New Memory name": "New Memory name",
+  "Some existing content has not finished converting. New writes use your selected encryption settings. Contact Ditto support to restart the conversion.": "Some existing content has not finished converting. New writes use your selected encryption settings. Contact Ditto support to restart the conversion.",
   "New name": "New name",
   "New passphrase": "New passphrase",
   "New password": "New password",
