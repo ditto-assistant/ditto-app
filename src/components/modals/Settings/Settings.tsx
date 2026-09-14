@@ -40,6 +40,7 @@ import CompaniesTabContent from "@/components/modals/Settings/CompaniesTabConten
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
 import StorageTabContent from "@/components/modals/Settings/StorageTabContent"
+import TeleportTabContent from "@/components/modals/Settings/TeleportTabContent"
 import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
 import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
 // Settings Components
@@ -221,6 +222,8 @@ function useSettingsContent(onTabChange: (tab: SettingsSurfaceTab) => void) {
         return <VoiceSettingsContent />
       case "storage":
         return <StorageTabContent />
+      case "teleport":
+        return <TeleportTabContent />
       case "mcp":
         return (
           <V2SettingsPage class="v2-settings-mcp-page">
@@ -509,6 +512,9 @@ export function SettingsSurfaceContent(props: {
                 </Match>
                 <Match when={activeTab() === "storage"}>
                   {content.tabContent("storage")}
+                </Match>
+                <Match when={activeTab() === "teleport"}>
+                  {content.tabContent("teleport")}
                 </Match>
                 <Match when={activeTab() === "mcp"}>
                   {content.tabContent("mcp")}

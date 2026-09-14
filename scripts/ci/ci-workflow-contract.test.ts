@@ -43,7 +43,11 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
     "ui-stability-contracts",
   ]
   assert.deepEqual(config.jobs["app-required"].needs, ["changes", ...required])
-  assert.equal(config.jobs["app-required"].if, "always()")
+  // An explicit status function suppresses Actions' implicit success() guard:
+  // !cancelled() is false for user/supersession cancellation, but remains true
+  // after upstream failure or skips so the required gate can report failure.
+  for (const name of ["changes", "app-required"])
+    assert.equal(config.jobs[name].if, "${{ !cancelled() }}", name)
   for (const name of required) {
     const job = config.jobs[name]
     assert.equal(job.needs, "changes", name)

@@ -1,6 +1,10 @@
-// Named compatibility staging lanes on prod-2. Keep in sync with
-// STAGING_LANE_COUNT in src/lib/apiBase.ts (this script must stay free of
-// Vite-only imports because CI runs it directly with bun).
+// The widest `staging-N` name this script will still parse. It deliberately
+// exceeds src/lib/apiBase.ts's STAGING_LANE_COUNT of 1: lanes 2..16 are
+// decommissioned and `aliasLane` refuses to build against one, but an operator
+// retiring a lingering lane must still be able to name it, whereas the app must
+// never offer a host that no longer resolves. Track previewctl's
+// MAX_STAGING_LANES, not the app. (This script must stay free of Vite-only
+// imports because CI runs it directly with bun.)
 export const STAGING_LANE_COUNT = 16
 
 /**
@@ -17,8 +21,8 @@ export const QA_LANE = 1
  * `[backend:staging]` resolves to the same lane as `qa`. It used to mean lane 4,
  * so a bare `staging` marker quietly built against `staging-api-4` while the
  * backend's own staging deploys, and every unpinned preview, were on
- * `staging-api` — a name trap with no upside. Pin `[backend:staging-4]` to
- * address lane 4 deliberately.
+ * `staging-api` — a name trap with no upside. Lane 4 no longer exists to
+ * address deliberately: only the QA lane survives.
  */
 export const DEFAULT_STAGING_LANE = QA_LANE
 
@@ -204,7 +208,21 @@ export function aliasLane(alias: string): number | null {
   if (value === "staging") return DEFAULT_STAGING_LANE
   const lane = /^staging-([0-9]+)$/.exec(value)
   if (!lane) throw new Error("Unknown backend alias " + alias)
-  return Number(lane[1])
+  // `staging-N` names still parse, because an operator may need to name an old
+  // lane while retiring it, but a preview may not build against one: lanes
+  // 2..16 are decommissioned, previewctl refuses to deploy them and their DNS
+  // records are gone. Fail here with the alternatives rather than publishing a
+  // preview pinned to a hostname that no longer resolves.
+  if (Number(lane[1]) !== QA_LANE) {
+    throw new Error(
+      "Compatibility lane " +
+        lane[1] +
+        " is decommissioned. Use [backend:qa] for shared QA, " +
+        "[backend:<branch>] for an isolated preview backend, " +
+        "or [backend:prod] for production."
+    )
+  }
+  return QA_LANE
 }
 
 export function aliasAPIURL(alias: string): string {
