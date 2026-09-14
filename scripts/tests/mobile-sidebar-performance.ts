@@ -1108,7 +1108,7 @@ async function run() {
       await page.getByLabel("Open menu", { exact: true }).click()
       const drawer = page.locator('[data-thread-drawer-panel="true"]')
       await drawer
-        .getByRole("button", { name: "Load more pinned", exact: true })
+        .getByRole("button", { name: "Load older pinned chats", exact: true })
         .click()
       await page.waitForFunction(() => {
         const q = (window as any).__mobileQueryClient
@@ -1118,7 +1118,7 @@ async function run() {
         return q?.state.data?.pages?.length === 2
       })
       await drawer
-        .getByRole("button", { name: "Load more recent", exact: true })
+        .getByRole("button", { name: "Load older chats", exact: true })
         .click()
       await page.waitForFunction(() => {
         const q = (window as any).__mobileQueryClient
