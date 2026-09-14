@@ -777,6 +777,62 @@ function assertAnchorPreserved(
   }
 }
 
+async function readSettingsSidebarHeader(page: Page) {
+  const header = await page
+    .locator(".v2-mobile-utility-header, .v2-mobile-settings-header")
+    .evaluate((element) => {
+      const back = element.querySelector<HTMLElement>(
+        'button[aria-label="Back to Chats"]'
+      )
+      const close = element.querySelector<HTMLElement>(".v2-sidebar-close")
+      const title = element.querySelector<HTMLElement>(":scope > span")
+      if (!back || !close || !title) {
+        throw new Error("Settings header is missing its title, Back, or Close")
+      }
+      const bounds = element.getBoundingClientRect()
+      const backBox = back.getBoundingClientRect()
+      const closeBox = close.getBoundingClientRect()
+      return {
+        width: window.innerWidth,
+        headerLeft: bounds.left,
+        headerRight: bounds.right,
+        titleRight: title.getBoundingClientRect().right,
+        backLeft: backBox.left,
+        backRight: backBox.right,
+        backTop: backBox.top,
+        backWidth: backBox.width,
+        backHeight: backBox.height,
+        closeLeft: closeBox.left,
+        closeRight: closeBox.right,
+        closeTop: closeBox.top,
+        closeWidth: closeBox.width,
+        closeHeight: closeBox.height,
+        rightPadding: Number.parseFloat(getComputedStyle(element).paddingRight),
+        controlsAdjacent: back.nextElementSibling === close,
+      }
+    })
+  if (
+    !header.controlsAdjacent ||
+    header.titleRight > header.backLeft + 1 ||
+    header.backRight > header.closeLeft + 1 ||
+    Math.abs(header.backTop - header.closeTop) > 1 ||
+    Math.abs(header.headerLeft) > 1 ||
+    Math.abs(header.headerRight - header.width) > 1 ||
+    Math.abs(header.closeRight - (header.width - header.rightPadding)) > 1 ||
+    Math.min(
+      header.backWidth,
+      header.backHeight,
+      header.closeWidth,
+      header.closeHeight
+    ) < 43.5
+  ) {
+    throw new Error(
+      `Settings Back/Close layout regressed: ${JSON.stringify(header)}`
+    )
+  }
+  return header
+}
+
 async function runScenario(
   page: Page,
   viewport: (typeof VIEWPORTS)[number]["id"],
@@ -999,6 +1055,147 @@ async function main() {
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }
           return runAgentChatHierarchy(page)
+        },
+      },
+      {
+        id: "v2-desktop-sidebar-minimum-header-layout",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: "desktop sidebar minimum-width contract" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only desktop sidebar contract" }
+          }
+          const sidebar = page.locator(".v2-desktop-sidebar")
+          const resizer = page.getByRole("separator", {
+            name: "Resize sidebar",
+          })
+          await resizer.waitFor({ state: "visible" })
+          await page.evaluate(() => document.fonts.ready)
+          const originalWidth = await sidebar.evaluate(
+            (element) => element.getBoundingClientRect().width
+          )
+          const minimumWidth = Number(
+            await resizer.getAttribute("aria-valuemin")
+          )
+          const header = page.locator(".v2-desktop-context-header")
+          let metrics: Record<string, unknown> = {}
+          try {
+            // Exercise the real separator's supported Home action rather than
+            // writing its CSS variable or a stored preference from the test.
+            await resizer.focus()
+            await page.keyboard.press("Home")
+            await page.waitForFunction(() => {
+              const separator = document.querySelector(
+                '[data-testid="v2-desktop-sidebar-resizer"]'
+              )
+              return (
+                separator?.getAttribute("aria-valuenow") ===
+                separator?.getAttribute("aria-valuemin")
+              )
+            })
+            const layout = await header.evaluate((element) => {
+              const title = element.querySelector<HTMLElement>(
+                ":scope > span > strong"
+              )
+              if (!title) throw new Error("Chats title is missing")
+              const bounds = element.getBoundingClientRect()
+              return {
+                sidebarWidth: document
+                  .querySelector(".v2-desktop-sidebar")!
+                  .getBoundingClientRect().width,
+                headerLeft: bounds.left,
+                headerRight: bounds.right,
+                title: title.textContent?.trim(),
+                titleClientWidth: title.clientWidth,
+                titleScrollWidth: title.scrollWidth,
+                titleRight: title.getBoundingClientRect().right,
+                buttons: [...element.querySelectorAll("button")].map(
+                  (button) => {
+                    const box = button.getBoundingClientRect()
+                    return {
+                      label: button.getAttribute("aria-label"),
+                      left: box.left,
+                      right: box.right,
+                      top: box.top,
+                      bottom: box.bottom,
+                      width: box.width,
+                      height: box.height,
+                    }
+                  }
+                ),
+              }
+            })
+            if (Math.abs(layout.sidebarWidth - minimumWidth) > 1) {
+              throw new Error(
+                `Sidebar did not reach its minimum: ${JSON.stringify(layout)}`
+              )
+            }
+            if (
+              layout.title !== "Chats" ||
+              layout.titleClientWidth <= 0 ||
+              layout.titleScrollWidth > layout.titleClientWidth
+            ) {
+              throw new Error(
+                `Chats title is clipped at minimum sidebar width: ${JSON.stringify(layout)}`
+              )
+            }
+            const labels = ["Chats sidebar options", "Create", "New chat"]
+            if (
+              layout.buttons.length !== labels.length ||
+              layout.buttons.some(
+                (button, index) => button.label !== labels[index]
+              )
+            ) {
+              throw new Error(
+                `Sidebar header actions changed: ${JSON.stringify(layout)}`
+              )
+            }
+            for (const [index, button] of layout.buttons.entries()) {
+              const previousRight =
+                index === 0
+                  ? layout.titleRight
+                  : layout.buttons[index - 1].right
+              if (
+                button.left < Math.max(previousRight, layout.headerLeft) - 1 ||
+                button.right > layout.headerRight + 1 ||
+                button.width < 31.5 ||
+                button.height < 31.5 ||
+                Math.abs(
+                  button.top +
+                    button.height / 2 -
+                    (layout.buttons[0].top + layout.buttons[0].height / 2)
+                ) > 1
+              ) {
+                throw new Error(
+                  `Sidebar actions overlap or escape the minimum header: ${JSON.stringify(layout)}`
+                )
+              }
+            }
+            await header
+              .getByRole("button", { name: "Chats sidebar options" })
+              .click()
+            await page
+              .getByRole("menuitem", { name: /Organize sidebar/ })
+              .waitFor({ state: "visible" })
+            metrics = { ...layout, menuOpened: true }
+          } finally {
+            await page.keyboard.press("Escape")
+            // Scenarios start in an isolated browser context. Enter restores
+            // the default responsive width and removes the test's preference.
+            await resizer.focus()
+            await page.keyboard.press("Enter")
+            await page.waitForFunction(
+              (width) =>
+                Math.abs(
+                  (document
+                    .querySelector(".v2-desktop-sidebar")
+                    ?.getBoundingClientRect().width ?? 0) - width
+                ) <= 1,
+              originalWidth
+            )
+          }
+          return { ...metrics, widthRestored: true }
         },
       },
       {
@@ -2871,6 +3068,157 @@ async function main() {
         },
       },
       {
+        id: "v2-settings-back-preserves-active-chat",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only Settings return contract" }
+          }
+          const main = await page.locator("#main-content").elementHandle()
+          if (!main) throw new Error("#main-content is missing")
+          const before = await setScrollFraction(page, 0.45)
+          let header: Awaited<
+            ReturnType<typeof readSettingsSidebarHeader>
+          > | null = null
+          let sameDrawer: boolean | null = null
+          let settingsFocused: boolean | null = null
+
+          if (viewport.id === "desktop") {
+            const rail = page.locator(".v2-desktop-global-rail")
+            await rail
+              .getByRole("button", { name: "Settings", exact: true })
+              .click()
+            const back = rail.getByRole("button", { name: "Back to Chats" })
+            await back.waitFor({ state: "visible" })
+            await back.click()
+            await rail
+              .getByRole("button", { name: "Settings", exact: true })
+              .waitFor({ state: "visible" })
+          } else {
+            // Opening Settings directly/reopening its drawer takes a separate
+            // branch from the inline Settings menu under Chats.
+            await page.evaluate(() =>
+              window.__dittoSimulator!.openSettingsTab("preferences")
+            )
+            await page
+              .locator(".v2-settings-panel-system")
+              .waitFor({ state: "visible" })
+            await page
+              .locator('button[aria-controls="v2-mobile-sidebar"]:visible')
+              .first()
+              .click()
+            const drawer = page.getByRole("dialog", {
+              name: "Settings navigation",
+            })
+            await drawer.waitFor({ state: "visible" })
+            const drawerNode = await drawer.elementHandle()
+            header = await readSettingsSidebarHeader(page)
+            await drawer.getByRole("button", { name: "Back to Chats" }).click()
+            await page
+              .getByRole("dialog", { name: "Chats sidebar" })
+              .waitFor({ state: "visible" })
+            await page.waitForFunction(
+              () =>
+                document.activeElement ===
+                document.querySelector(".v2-mobile-sidebar-settings-entry")
+            )
+            const state = await page.evaluate(
+              (node) => ({
+                sameDrawer:
+                  document.getElementById("v2-mobile-sidebar") === node,
+                open: document
+                  .querySelector(".v2-product-shell")
+                  ?.classList.contains("is-mobile-sidebar-open"),
+                settingsFocused:
+                  document.activeElement ===
+                  document.querySelector(".v2-mobile-sidebar-settings-entry"),
+              }),
+              drawerNode
+            )
+            sameDrawer = state.sameDrawer
+            settingsFocused = state.settingsFocused
+            if (!sameDrawer || !state.open || !settingsFocused) {
+              throw new Error(
+                `Settings Back did not retain its drawer: ${JSON.stringify(state)}`
+              )
+            }
+            await page
+              .getByRole("dialog", { name: "Chats sidebar" })
+              .getByRole("button", { name: "Close sidebar" })
+              .click()
+            await page
+              .locator("#v2-mobile-sidebar")
+              .waitFor({ state: "detached" })
+          }
+
+          // The same thread must return, not a new chat or the Main Agent.
+          await page
+            .locator('[data-message-id="sim-long-40"]')
+            .waitFor({ state: "attached" })
+          await page.waitForTimeout(300)
+          const after = await readScroll(page)
+          assertAnchorPreserved(before, after)
+          const sameMain = await page.evaluate(
+            (node) => document.getElementById("main-content") === node,
+            main
+          )
+          if (!sameMain)
+            throw new Error("Settings return replaced #main-content")
+          return {
+            sameMain,
+            sameDrawer,
+            settingsFocused,
+            anchor: after.anchor?.messageId,
+            header,
+          }
+        },
+      },
+      {
+        id: "v2-mobile-inline-settings-back-controls",
+        run: async () => {
+          if (viewport.id === "desktop") {
+            return { skipped: "mobile/tablet inline Settings menu" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only Settings header contract" }
+          }
+          await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+          await page
+            .locator('button[aria-controls="v2-mobile-sidebar"]:visible')
+            .first()
+            .click()
+          const drawer = page.getByRole("dialog", { name: "Chats sidebar" })
+          await drawer.waitFor({ state: "visible" })
+          const main = await page.locator("#main-content").elementHandle()
+          const settings = drawer.getByRole("button", {
+            name: "Settings",
+            exact: true,
+          })
+          if (
+            (await settings.locator('[data-v2-icon="forward"]').count()) !== 0
+          ) {
+            throw new Error("Settings footer arrow returned")
+          }
+          await settings.click()
+          const header = await readSettingsSidebarHeader(page)
+          await drawer.getByRole("button", { name: "Back to Chats" }).click()
+          await page.waitForFunction(
+            () =>
+              document.activeElement ===
+              document.querySelector(".v2-mobile-sidebar-settings-entry")
+          )
+          const sameMain = await page.evaluate(
+            (node) => document.getElementById("main-content") === node,
+            main
+          )
+          if (!sameMain || (await drawer.count()) !== 1) {
+            throw new Error(
+              "Inline Settings Back closed the drawer or replaced the shell"
+            )
+          }
+          return { sameMain, header, settingsFocused: true }
+        },
+      },
+      {
         id: "v2-settings-drawers-toggle-independently",
         run: async () => {
           if (viewport.id !== "desktop") {
@@ -4072,6 +4420,96 @@ async function main() {
             throw new Error("V2 shell identity nodes are missing")
           }
 
+          // Check the real DropdownMenuTrigger as well as the three plain
+          // buttons. Shell unit tests stub this menu to null and therefore
+          // cannot catch four controls auto-placing into a three-control grid.
+          const assertHeaderGeometry = () =>
+            page.evaluate(() => {
+              const header = document.querySelector<HTMLElement>(
+                "#v2-mobile-sidebar .v2-mobile-utility-header.is-root"
+              )
+              const title = header?.querySelector<HTMLElement>(
+                ".v2-mobile-utility-title"
+              )
+              if (!header || !title)
+                throw new Error("Sidebar header is missing")
+              const headerBox = header.getBoundingClientRect()
+              const titleBox = title.getBoundingClientRect()
+              const actions = [
+                "Search everything",
+                "Chats sidebar options",
+                "New chat",
+                "Close sidebar",
+              ].map((label) => {
+                const button = header.querySelector<HTMLButtonElement>(
+                  `button[aria-label="${label}"]`
+                )
+                if (!button) throw new Error(`Missing sidebar action: ${label}`)
+                const box = button.getBoundingClientRect()
+                const style = getComputedStyle(button)
+                if (style.display === "none" || style.visibility === "hidden")
+                  throw new Error(`Hidden sidebar action: ${label}`)
+                return {
+                  label,
+                  left: box.left,
+                  right: box.right,
+                  top: box.top,
+                  bottom: box.bottom,
+                  width: box.width,
+                  height: box.height,
+                }
+              })
+              const metrics = {
+                viewportWidth: innerWidth,
+                headerLeft: headerBox.left,
+                headerWidth: headerBox.width,
+                headerHeight: headerBox.height,
+                titleRight: titleBox.right,
+                actions,
+              }
+              if (
+                Math.abs(headerBox.left) > 1 ||
+                Math.abs(headerBox.width - innerWidth) > 1
+              )
+                throw new Error(
+                  `Sidebar header does not fill viewport: ${JSON.stringify(metrics)}`
+                )
+              if (
+                titleBox.left < headerBox.left - 1 ||
+                titleBox.right > actions[0].left + 1
+              )
+                throw new Error(
+                  `Sidebar title overlaps its actions: ${JSON.stringify(metrics)}`
+                )
+              for (const [index, action] of actions.entries()) {
+                if (
+                  Math.abs(action.width - 44) > 1 ||
+                  Math.abs(action.height - 44) > 1
+                )
+                  throw new Error(
+                    `Sidebar action is not 44px: ${JSON.stringify(metrics)}`
+                  )
+                if (Math.abs(action.top - actions[0].top) > 1)
+                  throw new Error(
+                    `Sidebar controls wrapped into multiple rows: ${JSON.stringify(metrics)}`
+                  )
+                if (
+                  action.left < headerBox.left - 1 ||
+                  action.right > headerBox.right + 1 ||
+                  action.top < headerBox.top - 1 ||
+                  action.bottom > headerBox.bottom + 1
+                )
+                  throw new Error(
+                    `Sidebar action escapes header bounds: ${JSON.stringify(metrics)}`
+                  )
+                if (index > 0 && action.left < actions[index - 1].right - 1)
+                  throw new Error(
+                    `Sidebar actions overlap or are out of order: ${JSON.stringify(metrics)}`
+                  )
+              }
+              return metrics
+            })
+
           const trigger = page.getByRole("button", {
             name: "Back to chats",
             exact: true,
@@ -4093,6 +4531,7 @@ async function main() {
             })
             .waitFor({ state: "visible", timeout: 45_000 })
           await page.waitForTimeout(300)
+          const header = await assertHeaderGeometry()
 
           const openState = await page.evaluate((main) => {
             const shell =
@@ -4234,7 +4673,34 @@ async function main() {
             )
           }
 
-          return { openState, closedState }
+          const headerMatrix = []
+          if (viewport.id === "mobile") {
+            // Include the smallest phone, the regular phone and both sides of
+            // the reveal-width cap, while staying below the desktop breakpoint.
+            try {
+              for (const width of [320, 390, 768, 867, 1023]) {
+                await page.setViewportSize({ width, height: viewport.height })
+                await trigger.click()
+                await page
+                  .getByRole("dialog", { name: "Chats sidebar" })
+                  .waitFor({ state: "visible" })
+                headerMatrix.push(await assertHeaderGeometry())
+                await page
+                  .getByRole("button", { name: "Close sidebar" })
+                  .click()
+                await page
+                  .getByRole("dialog", { name: "Chats sidebar" })
+                  .waitFor({ state: "detached" })
+              }
+            } finally {
+              await page.setViewportSize({
+                width: viewport.width,
+                height: viewport.height,
+              })
+            }
+          }
+
+          return { openState, closedState, header, headerMatrix }
         },
       },
       {

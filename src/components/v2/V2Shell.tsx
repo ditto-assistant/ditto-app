@@ -17,7 +17,7 @@ import type { LoadOlderMessagesControl } from "@/components/ChatFeed"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
-import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
+import { V2AppMark, V2Icon } from "@/components/v2/V2Brand"
 import V2MobileAppMenu from "@/components/v2/V2MobileAppMenu"
 import V2MobileSidebarWave from "@/components/v2/V2MobileSidebarWave"
 import { V2ChatsSidebarMenu } from "@/components/v2/V2ChatsSidebarMenu"
@@ -690,6 +690,10 @@ export default function V2Shell(props: V2ShellProps) {
           Skip to main content
         </a>
 
+        <div class="v2-shell-brand-wave" aria-hidden="true">
+          <V2MobileSidebarWave />
+        </div>
+
         <Show when={isDesktop()}>
           <aside
             ref={observeDesktopSidebarBounds}
@@ -867,7 +871,7 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
     <div class="v2-desktop-sidebar-layout">
       <div class="v2-desktop-global-rail">
         <div class="v2-desktop-rail-brand" aria-label="Ditto">
-          <V2Glyph />
+          <V2AppMark size={32} label="Ditto" />
         </div>
         <div class="v2-desktop-rail-toggle-slot">
           <button

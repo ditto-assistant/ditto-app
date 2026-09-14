@@ -7,6 +7,12 @@ platforms: mobile, tablet, desktop, light theme, dark theme
 
 # Ditto V2 design system
 
+The user's September 14, 2026 brand-kit integration supersedes this document's
+older monochrome palette, system-font-only, avatar-as-logo, and blinking-wordmark
+guidance. Use [the current brand integration](docs/brand/brand-kit-integration-2026-09-14.md)
+for asset roles, exact palettes, typography, and wavegrid motion. The interaction,
+geometry, accessibility, and platform contracts below still apply.
+
 ## 1. Purpose and source of truth
 
 Ditto V2 is a prompt-first communication surface in which conversation is the stable center and useful context appears around it. It should feel quiet, direct, native, and alive: a familiar message surface, a persistent command bar, and a finite stack of cards that asks for attention without becoming a dashboard.

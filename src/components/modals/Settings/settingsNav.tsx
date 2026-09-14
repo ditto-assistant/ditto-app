@@ -34,7 +34,7 @@ import {
   FLAG_DEDICATED_GRAPHS,
   FLAG_NOTIFICATIONS,
 } from "@/api/features"
-import { V2Glyph } from "@/components/v2/V2Brand"
+import { V2AppMark } from "@/components/v2/V2Brand"
 import { JSX } from "solid-js"
 import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
@@ -164,7 +164,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "groups",
     label: msg("Spaces"),
-    icon: <V2Glyph face size={16} class="v2-settings-ditto-smile" />,
+    icon: <V2AppMark size={16} class="v2-settings-ditto-smile" />,
     section: "Account",
     aliases: [
       "spaces",

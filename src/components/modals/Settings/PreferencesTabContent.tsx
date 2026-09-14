@@ -31,6 +31,7 @@ import { useMediaQuery, useReducedMotion } from "@/hooks/useMediaQuery"
 import { localeEndonym, msg, T, useAppLocale, useT } from "@/i18n"
 import {
   type AppearancePatch,
+  brandPaletteFor,
   clampTextScale,
   CUSTOM_PALETTE_KEYS,
   type Density,
@@ -38,6 +39,7 @@ import {
   type FontSize,
   fontSizePresetFor,
   type Radius,
+  resolveBase,
   TEXT_SCALE_MAX,
   TEXT_SCALE_MIN,
   TEXT_SCALE_STEP,
@@ -207,6 +209,17 @@ const primaryThemeChoices: Choice<Theme>[] = [
 ]
 
 const advancedThemeChoices: Choice<Theme>[] = [
+  { value: "carbon-light", label: msg("Carbon light") },
+  { value: "carbon-dark", label: msg("Carbon dark") },
+  { value: "parchment-light", label: msg("Parchment light") },
+  { value: "parchment-dark", label: msg("Parchment dark") },
+  { value: "signal-light", label: msg("Signal light") },
+  { value: "signal-dark", label: msg("Signal dark") },
+  { value: "vermilion-light", label: msg("Vermilion light") },
+  { value: "vermilion-dark", label: msg("Vermilion dark") },
+  { value: "tide-light", label: msg("Tide light") },
+  { value: "tide-dark", label: msg("Tide dark") },
+
   { value: "sepia", label: msg("Sepia") },
   { value: "high-contrast", label: msg("High contrast") },
   { value: "midnight", label: msg("Midnight") },
@@ -215,7 +228,12 @@ const advancedThemeChoices: Choice<Theme>[] = [
 
 function ThemeMiniUI(props: { theme: Theme }) {
   const panel = (tone: string) => (
-    <span class="v2-personalization-theme-mini" data-preview-tone={tone}>
+    <span
+      class="v2-personalization-theme-mini"
+      data-preview-tone={tone}
+      data-ditto-theme="carbon"
+      data-ditto-mode={tone}
+    >
       <span class="v2-personalization-theme-mini-rail">
         <span />
         <span />
@@ -293,6 +311,20 @@ function AdvancedThemePicker(props: {
           <span
             class="v2-personalization-advanced-theme-swatch"
             data-preview-tone={choice.value}
+            data-ditto-theme={
+              choice.value === "custom" ||
+              choice.value.endsWith("-light") ||
+              choice.value.endsWith("-dark")
+                ? brandPaletteFor(choice.value)
+                : undefined
+            }
+            data-ditto-mode={
+              choice.value === "custom" ||
+              choice.value.endsWith("-light") ||
+              choice.value.endsWith("-dark")
+                ? resolveBase(choice.value, false)
+                : undefined
+            }
             aria-hidden="true"
           >
             <span />

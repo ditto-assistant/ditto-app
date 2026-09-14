@@ -460,6 +460,7 @@ describe("V2Shell desktop sidebar", () => {
     setRightSidebarOpen(false)
     showV2Chat()
     vi.clearAllMocks()
+    mocks.openPrimary.mockReset()
   })
 
   it("pairs one persistent global rail with Chats context", () => {
@@ -1189,11 +1190,16 @@ describe("V2Shell desktop sidebar", () => {
     const profileTrigger = screen.getByRole("button", {
       name: "Open app menu",
     })
+    const shellWave = document.querySelector(".v2-shell-brand-wave")
+    expect(shellWave).toHaveAttribute("aria-hidden", "true")
+    expect(shellWave?.querySelector(".v2-mobile-sidebar-wave")).toBeTruthy()
     expect(profileTrigger).toHaveAttribute("aria-haspopup", "dialog")
     expect(profileTrigger).toHaveAttribute("aria-expanded", "false")
     expect(profileTrigger).toHaveAttribute("aria-controls", "v2-mobile-sidebar")
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(screen.queryByTestId("v2-mobile-sidebar-wave")).toBeNull()
+    expect(
+      document.querySelector(".v2-sidebar-overlay .v2-mobile-sidebar-wave")
+    ).toBeNull()
 
     const main = screen.getByRole("main")
     const stage = main.closest(".v2-shell-stage")
@@ -1222,7 +1228,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(drawer).toHaveAttribute("id", "v2-mobile-sidebar")
     expect(drawerQueries.getByRole("img", { name: "Ditto" })).toHaveAttribute(
       "data-v2-app-mark",
-      "wave-grid-tile"
+      "sculptural-d"
     )
     expect(profileTrigger).toHaveAttribute("aria-expanded", "true")
     expect(shell).toHaveClass("is-mobile-sidebar-open")
@@ -1242,7 +1248,9 @@ describe("V2Shell desktop sidebar", () => {
     expect(drawer.closest(".v2-sidebar-overlay")).toHaveClass("is-closing")
     expect(screen.getByRole("main", { hidden: true })).toBe(main)
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-    expect(screen.queryByTestId("v2-mobile-sidebar-wave")).toBeNull()
+    expect(
+      document.querySelector(".v2-sidebar-overlay .v2-mobile-sidebar-wave")
+    ).toBeNull()
     expect(screen.getByRole("main")).toBe(main)
     expect(profileTrigger).toHaveAttribute("aria-expanded", "false")
   })

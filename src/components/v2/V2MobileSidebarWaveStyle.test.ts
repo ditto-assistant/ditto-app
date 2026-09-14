@@ -1,40 +1,61 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
+import brandThemes from "@/lib/brand-kit-themes.json"
 
-const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
+const styles = readFileSync(resolve("src/styles/brand-kit-themes.css"), "utf8")
 const shellSource = readFileSync(
   resolve("src/components/v2/V2Shell.tsx"),
   "utf8"
 )
+const waveSource = readFileSync(
+  resolve("src/components/v2/V2MobileSidebarWave.tsx"),
+  "utf8"
+)
 
-describe("V2 mobile sidebar material", () => {
-  it("contains a subtle decorative wave inside opaque themed navigation", () => {
-    const reveal = styles.slice(
-      styles.indexOf("/* Mobile sidebar reveal"),
-      styles.indexOf("/* End mobile sidebar reveal. */")
-    )
-    expect(reveal).toMatch(
-      /\.v2-sidebar-overlay \{[^}]*background: var\(--v2-canvas\);/
-    )
-    expect(reveal).toMatch(
-      /\.v2-mobile-sidebar,[\s\S]*?background: var\(--v2-canvas\);/
-    )
-    expect(reveal).not.toContain("wave-grid.webp")
-    expect(reveal).not.toContain("linear-gradient(")
-    expect(shellSource).toContain("<V2MobileSidebarWave")
-    expect(styles).toMatch(
-      /\.v2-mobile-sidebar-wave \{[^}]*position: absolute;[^}]*pointer-events: none;[^}]*opacity: 0\.12;/
-    )
-    expect(styles).toContain("var(--v2-canvas) 65%")
-    expect(styles).toMatch(
-      /@media \(prefers-reduced-motion: reduce\) \{\s*\.v2-mobile-sidebar-wave \{\s*display: none;/
-    )
+describe("brand-kit wave material", () => {
+  it("preserves all 170 supplied OKLCH roles and matching fallback posters", () => {
+    for (const [palette, theme] of Object.entries(brandThemes.themes)) {
+      for (const [mode, tokens] of Object.entries(theme.modes)) {
+        const selector = `[data-ditto-theme="${palette}"][data-ditto-mode="${mode}"]`
+        const block = styles.slice(styles.indexOf(selector))
+        const body = block.slice(0, block.indexOf("}"))
+        expect(Object.keys(tokens)).toHaveLength(17)
+        for (const [role, value] of Object.entries(tokens)) {
+          expect(body).toContain(`${role}: ${value};`)
+        }
+        expect(styles).toContain(`ditto-wavegrid-${palette}-${mode}.png`)
+      }
+    }
   })
 
-  it("styles the app mark as one raised wave-grid tile", () => {
-    expect(styles).toMatch(
-      /\.v2-app-mark \{[\s\S]*?border-radius: 18%;[\s\S]*?background: linear-gradient\(/
+  it("keeps kit colors without the retired grayscale and inversion filters", () => {
+    expect(styles).toContain("background-image: var(--ditto-wavegrid-poster)")
+    expect(styles).toContain("filter: none")
+    expect(styles).toContain("mix-blend-mode: normal")
+    expect(styles).not.toContain("filter: invert")
+    expect(styles).not.toContain("filter: grayscale")
+  })
+
+  it("pauses offscreen and reduced motion and observes theme changes", () => {
+    expect(waveSource).toContain("!reducedMotion?.matches")
+    expect(waveSource).toContain("new IntersectionObserver")
+    expect(waveSource).toContain("new ResizeObserver")
+    expect(waveSource).toContain("new MutationObserver(syncTheme)")
+    expect(waveSource).toContain('document.addEventListener("visibilitychange"')
+    expect(waveSource).toContain("themeObserver?.disconnect()")
+    expect(waveSource).toContain('reducedMotion?.removeEventListener("change"')
+  })
+
+  it("uses the live component in both the drawer and the waitlist", () => {
+    expect(shellSource).toMatch(
+      /function V2MobileSidebar\([\s\S]*?<V2MobileSidebarWave \/>/
     )
+    const waitlist = readFileSync(
+      resolve("src/components/v2/V2WaitlistScreen.tsx"),
+      "utf8"
+    )
+    expect(waitlist).toContain("<V2MobileSidebarWave />")
+    expect(waitlist).not.toContain("wave-loop.webm")
   })
 })

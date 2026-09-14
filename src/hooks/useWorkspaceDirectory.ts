@@ -6,7 +6,6 @@ import {
   setActiveGraphAlias,
 } from "@/hooks/activeGraphParam"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
-import { useCompanies } from "@/hooks/useCompanies"
 
 /**
  * Main memory is "personal"; everything else is a graph you own beyond main, or
@@ -36,24 +35,14 @@ export function workspaceScopeForGraph(
  */
 export function useWorkspaceDirectory() {
   const accessible = useAccessibleKnowledgeGraphs()
-  const companies = useCompanies()
 
-  const isPending = () =>
-    accessible.isLoading ||
-    accessible.isPending ||
-    companies.isLoading ||
-    companies.isPending
+  const isPending = () => accessible.isLoading || accessible.isPending
 
   const workspaces = createMemo<AccessibleKnowledgeGraph[]>(() => {
-    if (
-      accessible.isLoading ||
-      accessible.isPending ||
-      companies.isLoading ||
-      companies.isPending
-    )
-      return []
+    if (isPending()) return []
     // The accessible-graphs response is authoritative for access and already
-    // carries company main graphs, so it is not folded with guessed rows.
+    // carries company graphs and labels. Do not delay it on the independent
+    // companies directory or fold it with guessed rows.
     return [...(accessible.data?.knowledgeGraphs ?? [])]
   })
 
@@ -75,8 +64,10 @@ export function useWorkspaceDirectory() {
 
   return {
     activeWorkspace,
-    error: () => accessible.error ?? companies.error,
+    error: () => accessible.error,
+    isFetching: () => accessible.isFetching,
     isPending,
+    refetch: () => accessible.refetch(),
     selectWorkspace,
     sharedWorkspaces,
     workspaces,

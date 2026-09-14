@@ -680,7 +680,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               onInput={(e) => handleInput(e.currentTarget.value)}
               class={cn(
                 "flex-1 bg-transparent text-sm text-foreground",
-                "placeholder:text-muted-foreground/60",
+                "placeholder:text-muted-foreground",
                 "focus:outline-none"
               )}
               aria-label={

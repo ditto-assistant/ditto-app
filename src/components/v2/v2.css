@@ -682,6 +682,7 @@
 .v2-card-indicator-toggle.is-active {
   border-color: var(--v2-line);
   background: var(--v2-selection);
+  color: var(--v2-control-selected-ink);
 }
 
 .v2-card-indicator-toggle .v2-icon {
@@ -3038,7 +3039,7 @@ button.v2-person-row {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--status-positive);
+  color: var(--v2-positive);
   cursor: default;
   opacity: 1;
 }
@@ -3046,6 +3047,14 @@ button.v2-person-row {
 .v2-profile-connect-action.is-sent .v2-icon {
   width: 16px;
   height: 16px;
+}
+
+/* Sent is a persistent status, so it must remain readable after the action
+   becomes unavailable. The general disabled-button fade obscures this label. */
+:is(.v2-product-shell, .v2-portal-scope)
+  .v2-profile-connect-action.is-sent:disabled {
+  opacity: 1;
+  cursor: default;
 }
 
 /* Keep the compact Connect label while making its button-owned hit area meet
@@ -5452,7 +5461,7 @@ button.v2-search-result {
      label, so the target is wide even when it is not tall. */
   min-height: 36px;
   padding: 0 14px;
-  border: 1px solid var(--v2-hairline);
+  border: 1px solid var(--v2-line);
   border-radius: 10px;
   background: transparent;
   color: var(--v2-ink);
@@ -5481,14 +5490,14 @@ button.v2-search-result {
 }
 
 .v2-notification-action.is-primary {
-  border-color: var(--v2-ink);
-  background: var(--v2-ink);
-  color: var(--v2-paper);
+  border-color: var(--v2-action);
+  background: var(--v2-action);
+  color: var(--v2-action-ink);
 }
 
 .v2-notification-action.is-primary:hover:not(:disabled) {
   opacity: 0.88;
-  background: var(--v2-ink);
+  background: var(--v2-action);
 }
 
 /* Unread rows carry a dot AND a brighter title. Read rows recede rather than
@@ -11429,79 +11438,11 @@ button.v2-search-result {
   animation: v2-sidebar-in var(--v2-motion-surface) var(--v2-ease-out-expo) both;
 }
 
-/* One physical cell from the wave grid, carrying the canonical Live Mode
-   face. It is deliberately a tile rather than another free-floating glyph so
-   the app mark and the drawer material read as one system. */
+/* App identity uses the kit's sculptural D, independently of Ditto's avatar. */
 .v2-app-mark {
-  position: relative;
-  isolation: isolate;
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  overflow: hidden;
-  border: 1px solid oklch(67% 0.006 260 / 0.32);
-  border-radius: 18%;
-  background: linear-gradient(
-    145deg,
-    oklch(34% 0.006 260),
-    oklch(21% 0.006 260) 62%,
-    oklch(16% 0.006 260)
-  );
-  box-shadow:
-    inset 1px 1px 0 oklch(82% 0.004 260 / 0.18),
-    inset -1px -1px 0 oklch(7% 0.004 260 / 0.76),
-    0 5px 12px oklch(7% 0.004 260 / 0.24);
-  color: oklch(12% 0.004 260);
-}
-
-.v2-app-mark::before {
-  content: "";
-  position: absolute;
-  inset: 5%;
-  z-index: -1;
-  border: 1px solid oklch(76% 0.004 260 / 0.12);
-  border-radius: 13%;
-  box-shadow: inset 0 0 10px oklch(7% 0.004 260 / 0.38);
-}
-
-.v2-app-mark__face {
   display: block;
-  width: 76%;
-  height: 76%;
-  filter: drop-shadow(0 1px 2px oklch(7% 0.004 260 / 0.44));
-}
-
-.v2-app-mark__face .ditto-live-wordmark-morph__paper {
-  fill: oklch(97% 0.006 90);
-}
-
-.v2-app-mark__face .ditto-live-wordmark-morph__outline,
-.v2-app-mark__face .ditto-live-wordmark-morph__brow,
-.v2-app-mark__face .ditto-live-wordmark-morph__smile {
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-}
-
-.v2-app-mark__face .ditto-live-wordmark-morph__outline {
-  stroke-width: 1.2;
-  stroke-linejoin: round;
-}
-
-.v2-app-mark__face .ditto-live-wordmark-morph__brow {
-  stroke-width: 4.62;
-}
-
-.v2-app-mark__face .ditto-live-wordmark-morph__smile {
-  stroke-width: 5.04;
-}
-
-.v2-app-mark__face .ditto-live-wordmark-morph__eye {
-  fill: currentColor;
-}
-
-.v2-app-mark__face .ditto-live-wordmark-morph__glint {
-  fill: oklch(100% 0 0);
+  flex: none;
+  overflow: visible;
 }
 
 .v2-unified-sidebar {
@@ -11826,7 +11767,7 @@ html.dark .v2-mobile-sidebar-wave {
   display: grid;
   width: 100%;
   min-height: calc(64px + env(safe-area-inset-top));
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  grid-template-columns: minmax(0, 1fr) 44px 44px;
   align-items: center;
   border-bottom: 1px solid var(--v2-line);
   padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
@@ -11854,7 +11795,7 @@ html.dark .v2-mobile-sidebar-wave {
 }
 
 .v2-mobile-utility-header > span {
-  grid-column: 2;
+  grid-column: 1;
   padding-inline: 4px;
 }
 
@@ -11916,11 +11857,11 @@ html.dark .v2-mobile-sidebar-wave {
 }
 
 .v2-mobile-settings-header {
-  display: flex;
+  display: grid;
   min-height: 44px;
+  grid-template-columns: minmax(0, 1fr) 44px 44px;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 0;
   padding-left: 8px;
 }
 
@@ -12014,7 +11955,7 @@ html.dark .v2-mobile-sidebar-wave {
   display: grid;
   width: calc(100% - 24px);
   min-height: 48px;
-  grid-template-columns: 20px minmax(0, 1fr) 16px;
+  grid-template-columns: 20px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   border: 0;
@@ -12040,11 +11981,6 @@ html.dark .v2-mobile-sidebar-wave {
 .v2-mobile-sidebar-settings-entry > .v2-icon {
   width: 18px;
   height: 18px;
-}
-
-.v2-mobile-sidebar-settings-entry > .v2-icon:last-child {
-  width: 14px;
-  height: 14px;
 }
 
 .v2-mobile-sidebar-settings-entry > span {
@@ -12167,7 +12103,7 @@ html.dark .v2-mobile-sidebar-wave {
   margin: 0;
   padding: 6px 10px;
   font-size: 12px;
-  color: var(--v2-text-tertiary, rgba(255, 255, 255, 0.45));
+  color: var(--v2-muted);
 }
 
 .v2-mobile-utility-directory .v2-sidebar-settings-list {
@@ -14081,7 +14017,7 @@ html:not(.dark)
 
 .v2-product-shell .v2-composer-send-slot[data-composer-mode="stop"] button {
   background: var(--v2-danger) !important;
-  color: var(--v2-surface) !important;
+  color: var(--v2-danger-ink) !important;
 }
 
 .v2-product-shell .v2-composer-plus-slot button > .v2-icon .v2-chat-plus-mark {
@@ -17582,7 +17518,7 @@ html.dark
    chrome, so it keeps its danger fill. */
 .v2-product-shell .v2-composer-send-slot[data-composer-mode="stop"] button {
   background: var(--v2-danger) !important;
-  color: var(--v2-surface) !important;
+  color: var(--v2-danger-ink) !important;
 }
 
 /* The dock no longer draws a grey capsule around navigation. Selection stays
@@ -17798,7 +17734,7 @@ html:is(.dark, :not(.dark))
 
 .v2-product-shell .v2-composer-send-slot[data-composer-mode="stop"] button {
   background: var(--v2-danger) !important;
-  color: var(--v2-surface) !important;
+  color: var(--v2-danger-ink) !important;
 }
 
 html:is(.dark, :not(.dark))
@@ -18042,6 +17978,43 @@ html:is(.dark, :not(.dark))
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
+}
+
+.v2-workspace-menu-status {
+  display: grid;
+  grid-column: 1 / -1;
+  min-height: 76px;
+  align-content: center;
+  justify-items: start;
+  gap: 8px;
+  padding: 12px 10px;
+  color: var(--v2-muted);
+  font-size: var(--v2-font-control);
+}
+
+.v2-workspace-menu-status p {
+  margin: 0;
+}
+
+.v2-workspace-menu-retry {
+  min-width: 72px;
+  min-height: 44px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-control);
+  padding: 8px 14px;
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.v2-workspace-menu-retry:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-workspace-menu-retry:disabled {
+  cursor: progress;
 }
 
 .v2-header-memory-drawer .v2-workspace-menu-group {
@@ -19895,7 +19868,9 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     flex: none;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    /* Keep the title readable at the 264px sidebar minimum while preserving
+       the action sizes. These controls form one compact toolbar. */
+    gap: 2px;
     border-bottom: 1px solid var(--v2-line);
     padding: 10px 12px 10px 14px;
   }
