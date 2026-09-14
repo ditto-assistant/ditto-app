@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/solid-query"
+import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   Bot,
   ChevronRight,
@@ -20,9 +20,11 @@ import {
 import { toast } from "sonner-solid"
 import type { ChatAgent } from "@/api/chatAgents"
 import {
+  type ChatQueueSummaryList,
   chatSocketRoutesAvailable,
-  listChatMessagesREST,
+  listChatQueueSummariesREST,
 } from "@/api/chatSocket"
+import type { ChatSidebarCounts } from "@/api/chatSidebar"
 import { isSearchCardSession, type Session } from "@/api/sessions"
 import AgentActionsMenu from "@/components/agents/AgentActionsMenu"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
@@ -54,9 +56,8 @@ import {
 } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
-import { useChatAgents } from "@/hooks/useChatAgents"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
-import { useThreads } from "@/hooks/useThreads"
+import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import {
   mainSurface,
   requestMainAgent,
@@ -70,8 +71,9 @@ import {
 } from "@/hooks/usePendingAgentThread"
 import { track } from "@/lib/analytics"
 import {
-  chatHistoryToQueueState,
+  applyQueueSummary,
   chatQueueKey,
+  type ChatQueueState,
   MAIN_SESSION_ID,
 } from "@/lib/chatSocketBridge"
 import {
@@ -166,8 +168,19 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     isFetchingNextPage,
     isError,
     refetchThreads,
+    hasNextPage,
+    fetchNextPage,
+    hasPinnedNextPage,
+    isFetchingPinnedNextPage,
+    fetchNextPinnedPage,
+    sidebarAgents,
+    sidebarCounts,
+    unreadSessions,
+    hasUnreadNextPage,
+    fetchNextUnreadPage,
     updateThread,
   } = useThreads()
+  const queryClient = useQueryClient()
   const modal = useModal()
   // Hide pin/archive actions when the active graph is read-only (Viewer role or
   // subscribed KG). Reuses the same guarded accessor that drives the chat-footer
@@ -175,53 +188,77 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const isGraphWritable = useSelectedKgWritable()
   const chatSurfaceIsSelected = createMemo(() => mainSurface() === "chat")
 
-  // Background-stream indicator for the Main Agent (session id "main").
-  const mainIndicator = useAgentStreamIndicator(() => MAIN_SESSION_ID)
-
-  // First-class agents. GUARDED: a pending/failed query yields undefined and
-  // the sidebar falls back to grouping threads by their own metadata, so an
-  // older backend (or a failed fetch) never blanks the list or suspends.
-  const agentsQuery = useChatAgents()
-  const agents = (): ChatAgent[] | undefined =>
-    agentsQuery.isSuccess ? agentsQuery.data?.agents : undefined
-  const agentsById = createMemo(
-    () => new Map((agents() ?? []).map((agent) => [agent.id, agent]))
-  )
   // The graph the listed agents live in; the move / merge / transfer dialogs
   // scope their requests to it. Resolved from the accessible-graph list only
   // (no redirect query): this sits in the always-mounted shell.
   const selectedKgID = useSelectedKgID()
   const currentKgID = () => selectedKgID() ?? ""
+  const activeGraph = useActiveGraphState()
+  const queueSummaryQueryKey = () =>
+    ["chatQueueSummary", activeGraph().kgID, authUser()?.uid ?? ""] as const
+
+  const queueSummaryQuery = useQuery(() => ({
+    queryKey: queueSummaryQueryKey(),
+    queryFn: listChatQueueSummariesREST,
+    enabled:
+      !!authUser()?.uid && activeGraph().ready && chatSocketRoutesAvailable(),
+    refetchOnWindowFocus: false,
+    retry: false,
+    staleTime: 15 * 1000,
+  }))
+
+  createEffect(() => {
+    const key = queueSummaryQueryKey()
+    const status = queueSummaryQuery.status
+    void queueSummaryQuery.dataUpdatedAt
+    if (status !== "success") return
+    const snapshot = queryClient.getQueryData<ChatQueueSummaryList>(key)
+    for (const summary of snapshot?.items ?? []) {
+      queryClient.setQueryData<ChatQueueState>(
+        chatQueueKey(summary.graphID, summary.agentID),
+        (old) => applyQueueSummary(old, summary)
+      )
+    }
+  })
+
+  // Background-stream indicator for the Main Agent (session id "main").
+  const mainIndicator = useAgentStreamIndicator(
+    () => MAIN_SESSION_ID,
+    () => queueSummaryQuery.dataUpdatedAt
+  )
 
   // The backend returns a synthetic "main" session (its queue/stream state);
   // it drives the fixed Main Agent item below, so drop it from the named list to
   // avoid a duplicate row.
-  const namedSessions = createMemo(() =>
-    sessions().filter(
-      (session) =>
-        session.id !== MAIN_SESSION_ID && !isSearchCardSession(session)
-    )
+  // Search-card sessions live in Cards, so they never appear as agents either.
+  const isSidebarSession = (session: Session) =>
+    session.id !== MAIN_SESSION_ID && !isSearchCardSession(session)
+  const namedSessions = createMemo(() => sessions().filter(isSidebarSession))
+  const sidebarUnreadSessions = createMemo(() =>
+    unreadSessions().filter(isSidebarSession)
   )
 
   const searching = () => !!props.searchFilter?.trim()
+  const search = useThreadSearch(() => props.searchFilter ?? "")
+  const agents = (): ChatAgent[] | undefined =>
+    searching() ? search.agents() : sidebarAgents()
+  const agentsById = createMemo(
+    () => new Map((agents() ?? []).map((agent) => [agent.id, agent]))
+  )
 
-  const filteredSessions = createMemo(() => {
-    const filter = props.searchFilter?.toLowerCase().trim()
-    if (!filter) return namedSessions()
-    return namedSessions().filter((s) => s.title.toLowerCase().includes(filter))
-  })
+  const filteredSessions = createMemo(() =>
+    searching() ? search.sessions().filter(isSidebarSession) : namedSessions()
+  )
 
   const canonicalModel = createMemo(() =>
     buildAgentSidebarModel(namedSessions(), agents())
   )
 
-  // Agents → folders. While searching, group by thread metadata only: a match
-  // must never pull in a synthesized main thread that did not match itself.
+  // Agents → folders. During search, the backend returns search-relevant agents
+  // too; passing them through lets standalone agent matches render even when no
+  // thread row is in the current page.
   const model = createMemo(() =>
-    buildAgentSidebarModel(
-      filteredSessions(),
-      searching() ? undefined : agents()
-    )
+    buildAgentSidebarModel(filteredSessions(), agents())
   )
 
   const [mainThreadOrder, setMainThreadOrder] = createSignal(
@@ -319,8 +356,20 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     () =>
       new Map(model().connectorFolders.map((folder) => [folder.key, folder]))
   )
+  const visibleMainThreadOrder = () =>
+    searching() ? model().mainThreads.map((row) => row.id) : mainThreadOrder()
+  const visibleChatFolderOrder = () =>
+    searching() ? model().chatFolders.map((row) => row.key) : chatFolderOrder()
+  const visibleExternalFolderOrder = () =>
+    searching()
+      ? model().externalFolders.map((row) => row.key)
+      : externalFolderOrder()
+  const visibleConnectorFolderOrder = () =>
+    searching()
+      ? model().connectorFolders.map((row) => row.key)
+      : connectorFolderOrder()
   const orderedMainThreads = () =>
-    mainThreadOrder().flatMap((id) => {
+    visibleMainThreadOrder().flatMap((id) => {
       const session = mainThreadsById().get(id)
       return session ? [session] : []
     })
@@ -349,7 +398,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const isFolderOpen = (key: string, size: number) => {
     // While searching, force every folder open: a match hidden inside a
     // collapsed folder reads as "search is broken".
-    if (props.searchFilter?.trim()) return true
+    if (searching()) return true
     return isConnectorFolderOpen(folderPrefs(), key, size)
   }
 
@@ -554,6 +603,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
               handleNewAgentThread(folder().agentId, folder().label)
             }
             newThreadLabel={newThreadLabel(folder().label)}
+            queueRevision={() => queueSummaryQuery.dataUpdatedAt}
             {...folderProps()}
           />
         )
@@ -622,6 +672,24 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           />
         </Show>
 
+        <Show when={!searching() && !props.compact && sidebarCounts()}>
+          {(counts) => <SidebarCountsSummary counts={counts()} />}
+        </Show>
+
+        <Show
+          when={
+            !searching() && !props.compact && sidebarUnreadSessions().length > 0
+          }
+        >
+          <UnreadThreadsSection
+            sessions={sidebarUnreadSessions()}
+            hasNextPage={hasUnreadNextPage()}
+            onLoadMore={() => void fetchNextUnreadPage()}
+            queueRevision={() => queueSummaryQuery.dataUpdatedAt}
+            {...folderProps()}
+          />
+        </Show>
+
         {/* The Main Agent's own threads sit right under it, indented. */}
         <Show when={orderedMainThreads().length > 0}>
           <div
@@ -629,7 +697,11 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
               !props.compact && "ml-[13px] border-l border-border/40 pl-1"
             )}
           >
-            <ThreadList sessions={orderedMainThreads()} {...folderProps()} />
+            <ThreadList
+              sessions={orderedMainThreads()}
+              queueRevision={() => queueSummaryQuery.dataUpdatedAt}
+              {...folderProps()}
+            />
           </div>
         </Show>
 
@@ -708,6 +780,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           when={
             searching() &&
             filteredSessions().length === 0 &&
+            (agents()?.length ?? 0) === 0 &&
             namedSessions().length > 0
           }
         >
@@ -720,7 +793,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
 
         {/* Chat agents: one folder each — a plain row until the agent has
             threads of its own, then main thread first and threads nested. */}
-        {renderAgentFolders(chatFolderOrder, chatFoldersByKey)}
+        {renderAgentFolders(visibleChatFolderOrder, chatFoldersByKey)}
 
         {/* External agents — inference endpoints, MCP/CLI keys, agent accounts
             and connected services. They get their own section so users can
@@ -747,9 +820,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
               </div>
             </Show>
           </div>
-          {renderAgentFolders(externalFolderOrder, externalFoldersByKey)}
+          {renderAgentFolders(visibleExternalFolderOrder, externalFoldersByKey)}
           <For
-            each={connectorFolderOrder().filter((key) =>
+            each={visibleConnectorFolderOrder().filter((key) =>
               connectorFoldersByKey().has(key)
             )}
           >
@@ -763,11 +836,69 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                   onToggle={() =>
                     toggleFolder(group().key, group().sessions.length)
                   }
+                  queueRevision={() => queueSummaryQuery.dataUpdatedAt}
                   {...folderProps()}
                 />
               )
             }}
           </For>
+        </Show>
+        <Show when={searching() && search.hasNextPage()}>
+          <div class="px-3 py-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-8 w-full justify-center text-xs"
+              disabled={search.isFetching()}
+              onClick={() => void search.fetchNextPage()}
+            >
+              {search.isFetching() ? (
+                <T>Loading search results...</T>
+              ) : (
+                <T>Load more search results</T>
+              )}
+            </Button>
+          </div>
+        </Show>
+        <Show
+          when={
+            !searching() &&
+            !isPending() &&
+            (hasPinnedNextPage() || hasNextPage())
+          }
+        >
+          <div class="flex flex-col gap-1 px-3 py-2">
+            <Show when={hasPinnedNextPage()}>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-8 justify-center text-xs"
+                disabled={isFetchingPinnedNextPage()}
+                onClick={() => void fetchNextPinnedPage()}
+              >
+                {isFetchingPinnedNextPage() ? (
+                  <T>Loading pinned...</T>
+                ) : (
+                  <T>Load more pinned</T>
+                )}
+              </Button>
+            </Show>
+            <Show when={hasNextPage()}>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-8 justify-center text-xs"
+                disabled={isFetchingNextPage()}
+                onClick={() => void fetchNextPage()}
+              >
+                {isFetchingNextPage() ? (
+                  <T>Loading recent...</T>
+                ) : (
+                  <T>Load more recent</T>
+                )}
+              </Button>
+            </Show>
+          </div>
         </Show>
       </div>
     </div>
@@ -782,6 +913,135 @@ interface FolderCommonProps {
   onSwitch: (sessionId: string | null) => void
   onTogglePinned: (session: Session) => void
   onArchive: (session: Session) => void
+}
+
+function providerLabel(provider: string) {
+  if (!provider) return "Other"
+  return provider
+    .split(/[-_]/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ")
+}
+
+function SidebarCountsSummary(props: { counts: ChatSidebarCounts }) {
+  const providerCounts = () =>
+    props.counts.providers.filter(
+      (provider) =>
+        provider.total > 0 ||
+        (provider.unread ?? 0) > 0 ||
+        (provider.unreadMessages ?? 0) > 0
+    )
+  const showAgentsTotal = () => props.counts.agentsTotal !== undefined
+  return (
+    <section
+      class="mx-3 my-2 rounded-md border border-border/70 bg-muted/20 px-3 py-2"
+      aria-label="Sidebar counts"
+    >
+      <div
+        class={cn(
+          "grid gap-2 text-center",
+          showAgentsTotal() ? "grid-cols-4" : "grid-cols-3"
+        )}
+      >
+        <div>
+          <div class="text-[10px] font-medium uppercase text-muted-foreground">
+            <T>Total</T>
+          </div>
+          <div class="text-sm font-semibold tabular-nums">
+            {props.counts.total}
+          </div>
+        </div>
+        <div>
+          <div class="text-[10px] font-medium uppercase text-muted-foreground">
+            <T>Pinned</T>
+          </div>
+          <div class="text-sm font-semibold tabular-nums">
+            {props.counts.pinnedTotal}
+          </div>
+        </div>
+        <div>
+          <div class="text-[10px] font-medium uppercase text-muted-foreground">
+            <T>Unread</T>
+          </div>
+          <div class="text-sm font-semibold tabular-nums">
+            {props.counts.unreadTotal}
+          </div>
+        </div>
+        <Show when={showAgentsTotal()}>
+          <div>
+            <div class="text-[10px] font-medium uppercase text-muted-foreground">
+              <T>Agents</T>
+            </div>
+            <div class="text-sm font-semibold tabular-nums">
+              {props.counts.agentsTotal}
+            </div>
+          </div>
+        </Show>
+      </div>
+      <Show when={providerCounts().length > 0}>
+        <div class="mt-2 flex max-h-16 flex-wrap gap-1 overflow-y-auto">
+          <For each={providerCounts()}>
+            {(provider) => (
+              <span class="inline-flex items-center gap-1 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                <span>{providerLabel(provider.provider)}</span>
+                <span class="font-semibold tabular-nums text-foreground">
+                  {provider.total}
+                </span>
+                <Show
+                  when={provider.unread !== undefined && provider.unread > 0}
+                >
+                  <span class="text-primary">({provider.unread})</span>
+                </Show>
+              </span>
+            )}
+          </For>
+        </div>
+      </Show>
+    </section>
+  )
+}
+
+function UnreadThreadsSection(
+  props: FolderCommonProps & {
+    sessions: Session[]
+    hasNextPage: boolean
+    onLoadMore: () => void
+    queueRevision: Accessor<number>
+  }
+) {
+  return (
+    <section class="mb-2" aria-label="Unread threads">
+      <div class="mx-3 mb-1.5 mt-2 flex items-center gap-2">
+        <span class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <T>Unread</T>
+        </span>
+        <div class="h-px flex-1 bg-border/45" />
+      </div>
+      <ThreadList
+        sessions={props.sessions}
+        activeThreadId={props.activeThreadId}
+        chatSurfaceIsSelected={props.chatSurfaceIsSelected}
+        readOnly={props.readOnly}
+        queueRevision={props.queueRevision}
+        onSwitch={props.onSwitch}
+        onTogglePinned={props.onTogglePinned}
+        onArchive={props.onArchive}
+      />
+      <Show when={props.hasNextPage}>
+        <div class="px-3 py-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            class="h-8 w-full justify-center text-xs"
+            onClick={props.onLoadMore}
+          >
+            <T>Load more unread</T>
+          </Button>
+        </div>
+      </Show>
+    </section>
+  )
 }
 
 /** A ChatAgent stand-in built from a sidebar folder (see menuAgent). */
@@ -819,6 +1079,7 @@ function AgentFolderSection(
     onToggle: () => void
     onNewThread: () => void
     newThreadLabel: string
+    queueRevision: Accessor<number>
   }
 ) {
   const t = useT()
@@ -893,6 +1154,7 @@ function AgentFolderSection(
             compact={props.compact}
             readOnly={props.readOnly}
             extras={extras()}
+            queueRevision={props.queueRevision}
             onSwitch={() => props.onSwitch(props.folder.mainThread.id)}
             onTogglePinned={() => props.onTogglePinned(props.folder.mainThread)}
             onArchive={() => props.onArchive(props.folder.mainThread)}
@@ -915,6 +1177,7 @@ function AgentFolderSection(
             activeThreadId={props.activeThreadId}
             chatSurfaceIsSelected={props.chatSurfaceIsSelected}
             readOnly={props.readOnly}
+            queueRevision={props.queueRevision}
             onSwitch={props.onSwitch}
             onTogglePinned={props.onTogglePinned}
             onArchive={props.onArchive}
@@ -940,6 +1203,7 @@ function ConnectorFolderSection(
     /** Disambiguated labels by session id; rows without an entry keep their title. */
     displayTitles: Map<string, string>
     onToggle: () => void
+    queueRevision: Accessor<number>
   }
 ) {
   const listId = () => `connector-folder-${props.group.key}`
@@ -1002,6 +1266,7 @@ function ConnectorFolderSection(
             activeThreadId={props.activeThreadId}
             chatSurfaceIsSelected={props.chatSurfaceIsSelected}
             readOnly={props.readOnly}
+            queueRevision={props.queueRevision}
             onSwitch={props.onSwitch}
             onTogglePinned={props.onTogglePinned}
             onArchive={props.onArchive}
@@ -1018,6 +1283,7 @@ function ThreadList(
     variant?: "chat" | "external"
     /** Optional disambiguated labels by session id (connector folders only). */
     displayTitles?: Map<string, string>
+    queueRevision: Accessor<number>
   }
 ) {
   const rowHeight = () => (props.compact ? 44 : 58)
@@ -1061,6 +1327,7 @@ function ThreadList(
                 displayTitle={props.displayTitles?.get(sessionId)}
                 compact={props.compact}
                 readOnly={props.readOnly}
+                queueRevision={props.queueRevision}
                 onSwitch={() => {
                   setSessionOrder((ids) =>
                     promoteStablePinnedId(
@@ -1094,34 +1361,26 @@ function ThreadList(
  * a live queue, so its query never hits the network — it only reflects whatever
  * a queue-summary socket frame already wrote to the cache.
  */
-function useAgentStreamIndicator(agentId: Accessor<string>) {
+function useAgentStreamIndicator(
+  agentId: Accessor<string>,
+  queueRevision: Accessor<number>
+) {
   const { isSessionStreaming } = useConversationHistory()
   const { isThreadWaiting } = useComposeContext()
-  const { user: authUser } = useAuth()
   const activeGraph = useActiveGraphState()
+  const queryClient = useQueryClient()
 
   const streaming = createMemo(
     () => isSessionStreaming(agentId()) || isThreadWaiting(agentId())
   )
 
-  const queueQuery = useQuery(() => ({
-    queryKey: chatQueueKey(activeGraph().kgID, agentId()),
-    queryFn: () =>
-      listChatMessagesREST(agentId(), activeGraph().kgID).then((history) =>
-        chatHistoryToQueueState(agentId(), history)
-      ),
-    enabled:
-      !!authUser()?.uid &&
-      activeGraph().ready &&
-      chatSocketRoutesAvailable() &&
-      streaming(),
-    refetchOnWindowFocus: false,
-    retry: false,
-  }))
-
-  const queuedCount = createMemo(() =>
-    queueQuery.isPending ? 0 : (queueQuery.data?.queuedCount ?? 0)
-  )
+  const queuedCount = createMemo(() => {
+    void queueRevision()
+    const state = queryClient.getQueryData<ChatQueueState>(
+      chatQueueKey(activeGraph().kgID, agentId())
+    )
+    return state?.queuedCount ?? 0
+  })
 
   return { streaming, queuedCount }
 }
@@ -1138,12 +1397,16 @@ function AgentThreadRow(props: {
   displayTitle?: string
   compact?: boolean
   readOnly?: boolean
+  queueRevision: Accessor<number>
   extras?: RowExtras
   onSwitch: () => void
   onTogglePinned: () => void
   onArchive: () => void
 }) {
-  const indicator = useAgentStreamIndicator(() => props.session.id)
+  const indicator = useAgentStreamIndicator(
+    () => props.session.id,
+    props.queueRevision
+  )
   return (
     <ThreadItem
       session={props.session}

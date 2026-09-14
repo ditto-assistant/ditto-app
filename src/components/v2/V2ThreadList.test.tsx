@@ -24,7 +24,12 @@ const BASE_SESSIONS = [
 ]
 
 const mocks = vi.hoisted(() => ({
-  markThreadRead: vi.fn(),
+  totalUnread: null as number | null,
+  overflow: false,
+  fetchNextPage: vi.fn(),
+  fetchNextPinnedPage: vi.fn(),
+  fetchNextUnreadPage: vi.fn(),
+  registerThreadMetadata: vi.fn(),
   openMainAgent: vi.fn(),
   openThread: vi.fn(),
   sessions: [] as unknown[],
@@ -35,14 +40,53 @@ mocks.sessions = BASE_SESSIONS
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
+    sidebarCounts: () => null,
+    hasNextPage: () => mocks.overflow,
+    hasPinnedNextPage: () => mocks.overflow,
+    hasUnreadNextPage: () => mocks.overflow,
+    isFetchingNextPage: () => false,
+    isFetchingPinnedNextPage: () => false,
+    isFetchingUnreadNextPage: () => false,
+    fetchNextPage: mocks.fetchNextPage,
+    fetchNextPinnedPage: mocks.fetchNextPinnedPage,
+    fetchNextUnreadPage: mocks.fetchNextUnreadPage,
     activeThreadId: () => null,
     isError: () => false,
     isPending: () => false,
     isThreadUnread: (session: { id: string }) =>
       mocks.unreadSessionIDs.includes(session.id),
-    markThreadRead: mocks.markThreadRead,
+    registerThreadMetadata: mocks.registerThreadMetadata,
     sessions: () => mocks.sessions,
-    unreadCount: () => mocks.unreadSessionIDs.length,
+    unreadSessions: () =>
+      mocks.sessions.filter((session) =>
+        mocks.unreadSessionIDs.includes((session as { id: string }).id)
+      ),
+    unreadCount: () => mocks.totalUnread ?? mocks.unreadSessionIDs.length,
+  }),
+  useThreadSearch: (query: () => string) => ({
+    sessions: () => {
+      const term = query().trim().toLowerCase()
+      if (!term) return []
+      return mocks.sessions.filter((session) =>
+        [
+          (session as { title?: string }).title,
+          (session as { metadata?: Record<string, unknown> }).metadata
+            ?.provider,
+          (session as { metadata?: Record<string, unknown> }).metadata
+            ?.connector,
+          (session as { metadata?: Record<string, unknown> }).metadata?.chat,
+          (session as { metadata?: Record<string, unknown> }).metadata?.source,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase()
+          .includes(term)
+      )
+    },
+    agents: () => [],
+    isFetching: () => false,
+    hasNextPage: () => false,
+    fetchNextPage: vi.fn(),
   }),
 }))
 
@@ -76,10 +120,12 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 }))
 
 beforeEach(() => {
+  mocks.totalUnread = null
+  mocks.overflow = false
   mocks.sessions = BASE_SESSIONS
   mocks.unreadSessionIDs = []
   mocks.streamingSessionIDs = []
-  mocks.markThreadRead.mockReset()
+  mocks.registerThreadMetadata.mockReset()
   mocks.openMainAgent.mockReset()
   mocks.openThread.mockReset()
 })
@@ -397,9 +443,9 @@ describe("V2ThreadList", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Unread older.*Unread/ })
     )
-    expect(mocks.markThreadRead).toHaveBeenCalledWith(
-      "unread-older",
-      "2026-07-18T12:00:00Z"
+    expect(mocks.registerThreadMetadata).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "unread-older" }),
+      []
     )
     expect(mocks.openThread).toHaveBeenCalledWith("unread-older")
   })
@@ -692,4 +738,28 @@ describe("V2ThreadList", () => {
     const { container } = render(() => <V2ThreadList />)
     expect(container.querySelector(".v2-source-scroll-indicator")).toBeNull()
   })
+})
+
+it("keeps authoritative unread and overflow beyond loaded rows", async () => {
+  mocks.totalUnread = 234
+  mocks.overflow = true
+  render(() => <V2ThreadList />)
+  expect(
+    screen.getByRole("button", { name: "Unread chats, 234 unread" })
+  ).toBeInTheDocument()
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Load more recent" })
+  )
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Load more pinned" })
+  )
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Unread chats, 234 unread" })
+  )
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Load more unread" })
+  )
+  expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
+  expect(mocks.fetchNextPinnedPage).toHaveBeenCalledOnce()
+  expect(mocks.fetchNextUnreadPage).toHaveBeenCalledOnce()
 })

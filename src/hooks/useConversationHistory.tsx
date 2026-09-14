@@ -529,7 +529,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const activeKgID = useActiveGraphKgID()
   const activeConversationGraphID = () => activeKgID() ?? UNRESOLVED_GRAPH_SCOPE
   const queryClient = useQueryClient()
-  const { activeThreadId, touchSession } = useThreads()
+  const {
+    activeThreadId,
+    acknowledgeSelectedThreadRead,
+    selectedReadState,
+    touchSession,
+  } = useThreads()
   const getConversationSessionId = (sessionId?: string | null) =>
     sessionId ?? "main"
   const getConversationStreamKey = (
@@ -925,6 +930,106 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // after a stream ends is handled explicitly by invalidating on stream end.
     refetchOnReconnect: false,
   }))
+
+  let lastSelectedReadAckKey = ""
+  let inFlightSelectedReadAckKey = ""
+  let requestedSelectedReadBodyKey = ""
+  let inFlightSelectedReadBodyKey = ""
+  let failedSelectedReadBodyKey = ""
+  let failedSelectedReadBodyDataUpdatedAt = 0
+  const [selectedReadBodyProofKey, setSelectedReadBodyProofKey] =
+    createSignal("")
+  createEffect(() => {
+    const uid = user()?.uid
+    const kgID = activeKgID()
+    const readState = selectedReadState()
+    if (!uid || kgID === undefined || !readState) return
+    if (
+      typeof document !== "undefined" &&
+      document.visibilityState !== "visible"
+    )
+      return
+    if (!readState.unread && readState.unreadMessages <= 0) return
+    const sessionId = readState.sessionId
+    if (sessionId !== currentConversationSessionId()) return
+    const tokenKey = `${uid}\u0000${kgID}\u0000${sessionId}\u0000${readState.readToken}`
+    if (selectedReadBodyProofKey() !== tokenKey) {
+      if (failedSelectedReadBodyKey === tokenKey) {
+        if (
+          query.status === "success" &&
+          !query.isPlaceholderData &&
+          query.fetchStatus === "idle" &&
+          query.dataUpdatedAt > failedSelectedReadBodyDataUpdatedAt
+        ) {
+          failedSelectedReadBodyKey = ""
+          failedSelectedReadBodyDataUpdatedAt = 0
+          setSelectedReadBodyProofKey(tokenKey)
+        }
+        return
+      }
+      if (
+        query.fetchStatus !== "idle" ||
+        requestedSelectedReadBodyKey === tokenKey ||
+        inFlightSelectedReadBodyKey === tokenKey
+      )
+        return
+      requestedSelectedReadBodyKey = tokenKey
+      inFlightSelectedReadBodyKey = tokenKey
+      const observedToken = readState.readToken
+      void query
+        .refetch()
+        .then((result) => {
+          if (
+            result.status === "success" &&
+            user()?.uid === uid &&
+            activeKgID() === kgID &&
+            currentConversationSessionId() === sessionId &&
+            selectedReadState()?.readToken === observedToken
+          ) {
+            requestedSelectedReadBodyKey = ""
+            failedSelectedReadBodyKey = ""
+            failedSelectedReadBodyDataUpdatedAt = 0
+            setSelectedReadBodyProofKey(tokenKey)
+          } else {
+            failedSelectedReadBodyKey = tokenKey
+            failedSelectedReadBodyDataUpdatedAt = query.dataUpdatedAt
+          }
+        })
+        .catch(() => {
+          failedSelectedReadBodyKey = tokenKey
+          failedSelectedReadBodyDataUpdatedAt = query.dataUpdatedAt
+          requestedSelectedReadBodyKey = ""
+        })
+        .finally(() => {
+          if (inFlightSelectedReadBodyKey === tokenKey)
+            inFlightSelectedReadBodyKey = ""
+        })
+      return
+    }
+    if (
+      query.status !== "success" ||
+      query.isPlaceholderData ||
+      query.fetchStatus !== "idle" ||
+      !query.dataUpdatedAt
+    )
+      return
+    const ackKey = tokenKey
+    if (
+      lastSelectedReadAckKey === ackKey ||
+      inFlightSelectedReadAckKey === ackKey
+    )
+      return
+    inFlightSelectedReadAckKey = ackKey
+    void acknowledgeSelectedThreadRead(sessionId, readState.readToken)
+      .then(() => {
+        lastSelectedReadAckKey = ackKey
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (inFlightSelectedReadAckKey === ackKey)
+          inFlightSelectedReadAckKey = ""
+      })
+  })
 
   // Once-per-app-open freshness: refresh ONLY the currently-active feed once, the
   // first time we have an authenticated uid (NOT on every thread switch). This

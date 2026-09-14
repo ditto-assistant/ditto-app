@@ -8,57 +8,64 @@ export const SearchCardMetadataSchema = z.object({
     .default("active"),
 })
 
-const SessionMetadataSchema = z.object({
-  thought_train_id: z.number().optional(),
-  allowed_tools: z.array(z.string()).optional(),
-  // Connector-backed external threads (chatconnect) carry their origin so the
-  // sidebar can render the service's brand mark instead of the generic external
-  // glyph. Unknown keys are stripped by Zod, so these must be declared to survive.
-  provider: z.string().optional(),
-  connectionId: z.string().optional(),
-  connectionID: z.string().optional(),
-  logoKey: z.string().optional(),
-  connector: z.string().optional(),
-  source: z.string().optional(),
-  chat: z.string().optional(),
-  // Identity of the conversation on the connector's own side. Two threads can
-  // legitimately carry the same title (a group and a supergroup both named
-  // "Ditto Board"), and an unnamed DM falls back to a literal placeholder, so
-  // these are what let the sidebar tell such rows apart. Zod strips undeclared
-  // keys, so omitting them here would silently drop them from every session.
-  threadKind: z.string().optional(),
-  threadId: z.string().optional(),
-  // Newer agent-backed sessions can identify the account that owns their
-  // resources. Keep both spellings while older backends roll forward; absent
-  // ids deliberately remain absent rather than being inferred from titles.
-  agentId: z.string().optional(),
-  agentUserID: z.string().optional(),
-  // Search cards use the existing session as their stable chat target. Keeping
-  // the marker in backend-owned session metadata lets the Cards surface
-  // rehydrate without inventing a second message or persistence API.
-  searchCard: SearchCardMetadataSchema.optional(),
-  // Inference-endpoint threads (the OpenAI/Anthropic-compatible gateway) carry
-  // their endpoint identity here. This — not the "inference:<slug>" default
-  // title — is what identifies the thread, so renames never break it.
-  kind: z.string().optional(),
-  inference: z
-    .object({
-      endpointId: z.string().optional(),
-      slug: z.string().optional(),
-      model: z.string().optional(),
-      // Empty for the endpoint's main thread; set for every coding-agent
-      // session, which gets its own thread nested under the endpoint.
-      session: z.string().optional(),
-      // "claude-code", "codex", … — the harness the gateway detected on the
-      // wire (or nothing when the client declared X-Ditto-Session-Id itself).
-      harness: z.string().optional(),
-      // The endpoint's main thread id; present only on session threads.
-      parentThreadId: z.string().optional(),
-      // The inference_sessions row backing this thread (traces live there).
-      sessionId: z.string().optional(),
-    })
-    .optional(),
-})
+export const SessionMetadataSchema = z
+  .object({
+    thought_train_id: z.number().optional(),
+    allowed_tools: z.array(z.string()).optional(),
+    // Connector-backed external threads (chatconnect) carry their origin so the
+    // sidebar can render the service's brand mark instead of the generic external
+    // glyph. Unknown keys are stripped by Zod, so these must be declared to survive.
+    provider: z.string().optional(),
+    connectionId: z.string().optional(),
+    connectionID: z.string().optional(),
+    logoKey: z.string().optional(),
+    connector: z.string().optional(),
+    source: z.string().optional(),
+    chat: z.string().optional(),
+    contactName: z.string().optional(),
+    contactHandle: z.string().optional(),
+    connectorThreadKind: z.string().optional(),
+    latestSenderName: z.string().optional(),
+    // Identity of the conversation on the connector's own side. Two threads can
+    // legitimately carry the same title (a group and a supergroup both named
+    // "Ditto Board"), and an unnamed DM falls back to a literal placeholder, so
+    // these are what let the sidebar tell such rows apart. Zod strips undeclared
+    // keys, so omitting them here would silently drop them from every session.
+    threadKind: z.string().optional(),
+    threadId: z.string().optional(),
+    // Newer agent-backed sessions can identify the account that owns their
+    // resources. Keep both spellings while older backends roll forward; absent
+    // ids deliberately remain absent rather than being inferred from titles.
+    agentId: z.string().optional(),
+    agentUserID: z.string().optional(),
+    // Search cards use the existing session as their stable chat target. Keeping
+    // the marker in backend-owned session metadata lets the Cards surface
+    // rehydrate without inventing a second message or persistence API.
+    searchCard: SearchCardMetadataSchema.optional(),
+    // Inference-endpoint threads (the OpenAI/Anthropic-compatible gateway) carry
+    // their endpoint identity here. This — not the "inference:<slug>" default
+    // title — is what identifies the thread, so renames never break it.
+    kind: z.string().optional(),
+    inference: z
+      .object({
+        endpointId: z.string().optional(),
+        slug: z.string().optional(),
+        model: z.string().optional(),
+        // Empty for the endpoint's main thread; set for every coding-agent
+        // session, which gets its own thread nested under the endpoint.
+        session: z.string().optional(),
+        // "claude-code", "codex", … — the harness the gateway detected on the
+        // wire (or nothing when the client declared X-Ditto-Session-Id itself).
+        harness: z.string().optional(),
+        // The endpoint's main thread id; present only on session threads.
+        parentThreadId: z.string().optional(),
+        // The inference_sessions row backing this thread (traces live there).
+        sessionId: z.string().optional(),
+      })
+      .passthrough()
+      .optional(),
+  })
+  .passthrough()
 
 /** Human label for a coding harness detected by the inference gateway. */
 export function inferenceHarnessLabel(harness: string | undefined): string {
@@ -111,6 +118,16 @@ const SessionBaseSchema = z.object({
   threadKind: ThreadKindSchema.optional(),
   createdAt: z.string().datetime({ offset: true }).or(z.string()),
   updatedAt: z.string().datetime({ offset: true }).or(z.string()),
+  // Compact sidebar metadata. These fields are optional on legacy /sessions
+  // responses but authoritative when returned by /chat-sidebar.
+  lastActivityAt: z
+    .string()
+    .datetime({ offset: true })
+    .or(z.string())
+    .optional(),
+  unread: z.boolean().optional(),
+  unreadMessages: z.number().int().optional(),
+  readToken: z.string().optional(),
 })
 
 /**
