@@ -1410,13 +1410,12 @@ button.v2-connector-attachment-state {
   display: none;
 }
 
+/* Layout only. The base block above already sets the 44px target height, and
+   repeating a smaller one here silently overrode it at equal specificity —
+   invisible to the harness, which only asserts on a coarse-pointer page, but
+   a real regression on a touch device reporting `pointer: fine`. */
 .v2-connector-menu-reactions button {
   flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  min-width: 40px;
-  min-height: 40px;
-  padding: 4px;
   border: none;
   border-radius: 999px;
   background: transparent;

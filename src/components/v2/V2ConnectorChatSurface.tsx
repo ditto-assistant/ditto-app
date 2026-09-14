@@ -806,12 +806,12 @@ const MessageActions: Component<{
       element.style.left = `${clampMenuAxis(point.x, rect.width, viewport.left, viewport.right)}px`
       element.style.top = `${clampMenuAxis(point.y, rect.height, viewport.top, viewport.bottom)}px`
     }
-    // The transcript this menu belongs to, and where it stood when the menu
-    // opened — so a scroll can MOVE the menu instead of closing it.
-    const scroller = document.querySelector<HTMLElement>(
-      ".v2-connector-chat-scroll"
-    )
-    let scrollBase = scroller?.scrollTop ?? 0
+    // Resolved PER EVENT rather than captured once: if the transcript
+    // remounts while a menu is open, a node captured here goes stale,
+    // `event.target === scroller` stops matching, and every scroll falls
+    // through to dismiss — reinstating the open-and-vanish behaviour this was
+    // written to remove.
+    let scrollBase = 0
     let placedAt: { x: number; y: number } | undefined
     queueMicrotask(() => {
       const element = menu
@@ -821,7 +821,9 @@ const MessageActions: Component<{
         (anchor ? { x: anchor.left, y: anchor.bottom } : undefined)
       if (!point || !element?.isConnected) return
       placedAt = point
-      scrollBase = scroller?.scrollTop ?? 0
+      scrollBase =
+        document.querySelector<HTMLElement>(".v2-connector-chat-scroll")
+          ?.scrollTop ?? 0
       place(point)
       // The first TOP-LEVEL menuitem, not the first one in DOM order: the
       // reaction bar now sits above the actions, so `[role="menuitem"]` alone
@@ -853,9 +855,13 @@ const MessageActions: Component<{
       // closing here meant the menu opened and vanished within a frame and
       // the gesture again did nothing — the exact failure the deferred-tap
       // re-anchor was introduced to remove.
-      if (scroller && event.target === scroller && placedAt) {
-        const delta = scroller.scrollTop - scrollBase
-        scrollBase = scroller.scrollTop
+      const scrollTarget = event.target as HTMLElement | null
+      if (
+        scrollTarget?.classList?.contains("v2-connector-chat-scroll") &&
+        placedAt
+      ) {
+        const delta = scrollTarget.scrollTop - scrollBase
+        scrollBase = scrollTarget.scrollTop
         placedAt = { x: placedAt.x, y: placedAt.y - delta }
         place(placedAt)
         return
@@ -1162,7 +1168,11 @@ const MessageActions: Component<{
                   {t(msg("Reply"))}
                 </button>
               </Show>
-              <Show when={connectorMessageHasText(props.message)}>
+              <Show
+                when={
+                  props.contextPoint && connectorMessageHasText(props.message)
+                }
+              >
                 <button
                   type="button"
                   role="menuitem"
@@ -1386,7 +1396,6 @@ const PlatformMessageRow: Component<{
     }
     const allowed = props.actions.reactionOptions().reactions
     const emoji = connectorQuickReactionEmoji({
-      mine: "",
       allowed,
     })
     if (!emoji) {
@@ -1396,7 +1405,12 @@ const PlatformMessageRow: Component<{
       // was already cancelled by the second tap. Open the menu instead: it
       // surfaces the unavailable state honestly.
       noteGesture(`quick-react refused no-emoji allowed=${allowed.length}`)
-      swallowClicksUntil = 0
+      // The shield armed above STAYS armed. This branch opens a menu at the
+      // tap point — under the finger — and the touch's own compatibility
+      // click arrives tens of ms later, which is exactly the mechanism the
+      // shield exists for. Disarming here put a fresh menu under an
+      // unshielded click, and it is reachable on every thread open because
+      // reaction options are empty while the query is pending.
       const fallback = swallowClicksNear ?? rowAnchorPoint()
       if (fallback) openContextAt(fallback)
       return
@@ -1586,7 +1600,16 @@ const PlatformMessageRow: Component<{
         activePointerId = null
         taps.up(gesturePoint(event))
       }}
-      onPointerCancel={() => {
+      onPointerCancel={(event) => {
+        // Guarded like the other three. A second finger that pointerdown
+        // deliberately rejected still delivers its own pointercancel as soon
+        // as the compositor claims the touch for panning, and an unguarded
+        // handler let that kill the PRIMARY finger's gesture — the menu never
+        // opened and nothing said why.
+        if (!isTouchGesture(event)) return
+        if (activePointerId === null || event.pointerId !== activePointerId) {
+          return
+        }
         activePointerId = null
         taps.abort("pointercancel")
       }}

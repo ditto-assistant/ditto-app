@@ -236,13 +236,9 @@ export function connectorGestureTargetIsInteractive(
 export const CONNECTOR_DEFAULT_QUICK_REACTION = "👍"
 
 export function connectorQuickReactionEmoji(opts: {
-  /** The emoji this account already has on the message, "" for none. */
-  mine: string
   /** The reactions this chat permits, from the provider. */
   allowed: readonly { emoji: string }[]
 }): string {
-  // Already reacted: a double tap toggles that reaction off, whatever it was.
-  if (opts.mine) return ""
   const allowed = opts.allowed
   if (allowed.length === 0) return ""
   const preferred = allowed.find(

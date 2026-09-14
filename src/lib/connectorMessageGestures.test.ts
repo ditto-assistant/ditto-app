@@ -217,17 +217,19 @@ describe("quick reaction choice", () => {
   const allowed = [{ emoji: "👍" }, { emoji: "❤️" }, { emoji: "🔥" }]
 
   it("sends 👍 when the chat allows it", () => {
-    expect(connectorQuickReactionEmoji({ mine: "", allowed })).toBe("👍")
+    expect(connectorQuickReactionEmoji({ allowed })).toBe("👍")
   })
 
-  it("toggles off whatever this account already reacted with", () => {
-    expect(connectorQuickReactionEmoji({ mine: "🔥", allowed })).toBe("")
-  })
+  // The former "toggles off whatever this account already reacted with" test
+  // is deliberately gone. It exercised a `mine` branch that no caller could
+  // reach — `quickReact` computes the existing reaction itself, handles the
+  // removal, and returns before calling this helper — so the test would have
+  // stayed green if the real remove path regressed. The removal direction is
+  // covered where it actually lives, in the surface tests.
 
   it("falls back to the first allowed reaction when 👍 is restricted", () => {
     expect(
       connectorQuickReactionEmoji({
-        mine: "",
         allowed: [{ emoji: "🎉" }, { emoji: "😂" }],
       })
     ).toBe("🎉")
@@ -236,6 +238,6 @@ describe("quick reaction choice", () => {
   it("reacts with nothing when the chat allows no reactions", () => {
     // Admins can disable reactions outright (chatReactionsNone). Guessing an
     // emoji here would post something the provider rejects.
-    expect(connectorQuickReactionEmoji({ mine: "", allowed: [] })).toBe("")
+    expect(connectorQuickReactionEmoji({ allowed: [] })).toBe("")
   })
 })

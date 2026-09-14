@@ -4595,8 +4595,19 @@ async function runV2ConnectorTouchGestures(page: Page) {
       )
     }
     // The menu follows its row: it opens at this tap's anchor, shifted by
-    // however far the row travelled while the menu was still pending.
-    const expectedMenuY = tapAnchorY + rowShift
+    // however far the row travelled while the menu was still pending — and
+    // then CLAMPED to the usable viewport, exactly as `place()` does. Without
+    // the clamp this throws against working code whenever the shifted anchor
+    // would put the menu off the bottom of a 390x844 screen.
+    const MENU_EDGE_GAP = 8
+    const maxTop = Math.max(
+      MENU_EDGE_GAP,
+      viewport.height - MENU_EDGE_GAP - menuAfterScroll.height
+    )
+    const expectedMenuY = Math.max(
+      MENU_EDGE_GAP,
+      Math.min(tapAnchorY + rowShift, maxTop)
+    )
     const menuDrift = Math.abs(menuAfterScroll.y - expectedMenuY)
     if (menuDrift > 24) {
       throw new Error(
@@ -4604,7 +4615,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
           ` tapAnchorY=${Math.round(tapAnchorY)}` +
           ` rowTop ${Math.round(rowTopBefore)}->${Math.round(rowTopAfter)}` +
           ` (shift ${Math.round(rowShift)})` +
-          ` expectedMenuY=${Math.round(expectedMenuY)}` +
+          ` expectedMenuY=${Math.round(expectedMenuY)} (clamped at ${Math.round(maxTop)})` +
           ` actualMenuY=${Math.round(menuAfterScroll.y)}` +
           ` — an actual near tapAnchorY means the re-anchor never applied,` +
           ` an actual near expectedMenuY with large drift means this baseline` +
