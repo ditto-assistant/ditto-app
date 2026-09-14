@@ -2076,3 +2076,181 @@ describe("V2ConnectorChatSurface send-completion ownership", () => {
     await waitFor(() => expect(field().value).toBe("ok"))
   })
 })
+
+/**
+ * Telegram's touch grammar on a message bubble.
+ *
+ * tap → the action menu, double tap → the quick reaction, and neither may
+ * interfere with the other, with scrolling, or with the things inside a bubble
+ * that own their own tap. The ordering rules themselves are proven without a
+ * DOM in connectorMessageGestures.test.ts; these are the wiring: that the
+ * surface classifies a real pointer sequence and calls the real reaction path.
+ */
+describe("V2ConnectorChatSurface touch gestures", () => {
+  const touchable = {
+    ...platformMessage,
+    id: "m-touch",
+    messageId: "500",
+    text: "who owns the status page?",
+    isFromSelf: false,
+    editedAt: "",
+    replyToMessageId: "",
+    reactions: [] as Array<Record<string, unknown>>,
+  }
+
+  /**
+   * A pointer event with a real `pointerType`. Constructed rather than sent
+   * through fireEvent because the branch under test is precisely the
+   * touch-vs-mouse one, and a synthesized event without `pointerType` would
+   * take the mouse path and pass for the wrong reason.
+   */
+  const pointer = (
+    target: Element,
+    type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel",
+    init: { x?: number; y?: number; pointerType?: string } = {}
+  ) => {
+    const event = new Event(type, { bubbles: true, cancelable: true })
+    Object.assign(event, {
+      pointerType: init.pointerType ?? "touch",
+      clientX: init.x ?? 40,
+      clientY: init.y ?? 60,
+    })
+    target.dispatchEvent(event)
+  }
+
+  const tap = (target: Element, x = 40, y = 60, pointerType = "touch") => {
+    pointer(target, "pointerdown", { x, y, pointerType })
+    pointer(target, "pointerup", { x, y, pointerType })
+  }
+
+  const rowFor = (messageId: string) =>
+    document.querySelector<HTMLElement>(`[data-message-id="${messageId}"]`)!
+
+  /** Longer than the double-tap window, so a single tap has settled. */
+  const afterDoubleTapWindow = () =>
+    new Promise((resolve) => setTimeout(resolve, 340))
+
+  it("opens the message menu on a tap of the bubble", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+
+    tap(row, 120, 140)
+    // Deliberately not yet: a menu that opened on the first tap would sit
+    // under the second tap of a double tap.
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+
+    await afterDoubleTapWindow()
+    const menu = await screen.findByTestId("message-menu")
+    expect(menu.style.position).toBe("fixed")
+    expect(menu.style.left).toBe("120px")
+    expect(menu.style.top).toBe("140px")
+  })
+
+  it("sends the quick reaction on a double tap, and opens no menu", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+
+    tap(row, 120, 140)
+    tap(row, 122, 141)
+
+    // One request, not two, and the emoji the chat actually allows.
+    expect(mocks.threadReact).toHaveBeenCalledTimes(1)
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "👍")
+
+    // The spurious first-tap menu is the regression this guards: wait past the
+    // window in which it would have appeared.
+    await afterDoubleTapWindow()
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+    expect(mocks.threadReact).toHaveBeenCalledTimes(1)
+  })
+
+  it("takes back a reaction this account already made", async () => {
+    mocks.messages = [
+      {
+        ...touchable,
+        reactions: [{ emoji: "🎉", customEmojiId: "", count: 1, byMe: true }],
+      },
+    ]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+
+    tap(row, 120, 140)
+    tap(row, 121, 140)
+
+    // "" is the remove direction of the same one-reaction-per-message route.
+    expect(mocks.threadReact).toHaveBeenCalledTimes(1)
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
+    await afterDoubleTapWindow()
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+  })
+
+  it("leaves a tapped link to the link", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+    const link = document.createElement("a")
+    link.href = "https://example.com"
+    link.textContent = "Website"
+    row.querySelector(".connector-bubble")!.append(link)
+
+    tap(link, 120, 140)
+
+    await afterDoubleTapWindow()
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+    expect(mocks.threadReact).not.toHaveBeenCalled()
+  })
+
+  it("does not open a menu when the finger is scrolling", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+
+    pointer(row, "pointerdown", { x: 120, y: 300 })
+    pointer(row, "pointermove", { x: 122, y: 210 })
+    pointer(row, "pointerup", { x: 122, y: 210 })
+
+    await afterDoubleTapWindow()
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+    expect(mocks.threadReact).not.toHaveBeenCalled()
+  })
+
+  it("ignores a mouse pointer, so desktop keeps hover and right-click", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+
+    tap(row, 120, 140, "mouse")
+    tap(row, 121, 141, "mouse")
+
+    await afterDoubleTapWindow()
+    expect(screen.queryByTestId("message-menu")).toBeNull()
+    expect(mocks.threadReact).not.toHaveBeenCalled()
+
+    // The mouse path is unchanged: right-click still opens the menu.
+    fireEvent.contextMenu(row, { clientX: 120, clientY: 140 })
+    await Promise.resolve()
+    expect(screen.getByTestId("message-menu")).toBeTruthy()
+  })
+
+  it("offers Copy in the menu a tap opened", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    tap(rowFor("500"), 120, 140)
+    await afterDoubleTapWindow()
+
+    const menu = await screen.findByTestId("message-menu")
+    // Telegram's order: the reaction bar first, then the actions.
+    expect(menu.querySelector(".v2-connector-menu-reactions")).toBeTruthy()
+    expect(menu.querySelector("[data-testid=action-copy]")).toBeTruthy()
+    const buttons = [...menu.querySelectorAll("button")]
+    const firstAction = buttons.findIndex(
+      (button) => button.textContent === "Reply"
+    )
+    const reactionCount = menu.querySelectorAll(
+      ".v2-connector-menu-reactions button"
+    ).length
+    expect(firstAction).toBe(reactionCount)
+  })
+})

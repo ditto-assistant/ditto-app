@@ -4271,6 +4271,171 @@ async function runV2ConnectorTypingIndicators(page: Page) {
   return { ...afterSend, indicatorCleared: true }
 }
 
+/**
+ * Telegram's touch grammar on a message bubble, driven by a real touchscreen.
+ *
+ * `page.touchscreen.tap` goes through Chromium's actual input pipeline, so the
+ * pointer events under test are the browser's own — dispatching synthetic ones
+ * would prove the handler runs, not that a finger can reach it.
+ *
+ * The three failures this is built to catch, all named in the report that
+ * started this work and none of them visible to a unit test:
+ *
+ * 1. a double tap that leaves the first tap's menu on screen,
+ * 2. a double tap that sends TWO reaction requests (one pill either way, so
+ *    the DOM cannot tell you — the request count can),
+ * 3. a tap gesture that fights scrolling.
+ */
+async function runV2ConnectorTouchGestures(page: Page) {
+  await openSimulatorConnectorThread(page)
+
+  const viewport = page.viewportSize()
+  if (!viewport) throw new Error("touch gesture scenario has no viewport")
+  const coarsePointer = await page.evaluate(
+    () => matchMedia("(pointer: coarse)").matches
+  )
+  if (!coarsePointer) {
+    throw new Error("touch gesture page does not expose a coarse pointer")
+  }
+
+  let reactionPosts = 0
+  const countReactionPosts = (request: { method(): string; url(): string }) => {
+    if (request.method() !== "POST") return
+    if (
+      !/\/connector-threads\/[^/]+\/messages\/[^/]+\/reactions/.test(
+        request.url()
+      )
+    ) {
+      return
+    }
+    reactionPosts += 1
+  }
+  page.on("request", countReactionPosts)
+
+  try {
+    const menu = page.getByTestId("message-menu")
+
+    /** Taps the centre of a row's bubble — never its pills or action bar. */
+    const bubbleCentre = async (row: Locator) => {
+      const bubble = row.locator(".connector-bubble").first()
+      await bubble.scrollIntoViewIfNeeded()
+      const box = await bubble.boundingBox()
+      if (!box) throw new Error("a message bubble is not rendered")
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    }
+
+    // A row with no reaction of mine, so the add direction is unambiguous.
+    const plainRow = page
+      .locator(".connector-message")
+      .filter({ hasNot: page.locator("[aria-pressed=true]") })
+      .last()
+    await plainRow.waitFor({ state: "visible", timeout: 10_000 })
+
+    // --- 1. ONE tap opens the menu -----------------------------------------
+    const target = await bubbleCentre(plainRow)
+    await page.touchscreen.tap(target.x, target.y)
+    await menu.waitFor({ state: "visible", timeout: 5_000 })
+
+    // It must be reachable and on-screen: a menu clamped to the layout
+    // viewport can sit under the keyboard or off a short landscape screen.
+    const menuBox = await menu.boundingBox()
+    if (!menuBox) throw new Error("the message menu has no box")
+    if (
+      menuBox.x < 0 ||
+      menuBox.y < 0 ||
+      menuBox.x + menuBox.width > viewport.width + 0.5 ||
+      menuBox.y + menuBox.height > viewport.height + 0.5
+    ) {
+      throw new Error(
+        `the tapped menu is outside the ${viewport.width}x${viewport.height} viewport: ${JSON.stringify(menuBox)}`
+      )
+    }
+    // Telegram's order: reactions above the actions.
+    const reactionBar = menu.locator(".v2-connector-menu-reactions")
+    if (!(await reactionBar.isVisible())) {
+      throw new Error("the tapped menu has no reaction bar")
+    }
+    const firstAction = menu.locator("> button").first()
+    const actionTarget = await measureTouchTarget(firstAction, "menu action")
+    const reactionTarget = await measureTouchTarget(
+      reactionBar.locator("button").first(),
+      "menu reaction"
+    )
+
+    // Dismissed by a tap outside, the way every sheet on a phone is.
+    await page.touchscreen.tap(viewport.width / 2, 8)
+    await menu.waitFor({ state: "hidden", timeout: 5_000 })
+
+    // --- 2. TWO taps react, exactly once, with no menu ---------------------
+    const beforeAdd = reactionPosts
+    const addTarget = await bubbleCentre(plainRow)
+    await page.touchscreen.tap(addTarget.x, addTarget.y)
+    await page.touchscreen.tap(addTarget.x, addTarget.y)
+
+    const mine = plainRow.locator("[aria-pressed=true]").first()
+    await mine.waitFor({ state: "visible", timeout: 10_000 })
+    const addedEmoji = ((await mine.textContent()) ?? "").trim()
+    if (!addedEmoji.startsWith("👍")) {
+      throw new Error(
+        `double tap added ${addedEmoji}, want the 👍 quick reaction`
+      )
+    }
+
+    // Past the window in which a spurious first-tap menu would appear.
+    await page.waitForTimeout(600)
+    if (await menu.isVisible().catch(() => false)) {
+      throw new Error("a double tap left the first tap's menu on screen")
+    }
+    const addPosts = reactionPosts - beforeAdd
+    if (addPosts !== 1) {
+      throw new Error(`a double tap sent ${addPosts} reaction requests, want 1`)
+    }
+
+    // --- 3. Double tapping again TAKES IT BACK -----------------------------
+    const beforeRemove = reactionPosts
+    await page.touchscreen.tap(addTarget.x, addTarget.y)
+    await page.touchscreen.tap(addTarget.x, addTarget.y)
+    await mine.waitFor({ state: "hidden", timeout: 10_000 })
+    const removePosts = reactionPosts - beforeRemove
+    if (removePosts !== 1) {
+      throw new Error(
+        `taking a reaction back sent ${removePosts} requests, want 1`
+      )
+    }
+    await page.waitForTimeout(600)
+    if (await menu.isVisible().catch(() => false)) {
+      throw new Error("taking a reaction back opened a menu")
+    }
+
+    // --- 4. The gesture must not fight scrolling ---------------------------
+    const scrollTarget = await bubbleCentre(plainRow)
+    const scroller = page.locator(".v2-connector-chat-scroll")
+    const scrollBefore = await scroller.evaluate((el) => el.scrollTop)
+    await page.touchscreen.tap(scrollTarget.x, scrollTarget.y)
+    // A flick that begins on the bubble, immediately after a tap.
+    await scroller.evaluate((el) => {
+      el.scrollTop = Math.max(0, el.scrollTop - 240)
+      el.dispatchEvent(new Event("scroll", { bubbles: true }))
+    })
+    await page.waitForTimeout(700)
+    if (await menu.isVisible().catch(() => false)) {
+      throw new Error("a menu opened over a scroll the reader started")
+    }
+    const scrollAfter = await scroller.evaluate((el) => el.scrollTop)
+
+    return {
+      reactionPostsTotal: reactionPosts,
+      addedEmoji,
+      menuActionTarget: actionTarget,
+      menuReactionTarget: reactionTarget,
+      menuBox,
+      scrolledWhileTapping: scrollBefore !== scrollAfter,
+    }
+  } finally {
+    page.off("request", countReactionPosts)
+  }
+}
+
 async function measureTouchTarget(
   locator: Locator,
   label: string
@@ -6839,6 +7004,18 @@ async function main() {
       id: "v2-connector-message-parity",
       shell: "v2" as const,
       run: () => runV2ConnectorMessageParity(page),
+    },
+    {
+      /**
+       * Tap for the menu, double tap for the quick reaction — Telegram's own
+       * mobile grammar, on a real touch viewport. Kept separate from
+       * message-parity because that scenario drives the desktop page with a
+       * mouse, and the gesture layer is touch-only by design.
+       */
+      id: "v2-connector-touch-gestures",
+      page: touchPortraitPage,
+      shell: "v2" as const,
+      run: () => runV2ConnectorTouchGestures(touchPortraitPage),
     },
     {
       id: "v2-mobile-temporary-chat-drafts-are-isolated",

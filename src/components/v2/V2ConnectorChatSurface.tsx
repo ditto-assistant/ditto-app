@@ -123,6 +123,12 @@ import {
   stripDittoPrefix,
 } from "@/lib/connectorChat"
 import { speakerAccent, speakerInitials } from "@/lib/connectorTranscript"
+import {
+  connectorGestureTargetIsInteractive,
+  connectorQuickReactionEmoji,
+  createConnectorTapRecognizer,
+} from "@/lib/connectorMessageGestures"
+import { triggerGestureHaptic } from "@/lib/haptics"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
@@ -180,6 +186,72 @@ const SEND_FOLLOW_MS = 2000
  * of keystrokes into one request.
  */
 const TYPING_PING_INTERVAL_MS = 3500
+
+/** Gap kept between a floating menu and every edge of the usable viewport. */
+const MENU_EDGE_GAP_PX = 8
+
+/** One safe-area inset, in px, or 0 where the value is not resolvable. */
+const safeAreaInset = (property: string): number => {
+  if (typeof document === "undefined") return 0
+  const raw = getComputedStyle(document.documentElement).getPropertyValue(
+    property
+  )
+  const value = Number.parseFloat(raw)
+  return Number.isFinite(value) ? value : 0
+}
+
+/**
+ * The rectangle a floating menu may occupy.
+ *
+ * `visualViewport` rather than `innerHeight`: an open keyboard shrinks the
+ * VISUAL viewport and leaves the layout one alone, so a menu clamped to
+ * `innerHeight` opens behind the keyboard when the composer has focus — which
+ * is exactly when someone reaches for a message they are replying to. The
+ * safe-area insets keep it clear of the notch and the home indicator; they
+ * resolve to 0 wherever the custom properties cannot be read, which is the
+ * pre-existing behaviour rather than a regression.
+ */
+function connectorMenuViewport(): {
+  left: number
+  top: number
+  right: number
+  bottom: number
+} {
+  const visual = typeof window === "undefined" ? null : window.visualViewport
+  const width = visual?.width ?? window.innerWidth
+  const height = visual?.height ?? window.innerHeight
+  const offsetLeft = visual?.offsetLeft ?? 0
+  const offsetTop = visual?.offsetTop ?? 0
+  return {
+    left:
+      offsetLeft + safeAreaInset("--v2-connector-safe-left") + MENU_EDGE_GAP_PX,
+    top:
+      offsetTop + safeAreaInset("--v2-connector-safe-top") + MENU_EDGE_GAP_PX,
+    right:
+      offsetLeft +
+      width -
+      safeAreaInset("--v2-connector-safe-right") -
+      MENU_EDGE_GAP_PX,
+    bottom:
+      offsetTop +
+      height -
+      safeAreaInset("--v2-connector-safe-bottom") -
+      MENU_EDGE_GAP_PX,
+  }
+}
+
+/**
+ * Places one edge of the menu. A menu larger than the space available pins to
+ * the near edge rather than being pushed off the far one.
+ */
+function clampMenuAxis(
+  requested: number,
+  size: number,
+  min: number,
+  max: number
+): number {
+  return Math.max(min, Math.min(requested, Math.max(min, max - size)))
+}
 
 /**
  * The composer mode the user explicitly chose, per session id, for this app
@@ -551,6 +623,7 @@ export const ConnectorAttachmentView: Component<{
 interface MessageRowActions {
   onReply: (message: ConnectorMessage) => void
   onReact: (message: ConnectorMessage, emoji: string) => void
+  onCopy: (message: ConnectorMessage) => void
   onEdit: (message: ConnectorMessage) => void
   onDelete: (message: ConnectorMessage, forEveryone: boolean) => void
   reactionOptions: () => {
@@ -680,8 +753,9 @@ const MessageActions: Component<{
         (anchor ? { x: anchor.left, y: anchor.bottom } : undefined)
       if (!point || !element?.isConnected) return
       const rect = element.getBoundingClientRect()
-      element.style.left = `${Math.max(8, Math.min(point.x, window.innerWidth - rect.width - 8))}px`
-      element.style.top = `${Math.max(8, Math.min(point.y, window.innerHeight - rect.height - 8))}px`
+      const viewport = connectorMenuViewport()
+      element.style.left = `${clampMenuAxis(point.x, rect.width, viewport.left, viewport.right)}px`
+      element.style.top = `${clampMenuAxis(point.y, rect.height, viewport.top, viewport.bottom)}px`
       element.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
     })
     const dismiss = (event: Event): void => {
@@ -935,18 +1009,10 @@ const MessageActions: Component<{
                 }
               }}
             >
-              <Show when={props.contextPoint && allowed().canReply}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    close()
-                    props.actions.onReply(props.message)
-                  }}
-                >
-                  {t(msg("Reply"))}
-                </button>
-              </Show>
+              {/* Telegram puts the reactions ABOVE the action list, as a
+                  separate floating bar. It is the most-used thing in the menu,
+                  and on a phone the top of the menu is nearest the bubble the
+                  user just tapped. */}
               <Show when={props.contextPoint && allowed().canReact}>
                 <div
                   class="v2-connector-menu-reactions"
@@ -963,6 +1029,7 @@ const MessageActions: Component<{
                         })}
                         onClick={() => {
                           close()
+                          triggerGestureHaptic("reaction-added")
                           props.actions.onReact(props.message, choice.emoji)
                         }}
                       >
@@ -973,6 +1040,8 @@ const MessageActions: Component<{
                   <button
                     type="button"
                     role="menuitem"
+                    class="v2-connector-menu-reactions-more"
+                    aria-label={t(msg("More reactions"))}
                     onClick={() => {
                       setMenuOpen(false)
                       props.onCloseContext()
@@ -984,6 +1053,33 @@ const MessageActions: Component<{
                     {t(msg("More"))}
                   </button>
                 </div>
+              </Show>
+              <Show when={props.contextPoint && allowed().canReply}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close()
+                    triggerGestureHaptic("selection")
+                    props.actions.onReply(props.message)
+                  }}
+                >
+                  {t(msg("Reply"))}
+                </button>
+              </Show>
+              <Show when={connectorMessageHasText(props.message)}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    close()
+                    triggerGestureHaptic("selection")
+                    props.actions.onCopy(props.message)
+                  }}
+                  data-testid="action-copy"
+                >
+                  {t(msg("Copy"))}
+                </button>
               </Show>
               <Show when={allowed().canEdit}>
                 <button
@@ -1048,28 +1144,119 @@ const PlatformMessageRow: Component<{
     x: number
     y: number
   }>()
+  /** Brief pop on the bubble after a double-tap reaction, Telegram-style. */
+  const [quickReacted, setQuickReacted] = createSignal(false)
   let row: HTMLDivElement | undefined = undefined
-  const openContext = (event: MouseEvent | KeyboardEvent): void => {
+  let quickReactedTimer: number | undefined
+
+  /** Whether this message can be acted on at all (an in-flight send cannot). */
+  const rowIsActionable = (): boolean => {
     const allowed = connectorMessageActions(item().message)
-    if (!allowed.canReply && !allowed.canReact && !allowed.canDelete) return
+    return allowed.canReply || allowed.canReact || allowed.canDelete
+  }
+
+  /**
+   * A gesture on the bubble BACKGROUND, rather than on something inside it
+   * that owns its own touch — a link, a photo, a reaction pill, the action
+   * bar. Also declines while the user has a selection in this row, so
+   * selecting text to copy is never interrupted by a menu.
+   */
+  const gestureTargetsBubble = (target: EventTarget | null): boolean => {
+    if (!rowIsActionable()) return false
+    if (connectorGestureTargetIsInteractive(target)) return false
     const selection = window.getSelection()
-    if (selection?.toString() && row?.contains(selection.anchorNode)) return
-    // Keep browser link/image and text-editing menus available.
-    if (
-      (event.target as Element).closest(
-        "a, button, input, textarea, [contenteditable=true], [role=button], img, video, audio"
-      )
-    )
-      return
+    if (selection?.toString() && row?.contains(selection.anchorNode)) {
+      return false
+    }
+    return true
+  }
+
+  const openContextAt = (point: { x: number; y: number }): void => {
+    if (!rowIsActionable()) return
+    setContextPoint(point)
+    triggerGestureHaptic("menu-open")
+  }
+
+  const openContext = (event: MouseEvent | KeyboardEvent): void => {
+    if (!rowIsActionable()) return
+    // A long press that the browser turned into `contextmenu` has already
+    // decided; the deferred tap must not open a second menu behind it.
+    taps.abort()
+    if (!gestureTargetsBubble(event.target)) return
     event.preventDefault()
     event.stopPropagation()
     const rect = row!.getBoundingClientRect()
-    setContextPoint(
+    openContextAt(
       event instanceof MouseEvent && (event.clientX || event.clientY)
         ? { x: event.clientX, y: event.clientY }
         : { x: rect.left + 16, y: rect.top + 24 }
     )
   }
+
+  /**
+   * Double tap → the quick reaction, the way Telegram's does.
+   *
+   * Toggle semantics: a message this account has already reacted to has that
+   * reaction TAKEN BACK, so the same gesture undoes itself. Otherwise 👍, or
+   * the chat's first allowed reaction where an admin has restricted the set —
+   * and nothing at all where reactions are switched off, because guessing an
+   * emoji the provider forbids just produces an error toast.
+   *
+   * One call into `thread.react` per gesture: the reaction request, its
+   * optimistic projection and its ordering fence are all the existing
+   * reconciliation path (see connectorReactionReconciliation), untouched.
+   */
+  const quickReact = (): void => {
+    const message = item().message
+    if (!connectorMessageActions(message).canReact) return
+    const mine =
+      connectorVisibleReactions(message.reactions).find(
+        (reaction) => reaction.byMe
+      )?.emoji ?? ""
+    if (mine) {
+      props.actions.onReact(message, "")
+      triggerGestureHaptic("reaction-removed")
+      return
+    }
+    const emoji = connectorQuickReactionEmoji({
+      mine: "",
+      allowed: props.actions.reactionOptions().reactions,
+    })
+    if (!emoji) return
+    props.actions.onReact(message, emoji)
+    triggerGestureHaptic("reaction-added")
+    setQuickReacted(true)
+    window.clearTimeout(quickReactedTimer)
+    quickReactedTimer = window.setTimeout(() => setQuickReacted(false), 600)
+  }
+
+  /**
+   * Touch only. A mouse keeps the hover action bar and the right-click menu it
+   * has always had, so nothing about the desktop surface changes.
+   */
+  const taps = createConnectorTapRecognizer({
+    onMenu: openContextAt,
+    onQuickReaction: quickReact,
+  })
+
+  const isTouchGesture = (event: PointerEvent): boolean =>
+    event.pointerType === "touch" || event.pointerType === "pen"
+
+  /**
+   * The event's own timestamp drives the double-tap window, so the decision
+   * uses when the FINGER landed rather than when the main thread got round to
+   * the handler — a busy transcript must not turn a double tap into two taps.
+   */
+  const gesturePoint = (event: PointerEvent) => ({
+    x: event.clientX,
+    y: event.clientY,
+    at: event.timeStamp || performance.now(),
+  })
+
+  onCleanup(() => {
+    taps.abort()
+    window.clearTimeout(quickReactedTimer)
+  })
   return (
     <div
       class="connector-message"
@@ -1077,12 +1264,30 @@ const PlatformMessageRow: Component<{
         "is-own": item().message.isFromSelf,
         "is-continuation": item().continuation,
         "is-unattributed": !senderName() && !item().message.isFromSelf,
+        "is-quick-reacted": quickReacted(),
       }}
       ref={(element) => {
         row = element
       }}
       tabIndex={0}
       onContextMenu={openContext}
+      onPointerDown={(event) => {
+        if (!isTouchGesture(event)) return
+        if (!gestureTargetsBubble(event.target)) {
+          taps.abort()
+          return
+        }
+        taps.down(gesturePoint(event))
+      }}
+      onPointerMove={(event) => {
+        if (!isTouchGesture(event)) return
+        taps.move(gesturePoint(event))
+      }}
+      onPointerUp={(event) => {
+        if (!isTouchGesture(event)) return
+        taps.up(gesturePoint(event))
+      }}
+      onPointerCancel={() => taps.abort()}
       onKeyDown={(event) => {
         if (
           event.key === "ContextMenu" ||
@@ -2238,9 +2443,20 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (fieldRef) fieldRef.style.height = ""
   }
 
+  const copyMessage = (message: ConnectorMessage): void => {
+    void copyTextToClipboard(message.text).then((copied) => {
+      if (copied) {
+        toast.success(t(msg("Message copied")))
+        return
+      }
+      toast.error(t(msg("Couldn't copy the message")))
+    })
+  }
+
   const messageActions: MessageRowActions = {
     onReply: beginReply,
     onReact: (message, emoji) => thread.react(message.messageId, emoji),
+    onCopy: copyMessage,
     onEdit: beginEdit,
     onDelete: (message, forEveryone) =>
       thread.remove(message.messageId, forEveryone),
