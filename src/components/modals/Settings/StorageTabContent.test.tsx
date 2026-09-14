@@ -102,6 +102,15 @@ vi.mock("@/components/ui/switch", () => ({
   ),
 }))
 
+// An API without the teleport routes: the mirror switch stays hidden.
+vi.mock("@/hooks/useTeleport", () => ({
+  useTeleportTargets: () => ({
+    isSuccess: false,
+    isPending: false,
+    isError: true,
+  }),
+}))
+
 vi.mock("@/hooks/useHippiusStorage", () => ({
   hippiusStorageQueryKey: (uid: string) => ["hippiusStorage", uid],
   useHippiusStorage: () => ({
@@ -148,6 +157,9 @@ describe("StorageTabContent", () => {
   it("can disable the only configured bucket from the bucket list", async () => {
     render(() => <StorageTabContent />)
 
+    expect(
+      screen.queryByLabelText("Teleport mirror for first-test-bucket")
+    ).toBeNull()
     fireEvent.click(screen.getByLabelText("Enable first-test-bucket"))
 
     await waitFor(() =>

@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ContentV2 } from "@/api/getMemories"
@@ -6,6 +12,9 @@ import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
 } from "@/lib/androidModeration"
+
+import * as scriptFormatter from "@/lib/formatCodeModeScript"
+import * as scriptHighlighter from "@/lib/highlightCodeModeScript"
 
 const mockViewArtifact = vi.fn()
 const mockHandleImageClick = vi.fn()
@@ -188,6 +197,58 @@ const openActivity = () => {
 }
 
 describe("MessagePartsRenderer activity grouping", () => {
+  it("keeps every compaction between message parts, including superseded snapshots", () => {
+    const part = (id: string, summary: string): ContentV2 => ({
+      type: "compaction",
+      content: JSON.stringify({
+        id,
+        createdAt: "2026-09-17T20:00:00Z",
+        stage: "fold",
+        turn: 4,
+        foldedMessages: 8,
+        charsBefore: 9000,
+        charsAfter: 1000,
+        summary,
+      }),
+    })
+    const parts: ContentV2[] = [
+      { type: "text", content: "Before the fold" },
+      part("one", "First immutable summary"),
+      { type: "text", content: "Continuing the work" },
+      part("two", "Second immutable summary"),
+      { type: "text", content: "Finished after both" },
+    ]
+    const [liveParts, setLiveParts] = createSignal(parts)
+    const view = render(() => (
+      <MessagePartsRenderer parts={liveParts()} keyPrefix="compaction-test" />
+    ))
+    const markers = screen.getAllByTestId("turn-compaction-part")
+    expect(markers.map((e) => e.getAttribute("data-compaction-id"))).toEqual([
+      "one",
+      "two",
+    ])
+    expect(markers[0]).toHaveTextContent("Superseded")
+    expect(markers[1]).not.toHaveTextContent("Superseded")
+    const buttons = screen.getAllByRole("button", {
+      name: /Working context compacted/,
+    })
+    fireEvent.click(buttons[0])
+    expect(screen.getByText("First immutable summary")).toBeVisible()
+    fireEvent.click(buttons[1])
+    expect(screen.getByText("Second immutable summary")).toBeVisible()
+    expect(screen.getByText("First immutable summary")).toBeVisible()
+    setLiveParts([...parts, { type: "text", content: "New streamed text" }])
+    expect(screen.getByText("First immutable summary")).toBeVisible()
+    expect(screen.getByText("Second immutable summary")).toBeVisible()
+    view.unmount()
+    render(() => (
+      <MessagePartsRenderer
+        parts={JSON.parse(JSON.stringify(parts))}
+        keyPrefix="reloaded"
+      />
+    ))
+    expect(screen.getAllByTestId("turn-compaction-part")).toHaveLength(2)
+  })
   it("renders every Code Mode destructive proposal as its own approval card", () => {
     const parts: ContentV2[] = Array.from({ length: 10 }, (_, index) => ({
       type: "tool_result" as const,
@@ -275,6 +336,13 @@ describe("MessagePartsRenderer activity grouping", () => {
       "2 tools found"
     )
     expect(screen.getByText("“calendar”")).toBeInTheDocument()
+    const toggle = screen.getByRole("button", { name: /2 tools found/ })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(
+      screen.queryByText("Create an event on the connected calendar.")
+    ).not.toBeInTheDocument()
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
     expect(
       screen.getByText(
         "mcp.google_calendar.find_event({ query: string }): object"
@@ -317,6 +385,8 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByTestId("tool-search-results")).toHaveTextContent(
       "0 tools found"
     )
+    expect(screen.queryByText("No matching tools")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: /0 tools found/ }))
     expect(screen.getByText("No matching tools")).toBeInTheDocument()
     expect(screen.getByText("“teleport”")).toBeInTheDocument()
   })
@@ -576,6 +646,83 @@ describe("MessagePartsRenderer activity grouping", () => {
 
     setStreamingArgs(new Map([["call-search", `{"query":"ditto"}`]]))
     expect(screen.getByText(`{"query":"ditto"}`)).toBeInTheDocument()
+  })
+
+  it("keeps one activity disclosure through repeated tool-search rounds", () => {
+    const call = (id: string): ContentV2 => ({
+      type: "tool_call",
+      content: "",
+      toolCall: { id, name: "search_tools", args: '{"query":"calendar"}' },
+    })
+    const result = (id: string): ContentV2 => ({
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id, output: "No tools matched." },
+    })
+    const [parts, setParts] = createSignal<ContentV2[]>([call("search-0")])
+    const [streaming, setStreaming] = createSignal(true)
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts()}
+        keyPrefix="search-rounds"
+        isMessageStreaming={streaming()}
+      />
+    ))
+    const toggle = screen.getByRole("button", { name: /Working/ })
+    const contentId = toggle.getAttribute("aria-controls")!
+    const content = document.getElementById(contentId)!
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    for (let i = 0; i < 3; i++) {
+      setParts((previous) => [...previous, result(`search-${i}`)])
+      expect(screen.getByRole("button", { name: /Working|Worked/ })).toBe(
+        toggle
+      )
+      expect(toggle).toHaveAttribute("aria-expanded", "true")
+      expect(document.getElementById(contentId)).toBe(content)
+      expect(
+        content.querySelector('[aria-label="Tool search results"]')
+      ).not.toBeNull()
+      setParts((previous) => [...previous, call(`search-${i + 1}`)])
+      expect(screen.getByRole("button", { name: /Working/ })).toBe(toggle)
+    }
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    setParts((previous) => [...previous, result("search-3"), call("search-4")])
+    expect(screen.getByRole("button", { name: /Working/ })).toBe(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(document.getElementById(contentId)).toBe(content)
+    setStreaming(false)
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+  })
+
+  it("collapses automatic activity only when the response finishes", () => {
+    const [streaming, setStreaming] = createSignal(true)
+    const [parts, setParts] = createSignal<ContentV2[]>([
+      {
+        type: "reasoning",
+        content: "Looking for the right tool",
+        isStreaming: true,
+      },
+    ])
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts()}
+        keyPrefix="reasoning-rounds"
+        isMessageStreaming={streaming()}
+      />
+    ))
+    const toggle = screen.getByRole("button", { name: /Working/ })
+    setParts([
+      {
+        type: "reasoning",
+        content: "Looking for the right tool",
+        isStreaming: false,
+      },
+    ])
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    setStreaming(false)
+    expect(screen.getByRole("button", { name: /Worked/ })).toBe(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
   })
 
   it.each([
@@ -1573,7 +1720,250 @@ describe("MessagePartsRenderer attachments", () => {
 })
 
 describe("MessagePartsRenderer run_code rendering", () => {
-  it("shows the code with a Code label and a labeled Output/Result/Console", () => {
+  it("keeps completed scripts closed while preparing and cancels a second activation", async () => {
+    const pending: Array<(text: string) => void> = []
+    const format = vi
+      .spyOn(scriptFormatter, "formatCodeModeScript")
+      .mockImplementation(() => new Promise((resolve) => pending.push(resolve)))
+    const highlight = vi.spyOn(scriptHighlighter, "highlightCodeModeScript")
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "ready-gate",
+          name: "run_code",
+          args: JSON.stringify({ code: "return 42;" }),
+        },
+      },
+    ]
+    try {
+      render(() => (
+        <MessagePartsRenderer parts={parts} keyPrefix="ready-gate" />
+      ))
+      openActivity()
+      const toggle = screen
+        .getAllByRole("button", { name: /Ran code/i })
+        .at(-1)!
+      expect(toggle).toHaveAttribute("aria-expanded", "false")
+      fireEvent.click(toggle)
+      expect(toggle).toHaveAttribute("aria-expanded", "false")
+      expect(screen.getByTestId("code-mode-prepare")).toBeInTheDocument()
+      expect(screen.queryByTestId("code-mode-source")).toBeNull()
+      await waitFor(() => expect(pending).toHaveLength(1))
+      fireEvent.click(toggle)
+      expect(screen.queryByTestId("code-mode-prepare")).toBeNull()
+      pending[0]("return 42;")
+      await Promise.resolve()
+      expect(highlight).not.toHaveBeenCalled()
+      expect(toggle).toHaveAttribute("aria-expanded", "false")
+      fireEvent.click(toggle)
+      await waitFor(() => expect(pending).toHaveLength(2))
+      pending[1]("return 42;")
+      await waitFor(() =>
+        expect(toggle).toHaveAttribute("aria-expanded", "true")
+      )
+      expect(
+        screen
+          .getByTestId("code-mode-source")
+          .querySelector('span[class*="--cm-keyword"]')
+      ).not.toBeNull()
+      fireEvent.click(toggle)
+      fireEvent.click(toggle)
+      expect(toggle).toHaveAttribute("aria-expanded", "true")
+      await Promise.resolve()
+      expect(format).toHaveBeenCalledTimes(2)
+    } finally {
+      format.mockRestore()
+      highlight.mockRestore()
+    }
+  })
+
+  it("defaults streams closed, previews the tail, and formats on final arguments before execution completes", async () => {
+    let finish: ((text: string) => void) | undefined
+    const format = vi
+      .spyOn(scriptFormatter, "formatCodeModeScript")
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          })
+      )
+    const highlight = vi.spyOn(scriptHighlighter, "highlightCodeModeScript")
+    const partial = '{"code":"' + "x".repeat(220)
+    const [args, setArgs] = createSignal(new Map([["live-code", partial]]))
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "live-code", name: "run_code", args: "" },
+      },
+    ]
+    try {
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts}
+          keyPrefix="live-code"
+          streamingArgs={args}
+          isMessageStreaming
+        />
+      ))
+      const toggle = screen
+        .getAllByRole("button", { name: /Running code/i })
+        .at(-1)!
+      expect(toggle).toHaveAttribute("aria-expanded", "false")
+      expect(screen.getByTestId("code-mode-stream-preview").textContent).toBe(
+        partial.slice(-160)
+      )
+      expect(screen.queryByTestId("code-mode-source")).toBeNull()
+      expect(format).not.toHaveBeenCalled()
+      fireEvent.click(toggle)
+      expect(toggle).toHaveAttribute("aria-expanded", "true")
+      expect(screen.getByTestId("code-mode-source").textContent).toBe(partial)
+      expect(screen.queryByTestId("code-mode-stream-preview")).toBeNull()
+      const next = partial + "newest"
+      setArgs(new Map([["live-code", next]]))
+      expect(screen.getByTestId("code-mode-source").textContent).toBe(next)
+      expect(format).not.toHaveBeenCalled()
+      setArgs(new Map([["live-code", JSON.stringify({ code: "return 42;" })]]))
+      expect(toggle).toHaveAttribute("aria-expanded", "true")
+      expect(screen.getByTestId("code-mode-source").textContent).toBe(next)
+      expect(screen.getByTestId("code-mode-prepare")).toBeInTheDocument()
+      await waitFor(() => expect(finish).toBeDefined())
+      finish!("return 42;")
+      await waitFor(() =>
+        expect(screen.getByTestId("code-mode-source").textContent).toBe(
+          "return 42;"
+        )
+      )
+      expect(toggle).toHaveAttribute("aria-expanded", "true")
+      expect(highlight).toHaveBeenCalledOnce()
+      expect(screen.queryByTestId("code-mode-prepare")).toBeNull()
+    } finally {
+      format.mockRestore()
+      highlight.mockRestore()
+    }
+  })
+
+  it("keeps a finalized closed stream lazy and handles empty code and invalid envelopes", async () => {
+    const format = vi.spyOn(scriptFormatter, "formatCodeModeScript")
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "edge-code", name: "run_code", args: "" },
+      },
+    ]
+    const [args, setArgs] = createSignal(
+      new Map([["edge-code", '{"code":"partial']])
+    )
+    try {
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts}
+          keyPrefix="edge-code"
+          streamingArgs={args}
+          isMessageStreaming
+        />
+      ))
+      const toggle = screen
+        .getAllByRole("button", { name: /Running code/i })
+        .at(-1)!
+      setArgs(new Map([["edge-code", JSON.stringify({ code: "" })]]))
+      await Promise.resolve()
+      expect(format).not.toHaveBeenCalled()
+      expect(toggle).toHaveAttribute("aria-expanded", "false")
+      fireEvent.click(toggle)
+      await waitFor(() =>
+        expect(screen.getByTestId("code-mode-source").textContent).toBe("")
+      )
+      expect(toggle).toHaveAttribute("aria-expanded", "true")
+      fireEvent.click(toggle)
+      setArgs(new Map([["edge-code", '{"bad":']]))
+      fireEvent.click(toggle)
+      expect(screen.getByTestId("code-mode-source").textContent).toBe('{"bad":')
+      expect(screen.queryByTestId("code-mode-prepare")).toBeNull()
+    } finally {
+      format.mockRestore()
+    }
+  })
+
+  it("does no script work while either disclosure is closed, including later updates", async () => {
+    const format = vi.spyOn(scriptFormatter, "formatCodeModeScript")
+    const highlight = vi.spyOn(scriptHighlighter, "highlightCodeModeScript")
+    const [parts, setParts] = createSignal<ContentV2[]>([
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "lazy-script",
+          name: "run_code",
+          args: JSON.stringify({ code: "return 42;" }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "lazy-script",
+          output: JSON.stringify({ return: 42 }),
+        },
+      },
+    ])
+    try {
+      render(() => (
+        <MessagePartsRenderer parts={parts()} keyPrefix="lazy-script" />
+      ))
+      expect(format).not.toHaveBeenCalled()
+      expect(highlight).not.toHaveBeenCalled()
+      openActivity()
+      expect(format).not.toHaveBeenCalled()
+      const toggle = () =>
+        screen.getAllByRole("button", { name: /Ran code/i }).at(-1)!
+      fireEvent.click(toggle())
+      await waitFor(() => expect(highlight).toHaveBeenCalledTimes(1))
+      expect(format).toHaveBeenCalledTimes(1)
+      fireEvent.click(toggle())
+      setParts((previous) => [
+        {
+          ...previous[0],
+          toolCall: {
+            ...previous[0].toolCall!,
+            args: JSON.stringify({ code: "return 43;" }),
+          },
+        },
+        previous[1],
+      ])
+      await Promise.resolve()
+      expect(format).toHaveBeenCalledTimes(1)
+      expect(highlight).toHaveBeenCalledTimes(1)
+      expect(screen.queryByTestId("code-mode-script")).toBeNull()
+      fireEvent.click(toggle())
+      await waitFor(() => expect(highlight).toHaveBeenCalledTimes(2))
+      // Activity groups retain their children after first opening. Closing the
+      // parent must still stop a previously expanded script from doing work.
+      fireEvent.click(screen.getAllByRole("button", { name: /Ran code/i })[0])
+      setParts((previous) => [
+        {
+          ...previous[0],
+          toolCall: {
+            ...previous[0].toolCall!,
+            args: JSON.stringify({ code: "return 44;" }),
+          },
+        },
+        previous[1],
+      ])
+      await Promise.resolve()
+      expect(format).toHaveBeenCalledTimes(2)
+      expect(highlight).toHaveBeenCalledTimes(2)
+      expect(screen.queryByTestId("code-mode-script")).toBeNull()
+    } finally {
+      format.mockRestore()
+      highlight.mockRestore()
+    }
+  })
+
+  it("shows the code with a Code label and a labeled Output/Result/Console", async () => {
     const parts: ContentV2[] = [
       {
         type: "tool_call",
@@ -1607,10 +1997,26 @@ describe("MessagePartsRenderer run_code rendering", () => {
     fireEvent.click(ranCodeButtons[ranCodeButtons.length - 1])
 
     // The call renders the JS source under a "Code" label (not raw JSON args).
-    expect(screen.getByText("Code")).toBeInTheDocument()
-    expect(screen.getByText(/return 6 \* 7/)).toBeInTheDocument()
+    expect(screen.queryByText("Code")).toBeNull()
+    expect(
+      screen.getByRole("status", { name: "Preparing script" })
+    ).toBeInTheDocument()
+    expect(ranCodeButtons[ranCodeButtons.length - 1]).toHaveAttribute(
+      "aria-expanded",
+      "false"
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId("code-mode-source")).toHaveTextContent(
+        "return 6 * 7;"
+      )
+    )
 
-    // The result (auto-open) distinguishes Output / Result / Console.
+    const outputToggle = screen.getByRole("button", { name: "Output" })
+    expect(outputToggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByText("hello from console")).not.toBeInTheDocument()
+    fireEvent.click(outputToggle)
+    expect(outputToggle).toHaveAttribute("aria-expanded", "true")
+    // Opening the result distinguishes Output / Result / Console.
     expect(screen.getByText("Output")).toBeInTheDocument()
     expect(screen.getByText("Result")).toBeInTheDocument()
     expect(screen.getByText("42")).toBeInTheDocument()
@@ -1707,6 +2113,8 @@ describe("MessagePartsRenderer run_code rendering", () => {
     expect(
       screen.getByRole("button", { name: "Open browser" })
     ).toBeInTheDocument()
+    expect(screen.getAllByText("DittoBench")).toHaveLength(1)
+    fireEvent.click(screen.getByRole("button", { name: "Output" }))
     // Twice: the card names the page, and the envelope below still shows what
     // the script actually returned.
     expect(screen.getAllByText("DittoBench")).toHaveLength(2)
@@ -1742,6 +2150,10 @@ describe("MessagePartsRenderer run_code rendering", () => {
     ))
     openActivity()
 
+    expect(
+      screen.queryByText(/partial log before timeout/)
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Output" }))
     // run_code owns its error rendering, so the console output of a failed run
     // is preserved (the generic error box would have dropped it).
     expect(

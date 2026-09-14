@@ -120,6 +120,7 @@ describe("settingsNavItems", () => {
         "apps",
         "ditto-code",
         "storage",
+        "teleport",
         "mcp",
         "secrets",
         "endpoints",
@@ -155,8 +156,8 @@ describe("settingsNavItems", () => {
       "Advanced",
     ])
     expect(actual).toEqual(expected)
-    expect(items.map((item) => item.id)).toHaveLength(27)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 27)
+    expect(items.map((item) => item.id)).toHaveLength(28)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 28)
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {

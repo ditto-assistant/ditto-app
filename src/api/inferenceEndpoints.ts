@@ -100,6 +100,16 @@ export function isInferenceEndpointActive(endpoint: {
   return (endpoint.status ?? "active") === "active"
 }
 
+/**
+ * Where API-key inference traffic goes when the endpoint list has not loaded
+ * yet: the DNS-only router host, which bypasses Cloudflare's 125s proxy read
+ * timeout. The server's `baseUrl` always wins once it arrives — production
+ * advertises `https://router.heyditto.ai/v1`, a `pr-N` preview its own
+ * `pr-N-api` host. `inference.heyditto.ai` stays served as a compatibility
+ * alias; `api.heyditto.ai` is the app API and MCP, never the inference host.
+ */
+export const INFERENCE_BASE_URL_FALLBACK = "https://router.heyditto.ai/v1"
+
 export const InferenceEndpointsResponseSchema = z.object({
   baseUrl: z.string(),
   endpoints: z.array(InferenceEndpointSchema),
@@ -356,8 +366,8 @@ export const INFERENCE_SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{1,63}$/
 export const INFERENCE_MAX_MEMORY_DEPTH = 25
 export const INFERENCE_DEFAULT_MEMORY_DEPTH = 5
 export const INFERENCE_UNLIMITED = -1
-/** The backend's default model for new endpoints (GPT Luna). */
-export const INFERENCE_DEFAULT_MODEL = "openai/gpt-5.6-luna"
+/** The backend's default model for new endpoints (GPT-6 Luna). */
+export const INFERENCE_DEFAULT_MODEL = "openai/gpt-6-luna"
 export const INFERENCE_MAX_ALIASES = 32
 
 /** Derives a slug from a display name ("Fable · Work" → "fable-work"). */

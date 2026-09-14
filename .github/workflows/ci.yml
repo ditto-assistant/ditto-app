@@ -1,11 +1,13 @@
 name: Continuous Integration
 
+# Depot CI is the automatic validation path. Keep manual rollback available.
 on:
-  pull_request:
-  push:
-    branches:
-      - main
   workflow_dispatch:
+
+# Superseded PR checks can stop safely; main and manual runs stay independent.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Every job here is read-only: each one checks out with
 # `persist-credentials: false` and runs a local tool. Nothing writes to the
@@ -16,10 +18,11 @@ permissions:
 
 jobs:
   changes:
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
     outputs:
       js: ${{ steps.changed.outputs.js }}
+      browser: ${{ steps.changed.outputs.browser }}
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -42,21 +45,19 @@ jobs:
             head="${{ github.sha }}"
           else
             echo "js=true" >> "$GITHUB_OUTPUT"
+            echo "browser=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           if [[ -z "$base" || "$base" =~ ^0+$ ]]; then
             echo "js=true" >> "$GITHUB_OUTPUT"
+            echo "browser=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           changed_files="$(git diff --name-only "$base" "$head")"
 
-          if grep -Eq '^(src/|public/|scripts/|tests?/|__tests__/|index\.html|package\.json|bun\.lock|bun\.lockb|faircopy\.config\.ts|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|vitest\.config\.[cm]?[jt]s|oxlint\.json|\.oxlintrc|\.github/workflows/ci\.yml)' <<< "$changed_files"; then
-            echo "js=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "js=false" >> "$GITHUB_OUTPUT"
-          fi
+          printf '%s\n' "$changed_files" | bash scripts/ci/app-change-scope.sh >> "$GITHUB_OUTPUT"
 
   lint:
     needs: changes
@@ -85,7 +86,7 @@ jobs:
   knip:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
 
     steps:
       - name: Checkout
@@ -111,7 +112,7 @@ jobs:
   faircopy:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
 
     steps:
       - name: Checkout
@@ -163,7 +164,7 @@ jobs:
   capabilities:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
 
     steps:
       - name: Checkout
@@ -231,7 +232,7 @@ jobs:
 
   simulator-scroll:
     needs: changes
-    if: ${{ needs.changes.outputs.js == 'true' }}
+    if: ${{ needs.changes.outputs.browser == 'true' }}
     # Runs directly on the self-hosted runners (no container). Chromium and its
     # system libs are provisioned once on the host (`playwright install-deps` +
     # `playwright install chromium`); the browsers live in the shared, persistent
@@ -284,7 +285,7 @@ jobs:
   # both jobs reuse the shared host-level Playwright browser cache.
   simulator-stability:
     needs: changes
-    if: ${{ needs.changes.outputs.js == 'true' }}
+    if: ${{ needs.changes.outputs.browser == 'true' }}
     # Same host setup as simulator-scroll: Chromium + system libs are
     # provisioned once on the self-hosted runners and shared via the
     # persistent PLAYWRIGHT_BROWSERS_PATH below.
@@ -315,6 +316,16 @@ jobs:
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
 
+      # Vite's optimizer cache is already isolated from ordinary local dev.
+      # Restore it only for the real development-server matrix entry, keyed by
+      # every input that can change dependency pre-bundling.
+      - name: Restore Vite development optimizer cache
+        if: ${{ matrix.simulator_mode == 'development' }}
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: node_modules/.vite-simulator
+          key: simulator-vite-optimizer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'package.json', 'vite.config.ts', 'tsconfig.json') }}
+
       # Idempotent: no-op when the host already has the matching browser cached.
       - name: Ensure Chromium is installed
         run: bunx playwright install chromium
@@ -332,8 +343,8 @@ jobs:
 
   ui-stability-contracts:
     needs: changes
-    if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
+    if: ${{ needs.changes.outputs.browser == 'true' }}
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
@@ -372,7 +383,8 @@ jobs:
         simulator-stability,
         ui-stability-contracts,
       ]
-    if: always()
+    # Still evaluate failures/skips, but never enqueue a gate for a cancelled run.
+    if: ${{ !cancelled() }}
     runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
     steps:
       - name: Checkout exact tested revision
@@ -387,6 +399,7 @@ jobs:
       - name: Fail closed when app validation was skipped, cancelled, or failed
         env:
           APP_CHANGED: ${{ needs.changes.outputs.js }}
+          BROWSER_CHANGED: ${{ needs.changes.outputs.browser }}
           CHANGES: ${{ needs.changes.result }}
           LINT: ${{ needs.lint.result }}
           KNIP: ${{ needs.knip.result }}

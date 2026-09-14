@@ -305,8 +305,11 @@ export default function OAuthConsent() {
   }
 
   return (
-    <div class="flex items-center justify-center min-h-[80vh] px-4">
-      <Card class="w-full max-w-md">
+    <main
+      class="flex h-dvh w-full flex-col overflow-y-auto overscroll-contain px-4 py-4 sm:py-8"
+      data-testid="oauth-consent-scroll"
+    >
+      <Card class="m-auto w-full max-w-md">
         <CardHeader class="text-center">
           <div class="flex justify-center mb-4">
             <Show
@@ -379,7 +382,11 @@ export default function OAuthConsent() {
                   <Show when={consentState() === "error"}>
                     <p class="text-sm text-destructive">{errorMessage()}</p>
                   </Show>
-                  <Show when={consentScopes(scope()).length > 0}>
+                  <Show
+                    when={
+                      profile() !== null && consentScopes(scope()).length > 0
+                    }
+                  >
                     <ul
                       class="space-y-2 rounded-lg border border-border p-3 text-sm"
                       aria-label={t(msg("Requested permissions"))}
@@ -401,7 +408,7 @@ export default function OAuthConsent() {
                       </For>
                     </ul>
                   </Show>
-                  <Show when={requestsSpending(scope())}>
+                  <Show when={profile() !== null && requestsSpending(scope())}>
                     <fieldset
                       class="space-y-3 rounded-lg border border-primary/40 bg-primary/5 p-4"
                       disabled={consentState() === "authorizing"}
@@ -543,6 +550,6 @@ export default function OAuthConsent() {
           </Show>
         </CardContent>
       </Card>
-    </div>
+    </main>
   )
 }

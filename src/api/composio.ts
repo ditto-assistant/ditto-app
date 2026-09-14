@@ -260,3 +260,21 @@ export function denyComposioActionProposal(
     { method: "POST", body: {} }
   )
 }
+
+export const ComposioConnectionCompletionSchema = z.object({
+  connectedAccountId: z.string(),
+  status: z.enum(["pending", "active", "finished"]),
+  reused: z.boolean(),
+})
+
+export function completeComposioConnection(
+  userId: string,
+  slug: string,
+  connectionId: string
+) {
+  return fetchDittoAPI(
+    `${appBase(userId, slug)}/connections/${encodeURIComponent(connectionId)}/complete`,
+    ComposioConnectionCompletionSchema,
+    { method: "POST" }
+  )
+}

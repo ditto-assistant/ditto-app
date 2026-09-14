@@ -542,12 +542,19 @@ export function chatEventInvalidations(
   if (!eventTargetsScope(event, scope)) return []
 
   if (event.type === "sync.required") {
-    if (scope.hasActivePendingMessage) return []
+    // Preserve a truly live local/remote turn: a mid-stream refetch can expose
+    // the just-persisted pair under its durable id while the synthetic slot is
+    // still present. Durably completed recovery slots report `false` here, so
+    // sync.required remains able to repair the stranded-turn case.
     return [
       // Active conversation feed — must match conversationKeys.list exactly.
-      ["conversations", scope.selfUid, scope.kgID, scope.sessionId],
+      // Suppress only this key while its synthetic pair is genuinely live.
+      ...(scope.hasActivePendingMessage
+        ? []
+        : [["conversations", scope.selfUid, scope.kgID, scope.sessionId]]),
       // Sessions list for the active graph (prefix-matches ["sessions", kgID,
-      // uid] — useDittoQuery appends the uid segment).
+      // uid] — useDittoQuery appends the uid segment). This cache is independent
+      // of the optimistic feed row and remains safe to repair mid-stream.
       ["sessions", scope.kgID],
     ]
   }
@@ -613,6 +620,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "stream.start",
   "chat.content",
   "chat.usage",
+  "chat.compaction",
   "seed.memories",
   "reasoning.content",
   "reasoning.complete",
@@ -692,6 +700,7 @@ export type StreamEventPlan =
         | "image-completed"
         | "artifact-present"
         | "prompt-moderation"
+        | "compaction"
       data: unknown
     } & StreamIdentityPlan)
   | ({
@@ -922,23 +931,25 @@ export function planStreamEvent(
       : { kind: "ignore" }
   }
   const dataPhase =
-    event.type === "seed.memories"
-      ? "seed-memories"
-      : event.type === "tool.call.progress"
-        ? "tool-call-progress"
-        : event.type === "tool.call.completed"
-          ? "tool-call-completed"
-          : event.type === "tool.result"
-            ? "tool-result"
-            : event.type === "image.partial"
-              ? "image-partial"
-              : event.type === "image.completed"
-                ? "image-completed"
-                : event.type === "artifact.present"
-                  ? "artifact-present"
-                  : event.type === "prompt.moderation"
-                    ? "prompt-moderation"
-                    : null
+    event.type === "chat.compaction"
+      ? "compaction"
+      : event.type === "seed.memories"
+        ? "seed-memories"
+        : event.type === "tool.call.progress"
+          ? "tool-call-progress"
+          : event.type === "tool.call.completed"
+            ? "tool-call-completed"
+            : event.type === "tool.result"
+              ? "tool-result"
+              : event.type === "image.partial"
+                ? "image-partial"
+                : event.type === "image.completed"
+                  ? "image-completed"
+                  : event.type === "artifact.present"
+                    ? "artifact-present"
+                    : event.type === "prompt.moderation"
+                      ? "prompt-moderation"
+                      : null
   if (dataPhase) {
     return {
       kind: "stream",

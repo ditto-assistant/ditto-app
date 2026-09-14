@@ -517,7 +517,7 @@ describe("V2SidebarContext", () => {
     ).toEqual([
       "Personalization3",
       "Account7",
-      "Connections7",
+      "Connections8",
       "Notifications1",
       "Privacy & Data2",
       "Plans & Usage1",
@@ -554,7 +554,7 @@ describe("V2SidebarContext", () => {
     ).toEqual([
       "Personalization3",
       "Account7",
-      "Connections7",
+      "Connections8",
       "Notifications1",
       "Privacy & Data2",
       "Plans & Usage1",

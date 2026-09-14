@@ -34,6 +34,12 @@ const PRE_XHIGH_LEVELS: readonly ModelReasoningEffort[] = [
   "medium",
   "high",
 ]
+const GPT6_LUNA_LEVELS: readonly ModelReasoningEffort[] = [
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+]
 
 /**
  * Returns only the reasoning levels accepted by the model's active routing
@@ -100,8 +106,9 @@ function reasoningEffortsForModel(
     if (efforts.length > 0) return efforts
   }
 
-  // Direct OpenAI supports both o-series and GPT-5 reasoning. GPT-5.2 and
-  // later add xhigh, while GPT Pro remains fixed at high.
+  // Direct OpenAI supports both o-series and GPT reasoning. GPT-5.2 and later
+  // add xhigh, GPT-6 Luna accepts low through max (normalized here to xhigh),
+  // and GPT Pro remains fixed at high.
   if (catalogProvider === "openai") {
     const efforts = openAIReasoningEfforts(identity)
     if (efforts.length > 0) return efforts
@@ -156,6 +163,7 @@ function openAIReasoningEfforts(
 ): readonly ModelReasoningEffort[] {
   const modelId = identity.split(" ")[0].replace(/^openai\//, "")
   if (/^o[134](?:-|$)/.test(modelId)) return STANDARD_LEVELS
+  if (/^gpt-6-luna(?:-|$)/.test(modelId)) return GPT6_LUNA_LEVELS
   if (!/^gpt-5(?:\.|-|$)/.test(modelId)) return []
   if (/(?:^|-)pro(?:-|$)/.test(modelId)) return ["high"]
   if (/^gpt-5\.1-codex-max(?:-|$)/.test(modelId)) return FULL_LEVELS

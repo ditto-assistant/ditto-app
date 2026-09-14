@@ -20,7 +20,13 @@ export type DevAPIBaseOption = {
 
 // Named compatibility staging lanes on prod-2 (staging-1..N). PR previews
 // (pr-N-api.heyditto.ai) are dynamic and never enumerated here.
-export const STAGING_LANE_COUNT = 16
+//
+// One lane remains. staging-2..16 were decommissioned in favour of
+// spawn-and-die pr-N/be-N previews, and their DNS records are gone, so
+// enumerating them here would only offer dead hosts in the Dev tab and accept
+// `?apiBase=staging-api-7` overrides that cannot resolve. Reach a preview
+// backend through its own `pr-N`/`be-N` hostname instead.
+export const STAGING_LANE_COUNT = 1
 // Ephemeral previews on prod-2: `pr-N` is provisioned for frontend PR N and
 // compiled into that PR's Firebase preview; `be-N` is provisioned for backend
 // PR N alone and `br-N` for Backroom PR N, both reached from the staging

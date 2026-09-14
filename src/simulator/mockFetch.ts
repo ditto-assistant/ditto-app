@@ -43,7 +43,7 @@ const simulatorProfileUploadResponse = () => ({
   planTier: 2,
   preferences: {
     preferredModels: {
-      mainModel: "openai/gpt-5.6-luna",
+      mainModel: "openai/gpt-6-luna",
       programmerModel: "gpt-5.4-mini",
       imageModel: "gpt-image-1",
       imageModelSize: "1024x1024",

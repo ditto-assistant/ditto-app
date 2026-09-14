@@ -49,6 +49,7 @@ vi.mock("lucide-solid", () => {
     Network: Icon,
     Palette: Icon,
     Plug: Icon,
+    Rocket: Icon,
     Server: Icon,
     Skull: Icon,
     SlidersHorizontal: Icon,
