@@ -1,0 +1,180 @@
+/// <reference lib="dom" />
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import TemplateOnboarding from "./TemplateOnboarding"
+
+const mocks = vi.hoisted(() => ({
+  params: { journey: "journey-1", template: undefined as string | undefined },
+  uid: "user-a",
+  navigate: vi.fn(),
+  setParams: vi.fn(),
+  create: vi.fn(),
+  patch: vi.fn(),
+  resolve: vi.fn(),
+  activate: vi.fn(),
+  refetch: vi.fn(),
+  journey: {} as Record<string, unknown>,
+  agents: [] as Array<Record<string, unknown>>,
+}))
+
+const mutation = (mutate: ReturnType<typeof vi.fn>) => ({
+  mutate,
+  isPending: false,
+})
+
+vi.mock("@solidjs/router", () => ({
+  useSearchParams: () => [mocks.params, mocks.setParams],
+  useNavigate: () => mocks.navigate,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
+}))
+vi.mock("@/lib/useDittoQuery", () => ({
+  useDittoQuery: () => ({
+    dataUpdatedAt: 1,
+    isSuccess: true,
+    isError: false,
+    isPending: false,
+    isLoading: false,
+    data: {
+      id: "google-docs-notion",
+      version: 1,
+      name: "Google Docs to Notion",
+      description: "Move selected documents into Notion.",
+      agentName: "Docs agent",
+      instructions: "Confirm before writing.",
+      requirements: [],
+      firstPrompt: "Choose a source.",
+    },
+    refetch: mocks.refetch,
+  }),
+}))
+vi.mock("@/hooks/useOnboarding", () => ({
+  useOnboardingJourney: () => mocks.journey,
+  useOnboardingMutations: () => ({
+    create: mutation(mocks.create),
+    patch: mutation(mocks.patch),
+    resolve: mutation(mocks.resolve),
+    activate: mutation(mocks.activate),
+  }),
+}))
+vi.mock("@/hooks/useComposioApps", () => ({
+  useConnectComposioApp: () => mutation(vi.fn()),
+}))
+vi.mock("@/hooks/useChatAgents", () => ({
+  useChatAgents: () => ({
+    dataUpdatedAt: 1,
+    isSuccess: true,
+    data: { agents: mocks.agents },
+  }),
+}))
+
+const account = (id: string, label: string) => ({ id, label, status: "ACTIVE" })
+const requirement = (
+  id: "google-docs" | "notion",
+  accounts = [account(`${id}-1`, `${id} account`)]
+) => ({
+  id,
+  label: id === "google-docs" ? "Google Docs" : "Notion",
+  kind: "app_connection",
+  provider: "composio",
+  toolkitSlug: id === "google-docs" ? "googledocs" : "notion",
+  required: true,
+  status: "unresolved",
+  accounts,
+})
+const journey = (
+  stage: "setting_up" | "ready" | "completed" = "setting_up"
+) => ({
+  dataUpdatedAt: 1,
+  isSuccess: true,
+  isPending: false,
+  isError: false,
+  data: {
+    id: "journey-1",
+    revision: 3,
+    stage,
+    dismissed: false,
+    agentId: "agent-1",
+    requirements: [requirement("google-docs"), requirement("notion")],
+  },
+  refetch: mocks.refetch,
+})
+
+describe("TemplateOnboarding", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.uid = "user-a"
+    mocks.params.journey = "journey-1"
+    mocks.params.template = undefined
+    mocks.journey = journey()
+    mocks.agents = []
+  })
+  afterEach(() => cleanup())
+
+  it.each(["pending", "error"])(
+    "does not offer duplicate creation while an existing journey is %s",
+    (state) => {
+      mocks.journey = {
+        dataUpdatedAt: 0,
+        isSuccess: false,
+        isPending: state === "pending",
+        isError: state === "error",
+        refetch: mocks.refetch,
+      }
+      render(() => <TemplateOnboarding />)
+      expect(
+        screen.queryByRole("button", { name: /Create agent/ })
+      ).not.toBeInTheDocument()
+      if (state === "pending")
+        expect(
+          screen.getByText("Loading your saved setup…")
+        ).toBeInTheDocument()
+      else expect(screen.getByRole("alert")).toBeInTheDocument()
+    }
+  )
+
+  it("opens a completed agent through its real main thread", () => {
+    mocks.journey = journey("completed")
+    mocks.agents = [{ id: "agent-1", mainThreadId: "thread-9" }]
+    render(() => <TemplateOnboarding />)
+    fireEvent.click(screen.getByRole("button", { name: /Open agent/ }))
+    expect(mocks.navigate).toHaveBeenCalledWith("/chat/thread-9")
+  })
+
+  it("resolves the account explicitly selected for a requirement", () => {
+    render(() => <TemplateOnboarding />)
+    fireEvent.change(screen.getByLabelText("Choose Google Docs account"), {
+      target: { value: "google-docs-1" },
+    })
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Use this account" })[0]
+    )
+    expect(mocks.resolve).toHaveBeenCalledWith(
+      {
+        journeyId: "journey-1",
+        slot: "google-docs",
+        revision: 3,
+        connectionId: "google-docs-1",
+      },
+      expect.any(Object)
+    )
+  })
+
+  it("masks the prior account journey while the switched identity loads", () => {
+    mocks.uid = "user-b"
+    mocks.journey = {
+      dataUpdatedAt: 0,
+      isSuccess: false,
+      isPending: true,
+      isError: false,
+      refetch: mocks.refetch,
+    }
+    render(() => <TemplateOnboarding />)
+    expect(screen.queryByText("Docs agent")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /Create agent/ })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText("Loading your saved setup…")).toBeInTheDocument()
+  })
+})
