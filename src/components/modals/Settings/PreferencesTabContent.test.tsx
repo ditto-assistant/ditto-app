@@ -9,6 +9,10 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import PreferencesTabContent from "./PreferencesTabContent"
 
+vi.mock("./InstructionExtensionsSection", () => ({
+  default: () => <div data-testid="instruction-settings-placeholder" />,
+}))
+
 const mocks = vi.hoisted(() => ({
   locale: "en",
   reducedMotion: false,

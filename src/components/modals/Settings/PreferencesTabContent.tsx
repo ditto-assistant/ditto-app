@@ -1,3 +1,4 @@
+import InstructionExtensionsSection from "./InstructionExtensionsSection"
 import {
   ArrowRight,
   Check,
@@ -603,6 +604,7 @@ const PreferencesTabContent: Component<{
       </header>
 
       <AppearancePreview />
+      <InstructionExtensionsSection />
 
       <div class="v2-interface-settings-list">
         <SettingsGroup title={t(msg("Theme"))}>

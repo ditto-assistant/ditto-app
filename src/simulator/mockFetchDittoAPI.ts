@@ -5,7 +5,7 @@
 
 import { handleMockChatSidebar } from "./mockChatSidebar"
 import { handleRestViaScenarioSim } from "./scenarioSim"
-
+import type { InstructionView } from "@/api/instructionExtensions"
 import { z, ZodType } from "zod"
 import { Result } from "@/types/common"
 import {
@@ -57,6 +57,8 @@ export interface FetchDittoAPIOptions {
   headers?: Record<string, string>
   signal?: AbortSignal
 }
+
+const instructionViews = new Map<string, InstructionView>()
 
 type SimulatorArtifact = {
   id: string
@@ -4344,6 +4346,55 @@ const handleSimulatorRequest = (
   }
   if (method === "GET" && /^\/api\/v5\/agents\/[^/]+\/threads$/.test(path)) {
     return { handled: true, status: 200, body: { threadIds: ["main"] } }
+  }
+
+  const instructionMatch = path.match(
+    /^\/api\/v5\/(?:chat-agents\/([^/]+)\/)?instruction-extensions(?:\?.*)?$/
+  )
+  if (instructionMatch) {
+    const agentId = instructionMatch[1]
+      ? decodeURIComponent(instructionMatch[1])
+      : ""
+    let view =
+      instructionViews.get(agentId) ??
+      ({
+        scope: { userId: SIMULATOR_USER_ID, agentId },
+        revision: 1,
+        eligible: true,
+        status: "pending",
+        nextSyncAt: simulatorTimestamp,
+        effective: [],
+        effectivePrompt: "",
+        settings: {
+          enabled: true,
+          syncEnabled: true,
+          cadence: "weekly",
+          extensions: [],
+        },
+      } as InstructionView)
+    if (method === "PUT") {
+      const body = options.body as {
+        revision: number
+        settings: InstructionView["settings"]
+      }
+      if (body.revision !== view.revision)
+        return {
+          handled: true,
+          status: 409,
+          body: { message: "instructions changed; reload before saving" },
+        }
+      view = {
+        ...view,
+        revision: view.revision + 1,
+        settings: structuredClone(body.settings),
+      }
+      view.effective = view.settings.enabled
+        ? view.settings.extensions.filter((e) => e.enabled)
+        : []
+      view.effectivePrompt = view.effective.map((e) => e.text).join("\n")
+      instructionViews.set(agentId, view)
+    }
+    return { handled: true, status: 200, body: view }
   }
 
   // First-class agents (sidebar folders, connections).
