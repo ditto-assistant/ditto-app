@@ -797,6 +797,22 @@ const MessageActions: Component<{
   createEffect(() => {
     if (!props.contextPoint && !menuOpen() && !pickerOpen()) return
     const requestedPoint = props.contextPoint
+    /** Places the menu at a point, clamped to the usable viewport. */
+    const place = (point: { x: number; y: number }): void => {
+      const element = menu
+      if (!element?.isConnected) return
+      const rect = element.getBoundingClientRect()
+      const viewport = connectorMenuViewport()
+      element.style.left = `${clampMenuAxis(point.x, rect.width, viewport.left, viewport.right)}px`
+      element.style.top = `${clampMenuAxis(point.y, rect.height, viewport.top, viewport.bottom)}px`
+    }
+    // The transcript this menu belongs to, and where it stood when the menu
+    // opened — so a scroll can MOVE the menu instead of closing it.
+    const scroller = document.querySelector<HTMLElement>(
+      ".v2-connector-chat-scroll"
+    )
+    let scrollBase = scroller?.scrollTop ?? 0
+    let placedAt: { x: number; y: number } | undefined
     queueMicrotask(() => {
       const element = menu
       const anchor = moreButton?.getBoundingClientRect()
@@ -804,11 +820,18 @@ const MessageActions: Component<{
         requestedPoint ??
         (anchor ? { x: anchor.left, y: anchor.bottom } : undefined)
       if (!point || !element?.isConnected) return
-      const rect = element.getBoundingClientRect()
-      const viewport = connectorMenuViewport()
-      element.style.left = `${clampMenuAxis(point.x, rect.width, viewport.left, viewport.right)}px`
-      element.style.top = `${clampMenuAxis(point.y, rect.height, viewport.top, viewport.bottom)}px`
-      element.querySelector<HTMLElement>('[role="menuitem"]')?.focus()
+      placedAt = point
+      scrollBase = scroller?.scrollTop ?? 0
+      place(point)
+      // The first TOP-LEVEL menuitem, not the first one in DOM order: the
+      // reaction bar now sits above the actions, so `[role="menuitem"]` alone
+      // focused "React with 👍" and a keyboard user pressing Enter after
+      // ContextMenu/Shift+F10 sent a reaction to a live chat instead of
+      // opening Reply.
+      const firstAction =
+        element.querySelector<HTMLElement>(':scope > [role="menuitem"]') ??
+        element.querySelector<HTMLElement>('[role="menuitem"]')
+      firstAction?.focus()
     })
     const dismiss = (event: Event): void => {
       if (
@@ -819,12 +842,32 @@ const MessageActions: Component<{
         return
       close()
     }
+    const onScroll = (event: Event): void => {
+      if (
+        menu?.contains(event.target as Node) ||
+        picker?.contains(event.target as Node)
+      )
+        return
+      // Re-anchor rather than dismiss when the TRANSCRIPT scrolls. In an
+      // active chat `scrollToBottom()` runs on every inbound message, so
+      // closing here meant the menu opened and vanished within a frame and
+      // the gesture again did nothing — the exact failure the deferred-tap
+      // re-anchor was introduced to remove.
+      if (scroller && event.target === scroller && placedAt) {
+        const delta = scroller.scrollTop - scrollBase
+        scrollBase = scroller.scrollTop
+        placedAt = { x: placedAt.x, y: placedAt.y - delta }
+        place(placedAt)
+        return
+      }
+      dismiss(event)
+    }
     document.addEventListener("pointerdown", dismiss)
-    document.addEventListener("scroll", dismiss, true)
+    document.addEventListener("scroll", onScroll, true)
     window.addEventListener("resize", close)
     onCleanup(() => {
       document.removeEventListener("pointerdown", dismiss)
-      document.removeEventListener("scroll", dismiss, true)
+      document.removeEventListener("scroll", onScroll, true)
       window.removeEventListener("resize", close)
     })
   })
@@ -1323,6 +1366,14 @@ const PlatformMessageRow: Component<{
       noteGesture(`quick-react refused canReact=false id=${message.messageId}`)
       return
     }
+    // Armed for BOTH directions, before either branch. Removing a reaction
+    // collapses the pill row synchronously under the finger, so everything
+    // above shifts and the touch's own compatibility click lands on whatever
+    // moved into that spot — a neighbouring reaction gets toggled on, or a
+    // link in the bubble navigates. That is the same mechanism this shield
+    // was added for in the add direction; arming it only there left the
+    // remove direction wide open.
+    swallowClicksUntil = Date.now() + QUICK_REACTION_CLICK_SHIELD_MS
     const mine =
       connectorVisibleReactions(message.reactions).find(
         (reaction) => reaction.byMe
@@ -1339,18 +1390,29 @@ const PlatformMessageRow: Component<{
       allowed,
     })
     if (!emoji) {
+      // The allow-list is empty while the reaction-options query is pending,
+      // and after it errors. Returning here gave the user NOTHING — no
+      // reaction, no menu, no message — because the first tap's deferred menu
+      // was already cancelled by the second tap. Open the menu instead: it
+      // surfaces the unavailable state honestly.
       noteGesture(`quick-react refused no-emoji allowed=${allowed.length}`)
+      swallowClicksUntil = 0
+      const fallback = swallowClicksNear ?? rowAnchorPoint()
+      if (fallback) openContextAt(fallback)
       return
     }
     noteGesture(`quick-react add ${emoji}`)
-    // Before the reaction, not after: the pill renders synchronously and the
-    // compatibility click is already on its way.
-    swallowClicksUntil = Date.now() + QUICK_REACTION_CLICK_SHIELD_MS
     props.actions.onReact(message, emoji)
     triggerGestureHaptic("reaction-added")
     setQuickReacted(true)
     window.clearTimeout(quickReactedTimer)
     quickReactedTimer = window.setTimeout(() => setQuickReacted(false), 600)
+  }
+
+  /** Where to put a menu when there is no tap point to anchor it to. */
+  const rowAnchorPoint = (): { x: number; y: number } | undefined => {
+    const rect = row?.getBoundingClientRect()
+    return rect ? { x: rect.left + 16, y: rect.top + 24 } : undefined
   }
 
   /**

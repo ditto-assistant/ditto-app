@@ -1244,11 +1244,25 @@ describe("V2ConnectorChatSurface message actions", () => {
     fireEvent.keyDown(row, { key: "F10", shiftKey: true })
     await Promise.resolve()
     let menu = screen.getByTestId("message-menu")
-    const buttons = menu.querySelectorAll("button")
-    expect(document.activeElement).toBe(buttons[0])
-    fireEvent.keyDown(buttons[0], { key: "ArrowDown" })
-    expect(document.activeElement).toBe(buttons[1])
-    fireEvent.keyDown(buttons[1], { key: "Escape" })
+    const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    // Focus lands on the first ACTION, not the first item in DOM order. The
+    // reaction bar now sits above the actions, so `buttons[0]` is "React with
+    // 👍" — and Enter straight after ContextMenu/Shift+F10 would have sent a
+    // reaction to a live chat instead of opening Reply. Named explicitly here
+    // rather than left as a DOM-order coincidence.
+    const firstAction = menu.querySelector<HTMLElement>(
+      ':scope > [role="menuitem"]'
+    )!
+    expect(document.activeElement).toBe(firstAction)
+    expect(firstAction.textContent).toBe("Reply")
+    // Roving focus still walks the whole flat menuitem list, so the next stop
+    // is derived rather than hardcoded.
+    const startIndex = items.indexOf(firstAction)
+    expect(startIndex).toBeGreaterThan(-1)
+    fireEvent.keyDown(firstAction, { key: "ArrowDown" })
+    const nextItem = items[startIndex + 1]
+    expect(document.activeElement).toBe(nextItem)
+    fireEvent.keyDown(nextItem, { key: "Escape" })
     expect(screen.queryByTestId("message-menu")).toBeNull()
     expect(document.activeElement).toBe(row)
     fireEvent.keyDown(row, { key: "ContextMenu" })
@@ -2330,5 +2344,85 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     // The first finger is still a legitimate single tap.
     expect(screen.getByTestId("message-menu")).toBeTruthy()
     expect(mocks.threadReact).not.toHaveBeenCalled()
+  })
+
+  /**
+   * Taking a reaction BACK must shield the compatibility click too.
+   *
+   * Removing collapses the pill row synchronously under the finger, so
+   * everything above shifts and the touch's own click lands on whatever moved
+   * into that spot — a neighbouring reaction toggled on, or a link followed.
+   * The shield was originally armed only on the add path, which left this
+   * direction wide open; the simulator fixture could not see it because its
+   * row carries a single reaction, so nothing lands under the finger.
+   */
+  it("arms the click shield when a double tap takes a reaction back", async () => {
+    mocks.messages = [
+      {
+        ...touchable,
+        reactions: [{ emoji: "🎉", customEmojiId: "", count: 1, byMe: true }],
+      },
+    ]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const row = rowFor("500")
+
+    tap(row, 120, 140)
+    tap(row, 121, 140)
+    expect(mocks.threadReact).toHaveBeenCalledWith("500", "")
+
+    const compatibilityClick = new MouseEvent("click", {
+      bubbles: true,
+      cancelable: true,
+      clientX: 120,
+      clientY: 140,
+    })
+    row.querySelector(".connector-bubble")!.dispatchEvent(compatibilityClick)
+    expect(compatibilityClick.defaultPrevented).toBe(true)
+  })
+
+  /**
+   * The allow-list is empty while the reaction-options query is pending and
+   * after it errors. Bailing there gave the user nothing at all — no
+   * reaction, no menu, no message — because the first tap's deferred menu had
+   * already been cancelled by the second tap.
+   */
+  it("opens the menu when no reaction is allowed, rather than nothing", async () => {
+    const saved = mocks.reactionOptions
+    // Shared hoisted mock: restore it, or every later test inherits an empty
+    // allow-list and fails somewhere unrelated.
+    mocks.reactionOptions = { reactions: [], customAllowed: false }
+    try {
+      mocks.messages = [touchable]
+      render(() => <V2ConnectorChatSurface session={session()} />)
+      const row = rowFor("500")
+
+      tap(row, 120, 140)
+      tap(row, 121, 141)
+
+      expect(mocks.threadReact).not.toHaveBeenCalled()
+      const menu = await screen.findByTestId("message-menu")
+      expect(menu).toBeTruthy()
+    } finally {
+      mocks.reactionOptions = saved
+    }
+  })
+
+  /**
+   * Telegram's order puts the reaction bar above the actions, which moved the
+   * first `[role="menuitem"]` in DOM order onto "React with 👍". A keyboard
+   * user pressing ContextMenu/Shift+F10 and then Enter would have sent a
+   * reaction to a live chat instead of opening Reply.
+   */
+  it("focuses the first action, not the first reaction", async () => {
+    mocks.messages = [touchable]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+
+    tap(rowFor("500"), 120, 140)
+    await afterDoubleTapWindow()
+    await screen.findByTestId("message-menu")
+
+    const focused = document.activeElement as HTMLElement | null
+    expect(focused?.getAttribute("aria-label") ?? "").not.toMatch(/^React with/)
+    expect(focused?.textContent).toBe("Reply")
   })
 })

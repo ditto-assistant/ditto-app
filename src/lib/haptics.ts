@@ -177,6 +177,11 @@ export function triggerGestureHaptic(gesture: HapticGesture): boolean {
   const plugin = nativeHaptics()
   if (plugin && playNativeGesture(plugin, gesture)) return true
   if (typeof navigator === "undefined" || !navigator.vibrate) return false
-  navigator.vibrate(WEB_GESTURE_PATTERN[gesture])
-  return true
+  // `vibrate()` returns false when the request is REFUSED — no motor, or the
+  // sticky-user-activation rule on a page the user has not interacted with
+  // yet. This function is documented as reporting whether anything actually
+  // played, and it exists so a caller can tell "we chose not to buzz" from
+  // "there was nothing to buzz with"; swallowing the refusal made it answer a
+  // confident true on a device that stayed silent.
+  return navigator.vibrate(WEB_GESTURE_PATTERN[gesture]) !== false
 }

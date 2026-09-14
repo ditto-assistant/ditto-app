@@ -4485,6 +4485,21 @@ async function runV2ConnectorTouchGestures(page: Page) {
     } catch {
       const probe = await readProbe()
       const menuOpened = await menu.isVisible().catch(() => false)
+      // Two locator.tap() calls are two CDP round trips, and they must land
+      // inside CONNECTOR_DOUBLE_TAP_MS or the gesture legitimately degrades
+      // into two single taps. On a loaded shared runner that is a TIMING miss,
+      // not a product regression, and it must not be reported as one.
+      const ups = probe.ups
+      const lastGap =
+        ups.length > 1 ? ups[ups.length - 1] - ups[ups.length - 2] : -1
+      if (lastGap > 260) {
+        throw new Error(
+          `RUNNER TIMING: the two taps landed ${lastGap}ms apart, outside the` +
+            ` 260ms double-tap window, so this is a machine-speed miss rather` +
+            ` than a gesture defect (menuOpen=${menuOpened}). Re-run before` +
+            ` treating it as a regression.`
+        )
+      }
       const served = (await reactionCalls()) - beforeAdd
       const servedEmojis = await page.evaluate(
         (session) =>

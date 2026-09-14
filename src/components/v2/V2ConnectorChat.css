@@ -1449,8 +1449,20 @@ button.v2-connector-attachment-state {
   font-size: 14px;
 }
 
+/* The separator Telegram draws between the ordinary actions and the
+   destructive one. The previous rule matched only a destructive button
+   FOLLOWING another destructive button and set a margin nothing had set, so
+   no separator was ever rendered. */
+.v2-connector-message-menu > button + button.is-destructive {
+  margin-top: 5px;
+  padding-top: 13px;
+  border-top: 1px solid var(--border);
+}
+
 .v2-connector-message-menu > button.is-destructive + button.is-destructive {
   margin-top: 0;
+  padding-top: 9px;
+  border-top: none;
 }
 
 /* Everything reachable by thumb on a touch screen. 44px is the platform

@@ -381,6 +381,20 @@ describe("haptics", () => {
       expect(triggerGestureHaptic("selection")).toBe(false)
     })
 
+    /**
+     * `vibrate()` returns false when the request is REFUSED — no motor, or
+     * the sticky-user-activation rule on a page the user has not interacted
+     * with yet. This function is documented as reporting whether anything
+     * actually played, so swallowing that refusal made the very instrument
+     * added to keep haptics claims honest answer a confident true on a device
+     * that stayed silent.
+     */
+    it("reports false when the browser refuses to vibrate", () => {
+      vibrateMock.mockReturnValue(false)
+      expect(triggerGestureHaptic("reaction-added")).toBe(false)
+      expect(vibrateMock).toHaveBeenCalledWith(HapticPattern.Light)
+    })
+
     it("survives a native bridge that throws", () => {
       setCapacitor({
         isNativePlatform: () => true,
