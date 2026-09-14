@@ -1,4 +1,5 @@
-import { createEffect, createMemo, For, onCleanup, Show } from "solid-js"
+import { Key } from "@solid-primitives/keyed"
+import { createEffect, createMemo, onCleanup, Show } from "solid-js"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import {
   companyGraphDepth,
@@ -16,6 +17,7 @@ import {
   useWorkspaceDirectory,
   workspaceLabel,
 } from "@/hooks/useWorkspaceDirectory"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { track } from "@/lib/analytics"
 
 // Prod leaves the main-memory group unlabelled because a command palette gives
@@ -24,7 +26,7 @@ import { track } from "@/lib/analytics"
 const PERSONAL_GROUP_LABEL = "Personal"
 
 function workspaceDetail(graph: AccessibleKnowledgeGraph): string {
-  if (graph.isMain) return "Your personal Space for agents, chats, and memories"
+  if (graph.isMain) return "Your primary memory"
   const parentPath = companyGraphParentPath(graph)
   if (parentPath) return `Inside ${parentPath}`
   return graph.alias.startsWith("@") ? graph.alias : ""
@@ -71,7 +73,11 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
   const activeLabel = createMemo(() => {
     const active = directory.activeWorkspace()
     if (active) return workspaceLabel(active)
-    return directory.isPending() ? "Loading Space…" : "Main Memory"
+    if (directory.isPending()) return "Loading memory…"
+    // Keep the current route identifiable if its directory request fails;
+    // this label does not create a selectable graph or imply access.
+    const alias = activeGraphAlias()
+    return !alias || alias === "main" ? "Main Memory" : alias
   })
 
   const activeIsReadOnly = createMemo(() => {
@@ -119,196 +125,214 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
     directory.selectWorkspace(graph)
   }
 
-  // The selector is always rendered once the directory settles, even with only
-  // main memory: it is how the shell names the graph you are in, and hiding it
-  // makes shared graphs undiscoverable the moment someone shares one.
-  return (
-    <Show
-      when={!directory.isPending()}
-      fallback={
-        <div
-          class={
-            isHeaderDrawer()
-              ? "v2-header-workspace-skeleton"
-              : "v2-workspace-skeleton"
-          }
-          aria-hidden="true"
-        />
-      }
-    >
-      <section
-        ref={contextRef}
-        class="v2-workspace-context"
-        classList={{
-          "is-compact": !!props.compact,
-          "is-icon-only": !!props.iconOnly,
-          "is-header-drawer": isHeaderDrawer(),
-        }}
-        // Deliberately unnamed. A named <section> is a landmark, and this strip
-        // renders twice (header drawer + menu drawer) — two identical "Memory"
-        // landmarks pointing at the same control. The trigger below carries the
-        // full name, so the grouping needs none.
-      >
-        <Show
-          when={isHeaderDrawer()}
-          fallback={
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                class="v2-workspace-trigger"
-                aria-label={`Space: ${activeLabel()}. Activate to switch Spaces.`}
-                title="Switch Space"
-              >
-                <span
-                  class="v2-workspace-trigger-icon"
-                  data-readonly={activeIsReadOnly()}
-                >
-                  <Show keyed when={workspaceIcon(directory.activeWorkspace())}>
-                    {(icon) => <V2Icon name={icon} />}
-                  </Show>
-                </span>
-                <span class="v2-workspace-trigger-label">{activeLabel()}</span>
-                <V2Icon name="down" class="v2-workspace-trigger-caret" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="start"
-                class="v2-workspace-menu v2-floating-menu v2-portal-scope"
-              >
-                <For each={groups()}>
-                  {(group) => (
-                    <div class="v2-workspace-menu-group">
-                      <Show when={group.label}>
-                        <div class="v2-workspace-menu-label">{group.label}</div>
-                      </Show>
-                      <For each={group.items}>
-                        {(graph) => (
-                          <DropdownMenuItem
-                            class="v2-workspace-menu-item"
-                            aria-current={isCurrent(graph) ? "true" : undefined}
-                            // Nested company graphs indent, matching the prod
-                            // switcher's hierarchy.
-                            style={{
-                              "padding-left": `${10 + Math.min(companyGraphDepth(graph), 6) * 14}px`,
-                            }}
-                            onSelect={() => choose(graph)}
-                          >
-                            <V2Icon name={workspaceIcon(graph)} />
-                            <span class="v2-workspace-menu-text">
-                              <span class="v2-workspace-menu-name">
-                                {workspaceLabel(graph)}
-                              </span>
-                              <Show when={workspaceDetail(graph)}>
-                                <small>{workspaceDetail(graph)}</small>
-                              </Show>
-                            </span>
-                            <Show when={!graph.isMain && !graph.canWrite}>
-                              <span class="v2-workspace-menu-badge">
-                                Read-only
-                              </span>
-                            </Show>
-                            <Show when={isCurrent(graph)}>
-                              <V2Icon
-                                name="check"
-                                class="v2-workspace-menu-check"
-                                label="Current Space"
-                              />
-                            </Show>
-                          </DropdownMenuItem>
-                        )}
-                      </For>
-                    </div>
-                  )}
-                </For>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          }
-        >
+  const DirectoryStatus = () => (
+    <Show when={directory.workspaces().length === 0}>
+      <div class="v2-workspace-menu-status">
+        <p role="status">
+          {directory.isPending()
+            ? "Loading memories…"
+            : directory.error()
+              ? "Couldn’t load memories."
+              : "No memories available."}
+        </p>
+        <Show when={!directory.isPending() && directory.error()}>
           <button
-            ref={triggerRef}
             type="button"
-            class="v2-workspace-trigger"
-            aria-label={`Space: ${activeLabel()}. Activate to switch Spaces.`}
-            aria-expanded={isDrawerOpen()}
-            aria-controls="v2-header-memory-drawer"
-            title="Switch Space"
-            onClick={() => props.onDrawerOpenChange?.(!isDrawerOpen())}
+            role="menuitem"
+            class="v2-workspace-menu-retry"
+            disabled={directory.isFetching()}
+            tabIndex={isHeaderDrawer() && !isDrawerOpen() ? -1 : 0}
+            onClick={() => {
+              // The pending state removes Retry. Keep focus on the stable
+              // trigger instead of letting it fall back to the document.
+              triggerRef?.focus({ preventScroll: true })
+              void directory.refetch()
+            }}
           >
-            <span
-              class="v2-workspace-trigger-icon"
-              data-readonly={activeIsReadOnly()}
+            {directory.isFetching() ? "Retrying…" : "Retry"}
+          </button>
+        </Show>
+      </div>
+    </Show>
+  )
+
+  // Keep the trigger and drawer mounted while requests settle. Slow or failed
+  // requests get feedback inside the menu rather than a missing control or an
+  // empty opening. Graph choices still come only from the access response.
+  return (
+    <section
+      ref={contextRef}
+      class="v2-workspace-context"
+      classList={{
+        "is-compact": !!props.compact,
+        "is-icon-only": !!props.iconOnly,
+        "is-header-drawer": isHeaderDrawer(),
+      }}
+      // Deliberately unnamed. A named <section> is a landmark, and this strip
+      // renders twice (header drawer + menu drawer) — two identical "Memory"
+      // landmarks pointing at the same control. The trigger below carries the
+      // full name, so the grouping needs none.
+    >
+      <Show
+        when={isHeaderDrawer()}
+        fallback={
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              ref={triggerRef}
+              class="v2-workspace-trigger"
+              aria-label={`Space: ${activeLabel()}. Activate to switch memory.`}
+              title="Switch Space"
             >
-              <Show keyed when={workspaceIcon(directory.activeWorkspace())}>
-                {(icon) => <V2Icon name={icon} />}
-              </Show>
-            </span>
-            <Show when={!props.iconOnly}>
+              <span
+                class="v2-workspace-trigger-icon"
+                data-readonly={activeIsReadOnly()}
+              >
+                <Show keyed when={workspaceIcon(directory.activeWorkspace())}>
+                  {(icon) => <V2Icon name={icon} />}
+                </Show>
+              </span>
               <span class="v2-workspace-trigger-label">{activeLabel()}</span>
               <V2Icon name="down" class="v2-workspace-trigger-caret" />
-            </Show>
-          </button>
-
-          <div
-            id="v2-header-memory-drawer"
-            class="v2-header-memory-drawer"
-            data-active={isDrawerOpen() ? "true" : "false"}
-            role="menu"
-            aria-label="Choose Space"
-            aria-hidden={isDrawerOpen() ? undefined : "true"}
-          >
-            <div class="v2-header-memory-drawer-body">
-              <For each={groups()}>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              align="start"
+              class="v2-workspace-menu v2-floating-menu v2-portal-scope"
+            >
+              <DirectoryStatus />
+              <Key each={groups()} by="key">
                 {(group) => (
                   <div class="v2-workspace-menu-group">
-                    <Show when={group.label}>
-                      <div class="v2-workspace-menu-label">{group.label}</div>
+                    <Show when={group().label}>
+                      <div class="v2-workspace-menu-label">{group().label}</div>
                     </Show>
-                    <For each={group.items}>
+                    <Key each={group().items} by="alias">
                       {(graph) => (
-                        <button
-                          type="button"
-                          role="menuitemradio"
+                        <DropdownMenuItem
                           class="v2-workspace-menu-item"
-                          aria-checked={isCurrent(graph)}
-                          aria-current={isCurrent(graph) ? "true" : undefined}
-                          tabIndex={isDrawerOpen() ? 0 : -1}
+                          aria-current={isCurrent(graph()) ? "true" : undefined}
+                          // Nested company graphs indent, matching the prod
+                          // switcher's hierarchy.
                           style={{
-                            "padding-left": `${10 + Math.min(companyGraphDepth(graph), 6) * 14}px`,
+                            "padding-left": `${10 + Math.min(companyGraphDepth(graph()), 6) * 14}px`,
                           }}
-                          onClick={() => {
-                            props.onDrawerOpenChange?.(false)
-                            choose(graph)
-                          }}
+                          onSelect={() => choose(graph())}
                         >
-                          <V2Icon name={workspaceIcon(graph)} />
+                          <V2Icon name={workspaceIcon(graph())} />
                           <span class="v2-workspace-menu-text">
                             <span class="v2-workspace-menu-name">
-                              {workspaceLabel(graph)}
+                              {workspaceLabel(graph())}
                             </span>
-                            <Show when={workspaceDetail(graph)}>
-                              <small>{workspaceDetail(graph)}</small>
+                            <Show when={workspaceDetail(graph())}>
+                              <small>{workspaceDetail(graph())}</small>
                             </Show>
                           </span>
-                          <Show when={!graph.isMain && !graph.canWrite}>
+                          <Show when={!graph().isMain && !graph().canWrite}>
                             <span class="v2-workspace-menu-badge">
                               Read-only
                             </span>
                           </Show>
-                          <Show when={isCurrent(graph)}>
+                          <Show when={isCurrent(graph())}>
                             <V2Icon
                               name="check"
                               class="v2-workspace-menu-check"
                               label="Current Space"
                             />
                           </Show>
-                        </button>
+                        </DropdownMenuItem>
                       )}
-                    </For>
+                    </Key>
                   </div>
                 )}
-              </For>
-            </div>
+              </Key>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        }
+      >
+        <button
+          ref={triggerRef}
+          type="button"
+          class="v2-workspace-trigger"
+          aria-label={`Space: ${activeLabel()}. Activate to switch memory.`}
+          aria-expanded={isDrawerOpen()}
+          aria-controls="v2-header-memory-drawer"
+          title="Switch Space"
+          onClick={() => props.onDrawerOpenChange?.(!isDrawerOpen())}
+        >
+          <span
+            class="v2-workspace-trigger-icon"
+            data-readonly={activeIsReadOnly()}
+          >
+            <Show keyed when={workspaceIcon(directory.activeWorkspace())}>
+              {(icon) => <V2Icon name={icon} />}
+            </Show>
+          </span>
+          <Show when={!props.iconOnly}>
+            <span class="v2-workspace-trigger-label">{activeLabel()}</span>
+            <V2Icon name="down" class="v2-workspace-trigger-caret" />
+          </Show>
+        </button>
+
+        <div
+          id="v2-header-memory-drawer"
+          class="v2-header-memory-drawer"
+          data-active={isDrawerOpen() ? "true" : "false"}
+          role="menu"
+          aria-label="Choose Space"
+          aria-hidden={isDrawerOpen() ? undefined : "true"}
+        >
+          <div class="v2-header-memory-drawer-body">
+            <DirectoryStatus />
+            <Key each={groups()} by="key">
+              {(group) => (
+                <div class="v2-workspace-menu-group">
+                  <Show when={group().label}>
+                    <div class="v2-workspace-menu-label">{group().label}</div>
+                  </Show>
+                  <Key each={group().items} by="alias">
+                    {(graph) => (
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        class="v2-workspace-menu-item"
+                        aria-checked={isCurrent(graph())}
+                        aria-current={isCurrent(graph()) ? "true" : undefined}
+                        tabIndex={isDrawerOpen() ? 0 : -1}
+                        style={{
+                          "padding-left": `${10 + Math.min(companyGraphDepth(graph()), 6) * 14}px`,
+                        }}
+                        onClick={() => {
+                          props.onDrawerOpenChange?.(false)
+                          choose(graph())
+                        }}
+                      >
+                        <V2Icon name={workspaceIcon(graph())} />
+                        <span class="v2-workspace-menu-text">
+                          <span class="v2-workspace-menu-name">
+                            {workspaceLabel(graph())}
+                          </span>
+                          <Show when={workspaceDetail(graph())}>
+                            <small>{workspaceDetail(graph())}</small>
+                          </Show>
+                        </span>
+                        <Show when={!graph().isMain && !graph().canWrite}>
+                          <span class="v2-workspace-menu-badge">Read-only</span>
+                        </Show>
+                        <Show when={isCurrent(graph())}>
+                          <V2Icon
+                            name="check"
+                            class="v2-workspace-menu-check"
+                            label="Current Space"
+                          />
+                        </Show>
+                      </button>
+                    )}
+                  </Key>
+                </div>
+              )}
+            </Key>
           </div>
-        </Show>
-      </section>
-    </Show>
+        </div>
+      </Show>
+    </section>
   )
 }

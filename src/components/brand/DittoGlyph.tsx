@@ -24,9 +24,7 @@ export interface DittoGlyphProps extends JSX.SvgSVGAttributes<SVGSVGElement> {
 }
 
 /**
- * Paper Ditto: the canonical Ditto smile/icon. The source SVG stays intact in
- * public assets so avatars, metadata, and component instances all render the
- * same brain-fold chat bubble instead of drifting into separate copies.
+ * Ditto's assistant avatar from the brand kit. App identity uses V2AppMark.
  */
 const DittoGlyph = (props: DittoGlyphProps) => {
   const merged = mergeProps({ size: 32, label: "Ditto" }, props)
@@ -57,14 +55,14 @@ const DittoGlyph = (props: DittoGlyphProps) => {
       role={local.label ? "img" : undefined}
       aria-label={local.label || undefined}
       aria-hidden={local.label ? undefined : true}
-      data-ditto-mark="paperditto"
+      data-ditto-mark="live-mode-avatar"
       {...rest}
     >
       {/* SVG <image> rasterizes the referenced file statically at t=0, where
           the animated mark's entrance still holds everything at opacity 0 —
           embed the frozen resting state, not the animated source. */}
       <image
-        href="/assets/v2-onboarding/ditto-glyph-static.svg"
+        href="/assets/brand-kit/svg/ditto-face.svg"
         width="96"
         height="96"
         preserveAspectRatio="xMidYMid meet"

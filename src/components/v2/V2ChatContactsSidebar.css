@@ -577,8 +577,8 @@
 
 .v2-chat-contact-group__new:hover,
 .v2-chat-contact-group__new:focus-visible {
-  background: var(--v2-hover);
-  color: var(--v2-text);
+  background: var(--v2-raised);
+  color: var(--v2-ink);
 }
 
 .v2-chat-contact-group__toggle {

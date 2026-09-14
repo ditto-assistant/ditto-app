@@ -27,7 +27,7 @@ import DittoGlyph from "@/components/brand/DittoGlyph"
 import DittoLoader from "@/components/brand/DittoLoader"
 import DittoLogo from "@/components/brand/DittoLogo"
 import DittoThinking from "@/components/brand/DittoThinking"
-import { V2Icon } from "@/components/v2/V2Brand"
+import { V2AppMark, V2Icon } from "@/components/v2/V2Brand"
 import { cn } from "@/lib/utils"
 import {
   resolveBoolean,
@@ -95,7 +95,7 @@ function A2UIIcon(props: { name: IconName; size?: number; class?: string }) {
     <Show
       when={props.name !== "ditto"}
       fallback={
-        <DittoGlyph size={props.size ?? 20} label="" class={props.class} />
+        <V2AppMark size={props.size ?? 20} label="" class={props.class} />
       }
     >
       <V2Icon
@@ -1758,7 +1758,7 @@ function ComponentSwitch(props: SwitchProps) {
             autoplay={n().animated !== false}
             showReplay={false}
           />
-          {/* Content settles over the frozen field (e.g. the launch composer). */}
+          {/* Authored content overlays the selected animated or still kit field. */}
           <Show when={n().child}>
             <div class="dt-brandwave-overlay">
               {child(n().child, { noCard: true })}

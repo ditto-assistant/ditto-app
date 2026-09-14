@@ -30,6 +30,21 @@ import { Vendor } from "@/types/llm"
 const LONG_PRESS_DURATION = 400
 const EXPENSIVE_OUTPUT_COST_THRESHOLD = 50
 
+function providerIconClass(provider: string): string {
+  const color = VENDOR_COLORS[provider]
+  if (!color) return "text-foreground"
+  const channels = color
+    .slice(1)
+    .match(/.{2}/g)!
+    .map((channel) => {
+      const value = Number.parseInt(channel, 16) / 255
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+    })
+  const luminance =
+    channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
+  return luminance > 0.179 ? "text-black" : "text-white"
+}
+
 export interface ModelFamilyRowProps {
   id?: string
   family: ModelFamily
@@ -227,25 +242,34 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
             {getModelIcon(
               props.family.flavors[0].displayName,
               provider(),
-              "text-primary-foreground"
+              providerIconClass(provider())
             )}
           </div>
 
           <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2 pr-1">
-              <span class="truncate font-medium">{props.family.name}</span>
+            <div class="flex flex-wrap items-center gap-2 pr-1 md:flex-nowrap">
+              <span class="min-w-0 basis-full truncate font-medium md:basis-auto">
+                {props.family.name}
+              </span>
               <Show when={isRecommendedFamily()}>
                 <span class="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
                   <T>Recommended</T>
                 </span>
               </Show>
               <Show when={isExpensiveModel(displayModel())}>
-                <span class="shrink-0 rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-destructive">
+                <span class="shrink-0 rounded bg-[color-mix(in_oklch,var(--v2-danger,var(--destructive))_8%,var(--v2-surface,var(--card)))] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--v2-danger,var(--destructive))]">
                   <T>High cost</T>
                 </span>
               </Show>
             </div>
-            <div class="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+            <div
+              class={cn(
+                "mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[11px]",
+                isHighlighted() || props.keyboardHighlighted
+                  ? "text-foreground"
+                  : "text-muted-foreground"
+              )}
+            >
               <For each={modelBadges(displayModel())}>
                 {(badge) => (
                   <span class="rounded bg-muted px-1.5 py-0.5 leading-none">
@@ -333,7 +357,8 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
           <Star
             class={cn(
               "h-4 w-4",
-              props.isStarred(displayModel()) && "fill-current text-amber-500"
+              props.isStarred(displayModel()) &&
+                "fill-current text-[var(--v2-warning,var(--status-warning))]"
             )}
           />
         </button>
