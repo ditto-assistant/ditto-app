@@ -175,7 +175,8 @@ export default function InstructionExtensionsSection() {
         <h2 class="text-base font-semibold">Custom instructions</h2>
         <p class="mt-1 text-sm text-muted-foreground">
           Choose how Ditto responds. Hero and Legend can keep preferences in
-          sync with clear evidence from your memories.
+          sync with clear evidence from your memories, in any language. You can
+          also choose topics such as family or current projects.
         </p>
       </div>
       <label class="block text-sm font-medium">
@@ -311,6 +312,25 @@ export default function InstructionExtensionsSection() {
                           : "Learned from memories"}
                     </span>
                   </div>
+                  <label class="block text-sm">
+                    Extension name
+                    <input
+                      class="mt-1 min-h-11 w-full rounded-md border bg-background px-3"
+                      maxLength={80}
+                      value={extension.title}
+                      onInput={(e) => {
+                        setDraft(
+                          "view",
+                          "settings",
+                          "extensions",
+                          index(),
+                          "title",
+                          e.currentTarget.value
+                        )
+                        changed()
+                      }}
+                    />
+                  </label>
                   <textarea
                     class="min-h-28 w-full rounded-md border bg-background p-3 text-sm"
                     aria-label={extension.title || "Custom instruction"}
@@ -348,6 +368,36 @@ export default function InstructionExtensionsSection() {
                       }}
                     />
                   </label>
+                  <Show when={extension.syncQuery}>
+                    <label class="block text-sm">
+                      Maintain as
+                      <select
+                        class="ml-3 min-h-11 rounded-md border bg-background px-3"
+                        value={extension.syncKind || "context"}
+                        onChange={(e) => {
+                          setDraft(
+                            "view",
+                            "settings",
+                            "extensions",
+                            index(),
+                            "syncKind",
+                            e.currentTarget.value as "context" | "preference"
+                          )
+                          changed()
+                        }}
+                      >
+                        <option value="context">Background context</option>
+                        <option value="preference">Response preferences</option>
+                      </select>
+                    </label>
+                    <p class="text-xs text-muted-foreground">
+                      Maintenance:{" "}
+                      {extension.syncStatus || "Awaiting next check"}. Ditto
+                      keeps dated source statements, leaves uncertain or
+                      conflicting facts blank, and preserves your instruction
+                      text. Up to three topics per layer.
+                    </p>
+                  </Show>
                   <For each={extension.context ?? []}>
                     {(excerpt) => (
                       <blockquote class="border-l-2 pl-3 text-sm text-muted-foreground">
