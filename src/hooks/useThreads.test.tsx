@@ -284,112 +284,119 @@ describe("ThreadProvider", () => {
     }
   )
 
-  it("ignores a cancelled same-token selected response after mark-read succeeds", async () => {
-    const unreadRow = {
-      ...makeSession("thread-1"),
-      readToken: "t0",
-      unread: true,
-      unreadMessages: 1,
-    }
-    queryClient.setQueryData(recentKey(), {
-      pages: [sidebarListResponse([unreadRow])],
-      pageParams: [""],
-    })
-    const threads = renderThreadProvider()
-    threads().setActiveThreadId("thread-1")
-    await waitFor(() =>
-      expect(
-        queryClient.getQueryData([
-          "sessions",
-          "",
-          "user-1",
-          "selected",
-          "thread-1",
-        ])
-      ).toBeDefined()
-    )
-
-    // Fetch A: deferred, and the transport ignores abort so it still resolves.
-    // Fetch B: the post-ack authoritative read.
-    let resolveStale!: (value: unknown) => void
-    let staleSignal: AbortSignal | undefined
-    let itemFetches = 0
-    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
-      async (factory: unknown, _schema?: unknown, options?: unknown) => {
-        const url = String((factory as () => string)())
-        if (url.includes("/counts")) return sidebarCountsResponse()
-        if (url.includes("/unread")) return sidebarUnreadResponse()
-        if (!url.includes("/items/thread-1")) return sidebarListResponse()
-        itemFetches += 1
-        if (itemFetches === 1) {
-          staleSignal = (options as { signal?: AbortSignal } | undefined)
-            ?.signal
-          return new Promise((resolve) => {
-            resolveStale = resolve
-          })
-        }
-        return {
-          item: { ...unreadRow, unread: false, unreadMessages: 0 },
-          agents: [],
-        }
+  it.each([false, true])(
+    "ignores a cancelled same-token selected response after mark-read succeeds (cached=%s)",
+    async (cached) => {
+      const unreadRow = {
+        ...makeSession("thread-1"),
+        readToken: "t0",
+        unread: true,
+        unreadMessages: 1,
       }
-    )
-    void queryClient.refetchQueries({
-      queryKey: ["sessions", "", "user-1", "selected", "thread-1"],
-      exact: true,
-    })
-    await waitFor(() => expect(resolveStale).toBeTypeOf("function"))
+      queryClient.setQueryData(recentKey(), {
+        pages: [sidebarListResponse([unreadRow])],
+        pageParams: [""],
+      })
+      const threads = renderThreadProvider()
+      if (cached) {
+        threads().setActiveThreadId("thread-1")
+        await waitFor(() =>
+          expect(
+            queryClient.getQueryData([
+              "sessions",
+              "",
+              "user-1",
+              "selected",
+              "thread-1",
+            ])
+          ).toBeDefined()
+        )
+      }
 
-    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        id: "thread-1",
-        provider: "",
-        marked: true,
-        readAt: "2026-09-13T20:00:00.000Z",
+      // Fetch A: deferred, and the transport ignores abort so it still resolves.
+      // Fetch B: the post-ack authoritative read.
+      let resolveStale!: (value: unknown) => void
+      let staleSignal: AbortSignal | undefined
+      let itemFetches = 0
+      threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+        async (factory: unknown, _schema?: unknown, options?: unknown) => {
+          const url = String((factory as () => string)())
+          if (url.includes("/counts")) return sidebarCountsResponse()
+          if (url.includes("/unread")) return sidebarUnreadResponse()
+          if (!url.includes("/items/thread-1")) return sidebarListResponse()
+          itemFetches += 1
+          if (itemFetches === 1) {
+            staleSignal = (options as { signal?: AbortSignal } | undefined)
+              ?.signal
+            return new Promise((resolve) => {
+              resolveStale = resolve
+            })
+          }
+          return {
+            item: { ...unreadRow, unread: false, unreadMessages: 0 },
+            agents: [],
+          }
+        }
+      )
+      if (!cached) threads().setActiveThreadId("thread-1")
+      else
+        void queryClient.refetchQueries({
+          queryKey: ["sessions", "", "user-1", "selected", "thread-1"],
+          exact: true,
+        })
+      await waitFor(() => expect(resolveStale).toBeTypeOf("function"))
+
+      threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          id: "thread-1",
+          provider: "",
+          marked: true,
+          readAt: "2026-09-13T20:00:00.000Z",
+          unreadMessages: 0,
+        }),
+      })
+      await threads().acknowledgeSelectedThreadRead("thread-1", "t0")
+
+      await waitFor(() => expect(itemFetches).toBe(2))
+      expect(staleSignal?.aborted).toBe(true)
+      await waitFor(() =>
+        expect(
+          queryClient.getQueryState([
+            "sessions",
+            "",
+            "user-1",
+            "selected",
+            "thread-1",
+          ])?.fetchStatus
+        ).toBe("idle")
+      )
+      expect(threads().selectedReadState()?.unread).toBe(false)
+
+      // The cancelled request now resolves with the pre-ack, same-token row.
+      resolveStale({ item: unreadRow, agents: [] })
+      await new Promise((resolve) => setTimeout(resolve, 20))
+
+      const row = threads()
+        .sessions()
+        .find((candidate) => candidate.id === "thread-1")
+      expect(row?.readToken).toBe("t0")
+      expect(row?.unread).toBe(false)
+      expect(row?.unreadMessages).toBe(0)
+      expect(threads().selectedReadState()).toMatchObject({
+        readToken: "t0",
+        unread: false,
         unreadMessages: 0,
-      }),
-    })
-    await threads().acknowledgeSelectedThreadRead("thread-1", "t0")
-
-    await waitFor(() => expect(itemFetches).toBe(2))
-    expect(staleSignal?.aborted).toBe(true)
-    await waitFor(() =>
+      })
       expect(
-        queryClient.getQueryState([
-          "sessions",
-          "",
-          "user-1",
-          "selected",
-          "thread-1",
-        ])?.fetchStatus
-      ).toBe("idle")
-    )
-    expect(threads().selectedReadState()?.unread).toBe(false)
-
-    // The cancelled request now resolves with the pre-ack, same-token row.
-    resolveStale({ item: unreadRow, agents: [] })
-    await new Promise((resolve) => setTimeout(resolve, 20))
-
-    const row = threads()
-      .sessions()
-      .find((candidate) => candidate.id === "thread-1")
-    expect(row?.readToken).toBe("t0")
-    expect(row?.unread).toBe(false)
-    expect(row?.unreadMessages).toBe(0)
-    expect(threads().selectedReadState()).toMatchObject({
-      readToken: "t0",
-      unread: false,
-      unreadMessages: 0,
-    })
-    expect(
-      queryClient
-        .getQueryData<{ pages: { items: Session[] }[] }>(recentKey())
-        ?.pages[0].items.find((candidate) => candidate.id === "thread-1")
-        ?.unread
-    ).toBe(false)
-    expect(itemFetches).toBe(2)
-  })
+        queryClient
+          .getQueryData<{ pages: { items: Session[] }[] }>(recentKey())
+          ?.pages[0].items.find((candidate) => candidate.id === "thread-1")
+          ?.unread
+      ).toBe(false)
+      expect(itemFetches).toBe(2)
+    }
+  )
 
   it("projects Main metadata even when no Main row is in recent or pinned", async () => {
     threadMocks.fetchDittoAPIOrThrow.mockImplementation(
