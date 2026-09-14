@@ -10,6 +10,7 @@ import {
 import { createStore } from "solid-js/store"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
 import { useAuth } from "@/hooks/useAuth"
+import { consumeComposerPrefill } from "@/lib/pendingComposerPrefill"
 
 type CallbackDisposer = () => void
 
@@ -171,9 +172,16 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     const data = promptStorage.promptData
     // Mark as initialized once we have a response (even if empty)
     if (!isInitialized() && data !== undefined) {
+      const starter = consumeComposerPrefill(
+        user()?.uid ?? "",
+        promptStorage.agentId()
+      )
       // Only populate draft if user hasn't typed and message is still empty
       if (!userHasTyped() && localMessage() === "" && data?.prompt) {
         setLocalMessage(data.prompt)
+      } else if (!userHasTyped() && localMessage() === "" && starter) {
+        setLocalMessage(starter)
+        promptStorage.savePrompt(starter)
       }
       setIsInitialized(true)
     }
