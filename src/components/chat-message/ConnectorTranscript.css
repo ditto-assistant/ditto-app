@@ -100,6 +100,18 @@
   background-color: var(--connector-accent-5);
 }
 
+/* The sender's real peer photo (Telegram DM/group avatars served by the
+   backend avatar route). It fills the same 28px slot the initials do, so a
+   thread mixes photo and initials rows cleanly when only some senders have
+   a cached photo. */
+.connector-avatar-photo {
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+  display: block;
+}
+
 .connector-bubble-column {
   display: flex;
   flex-direction: column;

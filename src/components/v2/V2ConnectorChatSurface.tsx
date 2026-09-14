@@ -1102,7 +1102,18 @@ const PlatformMessageRow: Component<{
           data-accent={speakerAccent(senderName())}
           aria-hidden="true"
         >
-          {speakerInitials(senderName())}
+          <Show
+            when={item().message.senderAvatarUrl}
+            fallback={speakerInitials(senderName())}
+          >
+            <img
+              class="connector-avatar-photo"
+              src={item().message.senderAvatarUrl}
+              alt=""
+              loading="lazy"
+              draggable={false}
+            />
+          </Show>
         </div>
       </Show>
       <div class="connector-bubble-column">
@@ -1636,6 +1647,19 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       setThreadRetry(null)
       if (fieldRef && !draft()) fieldRef.style.height = ""
     },
+  })
+  // The thread peer's cached photo, when the newest incoming message carries
+  // one. DM and group chats alike: the header shows WHO the conversation is
+  // with, the provider glyph alone only says WHERE it is.
+  const threadAvatarUrl = createMemo(() => {
+    const list = thread.messages()
+    for (let i = list.length - 1; i >= 0; i--) {
+      const message = list[i]
+      if (!message.isFromSelf && message.senderAvatarUrl) {
+        return message.senderAvatarUrl
+      }
+    }
+    return ""
   })
   const connections = useConnectorConnections()
   useConnectorAutoSync(() => props.session)
@@ -2409,6 +2433,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           avatarSize={36}
           aria-label={providerLabel()}
         />
+        <Show when={threadAvatarUrl()}>
+          <img
+            class="v2-connector-chat-peer-avatar"
+            src={threadAvatarUrl()}
+            alt=""
+            draggable={false}
+          />
+        </Show>
         <div class="v2-connector-chat-heading">
           <h2 class="v2-connector-chat-title">{chatLabel()}</h2>
           <p class="v2-connector-chat-subtitle">

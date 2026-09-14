@@ -295,6 +295,9 @@ export const ConnectorMessageSchema = z.object({
   clientActionId: z.string().optional().default(""),
   senderId: z.string().optional().default(""),
   senderName: z.string().optional().default(""),
+  // Owner-scoped URL serving the sender's cached peer photo (Telegram DM
+  // and group avatars). Empty = none cached; render the initials fallback.
+  senderAvatarUrl: z.string().optional().default(""),
   text: z.string().optional().default(""),
   sentAt: z.string(),
   // Present only on an edited message; the app renders its marker from it.
