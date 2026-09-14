@@ -137,9 +137,6 @@ const SessionBaseSchema = z.object({
     .datetime({ offset: true })
     .or(z.string())
     .optional(),
-  unread: z.boolean().optional(),
-  unreadMessages: z.number().int().optional(),
-  readToken: z.string().optional(),
 })
 
 /**

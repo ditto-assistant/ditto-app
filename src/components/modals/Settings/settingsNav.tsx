@@ -341,7 +341,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Teleport"),
     pageTitle: msg("Teleport"),
     icon: <Rocket size={16} />,
-    section: "Integrations & Developer",
+    section: "Connections",
     aliases: [
       "teleport",
       "capsule",
