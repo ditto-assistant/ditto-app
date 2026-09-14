@@ -1436,15 +1436,12 @@ describe("V2Shell desktop sidebar", () => {
       name: "Ditto navigation",
     })
 
-    fireEvent.click(
-      within(sidebar).getByRole("button", { name: "Settings", exact: true })
-    )
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Settings" }))
     expect(mocks.openSettings).toHaveBeenCalledOnce()
 
     setMainSurface("settings")
     const back = within(sidebar).getByRole("button", {
       name: "Back to Chats",
-      exact: true,
     })
     expect(back).toHaveAttribute("title", "Back to Chats")
     fireEvent.click(back)
@@ -1453,7 +1450,7 @@ describe("V2Shell desktop sidebar", () => {
 
     setMainSurface("chat")
     expect(
-      within(sidebar).getByRole("button", { name: "Settings", exact: true })
+      within(sidebar).getByRole("button", { name: "Settings" })
     ).toBeInTheDocument()
   })
 
