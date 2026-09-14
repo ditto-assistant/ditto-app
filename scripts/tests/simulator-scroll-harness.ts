@@ -1021,7 +1021,9 @@ async function main() {
             if (recentPagesLoaded >= 10) {
               throw new Error("recent sidebar pages never ran out")
             }
-            await loadMoreRecent.click()
+            // The V2 rail renders its sentinels `quiet` (visually hidden but
+            // focusable, #2758), so a visibility-gated click would wait forever.
+            await loadMoreRecent.first().dispatchEvent("click")
             recentPagesLoaded += 1
             await page.waitForFunction(
               () =>
