@@ -79,6 +79,53 @@ jobs:
           DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
         run: bun scripts/manage-preview-backend.ts deploy
 
+      # Temporary read-only probe for PR #2642. Remove after diagnosing the
+      # native-push worker; output is filtered so tokens and credentials never
+      # enter Actions logs.
+      - name: Diagnose PR 2642 native push worker
+        if: github.event.pull_request.number == 2642 && steps.backend_alias.outputs.kind == 'branch'
+        shell: bash
+        env:
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/native-push-diagnostic-key"
+          trap 'rm -f "$key"' EXIT
+          install -m 600 /dev/null "$key"
+          printf '%s\n' "$DITTOBOX_SSH_KEY" > "$key"
+          ssh_args=(
+            -i "$key"
+            -o IdentitiesOnly=yes
+            -o BatchMode=yes
+            -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile=scripts/preview-known-hosts
+            deploy@88.99.56.60
+          )
+          manifest="$(
+            printf '{"action":"status","pr":%s}\n' "$PR_NUMBER" |
+              ssh "${ssh_args[@]}" \
+                'sudo -n /usr/bin/python3 /opt/ditto/preview/previewctl.py'
+          )"
+          worker_unit="$(
+            jq -r '.units[]? | select(endswith("-worker"))' <<< "$manifest"
+          )"
+          if [[ ! "$worker_unit" =~ ^ditto-preview-pr-${PR_NUMBER}-[a-z0-9]+-worker$ ]]; then
+            echo "[DEBUG-PUSH-2642] Could not resolve a safe worker unit" >&2
+            jq '{status, sha, branch, generation, units}' <<< "$manifest"
+            exit 1
+          fi
+          echo "[DEBUG-PUSH-2642] Preview manifest"
+          jq '{status, sha, branch, generation, units}' <<< "$manifest"
+          echo "[DEBUG-PUSH-2642] Filtered worker journal (last 24 hours)"
+          journal="$(
+            ssh "${ssh_args[@]}" sudo -n /usr/bin/journalctl \
+              --unit "$worker_unit" --since=-24h --no-pager --output=short-iso
+          )"
+          if ! grep -Ei 'native push|native_push_delivery|firebase messaging' <<< "$journal"; then
+            echo "[DEBUG-PUSH-2642] No matching worker journal entries"
+          fi
+
       - name: Mint read-only token for unified preview sources
         if: steps.backend_alias.outputs.kind == 'branch'
         id: preview_sources_token
