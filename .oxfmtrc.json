@@ -9,6 +9,7 @@
   "arrowParens": "always",
   "ignorePatterns": [
     ".agents/**",
+    "public/assets/brand-kit/fonts/verification.json",
     "**/*.generated.json",
     "**/functions/**",
     "**/websocket-server/**",

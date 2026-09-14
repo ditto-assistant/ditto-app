@@ -49,7 +49,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { PasswordInput } from "@/components/ui/password-input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
-import { V2Glyph } from "@/components/v2/V2Brand"
+import { V2Wordmark } from "@/components/v2/V2Brand"
 import "@/components/v2/v2-auth.css"
 import { useAuth } from "@/hooks/useAuth"
 import { v2DoorEmail } from "@/hooks/useV2Waitlist"
@@ -1172,9 +1172,9 @@ const Login = () => {
           <div class="absolute right-2 top-2 sm:right-3 sm:top-3">
             <LanguageMenu placement="bottom-end" context="login" />
           </div>
-          <span class="v2-auth-glyph" role="img" aria-label="Ditto">
-            <V2Glyph />
-          </span>
+          <div class="mb-5 flex justify-center text-foreground">
+            <V2Wordmark label="Ditto" />
+          </div>
           <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
             {createdAccountEmail() ? (
               <T>Verify your email</T>

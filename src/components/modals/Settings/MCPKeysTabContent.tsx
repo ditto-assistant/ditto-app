@@ -150,25 +150,42 @@ const KeyRow: Component<{
 function highlightCode(code: string, lang: "json" | "bash" | "toml"): string {
   if (lang === "json") {
     return code
-      .replace(/"([^"]+)":/g, '<span class="text-blue-400">"$1"</span>:') // Keys
-      .replace(/:\s*"([^"]*)"/g, ': <span class="text-green-400">"$1"</span>') // String values
+      .replace(
+        /"([^"]+)":/g,
+        '<span class="text-blue-800 dark:text-blue-300">"$1"</span>:'
+      ) // Keys
+      .replace(
+        /:\s*"([^"]*)"/g,
+        ': <span class="text-green-800 dark:text-green-300">"$1"</span>'
+      ) // String values
       .replace(
         /:\s*(true|false|null)/g,
-        ': <span class="text-purple-400">$1</span>'
+        ': <span class="text-purple-800 dark:text-purple-300">$1</span>'
       ) // Booleans/null
-      .replace(/([{}[\],])/g, '<span class="text-gray-500">$1</span>') // Punctuation
+      .replace(/([{}[\],])/g, '<span class="text-muted-foreground">$1</span>') // Punctuation
   } else if (lang === "toml") {
     return code
-      .replace(/(\[[^\]]+\])/g, '<span class="text-purple-400">$1</span>') // Section headers
-      .replace(/^(\w+)\s*=/gm, '<span class="text-blue-400">$1</span> =') // Keys
-      .replace(/"([^"]*)"/g, '<span class="text-green-400">"$1"</span>') // String values
+      .replace(
+        /(\[[^\]]+\])/g,
+        '<span class="text-purple-800 dark:text-purple-300">$1</span>'
+      ) // Section headers
+      .replace(
+        /^(\w+)\s*=/gm,
+        '<span class="text-blue-800 dark:text-blue-300">$1</span> ='
+      ) // Keys
+      .replace(
+        /"([^"]*)"/g,
+        '<span class="text-green-800 dark:text-green-300">"$1"</span>'
+      ) // String values
   } else if (lang === "bash") {
     // For bash, highlight URLs first to prevent fragmenting them
     // Use placeholder to protect URLs from subsequent replacements
     const urlPlaceholders: string[] = []
     let processed = code.replace(/(https?:\/\/[^\s\\]+)/g, (match) => {
       const placeholder = `__URL_${urlPlaceholders.length}__`
-      urlPlaceholders.push(`<span class="text-green-400">${match}</span>`)
+      urlPlaceholders.push(
+        `<span class="text-green-800 dark:text-green-300">${match}</span>`
+      )
       return placeholder
     })
 
@@ -176,11 +193,11 @@ function highlightCode(code: string, lang: "json" | "bash" | "toml"): string {
     processed = processed
       .replace(
         /(claude|codex|grok|opencode|printf|touch|grep|source|export|mcp|add|list|login|auth|remove|doctor|--transport|--url|http|--header|--bearer-token-env-var)/g,
-        '<span class="text-blue-400">$1</span>'
+        '<span class="text-blue-800 dark:text-blue-300">$1</span>'
       ) // Commands and flags
       .replace(
         /(Bearer|Authorization|DITTO_MCP_API_KEY)/g,
-        '<span class="text-yellow-400">$1</span>'
+        '<span class="text-yellow-900 dark:text-yellow-300">$1</span>'
       ) // Auth keywords
 
     // Restore URL placeholders with their highlighted versions
@@ -217,7 +234,10 @@ const CodeBlock: Component<{
 
   return (
     <div class="relative min-w-0 max-w-full group">
-      <pre class="max-w-full bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre">
+      <pre
+        data-v2-code-syntax
+        class="max-w-full bg-muted p-3 rounded text-xs font-mono overflow-x-auto whitespace-pre"
+      >
         <Show when={props.lang} fallback={<span>{props.code}</span>}>
           <code innerHTML={highlightedCode()} />
         </Show>

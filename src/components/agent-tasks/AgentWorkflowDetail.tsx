@@ -90,9 +90,9 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
           <ArrowLeft class="h-4 w-4" />
         </button>
         <div class="flex flex-1 items-center gap-2">
-          <Layers class="h-4 w-4 text-blue-400" />
+          <Layers class="h-4 w-4 text-foreground" />
           <WorkflowStatusBadge status={props.workflow.status} />
-          <span class="rounded-md bg-blue-400/10 px-1.5 py-0.5 text-[10px] font-medium text-blue-400">
+          <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground">
             <T>Workflow</T>
           </span>
         </div>
@@ -170,7 +170,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
                     style={{ cursor: jobId() ? "pointer" : "default" }}
                   >
                     <div class="flex items-center justify-between gap-2">
-                      <span class="rounded bg-blue-400/10 px-1.5 py-0.5 font-mono text-[10px] text-blue-400">
+                      <span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-foreground">
                         {st.label}
                       </span>
                       <Show when={st.estimate?.costMillicents != null}>
@@ -211,12 +211,12 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
 
       {/* Error */}
       <Show when={props.workflow.errorMessage}>
-        <div class="rounded-xl border border-red-400/20 bg-red-400/5 p-4">
-          <div class="flex items-center gap-2 text-[13px] font-medium text-red-400">
+        <div class="rounded-xl border border-[var(--v2-danger,var(--status-danger))]/30 bg-[var(--v2-danger,var(--status-danger))]/5 p-4">
+          <div class="flex items-center gap-2 text-[13px] font-medium text-[var(--v2-danger,var(--status-danger))]">
             <AlertTriangle class="h-4 w-4" />
             <T>Error</T>
           </div>
-          <p class="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-red-300/85">
+          <p class="mt-2 whitespace-pre-wrap text-[13px] leading-relaxed text-foreground">
             {props.workflow.errorMessage}
           </p>
         </div>

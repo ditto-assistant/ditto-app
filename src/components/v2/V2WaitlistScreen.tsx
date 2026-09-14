@@ -7,11 +7,8 @@ import {
   Switch,
 } from "solid-js"
 import { useNavigate } from "@solidjs/router"
-import {
-  LiveFaceWordmarkMorph,
-  LiveModeFaceMark,
-} from "@/components/brand/LiveFaceWordmarkMorph"
-import "@/components/brand/brand-wave-banner.css"
+import { V2Wordmark } from "./V2Brand"
+import V2MobileSidebarWave from "./V2MobileSidebarWave"
 import { useAuth } from "@/hooks/useAuth"
 import {
   useCheckV2Access,
@@ -87,64 +84,16 @@ const V2WaitlistScreen: Component = () => {
     return fromMutation || fromServer || user()?.email || ""
   })
 
-  const reducedMotion =
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  const [wordmarkFinished, setWordmarkFinished] = createSignal(reducedMotion)
-
-  const finishWordmarkReveal = (event: AnimationEvent) => {
-    if (event.animationName === "ditto-live-o-draw") {
-      setWordmarkFinished(true)
-    }
-  }
-
   return (
-    <div class="v2-portal-scope v2-waitlist" data-theme="dark" role="main">
-      {/* The Ditto wave, actually moving. The brand kit presents the grid this
-          way too (autoplay/loop/muted/playsinline over a poster). Under
-          reduced-motion we render the poster frame alone and never load the
-          video at all. */}
+    <div class="v2-portal-scope v2-waitlist" role="main">
       <div class="v2-waitlist-wave" aria-hidden="true">
-        <Show when={!reducedMotion}>
-          <video
-            class="v2-waitlist-wave-video"
-            autoplay
-            loop
-            muted
-            playsinline
-            preload="auto"
-            poster="/assets/v2-waitlist/wave-grid.webp"
-            disablepictureinpicture
-          >
-            <source
-              src="/assets/v2-waitlist/wave-loop.webm"
-              type="video/webm"
-            />
-            <source src="/assets/v2-waitlist/wave-loop.mp4" type="video/mp4" />
-          </video>
-        </Show>
+        <V2MobileSidebarWave />
       </div>
 
       <section class="v2-waitlist-card" aria-labelledby="v2-waitlist-title">
         <div class="v2-waitlist-content">
           <div class="v2-waitlist-brand">
-            <LiveFaceWordmarkMorph
-              animated={!reducedMotion}
-              height={72}
-              class="v2-waitlist-wordmark-reveal"
-              data-testid="v2-wordmark-reveal"
-              role="img"
-              aria-label="Ditto"
-              onAnimationEnd={finishWordmarkReveal}
-            />
-            <LiveModeFaceMark
-              label=""
-              size={84}
-              class="v2-waitlist-smile"
-              classList={{ "is-visible": wordmarkFinished() }}
-              data-testid="v2-waitlist-smile"
-            />
+            <V2Wordmark class="v2-waitlist-wordmark" label="Ditto" />
           </div>
 
           <header class="v2-waitlist-intro">

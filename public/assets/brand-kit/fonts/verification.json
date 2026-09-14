@@ -1,0 +1,120 @@
+{
+  "family": "Ditto Brand Local",
+  "feature": "ss20",
+  "feature_label": "Wordmark",
+  "source_files_unchanged": true,
+  "text_fonts": [
+    {
+      "style": "Regular",
+      "weight": 400,
+      "checks": {
+        "default_text_unchanged": true,
+        "all_original_outlines_unchanged_in_em": true,
+        "existing_features_preserved": true,
+        "explicit_ss20_shapes_wordmark": true,
+        "word_boundaries_respected": true,
+        "default_ligatures_never_trigger_wordmark": true,
+        "ttf_woff2_outlines_equal": true
+      },
+      "mapped_characters": 938,
+      "source_sha256": "1fc02e8eff384d61720b062d6c436f00b4f9d6b3d61cb8295890807fb0e6ad6f",
+      "files": {
+        "Desktop Fonts/DittoBrandLocal-Regular.ttf": "f0e9841b59437bc1a3e9715ed7db1230eb5fcc2c607b642590e81e38bb2298f1",
+        "Web Fonts/DittoBrandLocal-Regular.woff2": "3a5e046c0a019e164c0994b6ccb8a4a57423b3f29fa58634693ec251d6226270"
+      }
+    },
+    {
+      "style": "Medium",
+      "weight": 600,
+      "checks": {
+        "default_text_unchanged": true,
+        "all_original_outlines_unchanged_in_em": true,
+        "existing_features_preserved": true,
+        "explicit_ss20_shapes_wordmark": true,
+        "word_boundaries_respected": true,
+        "default_ligatures_never_trigger_wordmark": true,
+        "ttf_woff2_outlines_equal": true
+      },
+      "mapped_characters": 938,
+      "source_sha256": "9f87950237aab38aa99c6e8fcf23d4b393d610d2a861bfc933c787a7204aa33e",
+      "files": {
+        "Desktop Fonts/DittoBrandLocal-Medium.ttf": "f5646a6c2094b03616c4295d372f820b38f7b294b004ec2982b9792602878c6c",
+        "Web Fonts/DittoBrandLocal-Medium.woff2": "6169f758f2538f2aed76b15fdecc1faca2e1b65e1c7d6d24cf0221bd35d7520c"
+      }
+    },
+    {
+      "style": "Bold",
+      "weight": 800,
+      "checks": {
+        "default_text_unchanged": true,
+        "all_original_outlines_unchanged_in_em": true,
+        "existing_features_preserved": true,
+        "explicit_ss20_shapes_wordmark": true,
+        "word_boundaries_respected": true,
+        "default_ligatures_never_trigger_wordmark": true,
+        "ttf_woff2_outlines_equal": true
+      },
+      "mapped_characters": 938,
+      "source_sha256": "ebc815738364d9db78c7c4823c88d07eaa6212441162d329eec426866b48daaa",
+      "files": {
+        "Desktop Fonts/DittoBrandLocal-Bold.ttf": "af387bfee4cea4cc583d83051c13b3ce05b66c794961a7a37db7fc598c528d31",
+        "Web Fonts/DittoBrandLocal-Bold.woff2": "fa627271b8d9b35f4c6ea3842c622d84b85c5ece75d7e079e35d0d96589c9e37"
+      }
+    }
+  ],
+  "wordmark": {
+    "width_em": 3.077,
+    "canonical_svg": "type/Wordmark/DITTO.svg",
+    "canonical_svg_native_ss20_point_geometry_equal": true,
+    "outline_points": 190,
+    "native_shaping": [
+      [
+        "D",
+        0,
+        0.629,
+        0.0,
+        0.0
+      ],
+      [
+        "I",
+        1,
+        0.46,
+        0.0,
+        0.0
+      ],
+      [
+        "T",
+        2,
+        0.622,
+        0.0,
+        0.0
+      ],
+      [
+        "T",
+        3,
+        0.605,
+        0.0,
+        0.0
+      ],
+      [
+        "O",
+        4,
+        0.761,
+        0.0,
+        0.0
+      ]
+    ],
+    "native_face_supported_characters": " DITO",
+    "native_files": {
+      "Desktop Fonts/DittoBrandLocal-Wordmark.ttf": "7e6e3d6107ecdef0e1b27f2dce4d43f2640fbed760f41755cbf6369ca96d81bb",
+      "Web Fonts/DittoBrandLocal-Wordmark.woff2": "3cc31f684686e34c68017eef1c60cb0a5ffa9c3ae379eb4cd7c970109740d35a"
+    }
+  },
+  "known_limitations": [
+    "macOS native bold shortcut can select Medium600; choose the named Bold800 style"
+  ],
+  "not_verified": [
+    "Canva import, grouping, export",
+    "Descript import, grouping, export"
+  ]
+}

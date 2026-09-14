@@ -1,0 +1,185 @@
+{
+  "repository": "https://github.com/ditto-assistant/brand-kit",
+  "commit": "a22d0d4ba1cd3e06836be4a720fd71e2f8953db9",
+  "integrationDate": "2026-09-14",
+  "assets": [
+    {
+      "path": "fonts/DittoBrandLocal-Bold.woff2",
+      "source": "wordmark-style/Web Fonts/DittoBrandLocal-Bold.woff2",
+      "sha256": "fa627271b8d9b35f4c6ea3842c622d84b85c5ece75d7e079e35d0d96589c9e37"
+    },
+    {
+      "path": "fonts/DittoBrandLocal-Medium.woff2",
+      "source": "wordmark-style/Web Fonts/DittoBrandLocal-Medium.woff2",
+      "sha256": "6169f758f2538f2aed76b15fdecc1faca2e1b65e1c7d6d24cf0221bd35d7520c"
+    },
+    {
+      "path": "fonts/DittoBrandLocal-Regular.woff2",
+      "source": "wordmark-style/Web Fonts/DittoBrandLocal-Regular.woff2",
+      "sha256": "3a5e046c0a019e164c0994b6ccb8a4a57423b3f29fa58634693ec251d6226270"
+    },
+    {
+      "path": "fonts/DittoBrandLocal-Wordmark.woff2",
+      "source": "wordmark-style/Web Fonts/DittoBrandLocal-Wordmark.woff2",
+      "sha256": "3cc31f684686e34c68017eef1c60cb0a5ffa9c3ae379eb4cd7c970109740d35a"
+    },
+    {
+      "path": "fonts/Lexend-OFL.txt",
+      "source": "wordmark-style/Web Fonts/Lexend-OFL.txt",
+      "sha256": "5da8505887d0fa7fe963445fd58852707fda34adfeb65af25c99d152bab285bd"
+    },
+    {
+      "path": "fonts/Nunito-OFL.txt",
+      "source": "wordmark-style/Web Fonts/Nunito-OFL.txt",
+      "sha256": "ee9491ad3ea5d390878695bd6cce49beb3cacd5c4312f8ab574b541e9f7afa21"
+    },
+    {
+      "path": "fonts/print/DittoDisplay31-Bold.ttf",
+      "source": "type/Desktop Fonts/DittoDisplay31-Bold.ttf",
+      "sha256": "ebc815738364d9db78c7c4823c88d07eaa6212441162d329eec426866b48daaa"
+    },
+    {
+      "path": "fonts/print/DittoDisplay31-Medium.ttf",
+      "source": "type/Desktop Fonts/DittoDisplay31-Medium.ttf",
+      "sha256": "9f87950237aab38aa99c6e8fcf23d4b393d610d2a861bfc933c787a7204aa33e"
+    },
+    {
+      "path": "fonts/print/DittoDisplay31-Regular.ttf",
+      "source": "type/Desktop Fonts/DittoDisplay31-Regular.ttf",
+      "sha256": "1fc02e8eff384d61720b062d6c436f00b4f9d6b3d61cb8295890807fb0e6ad6f"
+    },
+    {
+      "path": "fonts/print/OFL.txt",
+      "source": "type/Web Fonts/OFL.txt",
+      "sha256": "ee9491ad3ea5d390878695bd6cce49beb3cacd5c4312f8ab574b541e9f7afa21"
+    },
+    {
+      "path": "fonts/verification.json",
+      "source": "wordmark-style/verification.json",
+      "sha256": "f2215e78d4d8eb79ac7bbb7ff25a76e6c86e250b894bc14728135c19dbb51d2c"
+    },
+    {
+      "path": "svg/DITTO.svg",
+      "source": "type/Wordmark/DITTO.svg",
+      "sha256": "48013434f342b92080163df7cd1a249a356f7149c859d098e141dd93530c8441"
+    },
+    {
+      "path": "svg/ditto-app-icon-dark.svg",
+      "source": "kit/svg/ditto-app-icon-dark.svg",
+      "sha256": "2e4831ef43752162bcf8e0862b644f909f8ae6ac3e1d00bb64d6107854697a71"
+    },
+    {
+      "path": "svg/ditto-app-icon-light.svg",
+      "source": "kit/svg/ditto-app-icon-light.svg",
+      "sha256": "52d5d901a09704cd1b963eab44b29235ff2627aea8fce62239ec8b707a6a0572"
+    },
+    {
+      "path": "svg/ditto-app-icon-tide-dark.svg",
+      "source": "kit/svg/ditto-app-icon-tide-dark.svg",
+      "sha256": "b49420a29f1f36f3c8e6ef21ada3fc68cd226b6d67f2eb865a8a83c03003e216"
+    },
+    {
+      "path": "svg/ditto-avatar-dark.svg",
+      "source": "kit/svg/ditto-avatar-dark.svg",
+      "sha256": "343fd13f37d6d35d580962931080014aa2bc931b4ebfd9ed97ad1490d65a8070"
+    },
+    {
+      "path": "svg/ditto-avatar-light.svg",
+      "source": "kit/svg/ditto-avatar-light.svg",
+      "sha256": "e3a70f70fa254bf00e720051c79d324b65a192fb39e4bee490ed437f3dbe602a"
+    },
+    {
+      "path": "svg/ditto-face.svg",
+      "source": "kit/svg/ditto-face.svg",
+      "sha256": "e9cea67bcb70c62ff6ef2a396a98b42905a93df52d9aa0806e348e3d1f98304a"
+    },
+    {
+      "path": "svg/ditto-symbol-ink.svg",
+      "source": "kit/svg/ditto-symbol-ink.svg",
+      "sha256": "ebc2f96d3958bb2a153d0e34a79962f0cd180b0291f401147643022d0b6bf981"
+    },
+    {
+      "path": "svg/ditto-symbol-white.svg",
+      "source": "kit/svg/ditto-symbol-white.svg",
+      "sha256": "ee9dd3315564d779feeb683a9ea03ba45c0f300d52d47af9048752634d7ff90a"
+    },
+    {
+      "path": "themes-hex.json",
+      "source": "tokens/themes-hex.json",
+      "sha256": "abeca17eefd5731bdc8730061df3322a355b31f81da65eeb611c2118aefbfd4d"
+    },
+    {
+      "path": "themes.css",
+      "source": "kit/themes.css",
+      "sha256": "bb07af1fb0481563a2005c139ce14c9e3508e577dc6a59bebe8426115e0981e7"
+    },
+    {
+      "path": "themes.json",
+      "source": "kit/themes.json",
+      "sha256": "035459ec7d2ae2dc716365da62a5814085eea43fc6f499e9f298527254cb2dfa"
+    },
+    {
+      "path": "wavegrids/ditto-wavegrid-carbon-dark.png",
+      "source": "kit/wavegrids/ditto-wavegrid-carbon-dark.png",
+      "sha256": "58bd49a4638adb3dbed304c062dcdc3fe78115b2b91451459b07d01f8214750d"
+    },
+    {
+      "path": "wavegrids/ditto-wavegrid-carbon-light.png",
+      "source": "kit/wavegrids/ditto-wavegrid-carbon-light.png",
+      "sha256": "05f60bdc4295a7dd536288300392d18be6290bcae4cb156754e548699829a80e"
+    },
+    {
+      "path": "wavegrids/ditto-wavegrid-parchment-dark.png",
+      "source": "kit/wavegrids/ditto-wavegrid-parchment-dark.png",
+      "sha256": "322a021d852980e622be8974a38a383c87ef077e9e9c3ba1c868d52ace14c34e"
+    },
+    {
+      "path": "wavegrids/ditto-wavegrid-parchment-light.png",
+      "source": "kit/wavegrids/ditto-wavegrid-parchment-light.png",
+      "sha256": "db893e52c3c066be9ebb0fe47fe7558364f55bfc4dace2d4607c2373a9681871"
+    },
+    {
+      "path": "wavegrids/ditto-wavegrid-signal-dark.png",
+      "source": "kit/wavegrids/ditto-wavegrid-signal-dark.png",
+      "sha256": "b64d5c9ce03b567c7b7c475a2fbb1e46154f0ce56c2ebec9d44df340dc3262ad"
+    },
+    {
+      "path": "wavegrids/ditto-wavegrid-signal-light.png",
+      "source": "kit/wavegrids/ditto-wavegrid-signal-light.png",
+      "sha256": "a72c131bfbfc24611b454eeb9ef26b1cbc16f692794230f01fb206f01f476cf9"
+    },
+    {
+      "path": "wavegrids/ditto-wavegrid-tide-dark.png",
+      "source": "kit/wavegrids/ditto-wavegrid-tide-dark.png",
+      "sha256": "9b53201bd701047396b731d907f2abfc5ff550bcff7d0bc84f493b2a1792a0cd"
+    },
+    {
+      "path": "wavegrids/ditto-wavegrid-tide-light.png",
+      "source": "kit/wavegrids/ditto-wavegrid-tide-light.png",
+      "sha256": "0a625d3378ec15a60abd744907174684208ad49c81dd102a45dc2e97e876f857"
+    },
+    {
+      "path": "wavegrids/ditto-wavegrid-vermilion-dark.png",
+      "source": "kit/wavegrids/ditto-wavegrid-vermilion-dark.png",
+      "sha256": "ea05a073ae7d12e5c9ff81c7405a0abe03e206b99e910a7247664a29f3a257ff"
+    },
+    {
+      "path": "wavegrids/ditto-wavegrid-vermilion-light.png",
+      "source": "kit/wavegrids/ditto-wavegrid-vermilion-light.png",
+      "sha256": "c51efce19d01e3e9715b9dd0b5fe1e6577c233a0c60ff74e10a21798e04b7c23"
+    },
+    {
+      "path": "wavegrids/manifest.json",
+      "source": "kit/wavegrids/manifest.json",
+      "sha256": "3437c2a35883c65ddb40e3ec19e46c637c05b639161bf8295d292083ba47c960"
+    }
+  ],
+  "adaptedSources": [
+    {
+      "path": "src/components/v2/brand-wavegrid-engine.js",
+      "source": "kit/wavegrid-engine.js",
+      "sourceSha256": "0e56dc0ab5ddda7692f3bd26254cccb797ad6cd8205b45db532f7070abd371ee",
+      "note": "ES module exports for SolidJS renderer; kit geometry and eight-second loop."
+    }
+  ]
+}
