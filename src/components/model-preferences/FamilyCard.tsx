@@ -225,7 +225,8 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
           <Star
             class={cn(
               "h-3.5 w-3.5",
-              props.isStarred?.(displayModel()) && "fill-current text-amber-500"
+              props.isStarred?.(displayModel()) &&
+                "fill-current text-[var(--v2-warning,var(--status-warning))]"
             )}
           />
         </button>
