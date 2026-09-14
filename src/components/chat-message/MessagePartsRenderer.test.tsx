@@ -578,6 +578,83 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByText(`{"query":"ditto"}`)).toBeInTheDocument()
   })
 
+  it("keeps one activity disclosure through repeated tool-search rounds", () => {
+    const call = (id: string): ContentV2 => ({
+      type: "tool_call",
+      content: "",
+      toolCall: { id, name: "search_tools", args: '{"query":"calendar"}' },
+    })
+    const result = (id: string): ContentV2 => ({
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id, output: "No tools matched." },
+    })
+    const [parts, setParts] = createSignal<ContentV2[]>([call("search-0")])
+    const [streaming, setStreaming] = createSignal(true)
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts()}
+        keyPrefix="search-rounds"
+        isMessageStreaming={streaming()}
+      />
+    ))
+    const toggle = screen.getByRole("button", { name: /Working/ })
+    const contentId = toggle.getAttribute("aria-controls")!
+    const content = document.getElementById(contentId)!
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    for (let i = 0; i < 3; i++) {
+      setParts((previous) => [...previous, result(`search-${i}`)])
+      expect(screen.getByRole("button", { name: /Working|Worked/ })).toBe(
+        toggle
+      )
+      expect(toggle).toHaveAttribute("aria-expanded", "true")
+      expect(document.getElementById(contentId)).toBe(content)
+      expect(
+        content.querySelector('[aria-label="Tool search results"]')
+      ).not.toBeNull()
+      setParts((previous) => [...previous, call(`search-${i + 1}`)])
+      expect(screen.getByRole("button", { name: /Working/ })).toBe(toggle)
+    }
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    setParts((previous) => [...previous, result("search-3"), call("search-4")])
+    expect(screen.getByRole("button", { name: /Working/ })).toBe(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(document.getElementById(contentId)).toBe(content)
+    setStreaming(false)
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+  })
+
+  it("collapses automatic activity only when the response finishes", () => {
+    const [streaming, setStreaming] = createSignal(true)
+    const [parts, setParts] = createSignal<ContentV2[]>([
+      {
+        type: "reasoning",
+        content: "Looking for the right tool",
+        isStreaming: true,
+      },
+    ])
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts()}
+        keyPrefix="reasoning-rounds"
+        isMessageStreaming={streaming()}
+      />
+    ))
+    const toggle = screen.getByRole("button", { name: /Working/ })
+    setParts([
+      {
+        type: "reasoning",
+        content: "Looking for the right tool",
+        isStreaming: false,
+      },
+    ])
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    setStreaming(false)
+    expect(screen.getByRole("button", { name: /Worked/ })).toBe(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+  })
+
   it.each([
     {
       name: "automation",

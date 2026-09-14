@@ -33,6 +33,8 @@ import {
   type HippiusStorageSettingsInput,
   type HippiusStorageStatus,
   type HippiusStorageTestInput,
+  S3_STORAGE_DEFAULT_REGION,
+  storageProviderKindForEndpoint,
 } from "@/api/hippiusStorage"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -51,6 +53,7 @@ import {
   useTestHippiusStorage,
   useToggleHippiusStorage,
 } from "@/hooks/useHippiusStorage"
+import { useTeleportTargets } from "@/hooks/useTeleport"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 
@@ -142,6 +145,9 @@ const BucketConnectionRow: Component<{
   onTest: () => void
   onToggle: (enabled: boolean) => void
   onDefaultToggle: (defaultSelected: boolean) => void
+  onTeleportMirrorToggle: (mirror: boolean) => void
+  /** Only when the API serves teleport; an older server ignores the flag. */
+  teleportMirrorAvailable: boolean
   onEdit: () => void
   onRemove: () => void
 }> = (props) => {
@@ -232,6 +238,26 @@ const BucketConnectionRow: Component<{
             <T>Default for new files</T>
           </span>
         </div>
+        <Show when={props.teleportMirrorAvailable}>
+          <div class="flex items-center gap-2">
+            <Switch
+              checked={!!props.bucket.teleportMirror}
+              onChange={props.onTeleportMirrorToggle}
+              disabled={cardControlsDisabled()}
+              aria-label={t(msg("Teleport mirror for {{bucket}}"), {
+                bucket: props.bucket.bucket,
+              })}
+            />
+            <span>
+              <T>Teleport mirror</T>
+            </span>
+          </div>
+        </Show>
+        <Show when={props.bucket.providerKind === "s3"}>
+          <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide">
+            S3
+          </span>
+        </Show>
       </div>
 
       <div class="mt-3 flex flex-wrap gap-2">
@@ -285,6 +311,7 @@ const StorageTabContent: Component = () => {
   const toggleMutation = useToggleHippiusStorage()
   const deleteMutation = useDeleteHippiusStorage()
   const testMutation = useTestHippiusStorage()
+  const teleportTargetsQuery = useTeleportTargets()
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const [accessKeyID, setAccessKeyID] = createSignal("")
@@ -791,6 +818,30 @@ const StorageTabContent: Component = () => {
     }
   }
 
+  const handleTeleportMirrorBucket = async (
+    bucketID: string,
+    checked: boolean
+  ) => {
+    try {
+      const nextStatus = await toggleMutation.mutateAsync({
+        id: bucketID,
+        teleportMirror: checked,
+      })
+      applyStatusToDraft(nextStatus)
+      toast.success(
+        checked
+          ? t(msg("Bucket will mirror your teleport capsules"))
+          : t(msg("Bucket removed from teleport mirrors"))
+      )
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : t(msg("Failed to update storage"))
+      )
+    }
+  }
+
   const handleRemoveBucket = (bucket: HippiusStorageBucket) => {
     showConfirmationDialog({
       title: t(msg("Remove Hippius bucket?")),
@@ -960,6 +1011,12 @@ const StorageTabContent: Component = () => {
                           }
                           onDefaultToggle={(checked) =>
                             handleDefaultBucket(item.id, checked)
+                          }
+                          onTeleportMirrorToggle={(checked) =>
+                            handleTeleportMirrorBucket(item.id, checked)
+                          }
+                          teleportMirrorAvailable={
+                            teleportTargetsQuery.isSuccess
                           }
                           onEdit={() => handleEditBucket(item)}
                           onRemove={() => handleRemoveBucket(item)}
@@ -1157,6 +1214,20 @@ const StorageTabContent: Component = () => {
                     <StorageField
                       label={t(msg("Endpoint"))}
                       inputId={storageFieldIds.endpoint}
+                      description={
+                        storageProviderKindForEndpoint(endpoint()) === "s3"
+                          ? t(
+                              msg(
+                                "Any S3-compatible endpoint works: AWS S3, Cloudflare R2, MinIO, Backblaze S3. Region defaults to {{region}}."
+                              ),
+                              { region: S3_STORAGE_DEFAULT_REGION }
+                            )
+                          : t(
+                              msg(
+                                "Hippius by default. Paste another S3-compatible endpoint to use your own bucket."
+                              )
+                            )
+                      }
                     >
                       <Input
                         id={storageFieldIds.endpoint}
@@ -1186,7 +1257,11 @@ const StorageTabContent: Component = () => {
                         autocorrect="off"
                         spellcheck={false}
                         value={region()}
-                        placeholder={HIPPIUS_STORAGE_DEFAULT_REGION}
+                        placeholder={
+                          storageProviderKindForEndpoint(endpoint()) === "s3"
+                            ? S3_STORAGE_DEFAULT_REGION
+                            : HIPPIUS_STORAGE_DEFAULT_REGION
+                        }
                         onInput={(event) => {
                           markDirty()
                           setRegion(event.currentTarget.value)

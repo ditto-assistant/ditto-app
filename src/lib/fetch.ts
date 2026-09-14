@@ -3,6 +3,7 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 import { APP_VERSION, getDeviceID } from "./deviceId"
 import { getActiveAuth } from "./firebase"
 import { getPlatformString } from "./platform"
+import { revalidateCredential } from "./sessionRevocation"
 
 // Promise that resolves when Firebase auth state is determined (after page refresh)
 let authReadyPromise: {
@@ -88,5 +89,13 @@ export async function fetchWithDittoHeadersForUser(
     }
   }
 
-  return fetch(url, { ...options, headers })
+  const response = await fetch(url, { ...options, headers })
+  if (response.status === 401 && user) {
+    // The only place the app learns that another device revoked this session
+    // (a password change there kills the tokens minted here). Fire and forget:
+    // the check never replays the request, so a mutation cannot run twice, and
+    // a 401 that is simply this endpoint's answer costs one token refresh.
+    void revalidateCredential(user)
+  }
+  return response
 }

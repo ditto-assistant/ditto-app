@@ -96,9 +96,10 @@ describe("backend alias resolution", () => {
     // marker build against a different host than the name implied.
     expect(aliasLane("staging")).toBe(QA_LANE)
     expect(aliasLane("staging-1")).toBe(QA_LANE)
-    // Lane 4 is still addressable, just never implicitly.
-    expect(aliasLane("staging-4")).toBe(4)
-    expect(aliasLane("STAGING-12")).toBe(12)
+    // Lanes 2..16 are decommissioned: naming one is an error with the
+    // alternatives in it, not a preview pinned to a dead hostname.
+    expect(() => aliasLane("staging-4")).toThrow(/decommissioned/)
+    expect(() => aliasLane("STAGING-12")).toThrow(/decommissioned/)
     expect(aliasLane("prod")).toBeNull()
     expect(aliasLane("production")).toBeNull()
     expect(() => aliasLane("nope")).toThrow()
@@ -113,14 +114,14 @@ describe("backend alias resolution", () => {
   it("resolves the API URL each alias builds against", () => {
     expect(aliasAPIURL("qa")).toBe("https://staging-api.heyditto.ai")
     expect(aliasAPIURL("staging")).toBe("https://staging-api.heyditto.ai")
-    expect(aliasAPIURL("staging-4")).toBe("https://staging-api-4.heyditto.ai")
+    expect(() => aliasAPIURL("staging-4")).toThrow(/decommissioned/)
     expect(aliasAPIURL("prod")).toBe("https://api.heyditto.ai")
   })
   it("mints on every backend except production", () => {
     expect(mintsTestAccounts(parseBackendSelection("feat: test"))).toBe(true)
     expect(mintsTestAccounts(parseBackendSelection("[backend:qa]"))).toBe(true)
     expect(
-      mintsTestAccounts(parseBackendSelection("[backend:staging-3]"))
+      mintsTestAccounts(parseBackendSelection("[backend:staging-1]"))
     ).toBe(true)
     expect(mintsTestAccounts(parseBackendSelection("[backend:feat/x]"))).toBe(
       true
