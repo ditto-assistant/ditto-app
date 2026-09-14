@@ -1,3 +1,4 @@
+import ConnectionAccountIdentity from "@/components/apps/ConnectionAccountIdentity"
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import {
   AlertCircle,
@@ -8,15 +9,7 @@ import {
   Loader2,
   RotateCw,
 } from "lucide-solid"
-import {
-  createMemo,
-  createSignal,
-  For,
-  onCleanup,
-  onMount,
-  Show,
-  untrack,
-} from "solid-js"
+import { createMemo, For, onCleanup, onMount, Show, untrack } from "solid-js"
 import { toast } from "sonner-solid"
 import { OnboardingTemplateSchema } from "@/api/onboarding"
 import { Button } from "@/components/ui/button"
@@ -44,7 +37,6 @@ export default function TemplateOnboarding() {
   }>()
   const navigate = useNavigate()
   const { user } = useAuth()
-  const [selected, setSelected] = createSignal<Record<string, string>>({})
   const journeyId = () => params.journey?.trim() ?? ""
   const template = useDittoQuery({
     queryKey: ["onboarding-template", "google-docs-notion", 1],
@@ -181,9 +173,8 @@ export default function TemplateOnboarding() {
     )
   }
 
-  const bindAccount = (slot: string) => {
+  const bindAccount = (slot: string, connectionId: string) => {
     const current = untrack(currentJourney)
-    const connectionId = selected()[slot]
     if (!current || !connectionId) return
     mutations.resolve.mutate(
       { journeyId: current.id, slot, revision: current.revision, connectionId },
@@ -358,44 +349,54 @@ export default function TemplateOnboarding() {
                               </Button>
                             </Show>
                           </div>
-                          <Show
-                            when={
-                              requirement.status !== "connected" &&
-                              requirement.accounts.length > 0
-                            }
-                          >
-                            <div class="mt-4 flex flex-col gap-3 sm:flex-row">
-                              <label class="flex-1 text-sm">
-                                <span class="sr-only">
-                                  Choose {requirement.label} account
-                                </span>
-                                <select
-                                  class="h-10 w-full rounded-md border border-input bg-background px-3 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                  value={selected()[requirement.id] ?? ""}
-                                  onChange={(event) =>
-                                    setSelected((value) => ({
-                                      ...value,
-                                      [requirement.id]:
-                                        event.currentTarget.value,
-                                    }))
-                                  }
-                                >
-                                  <option value="">Choose an account</option>
-                                  <For each={requirement.accounts}>
-                                    {(account) => (
-                                      <option value={account.id}>
-                                        {account.label} · {account.status}
-                                      </option>
-                                    )}
-                                  </For>
-                                </select>
-                              </label>
-                              <Button
-                                onClick={() => bindAccount(requirement.id)}
-                                disabled={!selected()[requirement.id] || busy()}
+                          <Show when={requirement.accounts.length > 0}>
+                            <div
+                              class="mt-4 space-y-2"
+                              role="group"
+                              aria-label={`${requirement.label} accounts`}
+                            >
+                              <For
+                                each={requirement.accounts.filter(
+                                  (account) =>
+                                    requirement.status !== "connected" ||
+                                    account.id === requirement.connectionId
+                                )}
                               >
-                                Use this account
-                              </Button>
+                                {(account, index) => (
+                                  <div
+                                    class="flex flex-col gap-3 rounded-md border border-border p-3 sm:flex-row sm:items-center"
+                                    data-testid="onboarding-account"
+                                  >
+                                    <ConnectionAccountIdentity
+                                      connection={account}
+                                      fallbackLabel={`${requirement.label} account ${index() + 1}`}
+                                    />
+                                    <Show
+                                      when={requirement.status !== "connected"}
+                                      fallback={
+                                        <span class="text-sm text-status-positive">
+                                          Selected account
+                                        </span>
+                                      }
+                                    >
+                                      <Button
+                                        class="shrink-0"
+                                        onClick={() =>
+                                          bindAccount(
+                                            requirement.id,
+                                            account.id
+                                          )
+                                        }
+                                        disabled={
+                                          account.status !== "ACTIVE" || busy()
+                                        }
+                                      >
+                                        Use this account
+                                      </Button>
+                                    </Show>
+                                  </div>
+                                )}
+                              </For>
                             </div>
                           </Show>
                         </div>

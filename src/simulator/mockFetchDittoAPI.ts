@@ -1558,11 +1558,37 @@ const simulatorJourney = (revision = 1) => ({
         ? [
             {
               id: "sim-google-docs",
-              label: "peyton@example.com",
+              label: "Work",
+              alias: "work",
+              identity: { name: "Taylor Morgan", email: "taylor@example.com" },
               status: "ACTIVE",
             },
+            {
+              id: "ca_sim_personal",
+              alias: "personal",
+              identity: {
+                name: "Taylor Morgan",
+                email: "personal@example.com",
+              },
+              status: "ACTIVE",
+            },
+            {
+              id: "ca_sim_expired",
+              alias: "Previous workspace",
+              status: "EXPIRED",
+            },
           ]
-        : [{ id: "sim-notion", label: "Peyton's workspace", status: "ACTIVE" }],
+        : [
+            {
+              id: "sim-notion",
+              alias: "Studio workspace",
+              identity: {
+                name: "Studio workspace",
+                email: "studio@example.com",
+              },
+              status: "ACTIVE",
+            },
+          ],
   })),
   createdAt: simulatorTimestamp,
   updatedAt: simulatorTimestamp,
