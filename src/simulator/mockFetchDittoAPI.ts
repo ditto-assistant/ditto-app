@@ -1510,6 +1510,64 @@ type SimulatorCrossAppGrant = {
 let simulatorCrossAppGrantCounter = 0
 let simulatorCrossAppGrants: SimulatorCrossAppGrant[] = []
 
+const simulatorOnboardingTemplate = {
+  id: "google-docs-notion",
+  version: 1,
+  name: "Google Docs to Notion",
+  description:
+    "Turn selected Google Docs into organized Notion pages with a reviewable assistant.",
+  agentName: "Docs to Notion assistant",
+  instructions:
+    "Help the user read the Google Doc they choose and draft a clear Notion page. Confirm the destination before writing.",
+  requirements: [
+    {
+      id: "google-docs",
+      label: "Google Docs",
+      kind: "app_connection",
+      provider: "composio",
+      toolkitSlug: "googledocs",
+      required: true,
+    },
+    {
+      id: "notion",
+      label: "Notion",
+      kind: "app_connection",
+      provider: "composio",
+      toolkitSlug: "notion",
+      required: true,
+    },
+  ],
+  firstPrompt: "Choose the Google Doc to work from and the Notion destination.",
+}
+let simulatorOnboardingJourney: Record<string, unknown> | undefined
+
+const simulatorJourney = (revision = 1) => ({
+  id: "sim-onboarding-journey",
+  templateId: simulatorOnboardingTemplate.id,
+  templateVersion: 1,
+  revision,
+  stage: "setting_up",
+  dismissed: false,
+  agentId: "sim-template-agent",
+  acquisition: { template: "google-docs-notion", intent: "docs-to-notion" },
+  requirements: simulatorOnboardingTemplate.requirements.map((requirement) => ({
+    ...requirement,
+    status: "unresolved",
+    accounts:
+      requirement.id === "google-docs"
+        ? [
+            {
+              id: "sim-google-docs",
+              label: "peyton@example.com",
+              status: "ACTIVE",
+            },
+          ]
+        : [{ id: "sim-notion", label: "Peyton's workspace", status: "ACTIVE" }],
+  })),
+  createdAt: simulatorTimestamp,
+  updatedAt: simulatorTimestamp,
+})
+
 const handleSimulatorRequest = (
   path: string,
   options: FetchDittoAPIOptions
@@ -1527,6 +1585,81 @@ const handleSimulatorRequest = (
       body: override.body,
       delayMs: override.delayMs,
     }
+  }
+
+  if (method === "GET" && path === "/api/v5/templates/google-docs-notion") {
+    return { handled: true, status: 200, body: simulatorOnboardingTemplate }
+  }
+  if (method === "POST" && path === "/api/v5/onboarding/journeys") {
+    simulatorOnboardingJourney ??= simulatorJourney()
+    return { handled: true, status: 200, body: simulatorOnboardingJourney }
+  }
+  if (
+    method === "GET" &&
+    path === "/api/v5/onboarding/journeys/sim-onboarding-journey"
+  ) {
+    return simulatorOnboardingJourney
+      ? { handled: true, status: 200, body: simulatorOnboardingJourney }
+      : {
+          handled: true,
+          status: 404,
+          body: { message: "Journey not found", status: 404 },
+        }
+  }
+  if (
+    path === "/api/v5/onboarding/journeys/sim-onboarding-journey" &&
+    method === "PATCH"
+  ) {
+    const current = simulatorOnboardingJourney ?? simulatorJourney()
+    simulatorOnboardingJourney = {
+      ...current,
+      dismissed: Boolean((options.body as { dismissed?: boolean })?.dismissed),
+      revision: Number(current.revision) + 1,
+    }
+    return { handled: true, status: 200, body: simulatorOnboardingJourney }
+  }
+  const resolveOnboarding = path.match(
+    /^\/api\/v5\/onboarding\/journeys\/sim-onboarding-journey\/requirements\/([^/]+)\/resolve$/
+  )
+  if (method === "POST" && resolveOnboarding) {
+    const current = simulatorOnboardingJourney ?? simulatorJourney()
+    const slot = decodeURIComponent(resolveOnboarding[1])
+    const connectionId = String(
+      (options.body as { connectionId?: string })?.connectionId ?? ""
+    )
+    simulatorOnboardingJourney = {
+      ...current,
+      revision: Number(current.revision) + 1,
+      requirements: (
+        current.requirements as Array<Record<string, unknown>>
+      ).map((requirement) =>
+        requirement.id === slot
+          ? { ...requirement, status: "connected", connectionId }
+          : requirement
+      ),
+    }
+    return { handled: true, status: 200, body: simulatorOnboardingJourney }
+  }
+  if (
+    method === "POST" &&
+    path === "/api/v5/onboarding/journeys/sim-onboarding-journey/activate"
+  ) {
+    const current = simulatorOnboardingJourney ?? simulatorJourney()
+    const ready = (
+      current.requirements as Array<Record<string, unknown>>
+    ).every((requirement) => requirement.status === "connected")
+    if (!ready)
+      return {
+        handled: true,
+        status: 409,
+        body: { message: "Required accounts are not connected", status: 409 },
+      }
+    simulatorOnboardingJourney = {
+      ...current,
+      stage: "ready",
+      revision: Number(current.revision) + 1,
+    }
+    return { handled: true, status: 200, body: simulatorOnboardingJourney }
   }
 
   const sidebar = handleMockChatSidebar(path, {
