@@ -110,19 +110,69 @@ jobs:
           worker_unit="$(
             jq -r '.units[]? | select(endswith("-worker"))' <<< "$manifest"
           )"
+          database="$(jq -r '.database // ""' <<< "$manifest")"
           if [[ ! "$worker_unit" =~ ^ditto-preview-pr-${PR_NUMBER}-[a-z0-9]+-worker$ ]]; then
             echo "[DEBUG-PUSH-2642] Could not resolve a safe worker unit" >&2
-            jq '{status, sha, branch, generation, units}' <<< "$manifest"
+            jq '{status, sha, branch, generation, database, units}' <<< "$manifest"
+            exit 1
+          fi
+          if [[ ! "$database" =~ ^ditto_preview_pr_${PR_NUMBER}_[a-z0-9]+$ ]]; then
+            echo "[DEBUG-PUSH-2642] Could not resolve a safe preview database" >&2
+            jq '{status, sha, branch, generation, database, units}' <<< "$manifest"
             exit 1
           fi
           echo "[DEBUG-PUSH-2642] Preview manifest"
-          jq '{status, sha, branch, generation, units}' <<< "$manifest"
+          jq '{status, sha, branch, generation, database, units}' <<< "$manifest"
+          echo "[DEBUG-PUSH-2642] Native push outbox summary (last 24 hours)"
+          ssh "${ssh_args[@]}" sudo -n -u postgres /usr/bin/psql \
+            --dbname "$database" --no-psqlrc --csv --quiet <<'SQL'
+          SELECT
+            event_type,
+            CASE
+              WHEN expanded_at IS NOT NULL THEN 'expanded'
+              WHEN skipped_at IS NOT NULL THEN 'skipped'
+              ELSE 'pending'
+            END AS event_state,
+            count(*) AS event_count,
+            max(created_at) AS latest_event_at
+          FROM native_push_events
+          WHERE created_at >= now() - interval '24 hours'
+          GROUP BY event_type, event_state
+          ORDER BY event_type, event_state;
+
+          SELECT
+            event.event_type,
+            delivery.provider,
+            delivery.status,
+            NULLIF(delivery.last_error_code, '') AS error_code,
+            count(*) AS delivery_count,
+            max(delivery.updated_at) AS latest_delivery_at
+          FROM native_push_deliveries delivery
+          JOIN native_push_events event ON event.id = delivery.event_id
+          WHERE delivery.created_at >= now() - interval '24 hours'
+          GROUP BY event.event_type, delivery.provider, delivery.status,
+            NULLIF(delivery.last_error_code, '')
+          ORDER BY event.event_type, delivery.provider, delivery.status,
+            error_code;
+
+          SELECT
+            platform,
+            count(*) FILTER (
+              WHERE revoked_at IS NULL
+                AND fcm_revoked_at IS NULL
+                AND fcm_token IS NOT NULL
+            ) AS active_fcm_devices,
+            max(updated_at) AS latest_device_update_at
+          FROM notification_devices
+          GROUP BY platform
+          ORDER BY platform;
+          SQL
           echo "[DEBUG-PUSH-2642] Filtered worker journal (last 24 hours)"
           journal="$(
             ssh "${ssh_args[@]}" sudo -n /usr/bin/journalctl \
               --unit "$worker_unit" --since=-24h --no-pager --output=short-iso
           )"
-          if ! grep -Ei 'native push|native_push_delivery|firebase messaging' <<< "$journal"; then
+          if ! grep -Ei 'native push|native_push|firebase messaging' <<< "$journal"; then
             echo "[DEBUG-PUSH-2642] No matching worker journal entries"
           fi
 
