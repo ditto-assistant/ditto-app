@@ -1,3 +1,4 @@
+import { useOnboardingEditor } from "@/hooks/useOnboardingEditor"
 import {
   isComposioConnectionPending,
   releaseComposioAuthorization,
@@ -13,7 +14,15 @@ import {
   Loader2,
   RotateCw,
 } from "lucide-solid"
-import { createMemo, For, onCleanup, onMount, Show, untrack } from "solid-js"
+import {
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+  untrack,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import { OnboardingTemplateSchema } from "@/api/onboarding"
 import { Button } from "@/components/ui/button"
@@ -62,17 +71,17 @@ export default function TemplateOnboarding() {
     void updatedAt
     return template.isSuccess ? untrack(() => template.data) : undefined
   }
-  const currentJourney = () => {
+  const serverJourney = () => {
     const updatedAt = journey.dataUpdatedAt
     void updatedAt
     return journeyId() && journey.isSuccess
       ? untrack(() => journey.data)
       : undefined
   }
-  const agents = useChatAgents({
-    enabled: () =>
-      ["ready", "completed"].includes(currentJourney()?.stage ?? ""),
-  })
+  const editor = useOnboardingEditor(serverJourney)
+  const currentJourney = editor.view
+  const [opening, setOpening] = createSignal(false)
+  const agents = useChatAgents({ enabled: () => !!currentJourney()?.agentId })
   const refreshJourney = () => {
     if (journeyId()) void journey.refetch()
   }
@@ -82,8 +91,12 @@ export default function TemplateOnboarding() {
     for (const timer of oauthTimers) window.clearInterval(timer)
   })
   const requirements = () => currentJourney()?.requirements ?? []
-  const allConnected = createMemo(() =>
-    requirements().every((requirement) => requirement.status === "connected")
+  const canChooseAccount = (slot: string, status: string) =>
+    status !== "connected" || (!!editor.error() && editor.pending(slot))
+  const allConnected = createMemo(
+    () =>
+      requirements().length > 0 &&
+      requirements().every((requirement) => requirement.status === "connected")
   )
   const agentThreadId = () => {
     const updatedAt = agents.dataUpdatedAt
@@ -92,13 +105,10 @@ export default function TemplateOnboarding() {
       ? (untrack(() => agents.data)?.agents ?? [])
       : []
     const agentId = currentJourney()?.agentId ?? ""
-    return rows.find((agent) => agent.id === agentId)?.mainThreadId || agentId
+    return rows.find((agent) => agent.id === agentId)?.mainThreadId || ""
   }
   const busy = () =>
-    mutations.create.isPending ||
-    mutations.patch.isPending ||
-    mutations.resolve.isPending ||
-    mutations.activate.isPending
+    mutations.create.isPending || !!editor.terminal() || opening()
 
   const createAgent = () => {
     if (params.template && params.template !== "google-docs-notion") return
@@ -128,22 +138,17 @@ export default function TemplateOnboarding() {
       navigate("/")
       return
     }
-    mutations.patch.mutate(
-      { id: current.id, revision: current.revision, dismissed: true },
-      {
-        onSuccess: () => navigate("/"),
-        onError: (error) => toast.error(getErrorMessage(error)),
-      }
-    )
+    const uid = user()?.uid
+    void editor
+      .enqueue({ kind: "dismiss", dismissed: true })
+      .then(() => {
+        if (user()?.uid === uid && journeyId() === current.id) navigate("/")
+      })
+      .catch(() => {})
   }
 
   const resume = () => {
-    const current = untrack(currentJourney)
-    if (!current) return
-    mutations.patch.mutate(
-      { id: current.id, revision: current.revision, dismissed: false },
-      { onError: (error) => toast.error(getErrorMessage(error)) }
-    )
+    void editor.enqueue({ kind: "dismiss", dismissed: false }).catch(() => {})
   }
 
   const startConnection = (slug: string, label: string) => {
@@ -181,26 +186,52 @@ export default function TemplateOnboarding() {
   const bindAccount = (slot: string, connectionId: string) => {
     const current = untrack(currentJourney)
     if (!current || !connectionId) return
-    mutations.resolve.mutate(
-      { journeyId: current.id, slot, revision: current.revision, connectionId },
-      { onError: (error) => toast.error(getErrorMessage(error)) }
-    )
+    void editor.enqueue({ kind: "select", slot, connectionId }).catch(() => {})
   }
 
   const activate = () => {
     const current = untrack(currentJourney)
-    if (!current) return
-    mutations.activate.mutate(
-      { id: current.id, revision: current.revision },
-      { onError: (error) => toast.error(getErrorMessage(error)) }
-    )
+    const uid = user()?.uid
+    if (!current || busy()) return
+    void editor
+      .enqueue({ kind: "activate" })
+      .then((saved) => {
+        if (user()?.uid === uid && journeyId() === current.id)
+          return openAgent(saved.agentId)
+      })
+      .catch(() => {})
   }
 
-  const openAgent = () => {
-    const threadId = agentThreadId()
-    const prompt = templateData()?.firstPrompt ?? ""
-    queueComposerPrefill(user()?.uid ?? "", threadId, prompt)
-    navigate(`/chat/${encodeURIComponent(threadId)}`)
+  const openAgent = async (agentId = currentJourney()?.agentId) => {
+    if (!agentId || opening()) return
+    const uid = user()?.uid
+    const id = journeyId()
+    setOpening(true)
+    try {
+      let threadId = agentThreadId()
+      if (!threadId) {
+        const fresh = await agents.refetch()
+        if (fresh.error) throw fresh.error
+        threadId =
+          fresh.data?.agents.find((agent) => agent.id === agentId)
+            ?.mainThreadId ?? ""
+      }
+      if (!threadId)
+        throw new Error(
+          "Your agent is saved, but its chat could not be opened. Please try again."
+        )
+      if (user()?.uid !== uid || journeyId() !== id) return
+      queueComposerPrefill(
+        uid ?? "",
+        threadId,
+        templateData()?.firstPrompt ?? ""
+      )
+      navigate(`/chat/${encodeURIComponent(threadId)}`)
+    } catch (error) {
+      toast.error(getErrorMessage(error))
+    } finally {
+      setOpening(false)
+    }
   }
 
   return (
@@ -335,7 +366,11 @@ export default function TemplateOnboarding() {
                               </div>
                               <p class="mt-1 text-sm text-muted-foreground">
                                 {requirement.status === "connected"
-                                  ? "This exact account is bound to the agent."
+                                  ? editor.pending(requirement.id)
+                                    ? editor.error()
+                                      ? "Account selected. Not saved yet."
+                                      : "Account selected. Saving…"
+                                    : "This exact account is bound to the agent."
                                   : "Connect or select an active account."}
                               </p>
                             </div>
@@ -363,8 +398,10 @@ export default function TemplateOnboarding() {
                               <For
                                 each={requirement.accounts.filter(
                                   (account) =>
-                                    requirement.status !== "connected" ||
-                                    account.id === requirement.connectionId
+                                    canChooseAccount(
+                                      requirement.id,
+                                      requirement.status
+                                    ) || account.id === requirement.connectionId
                                 )}
                               >
                                 {(account, index) => (
@@ -377,7 +414,10 @@ export default function TemplateOnboarding() {
                                       fallbackLabel={`${requirement.label} account ${index() + 1}`}
                                     />
                                     <Show
-                                      when={requirement.status !== "connected"}
+                                      when={canChooseAccount(
+                                        requirement.id,
+                                        requirement.status
+                                      )}
                                       fallback={
                                         <span class="text-sm text-status-positive">
                                           Selected account
@@ -420,6 +460,26 @@ export default function TemplateOnboarding() {
                   </div>
                 </div>
 
+                <Show when={editor.error()}>
+                  <div role="alert" class="mt-4 text-sm text-destructive">
+                    <p>
+                      Your latest changes could not be saved. Your selections
+                      are kept here.
+                    </p>
+                    <p>{getErrorMessage(editor.error())}</p>
+                    <Show
+                      when={requirements().some((r) => editor.pending(r.id))}
+                    >
+                      <Button
+                        variant="outline"
+                        onClick={editor.retry}
+                        class="mt-2"
+                      >
+                        Retry saving
+                      </Button>
+                    </Show>
+                  </div>
+                </Show>
                 <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
                   <Button
                     variant="ghost"
@@ -437,14 +497,14 @@ export default function TemplateOnboarding() {
                         onClick={activate}
                         disabled={!allConnected() || busy()}
                       >
-                        {mutations.activate.isPending && (
+                        {(editor.terminal() === "activate" || opening()) && (
                           <Loader2 class="mr-2 size-4 animate-spin" />
                         )}
                         Activate agent
                       </Button>
                     }
                   >
-                    <Button onClick={openAgent} disabled={!agentThreadId()}>
+                    <Button onClick={() => void openAgent()} disabled={busy()}>
                       Open agent <ArrowRight class="ml-2 size-4" />
                     </Button>
                   </Show>

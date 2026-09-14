@@ -115,3 +115,6 @@ export const activateJourney = (input: { id: string; revision: number }) =>
     OnboardingJourneySchema,
     { method: "POST", body: { revision: input.revision } }
   )
+
+export const getJourney = (id: string) =>
+  fetchDittoAPIOrThrow(journeyPath(id), OnboardingJourneySchema)
