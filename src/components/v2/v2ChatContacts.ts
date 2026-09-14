@@ -195,27 +195,28 @@ const inferenceEndpointSlug = (session: Session): string =>
 const ENDPOINT_AGENT_ID = /^external:inference-[0-9a-f]{12}$/
 
 /**
- * The Router identity a thread belongs to.
+ * The Router identity a thread belongs to, or "" when it belongs to none.
  *
- * Mirrors the server rule exactly (`CountChatSidebarRouters` and both sidebar
- * lanes): the endpoint id from the thread metadata, then the agent id ONLY
- * when it is genuinely endpoint-shaped, then the lowercased slug. Both sides
- * cap at 128 characters, so a long client-written endpointId cannot yield an
- * id the other side refuses.
+ * Mirrors the server rule (`CountChatSidebarRouters` and both sidebar lanes):
+ * the endpoint id from the thread metadata, then the agent id ONLY when it is
+ * genuinely endpoint-shaped. Capped at 128 characters like the server.
  *
- * The shape check is load-bearing: a Postgres trigger gives EVERY thread an
- * agent id equal to its own id, so an unrestricted agent-id fallback would key
- * an ordinary chat as a Router. The slug arm is equally load-bearing in the
- * other direction — without it, an inference-classified thread carrying
- * neither an endpointId nor an endpoint agent belongs to no Router at all
- * while still counting toward the inference total.
+ * The slug is deliberately NOT a fallback, and the asymmetry is the point. A
+ * Postgres trigger gives EVERY thread an agent id equal to its own id, so an
+ * unrestricted agent-id fallback keys an ordinary chat as a Router — hence the
+ * shape check. The slug fails in the other direction: it is a renameable
+ * display name that a client writes, so keying on it lets a thread claim
+ * another endpoint's Router and repartitions a Router when someone renames it.
+ * The server dropped it for those reasons, and a client fallback the server
+ * does not have would mint Router rows the server denies: `counts.routers[]`
+ * would carry no matching id, and a scoped request would come back empty.
  */
 export const routerIdentity = (session: Session): string => {
   const endpointId = session.metadata?.inference?.endpointId?.trim()
   if (endpointId) return endpointId.slice(0, 128)
   const agentId = session.agentId?.trim()
   if (agentId && ENDPOINT_AGENT_ID.test(agentId)) return agentId
-  return inferenceEndpointSlug(session).toLowerCase().slice(0, 128)
+  return ""
 }
 
 /**
@@ -233,6 +234,11 @@ function buildRouterContacts(sessions: readonly Session[]): V2ChatContact[] {
   const byEndpoint = new Map<string, Session[]>()
   for (const session of sessions) {
     const key = routerIdentity(session)
+    // A thread that resolves to no endpoint is not a Router. The server
+    // classifies it as an ordinary chat, so minting a contact for it here
+    // would advertise a Router that `counts.routers[]` has no row for and
+    // that a scoped request answers empty.
+    if (!key) continue
     byEndpoint.set(key, [...(byEndpoint.get(key) ?? []), session])
   }
   const contacts: V2ChatContact[] = []
