@@ -28,6 +28,12 @@ function installObserver() {
   vi.stubGlobal("IntersectionObserver", StubIntersectionObserver)
 }
 
+/** The user scrolls the list. Nothing auto-loads before this happens. */
+async function userScrolls() {
+  document.dispatchEvent(new Event("scroll"))
+  await waitFor(() => expect(observers.size).toBe(1))
+}
+
 /** Every armed sentinel sees its bottom enter the viewport. */
 function scrollBottomIntoView() {
   for (const callback of [...observers]) {
@@ -49,6 +55,33 @@ describe("InfiniteListSentinel", () => {
     observers.clear()
   })
 
+  it("does not auto-load anything until the user actually scrolls", async () => {
+    const fetchNext = vi.fn()
+    render(() => (
+      <InfiniteListSentinel
+        hasMore={() => true}
+        isFetching={() => false}
+        fetchNext={fetchNext}
+        label="chats"
+      />
+    ))
+
+    // A sentinel that mounts inside rootMargin — a short list, or a drawer
+    // that just opened — must not arm. Auto-paging on mount would defeat the
+    // bounded startup the sidebar depends on: the V2 hierarchy scenario saw
+    // all 11 of an agent's threads arrive on the "first page" this way.
+    await waitFor(() => expect(observers.size).toBe(0))
+    scrollBottomIntoView()
+    expect(fetchNext).not.toHaveBeenCalled()
+    expect(
+      document.querySelector("[data-infinite-sentinel]")
+    ).not.toHaveAttribute("data-auto-armed")
+
+    await userScrolls()
+    scrollBottomIntoView()
+    expect(fetchNext).toHaveBeenCalledOnce()
+  })
+
   it("loads the next page when the bottom of the list scrolls into view", async () => {
     const fetchNext = vi.fn()
     render(() => (
@@ -60,7 +93,7 @@ describe("InfiniteListSentinel", () => {
       />
     ))
 
-    await waitFor(() => expect(observers.size).toBe(1))
+    await userScrolls()
     scrollBottomIntoView()
     expect(fetchNext).toHaveBeenCalledOnce()
   })
@@ -77,7 +110,7 @@ describe("InfiniteListSentinel", () => {
       />
     ))
 
-    await waitFor(() => expect(observers.size).toBe(1))
+    await userScrolls()
     setFetching(true)
     // A fetch in flight disarms the observer entirely, and even a callback
     // that arrives late must not queue another page.
@@ -98,7 +131,7 @@ describe("InfiniteListSentinel", () => {
       />
     ))
 
-    await waitFor(() => expect(observers.size).toBe(1))
+    await userScrolls()
     scrollBottomIntoView()
     await waitFor(() => expect(observers.size).toBe(1))
     scrollBottomIntoView()
@@ -134,6 +167,8 @@ describe("InfiniteListSentinel", () => {
       />
     ))
 
+    // Also the path for a list too short to scroll at all: the button is the
+    // only way to page, so it must work without any scroll having happened.
     const button = screen.getByRole("button", { name: "Load older chats" })
     await fireEvent.click(button)
     expect(fetchNext).toHaveBeenCalledOnce()
@@ -151,9 +186,10 @@ describe("InfiniteListSentinel", () => {
       />
     ))
 
-    // A failed lane must never be armed: otherwise sitting at the bottom of
-    // the list spins requests against a server that just failed.
-    expect(observers.size).toBe(0)
+    // A failed lane must never be armed, even after a scroll: otherwise
+    // sitting at the bottom spins requests against a server that just failed.
+    document.dispatchEvent(new Event("scroll"))
+    await waitFor(() => expect(observers.size).toBe(0))
     scrollBottomIntoView()
     expect(fetchNext).not.toHaveBeenCalled()
 
