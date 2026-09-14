@@ -57,6 +57,7 @@ vi.mock("lucide-solid", () => {
     <svg {...props} />
   )
   return {
+    Rocket: Icon,
     Archive: Icon,
     Bot: Icon,
     Building2: Icon,
@@ -185,6 +186,10 @@ vi.mock("@/components/modals/Settings/UsageTabContent", () => ({
 
 vi.mock("@/components/modals/Settings/StorageTabContent", () => ({
   default: () => <div>Storage settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/TeleportTabContent", () => ({
+  default: () => <div>Teleport settings content</div>,
 }))
 
 vi.mock("@/components/modals/Settings/AccountTabContent", () => ({

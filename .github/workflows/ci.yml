@@ -1,11 +1,13 @@
 name: Continuous Integration
 
+# Depot CI is the automatic validation path. Keep manual rollback available.
 on:
-  pull_request:
-  push:
-    branches:
-      - main
   workflow_dispatch:
+
+# Superseded PR checks can stop safely; main and manual runs stay independent.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Every job here is read-only: each one checks out with
 # `persist-credentials: false` and runs a local tool. Nothing writes to the
@@ -16,7 +18,7 @@ permissions:
 
 jobs:
   changes:
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
     outputs:
       js: ${{ steps.changed.outputs.js }}
@@ -85,7 +87,7 @@ jobs:
   knip:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
 
     steps:
       - name: Checkout
@@ -111,7 +113,7 @@ jobs:
   faircopy:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
 
     steps:
       - name: Checkout
@@ -163,7 +165,7 @@ jobs:
   capabilities:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
 
     steps:
       - name: Checkout
@@ -315,6 +317,16 @@ jobs:
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
 
+      # Vite's optimizer cache is already isolated from ordinary local dev.
+      # Restore it only for the real development-server matrix entry, keyed by
+      # every input that can change dependency pre-bundling.
+      - name: Restore Vite development optimizer cache
+        if: ${{ matrix.simulator_mode == 'development' }}
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: node_modules/.vite-simulator
+          key: simulator-vite-optimizer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'package.json', 'vite.config.ts', 'tsconfig.json') }}
+
       # Idempotent: no-op when the host already has the matching browser cached.
       - name: Ensure Chromium is installed
         run: bunx playwright install chromium
@@ -333,7 +345,7 @@ jobs:
   ui-stability-contracts:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    runs-on: ${{ vars.CI_LINUX_MEDIUM || 'ditto-linux-medium' }}
+    runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
     steps:
       - uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
@@ -372,7 +384,8 @@ jobs:
         simulator-stability,
         ui-stability-contracts,
       ]
-    if: always()
+    # Still evaluate failures/skips, but never enqueue a gate for a cancelled run.
+    if: ${{ !cancelled() }}
     runs-on: ${{ vars.CI_LINUX_SMALL || 'ditto-linux-small' }}
     steps:
       - name: Checkout exact tested revision

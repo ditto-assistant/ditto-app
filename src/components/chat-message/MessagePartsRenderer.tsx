@@ -1,4 +1,5 @@
 import type { DittoAppIcon } from "@/components/v2/V2AppIcons"
+import { Key } from "@solid-primitives/keyed"
 import {
   AlertCircle,
   AtSign,
@@ -549,6 +550,7 @@ type DisplayItem =
     }
   | {
       type: "part"
+      key: string
       part: ContentV2
       index: number
     }
@@ -699,7 +701,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       }
 
       flushActivity()
-      items.push({ type: "part", part, index })
+      items.push({
+        type: "part",
+        key: `${props.keyPrefix}-part-${index}`,
+        part,
+        index,
+      })
     })
 
     flushActivity()
@@ -2074,7 +2081,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           // a page title leaves the session in the backend's `browser` field
           // (ditto-assistant/backend#2659).
           const runBrowserSession = findBrowserSessionInToolResult(parsedOutput)
-          const getRunOpen = () => collapsedStates()[toolResultKey] ?? true
+          const getRunOpen = () => collapsedStates()[toolResultKey] ?? false
           return (
             <div class="space-y-3">
               <Show when={runBrowserSession} keyed>
@@ -2467,9 +2474,19 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           isToolCallStreaming(item.part)
       )
     )
+    // Tool completion is a pause within a turn, not the end of the activity.
+    // Hold the automatic expansion through subsequent reasoning/tool rounds.
+    const hasStreamedActivity = createMemo<boolean>(
+      (wasStreaming) =>
+        hasStreamingActivity() || (!!props.isMessageStreaming && wasStreaming),
+      false
+    )
     const getActivityOpen = () =>
       collapsedStates()[groupProps.groupKey] ??
-      (hasStreamingActivity() || hasInteractiveToolResult())
+      (hasStreamedActivity() || hasInteractiveToolResult())
+    createEffect(() => {
+      if (getActivityOpen()) setHasOpened(true)
+    })
     const activitySummary = createMemo(() => {
       let reasoningCount = 0
       let seedMemoryCount = 0
@@ -2726,22 +2743,30 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Show>
 
           {/* Render non-image parts, grouping activity details into one compact row. */}
-          <For each={displayItems()}>
-            {(item) => (
-              <Show
-                when={item.type === "activity"}
-                fallback={
-                  item.type === "part"
-                    ? renderPart(item.part, item.index)
-                    : null
-                }
-              >
-                {item.type === "activity" ? (
-                  <ActivityGroup groupKey={item.key} items={item.items} />
-                ) : null}
-              </Show>
-            )}
-          </For>
+          <Key each={displayItems()} by="key">
+            {(item) => {
+              const activity = () => {
+                const value = item()
+                return value.type === "activity" ? value : undefined
+              }
+              const standalonePart = () => {
+                const value = item()
+                return value.type === "part"
+                  ? renderPart(value.part, value.index)
+                  : null
+              }
+              return (
+                <Show when={activity()} fallback={standalonePart()}>
+                  {(group) => (
+                    <ActivityGroup
+                      groupKey={group().key}
+                      items={group().items}
+                    />
+                  )}
+                </Show>
+              )
+            }}
+          </Key>
         </div>
       </Show>
     </>

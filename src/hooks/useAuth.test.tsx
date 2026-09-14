@@ -2,13 +2,14 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "@/lib/apiBase"
+import { revalidateCredential } from "@/lib/sessionRevocation"
 import { AuthProvider, useAuth } from "./useAuth"
 
 const firebaseMocks = vi.hoisted(() => {
   const unsubscribeAuth = vi.fn()
   const state = {
     emittedUser: null as Record<string, unknown> | null,
-    sessions: [] as Array<{ id: string; email: string | null }>,
+    sessions: [] as Array<{ id: string; uid?: string; email: string | null }>,
   }
   return {
     state,
@@ -328,5 +329,87 @@ describe("AuthProvider email drift", () => {
       queryKey: ["user", "user-123"],
     })
     expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
+  })
+})
+
+// ============================================================================
+// A password change on another device revokes this browser's credential.
+// Firebase already does that part; what the app owes the user is to stop
+// rendering a signed-in shell over an account it can no longer reach.
+// ============================================================================
+
+function revokedUser(uid: string) {
+  return {
+    uid,
+    getIdToken: vi.fn(async () => {
+      throw Object.assign(new Error("token revoked"), {
+        code: "auth/user-token-expired",
+      })
+    }),
+  } as unknown as Parameters<typeof revalidateCredential>[0]
+}
+
+describe("AuthProvider revoked credentials", () => {
+  beforeEach(() => {
+    capacitorMocks.isNativePlatform = false
+    firebaseMocks.state.emittedUser = null
+    firebaseMocks.state.sessions = []
+    localStorage.clear()
+    vi.clearAllMocks()
+  })
+
+  it("signs out the account whose credential Firebase revoked", async () => {
+    firebaseMocks.state.sessions = [
+      { id: "account-1", uid: "uid-1", email: "one@example.com" },
+      { id: "account-2", uid: "uid-2", email: "two@example.com" },
+    ]
+
+    render(() => (
+      <AuthProvider>
+        <SignOutButton />
+      </AuthProvider>
+    ))
+
+    await revalidateCredential(revokedUser("uid-2"))
+
+    await waitFor(() => {
+      expect(firebaseMocks.removeAccountSession).toHaveBeenCalledWith(
+        "account-2"
+      )
+    })
+  })
+
+  it("clears cached data after removing the last revoked account", async () => {
+    firebaseMocks.state.sessions = [
+      { id: "default", uid: "uid-1", email: "one@example.com" },
+    ]
+    firebaseMocks.removeAccountSession.mockImplementationOnce(async () => {
+      firebaseMocks.state.sessions = []
+    })
+    render(() => (
+      <AuthProvider>
+        <SignOutButton />
+      </AuthProvider>
+    ))
+    await revalidateCredential(revokedUser("uid-1"))
+    await waitFor(() => {
+      expect(queryClientMocks.clearQueryCaches).toHaveBeenCalledOnce()
+    })
+  })
+
+  it("leaves other signed-in accounts alone", async () => {
+    firebaseMocks.state.sessions = [
+      { id: "account-1", uid: "uid-1", email: "one@example.com" },
+    ]
+
+    render(() => (
+      <AuthProvider>
+        <SignOutButton />
+      </AuthProvider>
+    ))
+
+    await revalidateCredential(revokedUser("uid-unknown"))
+
+    expect(firebaseMocks.removeAccountSession).not.toHaveBeenCalled()
   })
 })

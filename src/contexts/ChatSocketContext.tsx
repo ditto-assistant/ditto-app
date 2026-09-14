@@ -559,6 +559,20 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         applyQueuePatches(messagePatches)
       }
 
+      // Queue completion is the durable fallback for a lost stream.done frame.
+      // The worker only marks a row completed after PromptV2 persisted the
+      // conversation pair, so a matching live slot can safely hydrate from the
+      // feed now. Keep the synthetic row visible until that refetch succeeds.
+      if (event.type === "message" && event.status === "completed") {
+        const sessionID = event.agentID || event.threadID
+        if (sessionID) {
+          conversation.confirmRemoteStreamCompletion(sessionID, event.graphID, {
+            streamID: event.streamID || undefined,
+            turnID: event.turnID || event.messageID || undefined,
+          })
+        }
+      }
+
       // 2. Stream frames → per-thread streaming store. Suppress echoes of THIS
       // device's own in-flight turn (the local optimistic/finalize path owns
       // them); render a REMOTE stream LIVE on the thread the user is viewing;

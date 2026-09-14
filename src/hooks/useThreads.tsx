@@ -654,6 +654,12 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       if (!response.ok) throw new Error("Failed to mark thread read")
       const data: unknown = await response.json()
       const marked = ChatSidebarMarkReadSchema.parse(data)
+      // Invalidation only cancels refetches that already have cached data.
+      // Cancel explicitly so a first item GET cannot undo this successful ack.
+      await queryClient.cancelQueries({
+        queryKey: selectedSessionKey(kgID, uid, sessionId),
+        exact: true,
+      })
       if (
         user()?.uid !== uid ||
         activeKgID() !== kgID ||

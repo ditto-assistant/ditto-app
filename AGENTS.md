@@ -57,9 +57,7 @@ bracketed marker to choose the backend compiled into the staging build:
 
 - `[backend:qa]` or `[backend=qa]` — the QA lane, same as no marker
 - `[backend:prod]`
-- `[backend:staging]` — also the QA lane (lane 1). It used to mean lane 4; pin
-  `[backend:staging-4]` if you actually want that lane.
-- `[backend:staging-1]` through `[backend:staging-16]`
+- `[backend:staging]` or `[backend:staging-1]` — the same QA lane, spelled out
 - `[backend:feature/my-branch]` for an existing branch in the backend repository
 
 **A PR with no marker builds against the QA lane (`qa` = compatibility lane 1,
@@ -69,6 +67,12 @@ mode, which is what exposes the backend's preview-test-account endpoint.
 Production refuses the reserved email domain, so `[backend:prod]` previews still
 get no accounts. A no-marker preview therefore cannot write to production data;
 pin `[backend:prod]` when you specifically need live production.
+
+`staging-2` through `staging-16` are **decommissioned**: their DNS records are
+gone and previewctl refuses to deploy them, so a `[backend:staging-N]` pin now
+fails the preview build with the alternatives in the error. Previews are
+spawn-and-die — use `[backend:<branch>]` for an isolated backend rather than
+asking for a lane.
 
 The QA lane is shared by every unpinned preview, so the workflow never links it
 to a preview URL (linking rewrites `APP_BASE_URL` and restarts the lane). App
@@ -108,6 +112,21 @@ compatibility targets; new branch previews do not consume a fixed staging slot.
 Invalid markers fail the preview build. Pinned builds make the Dev settings tab
 read-only; unpinned local/staging builds keep the Dev tab backend selector
 unlocked.
+
+### Inference host
+
+API-key inference traffic (Claude Code `ANTHROPIC_BASE_URL`, Codex
+`model_providers.ditto.base_url`, OpenAI SDK `base_url`) targets
+`https://router.heyditto.ai`, a DNS-only hostname that bypasses Cloudflare's
+125s proxy read timeout; `https://inference.heyditto.ai` is served as a
+compatibility alias. `api.heyditto.ai` keeps serving the app API and MCP;
+inference there still works but is legacy-compatible only (the `translate.yml`
+workflow still uses it). The app never hardcodes the production host on a
+loaded page: the base URL comes
+from the `baseUrl` field of `GET /api/v5/inference/endpoints`, and `pr-N`
+previews keep returning their proxied `pr-N-api.heyditto.ai` host. The only
+client-side fallback is `INFERENCE_BASE_URL_FALLBACK` in
+`src/api/inferenceEndpoints.ts`, used before that list has loaded.
 
 ### Preview database contents
 
@@ -166,6 +185,11 @@ serving, so you can tell what you actually tested against.
 
 `PLAYWRIGHT_BASE_URL=<preview url> VITE_TEST_EMAIL=... VITE_TEST_PASSWORD=...
 bun run test:login` drives a real browser login against a preview.
+
+Google OAuth on a preview works without extra setup: the preview workflow
+registers the PR's ephemeral `web.app` domain with Firebase Auth after deploy
+(`scripts/sync-firebase-auth-domains.sh --add`) and removes it when the PR
+closes, so `signInWithPopup` no longer fails with `auth/unauthorized-domain`.
 
 For a local backend (`just local` in the backend repo, which enables the same
 endpoint under `DITTO_ENV=local`), `bun run test-accounts:local` mints the
