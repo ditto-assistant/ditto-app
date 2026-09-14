@@ -174,6 +174,28 @@ describe("InfiniteListSentinel", () => {
     expect(fetchNext).toHaveBeenCalledOnce()
   })
 
+  it("keeps a quiet sentinel operable but out of sight", async () => {
+    const fetchNext = vi.fn()
+    render(() => (
+      <InfiniteListSentinel
+        hasMore={() => true}
+        isFetching={() => false}
+        fetchNext={fetchNext}
+        label="chats"
+        quiet
+      />
+    ))
+
+    // Quiet hides the chrome (the whole container) without removing the
+    // control: keyboard, screen-reader, and too-short-to-scroll users still
+    // get a real, clickable button.
+    const container = document.querySelector("[data-infinite-sentinel]")
+    expect(container).toHaveClass("sr-only")
+    const button = screen.getByRole("button", { name: "Load older chats" })
+    await fireEvent.click(button)
+    expect(fetchNext).toHaveBeenCalledOnce()
+  })
+
   it("does not auto-retry a failed lane, but offers an explicit retry", async () => {
     const fetchNext = vi.fn()
     render(() => (
