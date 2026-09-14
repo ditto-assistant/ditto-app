@@ -1,3 +1,4 @@
+import { releaseComposioAuthorization } from "@/hooks/useComposioConnectionCompletion"
 import ConnectionAccountIdentity, {
   connectionAccountName,
   maskEmail,
@@ -192,6 +193,7 @@ const categoryIcon = (category: string): CatalogIcon => {
 }
 
 type ActiveConnectionPopup = {
+  connectionId: string
   slug: string
   pollTimer: number
 }
@@ -370,6 +372,10 @@ export const AppCatalog: Component<{
         const completedSlug = activeConnectionPopup?.slug
         if (activeConnectionPopup) {
           window.clearInterval(activeConnectionPopup.pollTimer)
+          releaseComposioAuthorization(
+            authUser()?.uid ?? "",
+            activeConnectionPopup.connectionId
+          )
           activeConnectionPopup = undefined
         }
         void catalog.refetch()
@@ -530,10 +536,11 @@ export const AppCatalog: Component<{
     connect.mutate(
       { slug: app.slug, ...(alias.trim() ? { alias: alias.trim() } : {}) },
       {
-        onSuccess: ({ redirectUrl }) => {
+        onSuccess: ({ redirectUrl, connectedAccountId }) => {
           popup.location.href = redirectUrl
 
           const flow: ActiveConnectionPopup = {
+            connectionId: connectedAccountId,
             slug: app.slug,
             pollTimer: 0,
           }
@@ -541,6 +548,10 @@ export const AppCatalog: Component<{
             if (!popup.closed) return
 
             window.clearInterval(flow.pollTimer)
+            releaseComposioAuthorization(
+              authUser()?.uid ?? "",
+              connectedAccountId
+            )
             if (activeConnectionPopup === flow) {
               activeConnectionPopup = undefined
             }

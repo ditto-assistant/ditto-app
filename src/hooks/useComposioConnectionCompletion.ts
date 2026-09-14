@@ -4,7 +4,12 @@ import { toast } from "sonner-solid"
 import { completeComposioConnection } from "@/api/composio"
 import { useAuth } from "@/hooks/useAuth"
 
-type Pending = { slug: string; id: string; started: number }
+type Pending = {
+  slug: string
+  id: string
+  started: number
+  authorizing?: boolean
+}
 const prefix = "apps:pending-composio:"
 const lifetime = 15 * 60_000
 const [revision, setRevision] = createSignal(0)
@@ -43,11 +48,22 @@ export function isComposioConnectionPending(uid: string, id: string) {
 }
 
 export function assertNoPendingComposioConnection(uid: string, slug: string) {
-  if (read(uid).some((row) => row.slug === slug)) {
+  if (read(uid).some((row) => row.slug === slug && row.authorizing !== false)) {
     throw new Error(
       "Finish the current account connection before adding another."
     )
   }
+}
+
+// Closing a popup releases the overlap guard, but keeps verification queued:
+// popup closure alone is not proof of either success or cancellation.
+export function releaseComposioAuthorization(uid: string, id: string) {
+  write(
+    uid,
+    read(uid).map((row) =>
+      row.id === id ? { ...row, authorizing: false } : row
+    )
+  )
 }
 
 // Shared by Settings and template setup, including a remounted OAuth callback.
@@ -117,7 +133,7 @@ export function useComposioConnectionCompletion() {
     if (!uid) return
     write(uid, [
       ...read(uid).filter((row) => row.id !== id),
-      { slug, id, started: Date.now() },
+      { slug, id, started: Date.now(), authorizing: true },
     ])
     void refresh()
   }

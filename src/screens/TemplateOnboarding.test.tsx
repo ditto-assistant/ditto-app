@@ -120,6 +120,7 @@ const journey = (
 describe("TemplateOnboarding", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
     mocks.uid = "user-a"
     mocks.params.journey = "journey-1"
     mocks.params.template = undefined
@@ -161,6 +162,20 @@ describe("TemplateOnboarding", () => {
       "Choose a source."
     )
     expect(mocks.navigate).toHaveBeenCalledWith("/chat/thread-9")
+  })
+
+  it("does not bind a new account until identity verification finishes", () => {
+    localStorage.setItem(
+      "apps:pending-composio:user-a",
+      JSON.stringify([
+        { slug: "googledocs", id: "google-docs-1", started: Date.now() },
+      ])
+    )
+    render(() => <TemplateOnboarding />)
+    const button = screen.getByRole("button", { name: "Verifying account…" })
+    expect(button).toBeDisabled()
+    fireEvent.click(button)
+    expect(mocks.resolve).not.toHaveBeenCalled()
   })
 
   it("resolves the account explicitly selected for a requirement", () => {

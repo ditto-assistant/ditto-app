@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import {
   assertNoPendingComposioConnection,
   isComposioConnectionPending,
+  releaseComposioAuthorization,
   useComposioConnectionCompletion,
 } from "./useComposioConnectionCompletion"
 
@@ -118,4 +119,23 @@ it("prevents overlapping authorization and hides pending IDs from selection", ()
   expect(() =>
     assertNoPendingComposioConnection("completion-user", "notion")
   ).not.toThrow()
+})
+
+it("allows retry after popup closure without dropping verification", () => {
+  localStorage.setItem(
+    key,
+    JSON.stringify([
+      {
+        slug: "googledocs",
+        id: "ca-new",
+        started: Date.now(),
+        authorizing: true,
+      },
+    ])
+  )
+  releaseComposioAuthorization("completion-user", "ca-new")
+  expect(() =>
+    assertNoPendingComposioConnection("completion-user", "googledocs")
+  ).not.toThrow()
+  expect(isComposioConnectionPending("completion-user", "ca-new")).toBe(true)
 })

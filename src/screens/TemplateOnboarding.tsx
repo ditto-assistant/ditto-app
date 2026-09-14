@@ -1,4 +1,7 @@
-import { isComposioConnectionPending } from "@/hooks/useComposioConnectionCompletion"
+import {
+  isComposioConnectionPending,
+  releaseComposioAuthorization,
+} from "@/hooks/useComposioConnectionCompletion"
 import ConnectionAccountIdentity from "@/components/apps/ConnectionAccountIdentity"
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import {
@@ -156,12 +159,13 @@ export default function TemplateOnboarding() {
     connect.mutate(
       { slug },
       {
-        onSuccess: ({ redirectUrl }) => {
+        onSuccess: ({ redirectUrl, connectedAccountId }) => {
           popup.location.href = redirectUrl
           const timer = window.setInterval(() => {
             if (!popup.closed) return
             window.clearInterval(timer)
             oauthTimers.delete(timer)
+            releaseComposioAuthorization(user()?.uid ?? "", connectedAccountId)
             void journey.refetch()
           }, 300)
           oauthTimers.add(timer)
