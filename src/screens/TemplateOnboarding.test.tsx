@@ -4,6 +4,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
   within,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -64,6 +65,49 @@ vi.mock("@/hooks/useOnboarding", () => ({
     patch: mutation(mocks.patch),
     resolve: mutation(mocks.resolve),
     activate: mutation(mocks.activate),
+  }),
+}))
+vi.mock("@/hooks/useOnboardingEditor", () => ({
+  useOnboardingEditor: () => ({
+    view: () => mocks.journey.data,
+    terminal: () => undefined,
+    pending: () => false,
+    error: () => undefined,
+    retry: vi.fn(),
+    enqueue: (command: {
+      kind: string
+      slot?: string
+      connectionId?: string
+      dismissed?: boolean
+    }) =>
+      new Promise((resolve, reject) => {
+        const current = mocks.journey.data as { id: string; revision: number }
+        const callbacks = { onSuccess: resolve, onError: reject }
+        if (command.kind === "select")
+          mocks.resolve(
+            {
+              journeyId: current.id,
+              revision: current.revision,
+              slot: command.slot,
+              connectionId: command.connectionId,
+            },
+            callbacks
+          )
+        else if (command.kind === "dismiss")
+          mocks.patch(
+            {
+              id: current.id,
+              revision: current.revision,
+              dismissed: command.dismissed,
+            },
+            callbacks
+          )
+        else
+          mocks.activate(
+            { id: current.id, revision: current.revision },
+            callbacks
+          )
+      }),
   }),
 }))
 vi.mock("@/hooks/useComposioApps", () => ({
@@ -288,5 +332,51 @@ describe("TemplateOnboarding", () => {
       screen.queryByRole("button", { name: /Create agent/ })
     ).not.toBeInTheDocument()
     expect(screen.getByText("Loading your saved setup…")).toBeInTheDocument()
+  })
+  it("opens the agent automatically only after activation succeeds", async () => {
+    mocks.agents = [{ id: "agent-1", mainThreadId: "thread-9" }]
+    const ready = journey()
+    ready.data.requirements.forEach((r) => {
+      r.status = "connected"
+    })
+    mocks.journey = ready
+    render(() => <TemplateOnboarding />)
+    fireEvent.click(screen.getByRole("button", { name: "Activate agent" }))
+    expect(mocks.navigate).not.toHaveBeenCalled()
+    const callbacks = mocks.activate.mock.calls[0][1]
+    callbacks.onSuccess({ ...ready.data, stage: "ready", revision: 4 })
+    await waitFor(() =>
+      expect(mocks.navigate).toHaveBeenCalledWith("/chat/thread-9")
+    )
+    expect(mocks.queuePrefill).toHaveBeenCalledWith(
+      "user-a",
+      "thread-9",
+      "Choose a source."
+    )
+  })
+
+  it("leaves setup only after finish-later is acknowledged", async () => {
+    render(() => <TemplateOnboarding />)
+    fireEvent.click(screen.getByRole("button", { name: "I'll finish later" }))
+    expect(mocks.navigate).not.toHaveBeenCalled()
+    expect(mocks.patch.mock.calls[0][0]).toEqual({
+      id: "journey-1",
+      revision: 3,
+      dismissed: true,
+    })
+    mocks.patch.mock.calls[0][1].onSuccess({
+      ...journey().data,
+      dismissed: true,
+      revision: 4,
+    })
+    await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+  })
+
+  it("stays in setup when saving finish-later fails", async () => {
+    render(() => <TemplateOnboarding />)
+    fireEvent.click(screen.getByRole("button", { name: "I'll finish later" }))
+    mocks.patch.mock.calls[0][1].onError(new Error("offline"))
+    await Promise.resolve()
+    expect(mocks.navigate).not.toHaveBeenCalled()
   })
 })
