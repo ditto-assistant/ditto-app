@@ -269,24 +269,29 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     queryKey: selectedSessionKey(
       activeKgID() ?? "",
       user()?.uid ?? "",
-      activeThreadId() ?? ""
+      selectedSessionId()
     ),
     queryFn: async () => {
       const uid = user()?.uid
-      const selected = activeThreadId()
+      const selected = selectedSessionId()
       if (!uid || !selected) throw new Error("No selected thread")
       const kgID = activeKgID()
       if (kgID === undefined) throw new Error("Workspace scope is not resolved")
-      return fetchDittoAPIOrThrow(
+      const observedToken = cachedSessionById(selected)?.readToken
+      const result = await fetchDittoAPIOrThrow(
         () => chatSidebarItemUrl(uid, selected, kgID),
         ChatSidebarSelectedItemSchema
       )
+      if (
+        user()?.uid === uid &&
+        activeKgID() === kgID &&
+        cachedSessionById(selected)?.readToken === observedToken
+      ) {
+        patchSidebarSession(selected, result.item)
+      }
+      return result
     },
-    enabled:
-      !!user()?.uid &&
-      activeKgID() !== undefined &&
-      !!activeThreadId() &&
-      !cachedSessionById(activeThreadId()!),
+    enabled: !!user()?.uid && activeKgID() !== undefined,
     staleTime: 5 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
     retry: false,
@@ -367,6 +372,20 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       }
     )
     if (!res.ok) throw new Error("Failed to update thread")
+    if (
+      params.status === "archived" &&
+      user()?.uid === uid &&
+      activeKgID() === kgID
+    ) {
+      setRegisteredSessions((rows) =>
+        rows.filter((row) => row.id !== sessionId)
+      )
+      if (activeThreadId() === sessionId) setActiveThreadIdSignal(null)
+      queryClient.removeQueries({
+        queryKey: selectedSessionKey(kgID, uid, sessionId),
+        exact: true,
+      })
+    }
     queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
   }
 
@@ -610,8 +629,21 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     if (!uid) throw new Error("Not authenticated")
     const kgID = activeKgID()
     if (kgID === undefined) throw new Error("Workspace scope is not resolved")
-    await fetchWithDittoHeaders(sessionEndpoint(uid, kgID, sessionId), {
-      method: "DELETE",
+    const response = await fetchWithDittoHeaders(
+      sessionEndpoint(uid, kgID, sessionId),
+      {
+        method: "DELETE",
+      }
+    )
+    if (!response.ok) throw new Error("Failed to delete thread")
+    if (user()?.uid === uid && activeKgID() === kgID) {
+      setRegisteredSessions((rows) =>
+        rows.filter((row) => row.id !== sessionId)
+      )
+    }
+    queryClient.removeQueries({
+      queryKey: selectedSessionKey(kgID, uid, sessionId),
+      exact: true,
     })
     if (
       user()?.uid === uid &&
@@ -731,8 +763,8 @@ export function useThreadSearch(query: Accessor<string>) {
           chatSidebarListUrl(uid, {
             kgID,
             q: searchQuery(),
-            limit: RECENT_PAGE_SIZE,
-            pinnedLimit: PINNED_PAGE_SIZE,
+            limit: cursors.recentDone ? 1 : RECENT_PAGE_SIZE,
+            pinnedLimit: cursors.pinnedDone ? 1 : PINNED_PAGE_SIZE,
             cursor: cursors.recentDone ? undefined : cursors.cursor,
             pinnedCursor: cursors.pinnedDone ? undefined : cursors.pinnedCursor,
             agentCursor: cursors.agentsDone ? undefined : cursors.agentCursor,

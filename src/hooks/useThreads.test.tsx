@@ -173,8 +173,19 @@ beforeEach(() => {
           : String(urlFactory)
       if (url.includes("/counts")) return sidebarCountsResponse()
       if (url.includes("/unread")) return sidebarUnreadResponse()
-      if (url.includes("/items/"))
-        return { item: makeSession("thread-1"), agents: [] }
+      if (url.includes("/items/")) {
+        const id = decodeURIComponent(url.split("/items/")[1].split("?")[0])
+        const cached = queryClient.getQueryData<{
+          pages: { items: Session[] }[]
+        }>(recentKey())
+        return {
+          item:
+            cached?.pages
+              .flatMap((page) => page.items)
+              .find((row) => row.id === id) ?? makeSession(id),
+          agents: [],
+        }
+      }
       return sidebarListResponse()
     }
   )
@@ -187,6 +198,89 @@ afterEach(() => {
 })
 
 describe("ThreadProvider", () => {
+  it("refreshes the selected cached read frontier without fetching other rows or bodies", async () => {
+    const row = {
+      ...makeSession("thread-1"),
+      readToken: "old",
+      unread: false,
+      unreadMessages: 0,
+    }
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([row])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider()
+    threads().setActiveThreadId("thread-1")
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData([
+          "sessions",
+          "",
+          "user-1",
+          "selected",
+          "thread-1",
+        ])
+      ).toBeDefined()
+    )
+    const urls: string[] = []
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (factory: unknown) => {
+        const url = String((factory as () => string)())
+        urls.push(url)
+        return {
+          item: { ...row, readToken: "fresh", unread: true, unreadMessages: 1 },
+          agents: [],
+        }
+      }
+    )
+    await queryClient.invalidateQueries({
+      queryKey: ["sessions", "", "user-1", "selected", "thread-1"],
+      exact: true,
+    })
+    await waitFor(() =>
+      expect(threads().selectedReadState()?.readToken).toBe("fresh")
+    )
+    expect(urls).toEqual(["/api/v3/users/user-1/chat-sidebar/items/thread-1"])
+  })
+
+  it.each(["archive", "delete"])(
+    "drops a registered old search row after %s",
+    async (action) => {
+      const threads = renderThreadProvider()
+      threads().registerThreadMetadata(makeSession("old-search"))
+      expect(
+        threads()
+          .sessions()
+          .some((row) => row.id === "old-search")
+      ).toBe(true)
+      threadMocks.fetchWithDittoHeaders.mockResolvedValue({ ok: true })
+      if (action === "archive")
+        await threads().updateThread("old-search", { status: "archived" })
+      else await threads().deleteThread("old-search")
+      await waitFor(() =>
+        expect(
+          threads()
+            .sessions()
+            .some((row) => row.id === "old-search")
+        ).toBe(false)
+      )
+    }
+  )
+
+  it("keeps registered rows when deletion fails", async () => {
+    const threads = renderThreadProvider()
+    threads().registerThreadMetadata(makeSession("old-search"))
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({ ok: false })
+    await expect(threads().deleteThread("old-search")).rejects.toThrow(
+      "Failed to delete thread"
+    )
+    expect(
+      threads()
+        .sessions()
+        .some((row) => row.id === "old-search")
+    ).toBe(true)
+  })
+
   it("projects session titles from the scoped query cache", async () => {
     const first = makeSession("thread-1")
     queryClient.setQueryData(recentKey(), {
@@ -811,6 +905,11 @@ describe("ThreadProvider", () => {
       seenUrls.some(
         (url) =>
           url.includes("agentCursor=agent-next") &&
+          new URL(url, "https://test.invalid").searchParams.get("limit") ===
+            "1" &&
+          new URL(url, "https://test.invalid").searchParams.get(
+            "pinnedLimit"
+          ) === "1" &&
           !url.includes("cursor=") &&
           !url.includes("pinnedCursor=")
       )

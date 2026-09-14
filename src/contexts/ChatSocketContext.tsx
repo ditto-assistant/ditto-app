@@ -237,7 +237,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   ) {
     if (!sessionId) return
     if (sessionId === MAIN_SESSION_ID) {
-      scheduleLightweightMetadataRefresh(kgID, uid, "")
+      scheduleLightweightMetadataRefresh(
+        kgID,
+        uid,
+        activeThreadId() === null || activeThreadId() === MAIN_SESSION_ID
+          ? MAIN_SESSION_ID
+          : ""
+      )
       return
     }
     const recentKey = recentSessionsKey(kgID, uid)
