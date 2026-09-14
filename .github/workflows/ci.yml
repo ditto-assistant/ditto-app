@@ -1,10 +1,7 @@
 name: Continuous Integration
 
+# Depot CI is the automatic validation path. Keep manual rollback available.
 on:
-  pull_request:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 # Superseded PR checks can stop safely; main and manual runs stay independent.
