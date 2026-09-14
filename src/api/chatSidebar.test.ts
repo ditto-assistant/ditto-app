@@ -9,6 +9,52 @@ import {
 const now = "2026-09-13T18:00:00.000Z"
 
 describe("chat sidebar API adapters", () => {
+  it.each(["recent", "pinned"])(
+    "loads the %s lane when a pinned seeded chat has a compact numeric-string ID",
+    (lane) => {
+      const seeded = {
+        id: "seeded-pin",
+        createdAt: now,
+        updatedAt: now,
+        pinned: true,
+        metadata: { thought_train_id: "12345" },
+      }
+      const response = ChatSidebarListSchema.parse({
+        items:
+          lane === "recent" ? [{ ...seeded, id: "recent", pinned: false }] : [],
+        pinned: { items: [seeded] },
+      })
+      expect(response.pinned.items).toHaveLength(1)
+      expect(response.pinned.items[0].metadata?.thought_train_id).toBe(12345)
+      if (lane === "recent")
+        expect(response.items[0].metadata?.thought_train_id).toBe(12345)
+    }
+  )
+
+  it.each([12345, undefined])("preserves a legacy seeded ID of %s", (id) => {
+    const item = ChatSidebarItemSchema.parse({
+      id: "seeded",
+      createdAt: now,
+      updatedAt: now,
+      metadata: { thought_train_id: id },
+    })
+    expect(item.metadata?.thought_train_id).toBe(id)
+  })
+
+  it.each(["", "not-an-id", "12.5", "9007199254740993", null, true])(
+    "does not invent a seeded ID from %s",
+    (id) => {
+      expect(
+        ChatSidebarItemSchema.safeParse({
+          id: "seeded",
+          createdAt: now,
+          updatedAt: now,
+          metadata: { thought_train_id: id },
+        }).success
+      ).toBe(false)
+    }
+  )
+
   it("preserves unread fields without inventing ditto provider metadata", () => {
     const item = ChatSidebarItemSchema.parse({
       id: "thread-1",
