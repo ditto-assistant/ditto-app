@@ -198,6 +198,87 @@ afterEach(() => {
 })
 
 describe("ThreadProvider", () => {
+  it("does not replace a registered newer frontier with an in-flight selected response", async () => {
+    const threads = renderThreadProvider()
+    await waitFor(() =>
+      expect(
+        threads()
+          .sessions()
+          .some((row) => row.id === "main")
+      ).toBe(true)
+    )
+    let resolveItem!: (value: unknown) => void
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async () =>
+        new Promise((resolve) => {
+          resolveItem = resolve
+        })
+    )
+    threads().setActiveThreadId("old-deep-link")
+    await waitFor(() => expect(resolveItem).toBeTypeOf("function"))
+    threads().registerThreadMetadata({
+      ...makeSession("old-deep-link"),
+      readToken: "new",
+      unread: false,
+      unreadMessages: 0,
+    })
+    resolveItem({
+      item: {
+        ...makeSession("old-deep-link"),
+        readToken: "stale",
+        unread: true,
+        unreadMessages: 1,
+      },
+      agents: [],
+    })
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData<{ item: Session }>([
+          "sessions",
+          "",
+          "user-1",
+          "selected",
+          "old-deep-link",
+        ])?.item.readToken
+      ).toBe("new")
+    )
+    expect(threads().selectedReadState()?.unread).toBe(false)
+  })
+
+  it("projects Main metadata even when no Main row is in recent or pinned", async () => {
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(
+      async (factory: unknown) => {
+        const url = String((factory as () => string)())
+        if (url.includes("/items/main"))
+          return {
+            item: {
+              ...makeSession("main"),
+              readToken: "main-fresh",
+              unread: true,
+              unreadMessages: 1,
+            },
+            agents: [],
+          }
+        if (url.includes("/counts")) return sidebarCountsResponse()
+        if (url.includes("/unread")) return sidebarUnreadResponse()
+        return sidebarListResponse()
+      }
+    )
+    const threads = renderThreadProvider()
+    await waitFor(() =>
+      expect(threads().selectedReadState()).toEqual({
+        sessionId: "main",
+        readToken: "main-fresh",
+        unread: true,
+        unreadMessages: 1,
+      })
+    )
+    expect(
+      queryClient.getQueryData<{ pages: { items: Session[] }[] }>(recentKey())
+        ?.pages[0].items
+    ).toEqual([])
+  })
+
   it("refreshes the selected cached read frontier without fetching other rows or bodies", async () => {
     const row = {
       ...makeSession("thread-1"),
@@ -358,6 +439,8 @@ describe("ThreadProvider", () => {
         seenUrls.push(url)
         if (url.includes("/counts")) return sidebarCountsResponse()
         if (url.includes("/unread")) return sidebarUnreadResponse()
+        if (url.includes("/items/"))
+          return { item: makeSession("main"), agents: [] }
         return sidebarListResponse(
           [],
           url.includes("cursor=next") ? "" : "next"

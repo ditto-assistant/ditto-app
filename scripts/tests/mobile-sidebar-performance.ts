@@ -51,7 +51,7 @@ function ensure(value: unknown, reason: string): asserts value {
   if (!value) throw new Error(reason)
 }
 
-async function init(page: Page) {
+export async function init(page: Page) {
   await page.addInitScript(
     ({ providers, oldId, poison }) => {
       const w = window as any
@@ -561,6 +561,10 @@ async function init(page: Page) {
             cap(50, 100),
             "recent"
           )
+          // Backend contract (chat_sidebar.go chatSidebarAgentsForItems): the
+          // agents of the returned rows, plus standalone agents ONLY for a
+          // search, one fixed page (sidebarAgentLimit) per agentCursor. There
+          // is no agentLimit and no default agent lane.
           const matchingAgents =
             !scope && q
               ? standaloneAgents.filter((agent) =>
@@ -569,8 +573,8 @@ async function init(page: Page) {
               : []
           const agentPage = slice(
             matchingAgents,
-            p.get("agentCursor"),
-            cap(50, 100),
+            q ? p.get("agentCursor") : null,
+            100,
             "agent"
           )
           const pagedAgents = agentPage.items.map((item) =>
@@ -618,8 +622,9 @@ async function init(page: Page) {
             phase = probe.phase,
             target = event.target as HTMLElement
           const trusted = event.isTrusted,
-            composer =
-              target?.getAttribute("data-testid") === "message-textarea"
+            composer = ["message-textarea", "chat-composer-textarea"].includes(
+              target?.getAttribute("data-testid") ?? ""
+            )
           requestAnimationFrame(() => {
             const channel = new MessageChannel()
             channel.port1.onmessage = () => {
@@ -656,7 +661,7 @@ async function init(page: Page) {
   )
 }
 
-async function instrument(page: Page) {
+export async function instrument(page: Page) {
   const patches: Record<string, any> = {}
   await page.route("**/assets/*.js", async (route) => {
     const name = new URL(route.request().url()).pathname.split("/").at(-1)!
@@ -674,60 +679,56 @@ async function instrument(page: Page) {
     }
     if (name.startsWith("mockFetchDittoAPI-")) {
       const marker =
-        /let (\w+)=(\w+)\(e\),(\w+)=(\w+)\(\1,r\);if\(\3.handled\)\{/
+        /const (\w+) = requestPathFor\(url\);\n\t\tconst (\w+) = firstHandled\(handleSimulatorRequest\(\1, options\)\) \?\? await handleRestViaScenarioSim\(\1, options\) \?\? \{ handled: false \};/
       ensure(
         marker.test(body),
         "Simulator fetch marker missing; refuse uninstrumented run"
       )
       body = body.replace(
         marker,
-        (_all, p, normalize, result, handler) =>
-          `let ${p}=${normalize}(e),__fixture=globalThis.__dittoFixtureHandle?.(${p},r),${result}=__fixture??${handler}(${p},r);globalThis.__mobileRecord(${p},r,${result},!!__fixture);if(${result}.handled){`
+        (_all, requestPath, simulatorResponse) =>
+          `const ${requestPath} = requestPathFor(url);\n\t\tconst __fixture = globalThis.__dittoFixtureHandle?.(${requestPath}, options);\n\t\tconst ${simulatorResponse} = __fixture ?? firstHandled(handleSimulatorRequest(${requestPath}, options)) ?? await handleRestViaScenarioSim(${requestPath}, options) ?? { handled: false };\n\t\tglobalThis.__mobileRecord?.(${requestPath}, options, ${simulatorResponse}, !!__fixture);`
       )
       patches[name].hooks.push("raw-logical-response")
     } else if (name.startsWith("mockFetch-")) {
       const marker =
-        /let (\w+)=new URL\((\w+)\),(\w+)=\1\.pathname\+\1\.search,(\w+)=(\w+)\.method\?\?`GET`,/
+        /const (\w+) = new URL\(url\);\n\tconst (\w+) = \1\.pathname \+ \1\.search;\n\tconst (\w+) = options\.method \?\? "GET";/
       ensure(marker.test(body), "Raw mutation fetch marker missing")
       body = body.replace(
         marker,
-        (_all, parsed, url, pathName, method, options) =>
-          "let " +
+        (_all, parsed, pathName, method) =>
+          "const " +
           parsed +
-          "=new URL(" +
-          url +
-          ")," +
+          " = new URL(url);\n\tconst " +
           pathName +
-          "=" +
+          " = " +
           parsed +
-          ".pathname+" +
+          ".pathname + " +
           parsed +
-          ".search," +
+          ".search;\n\tconst " +
           method +
-          "=" +
-          options +
-          ".method??'GET';" +
+          ' = options.method ?? "GET";' +
           "if(" +
           method +
           "!=='GET'){let fixture=globalThis.__dittoFixtureHandle?.(" +
           pathName +
           "," +
-          options +
+          "options" +
           ");if(fixture?.handled){globalThis.__mobileRecord(" +
           pathName +
           "," +
-          options +
-          ",fixture,true);return new Response(JSON.stringify(fixture.body),{status:fixture.status,headers:{'content-type':'application/json'}})}}let "
+          "options" +
+          ",fixture,true);return new Response(JSON.stringify(fixture.body),{status:fixture.status,headers:{'content-type':'application/json'}})}}"
       )
       patches[name].hooks.push("raw-mutation-response")
     } else {
       const marker =
-        /queryStates:\(\)=>(\w+)\.getQueryCache\(\)\.getAll\(\)\.map/
+        /queryStates: \(\) => (\w+)\.getQueryCache\(\)\.getAll\(\)\.map/
       ensure(marker.test(body), "Query snapshot marker missing")
       body = body.replace(
         marker,
         (_all, q) =>
-          `queryStates:()=>(globalThis.__mobileQueryClient=${q},${q}).getQueryCache().getAll().map`
+          `queryStates: () => (globalThis.__mobileQueryClient = ${q}, ${q}).getQueryCache().getAll().map`
       )
       patches[name].hooks.push("query-cache")
       for (const method of [
@@ -756,7 +757,7 @@ async function instrument(page: Page) {
   return patches
 }
 
-async function cacheSnapshot(page: Page) {
+export async function cacheSnapshot(page: Page) {
   return page.evaluate(() => {
     const w = window as any
     w.__dittoSimulator.queryStates()
@@ -1349,18 +1350,19 @@ async function run() {
         .getByText("Archive Specialist 000", { exact: true })
         .first()
         .waitFor()
-      for (let index = 0; index < 2; index++) {
-        await page
-          .getByRole("button", { name: "Load more agents", exact: true })
-          .click()
-        await page
-          .getByText(
-            index === 0 ? "Archive Specialist 099" : "Archive Specialist 104",
-            { exact: true }
-          )
-          .first()
-          .waitFor()
-      }
+      // The first search page carries 100 standalone agents (000-099); one
+      // agentCursor page brings the remaining five.
+      await page
+        .getByText("Archive Specialist 099", { exact: true })
+        .first()
+        .waitFor()
+      await page
+        .getByRole("button", { name: "Load more agents", exact: true })
+        .click()
+      await page
+        .getByText("Archive Specialist 104", { exact: true })
+        .first()
+        .waitFor()
       acceptance.standaloneAgentSearchPagination = true
       const agentRequests = await page.evaluate(
         () => (window as any).__mobileProbe.requests
@@ -1644,4 +1646,4 @@ async function run() {
     await server?.close()
   }
 }
-await run()
+if (import.meta.main) await run()

@@ -196,7 +196,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     const scopeKey = `${kgID}\u0000${uid}`
     const sessions =
       pendingLightweightMetadataRefreshes.get(scopeKey) ?? new Set<string>()
-    if (sessionId && sessionId !== MAIN_SESSION_ID) sessions.add(sessionId)
+    if (sessionId) sessions.add(sessionId)
     pendingLightweightMetadataRefreshes.set(scopeKey, sessions)
     if (lightweightMetadataRefreshTimer !== null) return
     lightweightMetadataRefreshTimer = setTimeout(() => {

@@ -282,14 +282,17 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         () => chatSidebarItemUrl(uid, selected, kgID),
         ChatSidebarSelectedItemSchema
       )
-      if (
-        user()?.uid === uid &&
-        activeKgID() === kgID &&
-        cachedSessionById(selected)?.readToken === observedToken
-      ) {
-        patchSidebarSession(selected, result.item)
+      if (user()?.uid !== uid || activeKgID() !== kgID) return result
+      const current = cachedSessionById(selected)
+      if (current?.readToken !== observedToken && current) {
+        return { ...result, item: current }
       }
-      return result
+      const item =
+        current && current.updatedAt > result.item.updatedAt
+          ? { ...result.item, updatedAt: current.updatedAt }
+          : result.item
+      patchSidebarSession(selected, item)
+      return { ...result, item }
     },
     enabled: !!user()?.uid && activeKgID() !== undefined,
     staleTime: 5 * 60 * 1000,
@@ -419,11 +422,9 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const recent = queryClient.getQueryData<InfiniteData<ChatSidebarList>>(
       recentSessionsKey(kgID, uid)
     )
-    const selected = activeThreadId()
-      ? queryClient.getQueryData<ChatSidebarSelectedItem>(
-          selectedSessionKey(kgID, uid, activeThreadId()!)
-        )
-      : undefined
+    const selected = queryClient.getQueryData<ChatSidebarSelectedItem>(
+      selectedSessionKey(kgID, uid, selectedSessionId())
+    )
     return dedupeSessions([
       ...(pinned?.pages.flatMap((page) => page.pinned.items) ?? []),
       ...(recent?.pages.flatMap((page) => page.items) ?? []),
@@ -442,11 +443,9 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const unread = queryClient.getQueryData<InfiniteData<ChatSidebarUnread>>(
       unreadSessionsKey(kgID, uid)
     )
-    const selected = activeThreadId()
-      ? queryClient.getQueryData<ChatSidebarSelectedItem>(
-          selectedSessionKey(kgID, uid, activeThreadId()!)
-        )
-      : undefined
+    const selected = queryClient.getQueryData<ChatSidebarSelectedItem>(
+      selectedSessionKey(kgID, uid, selectedSessionId())
+    )
     return dedupeAgents([
       ...(pinned?.pages.flatMap((page) => page.agents) ?? []),
       ...(recent?.pages.flatMap((page) => page.agents) ?? []),
