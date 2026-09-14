@@ -135,7 +135,13 @@ export function ThreadItem(props: ThreadItemProps) {
     const inference = props.session.metadata?.inference
     if (!inference) return null
     if (!inference.session) return t(msg("Main thread"))
-    return inferenceHarnessLabel(inference.harness) || null
+    const harness = inferenceHarnessLabel(inference.harness)
+    // A cloud session restored from a teleport capsule says so up front.
+    if (inference.teleport?.capsuleId) {
+      const teleported = t(msg("Teleported"))
+      return harness ? `${teleported} · ${harness}` : teleported
+    }
+    return harness || null
   }
 
   const idleSubtitle = () => {

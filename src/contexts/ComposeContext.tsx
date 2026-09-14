@@ -11,6 +11,7 @@ import {
 import { createStore } from "solid-js/store"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
 import { useAuth } from "@/hooks/useAuth"
+import { consumeComposerPrefill } from "@/lib/pendingComposerPrefill"
 
 type CallbackDisposer = () => void
 
@@ -203,10 +204,19 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     if (!resolved) return
     const identity = `${draftScope}\u0000${resolved.updatedAt}\u0000${resolved.prompt}`
     if (identity === lastAppliedHydration) return
+    const initialHydration = lastAppliedHydration === null
     lastAppliedHydration = identity
     untrack(() => {
+      const starter = initialHydration
+        ? consumeComposerPrefill(user()?.uid ?? "", promptStorage.agentId())
+        : null
       if (userHasTyped()) return
       if (editingMessage()) return
+      if (!resolved.prompt && !localMessage() && starter) {
+        setLocalMessage(starter)
+        promptStorage.savePrompt(starter)
+        return
+      }
       if (localMessage() === resolved.prompt) return
       setLocalMessage(resolved.prompt)
     })
