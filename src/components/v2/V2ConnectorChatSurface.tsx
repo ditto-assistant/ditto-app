@@ -123,6 +123,7 @@ import {
   stripDittoPrefix,
 } from "@/lib/connectorChat"
 import { speakerAccent, speakerInitials } from "@/lib/connectorTranscript"
+import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import {
@@ -1044,6 +1045,7 @@ const PlatformMessageRow: Component<{
   const t = useT()
   const item = () => props.item
   const senderName = () => item().message.senderName || item().message.senderId
+  const avatarUrl = useConnectorAvatar(() => item().message.senderAvatarUrl)
   const [contextPoint, setContextPoint] = createSignal<{
     x: number
     y: number
@@ -1102,13 +1104,10 @@ const PlatformMessageRow: Component<{
           data-accent={speakerAccent(senderName())}
           aria-hidden="true"
         >
-          <Show
-            when={item().message.senderAvatarUrl}
-            fallback={speakerInitials(senderName())}
-          >
+          <Show when={avatarUrl()} fallback={speakerInitials(senderName())}>
             <img
               class="connector-avatar-photo"
-              src={item().message.senderAvatarUrl}
+              src={avatarUrl() ?? undefined}
               alt=""
               loading="lazy"
               draggable={false}
@@ -1661,6 +1660,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     }
     return ""
   })
+  // Authenticated fetch + blob URL: a bare <img src="/api/..."> cannot carry
+  // the bearer token the avatar route requires.
+  const threadAvatarBlob = useConnectorAvatar(threadAvatarUrl)
   const connections = useConnectorConnections()
   useConnectorAutoSync(() => props.session)
 
@@ -2433,10 +2435,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           avatarSize={36}
           aria-label={providerLabel()}
         />
-        <Show when={threadAvatarUrl()}>
+        <Show when={threadAvatarBlob()}>
           <img
             class="v2-connector-chat-peer-avatar"
-            src={threadAvatarUrl()}
+            src={threadAvatarBlob() ?? undefined}
             alt=""
             draggable={false}
           />

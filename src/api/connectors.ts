@@ -444,6 +444,18 @@ export async function fetchConnectorAttachment(
   }
 }
 
+/**
+ * Loads a sender avatar through the same authenticated media path as
+ * attachments: avatars render as plain <img> tags otherwise, and a bare img
+ * request cannot carry the Firebase bearer token the API requires.
+ */
+export async function fetchConnectorAvatar(
+  url: string,
+  signal?: AbortSignal
+): Promise<Result<Blob>> {
+  return fetchConnectorAttachment(url, signal)
+}
+
 // Files a single send may carry, mirroring the backend's own caps. The size
 // budget is the WHOLE request, so it sits under the route's 96 MiB ceiling with
 // room for the multipart overhead. That ceiling is Cloudflare's proxy upload
