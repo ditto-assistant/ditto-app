@@ -897,7 +897,9 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
                 : surfaces.openSettings()
             }
           >
-            <V2Icon name={settingsActive() ? "back" : "sliders"} />
+            <Show when={settingsActive()} fallback={<V2Icon name="sliders" />}>
+              <V2Icon name="back" />
+            </Show>
           </button>
           <button
             type="button"
