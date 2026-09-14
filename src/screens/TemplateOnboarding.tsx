@@ -1,3 +1,7 @@
+import {
+  isComposioConnectionPending,
+  releaseComposioAuthorization,
+} from "@/hooks/useComposioConnectionCompletion"
 import ConnectionAccountIdentity from "@/components/apps/ConnectionAccountIdentity"
 import { useNavigate, useSearchParams } from "@solidjs/router"
 import {
@@ -155,12 +159,13 @@ export default function TemplateOnboarding() {
     connect.mutate(
       { slug },
       {
-        onSuccess: ({ redirectUrl }) => {
+        onSuccess: ({ redirectUrl, connectedAccountId }) => {
           popup.location.href = redirectUrl
           const timer = window.setInterval(() => {
             if (!popup.closed) return
             window.clearInterval(timer)
             oauthTimers.delete(timer)
+            releaseComposioAuthorization(user()?.uid ?? "", connectedAccountId)
             void journey.refetch()
           }, 300)
           oauthTimers.add(timer)
@@ -388,10 +393,20 @@ export default function TemplateOnboarding() {
                                           )
                                         }
                                         disabled={
-                                          account.status !== "ACTIVE" || busy()
+                                          account.status !== "ACTIVE" ||
+                                          busy() ||
+                                          isComposioConnectionPending(
+                                            user()?.uid ?? "",
+                                            account.id
+                                          )
                                         }
                                       >
-                                        Use this account
+                                        {isComposioConnectionPending(
+                                          user()?.uid ?? "",
+                                          account.id
+                                        )
+                                          ? "Verifying account…"
+                                          : "Use this account"}
                                       </Button>
                                     </Show>
                                   </div>
