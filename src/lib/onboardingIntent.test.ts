@@ -4,6 +4,7 @@ import {
   onboardingDestination,
   onboardingSignupPath,
   parseOnboardingAcquisition,
+  stableOnboardingCreateKey,
 } from "./onboardingIntent"
 
 describe("onboarding intent handoff", () => {
@@ -28,10 +29,26 @@ describe("onboarding intent handoff", () => {
       new URLSearchParams({
         template: "../../admin",
         audience: "a".repeat(121),
+        utm_campaign: "https://evil.example/?email=a@b.com",
         utm_source: "search",
       })
     )
     expect(acquisition).toEqual({ utm_source: "search" })
+  })
+
+  it("keeps retries stable and isolates account switches", () => {
+    const acquisition = { template: "google-docs-notion" }
+    const first = stableOnboardingCreateKey(
+      "user-a",
+      "google-docs-notion",
+      acquisition
+    )
+    expect(
+      stableOnboardingCreateKey("user-a", "google-docs-notion", acquisition)
+    ).toBe(first)
+    expect(
+      stableOnboardingCreateKey("user-b", "google-docs-notion", acquisition)
+    ).not.toBe(first)
   })
 
   it("recognizes only the promised internal template destination", () => {

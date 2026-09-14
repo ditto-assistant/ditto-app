@@ -8,38 +8,41 @@ import {
   Loader2,
   RotateCw,
 } from "lucide-solid"
-import { createMemo, createSignal, For, Show, untrack } from "solid-js"
+import {
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+  untrack,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import { OnboardingTemplateSchema } from "@/api/onboarding"
 import { Button } from "@/components/ui/button"
 import { useConnectComposioApp } from "@/hooks/useComposioApps"
 import { useChatAgents } from "@/hooks/useChatAgents"
+import { useAuth } from "@/hooks/useAuth"
 import {
   useOnboardingJourney,
   useOnboardingMutations,
 } from "@/hooks/useOnboarding"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-import { parseOnboardingAcquisition } from "@/lib/onboardingIntent"
+import {
+  parseOnboardingAcquisition,
+  stableOnboardingCreateKey,
+} from "@/lib/onboardingIntent"
 import { getErrorMessage } from "@/types/errors"
 
 const templatePath = "/api/v5/templates/google-docs-notion"
 
-function stableCreateKey(acquisition: Record<string, string | undefined>) {
-  const key = `onboarding:create:${JSON.stringify(acquisition)}`
-  try {
-    const stored = sessionStorage.getItem(key)
-    if (stored) return stored
-    const value = crypto.randomUUID()
-    sessionStorage.setItem(key, value)
-    return value
-  } catch {
-    return crypto.randomUUID()
-  }
-}
-
 export default function TemplateOnboarding() {
-  const [params, setParams] = useSearchParams<{ journey?: string }>()
+  const [params, setParams] = useSearchParams<{
+    journey?: string
+    template?: string
+  }>()
   const navigate = useNavigate()
+  const { user } = useAuth()
   const [selected, setSelected] = createSignal<Record<string, string>>({})
   const journeyId = () => params.journey?.trim() ?? ""
   const template = useDittoQuery({
@@ -52,6 +55,7 @@ export default function TemplateOnboarding() {
   const journey = useOnboardingJourney(journeyId)
   const mutations = useOnboardingMutations()
   const connect = useConnectComposioApp()
+  const oauthTimers = new Set<number>()
 
   // Track stable query metadata while reading resource-backed data untracked.
   // Direct `.data` reads below Suspense can detach this entire setup surface on
@@ -69,7 +73,16 @@ export default function TemplateOnboarding() {
       : undefined
   }
   const agents = useChatAgents({
-    enabled: () => currentJourney()?.stage === "ready",
+    enabled: () =>
+      ["ready", "completed"].includes(currentJourney()?.stage ?? ""),
+  })
+  const refreshJourney = () => {
+    if (journeyId()) void journey.refetch()
+  }
+  onMount(() => window.addEventListener("focus", refreshJourney))
+  onCleanup(() => {
+    window.removeEventListener("focus", refreshJourney)
+    for (const timer of oauthTimers) window.clearInterval(timer)
   })
   const requirements = () => currentJourney()?.requirements ?? []
   const allConnected = createMemo(() =>
@@ -91,11 +104,19 @@ export default function TemplateOnboarding() {
     mutations.activate.isPending
 
   const createAgent = () => {
+    if (params.template && params.template !== "google-docs-notion") return
     const acquisition = parseOnboardingAcquisition(
       new URLSearchParams(window.location.search)
     )
     mutations.create.mutate(
-      { acquisition, idempotencyKey: stableCreateKey(acquisition) },
+      {
+        acquisition,
+        idempotencyKey: stableOnboardingCreateKey(
+          user()?.uid ?? "signed-out",
+          "google-docs-notion",
+          acquisition
+        ),
+      },
       {
         onSuccess: (created) =>
           setParams({ journey: created.id }, { replace: true }),
@@ -146,8 +167,10 @@ export default function TemplateOnboarding() {
           const timer = window.setInterval(() => {
             if (!popup.closed) return
             window.clearInterval(timer)
+            oauthTimers.delete(timer)
             void journey.refetch()
           }, 300)
+          oauthTimers.add(timer)
         },
         onError: (error) => {
           popup.close()
@@ -196,14 +219,24 @@ export default function TemplateOnboarding() {
           />
         </header>
 
-        <Show when={template.isError || (journeyId() && journey.isError)}>
+        <Show
+          when={
+            (params.template && params.template !== "google-docs-notion") ||
+            template.isError ||
+            (journeyId() && journey.isError)
+          }
+        >
           <div
             role="alert"
             class="mb-6 flex items-start gap-3 rounded-lg bg-destructive/10 p-4 text-sm text-destructive"
           >
             <AlertCircle class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <div class="flex-1">
-              <p class="font-medium">We couldn't load this setup.</p>
+              <p class="font-medium">
+                {params.template && params.template !== "google-docs-notion"
+                  ? "This template isn't available."
+                  : "We couldn't load this setup."}
+              </p>
               <p class="mt-1">
                 Your agent and connections have not been changed.
               </p>
@@ -221,168 +254,192 @@ export default function TemplateOnboarding() {
         </Show>
 
         <Show
-          when={!currentJourney()}
+          when={
+            !currentJourney() &&
+            !journeyId() &&
+            (!params.template || params.template === "google-docs-notion")
+          }
           fallback={
-            <section aria-label="Agent setup" class="space-y-8">
-              <Show when={currentJourney()?.dismissed}>
-                <div class="flex flex-col gap-3 rounded-lg bg-muted p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <p class="font-medium">Your setup was saved.</p>
-                    <p class="mt-1 text-sm text-muted-foreground">
-                      Resume where you left off with the same agent and account
-                      choices.
-                    </p>
+            currentJourney() ? (
+              <section aria-label="Agent setup" class="space-y-8">
+                <Show when={currentJourney()?.dismissed}>
+                  <div class="flex flex-col gap-3 rounded-lg bg-muted p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div>
+                      <p class="font-medium">Your setup was saved.</p>
+                      <p class="mt-1 text-sm text-muted-foreground">
+                        Resume where you left off with the same agent and
+                        account choices.
+                      </p>
+                    </div>
+                    <Button onClick={resume} disabled={busy()}>
+                      Resume setup
+                    </Button>
                   </div>
-                  <Button onClick={resume} disabled={busy()}>
-                    Resume setup
-                  </Button>
-                </div>
-              </Show>
-              <div class="border-y border-border py-6">
-                <div class="flex items-start justify-between gap-4">
-                  <div>
-                    <h2 class="font-semibold">
-                      {templateData()?.agentName ?? "Docs to Notion assistant"}
-                    </h2>
-                    <p class="mt-1 text-sm text-muted-foreground">
-                      A real personal agent, held in Needs setup until both
-                      accounts are verified.
-                    </p>
+                </Show>
+                <div class="border-y border-border py-6">
+                  <div class="flex items-start justify-between gap-4">
+                    <div>
+                      <h2 class="font-semibold">
+                        {templateData()?.agentName ??
+                          "Docs to Notion assistant"}
+                      </h2>
+                      <p class="mt-1 text-sm text-muted-foreground">
+                        A real personal agent, held in Needs setup until both
+                        accounts are verified.
+                      </p>
+                    </div>
+                    <span class="rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
+                      {["ready", "completed"].includes(
+                        currentJourney()?.stage ?? ""
+                      )
+                        ? "Ready"
+                        : "Needs setup"}
+                    </span>
                   </div>
-                  <span class="rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
-                    {currentJourney()?.stage === "ready"
-                      ? "Ready"
-                      : "Needs setup"}
-                  </span>
+                  <details class="mt-4 text-sm">
+                    <summary class="cursor-pointer font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      Review instructions and tool scope
+                    </summary>
+                    <p class="mt-3 whitespace-pre-wrap leading-6 text-muted-foreground">
+                      {templateData()?.instructions}
+                    </p>
+                  </details>
                 </div>
-                <details class="mt-4 text-sm">
-                  <summary class="cursor-pointer font-medium text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    Review instructions and tool scope
-                  </summary>
-                  <p class="mt-3 whitespace-pre-wrap leading-6 text-muted-foreground">
-                    {templateData()?.instructions}
-                  </p>
-                </details>
-              </div>
 
-              <div>
-                <h2 class="text-lg font-semibold">
-                  Connect the accounts this agent will use
-                </h2>
-                <p class="mt-1 text-sm text-muted-foreground">
-                  Choose each account explicitly. Creating the agent does not
-                  write to either service.
-                </p>
-                <div class="mt-5 divide-y divide-border border-y border-border">
-                  <For each={requirements()}>
-                    {(requirement) => (
-                      <div class="py-5">
-                        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                          <div>
-                            <div class="flex items-center gap-2">
-                              <h3 class="font-medium">{requirement.label}</h3>
-                              <Show when={requirement.status === "connected"}>
-                                <Check
-                                  class="size-4 text-status-positive"
-                                  aria-label="Connected"
-                                />
-                              </Show>
+                <div>
+                  <h2 class="text-lg font-semibold">
+                    Connect the accounts this agent will use
+                  </h2>
+                  <p class="mt-1 text-sm text-muted-foreground">
+                    Choose each account explicitly. Creating the agent does not
+                    write to either service.
+                  </p>
+                  <div class="mt-5 divide-y divide-border border-y border-border">
+                    <For each={requirements()}>
+                      {(requirement) => (
+                        <div class="py-5">
+                          <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                            <div>
+                              <div class="flex items-center gap-2">
+                                <h3 class="font-medium">{requirement.label}</h3>
+                                <Show when={requirement.status === "connected"}>
+                                  <Check
+                                    class="size-4 text-status-positive"
+                                    aria-label="Connected"
+                                  />
+                                </Show>
+                              </div>
+                              <p class="mt-1 text-sm text-muted-foreground">
+                                {requirement.status === "connected"
+                                  ? "This exact account is bound to the agent."
+                                  : "Connect or select an active account."}
+                              </p>
                             </div>
-                            <p class="mt-1 text-sm text-muted-foreground">
-                              {requirement.status === "connected"
-                                ? "This exact account is bound to the agent."
-                                : "Connect or select an active account."}
-                            </p>
+                            <Show when={requirement.status !== "connected"}>
+                              <Button
+                                variant="outline"
+                                onClick={() =>
+                                  startConnection(
+                                    requirement.toolkitSlug,
+                                    requirement.label
+                                  )
+                                }
+                                disabled={connect.isPending}
+                              >
+                                Connect <ExternalLink class="ml-2 size-4" />
+                              </Button>
+                            </Show>
                           </div>
-                          <Show when={requirement.status !== "connected"}>
-                            <Button
-                              variant="outline"
-                              onClick={() =>
-                                startConnection(
-                                  requirement.toolkitSlug,
-                                  requirement.label
-                                )
-                              }
-                              disabled={connect.isPending}
-                            >
-                              Connect <ExternalLink class="ml-2 size-4" />
-                            </Button>
+                          <Show
+                            when={
+                              requirement.status !== "connected" &&
+                              requirement.accounts.length > 0
+                            }
+                          >
+                            <div class="mt-4 flex flex-col gap-3 sm:flex-row">
+                              <label class="flex-1 text-sm">
+                                <span class="sr-only">
+                                  Choose {requirement.label} account
+                                </span>
+                                <select
+                                  class="h-10 w-full rounded-md border border-input bg-background px-3 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  value={selected()[requirement.id] ?? ""}
+                                  onChange={(event) =>
+                                    setSelected((value) => ({
+                                      ...value,
+                                      [requirement.id]:
+                                        event.currentTarget.value,
+                                    }))
+                                  }
+                                >
+                                  <option value="">Choose an account</option>
+                                  <For each={requirement.accounts}>
+                                    {(account) => (
+                                      <option value={account.id}>
+                                        {account.label} · {account.status}
+                                      </option>
+                                    )}
+                                  </For>
+                                </select>
+                              </label>
+                              <Button
+                                onClick={() => bindAccount(requirement.id)}
+                                disabled={!selected()[requirement.id] || busy()}
+                              >
+                                Use this account
+                              </Button>
+                            </div>
                           </Show>
                         </div>
-                        <Show
-                          when={
-                            requirement.status !== "connected" &&
-                            requirement.accounts.length > 0
-                          }
-                        >
-                          <div class="mt-4 flex flex-col gap-3 sm:flex-row">
-                            <label class="flex-1 text-sm">
-                              <span class="sr-only">
-                                Choose {requirement.label} account
-                              </span>
-                              <select
-                                class="h-10 w-full rounded-md border border-input bg-background px-3 text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                value={selected()[requirement.id] ?? ""}
-                                onChange={(event) =>
-                                  setSelected((value) => ({
-                                    ...value,
-                                    [requirement.id]: event.currentTarget.value,
-                                  }))
-                                }
-                              >
-                                <option value="">Choose an account</option>
-                                <For each={requirement.accounts}>
-                                  {(account) => (
-                                    <option value={account.id}>
-                                      {account.label} · {account.status}
-                                    </option>
-                                  )}
-                                </For>
-                              </select>
-                            </label>
-                            <Button
-                              onClick={() => bindAccount(requirement.id)}
-                              disabled={!selected()[requirement.id] || busy()}
-                            >
-                              Use this account
-                            </Button>
-                          </div>
-                        </Show>
-                      </div>
-                    )}
-                  </For>
-                </div>
-              </div>
-
-              <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
-                <Button variant="ghost" onClick={finishLater} disabled={busy()}>
-                  I'll finish later
-                </Button>
-                <Show
-                  when={currentJourney()?.stage === "ready"}
-                  fallback={
-                    <Button
-                      onClick={activate}
-                      disabled={!allConnected() || busy()}
-                    >
-                      {mutations.activate.isPending && (
-                        <Loader2 class="mr-2 size-4 animate-spin" />
                       )}
-                      Activate agent
-                    </Button>
-                  }
-                >
+                    </For>
+                  </div>
+                </div>
+
+                <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
                   <Button
-                    onClick={() =>
-                      navigate(`/chat/${encodeURIComponent(agentThreadId())}`)
-                    }
-                    disabled={!agentThreadId()}
+                    variant="ghost"
+                    onClick={finishLater}
+                    disabled={busy()}
                   >
-                    Open agent <ArrowRight class="ml-2 size-4" />
+                    I'll finish later
                   </Button>
-                </Show>
+                  <Show
+                    when={["ready", "completed"].includes(
+                      currentJourney()?.stage ?? ""
+                    )}
+                    fallback={
+                      <Button
+                        onClick={activate}
+                        disabled={!allConnected() || busy()}
+                      >
+                        {mutations.activate.isPending && (
+                          <Loader2 class="mr-2 size-4 animate-spin" />
+                        )}
+                        Activate agent
+                      </Button>
+                    }
+                  >
+                    <Button
+                      onClick={() =>
+                        navigate(`/chat/${encodeURIComponent(agentThreadId())}`)
+                      }
+                      disabled={!agentThreadId()}
+                    >
+                      Open agent <ArrowRight class="ml-2 size-4" />
+                    </Button>
+                  </Show>
+                </div>
+              </section>
+            ) : journey.isPending ? (
+              <div
+                class="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground"
+                aria-live="polite"
+              >
+                <Loader2 class="size-4 animate-spin" aria-hidden="true" />
+                Loading your saved setup…
               </div>
-            </section>
+            ) : null
           }
         >
           <section class="border-y border-border py-7">
