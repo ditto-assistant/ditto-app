@@ -90,15 +90,17 @@
   background: var(--v2-raised);
 }
 
-.v2-chat-contacts__overflow {
-  display: grid;
-  gap: 5px;
+/* The paged-list sentinel replaced the old overflow buttons. It renders the
+   shared Button, so the rail restyles that button to the V2 language instead
+   of letting Tailwind's ghost variant through. */
+.v2-chat-contacts__sentinel {
   padding: 7px 2px 2px;
 }
 
-.v2-chat-contacts__overflow button,
-.v2-chat-contacts__load-more {
-  min-height: 38px;
+.v2-chat-contacts__sentinel button {
+  width: 100%;
+  /* 44px: the one control at the end of a long list on a phone. */
+  min-height: 44px;
   border: 1px solid var(--v2-line);
   border-radius: 9px;
   color: var(--v2-muted);
@@ -107,14 +109,12 @@
   font-weight: 600;
 }
 
-.v2-chat-contacts__overflow button:hover,
-.v2-chat-contacts__load-more:hover {
+.v2-chat-contacts__sentinel button:hover {
   color: var(--v2-ink);
   background: var(--v2-control-hover);
 }
 
-.v2-chat-contacts__overflow button:disabled,
-.v2-chat-contacts__load-more:disabled {
+.v2-chat-contacts__sentinel button:disabled {
   opacity: 0.65;
 }
 

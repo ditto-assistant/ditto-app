@@ -211,10 +211,10 @@ try {
     await page.locator("button.v2-profile-menu-trigger").click()
     await drawer.waitFor({ state: "visible" })
     await drawer
-      .getByRole("button", { name: "Load more recent", exact: true })
+      .getByRole("button", { name: "Load older chats", exact: true })
       .click()
     await drawer
-      .getByRole("button", { name: "Load more pinned", exact: true })
+      .getByRole("button", { name: "Load older pinned chats", exact: true })
       .click()
     const search = drawer.getByRole("searchbox", {
       name: "Search chats",

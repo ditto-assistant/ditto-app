@@ -15,17 +15,16 @@ import {
 /**
  * `ditto`: Main Ditto — the Main Agent, holding its own threads. `agent`: one
  * other chat agent, holding that agent's threads. `app`: one chat provider
- * (Telegram, Slack, …), containing every account's conversations. `inference`:
- * every inference endpoint and the coding-agent sessions under them, as ONE
- * contact. `agents`: every external agent (an MCP client such as claude.ai or
- * Cursor, one thread per source), as ONE contact.
+ * (Telegram, Slack, …), containing every account's conversations. `router`:
+ * ONE Router — a single inference endpoint — holding the coding-agent sessions
+ * that ran against it. `agents`: every external agent (an MCP client such as
+ * claude.ai or Cursor, one thread per source), as ONE contact.
+ *
+ * A Router is deliberately NOT an `app`. Chat apps are how people reach the
+ * user; a Router is an endpoint harnesses call. They are separate kinds so the
+ * directory can list, count and scope them independently.
  */
-export type V2ChatContactKind =
-  | "ditto"
-  | "agent"
-  | "app"
-  | "inference"
-  | "agents"
+export type V2ChatContactKind = "ditto" | "agent" | "app" | "router" | "agents"
 
 export interface V2ChatContactConversation {
   id: string | null
@@ -53,6 +52,12 @@ export interface V2ChatContact {
   name: string
   subtitle: string
   provider?: string
+  /**
+   * Set on a `router` contact: the endpoint identity the SERVER counts by
+   * (`counts.routers[].routerId`), so an authoritative total can be matched to
+   * the row without re-deriving it from whichever threads happen to be loaded.
+   */
+  routerId?: string
   logoKey?: string
   resourceAgentId?: string
   status: string
@@ -187,82 +192,70 @@ const inferenceEndpointSlug = (session: Session): string =>
   "endpoint"
 
 /**
- * Folds every inference endpoint into one contact. Each endpoint is a section
- * of the detail: its main thread first (the endpoint's own conversation), then
- * the coding-agent sessions under it, newest first, each naming its harness.
- * The chats rail lists identities, and "the endpoints" is one identity — two
- * raw "inference:endpoint-…" rows told the user nothing the sections don't.
+ * The Router identity a thread belongs to.
+ *
+ * Mirrors the server rule exactly (`CountChatSidebarRouters`): the endpoint id
+ * in the thread's own metadata is authoritative, and an endpoint thread
+ * written before that key existed is identified by the agent id that encodes
+ * the endpoint. The slug is only a last resort, because it is renameable.
  */
-function buildInferenceContact(
-  sessions: readonly Session[]
-): V2ChatContact | null {
-  if (sessions.length === 0) return null
+export const routerIdentity = (session: Session): string =>
+  session.metadata?.inference?.endpointId?.trim() ||
+  session.agentId?.trim() ||
+  inferenceEndpointSlug(session).toLowerCase()
+
+/**
+ * One contact per Router — never one row for all of them.
+ *
+ * A Router is a single inference endpoint: its own thread, plus the harness
+ * sessions that ran against it. Folding every endpoint into one "Inference
+ * endpoints" row hid which Router was actually busy, made its session list
+ * unbounded in practice (every endpoint's sessions in one array), and used a
+ * name the product has retired. Each Router now owns its row, its own bounded
+ * session list, and a count the server can state authoritatively.
+ */
+function buildRouterContacts(sessions: readonly Session[]): V2ChatContact[] {
+  if (sessions.length === 0) return []
   const byEndpoint = new Map<string, Session[]>()
   for (const session of sessions) {
-    const key =
-      session.metadata?.inference?.endpointId?.trim() ||
-      inferenceEndpointSlug(session).toLowerCase()
+    const key = routerIdentity(session)
     byEndpoint.set(key, [...(byEndpoint.get(key) ?? []), session])
   }
-  const sections: V2ChatContactSection[] = [...byEndpoint.entries()]
-    .map(([key, group]) => {
-      const slug = inferenceEndpointSlug(newestSession(group))
-      const main = group.find(
-        (session) => !session.metadata?.inference?.session
+  const contacts: V2ChatContact[] = []
+  for (const [key, group] of byEndpoint) {
+    const slug = inferenceEndpointSlug(newestSession(group))
+    // The endpoint's own thread is the one with no harness session on it.
+    const main = group.find((session) => !session.metadata?.inference?.session)
+    const runs = group
+      .filter((session) => session !== main)
+      .map(
+        (session): V2ChatContactConversation => ({
+          ...toConversation(session),
+          detail:
+            inferenceHarnessLabel(session.metadata?.inference?.harness) ||
+            "Session",
+        })
       )
-      const runs = group
-        .filter((session) => session !== main)
-        .map(
-          (session): V2ChatContactConversation => ({
-            ...toConversation(session),
-            detail:
-              inferenceHarnessLabel(session.metadata?.inference?.harness) ||
-              "Session",
-          })
-        )
-        .sort(newestFirst)
-      const conversations = main
-        ? [
-            {
-              ...toConversation(main),
-              title: slug,
-              detail: "Endpoint",
-            },
-            ...runs,
-          ]
-        : runs
-      return { key, label: slug, conversations }
+      .sort(newestFirst)
+    const conversations = main
+      ? [{ ...toConversation(main), title: slug, detail: "Endpoint" }, ...runs]
+      : runs
+    contacts.push({
+      id: `router:${key}`,
+      kind: "router",
+      name: slug,
+      subtitle: plural(runs.length, "session"),
+      routerId: key,
+      // Files/Images scope to one agent; for a Router that is its own thread.
+      resourceAgentId: main?.id,
+      status: "Connected",
+      updatedAt: latestValue(conversations),
+      conversations,
     })
-    .sort(
-      (left, right) =>
-        timestamp(latestValue(right.conversations)) -
-        timestamp(latestValue(left.conversations))
-    )
-  const conversations = sections
-    .flatMap((section) => section.conversations)
-    .sort(newestFirst)
-  const runCount = sections.reduce(
-    (total, section) =>
-      total +
-      section.conversations.filter((chat) => chat.detail !== "Endpoint").length,
-    0
-  )
-  // Files/Images scope to one agent; with one endpoint that is its main thread.
-  const soleMain =
-    sections.length === 1
-      ? sessions.find((session) => !session.metadata?.inference?.session)
-      : undefined
-  return {
-    id: "inference",
-    kind: "inference",
-    name: "Inference endpoints",
-    subtitle: `${plural(sections.length, "endpoint")} · ${plural(runCount, "session")}`,
-    resourceAgentId: soleMain?.id,
-    status: "Connected",
-    updatedAt: latestValue(conversations),
-    conversations,
-    sections,
   }
+  return contacts.sort(
+    (left, right) => timestamp(right.updatedAt) - timestamp(left.updatedAt)
+  )
 }
 
 /**
@@ -477,8 +470,7 @@ export function buildV2ChatContacts(
     })
   }
 
-  const inference = buildInferenceContact(inferenceSessions)
-  if (inference) contacts.push(inference)
+  contacts.push(...buildRouterContacts(inferenceSessions))
   const agents = buildExternalAgentsContact(agentGroups)
   if (agents) contacts.push(agents)
 

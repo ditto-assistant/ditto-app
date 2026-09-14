@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest"
 import {
   ChatSidebarItemSchema,
   ChatSidebarListSchema,
+  chatSidebarListUrl,
   ChatSidebarMarkReadSchema,
 } from "@/api/chatSidebar"
 
@@ -79,6 +80,34 @@ describe("chat sidebar API adapters", () => {
 
     expect(response.agents[0]?.connections[0]?.refId).toBe("ep-1")
     expect(response.agentsTotal).toBe(12)
+  })
+
+  it("scopes a lane to one Router by endpoint identity", () => {
+    const params = new URL(
+      chatSidebarListUrl("user-1", {
+        kgID: "user_memories_user-1",
+        provider: "router",
+        router: "ep-work",
+        limit: 30,
+      }),
+      "https://example.test"
+    ).searchParams
+
+    // "router" is the product vocabulary; the backend maps it onto the stored
+    // `inference` provider and applies the endpoint scope inside the SQL lane.
+    expect(params.get("provider")).toBe("router")
+    expect(params.get("router")).toBe("ep-work")
+    expect(params.get("limit")).toBe("30")
+  })
+
+  it("sends no Router scope when a chat app asks for its own lane", () => {
+    const params = new URL(
+      chatSidebarListUrl("user-1", { kgID: "", provider: "telegram" }),
+      "https://example.test"
+    ).searchParams
+
+    expect(params.get("provider")).toBe("telegram")
+    expect(params.has("router")).toBe(false)
   })
 
   it("accepts authoritative mark-read item payloads", () => {

@@ -57,6 +57,16 @@ const mocks = vi.hoisted(() => ({
   manualOrders: {} as Record<string, string[]>,
   moveInManualOrder: vi.fn(),
   folderPrefs: {} as Record<string, boolean>,
+  // The per-app / per-Router scoped lane. Stubbed so a contact screen can be
+  // driven without an AuthProvider or a live query client; the SCOPE the panel
+  // asks for is recorded, because that is the contract under test.
+  scopedSessions: [] as Session[],
+  scopedHasNextPage: false,
+  scopedIsPending: false,
+  fetchNextScopedPage: vi.fn(),
+  scopedProvider: "",
+  scopedRouter: "",
+  scopedSearch: (() => "") as () => string,
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -155,6 +165,30 @@ vi.mock("@/lib/useDittoQuery", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAppScopedThreads", () => ({
+  APP_SCOPED_PAGE_SIZE: 30,
+  useAppScopedThreads: (options: {
+    provider: () => string
+    router?: () => string
+    search: () => string
+  }) => {
+    mocks.scopedProvider = options.provider()
+    mocks.scopedRouter = options.router?.() ?? ""
+    // Keep the accessor, not a snapshot: the test types into the box after
+    // render and then asserts what the lane would have been asked for.
+    mocks.scopedSearch = options.search
+    return {
+      sessions: () => mocks.scopedSessions,
+      isPending: () => mocks.scopedIsPending,
+      isFetching: () => false,
+      isError: () => false,
+      hasNextPage: () => mocks.scopedHasNextPage,
+      fetchNextPage: mocks.fetchNextScopedPage,
+      isSearchPending: () => false,
+    }
+  },
+}))
+
 vi.mock("@/hooks/useAgentArtifacts", () => ({
   useAgentArtifactsInfinite: () => ({
     hasNextPage: mocks.hasArtifactNextPage,
@@ -213,6 +247,13 @@ describe("V2ChatContactsSidebar", () => {
     mocks.manualOrders = {}
     mocks.moveInManualOrder.mockReset()
     mocks.folderPrefs = {}
+    mocks.scopedSessions = []
+    mocks.scopedHasNextPage = false
+    mocks.scopedIsPending = false
+    mocks.fetchNextScopedPage.mockReset()
+    mocks.scopedProvider = ""
+    mocks.scopedRouter = ""
+    mocks.scopedSearch = () => ""
   })
 
   it("marks the contact and the chat whose reply is streaming", async () => {
@@ -552,19 +593,105 @@ describe("V2ChatContactsSidebar", () => {
     expect(screen.getByText("1 agent")).toBeInTheDocument()
 
     await fireEvent.click(
-      screen.getByRole("button", { name: "Load more pinned" })
+      screen.getByRole("button", { name: "Load older chats" })
     )
     await fireEvent.click(
-      screen.getByRole("button", { name: "Load more recent" })
+      screen.getByRole("button", { name: "Load older pinned chats" })
     )
 
-    expect(mocks.fetchNextPinnedPage).toHaveBeenCalledOnce()
     expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
+    expect(mocks.fetchNextPinnedPage).toHaveBeenCalledOnce()
+    // Both controls stay reachable, but while recent still has pages the
+    // pinned lane never self-arms: one scroll to the bottom must not spend
+    // two lanes.
+    expect(
+      document.querySelector('[data-infinite-sentinel="pinned chats"]')
+    ).toHaveAttribute("data-auto-exhausted", "true")
+    expect(
+      document.querySelector('[data-infinite-sentinel="chats"]')
+    ).not.toHaveAttribute("data-auto-exhausted")
     // The backend pages standalone agents for search only; the default rail
     // must not promise an agent lane it cannot serve.
     expect(
       screen.queryByRole("button", { name: /Load more agents/ })
     ).not.toBeInTheDocument()
+  })
+
+  it("lets the pinned lane auto-load once recent is exhausted", async () => {
+    mocks.hasPinnedNextPage = true
+    mocks.hasNextPage = false
+
+    render(() => <V2ChatContactsSidebar />)
+
+    expect(
+      document.querySelector('[data-infinite-sentinel="pinned chats"]')
+    ).not.toHaveAttribute("data-auto-exhausted")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load older pinned chats" })
+    )
+    expect(mocks.fetchNextPinnedPage).toHaveBeenCalledOnce()
+    expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+  })
+
+  it("gives a chat app its own server-scoped screen, not a filtered view", async () => {
+    render(() => <V2ChatContactsSidebar />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Telegram details" })
+    )
+
+    // The lane is asked for THIS provider. A screen that filtered the rows the
+    // directory happens to hold could never reach a contact that was not in a
+    // loaded page, which is the whole reason the scope goes to the server.
+    expect(mocks.scopedProvider).toBe("telegram")
+    expect(mocks.scopedRouter).toBe("")
+
+    const search = screen.getByRole("searchbox", { name: "Search Telegram" })
+    await fireEvent.input(search, { target: { value: "ancient" } })
+    expect(mocks.scopedSearch()).toBe("ancient")
+  })
+
+  it("lists the app screen's own rows behind a bounded sentinel", async () => {
+    mocks.scopedSessions = [
+      {
+        id: "telegram-ancient",
+        type: "external",
+        title: "Ancient Ada",
+        status: "active",
+        pinned: false,
+        metadata: { provider: "telegram" },
+        createdAt: "2025-09-01T12:00:00.000Z",
+        updatedAt: "2025-09-01T12:00:00.000Z",
+      },
+    ]
+    mocks.scopedHasNextPage = true
+
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Telegram details" })
+    )
+
+    expect(
+      screen.getByRole("button", { name: /^Ancient Ada/ })
+    ).toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load older Telegram chats" })
+    )
+    expect(mocks.fetchNextScopedPage).toHaveBeenCalledOnce()
+  })
+
+  it("never blanks an app screen while its own lane has not answered", async () => {
+    mocks.scopedSessions = []
+    mocks.scopedIsPending = true
+
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Telegram details" })
+    )
+
+    // The directory already knows about this chat, so a late — or failed —
+    // scoped lane must not replace it with an empty screen.
+    expect(screen.getByRole("button", { name: /^Mom/ })).toBeInTheDocument()
   })
 
   // Ops' main thread plus the newest `loaded` of its incidents; `threadCount`
@@ -730,7 +857,7 @@ describe("V2ChatContactsSidebar", () => {
       screen.getByRole("button", { name: "Open Telegram details" })
     ).toBeInTheDocument()
     await fireEvent.click(
-      screen.getByRole("button", { name: "Load more matches" })
+      screen.getByRole("button", { name: "Load older search results" })
     )
     expect(mocks.fetchNextSearchPage).toHaveBeenCalledOnce()
 
@@ -880,30 +1007,32 @@ describe("V2ChatContactsSidebar", () => {
     try {
       render(() => <V2ChatContactsSidebar />)
 
-      // Two endpoints and one MCP agent spend two rows, not three — and none
-      // of them is a raw "inference:…" title.
+      // Each Router is its own row: two endpoints spend two rows. Neither is a
+      // raw "inference:…" title, and there is no folded "Inference endpoints".
       expect(
         screen.queryByRole("button", { name: /inference:/ })
       ).not.toBeInTheDocument()
-      const endpoints = screen.getByRole("button", {
-        name: "Open Inference endpoints details",
-      })
-      expect(endpoints).toHaveTextContent("2 endpoints · 1 session")
+      expect(
+        screen.queryByRole("button", { name: /Inference endpoints/ })
+      ).not.toBeInTheDocument()
+      const work = screen.getByRole("button", { name: "Open work details" })
+      expect(work).toHaveTextContent("1 session")
+      expect(
+        screen.getByRole("button", { name: "Open lab details" })
+      ).toBeInTheDocument()
       expect(
         screen.getByRole("button", { name: "Open External agents details" })
       ).toHaveTextContent("1 agent")
 
-      await fireEvent.click(endpoints)
-      const detail = screen.getByRole("region", {
-        name: "Inference endpoints details",
-      })
-      expect(detail).toBeInTheDocument()
-      // One section per endpoint, newest first; the endpoint's own thread
-      // leads its section and sessions name their harness.
-      expect(screen.getByRole("region", { name: "work" })).toHaveTextContent(
-        "workEndpoint · Active Aug 28Fix the login redirectClaude Code · Active Aug 28"
-      )
-      expect(screen.getByRole("region", { name: "lab" })).toBeInTheDocument()
+      await fireEvent.click(work)
+      // The Router detail holds that endpoint's own thread and its sessions,
+      // and nothing belonging to the other Router.
+      expect(
+        screen.getByRole("region", { name: "work details" })
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole("region", { name: "lab details" })
+      ).not.toBeInTheDocument()
 
       await fireEvent.click(
         screen.getByRole("button", { name: /^Fix the login redirect/ })

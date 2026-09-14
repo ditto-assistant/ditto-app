@@ -1014,8 +1014,8 @@ async function main() {
           }
 
           const loadMoreRecent = page
-            .locator(".v2-chat-contacts__overflow")
-            .getByRole("button", { name: /^Load(ing)? (more )?recent/ })
+            .locator("[data-infinite-sentinel=chats]")
+            .getByRole("button", { name: /^Load(ing)? (older )?chats/ })
           let recentPagesLoaded = 0
           while ((await loadMoreRecent.count()) > 0) {
             if (recentPagesLoaded >= 10) {
@@ -1027,7 +1027,7 @@ async function main() {
               () =>
                 ![
                   ...document.querySelectorAll(
-                    ".v2-chat-contacts__overflow button"
+                    "[data-infinite-sentinel] button"
                   ),
                 ].some((button) => button.textContent?.includes("Loading")),
               undefined,
