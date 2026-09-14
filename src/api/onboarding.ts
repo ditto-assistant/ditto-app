@@ -52,6 +52,7 @@ export const OnboardingJourneySchema = z.object({
   stage: z.enum(["setting_up", "ready", "completed"]),
   dismissed: z.boolean(),
   agentId: z.string(),
+  agentName: z.string().optional(),
   acquisition: AcquisitionSchema,
   requirements: z.array(OnboardingRequirementSchema),
   createdAt: z.string(),
