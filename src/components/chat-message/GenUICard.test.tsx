@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import { GenUICard, type GenUICardValue } from "./GenUICard"
 
@@ -11,6 +12,10 @@ const invokeHost = vi.hoisted(() => ({
   openFile: vi.fn(),
 }))
 vi.mock("./useActionHost", () => ({ useActionHost: () => invokeHost }))
+
+// Drafts are keyed by uiId and outlive the component on purpose, so they
+// outlive a test too unless the suite says otherwise.
+afterEach(() => clearAllGenUIDrafts())
 
 const reviewCard: GenUICardValue = {
   kind: "gen_ui",
@@ -245,6 +250,8 @@ describe("GenUICard structured inputs", () => {
         required: true,
         value: "",
         options: [],
+        group: "",
+        allowOther: false,
       },
       {
         id: "headcount",
@@ -255,6 +262,8 @@ describe("GenUICard structured inputs", () => {
         required: false,
         value: "",
         options: [],
+        group: "",
+        allowOther: false,
       },
     ],
   }
@@ -343,6 +352,189 @@ describe("GenUICard structured inputs", () => {
   })
 })
 
+describe("GenUICard draft persistence", () => {
+  const stops: Array<() => void> = []
+  afterEach(() => {
+    while (stops.length) stops.pop()?.()
+  })
+  const listen = () => {
+    stops.push(onGenUIResponse(async () => ({ status: "started" })))
+  }
+
+  const draftCard: GenUICardValue = {
+    ...reviewCard,
+    uiId: "ui_draft",
+    inputs: [
+      {
+        id: "name",
+        label: "Project name",
+        kind: "text",
+        placeholder: "",
+        help: "",
+        required: false,
+        value: "",
+        options: [],
+        group: "",
+        allowOther: false,
+      },
+    ],
+  }
+
+  // The reported bug: the modal host mounts the card inside a <Show>, so
+  // closing it destroyed the component and every answer in it. Unmounting is
+  // exactly what that close does.
+  it("keeps typed answers when the card is closed and reopened", () => {
+    listen()
+    const first = render(() => <GenUICard value={draftCard} />)
+    fireEvent.input(first.getByLabelText(/Project name/), {
+      target: { value: "Q3 brief" },
+    })
+    first.unmount()
+
+    const second = render(() => <GenUICard value={draftCard} />)
+    expect(
+      (second.getByLabelText(/Project name/) as HTMLInputElement).value
+    ).toBe("Q3 brief")
+  })
+
+  it("keeps a cleared field cleared rather than re-seeding it", () => {
+    listen()
+    const seeded: GenUICardValue = {
+      ...draftCard,
+      uiId: "ui_draft_seeded",
+      inputs: [{ ...draftCard.inputs[0], value: "Prefilled" }],
+    }
+    const first = render(() => <GenUICard value={seeded} />)
+    fireEvent.input(first.getByLabelText(/Project name/), {
+      target: { value: "" },
+    })
+    first.unmount()
+
+    const second = render(() => <GenUICard value={seeded} />)
+    expect(
+      (second.getByLabelText(/Project name/) as HTMLInputElement).value
+    ).toBe("")
+  })
+
+  it("keeps a picked choice and the selected action across a reopen", () => {
+    listen()
+    const choiceCard: GenUICardValue = {
+      ...reviewCard,
+      uiId: "ui_draft_choice",
+      sections: [
+        {
+          type: "options",
+          title: "Split",
+          body: "",
+          items: [
+            {
+              id: "pull",
+              label: "Pull",
+              value: "pull",
+              description: "",
+              status: "pending",
+            },
+          ],
+        },
+      ],
+      actions: [
+        {
+          id: "log",
+          label: "Log it",
+          kind: "respond",
+          response: "Log it",
+          style: "primary",
+        },
+        {
+          id: "skip",
+          label: "Not today",
+          kind: "respond",
+          response: "Skip",
+          style: "secondary",
+        },
+      ],
+    }
+    const first = render(() => <GenUICard value={choiceCard} />)
+    fireEvent.click(first.getByRole("button", { name: /Pull/ }))
+    fireEvent.click(first.getByRole("button", { name: /Not today/ }))
+    first.unmount()
+
+    const second = render(() => <GenUICard value={choiceCard} />)
+    expect(second.getByRole("button", { name: /Pull/ })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(second.getByRole("button", { name: /Not today/ })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+  })
+
+  it("forgets the draft once the answer has been sent", async () => {
+    const seen: string[] = []
+    stops.push(
+      onGenUIResponse(async (request) => {
+        seen.push(request.response)
+        return { status: "started" }
+      })
+    )
+    const first = render(() => <GenUICard value={draftCard} />)
+    fireEvent.input(first.getByLabelText(/Project name/), {
+      target: { value: "Q3 brief" },
+    })
+    fireEvent.click(first.getByRole("button", { name: /Approve/ }))
+    await waitFor(() => expect(seen).toHaveLength(1))
+    first.unmount()
+
+    // A sent card must not reopen holding the form it already sent.
+    const second = render(() => <GenUICard value={draftCard} />)
+    expect(
+      (second.getByLabelText(/Project name/) as HTMLInputElement).value
+    ).toBe("")
+  })
+
+  it("leaves the sent answers on screen instead of blanking the form", async () => {
+    const seen: string[] = []
+    stops.push(
+      onGenUIResponse(async (request) => {
+        seen.push(request.response)
+        return { status: "started" }
+      })
+    )
+    const view = render(() => <GenUICard value={draftCard} />)
+    fireEvent.input(view.getByLabelText(/Project name/), {
+      target: { value: "Q3 brief" },
+    })
+    fireEvent.click(view.getByRole("button", { name: /Approve/ }))
+    await waitFor(() => expect(seen).toHaveLength(1))
+
+    // Wiping the field the moment it sends reads as losing the answer.
+    expect(
+      (view.getByLabelText(/Project name/) as HTMLInputElement).value
+    ).toBe("Q3 brief")
+  })
+
+  it("keeps an unsent free-text reply across a reopen", () => {
+    listen()
+    const replyCard: GenUICardValue = {
+      ...reviewCard,
+      uiId: "ui_draft_reply",
+      actions: [],
+      inputs: [],
+    }
+    const first = render(() => <GenUICard value={replyCard} />)
+    fireEvent.input(first.getByRole("textbox"), {
+      target: { value: "half an answer" },
+    })
+    first.unmount()
+
+    const second = render(() => <GenUICard value={replyCard} />)
+    expect((second.getByRole("textbox") as HTMLTextAreaElement).value).toBe(
+      "half an answer"
+    )
+  })
+})
+
 describe("GenUICard in-flight feedback", () => {
   // Found by using the app: a slow action left both buttons disabled with the
   // label still reading "Approve", which looks like a card that has stopped
@@ -383,6 +575,8 @@ describe("GenUICard answer affordances", () => {
         required: true,
         value: "",
         options: [],
+        group: "",
+        allowOther: false,
       },
     ],
   }
@@ -502,6 +696,8 @@ describe("GenUICard single submit", () => {
           required: true,
           value: "",
           options: [],
+          group: "",
+          allowOther: false,
         },
       ],
     }
@@ -543,6 +739,8 @@ describe("GenUICard single submit", () => {
           required: true,
           value: "",
           options: [],
+          group: "",
+          allowOther: false,
         },
       ],
     }

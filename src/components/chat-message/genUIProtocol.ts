@@ -141,18 +141,149 @@ export const GenUISettingControlSchema = z.object({
  * Free-text reply covers "answer this question"; inputs cover the case a card
  * genuinely needs structured values — a name AND a date AND a choice — that a
  * single prose reply cannot express unambiguously.
+ *
+ * The kinds beyond text/textarea are what keep a card from degenerating into
+ * a wall of boxes. A form that asks for a property type, a bed count, a move
+ * month and a commute limit as six textareas is asking the user to do the
+ * structuring work the card exists to do: every answer is then prose the
+ * model has to re-parse, and nothing can be validated. So anything with a
+ * known answer set gets a control that shows the answers, and free text is
+ * what is left over — "anything else about this" — rather than the default.
  */
 export const GenUIInputSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
-  kind: z.enum(["text", "textarea", "number", "select"]).default("text"),
+  /**
+   * Which control renders. `select` is a legacy spelling kept because the
+   * backend still emits it: `resolveGenUIControl` upgrades it to radio or
+   * combobox based on how many options it carries, so a card never has to
+   * know which of the three reads best at a given length.
+   */
+  kind: z
+    .enum([
+      "text",
+      "textarea",
+      "number",
+      "select",
+      "radio",
+      "combobox",
+      "multiselect",
+      "boolean",
+      "date",
+    ])
+    .default("text"),
   placeholder: z.string().default(""),
   help: z.string().default(""),
   required: z.boolean().default(false),
+  /**
+   * Seed value. For `multiselect` a comma-separated list of option values, so
+   * the wire field stays a plain string for every kind.
+   */
   value: z.string().default(""),
-  // Only meaningful for kind "select"; ignored otherwise.
-  options: z.array(GenUISettingOptionSchema).max(12).default([]),
+  /**
+   * The answer set, for every option-backed kind. The cap is generous enough
+   * for a combobox (US states, a month list) because the control filters;
+   * the renderer, not the schema, decides when a list is too long to show
+   * open.
+   */
+  options: z.array(GenUISettingOptionSchema).max(40).default([]),
+  /**
+   * Fields sharing a group render inside one labelled fieldset, in the order
+   * the card sent them. This is how a long form stops being a flat column:
+   * "Budget", "Home", "Timing" become three small groups of short questions
+   * instead of six paragraphs of prose.
+   */
+  group: z.string().default(""),
+  /**
+   * Lets an option-backed field accept an answer that is not on the list —
+   * an "Other…" choice with its own text box. Without it, a card offering
+   * choices has to either enumerate every possibility or fall back to free
+   * text for all of them.
+   */
+  allowOther: z.boolean().default(false),
+  /** Bounds for `number`; also validated on submit so the model gets a usable value. */
+  min: z.number().optional(),
+  max: z.number().optional(),
+  step: z.number().optional(),
 })
+
+/** The control a field actually renders as, after the client's own upgrades. */
+export type GenUIControl =
+  | "text"
+  | "textarea"
+  | "number"
+  | "select"
+  | "radio"
+  | "combobox"
+  | "multiselect"
+  | "boolean"
+  | "date"
+
+/** Above this many options a list is filtered rather than shown open. */
+const COMBOBOX_THRESHOLD = 8
+
+/** At or below this many options every choice stays visible at once. */
+const RADIO_THRESHOLD = 5
+
+/**
+ * Picks the control for a field.
+ *
+ * Two jobs. First, upgrade the backend's single `select` spelling to the
+ * control that suits its length — the same rule the A2UI catalog already
+ * states for its own components (RadioGroup when every option must stay
+ * visible, Select when there are more than four, filtering above that). A
+ * four-item dropdown hides its own answers behind a tap; a thirty-item one
+ * is unusable without a filter.
+ *
+ * Second, fail soft. An option-backed kind that arrived with no options would
+ * otherwise render a control with nothing in it and no way to answer, so it
+ * degrades to a text box instead of a dead end.
+ */
+export function resolveGenUIControl(input: {
+  kind: GenUIControl
+  options: ReadonlyArray<unknown>
+  allowOther?: boolean
+}): GenUIControl {
+  const count = input.options.length
+  switch (input.kind) {
+    case "select":
+      if (count === 0) return "text"
+      if (count > COMBOBOX_THRESHOLD) return "combobox"
+      return count <= RADIO_THRESHOLD ? "radio" : "select"
+    case "radio":
+      if (count === 0) return "text"
+      return count > COMBOBOX_THRESHOLD ? "combobox" : "radio"
+    case "multiselect":
+      return count === 0 ? "text" : "multiselect"
+    case "combobox":
+      // A combobox with no list is just a text box that also accepts
+      // anything — which is exactly what a text box is.
+      return count === 0 ? "text" : "combobox"
+    default:
+      return input.kind
+  }
+}
+
+/** Kinds whose answer comes from `options` rather than from typing. */
+export function isGenUIOptionControl(control: GenUIControl): boolean {
+  return (
+    control === "select" ||
+    control === "radio" ||
+    control === "combobox" ||
+    control === "multiselect"
+  )
+}
+
+/**
+ * The value a field stands for when the user picks "Other…".
+ *
+ * A sentinel rather than the typed text so the selection and the text are
+ * separable: the box can be emptied and refilled without losing which option
+ * it belongs to, and no real option value can collide with it (option values
+ * come from the model as plain tokens, and this one is not a valid JSON
+ * pointer segment the backend would ever emit).
+ */
+export const GEN_UI_OTHER_VALUE = "__other__"
 
 export const GenUICardSchema = z.object({
   kind: z.literal("gen_ui"),
@@ -172,7 +303,13 @@ export const GenUICardSchema = z.object({
   actions: z.array(GenUIActionSchema).max(3),
   // Cards without inputs are unchanged: the default keeps every existing
   // payload valid, so this is additive on the wire.
-  inputs: z.array(GenUIInputSchema).max(6).default([]),
+  //
+  // The cap is 12 rather than the backend's 6 because a structured question
+  // is much smaller than a prose one: "Bedrooms", "Baths", "Garage" as three
+  // one-tap controls is a shorter card than one textarea asking for all
+  // three, and grouping keeps it readable. The client accepting more than
+  // today's backend sends costs nothing; the reverse would drop cards.
+  inputs: z.array(GenUIInputSchema).max(12).default([]),
   settingControl: GenUISettingControlSchema.optional(),
 })
 
