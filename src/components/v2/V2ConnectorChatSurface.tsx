@@ -797,14 +797,28 @@ const MessageActions: Component<{
   createEffect(() => {
     if (!props.contextPoint && !menuOpen() && !pickerOpen()) return
     const requestedPoint = props.contextPoint
+    /**
+     * The menu's size, captured ONCE when it first places.
+     *
+     * Re-measuring inside `place()` on every transcript scroll event forced a
+     * synchronous layout per scroll — a read followed by two style writes —
+     * on the surface this repo already tracks for input latency, in the one
+     * state an active chat is always in (`scrollToBottom()` on every inbound
+     * message while pinned). The menu's size does not change while it is
+     * open, so one measurement serves every re-anchor.
+     */
+    let menuSize: { width: number; height: number } | undefined
     /** Places the menu at a point, clamped to the usable viewport. */
     const place = (point: { x: number; y: number }): void => {
       const element = menu
       if (!element?.isConnected) return
-      const rect = element.getBoundingClientRect()
+      if (!menuSize) {
+        const rect = element.getBoundingClientRect()
+        menuSize = { width: rect.width, height: rect.height }
+      }
       const viewport = connectorMenuViewport()
-      element.style.left = `${clampMenuAxis(point.x, rect.width, viewport.left, viewport.right)}px`
-      element.style.top = `${clampMenuAxis(point.y, rect.height, viewport.top, viewport.bottom)}px`
+      element.style.left = `${clampMenuAxis(point.x, menuSize.width, viewport.left, viewport.right)}px`
+      element.style.top = `${clampMenuAxis(point.y, menuSize.height, viewport.top, viewport.bottom)}px`
     }
     // Resolved PER EVENT rather than captured once: if the transcript
     // remounts while a menu is open, a node captured here goes stale,

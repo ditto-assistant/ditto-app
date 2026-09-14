@@ -181,6 +181,67 @@ describe("connector message tap recognizer", () => {
     clock.advance(5_000)
     expect(onQuickReaction).not.toHaveBeenCalled()
   })
+
+  /**
+   * A SLOW double tap: the second press starts just inside the window and
+   * releases past it. The deferred menu must not open under the finger still
+   * on the glass, and the release must still classify as the second tap.
+   */
+  it("holds a deferred menu while a finger is down, then reacts on release", () => {
+    const { clock, onMenu, onQuickReaction, recognizer, tap } = setup()
+
+    tap(100, 100) // first tap at t=0
+    clock.advance(250) // inside the 260ms window
+    recognizer.down({ x: 102, y: 101, at: clock.now() })
+    clock.advance(60) // t=310: the window elapsed mid-press
+    recognizer.up({ x: 102, y: 101, at: clock.now() })
+
+    // Classified by press START (t=250, inside the window), not by release.
+    expect(onQuickReaction).toHaveBeenCalledTimes(1)
+    expect(onMenu).not.toHaveBeenCalled()
+
+    // Nothing left armed: no menu may appear late, and no second reaction.
+    clock.advance(5_000)
+    expect(onMenu).not.toHaveBeenCalled()
+    expect(onQuickReaction).toHaveBeenCalledTimes(1)
+  })
+
+  /**
+   * A second press that does NOT pair with the held tap is its own tap, and
+   * its deferral already elapsed while the finger was down. It must open one
+   * menu now — not arm a second window that fires under a third tap.
+   */
+  it("opens one menu, immediately, when a held press does not pair", () => {
+    const { clock, onMenu, onQuickReaction, recognizer, tap } = setup()
+
+    tap(100, 100) // first tap at t=0
+    clock.advance(250)
+    recognizer.down({ x: 300, y: 400, at: clock.now() }) // far away
+    clock.advance(60) // window elapses mid-press
+    recognizer.up({ x: 300, y: 400, at: clock.now() })
+
+    expect(onMenu).toHaveBeenCalledTimes(1)
+    expect(onMenu).toHaveBeenCalledWith({ x: 300, y: 400 })
+    expect(onQuickReaction).not.toHaveBeenCalled()
+
+    // Exactly one menu: nothing re-armed for a third tap to trigger.
+    clock.advance(5_000)
+    expect(onMenu).toHaveBeenCalledTimes(1)
+  })
+
+  it("a held press that becomes a scroll opens nothing", () => {
+    const { clock, onMenu, onQuickReaction, recognizer, tap } = setup()
+
+    tap(100, 300) // first tap
+    clock.advance(250)
+    recognizer.down({ x: 100, y: 300, at: clock.now() })
+    recognizer.move({ x: 100, y: 180, at: clock.now() }) // drag
+    recognizer.up({ x: 100, y: 180, at: clock.now() })
+
+    clock.advance(5_000)
+    expect(onMenu).not.toHaveBeenCalled()
+    expect(onQuickReaction).not.toHaveBeenCalled()
+  })
 })
 
 describe("connector gesture target exceptions", () => {

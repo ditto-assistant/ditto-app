@@ -80,6 +80,13 @@ interface PressState {
   start: ConnectorTapPoint
   /** Cleared once the finger travels past the slop. */
   eligible: boolean
+  /**
+   * A deferred menu whose window elapsed while THIS press was on the glass.
+   * The second press of a slow double tap starts inside the window and
+   * releases past it, so the timer fires mid-press; the menu must wait for
+   * the release rather than opening under the finger.
+   */
+  holdMenu?: PendingTap
 }
 
 interface PendingTap {
@@ -152,11 +159,19 @@ export function createConnectorTapRecognizer(
       }
 
       const first = pending
-      if (
-        first &&
-        point.at - first.point.at <= doubleTapMs &&
-        distance(first.point, point) <= doubleTapSlopPx
-      ) {
+      const held = current.holdMenu
+      const paired = first
+        ? held
+          ? // The window elapsed while this press was down, so the release
+            // time says nothing about pairing: a slow double tap starts
+            // inside the window and releases past it. Pair on the press
+            // START, which is when the finger actually came back.
+            point.at - current.start.at <= doubleTapMs &&
+            distance(first.point, current.start) <= doubleTapSlopPx
+          : point.at - first.point.at <= doubleTapMs &&
+            distance(first.point, point) <= doubleTapSlopPx
+        : false
+      if (paired) {
         // The second tap of a double tap. Cancel the menu this tap's
         // predecessor scheduled BEFORE reacting, so no path can leave it
         // armed, and clear the state so a third tap starts fresh rather than
@@ -170,6 +185,15 @@ export function createConnectorTapRecognizer(
       // becomes the new candidate, and any older candidate is resolved now
       // rather than left to fire under the user's finger.
       clearPending()
+      if (held) {
+        // This press did not pair with the tap whose menu was held: it is a
+        // tap in its own right, and its deferral already elapsed while the
+        // finger was down. Open now — arming a fresh window would put a
+        // SECOND menu under a third tap, re-firing the haptic and jumping
+        // the open menu to a new point.
+        options.onMenu({ x: point.x, y: point.y })
+        return
+      }
       const candidate: PendingTap = {
         point,
         handle: 0,
@@ -177,6 +201,13 @@ export function createConnectorTapRecognizer(
       candidate.handle = schedule(() => {
         // Guard on identity: an abort that raced the timer must win.
         if (pending !== candidate) return
+        if (press) {
+          // A finger is on the glass — the second press of a slow double
+          // tap, or a long press that will resolve itself. Hold the menu
+          // until the release rather than opening it under the finger.
+          press.holdMenu = candidate
+          return
+        }
         pending = null
         options.onMenu({ x: candidate.point.x, y: candidate.point.y })
       }, doubleTapMs)
@@ -224,14 +255,17 @@ export function connectorGestureTargetIsInteractive(
  * The emoji a double tap sends, given what this chat allows.
  *
  * Telegram sends the account's configured Quick Reaction (👍 by default). Ditto
- * has no such per-account setting, so the preference order is: the reaction
- * this account has ALREADY used on this message (so a double tap takes it back,
- * which is what Telegram does), then 👍, then whatever the chat's first allowed
- * reaction is.
+ * has no such per-account setting, so this picks 👍 when the chat allows it,
+ * else the chat's first allowed reaction, and returns "" when the chat allows
+ * nothing — the caller must not react at all, rather than guessing an emoji
+ * the provider would reject. Group and channel admins really do restrict the
+ * set, and the allowed list is the provider's.
  *
- * Returns "" when the chat allows nothing — the caller must not react at all,
- * rather than guessing an emoji the provider would reject. Group and channel
- * admins really do restrict the set, and the allowed list is the provider's.
+ * This function does NOT decide take-backs. Toggling off a reaction the
+ * account already made is `quickReact`'s job in V2ConnectorChatSurface: it
+ * checks `mine` itself and sends "" to remove. Wire a new caller through that
+ * same check before trusting this helper alone, or a message the user already
+ * reacted to gets a duplicate 👍 instead of a removal.
  */
 export const CONNECTOR_DEFAULT_QUICK_REACTION = "👍"
 
