@@ -3179,6 +3179,47 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Teleport: the Storage tab reads targets to decide whether to offer the
+  // mirror switch; the Teleport tab lists capsules. No capsules by default.
+  if (path.startsWith("/api/v5/teleport/")) {
+    if (method === "GET" && path === "/api/v5/teleport/targets") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          targets: [
+            {
+              target: "ditto-primary",
+              providerId: "hippius",
+              label: "Ditto storage",
+              required: true,
+              available: true,
+            },
+          ],
+          quotaGb: 250,
+          capsuleLimit: -1,
+        },
+      }
+    }
+    if (method === "GET" && path === "/api/v5/teleport/capsules") {
+      return { handled: true, status: 200, body: { capsules: [] } }
+    }
+    if (method === "DELETE") return { handled: true, status: 204 }
+    if (/\/generations$/.test(path)) {
+      return { handled: true, status: 200, body: { generations: [] } }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        mirrors: [],
+        headGeneration: 0,
+        bytesTotal: 0,
+        offloadReady: false,
+      },
+    }
+  }
+
   if (path.startsWith("/api/v5/key-storage")) {
     return {
       handled: true,
