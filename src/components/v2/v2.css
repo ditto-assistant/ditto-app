@@ -19611,7 +19611,7 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
 @media (min-width: 1024px) {
   .v2-product-shell {
     grid-template-columns:
-      var(--v2-desktop-sidebar-width, clamp(292px, 22vw, 316px))
+      var(--v2-desktop-sidebar-width, clamp(360px, 32vw, 480px))
       minmax(0, 1fr);
   }
 
@@ -19637,9 +19637,22 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     top: 0;
     right: 0;
     bottom: 0;
-    width: 11px;
+    width: 16px;
     cursor: col-resize;
     touch-action: none;
+  }
+
+  /* A quiet grip makes the resize affordance discoverable before hover. */
+  .v2-desktop-sidebar-resizer::before {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 3px;
+    height: 40px;
+    border-radius: 999px;
+    background: var(--v2-muted);
+    content: "";
+    transform: translate(-50%, -50%);
   }
 
   .v2-desktop-sidebar-resizer::after {

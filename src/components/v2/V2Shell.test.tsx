@@ -418,6 +418,7 @@ const firePointer = async (
 ): Promise<void> => {
   const event = new Event(type, { bubbles: true })
   Object.defineProperties(event, {
+    button: { value: 0 },
     clientX: { value: clientX },
     pointerId: { value: pointerId },
   })
@@ -477,6 +478,7 @@ describe("V2Shell desktop sidebar", () => {
   beforeEach(() => {
     clearPendingAgentThread()
     window.localStorage.removeItem("ditto.v2.desktopSidebarCollapsed")
+    window.localStorage.removeItem("ditto.v2.desktopSidebarWidth")
     setIsDesktop(true)
     mocks.mainSurface = "new-chat"
     mocks.activeThreadID = null
@@ -488,6 +490,56 @@ describe("V2Shell desktop sidebar", () => {
     showV2Chat()
     vi.clearAllMocks()
     mocks.openPrimary.mockReset()
+  })
+
+  it("finishes an active desktop edge drag when switching to mobile and can resize again", async () => {
+    const storageKey = "ditto.v2.desktopSidebarWidth"
+    window.localStorage.setItem(storageKey, "360")
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    const shell = document.querySelector<HTMLElement>(".v2-product-shell")!
+    const sidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+    vi.spyOn(sidebar, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 360, 900)
+    )
+    const handle = screen.getByRole("separator", { name: "Resize sidebar" })
+    await firePointer(handle, "pointerdown", 360, 1)
+    await firePointer(handle, "pointermove", 400, 1)
+    expect(shell).toHaveClass("is-desktop-sidebar-resizing")
+    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+      "400px"
+    )
+    // Drag updates stay in memory until the gesture ends, including when the
+    // responsive layout removes its captured pointer target before pointerup.
+    expect(window.localStorage.getItem(storageKey)).toBe("360")
+    setIsDesktop(false)
+    expect(
+      screen.queryByRole("separator", { name: "Resize sidebar" })
+    ).toBeNull()
+    expect(shell).not.toHaveClass("is-desktop-sidebar-resizing")
+    expect(window.localStorage.getItem(storageKey)).toBe("400")
+
+    setIsDesktop(true)
+    const reopenedSidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+    vi.spyOn(reopenedSidebar, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 400, 900)
+    )
+    const reopenedHandle = screen.getByRole("separator", {
+      name: "Resize sidebar",
+    })
+    expect(reopenedHandle).not.toBe(handle)
+    await firePointer(reopenedHandle, "pointerdown", 400, 2)
+    await firePointer(reopenedHandle, "pointermove", 432, 2)
+    expect(shell).toHaveClass("is-desktop-sidebar-resizing")
+    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+      "432px"
+    )
+    await firePointer(reopenedHandle, "pointerup", 432, 2)
+    expect(shell).not.toHaveClass("is-desktop-sidebar-resizing")
+    expect(window.localStorage.getItem(storageKey)).toBe("432")
   })
 
   it("pairs one persistent global rail with Chats context", () => {
