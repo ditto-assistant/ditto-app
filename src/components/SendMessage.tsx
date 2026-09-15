@@ -913,10 +913,20 @@ export default function SendMessage(props: SendMessageProps) {
     () => currentModelName() as Model | undefined
   )
   const isCurrentModelLoading = createMemo(() => currentModelQuery.isPending)
-  const currentModelDetails = createMemo(() => {
-    if (currentModelQuery.isPending || currentModelQuery.isError)
-      return undefined
-    return currentModelQuery.data
+  const [currentModelDetails, setCurrentModelDetails] =
+    createSignal<typeof currentModelQuery.data>()
+  // Completing a turn refreshes preferences and the model query's options,
+  // even when the selected model stays the same. An eager resource read can
+  // register the composer Suspense boundary and detach its focused textarea.
+  // Snapshot in an effect: model switches and same-timestamp cache writes stay
+  // reactive without making the query own the composer's render boundary.
+  createEffect(() => {
+    void currentModelName()
+    setCurrentModelDetails(
+      currentModelQuery.isPending || currentModelQuery.isError
+        ? undefined
+        : currentModelQuery.data
+    )
   })
   let lastMissingModelFallback = ""
   createEffect(() => {
