@@ -14,7 +14,10 @@ export async function recoveryPdf(
   code: string,
   qr: string
 ): Promise<Uint8Array> {
-  const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib")
+  // Use the self-contained browser ESM build: Vite 8/Rolldown currently
+  // miscompiles pdf-lib's legacy tslib dependency through its package entry.
+  const { PDFDocument, StandardFonts, rgb } =
+    await import("pdf-lib/dist/pdf-lib.esm.js")
   const doc = await PDFDocument.create()
   const page = doc.addPage([595.28, 841.89])
   const font = await doc.embedFont(StandardFonts.Helvetica)
