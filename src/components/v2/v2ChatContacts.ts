@@ -149,9 +149,6 @@ const latestValue = (conversations: V2ChatContactConversation[]): string =>
     ""
   )
 
-const countLabel = (count: number): string =>
-  `${count} ${count === 1 ? "chat" : "chats"}`
-
 const PROVIDER_NAMES: Readonly<Record<string, string>> = {
   discord: "Discord",
   googlemessages: "Google Messages",
@@ -270,7 +267,7 @@ function buildRouterContacts(sessions: readonly Session[]): V2ChatContact[] {
       id: `router:${key}`,
       kind: "router",
       name: slug,
-      subtitle: plural(runs.length, "session"),
+      subtitle: "",
       routerId: key,
       // Files/Images scope to one agent; for a Router that is its own thread.
       resourceAgentId: main?.id,
@@ -394,16 +391,24 @@ export function buildV2ChatContacts(
   const ordinary = mainSessions
     .map((session) => toConversation(session, activityAt))
     .sort(newestFirst)
-  const now = ordinary[0]?.updatedAt ?? ""
+  const mainAgent = groupingAgents.find((agent) => agent.id === MAIN_AGENT_ID)
+  const mainThreadId = mainAgent?.mainThreadId || MAIN_AGENT_ID
+  const mainSession = sessions.find((session) => session.id === mainThreadId)
+  // Keep the Stage 1 row shape, but do not lose activity from the real main
+  // thread merely because it is not an ordinary child conversation.
+  const now = latestValue([
+    ...ordinary,
+    ...(mainSession ? [toConversation(mainSession, activityAt)] : []),
+  ])
   const contacts: V2ChatContact[] = [
     {
       id: "ditto:main",
       kind: "ditto",
       name: "Main Ditto",
-      subtitle: countLabel(ordinary.length),
+      subtitle: "",
       resourceAgentId: MAIN_AGENT_ID,
       agentId: MAIN_AGENT_ID,
-      mainThreadId: MAIN_AGENT_ID,
+      mainThreadId,
       folderKey: `agent:${MAIN_AGENT_ID}`,
       status: "Available",
       updatedAt: now,
@@ -429,10 +434,12 @@ export function buildV2ChatContacts(
       id: `agent:${folder.agentId}`,
       kind: "agent",
       name: folder.label,
-      subtitle: countLabel(threads.length + 1),
+      subtitle: "",
       resourceAgentId: folder.agentId,
       agentId: folder.agentId,
-      mainThreadId: folder.mainThread.id,
+      mainThreadId:
+        groupingAgents.find((agent) => agent.id === folder.agentId)
+          ?.mainThreadId || folder.mainThread.id,
       folderKey: folder.key,
       pinned: !!folder.mainThread.pinned,
       status: folder.mainThread.status || "Available",
@@ -487,7 +494,7 @@ export function buildV2ChatContacts(
       id: `app:${provider}`,
       kind: "app",
       name: providerContactName(provider, latest),
-      subtitle: countLabel(conversations.length),
+      subtitle: "",
       provider,
       logoKey: connection?.logoKey || latest.metadata?.logoKey || provider,
       resourceAgentId:

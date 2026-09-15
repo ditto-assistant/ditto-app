@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
@@ -61,6 +62,7 @@ const mocks = vi.hoisted(() => ({
   // driven without an AuthProvider or a live query client; the SCOPE the panel
   // asks for is recorded, because that is the contract under test.
   scopedSessions: [] as Session[],
+  scopedRevision: (() => 0) as () => number,
   scopedHasNextPage: false,
   scopedIsPending: false,
   fetchNextScopedPage: vi.fn(),
@@ -71,7 +73,24 @@ const mocks = vi.hoisted(() => ({
   // AGENT it is asked for is recorded, because that is the contract under test.
   agentThreads: [] as Session[],
   agentThreadsAgentId: "",
+  agentThreadsCapped: false,
 }))
+
+// The real hooks own merge/search behavior and have query-level coverage.
+// These component stubs retain that contract without authentication setup.
+function scopedRows(
+  server: readonly Session[],
+  fallback: readonly Session[],
+  search: string
+): Session[] {
+  const rows = new Map(fallback.map((session) => [session.id, session]))
+  for (const session of server) rows.set(session.id, session)
+  return [...rows.values()].filter(
+    (session) =>
+      session.status === "active" &&
+      session.title.toLowerCase().includes(search.trim().toLowerCase())
+  )
+}
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
@@ -143,16 +162,24 @@ vi.mock("@/hooks/useThreadStreaming", () => ({
   }),
 }))
 
-vi.mock("@/hooks/useChatAgents", () => ({
-  useChatAgentThreads: (agentId: () => string) => {
-    // Keep the accessor, not a snapshot: the panel re-reads it per contact.
-    mocks.agentThreadsAgentId = agentId()
+vi.mock("@/hooks/useV2AgentScopedThreads", () => ({
+  useV2AgentScopedThreads: (options: {
+    agentId: () => string
+    search: () => string
+    fallbackSessions: () => readonly Session[]
+  }) => {
+    mocks.agentThreadsAgentId = options.agentId()
     return {
-      data: { items: mocks.agentThreads, nextCursor: "" },
-      isPending: false,
-      isFetching: false,
-      isError: false,
-      dataUpdatedAt: 0,
+      sessions: () =>
+        scopedRows(
+          mocks.agentThreads,
+          options.fallbackSessions(),
+          options.search()
+        ),
+      isPending: () => false,
+      isFetching: () => false,
+      isError: () => false,
+      isCapped: () => mocks.agentThreadsCapped,
     }
   },
 }))
@@ -183,12 +210,12 @@ vi.mock("@/lib/useDittoQuery", () => ({
   }),
 }))
 
-vi.mock("@/hooks/useAppScopedThreads", () => ({
-  APP_SCOPED_PAGE_SIZE: 30,
-  useAppScopedThreads: (options: {
+vi.mock("@/hooks/useV2ProviderScopedThreads", () => ({
+  useV2ProviderScopedThreads: (options: {
     provider: () => string
     router?: () => string
     search: () => string
+    fallbackSessions: () => readonly Session[]
   }) => {
     mocks.scopedProvider = options.provider()
     mocks.scopedRouter = options.router?.() ?? ""
@@ -196,7 +223,14 @@ vi.mock("@/hooks/useAppScopedThreads", () => ({
     // render and then asserts what the lane would have been asked for.
     mocks.scopedSearch = options.search
     return {
-      sessions: () => mocks.scopedSessions,
+      sessions: () => {
+        mocks.scopedRevision()
+        return scopedRows(
+          mocks.scopedSessions,
+          options.fallbackSessions(),
+          options.search()
+        )
+      },
       isPending: () => mocks.scopedIsPending,
       isFetching: () => false,
       isError: () => false,
@@ -266,6 +300,7 @@ describe("V2ChatContactsSidebar", () => {
     mocks.moveInManualOrder.mockReset()
     mocks.folderPrefs = {}
     mocks.scopedSessions = []
+    mocks.scopedRevision = () => 0
     mocks.scopedHasNextPage = false
     mocks.scopedIsPending = false
     mocks.fetchNextScopedPage.mockReset()
@@ -274,6 +309,7 @@ describe("V2ChatContactsSidebar", () => {
     mocks.scopedSearch = () => ""
     mocks.agentThreads = []
     mocks.agentThreadsAgentId = ""
+    mocks.agentThreadsCapped = false
   })
 
   it("marks the contact and the chat whose reply is streaming", async () => {
@@ -640,6 +676,8 @@ describe("V2ChatContactsSidebar", () => {
   })
 
   it("lists an agent's server threads beyond the loaded page in the drill-in", async () => {
+    mocks.agentThreadsCapped = true
+    mocks.unreadSessionIDs = ["ops-ancient"]
     mocks.agents = [
       {
         id: "ops",
@@ -676,9 +714,63 @@ describe("V2ChatContactsSidebar", () => {
     )
 
     expect(mocks.agentThreadsAgentId).toBe("ops")
+    const fetchedRow = screen.getByRole("button", {
+      name: /^Ancient ops thread/,
+    })
     expect(
-      screen.getByRole("button", { name: /^Ancient ops thread/ })
-    ).toBeInTheDocument()
+      fetchedRow.querySelector(".v2-chat-contact-row__unread")
+    ).not.toBeNull()
+    expect(screen.getByText(/latest 200 threads/)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /New Ditto chat/ })).toBeNull()
+    expect(mocks.openThread).not.toHaveBeenCalled()
+    await fireEvent.click(fetchedRow)
+    expect(mocks.registerThreadMetadata).toHaveBeenCalledExactlyOnceWith(
+      mocks.agentThreads[0],
+      mocks.agents
+    )
+    expect(mocks.openThread).toHaveBeenCalledWith("ops-ancient")
+    expect(
+      mocks.registerThreadMetadata.mock.invocationCallOrder[0]
+    ).toBeLessThan(mocks.openThread.mock.invocationCallOrder[0])
+  })
+
+  it("includes the real Main thread in the Main Ditto unread indicator", async () => {
+    sessions.push({
+      ...sessions[0],
+      id: "main",
+      title: "Main thread",
+      threadKind: "main",
+      agentId: "main",
+    })
+    mocks.unreadSessionIDs = ["main"]
+    try {
+      render(() => <V2ChatContactsSidebar />)
+      const main = screen.getByRole("button", {
+        name: "Open Main Ditto details",
+      })
+      expect(main.querySelector(".v2-chat-contact-row__unread")).not.toBeNull()
+      await fireEvent.click(main)
+      expect(mocks.openMainAgent).not.toHaveBeenCalled()
+      expect(mocks.scopedProvider).toBe("ditto")
+      const mainThread = screen.getByRole("button", {
+        name: /^Main thread/,
+      })
+      expect(mainThread).toHaveClass("is-active")
+      expect(
+        mainThread.querySelector(".v2-chat-contact-row__unread")
+      ).not.toBeNull()
+      await fireEvent.click(mainThread)
+      expect(mocks.registerThreadMetadata).toHaveBeenCalledWith(
+        sessions.at(-1),
+        []
+      )
+      expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+      await fireEvent.click(screen.getByRole("button", { name: "Main Thread" }))
+      expect(mocks.openMainAgent).toHaveBeenCalledTimes(2)
+      expect(mocks.openThread).not.toHaveBeenCalled()
+    } finally {
+      sessions.pop()
+    }
   })
 
   it("drops the count chips, marks unread rows, and keeps bounded overflow controls", async () => {
@@ -820,6 +912,65 @@ describe("V2ChatContactsSidebar", () => {
     // The directory already knows about this chat, so a late — or failed —
     // scoped lane must not replace it with an empty screen.
     expect(screen.getByRole("button", { name: /^Mom/ })).toBeInTheDocument()
+  })
+
+  it("preserves a loaded pinned row and focus when fresh server metadata arrives", async () => {
+    const [revision, setRevision] = createSignal(0)
+    mocks.scopedRevision = revision
+    const pinned: Session = {
+      ...sessions[1],
+      id: "telegram-old-pin",
+      title: "Old pinned friend",
+      pinned: true,
+    }
+    sessions.push(pinned)
+    try {
+      render(() => <V2ChatContactsSidebar />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Open Telegram details" })
+      )
+      const mom = screen.getByRole("button", { name: /^Mom/ })
+      mom.focus()
+      const updated: Session = {
+        ...sessions[1],
+        title: "Mom updated",
+        metadata: { ...sessions[1].metadata, contactName: "Updated contact" },
+      }
+      const fetched: Session = {
+        ...sessions[1],
+        id: "telegram-server-only",
+        title: "Server only friend",
+      }
+      mocks.scopedSessions = [updated, fetched]
+      setRevision(1)
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /^Mom updated/ })).toBe(mom)
+      )
+      expect(document.activeElement).toBe(mom)
+      expect(
+        screen.getByRole("button", { name: /^Old pinned friend/ })
+      ).toBeInTheDocument()
+      expect(screen.getAllByRole("button", { name: /^Mom/ })).toHaveLength(1)
+      await fireEvent.click(mom)
+      expect(mocks.registerThreadMetadata).toHaveBeenCalledExactlyOnceWith(
+        updated,
+        []
+      )
+      expect(
+        mocks.registerThreadMetadata.mock.invocationCallOrder[0]
+      ).toBeLessThan(mocks.openThread.mock.invocationCallOrder[0])
+      mocks.registerThreadMetadata.mockClear()
+      await fireEvent.click(
+        screen.getByRole("button", { name: /^Server only friend/ })
+      )
+      expect(mocks.registerThreadMetadata).toHaveBeenCalledExactlyOnceWith(
+        fetched,
+        []
+      )
+      expect(mocks.openThread).toHaveBeenLastCalledWith("telegram-server-only")
+    } finally {
+      sessions.pop()
+    }
   })
 
   // Ops' main thread plus the newest `loaded` of its incidents; `threadCount`
