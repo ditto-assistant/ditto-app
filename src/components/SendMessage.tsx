@@ -7380,7 +7380,7 @@ export default function SendMessage(props: SendMessageProps) {
                             }}
                             onPointerDown={vibrateLight}
                           >
-                            <V2Icon name="clock" />
+                            <V2Icon name="temporary-chat" />
                           </TooltipTrigger>
                           <TooltipContent>
                             <T>Temporary chat. Not saved to memory.</T>
