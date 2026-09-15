@@ -9,6 +9,7 @@ import {
   Switch,
 } from "solid-js"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import type { ChatAgent } from "@/api/chatAgents"
 import { isSearchCardSession, type Session } from "@/api/sessions"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
@@ -395,25 +396,13 @@ export default function V2ThreadList(props: {
                 </button>
               )}
             </For>
-            <Show when={serverThreadSearch.hasNextPage()}>
-              <button
-                type="button"
-                class="v2-thread-row"
-                disabled={serverThreadSearch.isFetching()}
-                onClick={() => void serverThreadSearch.fetchNextPage()}
-              >
-                <span class="v2-thread-mark" aria-hidden="true">
-                  <V2Icon name="search" />
-                </span>
-                <span>
-                  <strong>
-                    {serverThreadSearch.isFetching()
-                      ? t(msg("Loading more chats…"))
-                      : t(msg("Load more chats"))}
-                  </strong>
-                </span>
-              </button>
-            </Show>
+            <InfiniteListSentinel
+              class="v2-thread-directory__sentinel"
+              hasMore={() => serverThreadSearch.hasNextPage()}
+              isFetching={() => serverThreadSearch.isFetching()}
+              fetchNext={() => void serverThreadSearch.fetchNextPage()}
+              label="search results"
+            />
           </Show>
         </section>
       </Show>
@@ -486,16 +475,13 @@ export default function V2ThreadList(props: {
               )}
             </For>
           </Show>
-          <Show when={hasUnreadNextPage()}>
-            <button
-              type="button"
-              class="v2-thread-row"
-              disabled={isFetchingUnreadNextPage()}
-              onClick={() => void fetchNextUnreadPage()}
-            >
-              Load more unread
-            </button>
-          </Show>
+          <InfiniteListSentinel
+            class="v2-thread-directory__sentinel"
+            hasMore={hasUnreadNextPage}
+            isFetching={isFetchingUnreadNextPage}
+            fetchNext={() => void fetchNextUnreadPage()}
+            label="unread chats"
+          />
         </section>
       </Show>
 
@@ -767,26 +753,6 @@ export default function V2ThreadList(props: {
           </span>
         </button>
 
-        <Show when={hasPinnedNextPage()}>
-          <button
-            type="button"
-            class="v2-thread-row"
-            disabled={isFetchingPinnedNextPage()}
-            onClick={() => void fetchNextPinnedPage()}
-          >
-            Load more pinned
-          </button>
-        </Show>
-        <Show when={hasNextPage()}>
-          <button
-            type="button"
-            class="v2-thread-row"
-            disabled={isFetchingNextPage()}
-            onClick={() => void fetchNextPage()}
-          >
-            Load more recent
-          </button>
-        </Show>
         <Show when={isPending()}>
           <div class="v2-thread-state" role="status">
             {t(msg("Loading conversations…"))}
@@ -840,6 +806,30 @@ export default function V2ThreadList(props: {
             </div>
           )}
         </For>
+
+        {/* Paging belongs BELOW the rows it appends: above them it reads as a
+            broken chat row, and a phone — whose only chats surface this is —
+            has no sidebar sentinel to fall back on. Recent and pinned are
+            separate lanes with separate cursors; only recent auto-loads while
+            it has pages, since two armed sentinels would both fire on the same
+            scroll to the bottom. Mirrors V2ChatContactsSidebar, minus `quiet`:
+            here the button is the visible way to page a list too short to
+            scroll. */}
+        <InfiniteListSentinel
+          class="v2-thread-directory__sentinel"
+          hasMore={hasNextPage}
+          isFetching={isFetchingNextPage}
+          fetchNext={() => void fetchNextPage()}
+          label="chats"
+        />
+        <InfiniteListSentinel
+          class="v2-thread-directory__sentinel"
+          hasMore={hasPinnedNextPage}
+          isFetching={isFetchingPinnedNextPage}
+          fetchNext={() => void fetchNextPinnedPage()}
+          label="pinned chats"
+          maxAutoPages={hasNextPage() ? 0 : 5}
+        />
       </Show>
     </section>
   )
