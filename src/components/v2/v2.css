@@ -474,29 +474,9 @@
   stroke-linejoin: round;
 }
 
-.v2-tab-button::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: 3px;
-  width: 4px;
-  height: 4px;
-  background: currentColor;
-  opacity: 0;
-  transform: translate(-50%, 4px) scale(0.5);
-  transition:
-    transform var(--v2-motion-state) var(--v2-ease-out-expo),
-    opacity var(--v2-motion-state) var(--v2-ease-out-quart);
-}
-
 .v2-tab-button.is-selected {
   color: var(--v2-ink);
   font-weight: 750;
-}
-
-.v2-tab-button.is-selected::after {
-  opacity: 1;
-  transform: translate(-50%, 0) scale(1);
 }
 
 .v2-tab-button.is-detached-temporary {
@@ -17521,8 +17501,7 @@ html.dark
   color: var(--v2-danger-ink) !important;
 }
 
-/* The dock no longer draws a grey capsule around navigation. Selection stays
-   legible through ink weight and the existing indicator dot. */
+/* The dock no longer draws a grey capsule around navigation. */
 :is(.v2-product-shell, .v2-portal-scope) .v2-dock-cluster {
   border-color: transparent !important;
   padding: 0 !important;
