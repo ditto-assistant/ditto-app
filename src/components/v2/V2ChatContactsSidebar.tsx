@@ -1,7 +1,6 @@
 import {
   createEffect,
   createMemo,
-  createResource,
   createSignal,
   For,
   type JSX,
@@ -9,6 +8,7 @@ import {
   Show,
   Switch,
   untrack,
+  onCleanup,
 } from "solid-js"
 import {
   FileText,
@@ -1058,24 +1058,40 @@ function ScopedChatsPanel(props: {
  * generic mark.
  */
 function ConnectorChatAvatar(props: { threadId: string }) {
-  const [avatarUrl] = createResource(
-    () => props.threadId,
-    async (tid: string) => {
-      const result = await fetchConnectorAvatar(
-        (uid) => `/api/v5/users/${uid}/connectors/telegram/avatars/${tid}`
-      )
-      if (result.err) return null
-      return URL.createObjectURL(result.ok)
+  // Deliberately a signal, not createResource: a pending resource read inside
+  // a <Suspense> boundary suspends the whole boundary — the sidebar showed a
+  // bare "Loading…" while one avatar fetched. The signal fills in place.
+  const [avatarUrl, setAvatarUrl] = createSignal<string | null>(null)
+  createEffect(() => {
+    const tid = props.threadId
+    if (!tid || !/^(user|chat|channel):/.test(tid)) {
+      setAvatarUrl(null)
+      return
     }
-  )
+    let cancelled = false
+    let current: string | null = null
+    fetchConnectorAvatar(
+      (uid: string) => `/api/v5/users/${uid}/connectors/telegram/avatars/${tid}`
+    ).then((result) => {
+      if (result.err) return
+      current = URL.createObjectURL(result.ok)
+      if (!cancelled) setAvatarUrl(current)
+    })
+    onCleanup(() => {
+      cancelled = true
+      if (current) URL.revokeObjectURL(current)
+    })
+  })
   return (
-    <img
-      src={avatarUrl() ?? undefined}
-      alt=""
-      width={17}
-      height={17}
-      style={{ "border-radius": "50%", "object-fit": "cover" }}
-    />
+    <Show when={avatarUrl()} fallback={<MessageCircle size={17} />}>
+      <img
+        src={avatarUrl() ?? undefined}
+        alt=""
+        width={17}
+        height={17}
+        style={{ "border-radius": "50%", "object-fit": "cover" }}
+      />
+    </Show>
   )
 }
 
