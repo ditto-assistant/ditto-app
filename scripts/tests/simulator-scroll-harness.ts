@@ -138,6 +138,271 @@ async function setScrollFraction(
   return reading
 }
 
+async function verifyHeaderSearchPreservesReading(
+  page: Page,
+  options: { checkLeftEdge?: boolean; query?: string } = {}
+) {
+  const header = page.locator(".v2-shell-header")
+  const searchTrigger = header.getByRole("button", {
+    name: "Search everything",
+    exact: true,
+  })
+  await searchTrigger.waitFor({ state: "visible", timeout: 15_000 })
+  if (
+    await page
+      .locator(".v2-desktop-global-rail")
+      .getByRole("button", { name: "Search everything", exact: true })
+      .count()
+  ) {
+    throw new Error("desktop Search still appears in the rail")
+  }
+
+  await setScrollFraction(page, 0.45)
+  const before = await readScroll(page)
+  if (!before.anchor || before.wasAtBottom || before.wasAtTop) {
+    throw new Error("header search needs a visible mid-history anchor")
+  }
+  const identity = await page.evaluateHandle(() => {
+    const header = document.querySelector<HTMLElement>(".v2-shell-header")
+    const main = document.querySelector<HTMLElement>("#main-content")
+    const scroller = document.querySelector<HTMLElement>(
+      ".messages-scroll-view"
+    )
+    if (!header || !main || !scroller) {
+      throw new Error("header search identity nodes are missing")
+    }
+    const box = (element: HTMLElement) => {
+      const { x, y, width, height } = element.getBoundingClientRect()
+      return { x, y, width, height }
+    }
+    const removed: string[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.removedNodes) {
+          if (!(node instanceof Element)) continue
+          for (const [name, element] of [
+            ["header", header],
+            ["main", main],
+            ["scroller", scroller],
+          ] as const) {
+            if (node === element || node.contains(element)) {
+              removed.push(name)
+            }
+          }
+        }
+      }
+    })
+    observer.observe(document.getElementById("root")!, {
+      childList: true,
+      subtree: true,
+    })
+    return {
+      header,
+      main,
+      scroller,
+      headerBox: box(header),
+      mainBox: box(main),
+      removed,
+      observer,
+    }
+  })
+
+  const readings: Record<string, number> = {}
+  const assertStable = async (stage: string, searchOpen: boolean) => {
+    const geometry = await page.evaluate(
+      ({ snapshot, stage, searchOpen }) => {
+        const { header, main, scroller } = snapshot
+        if (
+          document.querySelector(".v2-shell-header") !== header ||
+          document.querySelector("#main-content") !== main ||
+          document.querySelector(".messages-scroll-view") !== scroller ||
+          snapshot.removed.length
+        ) {
+          throw new Error(
+            `${stage}: search replaced stable shell nodes (${snapshot.removed.join(", ")})`
+          )
+        }
+        const delta = (
+          element: HTMLElement,
+          baseline: {
+            x: number
+            y: number
+            width: number
+            height: number
+          }
+        ) => {
+          const rect = element.getBoundingClientRect()
+          return Math.max(
+            Math.abs(rect.x - baseline.x),
+            Math.abs(rect.y - baseline.y),
+            Math.abs(rect.width - baseline.width),
+            Math.abs(rect.height - baseline.height)
+          )
+        }
+        if (header.classList.contains("is-search-open") !== searchOpen) {
+          throw new Error(`${stage}: header search state did not update`)
+        }
+        return {
+          headerDelta: delta(header, snapshot.headerBox),
+          mainDelta: delta(main, snapshot.mainBox),
+        }
+      },
+      { snapshot: identity, stage, searchOpen }
+    )
+    if (geometry.headerDelta > 1 || geometry.mainDelta > 1) {
+      throw new Error(
+        `${stage}: search moved the shell ${JSON.stringify(geometry)}`
+      )
+    }
+    const current = await readScroll(page)
+    if (current.anchor?.messageId !== before.anchor!.messageId) {
+      throw new Error(`${stage}: search changed the visible message anchor`)
+    }
+    assertScrollTopStable(before, current, 2)
+    assertAnchorPreserved(before, current, 2)
+    readings[stage] = current.scrollTop - before.scrollTop
+  }
+
+  try {
+    const leftControl = await searchTrigger.evaluate((element) => {
+      const header = element.closest(".v2-shell-header")!
+      const headerBox = header.getBoundingClientRect()
+      const buttonBox = element.getBoundingClientRect()
+      const visibleTitle = Array.from(
+        header.querySelectorAll(".v2-header-title.is-desktop")
+      ).some((title) => {
+        const box = title.getBoundingClientRect()
+        return box.width > 1 && box.height > 1
+      })
+      return {
+        leftGap: buttonBox.left - headerBox.left,
+        verticalDelta: Math.abs(
+          buttonBox.top +
+            buttonBox.height / 2 -
+            (headerBox.top + headerBox.height / 2)
+        ),
+        visibleTitle,
+      }
+    })
+    if (
+      options.checkLeftEdge &&
+      (leftControl.leftGap < 0 ||
+        leftControl.leftGap > 24 ||
+        leftControl.verticalDelta > 1 ||
+        leftControl.visibleTitle)
+    ) {
+      throw new Error(
+        `desktop header Search placement is wrong: ${JSON.stringify(leftControl)}`
+      )
+    }
+
+    for (const closeWith of ["Escape", "Close search"] as const) {
+      await searchTrigger.click()
+      const search = header.locator(".v2-quick-search.is-header")
+      const input = search.getByRole("textbox", {
+        name: "Search agents, settings, and features",
+        exact: true,
+      })
+      await input.waitFor({ state: "visible", timeout: 15_000 })
+      await page.waitForFunction(
+        () =>
+          document.activeElement?.getAttribute("aria-label") ===
+          "Search agents, settings, and features",
+        undefined,
+        { timeout: 15_000 }
+      )
+      await assertStable(`${closeWith}-open`, true)
+      await input.fill(options.query ?? "Research")
+      await search.locator("[data-quick-search-result]").first().waitFor({
+        state: "visible",
+        timeout: 15_000,
+      })
+      const panel = await search.evaluate((element) => {
+        const header = element.closest(".v2-shell-header")!
+        const input = element.querySelector("input")!
+        const results = element.querySelector(".v2-quick-search-results")!
+        const headerBox = header.getBoundingClientRect()
+        const inputBox = input.getBoundingClientRect()
+        const resultsBox = results.getBoundingClientRect()
+        const closeBox = element
+          .querySelector('button[aria-label="Close search"]')!
+          .getBoundingClientRect()
+        const viewportBottom = window.visualViewport
+          ? window.visualViewport.offsetTop + window.visualViewport.height
+          : window.innerHeight
+        return {
+          role: element.getAttribute("role"),
+          modal: element.getAttribute("aria-modal"),
+          backdropCount: element.querySelectorAll(".v2-quick-search-backdrop")
+            .length,
+          inputInsideHeader:
+            inputBox.top >= headerBox.top &&
+            inputBox.bottom <= headerBox.bottom,
+          resultsBelowHeader: resultsBox.top >= headerBox.bottom - 1,
+          resultsVisible: resultsBox.height > 0,
+          resultsInsideViewport:
+            resultsBox.left >= -1 &&
+            resultsBox.right <= window.innerWidth + 1 &&
+            resultsBox.bottom <= viewportBottom + 1,
+          closeInsideHeader:
+            closeBox.left >= headerBox.left &&
+            closeBox.right <= headerBox.right &&
+            closeBox.top >= headerBox.top &&
+            closeBox.bottom <= headerBox.bottom,
+          closeTouchTarget: closeBox.width >= 44 && closeBox.height >= 44,
+          focused: document.activeElement === input,
+        }
+      })
+      if (
+        panel.role === "dialog" ||
+        panel.modal === "true" ||
+        panel.backdropCount ||
+        !panel.inputInsideHeader ||
+        !panel.resultsBelowHeader ||
+        !panel.resultsVisible ||
+        !panel.resultsInsideViewport ||
+        !panel.closeInsideHeader ||
+        !panel.closeTouchTarget ||
+        !panel.focused
+      ) {
+        throw new Error(
+          `search is not attached to the header: ${JSON.stringify(panel)}`
+        )
+      }
+      await assertStable(`${closeWith}-typed`, true)
+      if (closeWith === "Escape") await page.keyboard.press("Escape")
+      else
+        await search
+          .getByRole("button", { name: closeWith, exact: true })
+          .click()
+      await search.waitFor({ state: "hidden", timeout: 15_000 })
+      await page.waitForFunction(
+        () =>
+          document.activeElement?.matches(
+            '.v2-shell-header button[aria-label="Search everything"]'
+          ),
+        undefined,
+        { timeout: 15_000 }
+      )
+      await header
+        .locator(".v2-workspace-trigger")
+        .waitFor({ state: "visible" })
+      await header
+        .locator(".v2-card-indicator-toggle")
+        .waitFor({ state: "visible" })
+      await assertStable(`${closeWith}-closed`, false)
+    }
+    return {
+      ...leftControl,
+      scrollDeltas: readings,
+      sameAnchor: before.anchor.messageId,
+    }
+  } finally {
+    await page.evaluate((snapshot) => snapshot.observer.disconnect(), identity)
+    await identity.dispose()
+  }
+}
+
 const { version: APP_VERSION } = await import("../../package.json")
 
 async function prepareSimulatorContext(page: Page) {
@@ -4032,300 +4297,99 @@ async function main() {
           if (viewport.id !== "desktop") {
             return { skipped: "desktop inline header search" }
           }
-          const header = page.locator(".v2-shell-header")
-          const searchTrigger = header.getByRole("button", {
-            name: "Search everything",
-            exact: true,
+          return verifyHeaderSearchPreservesReading(page, {
+            checkLeftEdge: true,
           })
-          await searchTrigger.waitFor({ state: "visible", timeout: 15_000 })
-          if (
-            await page
-              .locator(".v2-desktop-global-rail")
-              .getByRole("button", { name: "Search everything", exact: true })
-              .count()
-          ) {
-            throw new Error("desktop Search still appears in the rail")
-          }
-
-          await setScrollFraction(page, 0.45)
-          const before = await readScroll(page)
-          if (!before.anchor || before.wasAtBottom || before.wasAtTop) {
-            throw new Error("header search needs a visible mid-history anchor")
-          }
-          const identity = await page.evaluateHandle(() => {
-            const header =
-              document.querySelector<HTMLElement>(".v2-shell-header")
-            const main = document.querySelector<HTMLElement>("#main-content")
-            const scroller = document.querySelector<HTMLElement>(
-              ".messages-scroll-view"
-            )
-            if (!header || !main || !scroller) {
-              throw new Error("header search identity nodes are missing")
-            }
-            const box = (element: HTMLElement) => {
-              const { x, y, width, height } = element.getBoundingClientRect()
-              return { x, y, width, height }
-            }
-            const removed: string[] = []
-            const observer = new MutationObserver((records) => {
-              for (const record of records) {
-                for (const node of record.removedNodes) {
-                  if (!(node instanceof Element)) continue
-                  for (const [name, element] of [
-                    ["header", header],
-                    ["main", main],
-                    ["scroller", scroller],
-                  ] as const) {
-                    if (node === element || node.contains(element)) {
-                      removed.push(name)
-                    }
-                  }
-                }
-              }
-            })
-            observer.observe(document.getElementById("root")!, {
-              childList: true,
-              subtree: true,
-            })
-            return {
-              header,
-              main,
-              scroller,
-              headerBox: box(header),
-              mainBox: box(main),
-              removed,
-              observer,
-            }
-          })
-
-          const readings: Record<string, number> = {}
-          const assertStable = async (stage: string, searchOpen: boolean) => {
-            const geometry = await page.evaluate(
-              ({ snapshot, stage, searchOpen }) => {
-                const { header, main, scroller } = snapshot
-                if (
-                  document.querySelector(".v2-shell-header") !== header ||
-                  document.querySelector("#main-content") !== main ||
-                  document.querySelector(".messages-scroll-view") !==
-                    scroller ||
-                  snapshot.removed.length
-                ) {
-                  throw new Error(
-                    `${stage}: search replaced stable shell nodes (${snapshot.removed.join(", ")})`
-                  )
-                }
-                const delta = (
-                  element: HTMLElement,
-                  baseline: {
-                    x: number
-                    y: number
-                    width: number
-                    height: number
-                  }
-                ) => {
-                  const rect = element.getBoundingClientRect()
-                  return Math.max(
-                    Math.abs(rect.x - baseline.x),
-                    Math.abs(rect.y - baseline.y),
-                    Math.abs(rect.width - baseline.width),
-                    Math.abs(rect.height - baseline.height)
-                  )
-                }
-                if (
-                  header.classList.contains("is-search-open") !== searchOpen
-                ) {
-                  throw new Error(
-                    `${stage}: header search state did not update`
-                  )
-                }
-                return {
-                  headerDelta: delta(header, snapshot.headerBox),
-                  mainDelta: delta(main, snapshot.mainBox),
-                }
-              },
-              { snapshot: identity, stage, searchOpen }
-            )
-            if (geometry.headerDelta > 1 || geometry.mainDelta > 1) {
-              throw new Error(
-                `${stage}: search moved the shell ${JSON.stringify(geometry)}`
-              )
-            }
-            const current = await readScroll(page)
-            if (current.anchor?.messageId !== before.anchor!.messageId) {
-              throw new Error(
-                `${stage}: search changed the visible message anchor`
-              )
-            }
-            assertScrollTopStable(before, current, 2)
-            assertAnchorPreserved(before, current, 2)
-            readings[stage] = current.scrollTop - before.scrollTop
-          }
-
-          try {
-            const leftControl = await searchTrigger.evaluate((element) => {
-              const header = element.closest(".v2-shell-header")!
-              const headerBox = header.getBoundingClientRect()
-              const buttonBox = element.getBoundingClientRect()
-              const visibleTitle = Array.from(
-                header.querySelectorAll(".v2-header-title.is-desktop")
-              ).some((title) => {
-                const box = title.getBoundingClientRect()
-                return box.width > 1 && box.height > 1
-              })
-              return {
-                leftGap: buttonBox.left - headerBox.left,
-                verticalDelta: Math.abs(
-                  buttonBox.top +
-                    buttonBox.height / 2 -
-                    (headerBox.top + headerBox.height / 2)
-                ),
-                visibleTitle,
-              }
-            })
-            if (
-              leftControl.leftGap < 0 ||
-              leftControl.leftGap > 24 ||
-              leftControl.verticalDelta > 1 ||
-              leftControl.visibleTitle
-            ) {
-              throw new Error(
-                `desktop header Search placement is wrong: ${JSON.stringify(leftControl)}`
-              )
-            }
-
-            for (const closeWith of ["Escape", "Close search"] as const) {
-              await searchTrigger.click()
-              const search = header.locator(".v2-quick-search.is-header")
-              const input = search.getByRole("textbox", {
-                name: "Search agents, settings, and features",
-                exact: true,
-              })
-              await input.waitFor({ state: "visible", timeout: 15_000 })
-              await page.waitForFunction(
-                () =>
-                  document.activeElement?.getAttribute("aria-label") ===
-                  "Search agents, settings, and features",
-                undefined,
-                { timeout: 15_000 }
-              )
-              await assertStable(`${closeWith}-open`, true)
-              await input.fill("Research")
-              await search
-                .locator("[data-quick-search-result]")
-                .first()
-                .waitFor({
-                  state: "visible",
-                  timeout: 15_000,
-                })
-              const panel = await search.evaluate((element) => {
-                const header = element.closest(".v2-shell-header")!
-                const input = element.querySelector("input")!
-                const results = element.querySelector(
-                  ".v2-quick-search-results"
-                )!
-                const headerBox = header.getBoundingClientRect()
-                const inputBox = input.getBoundingClientRect()
-                const resultsBox = results.getBoundingClientRect()
-                return {
-                  role: element.getAttribute("role"),
-                  modal: element.getAttribute("aria-modal"),
-                  backdropCount: element.querySelectorAll(
-                    ".v2-quick-search-backdrop"
-                  ).length,
-                  inputInsideHeader:
-                    inputBox.top >= headerBox.top &&
-                    inputBox.bottom <= headerBox.bottom,
-                  resultsBelowHeader: resultsBox.top >= headerBox.bottom - 1,
-                  resultsVisible: resultsBox.height > 0,
-                  focused: document.activeElement === input,
-                }
-              })
-              if (
-                panel.role === "dialog" ||
-                panel.modal === "true" ||
-                panel.backdropCount ||
-                !panel.inputInsideHeader ||
-                !panel.resultsBelowHeader ||
-                !panel.resultsVisible ||
-                !panel.focused
-              ) {
-                throw new Error(
-                  `desktop search is not attached to the header: ${JSON.stringify(panel)}`
-                )
-              }
-              await assertStable(`${closeWith}-typed`, true)
-              if (closeWith === "Escape") await page.keyboard.press("Escape")
-              else
-                await search
-                  .getByRole("button", { name: closeWith, exact: true })
-                  .click()
-              await search.waitFor({ state: "hidden", timeout: 15_000 })
-              await page.waitForFunction(
-                () =>
-                  document.activeElement?.matches(
-                    '.v2-shell-header button[aria-label="Search everything"]'
-                  ),
-                undefined,
-                { timeout: 15_000 }
-              )
-              await header
-                .locator(".v2-workspace-trigger")
-                .waitFor({ state: "visible" })
-              await header
-                .locator(".v2-card-indicator-toggle")
-                .waitFor({ state: "visible" })
-              await assertStable(`${closeWith}-closed`, false)
-            }
-            return {
-              ...leftControl,
-              scrollDeltas: readings,
-              sameAnchor: before.anchor.messageId,
-            }
-          } finally {
-            await page.evaluate(
-              (snapshot) => snapshot.observer.disconnect(),
-              identity
-            )
-            await identity.dispose()
-          }
         },
       },
       {
-        id: "v2-mobile-quick-search-remains-modal",
+        id: "v2-mobile-header-search-preserves-reading",
         run: async () => {
           if (viewport.id === "desktop") {
-            return { skipped: "mobile and tablet modal search" }
+            return { skipped: "mobile and tablet inline header search" }
           }
-          // Mobile opens Search from the Chats directory sidebar. A thread's
-          // header intentionally has Back to chats instead of this trigger.
+          const sizes =
+            viewport.id === "mobile"
+              ? [
+                  { width: 390, height: 844 },
+                  { width: 320, height: 844 },
+                ]
+              : [{ width: viewport.width, height: viewport.height }]
+          const metrics: Record<string, unknown> = {}
+          try {
+            for (const size of sizes) {
+              await page.setViewportSize(size)
+              await page.waitForTimeout(200)
+              metrics[`${size.width}px`] =
+                await verifyHeaderSearchPreservesReading(page)
+            }
+            // Exercise the app's VisualViewport resize handling deterministically.
+            // This does not claim a physical-device keyboard was tested.
+            if (viewport.id === "mobile") {
+              const viewportState = await page.evaluateHandle(() => {
+                const viewport = window.visualViewport
+                if (!viewport) throw new Error("VisualViewport is unavailable")
+                const descriptor = Object.getOwnPropertyDescriptor(
+                  viewport,
+                  "height"
+                )
+                Object.defineProperty(viewport, "height", {
+                  configurable: true,
+                  get: () => 380,
+                })
+                viewport.dispatchEvent(new Event("resize"))
+                return { viewport, descriptor }
+              })
+              try {
+                await page.waitForTimeout(200)
+                metrics["320px-short-visual-viewport"] =
+                  await verifyHeaderSearchPreservesReading(page, { query: "a" })
+              } finally {
+                await page.evaluate(({ viewport, descriptor }) => {
+                  if (descriptor)
+                    Object.defineProperty(viewport, "height", descriptor)
+                  else
+                    delete (viewport as unknown as { height?: number }).height
+                  viewport.dispatchEvent(new Event("resize"))
+                }, viewportState)
+                await viewportState.dispose()
+              }
+            }
+          } finally {
+            await page.setViewportSize({
+              width: viewport.width,
+              height: viewport.height,
+            })
+          }
+          return metrics
+        },
+      },
+      {
+        id: "v2-mobile-sidebar-search-navigates-from-header",
+        run: async () => {
+          if (viewport.id === "desktop") {
+            return { skipped: "mobile and tablet sidebar search entry" }
+          }
           await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+          const header = page.locator(".v2-shell-header")
           await page
             .getByRole("button", { name: "Open profile menu" })
-            .waitFor({
-              state: "visible",
-              timeout: 15_000,
-            })
+            .waitFor({ state: "visible", timeout: 15_000 })
           const main = await page.locator("#main-content").elementHandle()
-          if (!main) throw new Error("main content is missing")
+          const headerNode = await header.elementHandle()
+          if (!main || !headerNode)
+            throw new Error("sidebar search shell is missing")
           try {
-            trace(`${viewport.id}/mobile-search: open sidebar`)
             await page
               .getByRole("button", { name: "Open profile menu" })
-              .click({ timeout: 15_000 })
+              .click()
             const sidebar = page.getByRole("dialog", { name: "Chats sidebar" })
             await sidebar.waitFor({ state: "visible", timeout: 15_000 })
             await sidebar
-              .getByRole("button", {
-                name: "Search everything",
-                exact: true,
-              })
-              .click({ timeout: 15_000 })
+              .getByRole("button", { name: "Search everything", exact: true })
+              .click()
             await sidebar.waitFor({ state: "hidden", timeout: 15_000 })
-            trace(`${viewport.id}/mobile-search: sidebar closed`)
-            const search = page.getByRole("dialog", {
-              name: "Quick search",
-              exact: true,
-            })
+            const search = header.locator(".v2-quick-search.is-header")
             const input = search.getByRole("textbox", {
               name: "Search agents, settings, and features",
               exact: true,
@@ -4338,45 +4402,39 @@ async function main() {
               undefined,
               { timeout: 15_000 }
             )
-            trace(`${viewport.id}/mobile-search: input focused`)
-            const modal = await search.evaluate((element) => ({
-              modal: element.getAttribute("aria-modal"),
-              backdropCount: element.querySelectorAll(
-                ".v2-quick-search-backdrop"
-              ).length,
-              headerSearchCount: document.querySelectorAll(
-                ".v2-shell-header.is-search-open, .v2-quick-search.is-header"
-              ).length,
-            }))
             if (
-              modal.modal !== "true" ||
-              modal.backdropCount !== 1 ||
-              modal.headerSearchCount
-            ) {
-              throw new Error(
-                `mobile search lost its dialog presentation: ${JSON.stringify(modal)}`
-              )
-            }
-            await input.fill("Research")
-            await search.locator("[data-quick-search-result]").first().waitFor({
-              state: "visible",
-              timeout: 15_000,
-            })
-            trace(`${viewport.id}/mobile-search: results visible`)
-            await search
-              .getByRole("button", { name: "Close search", exact: true })
-              .click()
-            await search.waitFor({ state: "hidden", timeout: 15_000 })
-            const sameMain = await page.evaluate(
-              (element) => document.querySelector("#main-content") === element,
-              main
+              await page
+                .getByRole("dialog", { name: "Quick search", exact: true })
+                .count()
             )
-            if (!sameMain) {
-              throw new Error("mobile search replaced main content")
-            }
-            return { ...modal, sameMain }
+              throw new Error("sidebar Search still opens a modal")
+            await input.fill("Models")
+            const result = search.locator("#quick-search-settings-models")
+            await result.waitFor({ state: "visible", timeout: 15_000 })
+            await result.click()
+            // The simulator navigates Solid surfaces without mirroring their
+            // state into the browser pathname. Assert the rendered destination.
+            await page
+              .locator('.settings-surface-scroll[data-settings-tab="models"]')
+              .waitFor({ state: "visible", timeout: 15_000 })
+            await search.waitFor({ state: "hidden", timeout: 15_000 })
+            await header
+              .getByRole("button", { name: "Search everything", exact: true })
+              .waitFor({ state: "visible", timeout: 15_000 })
+            const sameShell = await page.evaluate(
+              ({ main, header }) =>
+                document.querySelector("#main-content") === main &&
+                document.querySelector(".v2-shell-header") === header,
+              { main, header: headerNode }
+            )
+            if (!sameShell)
+              throw new Error(
+                "sidebar search result navigation replaced shell nodes"
+              )
+            return { sameShell, destination: "settings/models" }
           } finally {
             await main.dispose()
+            await headerNode.dispose()
           }
         },
       },

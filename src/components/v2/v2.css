@@ -20246,169 +20246,238 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   }
 }
 
-/* Desktop search occupies the existing header; its results do not enter the
-   shell grid, so typing never moves the page or changes the header height. */
-@media (min-width: 1024px) {
-  .v2-shell-header[data-device="desktop"] > .v2-header-search-trigger {
+/* Search occupies the existing header; its results do not enter the shell
+   grid, so typing never moves the page or changes the header height. */
+.v2-shell-header .v2-header-search-trigger {
+  grid-column: 1;
+  grid-row: 1;
+  display: grid;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  align-self: center;
+  justify-self: start;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+}
+
+.v2-header-search-trigger > :is(.v2-icon, svg) {
+  width: 24px;
+  height: 24px;
+}
+
+.v2-shell-header .v2-header-search-trigger:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-shell-header[data-device="desktop"] > h1 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  padding: 0;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.v2-shell-header.is-search-open {
+  overflow: visible;
+  transition: none;
+}
+
+.v2-shell-header.is-search-open > :not(.v2-quick-search.is-header) {
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.v2-shell-header > .v2-quick-search.is-header {
+  position: absolute;
+  z-index: 4;
+  inset: -1px;
+  min-width: 0;
+  border-radius: inherit;
+  color: var(--v2-ink);
+}
+
+.v2-shell-header > .v2-quick-search.is-header .v2-quick-search-panel {
+  position: static;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  overflow: visible;
+  border: 0;
+  border-radius: inherit;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  isolation: auto;
+  transform: none;
+  animation: none;
+}
+
+.v2-quick-search.is-header .v2-quick-search-header {
+  width: 100%;
+  height: 64px;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  padding: 6px 13px;
+}
+
+.v2-quick-search.is-header .v2-search-field.v2-quick-search-field {
+  height: 100%;
+  min-height: 44px;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 8px;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  box-shadow: none;
+}
+
+.v2-quick-search.is-header .v2-quick-search-field:focus-within {
+  box-shadow: none;
+}
+
+.v2-quick-search.is-header .v2-quick-search-field > :first-child {
+  width: 24px;
+  height: 24px;
+  justify-self: center;
+}
+
+.v2-quick-search.is-header .v2-quick-search-close {
+  color: var(--v2-ink);
+}
+
+.v2-shell-header
+  .v2-quick-search.is-header
+  .v2-quick-search-results.has-content {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  left: 0;
+  max-height: min(
+    680px,
+    var(--v2-search-available-height, calc(100dvh - 150px))
+  );
+  margin: 0;
+  border: 1px solid var(--v2-floating-menu-line, var(--v2-line));
+  border-top: 0;
+  border-radius: 0 0 28px 28px;
+  padding: 8px 12px 12px;
+  background: var(--v2-floating-menu-surface, var(--v2-surface));
+  color: var(--v2-ink);
+  box-shadow: var(--v2-floating-menu-shadow);
+}
+
+.v2-shell-header.is-search-open:has(.v2-quick-search-results.has-content) {
+  border-bottom-color: transparent;
+  border-radius: 28px 28px 0 0;
+}
+
+/* The coral header keeps its action ink. Attached results restore the same
+   dark content roles as the existing Memory drawer beneath that header. */
+html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
+  .v2-quick-search.is-header
+  .v2-quick-search-results {
+  --v2-surface: var(--ditto-surface);
+  --v2-raised: var(--ditto-raised);
+  --v2-ink: var(--ditto-ink);
+  --v2-muted: var(--ditto-muted);
+  --v2-line: var(--ditto-rule);
+  --v2-control-hover: color-mix(in oklch, var(--ditto-raised) 72%, transparent);
+  --v2-control-selected: var(--ditto-rule);
+  --v2-control-selected-ink: var(--ditto-ink);
+  --v2-floating-menu-surface: var(--ditto-surface);
+  --v2-floating-menu-line: var(--ditto-rule);
+  --foreground: var(--ditto-ink);
+  --muted-foreground: var(--ditto-muted);
+  --border: var(--ditto-rule);
+}
+
+@media (max-width: 1023px) {
+  .v2-shell-header[data-device="mobile"] {
+    grid-template-columns: 88px minmax(0, 1fr) 68px;
+  }
+
+  .v2-shell-header[data-device="mobile"][data-mobile-thread-layout="connector"] {
+    grid-template-columns: 88px minmax(0, 1fr) 44px auto;
+  }
+
+  .v2-shell-header > .v2-header-leading-actions {
     grid-column: 1;
     grid-row: 1;
+    display: flex;
+    width: 88px;
+    min-width: 88px;
+    height: 44px;
+    align-items: center;
+    align-self: center;
+    justify-self: start;
+  }
+
+  .v2-header-leading-actions
+    > :is(
+      .v2-profile-menu-trigger,
+      .v2-header-back,
+      .v2-header-search-trigger
+    ) {
     display: grid;
     width: 44px;
     height: 44px;
     min-width: 44px;
     min-height: 44px;
-    align-self: center;
-    justify-self: start;
+    flex: none;
     place-items: center;
     border: 0;
     border-radius: 50%;
     padding: 0;
     background: transparent;
     color: var(--v2-ink);
-    cursor: pointer;
   }
 
-  .v2-header-search-trigger > :is(.v2-icon, svg) {
-    width: 24px;
-    height: 24px;
-  }
-
-  .v2-shell-header[data-device="desktop"]
-    > .v2-header-search-trigger:focus-visible {
+  .v2-header-leading-actions
+    > :is(
+      .v2-profile-menu-trigger,
+      .v2-header-back,
+      .v2-header-search-trigger
+    ):focus-visible {
     outline: 0;
-    box-shadow: var(--v2-focus-ring);
+    box-shadow: var(--v2-focus-ring) !important;
   }
 
-  .v2-shell-header[data-device="desktop"] > h1 {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    padding: 0;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
+  .v2-shell-header[data-device="mobile"] > .v2-quick-search.is-header {
+    inset: 0 0 -1px;
   }
 
-  .v2-shell-header[data-device="desktop"].is-search-open {
-    overflow: visible;
-    transition: none;
+  .v2-shell-header[data-device="mobile"] .v2-quick-search-header {
+    height: calc(64px + env(safe-area-inset-top));
+    padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
   }
 
-  .v2-shell-header[data-device="desktop"].is-search-open
-    > :not(.v2-quick-search.is-header) {
-    visibility: hidden;
-    pointer-events: none;
+  .v2-shell-header[data-device="mobile"] .v2-quick-search-field input {
+    font-size: 16px;
   }
 
-  .v2-shell-header[data-device="desktop"] > .v2-quick-search.is-header {
-    position: absolute;
-    z-index: 4;
-    inset: -1px;
-    min-width: 0;
-    border-radius: inherit;
-    color: var(--v2-ink);
-  }
-
-  .v2-shell-header[data-device="desktop"]
-    > .v2-quick-search.is-header
-    .v2-quick-search-panel {
-    position: static;
-    display: block;
-    width: 100%;
-    height: 100%;
-    max-height: none;
-    overflow: visible;
-    border: 0;
-    border-radius: inherit;
-    padding: 0;
-    background: transparent;
-    box-shadow: none;
-    isolation: auto;
-    transform: none;
-    animation: none;
-  }
-
-  .v2-quick-search.is-header .v2-quick-search-header {
-    width: 100%;
-    height: 64px;
-    min-height: 0;
-    grid-template-columns: minmax(0, 1fr) 44px;
-    padding: 6px 13px;
-  }
-
-  .v2-quick-search.is-header .v2-search-field.v2-quick-search-field {
-    height: 100%;
-    min-height: 44px;
-    grid-template-columns: 44px minmax(0, 1fr);
-    gap: 8px;
-    border: 0;
-    border-radius: 0;
-    padding: 0;
-    background: transparent;
-    color: var(--v2-ink);
-    box-shadow: none;
-  }
-
-  .v2-quick-search.is-header .v2-quick-search-field:focus-within {
-    box-shadow: none;
-  }
-
-  .v2-quick-search.is-header .v2-quick-search-field > :first-child {
-    width: 24px;
-    height: 24px;
-    justify-self: center;
-  }
-
-  .v2-quick-search.is-header .v2-quick-search-close {
-    color: var(--v2-ink);
-  }
-
-  .v2-shell-header[data-device="desktop"]
+  .v2-shell-header[data-device="mobile"]
     .v2-quick-search.is-header
     .v2-quick-search-results.has-content {
-    position: absolute;
-    top: 100%;
-    right: 0;
-    left: 0;
-    max-height: min(680px, calc(100dvh - 150px));
-    margin: 0;
-    border: 1px solid var(--v2-floating-menu-line, var(--v2-line));
-    border-top: 0;
-    border-radius: 0 0 28px 28px;
-    padding: 8px 12px 12px;
-    background: var(--v2-floating-menu-surface, var(--v2-surface));
-    color: var(--v2-ink);
-    box-shadow: var(--v2-floating-menu-shadow);
+    border-radius: 0 0 20px 20px;
   }
 
-  .v2-shell-header[data-device="desktop"].is-search-open:has(
+  .v2-shell-header[data-device="mobile"].is-search-open:has(
       .v2-quick-search-results.has-content
     ) {
-    border-bottom-color: transparent;
-    border-radius: 28px 28px 0 0;
-  }
-
-  /* The coral header keeps its action ink. Attached results restore the same
-     dark content roles as the existing Memory drawer beneath that header. */
-  html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
-    .v2-quick-search.is-header
-    .v2-quick-search-results {
-    --v2-surface: var(--ditto-surface);
-    --v2-raised: var(--ditto-raised);
-    --v2-ink: var(--ditto-ink);
-    --v2-muted: var(--ditto-muted);
-    --v2-line: var(--ditto-rule);
-    --v2-control-hover: color-mix(
-      in oklch,
-      var(--ditto-raised) 72%,
-      transparent
-    );
-    --v2-control-selected: var(--ditto-rule);
-    --v2-control-selected-ink: var(--ditto-ink);
-    --v2-floating-menu-surface: var(--ditto-surface);
-    --v2-floating-menu-line: var(--ditto-rule);
-    --foreground: var(--ditto-ink);
-    --muted-foreground: var(--ditto-muted);
-    --border: var(--ditto-rule);
+    border-radius: 0;
   }
 }
