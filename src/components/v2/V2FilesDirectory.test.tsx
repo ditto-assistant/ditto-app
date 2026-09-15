@@ -13,6 +13,7 @@ import {
 } from "@/lib/v2FilePreview"
 import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import V2FileDirectoryList, { v2ArtifactIcon } from "./V2FileDirectoryList"
+import type { V2ProjectSummary } from "./v2FilesState"
 
 const artifact = {
   id: "artifact-1",
@@ -68,6 +69,12 @@ const mocks = vi.hoisted(() => ({
   } as Record<string, unknown>,
   useArtifacts: vi.fn(),
   useProjects: vi.fn(),
+  loadProject: vi.fn(),
+  scope: (): {
+    uid: string | undefined
+    kgID: string | undefined
+    surface: string
+  } => ({ uid: "user-1", kgID: "", surface: "files" }),
   /**
    * A keyset feed the test drives page by page, because that IS the bug: the
    * agent and source filters are applied to loaded rows, so a filter that only
@@ -97,6 +104,10 @@ vi.mock("@/hooks/useChatAgents", () => ({
   useArtifactOwnerAgents: () => ({ data: [], isSuccess: true }),
 }))
 
+vi.mock("./v2FilesState", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./v2FilesState")>()),
+  loadV2ProjectEntrypoint: mocks.loadProject,
+}))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     sidebarAgents: () => [...mocks.sidebarAgents, ...mocks.agentMetadata],
@@ -121,15 +132,15 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
-  mainSurface: () => "files",
+  mainSurface: () => mocks.scope().surface,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+  useAuth: () => ({ user: () => ({ uid: mocks.scope().uid }) }),
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
+  useActiveGraphKgID: () => () => mocks.scope().kgID,
 }))
 
 vi.mock("@/hooks/useHippiusStorage", () => ({
@@ -458,9 +469,162 @@ describe("V2FilesDirectory", () => {
       credentialState: "ready",
     }
     vi.clearAllMocks()
+    vi.restoreAllMocks()
+    mocks.loadProject.mockReset()
+    mocks.scope = () => ({ uid: "user-1", kgID: "", surface: "files" })
     window.localStorage.clear()
     resetV2FilePreviewRequests()
     setRightSidebarOpen(false)
+  })
+
+  describe("project navigation ownership", () => {
+    const project: V2ProjectSummary = {
+      agentId: "agent-9",
+      projectDir: "projects/first",
+      name: "First project",
+      description: "",
+      projectType: "app",
+      entrypoint: "index.html",
+      repos: [],
+      serviceURL: "",
+      fileCount: 2,
+      hasBackend: false,
+      createdAt: "",
+      updatedAt: "",
+    }
+    const deferred = () => {
+      let resolve!: (value: AgentArtifact | null) => void
+      let reject!: (reason: Error) => void
+      const promise = new Promise<AgentArtifact | null>((yes, no) => {
+        resolve = yes
+        reject = no
+      })
+      return { promise, resolve, reject }
+    }
+    const mountDirectory = () => {
+      let directory!: ReturnType<typeof useV2FilesDirectory>
+      const Capture = () => {
+        directory = useV2FilesDirectory()
+        return <div />
+      }
+      const rendered = render(() => (
+        <V2FilesDirectoryProvider>
+          <Capture />
+        </V2FilesDirectoryProvider>
+      ))
+      directory.selectCategory("projects")
+      return { directory, unmount: rendered.unmount }
+    }
+
+    it.each(["category", "list", "create", "artifact", "preview"] as const)(
+      "ignores a delayed project after navigating to %s",
+      async (destination) => {
+        const pending = deferred()
+        mocks.loadProject.mockReturnValueOnce(pending.promise)
+        const { directory } = mountDirectory()
+        const opening = directory.openProject(project)
+        expect(directory.openingProject()).toBe(project.projectDir)
+        if (destination === "category") directory.selectCategory("images")
+        if (destination === "list") directory.showList()
+        if (destination === "create") directory.showCreate()
+        if (destination === "artifact") directory.openArtifact(otherArtifact)
+        if (destination === "preview")
+          directory.openArtifactById("selected-file", "main")
+        const chosenView = directory.view()
+        const chosenTarget = directory.previewTarget()
+        const navigations = mocks.openFiles.mock.calls.length
+        expect(directory.openingProject()).toBeNull()
+        pending.resolve(artifact)
+        await opening
+        expect(directory.view()).toBe(chosenView)
+        expect(directory.previewTarget()).toBe(chosenTarget)
+        expect(directory.projectError()).toBe("")
+        expect(mocks.openFiles).toHaveBeenCalledTimes(navigations)
+      }
+    )
+
+    it.each(["surface", "uid", "kgID"] as const)(
+      "invalidates a project when %s changes, even if it changes back",
+      async (field) => {
+        const original = { uid: "user-1", kgID: "", surface: "files" }
+        const [scope, setScope] = createSignal(original)
+        mocks.scope = scope
+        const pending = deferred()
+        mocks.loadProject.mockReturnValueOnce(pending.promise)
+        const { directory } = mountDirectory()
+        const opening = directory.openProject(project)
+        setScope({ ...original, [field]: "other" })
+        expect(directory.openingProject()).toBeNull()
+        setScope(original)
+        pending.resolve(artifact)
+        await opening
+        expect(directory.view()).toBe("list")
+        expect(directory.previewTarget()).toBeNull()
+        expect(mocks.openFiles).not.toHaveBeenCalled()
+      }
+    )
+
+    it("leaves a newer project's pending and error state in its own control", async () => {
+      const older = deferred()
+      const newer = deferred()
+      mocks.loadProject
+        .mockReturnValueOnce(older.promise)
+        .mockReturnValueOnce(newer.promise)
+      const { directory } = mountDirectory()
+      const first = directory.openProject(project)
+      const nextProject = { ...project, projectDir: "projects/second" }
+      const second = directory.openProject(nextProject)
+      older.reject(new Error("The old request failed"))
+      await first
+      expect(directory.openingProject()).toBe(nextProject.projectDir)
+      expect(directory.projectError()).toBe("")
+      expect(mocks.openFiles).not.toHaveBeenCalled()
+      newer.resolve(otherArtifact)
+      await second
+      expect(directory.openingProject()).toBeNull()
+      expect(directory.previewTarget()?.artifactId).toBe(otherArtifact.id)
+      expect(mocks.openFiles).toHaveBeenCalledOnce()
+    })
+
+    it("does not replace a newer selected project when an older success arrives", async () => {
+      const older = deferred()
+      const newer = deferred()
+      mocks.loadProject
+        .mockReturnValueOnce(older.promise)
+        .mockReturnValueOnce(newer.promise)
+      const { directory } = mountDirectory()
+      const first = directory.openProject(project)
+      const second = directory.openProject({ ...project, projectDir: "second" })
+      newer.resolve(otherArtifact)
+      await second
+      older.resolve(artifact)
+      await first
+      expect(directory.previewTarget()?.artifactId).toBe(otherArtifact.id)
+      expect(directory.openingProject()).toBeNull()
+      expect(mocks.openFiles).toHaveBeenCalledOnce()
+    })
+
+    it("clears the current project's error when choosing another category", async () => {
+      mocks.loadProject.mockResolvedValueOnce(null)
+      const { directory } = mountDirectory()
+      await directory.openProject(project)
+      expect(directory.projectError()).toBe(
+        "First project has no files to open."
+      )
+      directory.selectCategory("docs")
+      expect(directory.projectError()).toBe("")
+    })
+
+    it("does not navigate after its directory provider unmounts", async () => {
+      const pending = deferred()
+      mocks.loadProject.mockReturnValueOnce(pending.promise)
+      const { directory, unmount } = mountDirectory()
+      const opening = directory.openProject(project)
+      unmount()
+      pending.resolve(artifact)
+      await opening
+      expect(mocks.openFiles).not.toHaveBeenCalled()
+    })
   })
 
   it("shares one query owner and opens the exact selected artifact", async () => {

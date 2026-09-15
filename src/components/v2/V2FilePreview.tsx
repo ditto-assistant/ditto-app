@@ -113,6 +113,8 @@ const artifactImageURLCacheKey = (
 export default function V2FilePreview(props: {
   target: V2FilePreviewTarget
   onBack: () => void
+  backLabel?: string
+  backText?: string
   onArtifactResolved?: (artifact: AgentArtifact) => void
 }) {
   const t = useT()
@@ -589,10 +591,15 @@ export default function V2FilePreview(props: {
         <button
           type="button"
           class="v2-preview-back"
-          aria-label="Back to files"
+          classList={{ "has-label": !!props.backText }}
+          aria-label={props.backLabel ?? t(msg("Back to files"))}
+          title={props.backLabel ?? t(msg("Back to files"))}
           onClick={props.onBack}
         >
           <V2Icon name="back" />
+          <Show when={props.backText}>
+            <span>{props.backText}</span>
+          </Show>
         </button>
 
         <div class="v2-preview-identity">

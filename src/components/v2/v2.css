@@ -3945,22 +3945,9 @@ button.v2-search-result {
   min-height: 100%;
   margin-inline: auto;
   flex-direction: column;
-  gap: 26px;
+  gap: 12px;
   overflow-y: auto;
-  padding: clamp(28px, 4vw, 48px);
-}
-
-.v2-storage-overview-header {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 24px;
-}
-
-.v2-storage-overview-header > div:first-child {
-  display: grid;
-  max-width: 560px;
-  gap: 7px;
+  padding: 24px;
 }
 
 .v2-surface-return-button {
@@ -3997,33 +3984,6 @@ button.v2-search-result {
   align-items: center;
   padding: 4px 8px;
   border-bottom: 1px solid var(--v2-line);
-}
-
-.v2-storage-overview-header p,
-.v2-storage-overview-header h1,
-.v2-storage-overview-header span {
-  margin: 0;
-}
-
-.v2-storage-overview-header p {
-  color: var(--v2-muted);
-  font-size: 11px;
-  font-weight: 760;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.v2-storage-overview-header h1 {
-  font-size: 30px;
-  font-weight: 730;
-  letter-spacing: -0.04em;
-  line-height: 1.06;
-}
-
-.v2-storage-overview-header > div:first-child > span {
-  color: var(--v2-muted);
-  font-size: 14px;
-  line-height: 1.5;
 }
 
 .v2-storage-overview-actions {
@@ -7580,6 +7540,7 @@ button.v2-search-result {
 .v2-storage-file-heading {
   display: flex;
   min-height: 54px;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -7610,6 +7571,111 @@ button.v2-search-result {
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
+}
+
+.v2-storage-file-heading.is-desktop {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 0 0 16px;
+}
+
+.v2-storage-file-heading.is-desktop > div:first-child {
+  align-items: center;
+}
+
+.v2-storage-file-heading h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 26px;
+  font-weight: 730;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+
+.v2-files-directory-tools {
+  display: flex;
+  min-width: 0;
+  flex: 1 0 100%;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+}
+
+.v2-files-search {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-control);
+  padding-inline: 12px 4px;
+  background: var(--v2-surface);
+  color: var(--v2-muted);
+}
+
+.v2-files-search:focus-within {
+  border-color: var(--v2-ink);
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-files-search .v2-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.v2-files-search input {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  border: 0;
+  padding: 0;
+  outline: none;
+  background: transparent;
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.v2-files-search input::placeholder {
+  color: var(--v2-muted);
+}
+
+.v2-files-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.v2-files-search button {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: var(--v2-radius-control);
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+}
+
+.v2-files-search button:is(:hover, :focus-visible) {
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.v2-files-search button:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: -2px;
+}
+
+@media (max-width: 1023px) {
+  .v2-files-search button {
+    width: 44px;
+    height: 44px;
+  }
 }
 
 .v2-file-list,
@@ -8547,6 +8613,28 @@ button.v2-search-result {
 .v2-preview-action .v2-icon {
   width: 20px;
   height: 20px;
+}
+
+.v2-preview-back.has-label {
+  display: flex;
+  width: auto;
+  max-width: 140px;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--v2-radius-pill);
+  padding-inline: 10px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.v2-preview-back.has-label .v2-icon {
+  flex: none;
+}
+
+.v2-preview-back.has-label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .v2-preview-back:is(:hover, :focus-visible),
@@ -12002,16 +12090,6 @@ html.dark .v2-mobile-sidebar-wave {
 .v2-files-sidebar-directory {
   display: grid;
   gap: 8px;
-}
-
-.v2-files-sidebar-eyebrow {
-  padding-inline: 10px;
-  color: var(--v2-muted);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  line-height: 20px;
-  text-transform: uppercase;
 }
 
 .v2-files-sidebar-list {

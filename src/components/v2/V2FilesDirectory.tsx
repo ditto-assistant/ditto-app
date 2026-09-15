@@ -5,6 +5,8 @@ import {
   createMemo,
   createSignal,
   type JSX,
+  on,
+  onCleanup,
   useContext,
 } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -162,6 +164,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   )
   let uploadInputRef: HTMLInputElement | undefined
   let folderArtifactScope = ""
+  let projectOpenRevision = 0
 
   const { sessions, sidebarAgents } = useThreads()
   const { user } = useAuth()
@@ -169,6 +172,24 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const activeGraphKgID = useActiveGraphKgID()
   const directoryActive = () => mainSurface() === "files"
   const chatAgentsQuery = useChatAgents({ enabled: directoryActive })
+  const invalidateProjectOpen = (): void => {
+    projectOpenRevision += 1
+    setOpeningProject(null)
+    setProjectError("")
+  }
+
+  // A project resolves asynchronously. Leaving and returning to the same
+  // route/graph must still cancel the old navigation, not revive its result.
+  createEffect(
+    on(
+      [() => user()?.uid, activeGraphKgID, mainSurface],
+      invalidateProjectOpen,
+      { defer: true }
+    )
+  )
+  onCleanup(() => {
+    projectOpenRevision += 1
+  })
   const storageQuery = useHippiusStorage(directoryActive)
   const createArtifact = useCreateAgentArtifact()
   const recentFiles = createMemo(() => {
@@ -536,6 +557,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   }
 
   const showList = (): void => {
+    invalidateProjectOpen()
     const closePreview = () => {
       setRightSidebarOpen(false)
       setPreviewTarget(null)
@@ -551,6 +573,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   }
 
   const showCreate = (): void => {
+    invalidateProjectOpen()
     setRightSidebarOpen(false)
     setView("create")
     surfaces.openFiles({ workspaceId: null })
@@ -573,6 +596,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   }
 
   const openArtifact = (artifact: AgentArtifact): void => {
+    invalidateProjectOpen()
     setRightSidebarOpen(false)
     noteOpenedArtifact(artifact)
     setSelectedArtifact(artifact)
@@ -593,6 +617,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   ): void => {
     const id = artifactId.trim()
     if (!id) return
+    invalidateProjectOpen()
     // Without an owning agent the detail read fans out across every known
     // session rather than guessing "main" and 404ing on an agent's file.
     setSelectedArtifact(null)
@@ -619,11 +644,19 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   })
 
   const openProject = async (project: V2ProjectSummary): Promise<void> => {
+    invalidateProjectOpen()
+    const revision = projectOpenRevision
+    const userId = user()?.uid
+    const surface = mainSurface()
     setOpeningProject(project.projectDir)
-    setProjectError("")
     // main's useActiveGraphKgID reports undefined until the alias resolves;
     // opening a project against an unresolved workspace would read the wrong graph.
     const kgID = activeGraphKgID()
+    const stillCurrent = (): boolean =>
+      revision === projectOpenRevision &&
+      user()?.uid === userId &&
+      activeGraphKgID() === kgID &&
+      mainSurface() === surface
     if (kgID === undefined) {
       setOpeningProject(null)
       setProjectError("Loading your workspace — try again in a moment.")
@@ -631,16 +664,18 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     }
     try {
       const artifact = await loadV2ProjectEntrypoint(project, kgID)
+      if (!stillCurrent()) return
       if (!artifact) {
         setProjectError(`${project.name} has no files to open.`)
         return
       }
       openArtifact(artifact)
     } catch (error) {
+      if (!stillCurrent()) return
       console.error("Failed to open V2 project:", error)
       setProjectError(`${project.name} could not be opened.`)
     } finally {
-      setOpeningProject(null)
+      if (revision === projectOpenRevision) setOpeningProject(null)
     }
   }
 
@@ -694,6 +729,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   }
 
   const openUploadPicker = (): void => {
+    invalidateProjectOpen()
     setView("create")
     surfaces.openFiles({ workspaceId: null })
     uploadInputRef?.click()
