@@ -4,6 +4,7 @@ import {
   loadDeviceOverride,
   loadManualOrder,
   loadSyncedCache,
+  mergeVisibleManualOrder,
   moveManualId,
   parseV2ChatsSidebarPrefs,
   persistDeviceOverride,
@@ -25,6 +26,25 @@ const at = (hour: number): string =>
   `2026-09-08T${String(hour).padStart(2, "0")}:00:00.000Z`
 
 beforeEach(() => localStorage.clear())
+
+describe("mergeVisibleManualOrder", () => {
+  it("retains hidden and unloaded ranks while moving visible rows", () => {
+    const saved = ["a", "hidden", "b", "unloaded"]
+    expect(mergeVisibleManualOrder(saved, ["b", "a"])).toEqual([
+      "b",
+      "hidden",
+      "a",
+      "unloaded",
+    ])
+    expect(saved).toEqual(["a", "hidden", "b", "unloaded"])
+  })
+
+  it("adds newly loaded rows without discarding saved identities or duplicates", () => {
+    expect(
+      mergeVisibleManualOrder(["a", "hidden", "a"], ["new", "a", "new"])
+    ).toEqual(["new", "hidden", "a"])
+  })
+})
 
 describe("parseV2ChatsSidebarPrefs", () => {
   it("keeps known values and drops everything else", () => {

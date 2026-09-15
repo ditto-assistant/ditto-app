@@ -4,6 +4,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { ChatAgentSchema } from "@/api/chatAgents"
 import { SessionSchema } from "@/api/sessions"
 import {
+  startNewAgentThread,
   clearPendingAgentThread,
   pendingAgentThread,
 } from "@/hooks/usePendingAgentThread"
@@ -300,6 +301,22 @@ describe("useSurfaceCoordinator", () => {
       surfaces.openPrimary("temporary")
 
       expect(mocks.requestTemporaryChats).toHaveBeenCalledOnce()
+      dispose()
+    })
+  })
+  it.each([
+    "openMainAgent",
+    "openFiles",
+    "openFriends",
+    "openSettings",
+    "openMemories",
+    "openAgentTasks",
+    "openTemporaryChats",
+  ] as const)("%s abandons an unsent agent destination", (command) => {
+    createRoot((dispose) => {
+      startNewAgentThread({ agentId: "research", agentName: "Research" })
+      useSurfaceCoordinator()[command]()
+      expect(pendingAgentThread()).toBeNull()
       dispose()
     })
   })

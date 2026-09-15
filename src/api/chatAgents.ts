@@ -25,6 +25,8 @@ export type ChatAgentKind = z.infer<typeof ChatAgentKindSchema>
 export const AGENT_CONNECTION_KINDS = [
   "mcp_api_key",
   "mcp_oauth",
+  "mcp",
+  "cli",
   "inference_endpoint",
   "connector",
 ] as const
@@ -37,6 +39,8 @@ export const AgentConnectionSchema = z.object({
   kind: AgentConnectionKindSchema.or(z.string()),
   refId: z.string().default(""),
   name: z.string().default(""),
+  metadata: z.record(z.string(), z.unknown()).default({}).optional(),
+  isWriteOwner: z.boolean().default(false).optional(),
   sessionCooldownSeconds: z.number().int().default(600),
   createdAt: z.coerce.date(),
   lastUsedAt: z.coerce.date().nullable().default(null),

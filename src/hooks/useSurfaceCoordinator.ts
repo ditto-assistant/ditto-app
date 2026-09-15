@@ -99,6 +99,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   const mainIdentity = () =>
     resolveMainAgentIdentity(activeKgID(), sidebarAgents(), sessions())
   const leaveCardSurface = (): void => {
+    clearPendingAgentThread()
     if (v2CardSurfaceView() !== "cards") return
     const target = showV2Chat()
     if (target && target.threadId !== activeThreadId()) {

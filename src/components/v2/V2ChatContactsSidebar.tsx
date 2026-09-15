@@ -80,6 +80,7 @@ import {
   mobileChatNavigationScope,
   mobileChatOwner,
 } from "./v2MobileChatNavigation"
+import { buildV2SidebarHierarchy } from "./v2SidebarHierarchy"
 import "./V2ChatContactsSidebar.css"
 
 type ContactTab = "chats" | "files" | "links" | "images"
@@ -135,6 +136,8 @@ const isBookmarkArtifact = (artifact: AgentArtifact): boolean =>
 export default function V2ChatContactsSidebar(props: {
   onNavigate?: () => void
   navigationRequest?: MobileChatNavigationRequest
+  detailContactId?: string
+  onCloseDetails?: () => void
 }) {
   const t = useT()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
@@ -230,15 +233,45 @@ export default function V2ChatContactsSidebar(props: {
         : serverThreadSearch.agents()
       : dedupeAgents([...directory.agents(), ...sidebarAgents()])
   )
-  const modelContacts = createMemo(() =>
-    buildV2ChatContacts(
+  const modelContacts = createMemo(() => {
+    const original = buildV2ChatContacts(
       displaySessions(),
       connections(),
       threadActivityAt,
       displayAgents(),
       activeKgID()
     )
-  )
+    const hierarchy = buildV2SidebarHierarchy(
+      displaySessions(),
+      connections(),
+      threadActivityAt,
+      displayAgents(),
+      activeKgID()
+    )
+    const projections = [
+      hierarchy.main,
+      ...hierarchy.agentGroups,
+      ...hierarchy.connectionGroups,
+    ]
+    return [
+      ...original.map((contact) => {
+        const projected = projections.find((row) => row.id === contact.id)
+        return projected
+          ? {
+              ...contact,
+              connections: projected.connections,
+              linkedAgentIds: projected.linkedAgentIds,
+              mainThreadId: projected.mainThreadId,
+            }
+          : contact
+      }),
+      ...hierarchy.connectionGroups.filter(
+        (contact) =>
+          contact.kind === "connection" &&
+          !original.some((row) => row.id === contact.id)
+      ),
+    ]
+  })
   const sessionById = createMemo(
     () => new Map(displaySessions().map((session) => [session.id, session]))
   )
@@ -479,11 +512,20 @@ export default function V2ChatContactsSidebar(props: {
   const scope = () => mobileChatNavigationScope(user()?.uid, activeKgID())
   const [selectedContactScope, setSelectedContactScope] = createSignal(scope())
   const [selectedTab, setSelectedTab] = createSignal<ContactTab>("chats")
+  const linkedContacts = (contact: V2ChatContact) =>
+    contacts().filter((candidate) =>
+      contact.linkedAgentIds?.includes(candidate.agentId ?? "")
+    )
   const selectedContact = createMemo(() =>
     selectedContactScope() === scope()
       ? contacts().find((contact) => contact.id === selectedContactId())
       : undefined
   )
+  createEffect(() => {
+    if (!props.detailContactId) return
+    setSelectedContactScope(scope())
+    setSelectedContactId(props.detailContactId)
+  })
   let initializedNavigationRequest: MobileChatNavigationRequest | undefined
   let handledNavigationRequest: MobileChatNavigationRequest | undefined
   createEffect(
@@ -630,6 +672,10 @@ export default function V2ChatContactsSidebar(props: {
   }
 
   const closeContact = (): void => {
+    if (props.onCloseDetails) {
+      props.onCloseDetails()
+      return
+    }
     handledNavigationRequest = props.navigationRequest
     const id = selectedContactId()
     setSelectedContactId(null)
@@ -1096,6 +1142,13 @@ export default function V2ChatContactsSidebar(props: {
                   · {contact().subtitle}
                 </p>
               </div>
+              <Show when={contact().connections?.length}>
+                <div aria-label="Connected through">
+                  <For each={contact().connections}>
+                    {(link) => <span>{link.name || link.kind}</span>}
+                  </For>
+                </div>
+              </Show>
               <div class="v2-chat-contact-profile__actions">
                 <button
                   type="button"
@@ -1122,6 +1175,23 @@ export default function V2ChatContactsSidebar(props: {
               </div>
             </section>
 
+            <Show when={linkedContacts(contact()).length > 0}>
+              <section
+                class="v2-chat-contact-linked-agents"
+                aria-label="Linked agents"
+              >
+                <h3>Linked agents</h3>
+                <For each={linkedContacts(contact())}>
+                  {(agent) => (
+                    <button type="button" onClick={() => openContact(agent)}>
+                      <ContactMark contact={agent} />
+                      <span>{agent.name}</span>
+                      <V2Icon name="forward" />
+                    </button>
+                  )}
+                </For>
+              </section>
+            </Show>
             <div
               class="v2-chat-contact-tabs"
               role="tablist"
