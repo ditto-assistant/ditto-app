@@ -1912,10 +1912,8 @@ describe("V2ConnectorChatSurface draft durability", () => {
     const open = session()
     render(() => <V2ConnectorChatSurface session={open} />)
     type("miners showing love")
-    const input = document.querySelector(
-      'input[type="file"]'
-    ) as HTMLInputElement | null
-    expect(input).toBeTruthy()
+    const input =
+      document.querySelector<HTMLInputElement>('input[type="file"]')!
     const file = new File(["x"], "pasted-20260915T193455.png", {
       type: "image/png",
     })
@@ -1939,10 +1937,8 @@ describe("V2ConnectorChatSurface draft durability", () => {
     const open = session()
     const first = render(() => <V2ConnectorChatSurface session={open} />)
     type("miners showing love")
-    const input = first.container.querySelector(
-      'input[type="file"]'
-    ) as HTMLInputElement | null
-    expect(input).toBeTruthy()
+    const input =
+      first.container.querySelector<HTMLInputElement>('input[type="file"]')!
     const file = new File(["x"], "pasted-20260915T193629.png", {
       type: "image/png",
     })
@@ -1963,10 +1959,8 @@ describe("V2ConnectorChatSurface draft durability", () => {
     )
     // Re-attach and send: the banner must go when the send confirms, not
     // linger until someone dismisses it by hand.
-    const reattached = document.querySelector(
-      'input[type="file"]'
-    ) as HTMLInputElement | null
-    expect(reattached).toBeTruthy()
+    const reattached =
+      document.querySelector<HTMLInputElement>('input[type="file"]')!
     const copy = new File(["x"], "pasted-20260915T193629.png", {
       type: "image/png",
     })
