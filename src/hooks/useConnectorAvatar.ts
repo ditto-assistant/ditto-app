@@ -1,4 +1,4 @@
-import { createResource, type Resource } from "solid-js"
+import { createEffect, createSignal, onCleanup, type Accessor } from "solid-js"
 
 import { fetchConnectorAvatar } from "@/api/connectors"
 
@@ -8,21 +8,38 @@ import { fetchConnectorAvatar } from "@/api/connectors"
  * and rendered from a blob: URL - a plain <img src="/api/..."> cannot attach
  * the Authorization header.
  *
- * Accepts either a URL the backend already built (message sender avatars) or
- * a builder that names the owner-scoped route from the authenticated user id
- * (sidebar chat avatars, which only know the peer ref in threadId).
+ * Deliberately NOT a createResource: a pending resource read inside a
+ * <Suspense> boundary suspends the whole boundary, which once swapped an
+ * entire chat surface to its skeleton while one avatar loaded. A plain
+ * signal keeps the feed interactive; only the avatar slot is empty until
+ * the blob arrives, then it fills in place.
  *
  * Returns null while loading or when the URL is absent/unfetchable; callers
  * fall back to the initials block in that case.
  */
 export function useConnectorAvatar(
   url: () => string | undefined
-): Resource<string | null> {
-  const [resource] = createResource(url, async (avatarUrl) => {
-    if (!avatarUrl || !avatarUrl.startsWith("/api/")) return null
-    const result = await fetchConnectorAvatar(avatarUrl)
-    if (result.err) return null
-    return URL.createObjectURL(result.ok)
+): Accessor<string | null> {
+  const [blob, setBlob] = createSignal<string | null>(null)
+
+  createEffect(() => {
+    const avatarUrl = url()
+    if (!avatarUrl || !avatarUrl.startsWith("/api/")) {
+      setBlob(null)
+      return
+    }
+    let cancelled = false
+    let current: string | null = null
+    fetchConnectorAvatar(avatarUrl).then((result) => {
+      if (result.err) return
+      current = URL.createObjectURL(result.ok)
+      if (!cancelled) setBlob(current)
+    })
+    onCleanup(() => {
+      cancelled = true
+      if (current) URL.revokeObjectURL(current)
+    })
   })
-  return resource as Resource<string | null>
+
+  return blob
 }

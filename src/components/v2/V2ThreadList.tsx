@@ -1,9 +1,11 @@
 import {
   createResource,
+  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
   For,
+  onCleanup,
   type JSX,
   Match,
   Show,
@@ -980,19 +982,27 @@ function ConnectorChatAvatar(props: {
   threadId: string | undefined
   logoKey: string
 }) {
-  const [avatarUrl] = createResource(
-    () =>
-      props.threadId && /^(user|chat|channel):/.test(props.threadId)
-        ? props.threadId
-        : undefined,
-    async (tid: string) => {
-      const result = await fetchConnectorAvatar(
-        (uid) => `/api/v5/users/${uid}/connectors/telegram/avatars/${tid}`
-      )
-      if (result.err) return null
-      return URL.createObjectURL(result.ok)
+  const [avatarUrl, setAvatarUrl] = createSignal<string | null>(null)
+  createEffect(() => {
+    const tid = props.threadId
+    if (!tid || !/^(user|chat|channel):/.test(tid)) {
+      setAvatarUrl(null)
+      return
     }
-  )
+    let cancelled = false
+    let current: string | null = null
+    fetchConnectorAvatar(
+      (uid: string) => `/api/v5/users/${uid}/connectors/telegram/avatars/${tid}`
+    ).then((result) => {
+      if (result.err) return
+      current = URL.createObjectURL(result.ok)
+      if (!cancelled) setAvatarUrl(current)
+    })
+    onCleanup(() => {
+      cancelled = true
+      if (current) URL.revokeObjectURL(current)
+    })
+  })
   return (
     <Show
       when={avatarUrl()}
