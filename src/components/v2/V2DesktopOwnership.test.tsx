@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   setFilesSurfaceSelection: vi.fn(),
   selectFileCategory: vi.fn(),
   openFileArtifact: vi.fn(),
+  setFileQuery: vi.fn(),
   filesMemoryView: undefined as unknown as () => "closed" | "list" | "graph",
   filesReturnSurface: "new-chat",
   directoryView: "list",
@@ -286,7 +287,7 @@ vi.mock("./V2FilesDirectory", () => ({
     category: () => "docs",
     selectedArtifact: () => null,
     query: () => "",
-    setQuery: vi.fn(),
+    setQuery: mocks.setFileQuery,
     artifacts: () => mocks.fileArtifacts,
     folderArtifacts: () => [],
     projects: () => [],
@@ -403,7 +404,12 @@ describe("V2 desktop content ownership", () => {
     const sidebarQueries = within(sidebar)
     const main = screen.getByRole("main")
 
-    expect(screen.getByRole("heading", { name: "Files" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Docs", level: 1 })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("heading", { name: "Files" })
+    ).not.toBeInTheDocument()
     expect(
       within(screen.getByRole("main")).getAllByRole("button", {
         name: "Create",
@@ -471,11 +477,13 @@ describe("V2 desktop content ownership", () => {
     expect(mocks.openFileArtifact).toHaveBeenCalledWith(
       expect.objectContaining({ id: "artifact-1" })
     )
+    const fileSearch = within(main).getByRole("searchbox", {
+      name: "Search files",
+    })
+    await fireEvent.input(fileSearch, { target: { value: "brief" } })
+    expect(mocks.setFileQuery).toHaveBeenCalledWith("brief")
     expect(
-      within(main).queryByRole("searchbox", { name: "Search files" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("searchbox", { name: "Search files" })
+      sidebarQueries.queryByRole("searchbox", { name: "Search files" })
     ).not.toBeInTheDocument()
     expect(
       screen.queryByText("Select a folder to change the files shown above.")
@@ -554,7 +562,10 @@ describe("V2 desktop content ownership", () => {
 
     expect(mocks.requestSettings).toHaveBeenCalledTimes(1)
     expect(
-      within(screen.getByRole("main")).getByRole("heading", { name: "Files" })
+      within(screen.getByRole("main")).getByRole("heading", {
+        name: "Docs",
+        level: 1,
+      })
     ).toBeInTheDocument()
     expect(screen.getByRole("main")).toBe(main)
   })
@@ -598,7 +609,9 @@ describe("V2 desktop content ownership", () => {
       screen.getByRole("button", { name: "Open Memories folder" })
     )
 
-    expect(screen.getByRole("heading", { name: "Files" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Memories", level: 1 })
+    ).toBeInTheDocument()
     expect(folders).toBeInTheDocument()
     expect(
       screen.getByRole("region", { name: "Knowledge graphs and subjects" })
@@ -628,7 +641,9 @@ describe("V2 desktop content ownership", () => {
         name: "Knowledge graph viewer",
       })
     ).toBeInTheDocument()
-    expect(screen.getByRole("heading", { name: "Files" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Your Graph", level: 1 })
+    ).toBeInTheDocument()
     expect(folders).toBeInTheDocument()
 
     view.unmount()
@@ -639,7 +654,9 @@ describe("V2 desktop content ownership", () => {
         name: "Knowledge graph viewer",
       })
     ).toBeInTheDocument()
-    expect(screen.getByRole("heading", { name: "Files" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Your Graph", level: 1 })
+    ).toBeInTheDocument()
     expect(
       screen.getByRole("navigation", { name: "File folders" })
     ).toBeInTheDocument()

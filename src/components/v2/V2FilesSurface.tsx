@@ -55,6 +55,7 @@ import {
 const MemoryMapView = lazy(() => import("@/components/memories/MemoryMapView"))
 
 export default function V2FilesSurface() {
+  const t = useT()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const directory = useV2FilesDirectory()
   const workspaces = useWorkspaceDirectory()
@@ -163,6 +164,10 @@ export default function V2FilesSurface() {
                 <V2FilePreview
                   target={target()}
                   onBack={directory.showList}
+                  backLabel={t(msg("Back to {{folder}}"), {
+                    folder: directory.categoryLabel(),
+                  })}
+                  backText={isDesktop() ? directory.categoryLabel() : undefined}
                   onArtifactResolved={directory.noteOpenedArtifact}
                 />
               </Suspense>
@@ -175,6 +180,9 @@ export default function V2FilesSurface() {
 }
 
 function V2SelectedFilesTray(props: {
+  desktop?: boolean
+  onCreate?: () => void
+  onUpload?: () => void
   memoriesSelected: boolean
   memoryGraphOpen: boolean
   onOpenMemoryGraph: () => void
@@ -189,6 +197,12 @@ function V2SelectedFilesTray(props: {
     if (graph.isMain) return t(msg("Your Graph"))
     return workspaceLabel(graph)
   }
+  const heading = (): string =>
+    props.memoriesSelected
+      ? props.memoryGraphOpen
+        ? activeGraphTitle()
+        : t(msg("Memories"))
+      : directory.categoryLabel()
 
   return (
     <section
@@ -198,7 +212,10 @@ function V2SelectedFilesTray(props: {
       }}
       aria-labelledby="v2-storage-file-heading"
     >
-      <header class="v2-storage-file-heading">
+      <header
+        class="v2-storage-file-heading"
+        classList={{ "is-desktop": props.desktop }}
+      >
         <div>
           <Show when={props.memoriesSelected && props.memoryGraphOpen}>
             <button
@@ -211,16 +228,61 @@ function V2SelectedFilesTray(props: {
               <V2Icon name="back" />
             </button>
           </Show>
-          <h2 id="v2-storage-file-heading">
-            {props.memoriesSelected
-              ? props.memoryGraphOpen
-                ? activeGraphTitle()
-                : t(msg("Memories"))
-              : directory.categoryLabel()}
-          </h2>
+          <Show
+            when={props.desktop}
+            fallback={<h2 id="v2-storage-file-heading">{heading()}</h2>}
+          >
+            <h1 id="v2-storage-file-heading">{heading()}</h1>
+          </Show>
         </div>
-        <Show when={!props.memoriesSelected}>
-          <div class="v2-storage-file-heading-actions">
+        <Show
+          when={props.desktop}
+          fallback={
+            <Show when={!props.memoriesSelected && !directory.query()}>
+              <div class="v2-storage-file-heading-actions">
+                <V2FileFilterMenu />
+              </div>
+            </Show>
+          }
+        >
+          <div class="v2-storage-overview-actions">
+            <button type="button" onClick={props.onCreate}>
+              <V2Icon name="doc-plus" />
+              <span>{t(msg("Create"))}</span>
+            </button>
+            <button type="button" onClick={props.onUpload}>
+              <V2Icon name="send" />
+              <span>{t(msg("Upload"))}</span>
+            </button>
+          </div>
+        </Show>
+        <Show
+          when={
+            (props.desktop || !!directory.query()) && !props.memoriesSelected
+          }
+        >
+          <div class="v2-files-directory-tools">
+            <div class="v2-files-search">
+              <V2Icon name="search" />
+              <input
+                type="search"
+                aria-label={t(msg("Search files"))}
+                placeholder={t(msg("Search files"))}
+                value={directory.query()}
+                onInput={(event) =>
+                  directory.setQuery(event.currentTarget.value)
+                }
+              />
+              <Show when={directory.query()}>
+                <button
+                  type="button"
+                  aria-label={t(msg("Clear file search"))}
+                  onClick={() => directory.setQuery("")}
+                >
+                  <V2Icon name="close" />
+                </button>
+              </Show>
+            </div>
             <V2FileFilterMenu />
           </div>
         </Show>
@@ -286,26 +348,14 @@ function V2FilesDesktopLanding(props: {
       }}
       aria-label={t(msg("Files workspace"))}
     >
-      <header class="v2-storage-overview-header">
-        <div>
-          <Show when={props.canReturnToTasks}>
-            <FilesReturnToTasksButton onClick={props.onReturnToTasks} />
-          </Show>
-          <h1>{t(msg("Files"))}</h1>
-        </div>
-        <div class="v2-storage-overview-actions">
-          <button type="button" onClick={props.onCreate}>
-            <V2Icon name="doc-plus" />
-            <span>{t(msg("Create"))}</span>
-          </button>
-          <button type="button" onClick={props.onUpload}>
-            <V2Icon name="send" />
-            <span>{t(msg("Upload"))}</span>
-          </button>
-        </div>
-      </header>
+      <Show when={props.canReturnToTasks}>
+        <FilesReturnToTasksButton onClick={props.onReturnToTasks} />
+      </Show>
 
       <V2SelectedFilesTray
+        desktop
+        onCreate={props.onCreate}
+        onUpload={props.onUpload}
         memoriesSelected={props.memoriesSelected}
         memoryGraphOpen={props.memoryGraphOpen}
         onOpenMemoryGraph={props.onOpenMemoryGraph}
@@ -459,7 +509,6 @@ export function V2FilesSidebarDirectory() {
       class="v2-files-sidebar-directory"
       aria-label={t(msg("Files sidebar"))}
     >
-      <span class="v2-files-sidebar-eyebrow">{t(msg("Folders"))}</span>
       <nav class="v2-files-sidebar-list" aria-label={t(msg("File folders"))}>
         <For each={V2_STORAGE_FOLDERS}>
           {(folder) => (
