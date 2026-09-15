@@ -3249,6 +3249,8 @@ async function runRepoMentionFocusStability(page: Page) {
 
   const textarea = page.getByPlaceholder("Message Ditto")
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
+  // A persisted draft from another scenario must not alter this mention.
+  await textarea.fill("")
   await textarea.focus()
   await page.evaluate(() => {
     window.__dittoStabilityProbe!.resetFocusCount()
@@ -3262,6 +3264,17 @@ async function runRepoMentionFocusStability(page: Page) {
   await page.getByText("ditto-app", { exact: true }).waitFor({
     state: "visible",
     timeout: 5_000,
+  })
+  // Task cards mount with the composer even while the repo picker is open.
+  // Refresh their already-read jobs query twice so a warm resource cannot
+  // quietly register the local composer Suspense boundary and detach it later.
+  await page.evaluate(async () => {
+    for (let refresh = 0; refresh < 2; refresh += 1) {
+      await window.__dittoSimulator!.refetchAgentTasks()
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      )
+    }
   })
   // Reproduce the delayed focusout that the old one-frame workaround missed:
   // the picker/query has finished opening before the browser drops focus.
