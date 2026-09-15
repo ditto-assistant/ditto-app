@@ -7,6 +7,7 @@ import {
   onCleanup,
 } from "solid-js"
 import {
+  type ChatSidebarList,
   ChatSidebarListSchema,
   chatSidebarListUrl,
   dedupeSessions,
@@ -115,16 +116,42 @@ export function useV2ProviderScopedThreads(options: {
     }
   })
 
+  const scopeKey = () =>
+    JSON.stringify([
+      activeKgID(),
+      user()?.uid,
+      provider(),
+      router(),
+      debounced().toLowerCase(),
+    ])
+  const [snapshot, setSnapshot] = createSignal<{
+    scope: string
+    pages: ChatSidebarList[]
+  }>({
+    scope: "",
+    pages: [],
+  })
+  // Query status and its resource can settle in separate updates. Keep the
+  // resource read outside render tracking so no page transition or background
+  // response temporarily detaches sidebar focus/scroll chrome via Suspense.
+  createEffect(() => {
+    const scope = scopeKey()
+    const pages = !enabled() || query.isPending ? [] : (query.data?.pages ?? [])
+    setSnapshot({ scope, pages })
+  })
+
   const sessions = createMemo(() => {
     if (!enabled()) return []
     const needle = search().toLowerCase()
     const fallback = (options.fallbackSessions?.() ?? []).filter(
       (session) => !needle || session.title.toLowerCase().includes(needle)
     )
-    // Guard before reading data, including pending/idle during cache re-key.
+    // Scope validation also closes the render-before-effect gap on re-key.
     // Cached pages remain readable after a failed background refresh.
     const pages =
-      query.isPending || isSearchPending() ? [] : (query.data?.pages ?? [])
+      query.isPending || isSearchPending() || snapshot().scope !== scopeKey()
+        ? []
+        : snapshot().pages
     return dedupeSessions([
       ...pages.flatMap((page) => [...page.pinned.items, ...page.items]),
       ...fallback,

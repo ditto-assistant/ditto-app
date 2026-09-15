@@ -127,6 +127,13 @@ describe("useV2AgentScopedThreads", () => {
     const { client, lane } = mount()
     const button = screen.getByRole("button", { name: "Keep focus" })
     button.focus()
+    const removed: Node[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records)
+        for (const node of record.removedNodes)
+          if (node === button || node.contains(button)) removed.push(node)
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
     expect(lane().sessions()).toEqual([])
     expect(lane().isCapped()).toBe(false)
     expect(screen.queryByText("Shell fallback")).toBeNull()
@@ -143,6 +150,8 @@ describe("useV2AgentScopedThreads", () => {
     expect(screen.queryByText("Shell fallback")).toBeNull()
     expect(button.isConnected).toBe(true)
     expect(document.activeElement).toBe(button)
+    expect(removed).toEqual([])
+    observer.disconnect()
   })
 
   it("does not reuse a different graph, account or agent's rows", async () => {

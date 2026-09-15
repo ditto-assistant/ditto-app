@@ -129,6 +129,13 @@ describe("V2 provider scoped threads", () => {
     })
     const input = screen.getByRole("textbox", { name: "Persistent input" })
     input.focus()
+    const removed: Node[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records)
+        for (const node of record.removedNodes)
+          if (node === input || node.contains(input)) removed.push(node)
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
     expect(lane.sessions()).toHaveLength(3)
     expect(screen.queryByTestId("outer-fallback")).toBeNull()
     pending.resolve(
@@ -155,6 +162,8 @@ describe("V2 provider scoped threads", () => {
     expect(lane.sessions().find((row) => row.id === "old-pin")).toBe(loaded)
     expect(document.activeElement).toBe(input)
     expect(screen.queryByTestId("outer-fallback")).toBeNull()
+    expect(removed).toEqual([])
+    observer.disconnect()
   })
 
   it("isolates graph, user, router and debounced search while canceling stale requests", async () => {
