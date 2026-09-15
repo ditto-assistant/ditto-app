@@ -4,22 +4,6 @@ import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
-/** The nearest ancestor that actually scrolls, else the document. */
-function scrollParent(element: HTMLElement): HTMLElement | Document {
-  let node: HTMLElement | null = element.parentElement
-  while (node) {
-    const overflowY = getComputedStyle(node).overflowY
-    if (
-      /(auto|scroll|overlay)/.test(overflowY) &&
-      node.scrollHeight > node.clientHeight
-    ) {
-      return node
-    }
-    node = node.parentElement
-  }
-  return document
-}
-
 /**
  * The bottom of a paged list: loads the next page as the user scrolls to it,
  * and stays operable without scrolling.
@@ -93,13 +77,40 @@ export function InfiniteListSentinel(props: {
 
   // Wait for a real scroll before arming anything. `once` is not enough on its
   // own because the effect re-runs, so the flag is what actually latches.
+  //
+  // Which element scrolls is decided at EVENT time, not at mount: scroll
+  // events do not bubble, but they do run the capture phase through the
+  // document, so one listener sees every container. Resolving the scroller up
+  // front instead — the obvious implementation — is what broke this: Solid
+  // builds a subtree before inserting it, so the sentinel is regularly still
+  // off-document when the effect runs, has no scroll ancestors and no computed
+  // styles, and the resolution settles on `document`. The app shell is fixed
+  // and every surface scrolls an inner container, so `document` never fires a
+  // scroll event at all, and auto-paging then stays armed by nothing for the
+  // life of the sentinel: the phone's chats surface stopped at its first page,
+  // and the desktop rail, whose control is deliberately invisible, had no way
+  // to load older chats at all.
   createEffect(() => {
     const element = sentinel()
     if (!element || scrolled()) return
-    const target = scrollParent(element)
-    const onScroll = () => setScrolled(true)
-    target.addEventListener("scroll", onScroll, { passive: true })
-    onCleanup(() => target.removeEventListener("scroll", onScroll))
+    const onScroll = (event: Event) => {
+      const target = event.target
+      // A scroll somewhere else in the app is not this list being read, so it
+      // must not arm this sentinel — that is the bounded-startup rule above.
+      if (
+        target === document ||
+        (target instanceof Node && target.contains(element))
+      ) {
+        setScrolled(true)
+      }
+    }
+    document.addEventListener("scroll", onScroll, {
+      capture: true,
+      passive: true,
+    })
+    onCleanup(() =>
+      document.removeEventListener("scroll", onScroll, { capture: true })
+    )
   })
 
   createEffect(() => {
