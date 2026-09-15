@@ -1429,15 +1429,15 @@ export default function SendMessage(props: SendMessageProps) {
     status: "connected",
     limit: 100,
   }))
-  // `enabled: mentionActive` keeps this query in status:"pending" /
-  // fetchStatus:"idle" until the user types "@" (isLoading FALSE, .data
-  // undefined). This memo is eager and runs during the composer's setup on
-  // every New Chat mount, so an isLoading-only guard let the idle-pending
-  // `.data` read suspend the app-root <Suspense> and remount the shell. Guard
-  // with isPending. (#1845)
+  // Catalog reads belong in an effect: even a successful Solid Query resource
+  // read in an eager memo can register the composer's Suspense boundary. A
+  // later refresh/re-key would then detach the focused textarea. Keep a reactive
+  // snapshot instead, preserving selected mention identities after the picker
+  // closes and clearing them when the account, graph, or thread changes.
   let retainedMentionScope = ""
   let retainedMentionItems: MentionOption[] = []
-  const mentionItems = createMemo<MentionOption[]>(() => {
+  const [mentionItems, setMentionItems] = createSignal<MentionOption[]>([])
+  createEffect(() => {
     const scope = `${authUser()?.uid ?? ""}\0${activeGraph().kgID}\0${
       activeThreadId() ?? MAIN_SESSION_ID
     }`
@@ -1446,24 +1446,14 @@ export default function SendMessage(props: SendMessageProps) {
         retainedMentionScope = scope
         retainedMentionItems = []
       }
-      return retainedMentionItems
+      setMentionItems(retainedMentionItems)
+      return
     }
 
     const nativeGitHubConnected =
       githubStatus.status === "success" && !!githubStatus.data?.connected
-    // Read THIS query without owning its Solid Query data resource, and
-    // without treating `status` as a witness that `data` is present: they are
-    // separate properties of the result store, so the guard below admits a
-    // successful status with absent data, and `.data.pages` would throw out of
-    // this memo into the app-root boundary. `AppCatalog` reads the same query
-    // from a `createEffect`, which cannot register either. (#2713)
-    //
-    // Scope, so the next reader does not over-trust this: the memo is NOT free
-    // of resource ownership. `mentionFiles.data.pages` further down and
-    // `githubRepos.data` above are still tracked `.data` reads, and
-    // `mentionFiles` sets no `placeholderData`, so it registers this boundary
-    // on the first mention-open and can still throw the same shape. Those are
-    // #2716's to fix; only the composio read is hardened here.
+    // Status and data are separate store properties; a successful status can
+    // briefly coexist with absent data. Preserve the safe empty catalog slice.
     const connectedApps =
       composioApps.status !== "success"
         ? []
@@ -1584,7 +1574,7 @@ export default function SendMessage(props: SendMessageProps) {
     const files: MentionOption[] =
       mentionFiles.status !== "success" || pendingAgentThread()
         ? []
-        : mentionFiles.data.map((file) => {
+        : (mentionFiles.data ?? []).map((file) => {
             const token = artifactMentionToken(file.path, file.id)
             return {
               key: `artifact:${file.id}`,
@@ -1599,7 +1589,7 @@ export default function SendMessage(props: SendMessageProps) {
           })
     retainedMentionScope = scope
     retainedMentionItems = [...files, ...apps, ...servers, ...repos]
-    return retainedMentionItems
+    setMentionItems(retainedMentionItems)
   })
 
   const mentionFiltered = createMemo(() => {

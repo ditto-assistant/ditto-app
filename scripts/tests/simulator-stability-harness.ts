@@ -481,6 +481,17 @@ async function installStabilityProbe(page: Page) {
             composerRemovals += 1
             composerRemovalEvents.push({
               href: location.href,
+              queryStates: window.__dittoSimulator
+                ?.queryStates?.()
+                .filter((query) => query.observerCount > 0),
+              mutationTarget:
+                mutation.target instanceof Element
+                  ? {
+                      tag: mutation.target.tagName,
+                      id: mutation.target.id,
+                      className: mutation.target.className,
+                    }
+                  : null,
               removedNode:
                 node.nodeType === Node.ELEMENT_NODE
                   ? {
@@ -498,10 +509,13 @@ async function installStabilityProbe(page: Page) {
                     }
                   : null,
               composerShellClass:
+                document.querySelector(".v2-primary-compose-shell")
+                  ?.className ??
                 document.querySelector(".home-compose-shell")?.className ??
                 document.querySelector(".chat-compose-boundary")?.className ??
                 null,
               composerShellHtml: (
+                document.querySelector(".v2-primary-compose-shell") ??
                 document.querySelector(".home-compose-shell") ??
                 document.querySelector(".chat-compose-boundary")
               )?.innerHTML.slice(0, 240),
@@ -3856,21 +3870,42 @@ async function runV2ConnectorMediaSendStaysPinned(page: Page) {
 }
 
 /**
- * Opens the fixture Telegram thread, from wherever the shared page happens to
- * be. Scenarios run in sequence against ONE page, so a scenario that assumes a
- * fresh shell passes alone and fails in the suite — clicking the connector
- * folder again would collapse the folder a previous scenario left open.
+ * Opens the fixture Telegram thread through the current sidebar contract.
+ * Desktop exposes its conversations in the contact detail panel; mobile opens
+ * the contact's main chat and puts the conversation list in the header sheet.
+ * Reuse an already open connector composer across the related scenarios.
  */
 async function openSimulatorConnectorThread(page: Page) {
   await dismissBlockingOverlays(page)
   const composer = page.locator("[data-testid=v2-connector-composer] textarea")
   if (await composer.isVisible().catch(() => false)) return
-  const thread = page.getByText("Aurora Launch Crew", { exact: false }).first()
+  const thread = page
+    .locator(".v2-chat-contact-detail")
+    .getByRole("button", { name: /^Aurora Launch Crew,/ })
+  const mobile = await page
+    .locator('.v2-shell-header[data-device="mobile"]')
+    .count()
+  const sheet = page.getByRole("dialog", {
+    name: "Contact details",
+    exact: true,
+  })
+  // A forced composer remount can leave the desktop detail panel selected.
+  // Reuse that panel instead of looking for the directory it replaced.
   if (!(await thread.isVisible().catch(() => false))) {
-    await page.getByText("Telegram", { exact: false }).first().click()
-    await thread.waitFor({ state: "visible", timeout: 30_000 })
+    await page
+      .getByRole("button", { name: "Open Telegram", exact: true })
+      .click()
+    if (mobile) {
+      await page
+        .getByRole("button", { name: "Open Telegram details", exact: true })
+        .click()
+      await sheet.waitFor({ state: "visible", timeout: 30_000 })
+    }
   }
   await thread.click()
+  if (mobile) {
+    await sheet.waitFor({ state: "detached", timeout: 30_000 })
+  }
   await composer.waitFor({ state: "visible", timeout: 30_000 })
 }
 
