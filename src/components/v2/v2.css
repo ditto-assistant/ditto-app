@@ -19995,3 +19995,420 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     box-shadow: var(--v2-focus-ring) !important;
   }
 }
+
+/* Quick search shares the V2 drawer material and field geometry. */
+.v2-quick-search .v2-quick-search-backdrop {
+  background: rgb(0 0 0 / 0.18);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.v2-quick-search:not(.is-surface) .v2-quick-search-panel {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  display: flex;
+  width: min(560px, calc(100% - 32px));
+  max-height: min(680px, calc(100dvh - 88px));
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--v2-floating-menu-line, var(--v2-line));
+  border-radius: 20px;
+  padding: 12px;
+  background: var(--v2-floating-menu-surface, var(--v2-surface));
+  color: var(--v2-ink);
+  box-shadow: var(--v2-floating-menu-shadow);
+  isolation: isolate;
+  transform: translateX(-50%);
+  animation: v2-quick-search-open var(--v2-motion-fast) var(--v2-ease-out-quart)
+    both;
+}
+
+.v2-quick-search .v2-quick-search-header {
+  display: grid;
+  min-width: 0;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.v2-quick-search.is-surface .v2-quick-search-header {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.v2-quick-search .v2-search-field.v2-quick-search-field {
+  min-width: 0;
+  min-height: 48px;
+  grid-template-columns: 20px minmax(0, 1fr);
+  grid-auto-columns: 16px;
+  gap: 10px;
+  margin: 0;
+  border: 1px solid transparent;
+  border-radius: var(--v2-radius-pill, 999px);
+  padding: 0 14px;
+  background: var(--v2-raised);
+  color: var(--v2-muted);
+  box-shadow: none;
+}
+
+.v2-quick-search .v2-quick-search-field:focus-within {
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-quick-search .v2-quick-search-field > :is(.v2-icon, svg) {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.v2-quick-search .v2-quick-search-field > svg:last-child {
+  grid-column: 3;
+  width: 16px;
+  height: 16px;
+}
+
+.v2-quick-search .v2-quick-search-field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--v2-ink);
+  outline: 0;
+  box-shadow: none !important;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.v2-quick-search .v2-quick-search-field input::placeholder {
+  color: var(--v2-muted);
+  opacity: 1;
+}
+
+.v2-quick-search .v2-quick-search-close {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  padding: 0;
+  color: var(--v2-muted);
+}
+
+.v2-quick-search .v2-quick-search-close:is(:hover, :focus-visible) {
+  color: var(--v2-ink);
+}
+
+.v2-quick-search .v2-quick-search-close:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring) !important;
+}
+
+.v2-quick-search .v2-quick-search-results {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--v2-line) transparent;
+  scrollbar-width: thin;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.v2-quick-search:not(.is-surface) .v2-quick-search-results {
+  max-height: none;
+}
+
+.v2-quick-search:not(.is-surface) .v2-quick-search-results:not(.has-content) {
+  display: none;
+}
+
+.v2-quick-search:not(.is-surface) .v2-quick-search-results.has-content {
+  margin-top: 12px;
+  border-top: 1px solid var(--v2-line);
+  padding-top: 4px;
+}
+
+.v2-quick-search .v2-quick-search-result {
+  min-height: 44px;
+  gap: 10px;
+  border: 0;
+  border-radius: 12px;
+  padding: 10px;
+  background: transparent;
+  color: var(--v2-ink);
+  box-shadow: none;
+  font-size: 14px;
+  line-height: 1.4;
+  transition:
+    background-color 120ms var(--v2-ease-out-quart),
+    color 120ms var(--v2-ease-out-quart);
+}
+
+.v2-quick-search .v2-quick-search-result:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-quick-search .v2-quick-search-result.is-highlighted {
+  background: var(--v2-control-selected, var(--v2-raised));
+  color: var(--v2-control-selected-ink, var(--v2-ink));
+}
+
+.v2-quick-search
+  .v2-quick-search-result.is-highlighted
+  :is(.text-foreground, .text-muted-foreground) {
+  color: inherit;
+}
+
+.v2-quick-search .v2-quick-search-result:focus-visible {
+  outline: 0;
+  box-shadow: inset 0 0 0 2px var(--v2-ink);
+}
+
+.v2-quick-search .v2-quick-search-result-icon {
+  display: grid;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.v2-quick-search .v2-quick-search-result-icon > :is(.v2-icon, svg) {
+  width: 20px;
+  height: 20px;
+}
+
+.v2-quick-search .v2-quick-search-result-detail {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.v2-quick-search .v2-quick-search-section {
+  margin-bottom: 8px;
+  color: var(--v2-muted);
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+}
+
+.v2-quick-search .v2-quick-search-subsection {
+  color: var(--v2-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: 0.04em;
+}
+
+@keyframes v2-quick-search-open {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 1023px) {
+  .v2-quick-search:not(.is-surface) .v2-quick-search-panel {
+    top: 0;
+    left: 0;
+    width: 100%;
+    max-height: calc(100dvh - env(safe-area-inset-bottom, 0px) - 12px);
+    border-width: 0 0 1px;
+    border-radius: 0 0 20px 20px;
+    padding-top: calc(12px + env(safe-area-inset-top, 0px));
+    padding-right: max(12px, env(safe-area-inset-right, 0px));
+    padding-left: max(12px, env(safe-area-inset-left, 0px));
+    transform: none;
+  }
+
+  .v2-quick-search .v2-quick-search-field input {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-quick-search:not(.is-surface) .v2-quick-search-panel {
+    animation: none;
+  }
+}
+
+/* Desktop search occupies the existing header; its results do not enter the
+   shell grid, so typing never moves the page or changes the header height. */
+@media (min-width: 1024px) {
+  .v2-shell-header[data-device="desktop"] > .v2-header-search-trigger {
+    grid-column: 1;
+    grid-row: 1;
+    display: grid;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    align-self: center;
+    justify-self: start;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    padding: 0;
+    background: transparent;
+    color: var(--v2-ink);
+    cursor: pointer;
+  }
+
+  .v2-header-search-trigger > :is(.v2-icon, svg) {
+    width: 24px;
+    height: 24px;
+  }
+
+  .v2-shell-header[data-device="desktop"]
+    > .v2-header-search-trigger:focus-visible {
+    outline: 0;
+    box-shadow: var(--v2-focus-ring);
+  }
+
+  .v2-shell-header[data-device="desktop"] > h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    padding: 0;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .v2-shell-header[data-device="desktop"].is-search-open {
+    overflow: visible;
+    transition: none;
+  }
+
+  .v2-shell-header[data-device="desktop"].is-search-open
+    > :not(.v2-quick-search.is-header) {
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  .v2-shell-header[data-device="desktop"] > .v2-quick-search.is-header {
+    position: absolute;
+    z-index: 4;
+    inset: -1px;
+    min-width: 0;
+    border-radius: inherit;
+    color: var(--v2-ink);
+  }
+
+  .v2-shell-header[data-device="desktop"]
+    > .v2-quick-search.is-header
+    .v2-quick-search-panel {
+    position: static;
+    display: block;
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    overflow: visible;
+    border: 0;
+    border-radius: inherit;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+    isolation: auto;
+    transform: none;
+    animation: none;
+  }
+
+  .v2-quick-search.is-header .v2-quick-search-header {
+    width: 100%;
+    height: 64px;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    padding: 6px 13px;
+  }
+
+  .v2-quick-search.is-header .v2-search-field.v2-quick-search-field {
+    height: 100%;
+    min-height: 44px;
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 8px;
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    background: transparent;
+    color: var(--v2-ink);
+    box-shadow: none;
+  }
+
+  .v2-quick-search.is-header .v2-quick-search-field:focus-within {
+    box-shadow: none;
+  }
+
+  .v2-quick-search.is-header .v2-quick-search-field > :first-child {
+    width: 24px;
+    height: 24px;
+    justify-self: center;
+  }
+
+  .v2-quick-search.is-header .v2-quick-search-close {
+    color: var(--v2-ink);
+  }
+
+  .v2-shell-header[data-device="desktop"]
+    .v2-quick-search.is-header
+    .v2-quick-search-results.has-content {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    left: 0;
+    max-height: min(680px, calc(100dvh - 150px));
+    margin: 0;
+    border: 1px solid var(--v2-floating-menu-line, var(--v2-line));
+    border-top: 0;
+    border-radius: 0 0 28px 28px;
+    padding: 8px 12px 12px;
+    background: var(--v2-floating-menu-surface, var(--v2-surface));
+    color: var(--v2-ink);
+    box-shadow: var(--v2-floating-menu-shadow);
+  }
+
+  .v2-shell-header[data-device="desktop"].is-search-open:has(
+      .v2-quick-search-results.has-content
+    ) {
+    border-bottom-color: transparent;
+    border-radius: 28px 28px 0 0;
+  }
+
+  /* The coral header keeps its action ink. Attached results restore the same
+     dark content roles as the existing Memory drawer beneath that header. */
+  html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
+    .v2-quick-search.is-header
+    .v2-quick-search-results {
+    --v2-surface: var(--ditto-surface);
+    --v2-raised: var(--ditto-raised);
+    --v2-ink: var(--ditto-ink);
+    --v2-muted: var(--ditto-muted);
+    --v2-line: var(--ditto-rule);
+    --v2-control-hover: color-mix(
+      in oklch,
+      var(--ditto-raised) 72%,
+      transparent
+    );
+    --v2-control-selected: var(--ditto-rule);
+    --v2-control-selected-ink: var(--ditto-ink);
+    --v2-floating-menu-surface: var(--ditto-surface);
+    --v2-floating-menu-line: var(--ditto-rule);
+    --foreground: var(--ditto-ink);
+    --muted-foreground: var(--ditto-muted);
+    --border: var(--ditto-rule);
+  }
+}
