@@ -6,6 +6,7 @@ import {
   enrolGraphEncryption,
   type GraphEncryption,
   GraphEncryptionSchema,
+  hideGraphSearchData,
   setGraphEmbeddingEncryption,
   setGraphSubjectTextEncryption,
   unsealGraphEncryption,
@@ -97,6 +98,14 @@ export function useSealEmbeddings() {
   return useEncryptionMutation(
     (vars: { kgID: string }) => setGraphEmbeddingEncryption(vars.kgID),
     () => t(msg("Embeddings are encrypted for this graph"))
+  )
+}
+
+export function useHideSearchData() {
+  const t = useT()
+  return useEncryptionMutation(
+    (vars: { kgID: string }) => hideGraphSearchData(vars.kgID),
+    () => t(msg("Search privacy update started. Check its status below."))
   )
 }
 

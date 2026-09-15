@@ -161,6 +161,30 @@ export function setGraphEmbeddingEncryption(
   )
 }
 
+/** A retry resumes only the unfinished part; never assume both writes succeeded. */
+export async function hideGraphSearchData(
+  kgID: string
+): Promise<Result<GraphEncryption>> {
+  let result = await fetchDittoAPI(encryptionPath(kgID), GraphEncryptionSchema)
+  if (result.err) return result
+  if (!result.ok.canManage)
+    return { err: new Error("Search privacy is not available") }
+  if (
+    result.ok.embeddingMode !== "encrypted" &&
+    result.ok.memoryCount > result.ok.exhaustiveRescoreCap
+  ) {
+    return { err: new Error("Search privacy size limit exceeded") }
+  }
+  if (result.ok.subjectTextMode !== "encrypted") {
+    result = await setGraphSubjectTextEncryption(kgID)
+    if (result.err) return result
+  }
+  if (result.ok.embeddingMode !== "encrypted") {
+    result = await setGraphEmbeddingEncryption(kgID)
+  }
+  return result
+}
+
 /**
  * Move a sealed graph back to the standard tier.
  *

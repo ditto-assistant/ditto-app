@@ -41,7 +41,7 @@ vi.mock("@/hooks/useMemoryEncryption", () => ({
     refetch: vi.fn(),
   }),
   useEnrolGraphEncryption: () => ({ mutate: mocks.enrol, isPending: false }),
-  useSealSubjectText: () => ({
+  useHideSearchData: () => ({
     mutate: mocks.sealSubjects,
     get isPending() {
       return mocks.pending
@@ -328,7 +328,7 @@ describe("GraphEncryptionPanel — one-way controls", () => {
 
     expect(
       screen.getAllByText(/This can't be turned off from the app/i)
-    ).toHaveLength(2)
+    ).toHaveLength(1)
   })
 
   it("confirms before encrypting concept names", () => {
@@ -336,10 +336,10 @@ describe("GraphEncryptionPanel — one-way controls", () => {
     renderPanel()
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Encrypt concept names" })
+      screen.getByRole("button", { name: "Hide search data too" })
     )
     expect(mocks.sealSubjects).not.toHaveBeenCalled()
-    expect(lastConfirm().title).toMatch(/Encrypt concept names/)
+    expect(lastConfirm().title).toMatch(/Hide search data too/)
     expect(confirmText()).toMatch(/can't be turned off from the app/)
 
     lastConfirm().onConfirm?.()
@@ -350,14 +350,16 @@ describe("GraphEncryptionPanel — one-way controls", () => {
     setServerState(graph({ memoryCount: 4321 }))
     renderPanel()
 
-    fireEvent.click(screen.getByRole("button", { name: "Encrypt embeddings" }))
-    expect(mocks.sealEmbeddings).not.toHaveBeenCalled()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Hide search data too" })
+    )
+    expect(mocks.sealSubjects).not.toHaveBeenCalled()
     expect(confirmText()).toMatch(/10,000/)
     expect(confirmText()).toMatch(/4,321/)
     expect(confirmText()).toMatch(/can't be turned off from the app/)
 
     lastConfirm().onConfirm?.()
-    expect(mocks.sealEmbeddings).toHaveBeenCalledWith({ kgID: KG })
+    expect(mocks.sealSubjects).toHaveBeenCalledWith({ kgID: KG })
   })
 
   // Above the cap this is not a slower search but no search by meaning at
@@ -366,10 +368,10 @@ describe("GraphEncryptionPanel — one-way controls", () => {
     setServerState(graph({ memoryCount: 20000 }))
     renderPanel()
 
-    const button = screen.getByRole("button", { name: "Encrypt embeddings" })
+    const button = screen.getByRole("button", { name: "Hide search data too" })
     expect(button.hasAttribute("disabled")).toBe(true)
 
-    const reason = screen.getByText(/that encrypted embeddings can search/i)
+    const reason = screen.getByText(/that extra-private search supports/i)
     expect(reason.textContent).toMatch(/20,000/)
     expect(reason.textContent).toMatch(/10,000/)
     const reasonEl = reason.closest("p")
@@ -384,11 +386,9 @@ describe("GraphEncryptionPanel — one-way controls", () => {
     setServerState(graph({ memoryCount: 10000 }))
     renderPanel()
 
-    const button = screen.getByRole("button", { name: "Encrypt embeddings" })
+    const button = screen.getByRole("button", { name: "Hide search data too" })
     expect(button.hasAttribute("disabled")).toBe(false)
-    expect(
-      screen.queryByText(/that encrypted embeddings can search/i)
-    ).toBeNull()
+    expect(screen.queryByText(/that extra-private search supports/i)).toBeNull()
   })
 
   it("keeps the button's name while working and marks it busy", () => {
@@ -396,7 +396,7 @@ describe("GraphEncryptionPanel — one-way controls", () => {
     setServerState(graph())
     renderPanel()
 
-    const button = screen.getByRole("button", { name: "Encrypt concept names" })
+    const button = screen.getByRole("button", { name: "Hide search data too" })
     expect(button.getAttribute("aria-busy")).toBe("true")
   })
 
@@ -486,16 +486,12 @@ describe("GraphEncryptionPanel — status", () => {
       renderPanel()
       expect(rowValue("Concept names")).toBe(label)
       expect(rowValue("Embeddings")).toBe(label)
-      for (const title of ["Encrypt concept names", "Encrypt embeddings"]) {
+      for (const title of ["Search privacy"]) {
         const card = screen
           .getByRole("heading", { name: title })
           .closest("section")
         expect(card?.textContent).toContain(
-          state === "done"
-            ? title === "Encrypt concept names"
-              ? "Concept names are encrypted"
-              : "Embeddings are encrypted"
-            : label
+          state === "done" ? "Extra privacy is on" : label
         )
         if (state !== "done") {
           expect(card?.textContent).not.toContain("are encrypted")
