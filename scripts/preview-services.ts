@@ -104,14 +104,30 @@ export function verifyUnifiedLink(
     app_url?: string
     services?: Record<string, ServiceArtifact>
     service_urls?: Record<string, string>
+    secondary_app?: { pr: number; url: string; sha: string }
   } | null
   const canonical = (service: string) =>
     `https://pr-${pr}-${service}.heyditto.ai`
+  // A paired preview keeps the primary canonical route but uses APP_BASE_URL
+  // for its one exact companion origin. Validate both instead of rejecting a
+  // healthy primary rebuild after a companion has been attached.
+  const secondary = manifest?.secondary_app
+  const validAppURL = secondary
+    ? Number.isInteger(secondary.pr) &&
+      secondary.pr > 0 &&
+      secondary.pr < 100000000 &&
+      secondary.pr !== pr &&
+      /^[a-f0-9]{40}$/.test(secondary.sha) &&
+      /^https:\/\/ditto-app-dev--[a-z0-9-]+\.web\.app\/?$/.test(
+        secondary.url
+      ) &&
+      manifest?.app_url === secondary.url
+    : manifest?.app_url === canonical("app")
   if (
     !manifest ||
     manifest.status !== "ready" ||
     manifest.api_url !== canonical("api") ||
-    manifest.app_url !== canonical("app") ||
+    !validAppURL ||
     !manifest.services ||
     !manifest.service_urls ||
     Object.keys(manifest.services).sort().join(",") !==
