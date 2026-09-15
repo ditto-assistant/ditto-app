@@ -1903,6 +1903,84 @@ describe("V2ConnectorChatSurface draft durability", () => {
       )
     }
   })
+
+  it("never banners the attachment the user just staged (2026-09-15 report)", async () => {
+    // The draft store mirrors the live composer, so staging a file echoes
+    // back through hydration with an updatedAt-bumped record. Re-listing that
+    // echo claimed "your unsent message was restored" about a file sitting in
+    // the tray — the live report this test pins.
+    const open = session()
+    render(() => <V2ConnectorChatSurface session={open} />)
+    type("miners showing love")
+    const input =
+      document.querySelector<HTMLInputElement>('input[type="file"]')!
+    const file = new File(["x"], "pasted-20260915T193455.png", {
+      type: "image/png",
+    })
+    Object.defineProperty(input, "files", { value: [file] })
+    fireEvent.change(input)
+    await waitFor(() =>
+      expect(screen.queryByTestId("composer-attachments")).toBeTruthy()
+    )
+    // The echo of the save lands in the same flush; assert after it.
+    await Promise.resolve()
+    expect(screen.queryByTestId("composer-restored-attachments")).toBeNull()
+    // Dismissing has nothing to dismiss, and sending proceeds normally.
+    submitViaEnter()
+    expect(mocks.threadSend).toHaveBeenCalledTimes(1)
+  })
+
+  it("clears the re-attach banner when the send confirms (2026-09-15 report)", async () => {
+    // A restored draft's banner outlived a successful send: onSendSuccess
+    // cleared the text and the tray but not the note, so a delivered message
+    // still read as an unsent one.
+    const open = session()
+    const first = render(() => <V2ConnectorChatSurface session={open} />)
+    type("miners showing love")
+    const input =
+      first.container.querySelector<HTMLInputElement>('input[type="file"]')!
+    const file = new File(["x"], "pasted-20260915T193629.png", {
+      type: "image/png",
+    })
+    Object.defineProperty(input, "files", { value: [file] })
+    fireEvent.change(input)
+    await waitFor(() =>
+      expect(screen.queryByTestId("composer-attachments")).toBeTruthy()
+    )
+    first.unmount()
+
+    render(() => <V2ConnectorChatSurface session={open} />)
+    await waitFor(() => expect(field().value).toBe("miners showing love"))
+    // Reload: the bytes are genuinely gone, so the banner is correct here.
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("composer-restored-attachments").textContent
+      ).toContain("pasted-20260915T193629.png")
+    )
+    // Re-attach and send: the banner must go when the send confirms, not
+    // linger until someone dismisses it by hand.
+    const reattached =
+      document.querySelector<HTMLInputElement>('input[type="file"]')!
+    const copy = new File(["x"], "pasted-20260915T193629.png", {
+      type: "image/png",
+    })
+    Object.defineProperty(reattached, "files", { value: [copy] })
+    fireEvent.change(reattached)
+    await waitFor(() =>
+      expect(screen.queryByTestId("composer-restored-attachments")).toBeNull()
+    )
+    type("miners showing love")
+    submitViaEnter()
+    const [text, options] = mocks.threadSend.mock.calls[0]
+    mocks.threadOnSendSuccess?.({
+      ...options,
+      text,
+      sessionID: open.id,
+      actionId: "sent-restore-1",
+    })
+    expect(screen.queryByTestId("composer-restored-attachments")).toBeNull()
+    expect(field().value).toBe("")
+  })
 })
 
 /**
