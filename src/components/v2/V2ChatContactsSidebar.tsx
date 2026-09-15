@@ -1,6 +1,7 @@
 import {
   createEffect,
   createMemo,
+  createResource,
   createSignal,
   For,
   type JSX,
@@ -20,6 +21,7 @@ import {
   X,
 } from "lucide-solid"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { fetchConnectorAvatar } from "@/api/connectors"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { ConnectionListSchema } from "@/api/connectors"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -1049,6 +1051,33 @@ function ScopedChatsPanel(props: {
   )
 }
 
+/**
+ * One conversation's peer photo. Owner-scoped route, so the URL embeds the
+ * signed-in user's id; no cached photo (404) falls back to the caller's
+ * generic mark.
+ */
+function ConnectorChatAvatar(props: { threadId: string }) {
+  const [avatarUrl] = createResource(
+    () => props.threadId,
+    async (tid: string) => {
+      const result = await fetchConnectorAvatar(
+        (uid) => `/api/v5/users/${uid}/connectors/telegram/avatars/${tid}`
+      )
+      if (result.err) return null
+      return URL.createObjectURL(result.ok)
+    }
+  )
+  return (
+    <img
+      src={avatarUrl() ?? undefined}
+      alt=""
+      width={17}
+      height={17}
+      style={{ "border-radius": "50%", "object-fit": "cover" }}
+    />
+  )
+}
+
 function ConversationList(props: {
   conversations: V2ChatContactConversation[]
   activeThreadId: string | null
@@ -1073,7 +1102,12 @@ function ConversationList(props: {
             }}
             onClick={() => props.onOpen(conversation.id)}
           >
-            <MessageCircle size={17} />
+            <Show
+              when={conversation.threadId?.match(/^(user|chat|channel):/)}
+              fallback={<MessageCircle size={17} />}
+            >
+              <ConnectorChatAvatar threadId={conversation.threadId!} />
+            </Show>
             <span>
               <strong>{conversation.title}</strong>
               <StreamingSubtitle

@@ -29,6 +29,12 @@ export type V2ChatContactKind = "ditto" | "agent" | "app" | "router" | "agents"
 export interface V2ChatContactConversation {
   id: string | null
   title: string
+  /**
+   * The connector-side peer ref (`user:<id>` / `chat:<id>` / `channel:<id>`)
+   * for external threads that carry one — the key the avatar route needs to
+   * render the conversation's actual photo in the sidebar row.
+   */
+  threadId?: string
   /** Leads the row's second line ("Claude Code · Active Sep 5"). */
   detail?: string
   status: string
@@ -116,6 +122,7 @@ const toConversation = (
   title: session.title || "Untitled chat",
   status: session.status,
   updatedAt: activityAt?.(session.id) || session.updatedAt,
+  threadId: session.metadata?.threadId,
 })
 
 const connectionForSession = (
