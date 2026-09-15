@@ -1,5 +1,12 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createSignal, Match, onMount, Switch } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  Match,
+  onMount,
+  Switch,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import ChatFeed, { type LoadOlderMessagesControl } from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
@@ -7,6 +14,7 @@ import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import FreeUsernamePrompt from "@/components/FreeUsernamePrompt"
 import CameraModal from "@/components/modals/CameraModal"
 import OnboardingConsentDialog from "@/components/OnboardingConsentDialog"
+import RemoteControlComposer from "@/components/RemoteControlComposer"
 import SendMessage from "@/components/SendMessage"
 import { Eye } from "@/components/v2/V2AppIcons"
 import { V2FilesDirectoryProvider } from "@/components/v2/V2FilesDirectory"
@@ -19,7 +27,12 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
+import {
+  isRemoteControlled,
+  useSessionControl,
+} from "@/hooks/useSessionControl"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useThreads } from "@/hooks/useThreads"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import {
@@ -53,6 +66,24 @@ export default function HomeScreen() {
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)
+  // Remote Control: a Router session thread whose harness runs on a linked
+  // device or in Ditto Code takes turns from the thread input instead of chat.
+  const { activeThreadId, sessions } = useThreads()
+  const activeSession = createMemo(() =>
+    sessions().find((s) => s.id === activeThreadId())
+  )
+  const isRouterSession = createMemo(() => {
+    const meta = activeSession()?.metadata
+    return Boolean(
+      meta?.inference?.session || meta?.kind === "inference_endpoint"
+    )
+  })
+  // `control()` is a query-cache projection: this component sits under the
+  // app-root Suspense, so it must never read the placement resource directly.
+  const sessionControl = useSessionControl(activeThreadId, isRouterSession)
+  const remoteControlled = createMemo(
+    () => isRouterSession() && isRemoteControlled(sessionControl.control())
+  )
   const [isCapturingNativeCamera, setIsCapturingNativeCamera] =
     createSignal(false)
   const [scrollToBottomControl, setScrollToBottomControl] =
@@ -278,6 +309,21 @@ export default function HomeScreen() {
                           </T>
                         </span>
                       </div>
+                    </Match>
+                    <Match
+                      when={
+                        activeGraph().canWrite &&
+                        remoteControlled() &&
+                        sessionControl.control()
+                      }
+                    >
+                      {(control) => (
+                        <RemoteControlComposer
+                          threadId={activeThreadId() ?? ""}
+                          session={activeSession()}
+                          control={control()}
+                        />
+                      )}
                     </Match>
                     <Match when={activeGraph().canWrite}>
                       <div

@@ -65,6 +65,13 @@ export function InfiniteListSentinel(props: {
   /** How early to start the next page, in px of scroll distance. */
   rootMargin?: string
   class?: string
+  /**
+   * Keep the button operable but out of sight. Used where the visible button
+   * would read as chrome the design does not want (the V2 chats directory
+   * loads older pages on scroll) — the control stays focusable and clickable
+   * so keyboard, screen-reader, and too-short-to-scroll users can still page.
+   */
+  quiet?: boolean
 }) {
   const t = useT()
   const [autoPages, setAutoPages] = createSignal(0)
@@ -123,7 +130,11 @@ export function InfiniteListSentinel(props: {
     <Show when={props.hasMore() || props.isFetching() || failed()}>
       <div
         ref={setSentinel}
-        class={cn("flex flex-col items-center gap-1 px-3 py-2", props.class)}
+        class={cn(
+          "flex flex-col items-center gap-1 px-3 py-2",
+          props.quiet && "sr-only",
+          props.class
+        )}
         data-infinite-sentinel={props.label}
         data-auto-armed={scrolled() && !autoExhausted() ? "true" : undefined}
         data-auto-exhausted={autoExhausted() ? "true" : undefined}

@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest"
+import backroomRoster from "../../scripts/preview-test-accounts.backroom.json"
+import defaultRoster from "../../scripts/preview-test-accounts.json"
 import {
   fetchServerRoster,
+  loadRoster,
   normalizeServerRoster,
   renderComment,
   ROSTER_PATH,
+  rosterCleanupUIDs,
 } from "../../scripts/preview-test-accounts"
 
 const served = {
@@ -105,6 +109,78 @@ describe("fetchServerRoster", () => {
       throw new Error("ECONNREFUSED")
     }
     expect(await fetchServerRoster("https://x", down)).toBeNull()
+  })
+})
+
+describe("loadRoster and cleanup uids", () => {
+  const secret = "unit-test-secret-that-is-long-enough"
+  // A Backroom-managed roster the checked-in file does not describe: staff can
+  // add or rename a handle at any time.
+  const servedOnly = {
+    accounts: [{ handle: "legend", planTier: 4, memories: [] }],
+  }
+  const serve = async (body: unknown) => new Response(JSON.stringify(body))
+  const lookup = (over: Record<string, unknown> = {}) => ({
+    scope: "be2548",
+    apiURL: "https://be-2548-api.heyditto.ai",
+    defaultRoster: () => defaultRoster,
+    fetchImpl: () => serve(servedOnly),
+    ...over,
+  })
+
+  it("prefers the served roster, then a PR-body override, then the file", async () => {
+    const served = await loadRoster(lookup())
+    expect(served.source).toBe("backroom")
+    expect(served.roster.accounts.map((a) => a.handle)).toEqual(["legend"])
+    const override = await loadRoster(
+      lookup({
+        prBody: '<!-- preview-accounts {"accounts":[{"handle":"qa"}]} -->',
+      })
+    )
+    expect(override.source).toBe("pr-body")
+    expect(override.roster.accounts.map((a) => a.handle)).toEqual(["qa"])
+    const down = await loadRoster(
+      lookup({
+        fetchImpl: async () => new Response("", { status: 404 }),
+      })
+    )
+    expect(down.source).toBe("repo")
+  })
+
+  it("skips the served roster for Backroom lanes and an empty API URL", async () => {
+    const backroom = await loadRoster(
+      lookup({ scope: "br147", defaultRoster: () => backroomRoster })
+    )
+    expect(backroom.source).toBe("repo")
+    expect(backroom.roster.accounts.some((a) => a.backroomRole)).toBe(true)
+    expect((await loadRoster(lookup({ apiURL: "" }))).source).toBe("repo")
+  })
+
+  // Teardown has to look for the accounts minting actually created: on a
+  // backend-only lane the sticky comment lives on the backend PR, which the
+  // destroy step often has no token for, so these uids are all cleanup gets.
+  it("derives the uids of the roster the mint would have used", async () => {
+    const cleanup = await rosterCleanupUIDs(lookup(), secret)
+    expect(cleanup.source).toBe("backroom")
+    expect(cleanup.uids).toEqual(["preview-be2548-legend"])
+  })
+
+  it("reports an unresolvable roster instead of throwing", async () => {
+    const cleanup = await rosterCleanupUIDs(
+      lookup({ prBody: "<!-- preview-accounts {oops -->" }),
+      secret
+    )
+    expect(cleanup.uids).toEqual([])
+    expect(cleanup.error).toMatch(/not valid JSON/)
+  })
+
+  it("mints and sweeps nothing for <!-- preview-accounts none -->", async () => {
+    const cleanup = await rosterCleanupUIDs(
+      lookup({ prBody: "<!-- preview-accounts none -->" }),
+      secret
+    )
+    expect(cleanup.uids).toEqual([])
+    expect(cleanup.error).toBeUndefined()
   })
 })
 

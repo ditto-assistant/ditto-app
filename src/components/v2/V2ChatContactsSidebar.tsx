@@ -688,6 +688,7 @@ export default function V2ChatContactsSidebar(props: {
                 isFetching={() => serverThreadSearch.isFetching()}
                 fetchNext={() => void serverThreadSearch.fetchNextPage()}
                 label="search results"
+                quiet
               />
             </Show>
             <Show when={!isSearching()}>
@@ -695,13 +696,16 @@ export default function V2ChatContactsSidebar(props: {
                   Both controls stay reachable, but only recent AUTO-loads
                   while it has pages: two armed sentinels would both fire on
                   the same scroll to the bottom. maxAutoPages={0} leaves the
-                  pinned button working, just never self-arming. */}
+                  pinned button working, just never self-arming. The top-level
+                  directory loads older pages on scroll, so the buttons stay
+                  operable but out of sight (quiet). */}
               <InfiniteListSentinel
                 class="v2-chat-contacts__sentinel"
                 hasMore={hasNextPage}
                 isFetching={isFetchingNextPage}
                 fetchNext={() => void loadOlder("recent")}
                 label="chats"
+                quiet
               />
               <InfiniteListSentinel
                 class="v2-chat-contacts__sentinel"
@@ -710,6 +714,7 @@ export default function V2ChatContactsSidebar(props: {
                 fetchNext={() => void loadOlder("pinned")}
                 label="pinned chats"
                 maxAutoPages={hasNextPage() ? 0 : 5}
+                quiet
               />
             </Show>
             <p class="sr-only" role="status" aria-live="polite">

@@ -4277,6 +4277,260 @@ button.v2-search-result {
   font-weight: 600;
 }
 
+/* An ungrouped run of fields must lay out exactly as it did before groups
+   existed, so its wrapper contributes no box of its own. */
+.v2-gen-ui-fieldset {
+  display: contents;
+}
+
+/* A labelled group: related questions read as one thing to answer rather than
+   as four unrelated boxes in a column. */
+.v2-gen-ui-fieldgroup {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: 12px;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  margin: 0;
+  gap: 10px;
+}
+
+.v2-gen-ui-fieldgroup > legend {
+  padding: 0 6px;
+  margin-inline-start: -2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Button groups are labelled by a span, not a <label for>: there is no single
+   control for a `for` to point at. */
+.v2-gen-ui-field-label {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* Radio / multi-select rows. Every choice stays visible, so the answer set is
+   readable without opening anything. */
+.v2-gen-ui-options {
+  display: grid;
+  gap: 6px;
+}
+
+.v2-gen-ui-option {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 12px;
+  background: var(--v2-panel-surface);
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  gap: 10px;
+  text-align: left;
+  transition:
+    border-color 140ms ease,
+    background 140ms ease;
+}
+
+.v2-gen-ui-option:hover:not(:disabled) {
+  background: var(--v2-control-hover);
+}
+
+.v2-gen-ui-option:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.v2-gen-ui-option:focus-visible,
+.v2-gen-ui-chip:focus-visible,
+.v2-gen-ui-combobox-option:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+/* The mark is a real shape, not a colour: selection must survive a monochrome
+   or high-contrast theme. */
+.v2-gen-ui-option-mark {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+}
+
+.v2-gen-ui-option[role="checkbox"] .v2-gen-ui-option-mark {
+  border-radius: 6px;
+}
+
+.v2-gen-ui-option-mark .v2-icon {
+  width: 12px;
+  height: 12px;
+}
+
+.v2-gen-ui-option.is-picked {
+  border-color: currentcolor;
+}
+
+.v2-gen-ui-option.is-picked .v2-gen-ui-option-mark {
+  border-color: currentcolor;
+  background: var(--v2-chat-card-ink, currentcolor);
+  color: var(--v2-chat-card-surface, canvas);
+}
+
+.v2-gen-ui-option-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.v2-gen-ui-option-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.v2-gen-ui-option-copy small {
+  color: var(--v2-muted);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+/* Yes/no and other two-answer questions: pills rather than a stack of rows. */
+.v2-gen-ui-options-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.v2-gen-ui-chip {
+  min-height: 36px;
+  padding: 8px 16px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.v2-gen-ui-chip:hover:not(:disabled) {
+  background: var(--v2-control-hover);
+}
+
+.v2-gen-ui-chip.is-picked {
+  border-color: currentcolor;
+  background: var(--v2-chat-card-ink);
+  color: var(--v2-chat-card-surface);
+}
+
+/* Combobox: one answer out of many, filtered by typing. */
+.v2-gen-ui-combobox {
+  position: relative;
+  display: grid;
+}
+
+.v2-gen-ui-combobox-shell {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.v2-gen-ui-combobox-shell input {
+  width: 100%;
+  padding-inline-end: 38px;
+}
+
+.v2-gen-ui-combobox-toggle {
+  position: absolute;
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  inset-inline-end: 4px;
+}
+
+.v2-gen-ui-combobox-toggle:hover:not(:disabled) {
+  background: var(--v2-control-hover);
+}
+
+.v2-gen-ui-combobox-list {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 4px);
+  right: 0;
+  left: 0;
+  max-height: min(260px, 44vh);
+  padding: 4px;
+  border: 1px solid var(--v2-control-border);
+  border-radius: 12px;
+  margin: 0;
+  background: var(--v2-panel-surface);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 18%);
+  list-style: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.v2-gen-ui-combobox-option {
+  display: flex;
+  width: 100%;
+  min-height: 40px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  gap: 8px;
+  text-align: left;
+}
+
+.v2-gen-ui-combobox-option.is-active {
+  background: var(--v2-control-hover);
+}
+
+.v2-gen-ui-combobox-option strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.v2-gen-ui-combobox-option small {
+  display: block;
+  color: var(--v2-muted);
+  font-size: 11px;
+}
+
+.v2-gen-ui-combobox-empty {
+  padding: 8px 10px;
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+
+/* "Other" sits under the choice that opened it, indented so it reads as part
+   of that answer rather than as another question. */
+.v2-gen-ui-other {
+  margin-inline-start: 12px;
+}
+
 /* Reply composer inside a card. Cards often ask an open question no preset
    action answers; without this the card can be read but not responded to. */
 .v2-gen-ui-reply {

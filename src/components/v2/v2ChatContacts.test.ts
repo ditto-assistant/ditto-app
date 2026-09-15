@@ -285,10 +285,16 @@ describe("buildV2ChatContacts", () => {
   })
 
   it("scopes a lone endpoint's resources to its main thread", () => {
+    // The agent id is what identifies this endpoint, and it has to look like
+    // one: the backend mints `external:inference-<12 hex>` and the client
+    // accepts nothing else. The earlier fixture set no agentId at all and a
+    // non-hex id, so it only ever resolved through the slug — which was never
+    // how real data looks, and is no longer an identity on either side.
     const contacts = buildV2ChatContacts([
-      session("external:inference-work", {
+      session("external:inference-aabbccddeeff", {
         type: "external",
         title: "inference:work",
+        agentId: "external:inference-aabbccddeeff",
         metadata: { inference: { slug: "work", session: "" } },
       }),
     ])
@@ -296,8 +302,33 @@ describe("buildV2ChatContacts", () => {
       kind: "router",
       name: "work",
       subtitle: "0 sessions",
-      resourceAgentId: "external:inference-work",
+      resourceAgentId: "external:inference-aabbccddeeff",
     })
+  })
+
+  it("does not invent a Router for a thread that resolves to no endpoint", () => {
+    // An inference block alone does not make a Router. Without an endpointId
+    // and without an endpoint-shaped agent id there is nothing to identify,
+    // and the server agrees: it classifies such a thread as an ordinary chat.
+    // Falling back to the slug here would advertise a Router that
+    // `counts.routers[]` has no row for and that a scoped request answers
+    // empty — and a whitespace slug would key a contact whose id is blank.
+    const contacts = buildV2ChatContacts([
+      session("slug-only", {
+        type: "external",
+        title: "inference:orphan",
+        metadata: { inference: { slug: "Orphan", session: "" } },
+      }),
+      session("blank-slug", {
+        type: "external",
+        title: "inference:blank",
+        metadata: { inference: { slug: "   ", session: "" } },
+      }),
+    ])
+    expect(contacts.filter((contact) => contact.kind === "router")).toEqual([])
+    expect(contacts.some((contact) => contact.id.startsWith("router:"))).toBe(
+      false
+    )
   })
 
   it("folds same-provider accounts into one contact with every chat", () => {

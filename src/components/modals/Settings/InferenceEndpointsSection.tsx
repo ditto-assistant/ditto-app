@@ -31,6 +31,7 @@ import { toast } from "sonner-solid"
 import { hasErrorStatus } from "@/types/errors"
 import {
   getInferenceTraceContent,
+  INFERENCE_BASE_URL_FALLBACK,
   INFERENCE_DEFAULT_MODEL,
   INFERENCE_KEY_EXPIRIES,
   INFERENCE_MAX_ALIASES,
@@ -78,6 +79,7 @@ import {
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { usePlanTierName } from "@/hooks/usePlanTierName"
+import DevicesSection from "./DevicesSection"
 import { useThreads } from "@/hooks/useThreads"
 import {
   useCreateInferenceEndpoint,
@@ -2372,7 +2374,7 @@ const InferenceEndpointsSection: Component = () => {
   })
 
   const [resolvedBaseUrl, setResolvedBaseUrl] = createSignal(
-    "https://api.heyditto.ai/v1"
+    INFERENCE_BASE_URL_FALLBACK
   )
   const [resolvedLimit, setResolvedLimit] = createSignal(INFERENCE_UNLIMITED)
   // Guard every .data read: a cold or re-keyed query suspends the app shell.
@@ -2398,7 +2400,7 @@ const InferenceEndpointsSection: Component = () => {
       resolvedEndpointScope = scope
       setEndpointIds([])
       setEndpointRecords(reconcile({}))
-      setResolvedBaseUrl("https://api.heyditto.ai/v1")
+      setResolvedBaseUrl(INFERENCE_BASE_URL_FALLBACK)
       setResolvedLimit(INFERENCE_UNLIMITED)
     }
     // Retain the last successful list through transient pending and ordinary
@@ -2410,14 +2412,14 @@ const InferenceEndpointsSection: Component = () => {
     ) {
       setEndpointIds([])
       setEndpointRecords(reconcile({}))
-      setResolvedBaseUrl("https://api.heyditto.ai/v1")
+      setResolvedBaseUrl(INFERENCE_BASE_URL_FALLBACK)
       setResolvedLimit(INFERENCE_UNLIMITED)
       return
     }
     if (!endpointsSucceeded) return
     const incoming = successfulEndpoints?.endpoints ?? currentList()
     setResolvedBaseUrl(
-      successfulEndpoints?.baseUrl ?? "https://api.heyditto.ai/v1"
+      successfulEndpoints?.baseUrl ?? INFERENCE_BASE_URL_FALLBACK
     )
     setResolvedLimit(successfulEndpoints?.limit ?? INFERENCE_UNLIMITED)
     setEndpointIds(incoming.map((endpoint) => endpoint.id))
@@ -2604,6 +2606,8 @@ const InferenceEndpointsSection: Component = () => {
               session.
             </T>
           </p>
+
+          <DevicesSection />
         </section>
       )}
     </Show>

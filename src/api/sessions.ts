@@ -61,6 +61,15 @@ export const SessionMetadataSchema = z
         parentThreadId: z.string().optional(),
         // The inference_sessions row backing this thread (traces live there).
         sessionId: z.string().optional(),
+        // Set by the gateway on teleported sessions: the capsule the thread's
+        // working state lives in. Remote Control uses it to continue a session
+        // in the cloud when its device goes offline.
+        teleport: z
+          .object({
+            capsuleId: z.string().optional(),
+            generation: z.number().optional(),
+          })
+          .optional(),
       })
       .passthrough()
       .optional(),
@@ -112,6 +121,9 @@ const SessionBaseSchema = z.object({
   status: z.string(),
   pinned: z.boolean().optional().default(false),
   metadata: SessionMetadataSchema.optional().nullable(),
+  unread: z.boolean().optional(),
+  unreadMessages: z.number().int().optional(),
+  readToken: z.string().optional(),
   // First-class agents: every thread belongs to one. Absent on payloads from a
   // backend without chat_agents, in which case the thread is its own agent.
   agentId: z.string().optional(),
@@ -125,9 +137,6 @@ const SessionBaseSchema = z.object({
     .datetime({ offset: true })
     .or(z.string())
     .optional(),
-  unread: z.boolean().optional(),
-  unreadMessages: z.number().int().optional(),
-  readToken: z.string().optional(),
 })
 
 /**

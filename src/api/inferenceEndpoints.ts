@@ -100,6 +100,16 @@ export function isInferenceEndpointActive(endpoint: {
   return (endpoint.status ?? "active") === "active"
 }
 
+/**
+ * Where API-key inference traffic goes when the endpoint list has not loaded
+ * yet: the DNS-only router host, which bypasses Cloudflare's 125s proxy read
+ * timeout. The server's `baseUrl` always wins once it arrives — production
+ * advertises `https://router.heyditto.ai/v1`, a `pr-N` preview its own
+ * `pr-N-api` host. `inference.heyditto.ai` stays served as a compatibility
+ * alias; `api.heyditto.ai` is the app API and MCP, never the inference host.
+ */
+export const INFERENCE_BASE_URL_FALLBACK = "https://router.heyditto.ai/v1"
+
 export const InferenceEndpointsResponseSchema = z.object({
   baseUrl: z.string(),
   endpoints: z.array(InferenceEndpointSchema),

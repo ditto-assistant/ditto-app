@@ -1436,7 +1436,10 @@ describe("V2Shell desktop sidebar", () => {
       name: "Ditto navigation",
     })
 
-    fireEvent.click(within(sidebar).getByRole("button", { name: "Settings" }))
+    const settings = within(sidebar).getByRole("button", { name: "Settings" })
+    const settingsGraphic = settings.querySelector("svg")!.innerHTML
+    expect(settingsGraphic).not.toBe("")
+    fireEvent.click(settings)
     expect(mocks.openSettings).toHaveBeenCalledOnce()
 
     setMainSurface("settings")
@@ -1444,14 +1447,17 @@ describe("V2Shell desktop sidebar", () => {
       name: "Back to Chats",
     })
     expect(back).toHaveAttribute("title", "Back to Chats")
+    expect(back.querySelector("svg")!.innerHTML).not.toBe(settingsGraphic)
     fireEvent.click(back)
     expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
     expect(mocks.openSettings).toHaveBeenCalledOnce()
 
     setMainSurface("chat")
     expect(
-      within(sidebar).getByRole("button", { name: "Settings" })
-    ).toBeInTheDocument()
+      within(sidebar)
+        .getByRole("button", { name: "Settings" })
+        .querySelector("svg")!.innerHTML
+    ).toBe(settingsGraphic)
   })
 
   it("still shows the Settings directory in the desktop pane on Settings", () => {
