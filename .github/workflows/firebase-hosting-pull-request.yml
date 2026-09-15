@@ -131,6 +131,16 @@ jobs:
           DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
         run: bun scripts/manage-preview-backend.ts link
 
+      - name: Link companion frontend without rebuilding the shared backend
+        if: steps.backend_alias.outputs.kind == 'preview'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
+          PREVIEW_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
+        run: bun scripts/manage-preview-backend.ts link
+
       # Deterministic QA logins so agents can sign in to the preview without a
       # human OAuth step. Firebase users are per-PR (deleted on close); every
       # previewctl-managed backend (PR previews and compatibility lanes, which
