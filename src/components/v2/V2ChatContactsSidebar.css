@@ -326,6 +326,17 @@
   background: var(--v2-control-hover);
 }
 
+.v2-chat-contact-conversations > button {
+  grid-template-columns: 24px minmax(0, 1fr) 8px;
+}
+
+.v2-chat-contact-scoped__limit {
+  margin: 10px 8px 2px;
+  color: var(--v2-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .v2-chat-contact-conversations span,
 .v2-chat-contact-artifacts span {
   min-width: 0;
@@ -514,7 +525,7 @@
 
 .v2-chat-contact-group__list > button {
   display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
+  grid-template-columns: 20px minmax(0, 1fr) 8px;
   align-items: center;
   gap: 8px;
   min-height: 40px;

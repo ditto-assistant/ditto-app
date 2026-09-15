@@ -9,6 +9,7 @@ import {
   Switch,
   untrack,
 } from "solid-js"
+import { Key } from "@solid-primitives/keyed"
 import {
   FileText,
   Image as ImageIcon,
@@ -23,14 +24,15 @@ import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { ConnectionListSchema } from "@/api/connectors"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import type { Session } from "@/api/sessions"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { startNewAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
-import { useChatAgentThreads } from "@/hooks/useChatAgents"
-import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
+import { useV2AgentScopedThreads } from "@/hooks/useV2AgentScopedThreads"
+import { useV2ProviderScopedThreads } from "@/hooks/useV2ProviderScopedThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useV2ChatsSidebarPrefs } from "@/hooks/useV2ChatsSidebarPrefs"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -188,11 +190,11 @@ export default function V2ChatContactsSidebar(props: {
       )
   )
   const isRowUnread = (id: string | null): boolean => {
-    if (!id) return false
-    const session = sessionById().get(id)
+    const session = sessionById().get(id ?? "main")
     return session ? isThreadUnread(session) : false
   }
   const isContactUnread = (contact: V2ChatContact): boolean =>
+    (contact.mainThreadId ? isRowUnread(contact.mainThreadId) : false) ||
     contact.conversations.some((conversation) => isRowUnread(conversation.id))
   /**
    * Main Ditto stays first under priority/last-updated: it is the identity
@@ -397,24 +399,12 @@ export default function V2ChatContactsSidebar(props: {
     })
   }
 
-  /**
-   * Start a Ditto chat scoped to this app or Router.
-   *
-   * The scope is the connector/endpoint AGENT, not a client-side filter:
-   * `usePendingAgentThread` aims the composer at that agent and the thread is
-   * created under it, so what the new chat can reach is exactly what that
-   * agent already owns — enforced where agent scope is enforced, not here.
-   */
-  const startScopedChat = (contact: V2ChatContact): void => {
-    const agentId = contact.resourceAgentId
-    if (!agentId) return
-    startNewAgentThread({ agentId, agentName: contact.name })
-    surfaces.openNewChat()
-    props.onNavigate?.()
-  }
-
-  const openConversation = (id: string | null): void => {
-    if (id !== null) {
+  const openConversation = (
+    id: string | null,
+    fetchedSession?: Session
+  ): void => {
+    if (fetchedSession) registerThreadMetadata(fetchedSession, displayAgents())
+    else if (id !== null) {
       const session = sessionById().get(id) ?? agentMainSessionById().get(id)
       if (session) registerThreadMetadata(session, displayAgents())
     }
@@ -650,6 +640,7 @@ export default function V2ChatContactsSidebar(props: {
                             conversations={threads()}
                             activeThreadId={activeThreadId()}
                             isStreaming={isConversationStreaming}
+                            isUnread={isRowUnread}
                             onOpen={openConversation}
                           />
                         </div>
@@ -822,6 +813,7 @@ export default function V2ChatContactsSidebar(props: {
                             conversations={contact().conversations}
                             activeThreadId={activeThreadId()}
                             isStreaming={isConversationStreaming}
+                            isUnread={isRowUnread}
                             onOpen={openConversation}
                           />
                         }
@@ -842,6 +834,7 @@ export default function V2ChatContactsSidebar(props: {
                                   conversations={section.conversations}
                                   activeThreadId={activeThreadId()}
                                   isStreaming={isConversationStreaming}
+                                  isUnread={isRowUnread}
                                   onOpen={openConversation}
                                 />
                               </section>
@@ -855,8 +848,10 @@ export default function V2ChatContactsSidebar(props: {
                       contact={contact()}
                       activeThreadId={activeThreadId()}
                       isStreaming={isConversationStreaming}
+                      isUnread={isRowUnread}
+                      isSessionUnread={isThreadUnread}
+                      loadedSessions={displaySessions()}
                       onOpen={openConversation}
-                      onNewScopedChat={startScopedChat}
                     />
                   </Show>
                 </Match>
@@ -924,15 +919,29 @@ function ScopedChatsPanel(props: {
   contact: V2ChatContact
   activeThreadId: string | null
   isStreaming: (conversation: { id: string | null }) => boolean
-  onOpen: (id: string | null) => void
-  onNewScopedChat: (contact: V2ChatContact) => void
+  isUnread: (id: string | null) => boolean
+  isSessionUnread: (session: Session) => boolean
+  loadedSessions: readonly Session[]
+  onOpen: (id: string | null, session?: Session) => void
 }) {
   const [search, setSearch] = createSignal("")
   const isAgentLane = () => props.contact.kind === "agent"
-  const agentThreads = useChatAgentThreads(() =>
-    isAgentLane() ? (props.contact.agentId ?? "") : ""
-  )
-  const lane = useAppScopedThreads({
+  const mainThreadId = () => props.contact.mainThreadId ?? "main"
+  const fallbackSessions = createMemo(() => {
+    const ids = new Set(
+      props.contact.conversations.map(
+        (conversation) => conversation.id ?? mainThreadId()
+      )
+    )
+    return props.loadedSessions.filter((session) => ids.has(session.id))
+  })
+  const agentThreads = useV2AgentScopedThreads({
+    agentId: () => (isAgentLane() ? (props.contact.agentId ?? "") : ""),
+    search,
+    fallbackSessions,
+    enabled: isAgentLane,
+  })
+  const lane = useV2ProviderScopedThreads({
     provider: () =>
       props.contact.kind === "app"
         ? (props.contact.provider ?? "")
@@ -942,49 +951,48 @@ function ScopedChatsPanel(props: {
     router: () =>
       props.contact.kind === "router" ? (props.contact.routerId ?? "") : "",
     search,
+    fallbackSessions,
     enabled: () => !isAgentLane(),
   })
   const searching = () => search().trim().length > 0
-  // The agent lane has no server search; filter its threads by title. Server
-  // lanes search server-side, so their rows pass through untouched.
-  const laneSessions = createMemo(() => {
-    // Track plain query state, read `.data` UNTRACKED: a tracked read registers
-    // this panel with the nearest <Suspense>, which then swaps the subtree for
-    // its fallback on every observer emission (the documented detach).
-    // `dataUpdatedAt` keeps the reactivity that untracking would drop.
-    void agentThreads.dataUpdatedAt
-    const rows = isAgentLane()
-      ? untrack(() => agentThreads.data?.items ?? [])
-      : lane.sessions()
-    if (!isAgentLane() || !searching()) return rows
-    const needle = search().trim().toLowerCase()
-    return rows.filter((session) =>
-      (session.title || "").toLowerCase().includes(needle)
-    )
-  })
+  const laneSessions = () =>
+    isAgentLane() ? agentThreads.sessions() : lane.sessions()
+  const laneSessionById = createMemo(
+    () => new Map(laneSessions().map((session) => [session.id, session]))
+  )
 
   const conversations = createMemo((): V2ChatContactConversation[] => {
-    const rows = laneSessions()
-    // Fall back to what the directory already loaded whenever the scoped lane
-    // has nothing to show and the user is not searching — pending, failed, or
-    // simply unanswered. A screen that already knows about chats must never
-    // go blank because its own lane is late or broken. The two are never
-    // merged: the same chat would appear twice under two orderings.
-    if (rows.length === 0 && !searching()) return props.contact.conversations
-    return rows.map((session) => ({
-      id: session.id,
+    const rows = laneSessions().map((session) => ({
+      // Preserve Main's Stage 1 shortcut/openMainAgent behavior when its
+      // actual Session is returned by the scoped endpoint.
+      id:
+        props.contact.kind === "ditto" && session.id === mainThreadId()
+          ? null
+          : session.id,
       title: session.title || "Untitled chat",
       status: session.status,
       updatedAt: session.updatedAt,
     }))
+    if (searching()) return rows
+    // Hooks merge real loaded sessions with server pages. Preserve only the
+    // remaining directory stand-ins here, including Stage 1's Main shortcut.
+    const ids = new Set(rows.map((row) => row.id ?? mainThreadId()))
+    const loadedIds = new Set(fallbackSessions().map((session) => session.id))
+    return [
+      ...rows,
+      ...props.contact.conversations.filter((conversation) => {
+        const id = conversation.id ?? mainThreadId()
+        return !ids.has(id) && !loadedIds.has(id)
+      }),
+    ]
   })
 
   const laneBusy = () =>
-    isAgentLane() ? agentThreads.isPending : lane.isPending()
+    isAgentLane() ? agentThreads.isPending() : lane.isPending()
   const laneFetching = () =>
-    isAgentLane() ? agentThreads.isFetching : lane.isFetching()
+    isAgentLane() ? agentThreads.isFetching() : lane.isFetching()
   const laneFailed = () =>
-    isAgentLane() ? agentThreads.isError : lane.isError()
+    isAgentLane() ? agentThreads.isError() : lane.isError()
 
   const emptyMessage = () =>
     searching()
@@ -1013,21 +1021,7 @@ function ScopedChatsPanel(props: {
         </Show>
       </div>
 
-      {/* Scoped creation: a Ditto chat aimed at this app's own agent. Absent
-          when the app exposes no verified agent scope, rather than offering a
-          button that would silently create an unscoped chat. */}
-      <Show when={props.contact.resourceAgentId}>
-        <button
-          type="button"
-          class="v2-chat-contact-scoped__new"
-          onClick={() => props.onNewScopedChat(props.contact)}
-        >
-          <MessageCircle size={16} />
-          <span>New Ditto chat with {props.contact.name} context</span>
-        </button>
-      </Show>
-
-      <Show when={laneFetching() && conversations().length === 0}>
+      <Show when={laneBusy() && conversations().length === 0}>
         <div class="v2-chat-contacts__state" role="status">
           Loading {props.contact.name} chats…
         </div>
@@ -1038,7 +1032,12 @@ function ScopedChatsPanel(props: {
         </div>
       </Show>
       <Show
-        when={conversations().length === 0 && !laneFetching() && !laneBusy()}
+        when={
+          conversations().length === 0 &&
+          !laneFetching() &&
+          !laneBusy() &&
+          !laneFailed()
+        }
       >
         <div class="v2-chat-contacts__state">{emptyMessage()}</div>
       </Show>
@@ -1047,8 +1046,20 @@ function ScopedChatsPanel(props: {
         conversations={conversations()}
         activeThreadId={props.activeThreadId}
         isStreaming={props.isStreaming}
-        onOpen={props.onOpen}
+        isUnread={(id) => {
+          const session = laneSessionById().get(id ?? mainThreadId())
+          return session ? props.isSessionUnread(session) : props.isUnread(id)
+        }}
+        onOpen={(id) =>
+          props.onOpen(id, laneSessionById().get(id ?? mainThreadId()))
+        }
       />
+      <Show when={isAgentLane() && agentThreads.isCapped()}>
+        <p class="v2-chat-contact-scoped__limit">
+          Showing the latest 200 threads returned for this agent. Older loaded
+          chats remain available.
+        </p>
+      </Show>
 
       {/* The agent lane has no cursor (single bounded response), so only the
           server-paged lanes render a load-more sentinel. */}
@@ -1060,6 +1071,7 @@ function ScopedChatsPanel(props: {
           isError={lane.isError}
           fetchNext={() => void lane.fetchNextPage()}
           label={`${props.contact.name} chats`}
+          quiet
         />
       </Show>
     </div>
@@ -1070,6 +1082,7 @@ function ConversationList(props: {
   conversations: V2ChatContactConversation[]
   activeThreadId: string | null
   isStreaming: (conversation: { id: string | null }) => boolean
+  isUnread: (id: string | null) => boolean
   onOpen: (id: string | null) => void
   /**
    * Defaults to the detail panel's class. The inline agent lists pass their
@@ -1080,27 +1093,33 @@ function ConversationList(props: {
 }) {
   return (
     <div class={props.containerClass ?? "v2-chat-contact-conversations"}>
-      <For each={props.conversations}>
+      <Key
+        each={props.conversations}
+        by={(conversation) => conversation.id ?? "main"}
+      >
         {(conversation) => (
           <button
             type="button"
             classList={{
-              "is-active": conversation.id === props.activeThreadId,
-              "is-streaming": props.isStreaming(conversation),
+              "is-active": conversation().id === props.activeThreadId,
+              "is-streaming": props.isStreaming(conversation()),
             }}
-            onClick={() => props.onOpen(conversation.id)}
+            onClick={() => props.onOpen(conversation().id)}
           >
             <MessageCircle size={17} />
             <span>
-              <strong>{conversation.title}</strong>
+              <strong>{conversation().title}</strong>
               <StreamingSubtitle
-                streaming={props.isStreaming(conversation)}
-                text={conversationSubtitle(conversation)}
+                streaming={props.isStreaming(conversation())}
+                text={conversationSubtitle(conversation())}
               />
             </span>
+            <Show when={props.isUnread(conversation().id)}>
+              <span class="v2-chat-contact-row__unread" aria-hidden="true" />
+            </Show>
           </button>
         )}
-      </For>
+      </Key>
     </div>
   )
 }

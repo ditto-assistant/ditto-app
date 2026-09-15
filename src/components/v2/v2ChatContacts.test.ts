@@ -63,7 +63,7 @@ describe("buildV2ChatContacts", () => {
       kind: "app",
       name: "Telegram",
       resourceAgentId: "agent-telegram",
-      subtitle: "2 chats",
+      subtitle: "",
     })
     expect(contacts[1].conversations.map((chat) => chat.title)).toEqual([
       "Design group",
@@ -260,14 +260,14 @@ describe("buildV2ChatContacts", () => {
     expect(contacts[1]).toMatchObject({
       kind: "router",
       name: "work",
-      subtitle: "2 sessions",
+      subtitle: "",
       routerId: "ep-work",
       resourceAgentId: "external:inference-work",
     })
     expect(contacts[2]).toMatchObject({
       kind: "router",
       name: "lab",
-      subtitle: "0 sessions",
+      subtitle: "",
       routerId: "ep-lab",
     })
     // A Router holds only its own threads: the endpoint's own conversation
@@ -301,7 +301,7 @@ describe("buildV2ChatContacts", () => {
     expect(contacts[1]).toMatchObject({
       kind: "router",
       name: "work",
-      subtitle: "0 sessions",
+      subtitle: "",
       resourceAgentId: "external:inference-aabbccddeeff",
     })
   })
@@ -362,7 +362,7 @@ describe("buildV2ChatContacts", () => {
     expect(contacts[1]).toMatchObject({
       id: "app:telegram",
       name: "Telegram",
-      subtitle: "3 chats",
+      subtitle: "",
       resourceAgentId: undefined,
     })
     expect(contacts[1].conversations.map((chat) => chat.id)).toEqual([
@@ -444,7 +444,7 @@ describe("buildV2ChatContacts agent grouping", () => {
       folderKey: "agent:subnet",
       resourceAgentId: "subnet",
       pinned: false,
-      subtitle: "2 chats",
+      subtitle: "",
     })
     // Main thread first, then the rest — the detail panel reads this.
     expect(subnet.conversations.map((chat) => chat.id)).toEqual([
@@ -523,7 +523,45 @@ describe("buildV2ChatContacts agent grouping", () => {
       "agent:scratch",
     ])
     expect(contacts[1].threads).toEqual([])
-    expect(contacts[1].subtitle).toBe("1 chat")
+    expect(contacts[1].subtitle).toBe("")
+  })
+
+  it("keeps the canonical main-thread identity when a loaded stand-in differs", () => {
+    const contacts = buildV2ChatContacts(
+      [session("legacy-main", { agentId: "ops", threadKind: "main" })],
+      [],
+      undefined,
+      [agent("ops", { mainThreadId: "canonical-main" })]
+    )
+
+    expect(contacts[1].mainThreadId).toBe("canonical-main")
+    expect(contacts[1].conversations[0].id).toBe("legacy-main")
+  })
+
+  it("preserves Main Ditto's real main identity and activity without changing its Stage 1 rows", () => {
+    const main = session("main", {
+      agentId: "main",
+      threadKind: "main",
+      unread: true,
+      updatedAt: "2026-09-15T16:00:00.000Z",
+    })
+    const contact = buildV2ChatContacts([main])[0]
+
+    expect(contact.mainThreadId).toBe(main.id)
+    expect(contact.updatedAt).toBe(main.updatedAt)
+    expect(contact.subtitle).toBe("")
+    expect(contact.threads).toEqual([])
+    expect(contact.conversations.map((row) => row.id)).toEqual([null])
+  })
+
+  it("uses an API main-thread id even before its session is loaded", () => {
+    const contacts = buildV2ChatContacts([], [], undefined, [
+      agent("main", { kind: "main", mainThreadId: "main-canonical" }),
+      agent("scratch", { mainThreadId: "scratch-canonical" }),
+    ])
+
+    expect(contacts[0].mainThreadId).toBe("main-canonical")
+    expect(contacts[1].mainThreadId).toBe("scratch-canonical")
   })
 
   it("carries the pin state of the agent's main thread", () => {
