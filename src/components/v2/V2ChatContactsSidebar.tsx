@@ -706,7 +706,9 @@ export default function V2ChatContactsSidebar(props: {
                             aria-hidden="true"
                           />
                         </Show>
-                        <V2Icon name="forward" />
+                        <Show when={threads().length === 0}>
+                          <V2Icon name="forward" />
+                        </Show>
                       </span>
                     </button>
                   )
@@ -737,9 +739,9 @@ export default function V2ChatContactsSidebar(props: {
                           data-chat-contact-kind={contact.kind}
                         >
                           <div class="v2-chat-contact-group__head">
-                            {/* The chevron toggles; the row still navigates. Same
-                            split as the V1 sidebar, and it keeps the row's
-                            "Open <name> details" name unique. */}
+                            {row}
+                            {/* Keep the right chevron separate from the row:
+                            it expands threads while the name opens the contact. */}
                             <button
                               type="button"
                               class="v2-chat-contact-group__toggle"
@@ -756,7 +758,6 @@ export default function V2ChatContactsSidebar(props: {
                             >
                               <V2Icon name="forward" />
                             </button>
-                            {row}
                             {/* Aim the composer at this agent. No thread exists
                             until the first message is sent — usePendingAgentThread
                             holds the target, and NewChat/SendMessage already
