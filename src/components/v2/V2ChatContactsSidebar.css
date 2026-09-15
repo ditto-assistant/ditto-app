@@ -739,6 +739,12 @@
     padding-inline: 12px;
   }
 
+  .v2-shell-header:has(> .v2-header-leading-actions):has(
+      > .v2-header-contact-title
+    ) {
+    grid-template-columns: 88px minmax(0, 1fr) 44px auto;
+  }
+
   .v2-shell-header > .v2-header-contact-title {
     grid-column: 2;
     grid-row: 1;
