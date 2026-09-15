@@ -12,12 +12,16 @@ import {
   loadV2ProjectEntrypoint,
   V2_FILE_CATEGORIES,
   V2_FILE_SOURCE_FILTERS,
+  V2_MAIN_AGENT_LABEL,
   v2ArtifactMatchesCategory,
   v2ArtifactMatchesSource,
+  v2BuildAgentFilterOptions,
+  type V2FileAgentOption,
   type V2FileCategory,
   type V2FileSort,
   type V2FileSourceFilter,
   type V2FilesView,
+  v2NormalizeAgentId,
   type V2ProjectSummary,
   v2SortArtifacts,
   v2SortProjects,
@@ -57,7 +61,9 @@ interface V2FilesDirectory {
   category: Accessor<V2FileCategory>
   agentFilter: Accessor<string | null>
   agentFilterLabel: Accessor<string>
-  agentOptions: Accessor<ReadonlyArray<{ id: string; label: string }>>
+  agentOptions: Accessor<ReadonlyArray<V2FileAgentOption>>
+  /** What to call an agent in a row or folder badge. */
+  agentDisplayName: (agentId: string) => string
   sourceFilter: Accessor<V2FileSourceFilter>
   sourceFilterLabel: Accessor<string>
   sort: Accessor<V2FileSort>
@@ -71,6 +77,11 @@ interface V2FilesDirectory {
   categoryPending: Accessor<boolean>
   categoryError: Accessor<boolean>
   categoryEmpty: Accessor<boolean>
+  /**
+   * Pages are still being pulled to satisfy a client-side (agent/source)
+   * filter, so "nothing matched" is not yet a true statement.
+   */
+  filterDraining: Accessor<boolean>
   openingProject: Accessor<string | null>
   projectError: Accessor<string>
   storageDetail: Accessor<string>
@@ -150,7 +161,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   let uploadInputRef: HTMLInputElement | undefined
   let folderArtifactScope = ""
 
-  const { sessions } = useThreads()
+  const { sessions, sidebarAgents } = useThreads()
   const { user } = useAuth()
   const surfaces = useSurfaceCoordinator()
   const activeGraphKgID = useActiveGraphKgID()
@@ -222,44 +233,73 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   }
 
   const normalizedAgentId = (agentId: string): string =>
-    agentId.trim() || "main"
+    v2NormalizeAgentId(agentId)
 
-  const agentOptions = createMemo(() => {
-    const labels = new Map<string, string>([["main", "Main Agent"]])
-    const sessionLabels = new Map(
-      sessions().map((session) => [session.id, session.title.trim()])
-    )
-    const addAgent = (agentId: string): void => {
-      const id = normalizedAgentId(agentId)
-      if (labels.has(id)) return
-      labels.set(id, sessionLabels.get(id) || `Agent ${id.slice(-6)}`)
+  const sessionTitles = createMemo(
+    () =>
+      new Map(sessions().map((session) => [session.id, session.title.trim()]))
+  )
+
+  const agentOptions = createMemo(() =>
+    v2BuildAgentFilterOptions({
+      // Server-authoritative: the same roster the Chats sidebar shows, so an
+      // agent with no file on page one still gets a row to select.
+      agents: sidebarAgents(),
+      artifactAgentIds: [
+        ...folderArtifacts().map((artifact) => artifact.agentId),
+        ...fetchedArtifacts().map((artifact) => artifact.agentId),
+        ...(projectsQuery.isPending || projectsQuery.isLoading
+          ? []
+          : (projectsQuery.data ?? []).map((project) => project.agentId)),
+      ],
+      sessionTitles: sessionTitles(),
+      selectedId: agentFilter(),
+    })
+  )
+
+  const agentOptionById = createMemo(
+    () => new Map(agentOptions().map((option) => [option.id, option]))
+  )
+
+  const agentOptionByAgentId = createMemo(() => {
+    const byAgentId = new Map<string, V2FileAgentOption>()
+    for (const option of agentOptions()) {
+      for (const agentId of option.agentIds) byAgentId.set(agentId, option)
     }
-    for (const artifact of [...folderArtifacts(), ...fetchedArtifacts()]) {
-      const id = normalizedAgentId(artifact.agentId)
-      addAgent(id)
-    }
-    if (!projectsQuery.isPending && !projectsQuery.isLoading) {
-      for (const project of projectsQuery.data ?? []) {
-        addAgent(project.agentId)
-      }
-    }
+    return byAgentId
+  })
+
+  /** Every agent id the current filter selects, or null for "All agents". */
+  const selectedAgentIds = createMemo(() => {
     const selected = agentFilter()
-    if (selected) addAgent(selected)
-    return [...labels].map(([id, label]) => ({ id, label }))
+    if (!selected) return null
+    return new Set(agentOptionById().get(selected)?.agentIds ?? [selected])
   })
 
   const agentFilterLabel = (): string => {
     const selected = agentFilter()
     if (!selected) return "All agents"
+    return agentOptionById().get(selected)?.label ?? "Selected agent"
+  }
+
+  /**
+   * What a file row or folder badge should call an agent. Reads the roster
+   * first: a thread title ("Launch") is not an agent name, and a connector
+   * thread has no title worth showing at all.
+   */
+  const agentDisplayName = (agentId: string): string => {
+    const id = normalizedAgentId(agentId)
+    const option = agentOptionByAgentId().get(id)
     return (
-      agentOptions().find((option) => option.id === selected)?.label ??
-      "Selected agent"
+      option?.label ||
+      sessionTitles().get(id) ||
+      (id === "main" ? V2_MAIN_AGENT_LABEL : `Agent ${id.slice(-6)}`)
     )
   }
 
   const matchesAgent = (agentId: string): boolean => {
-    const selected = agentFilter()
-    return !selected || normalizedAgentId(agentId) === selected
+    const ids = selectedAgentIds()
+    return !ids || ids.has(normalizedAgentId(agentId))
   }
 
   createEffect(() => {
@@ -347,6 +387,50 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       )
     return v2SortProjects(matchingProjects, sort())
   }
+
+  /**
+   * Category, search and project-ness are narrowed IN SQL. Agent and source
+   * cannot be: /api/v5/artifacts/recent takes no agent param, and
+   * "shared with me" is a comparison against the caller's own uid. So those
+   * two are applied to whatever pages happen to be loaded — and judging a
+   * whole account by page one is how "No files from Telegram" appeared for
+   * someone who has plenty: a chat app's files are usually older than the
+   * main agent's, so they sit behind the cursor.
+   */
+  const clientSideFilterActive = () =>
+    agentFilter() !== null || sourceFilter() !== "all"
+
+  // One screenful. Stopping at the first match would leave the user clicking
+  // "Load older" through pages the filter has already rejected.
+  const FILTER_DRAIN_TARGET_ROWS = 20
+  // Bounded: a filter that matches nothing must not walk a whole corpus.
+  const FILTER_DRAIN_MAX_PAGES = 20
+  const [drainedPages, setDrainedPages] = createSignal(0)
+
+  // Each filter scope gets its own budget, so switching agents starts fresh.
+  createEffect(() => {
+    void agentFilter()
+    void sourceFilter()
+    void category()
+    void query()
+    setDrainedPages(0)
+  })
+
+  /** True while pages are being pulled purely to satisfy a client-side filter. */
+  const filterDraining = () =>
+    clientSideFilterActive() &&
+    category() !== "projects" &&
+    artifacts().length < FILTER_DRAIN_TARGET_ROWS &&
+    drainedPages() < FILTER_DRAIN_MAX_PAGES &&
+    (!!artifactsQuery.hasNextPage || artifactsQuery.isFetchingNextPage)
+
+  createEffect(() => {
+    if (!directoryActive()) return
+    if (!filterDraining()) return
+    if (artifactsQuery.isFetchingNextPage || !artifactsQuery.hasNextPage) return
+    setDrainedPages((count) => count + 1)
+    void artifactsQuery.fetchNextPage()
+  })
 
   const categoryPending = () =>
     category() === "projects"
@@ -561,6 +645,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         agentFilter,
         agentFilterLabel,
         agentOptions,
+        agentDisplayName,
         sourceFilter,
         sourceFilterLabel,
         sort,
@@ -577,6 +662,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         categoryPending,
         categoryError,
         categoryEmpty,
+        filterDraining,
         openingProject,
         projectError,
         storageDetail,
