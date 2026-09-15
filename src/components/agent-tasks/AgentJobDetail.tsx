@@ -382,7 +382,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               type="button"
               onClick={handleDelete}
               disabled={acting()}
-              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--v2-danger,var(--status-danger))]/30 bg-[color-mix(in_oklch,var(--v2-danger,var(--status-danger))_10%,var(--card))] px-3 text-[11px] font-medium text-[var(--v2-danger,var(--status-danger))] transition-colors hover:bg-[var(--v2-danger,var(--status-danger))]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--v2-danger,var(--status-danger))]/30 bg-[color-mix(in_oklch,var(--v2-danger,var(--status-danger))_10%,var(--card))] px-3 text-[11px] font-medium text-[var(--v2-danger,var(--status-danger))]! transition-colors hover:bg-[var(--v2-danger,var(--status-danger))]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <Trash2 class="h-3.5 w-3.5" />
               <T>Delete</T>
