@@ -118,6 +118,7 @@ export type V2IconName =
   | "thumb-down"
   | "thumb-up"
   | "tag"
+  | "temporary-chat"
   | "trash"
   | "up"
   | "usage-settings"
