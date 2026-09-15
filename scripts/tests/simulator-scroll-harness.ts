@@ -1457,11 +1457,10 @@ async function main() {
           })
           await research.waitFor({ state: "visible", timeout: 45_000 })
 
-          // The rail loads bounded recent pages, and the first one stops
-          // partway through Ops' incidents — which is all a real user sees
-          // until they page. The default must follow the agent's
-          // authoritative threadCount, so judge it on that partial group
-          // BEFORE paging, then again once all 11 threads are loaded.
+          // The scoped agent query supplies all of Ops' threads independently
+          // of the global recent page. The busy group must start collapsed,
+          // expose its main thread first and all 11 incidents when expanded,
+          // and keep the same contents after global recent pagination.
           const ops = page.getByRole("button", {
             name: "Ops agent threads",
             exact: true,
@@ -1472,6 +1471,9 @@ async function main() {
           )
           const opsLoadedThreads = async () => {
             await ops.click()
+            await opsList
+              .getByText("Incident 11", { exact: true })
+              .waitFor({ state: "visible", timeout: 15_000 })
             const count = await opsList
               .locator(".v2-chat-conversation-button")
               .count()
@@ -1490,9 +1492,9 @@ async function main() {
             )
           }
           const opsThreadsOnFirstPage = await opsLoadedThreads()
-          if (!(opsThreadsOnFirstPage > 0 && opsThreadsOnFirstPage < 12)) {
+          if (opsThreadsOnFirstPage !== 12) {
             throw new Error(
-              `expected a partial Ops group on the first recent page, got ${opsThreadsOnFirstPage} of 12 threads`
+              `expected all 12 scoped Ops threads before global recent pagination, got ${opsThreadsOnFirstPage}`
             )
           }
 
@@ -5560,12 +5562,15 @@ async function main() {
               .locator(".messages-scroll-view")
               .waitFor({ state: "attached", timeout: 45_000 })
             await page
-              .getByRole("region", { name: "Chats", exact: true })
+              .locator(".v2-mobile-chat-directory .v2-thread-directory")
               .waitFor({ state: "visible", timeout: 45_000 })
           } else {
             await page.locator('button[aria-label="Open menu"]').last().click()
           }
-          await page
+          const directory = isV2Shell
+            ? page.locator(".v2-mobile-chat-directory")
+            : page
+          await directory
             .getByRole("button", { name: /^Launch/ })
             .last()
             .click()

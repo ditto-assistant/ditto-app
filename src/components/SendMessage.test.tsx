@@ -26,9 +26,11 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal, type JSX, Suspense } from "solid-js"
+import type { QueryClient } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GitHubRepo } from "@/api/github"
+import type { MentionArtifact } from "@/api/agentArtifacts"
 import type { MentionOption } from "@/components/RepoMentionPopover"
 import type { EnterKeyBehavior } from "@/api/getUser"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
@@ -82,6 +84,7 @@ const mockActiveGraph = vi.hoisted(() => ({
     ready: true,
   },
 }))
+const mockActiveGraphRevision = createSignal(0)
 
 const mockSetMessage = vi.fn((msg: string) => mockMessage[1](msg))
 const mockAppendToMessage = vi.fn((text: string) =>
@@ -436,6 +439,8 @@ type CapturedQueryOptions = () => {
   enabled?: boolean
 }
 const capturedUseQueryOptions: CapturedQueryOptions[] = []
+let realMentionQueryClient: QueryClient | undefined
+let realMentionQuery: ((options: CapturedQueryOptions) => unknown) | undefined
 function findStreamStatusQueryOptions() {
   for (const optionsFn of capturedUseQueryOptions) {
     const options = optionsFn()
@@ -822,8 +827,14 @@ vi.mock("@/hooks/useThreads", () => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
-  useActiveGraphState: () => () => mockActiveGraph.state,
+  useActiveGraphKgID: () => () => {
+    mockActiveGraphRevision[0]()
+    return mockActiveGraph.state.kgID
+  },
+  useActiveGraphState: () => () => {
+    mockActiveGraphRevision[0]()
+    return mockActiveGraph.state
+  },
   writableActiveGraphTarget: (graph: typeof mockActiveGraph.state) =>
     graph.ready && graph.canWrite
       ? { alias: graph.alias, kgID: graph.kgID, label: graph.label }
@@ -1005,7 +1016,7 @@ vi.mock("@tanstack/solid-query", () => ({
     data: { pages: [{ items: mockMentionFileItems }] },
     hasNextPage: false,
   }),
-  useQueryClient: () => mockQueryClient,
+  useQueryClient: () => realMentionQueryClient ?? mockQueryClient,
   useQuery: (options: CapturedQueryOptions) => {
     capturedUseQueryOptions.push(options)
     const key = options().queryKey
@@ -1026,6 +1037,7 @@ vi.mock("@tanstack/solid-query", () => ({
       key[0] === "agent-artifacts" &&
       key[1] === "mentions"
     ) {
+      if (realMentionQuery) return realMentionQuery(options)
       return {
         data: mockMentionFileItems,
         isLoading: false,
@@ -1435,6 +1447,9 @@ function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
 // ============================================================================
 
 beforeEach(() => {
+  realMentionQueryClient = undefined
+  realMentionQuery = undefined
+  mockActiveGraphRevision[1](0)
   localCards.enabled = false
   vi.clearAllMocks()
   clearPendingAgentThread()
@@ -2065,6 +2080,208 @@ describe("SendMessage", () => {
         isLoading: true,
       })
     })
+
+    it.each(["cold", "warm"] as const)(
+      "keeps the textarea attached across real %s mention queries, refreshes, and scope changes",
+      async (cache) => {
+        // Use Solid Query's actual resource and an enclosing composer boundary.
+        // Plain object mocks cannot reproduce transient DOM detachment when a
+        // previously read resource emits, even if its query status is success.
+        const { QueryClient, QueryClientProvider, useQuery } =
+          await vi.importActual<typeof import("@tanstack/solid-query")>(
+            "@tanstack/solid-query"
+          )
+        const client = new QueryClient({
+          defaultOptions: { queries: { retry: false, gcTime: Infinity } },
+        })
+        realMentionQueryClient = client
+        const requests: Array<{
+          key: readonly unknown[]
+          reply: ReturnType<typeof createDeferred<MentionArtifact[]>>
+        }> = []
+        realMentionQuery = (options) =>
+          useQuery(() => ({
+            ...options(),
+            queryFn: ({ queryKey }) => {
+              const reply = createDeferred<MentionArtifact[]>()
+              requests.push({ key: queryKey, reply })
+              return reply.promise
+            },
+          }))
+        const artifact = (name: string): MentionArtifact => ({
+          id: name,
+          path: `${name}.md`,
+          title: name,
+          fileType: "md",
+          artifactType: "document",
+          originalFilename: "",
+          updatedAt: "2026-09-15T00:00:00Z",
+        })
+        const key = (thread = "main", uid = "test-user-123", kg = "", q = "") =>
+          ["agent-artifacts", "mentions", thread, uid, kg, 200, q] as const
+        const repo: GitHubRepo = {
+          id: 1,
+          name: "catalog-repository",
+          fullName: "ditto-assistant/catalog-repository",
+          private: true,
+          description: "Repository context",
+          htmlUrl: "https://github.com/ditto-assistant/catalog-repository",
+          cloneUrl: "https://github.com/ditto-assistant/catalog-repository.git",
+          language: "TypeScript",
+          defaultBranch: "main",
+        }
+        mockUseGitHubRepos.mockImplementation((options) =>
+          useQuery(() => ({
+            queryKey: ["github-repos", mockAuthUser[0]()?.uid],
+            queryFn: async () => [repo],
+            enabled: options?.enabled?.() ?? true,
+            placeholderData: [],
+            initialData: [],
+            initialDataUpdatedAt: 0,
+            staleTime: 60_000,
+          }))
+        )
+        if (cache === "warm")
+          client.setQueryData(key(), [artifact("catalog-initial")])
+        const view = render(() => (
+          <QueryClientProvider client={client}>
+            <Suspense fallback={<p>Composer catalog fallback</p>}>
+              <SendMessage
+                onCameraOpen={vi.fn()}
+                onImageCapture={vi.fn()}
+                onTemporaryChatOpen={vi.fn()}
+              />
+            </Suspense>
+          </QueryClientProvider>
+        ))
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        const removals: Node[] = []
+        const observer = new MutationObserver((records) => {
+          for (const record of records)
+            for (const node of record.removedNodes)
+              if (node === textarea || node.contains(textarea))
+                removals.push(node)
+        })
+        observer.observe(view.container, { childList: true, subtree: true })
+        const items = () => mockRepoMentionPopover.mock.calls.at(-1)![0].items
+        const expectStable = async () => {
+          // Drain MutationObserver and Solid Query resource microtasks too:
+          // the same node may be reinserted before the final DOM assertion.
+          await new Promise((resolve) => setTimeout(resolve, 0))
+          expect(removals.length).toBe(0)
+          expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
+          expect(document.activeElement).toBe(textarea)
+          expect(screen.queryByText("Composer catalog fallback")).toBeNull()
+        }
+        try {
+          textarea.focus()
+          fireEvent.input(textarea, { target: { value: "@" } })
+          if (cache === "cold") {
+            await waitFor(() => expect(requests).toHaveLength(1))
+            await expectStable()
+            requests[0].reply.resolve([artifact("catalog-initial")])
+          }
+          await waitFor(() => {
+            expect(
+              items().some((item) => item.label === "catalog-initial")
+            ).toBe(true)
+            expect(items().some((item) => item.kind === "repository")).toBe(
+              true
+            )
+          })
+          await expectStable()
+
+          for (let refresh = 0; refresh < 2; refresh += 1) {
+            const before = requests.length
+            const pending = client.refetchQueries({
+              queryKey: key(),
+              exact: true,
+            })
+            await waitFor(() => expect(requests).toHaveLength(before + 1))
+            await expectStable()
+            requests[before].reply.resolve([
+              artifact(`catalog-refresh-${refresh}`),
+            ])
+            await pending
+            await waitFor(() =>
+              expect(
+                items().some(
+                  (item) => item.label === `catalog-refresh-${refresh}`
+                )
+              ).toBe(true)
+            )
+            await expectStable()
+          }
+
+          const beforeSearch = requests.length
+          fireEvent.input(textarea, { target: { value: "@catalog" } })
+          await waitFor(() => expect(requests).toHaveLength(beforeSearch + 1))
+          expect(requests[beforeSearch].key).toEqual(
+            key("main", "test-user-123", "", "catalog")
+          )
+          await expectStable()
+          requests[beforeSearch].reply.resolve([artifact("catalog-filtered")])
+          await waitFor(() =>
+            expect(
+              items().some((item) => item.label === "catalog-filtered")
+            ).toBe(true)
+          )
+
+          // Equal timestamps must not hide a thread/graph/account key change.
+          const updatedAt = Date.now()
+          client.setQueryData(
+            key("other-thread", "test-user-123", "", "catalog"),
+            [artifact("catalog-thread")],
+            { updatedAt }
+          )
+          client.setQueryData(
+            key("other-thread", "test-user-123", "graph-b", "catalog"),
+            [artifact("catalog-graph")],
+            { updatedAt }
+          )
+          client.setQueryData(
+            key("other-thread", "other-user", "graph-b", "catalog"),
+            [artifact("catalog-account")],
+            { updatedAt }
+          )
+          mockActiveThreadId[1]("other-thread")
+          await waitFor(() =>
+            expect(
+              items()
+                .filter((item) => item.kind === "artifact")
+                .map((item) => item.label)
+            ).toEqual(["catalog-thread"])
+          )
+          mockActiveGraph.state.kgID = "graph-b"
+          mockActiveGraphRevision[1]((revision) => revision + 1)
+          await waitFor(() =>
+            expect(
+              items()
+                .filter((item) => item.kind === "artifact")
+                .map((item) => item.label)
+            ).toEqual(["catalog-graph"])
+          )
+          mockAuthUser[1]({ uid: "other-user" })
+          await waitFor(() =>
+            expect(
+              items()
+                .filter((item) => item.kind === "artifact")
+                .map((item) => item.label)
+            ).toEqual(["catalog-account"])
+          )
+          expect(textarea.value).toBe("@catalog")
+          await expectStable()
+        } finally {
+          observer.disconnect()
+          view.unmount()
+          client.clear()
+          realMentionQueryClient = undefined
+          realMentionQuery = undefined
+        }
+      }
+    )
 
     it("restores textarea focus when the repo picker blurs after opening", async () => {
       renderSendMessage()
