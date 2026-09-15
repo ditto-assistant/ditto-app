@@ -968,6 +968,7 @@ function ScopedChatsPanel(props: {
       title: session.title || "Untitled chat",
       status: session.status,
       updatedAt: session.updatedAt,
+      threadId: session.metadata?.threadId,
     }))
   })
 
