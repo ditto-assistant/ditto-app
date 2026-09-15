@@ -1892,6 +1892,31 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const [restoredAttachments, setRestoredAttachments] = createSignal<
     DraftAttachmentRef[]
   >([])
+  /**
+   * The re-attach banner must name only what is STILL missing.
+   *
+   * A ref whose file is staged in the tray needs no re-attach — and during
+   * ordinary composing that is every ref: the draft store mirrors the live
+   * composer, so a save echoes back the attachment the user just staged, the
+   * hydration identity changes (every save stamps a new updatedAt), and the
+   * restore effect re-applied it as if it were a recovered draft. That was
+   * the live report of 2026-09-15: "Your unsent message was restored. Re-attach:
+   * pasted-….png" over a file sitting in the tray, riding through the pending
+   * send, on a message that delivered fine. Derived at render, so re-attaching
+   * a file after a real reload also dismisses its line without another effect.
+   */
+  const pendingReattach = createMemo(() => {
+    const staged = files()
+    return restoredAttachments().filter(
+      (ref) =>
+        !staged.some(
+          (file) =>
+            file.name === ref.name &&
+            file.size === ref.size &&
+            file.type === ref.type
+        )
+    )
+  })
   let fieldRef: HTMLTextAreaElement | undefined
   const setFieldRef = (element: HTMLTextAreaElement): void => {
     fieldRef = element
@@ -2071,7 +2096,25 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         setChosenMode(meta.composerMode)
       }
       if (meta?.mentions?.length) setMentions([...meta.mentions])
-      setRestoredAttachments(meta?.attachments ?? [])
+      // Only NEW attachment refs earn the re-attach banner. Every ordinary
+      // save mirrors the attachment the user just staged, and its echo arrives
+      // here with the same name/size/type — re-listing it claimed the file the
+      // user is holding had vanished (the 2026-09-15 live report). Diffing
+      // against what is already announced keeps the banner for a real reload,
+      // where the tray is empty and every ref is genuinely gone.
+      setRestoredAttachments((current) => {
+        const known = new Set(
+          current.map((ref) => `${ref.name} ${ref.size} ${ref.type}`)
+        )
+        const arriving = meta?.attachments ?? []
+        const fresh = arriving.filter((ref) => {
+          const key = `${ref.name} ${ref.size} ${ref.type}`
+          if (known.has(key)) return false
+          known.add(key)
+          return true
+        })
+        return [...current, ...fresh]
+      })
       pendingReplyToMessageId = meta?.replyTo?.messageId ?? ""
       if (fieldRef && resolved.prompt)
         requestAnimationFrame(() => {
@@ -2158,6 +2201,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       setFiles((current) =>
         current.filter((file) => !sent.files.includes(file))
       )
+      // The send consumed the files, so the "re-attach" note loses its
+      // subject: leaving it up kept a confirmed send looking like a failed
+      // one (the 2026-09-15 live report — banner still visible after the
+      // message had delivered).
+      setRestoredAttachments([])
       // Everything else is the composer's CURRENT intent, and is cleared only
       // if the composer has not moved on since this send was launched.
       // Ownership, not value equality: "send ok, then retype ok while it is in
@@ -3259,7 +3307,13 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           mentions, but a `File` cannot survive a reload — so say which
           attachments have to be added again rather than dropping them
           silently. */}
-        <Show when={restoredAttachments().length > 0}>
+        {/* A restored draft brings back its text, its reply target and its
+          mentions, but a `File` cannot survive a reload — so say which
+          attachments have to be added again rather than dropping them
+          silently. Only what is STILL missing shows: a ref whose file is
+          staged in the tray needs no re-attach, so an in-flight send or a
+          re-staged file never reads as a lost draft. */}
+        <Show when={pendingReattach().length > 0}>
           <div
             class="v2-connector-draft-restored-note"
             role="status"
@@ -3269,7 +3323,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               {t(
                 msg("Your unsent message was restored. Re-attach: {{names}}"),
                 {
-                  names: restoredAttachments()
+                  names: pendingReattach()
                     .map((attachment) => attachment.name)
                     .join(", "),
                 }
