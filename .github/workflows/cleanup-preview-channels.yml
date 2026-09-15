@@ -64,3 +64,59 @@ jobs:
           echo "Deleted $DELETED stale preview channel(s)."
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # Safety net: deregister Firebase Auth domains for PRs that are closed
+      # but whose close-event cleanup step failed. Each PR's own domains only;
+      # open PRs' domains are never touched. Best-effort: one PR's failure
+      # does not stop the sweep.
+      - name: Checkout scripts
+        uses: actions/checkout@v4
+
+      - name: Deregister stale preview domains from Firebase Auth
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
+          FIREBASE_PROJECT_ID: ditto-app-dev
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          SA_FILE="$RUNNER_TEMP/firebase-sa-auth.json"
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$SA_FILE"
+          export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE="$SA_FILE"
+
+          HOSTING_SITE="${FIREBASE_HOSTING_SITE:-${FIREBASE_PROJECT_ID}}"
+          PR_DOMAINS=$(
+            ./scripts/sync-firebase-auth-domains.sh --list 2>/dev/null \
+              | sed -nE "s/^  - (${HOSTING_SITE}--pr[0-9]+.*\.web\.app)$/\1/p" || true
+          )
+          INSPECTED=$(printf '%s' "$PR_DOMAINS" | grep -c . || true)
+          echo "inspected=${INSPECTED} PR-preview domain(s) in the Firebase Auth config"
+          if [ "$INSPECTED" -eq 0 ]; then
+            echo "No PR-preview domains to consider."
+            exit 0
+          fi
+
+          REMOVED=0
+          KEPT=0
+          FAILED=0
+          for DOMAIN in $PR_DOMAINS; do
+            PR_NUM=$(printf '%s' "$DOMAIN" | sed -nE "s#^${HOSTING_SITE}--pr([0-9]+).*#\1#p")
+            if [ -z "$PR_NUM" ]; then
+              echo "Skipping $DOMAIN (no PR number extracted)"
+              KEPT=$((KEPT + 1))
+              continue
+            fi
+            PR_STATE=$(gh pr view "$PR_NUM" --repo ${{ github.repository }} --json state --jq '.state' 2>/dev/null || echo "")
+            if [ "$PR_STATE" = "MERGED" ] || [ "$PR_STATE" = "CLOSED" ]; then
+              echo "PR #$PR_NUM is $PR_STATE; deregistering $DOMAIN"
+              if ./scripts/sync-firebase-auth-domains.sh --remove "$DOMAIN"; then
+                REMOVED=$((REMOVED + 1))
+              else
+                echo "WARN: deregistering $DOMAIN failed; will retry on the next scheduled run"
+                FAILED=$((FAILED + 1))
+              fi
+            else
+              echo "Keeping $DOMAIN (PR #$PR_NUM is ${PR_STATE:-unknown})"
+              KEPT=$((KEPT + 1))
+            fi
+          done
+          echo "inspected=${INSPECTED} domains, removed=${REMOVED}, kept=${KEPT}, failed=${FAILED}"

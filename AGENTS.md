@@ -186,6 +186,11 @@ serving, so you can tell what you actually tested against.
 `PLAYWRIGHT_BASE_URL=<preview url> VITE_TEST_EMAIL=... VITE_TEST_PASSWORD=...
 bun run test:login` drives a real browser login against a preview.
 
+Google OAuth on a preview works without extra setup: the preview workflow
+registers the PR's ephemeral `web.app` domain with Firebase Auth after deploy
+(`scripts/sync-firebase-auth-domains.sh --add`) and removes it when the PR
+closes, so `signInWithPopup` no longer fails with `auth/unauthorized-domain`.
+
 For a local backend (`just local` in the backend repo, which enables the same
 endpoint under `DITTO_ENV=local`), `bun run test-accounts:local` mints the
 roster as `local-<user>-<handle>@preview-test.heyditto.ai` using your gcloud
