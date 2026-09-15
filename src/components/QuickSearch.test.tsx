@@ -499,4 +499,92 @@ describe("QuickSearch keyboard navigation", () => {
     expect(mockThreadSearchState.sessions).toEqual([])
     expect(screen.getByText("Models")).toBeInTheDocument()
   })
+
+  it("embeds header search without modal isolation or a backdrop", async () => {
+    render(() => (
+      <>
+        <button type="button">Page action</button>
+        <QuickSearch isOpen presentation="header" onClose={mockOnClose} />
+      </>
+    ))
+    await Promise.resolve()
+
+    const search = screen.getByRole("search", { name: "Search Ditto" })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(search).not.toHaveAttribute("aria-modal")
+    expect(search).not.toHaveAttribute("data-modal-root")
+    expect(search.querySelector(".v2-quick-search-backdrop")).toBeNull()
+    expect(
+      screen
+        .getByRole("button", { name: "Page action" })
+        .closest("[inert], [aria-hidden='true']")
+    ).toBeNull()
+  })
+
+  it("uses explicit dismissal for header Escape and close", async () => {
+    const dismiss = vi.fn()
+    render(() => (
+      <QuickSearch
+        isOpen
+        presentation="header"
+        onClose={mockOnClose}
+        onDismiss={dismiss}
+      />
+    ))
+    await Promise.resolve()
+
+    fireEvent.keyDown(searchInput(), { key: "Escape", isComposing: true })
+    expect(dismiss).not.toHaveBeenCalled()
+    fireEvent.keyDown(searchInput(), { key: "Escape" })
+    expect(dismiss).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole("button", { name: "Close search" }))
+    expect(dismiss).toHaveBeenCalledTimes(2)
+    expect(mockOnClose).not.toHaveBeenCalled()
+  })
+
+  it("lets a header result own destination focus instead of restoring the trigger", async () => {
+    const dismiss = vi.fn()
+    render(() => (
+      <QuickSearch
+        isOpen
+        presentation="header"
+        onClose={mockOnClose}
+        onDismiss={dismiss}
+      />
+    ))
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "ditto" } })
+    fireEvent.keyDown(searchInput(), { key: "Enter" })
+    expect(mockOnClose).toHaveBeenCalledOnce()
+    expect(dismiss).not.toHaveBeenCalled()
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
+    expect(mockFocusMainInput).toHaveBeenCalledOnce()
+  })
+
+  it("closes header search on an outside interaction without blocking the page action", async () => {
+    const dismiss = vi.fn()
+    const pageAction = vi.fn()
+    render(() => (
+      <>
+        <button type="button" onClick={pageAction}>
+          Page action
+        </button>
+        <QuickSearch
+          isOpen
+          presentation="header"
+          onClose={mockOnClose}
+          onDismiss={dismiss}
+        />
+      </>
+    ))
+    await Promise.resolve()
+
+    const button = screen.getByRole("button", { name: "Page action" })
+    fireEvent.pointerDown(button)
+    fireEvent.click(button)
+    expect(mockOnClose).toHaveBeenCalledOnce()
+    expect(dismiss).not.toHaveBeenCalled()
+    expect(pageAction).toHaveBeenCalledOnce()
+  })
 })

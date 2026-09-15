@@ -157,14 +157,23 @@ export default function V2Shell(props: V2ShellProps) {
     createSignal<MobileChatNavigationRequest>()
   const shellSurfaces = useSurfaceCoordinator()
   const shellModal = useModal()
-  // The Spotlight-style palette V1 had: ⌘K anywhere, type a few letters, jump
-  // to a chat, a setting, a memory or a capability. V2 briefly folded it into
-  // the (now retired) Search surface, which put it "inside a chat" — this
-  // brings back the floating palette, which is what ⌘K users mean.
+  // Desktop search lives in the persistent header; mobile uses the drawer.
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
-  const openQuickSearch = (entry: "keyboard_shortcut" | "sidebar"): void => {
+  const openQuickSearch = (
+    entry: "keyboard_shortcut" | "sidebar" | "header"
+  ): void => {
     track("search", { action: "view", entry })
     setQuickSearchOpen(true)
+  }
+  const dismissQuickSearch = (): void => {
+    setQuickSearchOpen(false)
+    if (isDesktop()) {
+      requestAnimationFrame(() => {
+        shellRef
+          ?.querySelector<HTMLButtonElement>(".v2-header-search-trigger")
+          ?.focus({ preventScroll: true })
+      })
+    }
   }
   let sidebarCloseTimer: ReturnType<typeof setTimeout> | undefined
   const pendingChatSearchFocusTimers = new Set<number>()
@@ -575,7 +584,7 @@ export default function V2Shell(props: V2ShellProps) {
     () => registerableKeyboardShortcut("quick-search"),
     () => {
       if (quickSearchOpen()) {
-        setQuickSearchOpen(false)
+        dismissQuickSearch()
         return
       }
       openQuickSearch("keyboard_shortcut")
@@ -654,12 +663,14 @@ export default function V2Shell(props: V2ShellProps) {
         openQuickSearch: () => openQuickSearch("sidebar"),
       }}
     >
-      <Portal mount={document.getElementById("modal-root") ?? document.body}>
-        <QuickSearch
-          isOpen={quickSearchOpen()}
-          onClose={() => setQuickSearchOpen(false)}
-        />
-      </Portal>
+      <Show when={!isDesktop()}>
+        <Portal mount={document.getElementById("modal-root") ?? document.body}>
+          <QuickSearch
+            isOpen={quickSearchOpen()}
+            onClose={() => setQuickSearchOpen(false)}
+          />
+        </Portal>
+      </Show>
       <div
         ref={(element) => {
           shellRef = element
@@ -754,6 +765,10 @@ export default function V2Shell(props: V2ShellProps) {
             onBackToChats={(trigger) => openChatNavigation("owner", trigger)}
             isDesktop={isDesktop()}
             showSidebarTrigger={!isDesktop()}
+            quickSearchOpen={quickSearchOpen()}
+            onOpenQuickSearch={() => openQuickSearch("header")}
+            onCloseQuickSearch={() => setQuickSearchOpen(false)}
+            onDismissQuickSearch={dismissQuickSearch}
             loadOlderMessagesControl={props.loadOlderMessagesControl}
           />
           <main id="main-content" class="v2-main-content">
@@ -840,7 +855,6 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const identity = useV2ProfileIdentity()
-  const shellNavigation = useV2ShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
   const contextTitle = (): string => {
     if (settingsActive()) return t(msg("Settings"))
@@ -906,15 +920,6 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
           </For>
         </nav>
         <div class="v2-desktop-rail-utilities">
-          <button
-            type="button"
-            class="v2-desktop-rail-button"
-            aria-label="Search everything"
-            title="Search everything"
-            onClick={() => shellNavigation.openQuickSearch()}
-          >
-            <V2Icon name="search" />
-          </button>
           <button
             type="button"
             class="v2-desktop-rail-button"
@@ -1015,10 +1020,16 @@ function V2ShellHeader(props: {
   onBackToChats: (trigger: HTMLButtonElement) => void
   isDesktop: boolean
   showSidebarTrigger: boolean
+  quickSearchOpen: boolean
+  onOpenQuickSearch: () => void
+  onCloseQuickSearch: () => void
+  onDismissQuickSearch: () => void
   loadOlderMessagesControl?: LoadOlderMessagesControl | null
 }) {
   const { activeThreadId, sessions } = useThreads()
   const [memoryDrawerOpen, setMemoryDrawerOpen] = createSignal(false)
+  let headerRef: HTMLElement | undefined
+  const headerSearchOpen = () => props.isDesktop && props.quickSearchOpen
   const isThread = () => mainSurface() === "chat"
   const showChatBack = () =>
     isThread() || (mainSurface() === "new-chat" && !!pendingAgentThread())
@@ -1089,17 +1100,54 @@ function V2ShellHeader(props: {
   const visibleHistoryControl = () =>
     memoryDrawerOpen() ? null : historyControl()
   const headerDrawerLayout = () =>
-    memoryDrawerOpen() ? "memory" : visibleHistoryControl() ? "history" : "idle"
+    headerSearchOpen()
+      ? "search"
+      : memoryDrawerOpen()
+        ? "memory"
+        : visibleHistoryControl()
+          ? "history"
+          : "idle"
 
   createEffect(() => {
-    if (!showWorkspaceInHeader()) {
+    if (!showWorkspaceInHeader() || headerSearchOpen()) {
       setMemoryDrawerOpen(false)
     }
   })
 
+  // Keep query-backed header controls mounted while search owns the bar.
+  // Removing their interaction temporarily also excludes them from Tab order.
+  createEffect(() => {
+    if (!headerSearchOpen() || !headerRef) return
+    const controls = Array.from(headerRef.children).filter(
+      (child): child is HTMLElement =>
+        child instanceof HTMLElement &&
+        !child.matches(".v2-quick-search, [data-header-page-title]")
+    )
+    const previous = controls.map((element) => ({
+      element,
+      inert: element.inert,
+      hidden: element.getAttribute("aria-hidden"),
+    }))
+    for (const { element } of previous) {
+      element.inert = true
+      element.setAttribute("aria-hidden", "true")
+    }
+    onCleanup(() => {
+      for (const { element, inert, hidden } of previous) {
+        element.inert = inert
+        if (hidden === null) element.removeAttribute("aria-hidden")
+        else element.setAttribute("aria-hidden", hidden)
+      }
+    })
+  })
+
   return (
     <header
+      ref={(element) => {
+        headerRef = element
+      }}
       class="v2-shell-header"
+      classList={{ "is-search-open": headerSearchOpen() }}
       data-device={props.isDesktop ? "desktop" : "mobile"}
       data-mobile-thread-layout={
         mobileConnectorSession() ? "connector" : "standard"
@@ -1109,7 +1157,23 @@ function V2ShellHeader(props: {
     >
       <Show
         when={!props.isDesktop}
-        fallback={<h1 class="v2-header-title is-desktop">{headerTitle()}</h1>}
+        fallback={
+          <>
+            <h1 class="sr-only" data-header-page-title>
+              {headerTitle()}
+            </h1>
+            <button
+              type="button"
+              class="v2-icon-action v2-header-search-trigger"
+              aria-label="Search everything"
+              title="Search everything"
+              aria-expanded={headerSearchOpen()}
+              onClick={props.onOpenQuickSearch}
+            >
+              <V2Icon name="search" />
+            </button>
+          </>
+        }
       >
         <div class="v2-header-navigation">
           <Show when={props.showSidebarTrigger && !showChatBack()}>
@@ -1205,6 +1269,43 @@ function V2ShellHeader(props: {
           </button>
         </div>
       </div>
+      <Show when={props.isDesktop}>
+        <Suspense
+          fallback={
+            <Show when={headerSearchOpen()}>
+              <div class="v2-quick-search is-header" aria-busy="true">
+                <div class="v2-quick-search-panel">
+                  <div class="v2-quick-search-header">
+                    <label class="v2-search-field v2-quick-search-field">
+                      <V2Icon name="search" />
+                      <input
+                        disabled
+                        aria-label="Loading search"
+                        placeholder="Search Ditto…"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      class="v2-icon-action v2-quick-search-close"
+                      aria-label="Close search"
+                      onClick={props.onDismissQuickSearch}
+                    >
+                      <V2Icon name="close" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </Show>
+          }
+        >
+          <QuickSearch
+            presentation="header"
+            isOpen={headerSearchOpen()}
+            onClose={props.onCloseQuickSearch}
+            onDismiss={props.onDismissQuickSearch}
+          />
+        </Suspense>
+      </Show>
     </header>
   )
 }
