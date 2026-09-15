@@ -182,22 +182,6 @@
   background: var(--v2-control-hover);
 }
 
-.v2-chat-contacts__counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin: 0;
-  color: var(--v2-muted);
-  font-size: 10px;
-}
-
-.v2-chat-contacts__counts span {
-  padding: 2px 6px;
-  border: 1px solid var(--v2-line);
-  border-radius: 999px;
-  background: var(--v2-raised);
-}
-
 /* The paged-list sentinel replaced the old overflow buttons. It renders the
    shared Button, so the rail restyles that button to the V2 language instead
    of letting Tailwind's ghost variant through. */
@@ -293,6 +277,22 @@
 .v2-chat-contact-row__copy strong {
   font-size: 13px;
   font-weight: 600;
+}
+
+/* Unread indicator: a compact dot beside the row's chevron. Replaces the
+   removed per-row chat counts as the row's live signal. */
+.v2-chat-contact-row__end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: end;
+}
+
+.v2-chat-contact-row__unread {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--v2-ink);
 }
 
 .v2-chat-contact-row__copy small {

@@ -1256,7 +1256,7 @@ describe("V2ChatContactsSidebar", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Open Research agent details" })
     )
-    await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Customize" }))
   }
 
   it.each(["chat", "inference_endpoint"])(
@@ -1314,7 +1314,7 @@ describe("V2ChatContactsSidebar", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Open Main Ditto details" })
     )
-    await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Customize" }))
     await waitFor(() =>
       expect(mocks.setEditingSession).toHaveBeenCalledWith(canonical)
     )
@@ -1342,7 +1342,7 @@ describe("V2ChatContactsSidebar", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Open Main Ditto details" })
     )
-    await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Customize" }))
     await waitFor(() => expect(mocks.settingsError).toHaveBeenCalledOnce())
     expect(mocks.registerThreadMetadata).not.toHaveBeenCalled()
     expect(mocks.setEditingSession).not.toHaveBeenCalled()
@@ -1402,7 +1402,7 @@ describe("V2ChatContactsSidebar", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Open Design assistant details" })
     )
-    await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Customize" }))
     await waitFor(() => expect(mocks.settingsError).toHaveBeenCalledOnce())
     expect(mocks.openModal).not.toHaveBeenCalled()
   })
@@ -1453,7 +1453,7 @@ describe("V2ChatContactsSidebar", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Open Main Ditto details" })
     )
-    await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Customize" }))
     await waitFor(() =>
       expect(mocks.setEditingSession).toHaveBeenCalledWith(main)
     )
@@ -1483,7 +1483,7 @@ describe("V2ChatContactsSidebar", () => {
       await fireEvent.click(
         screen.getByRole("button", { name: "Open Main Ditto details" })
       )
-      await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+      await fireEvent.click(screen.getByRole("button", { name: "Customize" }))
       await waitFor(() =>
         expect(mocks.registerThreadMetadata).toHaveBeenCalledWith(main)
       )
@@ -1517,7 +1517,7 @@ describe("V2ChatContactsSidebar", () => {
       expect(mocks.onNavigate).not.toHaveBeenCalled()
 
       mocks.fetchSession.mockResolvedValue({ ok: configuredMain() })
-      await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+      await fireEvent.click(screen.getByRole("button", { name: "Customize" }))
       await waitFor(() => expect(mocks.openModal).toHaveBeenCalledOnce())
     }
   )
@@ -1571,7 +1571,7 @@ describe("V2ChatContactsSidebar", () => {
       screen.getByRole("button", { name: "Open Telegram details" })
     )
 
-    await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Customize" }))
     expect(mocks.openSettings).toHaveBeenCalledWith("apps")
 
     await fireEvent.click(screen.getByRole("tab", { name: "Files" }))
@@ -2056,7 +2056,7 @@ describe("V2ChatContactsSidebar", () => {
       )
 
       mocks.fetchSession.mockResolvedValue({ ok: added[0] })
-      await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+      await fireEvent.click(screen.getByRole("button", { name: "Customize" }))
       await waitFor(() =>
         expect(mocks.setEditingSession).toHaveBeenCalledWith(added[0])
       )
