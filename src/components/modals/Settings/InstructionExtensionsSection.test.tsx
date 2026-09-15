@@ -1,0 +1,226 @@
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { createSignal } from "solid-js"
+import { createStore } from "solid-js/store"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import InstructionExtensionsSection from "./InstructionExtensionsSection"
+
+const mocks = vi.hoisted(() => ({
+  save: vi.fn(),
+  data: null as any,
+  scopeData: null as null | ((agentId: string) => any),
+  uid: (): string => "u",
+  version: (): number => 1,
+  stamp: (): number => 1,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: mocks.uid() }),
+    accountScopedStateVersion: () => mocks.version(),
+  }),
+}))
+vi.mock("@/hooks/useChatAgents", () => ({
+  useChatAgents: () => ({ isPending: false, data: { agents: [] } }),
+}))
+vi.mock("@/lib/useDittoQuery", () => ({
+  useDittoQuery: (options: any) => ({
+    get data() {
+      return mocks.scopeData
+        ? mocks.scopeData(options.queryKey()[1])
+        : mocks.data
+    },
+    isPending: false,
+    isError: false,
+    get dataUpdatedAt() {
+      return mocks.stamp()
+    },
+    status: "success",
+    refetch: vi.fn(),
+  }),
+}))
+vi.mock("@/api/instructionExtensions", async (original) => ({
+  ...(await original<object>()),
+  saveInstructionExtensions: (...args: unknown[]) => mocks.save(...args),
+}))
+const initial = () => ({
+  scope: { userId: "u" },
+  revision: 1,
+  eligible: true,
+  status: "pending",
+  nextSyncAt: new Date().toISOString(),
+  effective: [],
+  effectivePrompt: "",
+  settings: {
+    enabled: true,
+    syncEnabled: true,
+    cadence: "weekly",
+    extensions: [
+      {
+        key: "custom.test",
+        title: "Style",
+        text: "Keep it clear",
+        enabled: true,
+        origin: "user",
+        updatedAt: new Date().toISOString(),
+        evidence: [],
+      },
+    ],
+  },
+})
+const mount = () =>
+  render(() => (
+    <QueryClientProvider client={new QueryClient()}>
+      <InstructionExtensionsSection />
+    </QueryClientProvider>
+  ))
+beforeEach(() => {
+  localStorage.clear()
+  mocks.save.mockReset()
+  mocks.scopeData = null
+  mocks.uid = () => "u"
+  mocks.version = () => 1
+  mocks.stamp = () => 1
+  const [data] = createStore(initial())
+  mocks.data = data
+})
+afterEach(cleanup)
+it("hydrates proxied query data and restores unsaved edits after remount", async () => {
+  const view = mount()
+  const input = await screen.findByRole("textbox", { name: "Style" })
+  expect(input).toHaveValue("Keep it clear")
+  fireEvent.input(input, { target: { value: "Keep this unsaved draft" } })
+  expect(
+    JSON.parse(localStorage.getItem("ditto:instruction-draft:u:")!).settings
+      .extensions[0].text
+  ).toBe("Keep this unsaved draft")
+  view.unmount()
+  mount()
+  expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
+    "Keep this unsaved draft"
+  )
+})
+it("keeps edits made while save is in flight and advances their revision", async () => {
+  let finish!: (value: any) => void
+  mocks.save.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve
+      })
+  )
+  mount()
+  const input = await screen.findByRole("textbox", { name: "Style" })
+  fireEvent.input(input, { target: { value: "First edit" } })
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
+  expect(mocks.save.mock.calls[0][3].uid).toBe("u")
+  fireEvent.input(input, { target: { value: "Newer edit" } })
+  const saved = initial()
+  saved.revision = 2
+  saved.settings.extensions[0].text = "First edit"
+  finish({ ok: saved })
+  await screen.findByText("Saved. You have newer unsaved changes.")
+  expect(input).toHaveValue("Newer edit")
+  const draft = JSON.parse(localStorage.getItem("ditto:instruction-draft:u:")!)
+  expect(draft.revision).toBe(2)
+  expect(draft.settings.extensions[0].text).toBe("Newer edit")
+})
+
+it("hydrates delayed data and hides the previous account while the next loads", async () => {
+  const [uid, setUid] = createSignal("u")
+  const [stamp, setStamp] = createSignal(0)
+  mocks.uid = uid
+  mocks.stamp = stamp
+  mocks.data = null
+  mount()
+  expect(screen.queryByRole("textbox", { name: "Style" })).toBeNull()
+  mocks.data = initial()
+  setStamp(1)
+  const input = await screen.findByRole("textbox", { name: "Style" })
+  fireEvent.input(input, { target: { value: "Private account draft" } })
+  setUid("other")
+  await waitFor(() =>
+    expect(screen.queryByRole("textbox", { name: "Style" })).toBeNull()
+  )
+  expect(localStorage.getItem("ditto:instruction-draft:u:")).toBeNull()
+  const other = initial()
+  other.scope.userId = "other"
+  other.settings.extensions[0].text = "Other account"
+  mocks.data = other
+  setStamp(2)
+  expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
+    "Other account"
+  )
+})
+
+it("rehydrates after account state reset without waiting for a new query timestamp", async () => {
+  const [version, setVersion] = createSignal(1)
+  mocks.version = version
+  mount()
+  await screen.findByRole("textbox", { name: "Style" })
+  setVersion(2)
+  expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
+    "Keep it clear"
+  )
+})
+
+it("preserves a saved draft while Firebase restores the principal after reload", async () => {
+  const restored = initial()
+  restored.settings.extensions[0].text = "Unsaved before reload"
+  localStorage.setItem("ditto:instruction-draft:u:", JSON.stringify(restored))
+  const [uid, setUid] = createSignal("")
+  mocks.uid = uid
+  mount()
+  expect(localStorage.getItem("ditto:instruction-draft:u:")).not.toBeNull()
+  expect(screen.queryByRole("textbox", { name: "Style" })).toBeNull()
+  setUid("u")
+  expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
+    "Unsaved before reload"
+  )
+})
+
+it("restores an agent draft when selecting an already cached scope", async () => {
+  const account = initial()
+  const agent = { ...initial(), scope: { userId: "u", agentId: "main" } }
+  const draft = JSON.parse(JSON.stringify(agent))
+  draft.settings.extensions[0].text = "Cached agent draft"
+  localStorage.setItem("ditto:instruction-draft:u:main", JSON.stringify(draft))
+  mocks.scopeData = (scope) => (scope === "main" ? agent : account)
+  mount()
+  await screen.findByRole("textbox", { name: "Style" })
+  fireEvent.change(screen.getByLabelText("Apply to"), {
+    target: { value: "main" },
+  })
+  expect(await screen.findByRole("textbox", { name: "Style" })).toHaveValue(
+    "Cached agent draft"
+  )
+})
+
+it("saves a named user-defined preference topic without rewriting its instruction", async () => {
+  mount()
+  fireEvent.input(screen.getByLabelText("Extension name"), {
+    target: { value: "Recipe style" },
+  })
+  fireEvent.input(screen.getByLabelText("Keep a topic in sync (optional)"), {
+    target: { value: "Recipe measurements and formatting" },
+  })
+  fireEvent.change(screen.getByLabelText("Maintain as"), {
+    target: { value: "preference" },
+  })
+  mocks.save.mockImplementation(async (_url, settings) => ({
+    ok: { ...initial(), revision: 2, settings },
+  }))
+  fireEvent.click(screen.getByRole("button", { name: "Save instructions" }))
+  await waitFor(() => expect(mocks.save).toHaveBeenCalled())
+  expect(mocks.save.mock.calls[0][1].extensions[0]).toMatchObject({
+    title: "Recipe style",
+    text: "Keep it clear",
+    syncKind: "preference",
+    syncQuery: "Recipe measurements and formatting",
+  })
+})

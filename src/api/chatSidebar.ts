@@ -8,7 +8,18 @@ import {
 
 const DateLikeSchema = z.coerce.date().transform((date) => date.toISOString())
 
-const SidebarMetadataSchema = SessionMetadataSchema.optional()
+// The bounded sidebar SQL projects thought_train_id through ->>, so even
+// numeric stored IDs arrive as strings. Normalize only this wire format;
+// session consumers (including the seed editor) still receive a number.
+const SidebarMetadataSchema = SessionMetadataSchema.extend({
+  thought_train_id: z
+    .union([
+      z.number(),
+      z.string().regex(/^\d+$/).transform(Number).pipe(z.number().int().safe()),
+    ])
+    .optional(),
+})
+  .optional()
   .nullable()
   .default(null)
 
@@ -186,6 +197,12 @@ export function chatSidebarListUrl(
     kgID: string
     q?: string
     provider?: string
+    /**
+     * One Router (inference endpoint) identity. Scopes the lane to that
+     * endpoint's threads; the server applies it inside the SQL lane under the
+     * caller's own user/graph scope.
+     */
+    router?: string
     limit?: number
     cursor?: string
     pinnedLimit?: number
@@ -197,6 +214,7 @@ export function chatSidebarListUrl(
   if (options.kgID) params.set("kg", options.kgID)
   if (options.q) params.set("q", options.q)
   if (options.provider) params.set("provider", options.provider)
+  if (options.router) params.set("router", options.router)
   if (options.limit) params.set("limit", String(options.limit))
   if (options.cursor) params.set("cursor", options.cursor)
   if (options.pinnedLimit)

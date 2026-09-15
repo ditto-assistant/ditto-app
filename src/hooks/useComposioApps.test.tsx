@@ -19,6 +19,11 @@ const mocks = vi.hoisted(() => ({
   updateComposioConnectionAlias: vi.fn(),
 }))
 
+vi.mock("./useComposioConnectionCompletion", () => ({
+  useComposioConnectionCompletion: () => vi.fn(),
+  assertNoPendingComposioConnection: vi.fn(),
+}))
+
 vi.mock("@/api/composio", () => ({
   listComposioApps: mocks.listComposioApps,
   connectComposioApp: mocks.connectComposioApp,

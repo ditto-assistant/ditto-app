@@ -4,6 +4,7 @@
  */
 
 import { handleMockChatSidebar } from "./mockChatSidebar"
+import type { InstructionView } from "@/api/instructionExtensions"
 import { z, ZodType } from "zod"
 import { Result } from "@/types/common"
 import {
@@ -44,6 +45,8 @@ export interface FetchDittoAPIOptions {
   body?: unknown
   headers?: Record<string, string>
 }
+
+const instructionViews = new Map<string, InstructionView>()
 
 type SimulatorArtifact = {
   id: string
@@ -1602,6 +1605,90 @@ const simulatorEncryptionProblem = (
   },
 })
 
+const simulatorOnboardingTemplate = {
+  id: "google-docs-notion",
+  version: 1,
+  name: "Google Docs to Notion",
+  description:
+    "Turn selected Google Docs into organized Notion pages with a reviewable assistant.",
+  agentName: "Docs to Notion assistant",
+  instructions:
+    "Help the user read the Google Doc they choose and draft a clear Notion page. Confirm the destination before writing.",
+  requirements: [
+    {
+      id: "google-docs",
+      label: "Google Docs",
+      kind: "app_connection",
+      provider: "composio",
+      toolkitSlug: "googledocs",
+      required: true,
+    },
+    {
+      id: "notion",
+      label: "Notion",
+      kind: "app_connection",
+      provider: "composio",
+      toolkitSlug: "notion",
+      required: true,
+    },
+  ],
+  firstPrompt: "Choose the Google Doc to work from and the Notion destination.",
+}
+let simulatorOnboardingJourney: Record<string, unknown> | undefined
+
+const simulatorJourney = (revision = 1) => ({
+  id: "sim-onboarding-journey",
+  templateId: simulatorOnboardingTemplate.id,
+  templateVersion: 1,
+  revision,
+  stage: "setting_up",
+  dismissed: false,
+  agentId: "sim-template-agent",
+  acquisition: { template: "google-docs-notion", intent: "docs-to-notion" },
+  requirements: simulatorOnboardingTemplate.requirements.map((requirement) => ({
+    ...requirement,
+    status: "unresolved",
+    accounts:
+      requirement.id === "google-docs"
+        ? [
+            {
+              id: "sim-google-docs",
+              label: "Work",
+              alias: "work",
+              identity: { name: "Taylor Morgan", email: "taylor@example.com" },
+              status: "ACTIVE",
+            },
+            {
+              id: "ca_sim_personal",
+              alias: "personal",
+              identity: {
+                name: "Taylor Morgan",
+                email: "personal@example.com",
+              },
+              status: "ACTIVE",
+            },
+            {
+              id: "ca_sim_expired",
+              alias: "Previous workspace",
+              status: "EXPIRED",
+            },
+          ]
+        : [
+            {
+              id: "sim-notion",
+              alias: "Studio workspace",
+              identity: {
+                name: "Studio workspace",
+                email: "studio@example.com",
+              },
+              status: "ACTIVE",
+            },
+          ],
+  })),
+  createdAt: simulatorTimestamp,
+  updatedAt: simulatorTimestamp,
+})
+
 const handleSimulatorRequest = (
   path: string,
   options: FetchDittoAPIOptions
@@ -1619,6 +1706,92 @@ const handleSimulatorRequest = (
       body: override.body,
       delayMs: override.delayMs,
     }
+  }
+
+  if (method === "GET" && path === "/api/v5/templates/google-docs-notion") {
+    return { handled: true, status: 200, body: simulatorOnboardingTemplate }
+  }
+  if (method === "GET" && path === "/api/v5/onboarding/journeys") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        journeys: simulatorOnboardingJourney
+          ? [simulatorOnboardingJourney]
+          : [],
+      },
+    }
+  }
+  if (method === "POST" && path === "/api/v5/onboarding/journeys") {
+    simulatorOnboardingJourney ??= simulatorJourney()
+    return { handled: true, status: 200, body: simulatorOnboardingJourney }
+  }
+  if (
+    method === "GET" &&
+    path === "/api/v5/onboarding/journeys/sim-onboarding-journey"
+  ) {
+    return simulatorOnboardingJourney
+      ? { handled: true, status: 200, body: simulatorOnboardingJourney }
+      : {
+          handled: true,
+          status: 404,
+          body: { message: "Journey not found", status: 404 },
+        }
+  }
+  if (
+    path === "/api/v5/onboarding/journeys/sim-onboarding-journey" &&
+    method === "PATCH"
+  ) {
+    const current = simulatorOnboardingJourney ?? simulatorJourney()
+    simulatorOnboardingJourney = {
+      ...current,
+      dismissed: Boolean((options.body as { dismissed?: boolean })?.dismissed),
+      revision: Number(current.revision) + 1,
+    }
+    return { handled: true, status: 200, body: simulatorOnboardingJourney }
+  }
+  const resolveOnboarding = path.match(
+    /^\/api\/v5\/onboarding\/journeys\/sim-onboarding-journey\/requirements\/([^/]+)\/resolve$/
+  )
+  if (method === "POST" && resolveOnboarding) {
+    const current = simulatorOnboardingJourney ?? simulatorJourney()
+    const slot = decodeURIComponent(resolveOnboarding[1])
+    const connectionId = String(
+      (options.body as { connectionId?: string })?.connectionId ?? ""
+    )
+    simulatorOnboardingJourney = {
+      ...current,
+      revision: Number(current.revision) + 1,
+      requirements: (
+        current.requirements as Array<Record<string, unknown>>
+      ).map((requirement) =>
+        requirement.id === slot
+          ? { ...requirement, status: "connected", connectionId }
+          : requirement
+      ),
+    }
+    return { handled: true, status: 200, body: simulatorOnboardingJourney }
+  }
+  if (
+    method === "POST" &&
+    path === "/api/v5/onboarding/journeys/sim-onboarding-journey/activate"
+  ) {
+    const current = simulatorOnboardingJourney ?? simulatorJourney()
+    const ready = (
+      current.requirements as Array<Record<string, unknown>>
+    ).every((requirement) => requirement.status === "connected")
+    if (!ready)
+      return {
+        handled: true,
+        status: 409,
+        body: { message: "Required accounts are not connected", status: 409 },
+      }
+    simulatorOnboardingJourney = {
+      ...current,
+      stage: "ready",
+      revision: Number(current.revision) + 1,
+    }
+    return { handled: true, status: 200, body: simulatorOnboardingJourney }
   }
 
   const sidebar = handleMockChatSidebar(path, {
@@ -3412,6 +3585,47 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Teleport: the Storage tab reads targets to decide whether to offer the
+  // mirror switch; the Teleport tab lists capsules. No capsules by default.
+  if (path.startsWith("/api/v5/teleport/")) {
+    if (method === "GET" && path === "/api/v5/teleport/targets") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          targets: [
+            {
+              target: "ditto-primary",
+              providerId: "hippius",
+              label: "Ditto storage",
+              required: true,
+              available: true,
+            },
+          ],
+          quotaGb: 250,
+          capsuleLimit: -1,
+        },
+      }
+    }
+    if (method === "GET" && path === "/api/v5/teleport/capsules") {
+      return { handled: true, status: 200, body: { capsules: [] } }
+    }
+    if (method === "DELETE") return { handled: true, status: 204 }
+    if (/\/generations$/.test(path)) {
+      return { handled: true, status: 200, body: { generations: [] } }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        mirrors: [],
+        headGeneration: 0,
+        bytesTotal: 0,
+        offloadReady: false,
+      },
+    }
+  }
+
   if (path.startsWith("/api/v5/key-storage")) {
     return {
       handled: true,
@@ -3922,6 +4136,55 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: { threadIds: ["main"] } }
   }
 
+  const instructionMatch = path.match(
+    /^\/api\/v5\/(?:chat-agents\/([^/]+)\/)?instruction-extensions(?:\?.*)?$/
+  )
+  if (instructionMatch) {
+    const agentId = instructionMatch[1]
+      ? decodeURIComponent(instructionMatch[1])
+      : ""
+    let view =
+      instructionViews.get(agentId) ??
+      ({
+        scope: { userId: SIMULATOR_USER_ID, agentId },
+        revision: 1,
+        eligible: true,
+        status: "pending",
+        nextSyncAt: simulatorTimestamp,
+        effective: [],
+        effectivePrompt: "",
+        settings: {
+          enabled: true,
+          syncEnabled: true,
+          cadence: "weekly",
+          extensions: [],
+        },
+      } as InstructionView)
+    if (method === "PUT") {
+      const body = options.body as {
+        revision: number
+        settings: InstructionView["settings"]
+      }
+      if (body.revision !== view.revision)
+        return {
+          handled: true,
+          status: 409,
+          body: { message: "instructions changed; reload before saving" },
+        }
+      view = {
+        ...view,
+        revision: view.revision + 1,
+        settings: structuredClone(body.settings),
+      }
+      view.effective = view.settings.enabled
+        ? view.settings.extensions.filter((e) => e.enabled)
+        : []
+      view.effectivePrompt = view.effective.map((e) => e.text).join("\n")
+      instructionViews.set(agentId, view)
+    }
+    return { handled: true, status: 200, body: view }
+  }
+
   // First-class agents (sidebar folders, connections).
   if (/^\/api\/v5\/chat-agents(\?.*)?$/.test(path)) {
     if (method === "POST") {
@@ -3950,6 +4213,25 @@ const handleSimulatorRequest = (
       status: 200,
       body: {
         agents: [
+          ...(simulatorOnboardingJourney
+            ? [
+                {
+                  id: "sim-template-agent",
+                  kind: "chat",
+                  name: "Docs to Notion assistant",
+                  mainThreadId: "sim-template-thread",
+                  kgId: "",
+                  status: "active",
+                  pinned: false,
+                  threadCount: 1,
+                  lastActivityAt: simulatorTimestamp,
+                  createdAt: simulatorTimestamp,
+                  updatedAt: simulatorTimestamp,
+                  metadata: {},
+                  connections: [],
+                },
+              ]
+            : []),
           {
             id: "sim-chat-agent",
             kind: "chat",
@@ -4364,6 +4646,23 @@ const handleSimulatorRequest = (
       body: {
         redirectUrl: "https://connect.composio.dev/simulator",
         connectedAccountId: "sim-connected-account",
+      },
+    }
+  }
+
+  if (
+    method === "POST" &&
+    /^\/api\/v2\/users\/[^/]+\/composio\/apps\/[^/]+\/connections\/[^/]+\/complete$/.test(
+      path
+    )
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        connectedAccountId: "sim-connected-account",
+        status: "active",
+        reused: false,
       },
     }
   }
