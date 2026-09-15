@@ -203,9 +203,11 @@ export default function V2Shell(props: V2ShellProps) {
     setQuickSearchOpen(false)
     requestAnimationFrame(() => {
       if (quickSearchOpen()) return
-      shellRef
-        ?.querySelector<HTMLButtonElement>(".v2-header-search-trigger")
-        ?.focus({ preventScroll: true })
+      const trigger = shellRef?.querySelector<HTMLButtonElement>(
+        ".v2-header-search-trigger"
+      )
+      trigger?.focus({ preventScroll: true })
+      restoreFocusAfterModalClose(trigger)
     })
   }
   let sidebarCloseTimer: ReturnType<typeof setTimeout> | undefined
