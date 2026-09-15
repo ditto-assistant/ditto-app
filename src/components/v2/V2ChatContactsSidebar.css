@@ -463,10 +463,14 @@
 
 .v2-chat-contact-group__head {
   display: grid;
-  /* chevron | row | new-thread */
-  grid-template-columns: 20px minmax(0, 1fr) 20px;
+  /* row | dropdown | new-thread */
+  grid-template-columns: minmax(0, 1fr) 32px 20px;
   align-items: center;
   gap: 2px;
+}
+
+.v2-chat-contact-group__head > .v2-chat-contact-row {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
 }
 
 /* Kept always visible rather than hover-revealed: a hover-only affordance is
@@ -501,19 +505,19 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 20px;
-  height: 20px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: var(--v2-muted);
+  color: var(--v2-ink);
   cursor: pointer;
 }
 
 .v2-chat-contact-group__toggle svg {
-  width: 14px;
-  height: 14px;
+  width: 20px;
+  height: 20px;
   transition: transform 150ms ease;
 }
 
@@ -770,7 +774,7 @@
   }
 
   .v2-chat-contact-group__head {
-    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    grid-template-columns: minmax(0, 1fr) 44px 44px;
   }
 
   .v2-chat-contact-group__toggle,
