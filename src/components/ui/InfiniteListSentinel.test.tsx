@@ -98,6 +98,35 @@ describe("InfiniteListSentinel", () => {
     expect(fetchNext).toHaveBeenCalledOnce()
   })
 
+  it("arms from the list's own scroller, not just the document", async () => {
+    const fetchNext = vi.fn()
+    render(() => (
+      <div
+        data-testid="scroller"
+        style={{ "overflow-y": "auto", height: "100px" }}
+      >
+        <InfiniteListSentinel
+          hasMore={() => true}
+          isFetching={() => false}
+          fetchNext={fetchNext}
+          label="chats"
+        />
+      </div>
+    ))
+
+    // The app shell is fixed and every surface scrolls an inner container, so
+    // `document` never fires a scroll event at all. The sentinel used to pick
+    // its listener target by asking which ancestor was ALREADY overflowing —
+    // at mount, before the list had been filled, which is never — and settled
+    // on the document. Auto-paging then never armed anywhere: on a phone the
+    // chats surface stopped at its first page, and the desktop rail, whose
+    // control is visually hidden, had no way to load older chats at all.
+    fireEvent.scroll(screen.getByTestId("scroller"))
+    await waitFor(() => expect(observers.size).toBe(1))
+    scrollBottomIntoView()
+    expect(fetchNext).toHaveBeenCalledOnce()
+  })
+
   it("never starts a second page while one is in flight", async () => {
     const fetchNext = vi.fn()
     const [fetching, setFetching] = createSignal(false)
