@@ -1,3 +1,4 @@
+import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { registerGenUIDeckCard } from "@/components/v2/genUIDeckIndex"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
@@ -299,7 +300,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
 
   const showComposer = () =>
-    shouldShowV2Composer(mainSurface(), filesDirectory.view(), isDesktop()) &&
+    (shouldShowV2Composer(mainSurface(), filesDirectory.view(), isDesktop()) ||
+      (mainSurface() === "new-chat" && !!pendingAgentThread())) &&
     // The native connector chat surface brings its own platform composer;
     // the Ditto composer would send to the Ditto agent, not the platform.
     !connectorChatSession() &&

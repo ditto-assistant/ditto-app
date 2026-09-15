@@ -75,7 +75,7 @@ export const V2ChatsSidebarMenu: Component<{
                 <T>By agent</T>
               </DropdownMenuRadioItem>
               <DropdownMenuRadioItem value="one-list">
-                <T>In one list</T>
+                <T>Recents with sources</T>
               </DropdownMenuRadioItem>
             </DropdownMenuRadioGroup>
           </DropdownMenuSubContent>

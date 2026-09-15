@@ -1,5 +1,10 @@
 import { createRoot } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import {
+  clearPendingAgentThread,
+  pendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
   setV2CardSurfaceScope,
@@ -59,6 +64,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 
 describe("useSurfaceCoordinator", () => {
   afterEach(() => {
+    clearPendingAgentThread()
     vi.clearAllMocks()
     mocks.activeThreadID = null
     mocks.sessions = []
@@ -149,6 +155,23 @@ describe("useSurfaceCoordinator", () => {
       surfaces.openPrimary("temporary")
 
       expect(mocks.requestTemporaryChats).toHaveBeenCalledOnce()
+      dispose()
+    })
+  })
+  it.each([
+    "openMainAgent",
+    "openNewChat",
+    "openFiles",
+    "openFriends",
+    "openSettings",
+    "openMemories",
+    "openAgentTasks",
+    "openTemporaryChats",
+  ] as const)("%s abandons an unsent agent destination", (command) => {
+    createRoot((dispose) => {
+      startNewAgentThread({ agentId: "research", agentName: "Research" })
+      useSurfaceCoordinator()[command]()
+      expect(pendingAgentThread()).toBeNull()
       dispose()
     })
   })

@@ -1,5 +1,10 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  clearPendingAgentThread,
+  pendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
 import V2HomeSurface, { V2ThreadEmptyState } from "./V2HomeSurface"
 import {
   activateV2Onboarding,
@@ -8,6 +13,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   requestAgentTasksContextual: vi.fn(),
+  isDesktop: true,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -23,8 +29,17 @@ vi.mock("@/hooks/useAgentTaskNavigation", () => ({
 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
-  useMediaQuery: () => () => true,
+  useMediaQuery: () => () => mocks.isDesktop,
 }))
+
+vi.mock("./V2ThreadList", () => ({
+  default: () => <div>Mobile chats directory</div>,
+}))
+
+beforeEach(() => {
+  mocks.isDesktop = true
+  clearPendingAgentThread()
+})
 
 describe("V2ThreadEmptyState", () => {
   beforeEach(() => {
@@ -83,4 +98,19 @@ describe("V2HomeSurface task navigation", () => {
 
     expect(mocks.requestAgentTasksContextual).toHaveBeenCalledOnce()
   })
+})
+
+it("shows a pending agent composer destination on mobile and returns to Chats on cancel", async () => {
+  mocks.isDesktop = false
+  startNewAgentThread({ agentId: "research", agentName: "Research" })
+  render(() => <V2HomeSurface />)
+  expect(
+    screen.getByRole("heading", { name: "New thread in Research" })
+  ).toBeInTheDocument()
+  expect(screen.queryByText("Mobile chats directory")).not.toBeInTheDocument()
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Cancel new thread" })
+  )
+  expect(pendingAgentThread()).toBeNull()
+  expect(screen.getByText("Mobile chats directory")).toBeInTheDocument()
 })
