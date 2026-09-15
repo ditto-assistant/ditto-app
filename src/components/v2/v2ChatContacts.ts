@@ -72,6 +72,12 @@ export interface V2ChatContact {
    */
   agentId?: string
   /**
+   * The agent's real main-thread id ("main" for Main Ditto). "Main Thread"
+   * opens it directly — the feed fetches by id, so the thread does not need to
+   * be in the loaded lanes.
+   */
+  mainThreadId?: string
+  /**
    * Persisted expansion key, SHARED with the V1 sidebar (`agent:<agentId>`), so
    * collapsing an agent in one shell collapses it in the other.
    */
@@ -397,6 +403,7 @@ export function buildV2ChatContacts(
       subtitle: countLabel(ordinary.length),
       resourceAgentId: MAIN_AGENT_ID,
       agentId: MAIN_AGENT_ID,
+      mainThreadId: MAIN_AGENT_ID,
       folderKey: `agent:${MAIN_AGENT_ID}`,
       status: "Available",
       updatedAt: now,
@@ -425,6 +432,7 @@ export function buildV2ChatContacts(
       subtitle: countLabel(threads.length + 1),
       resourceAgentId: folder.agentId,
       agentId: folder.agentId,
+      mainThreadId: folder.mainThread.id,
       folderKey: folder.key,
       pinned: !!folder.mainThread.pinned,
       status: folder.mainThread.status || "Available",
