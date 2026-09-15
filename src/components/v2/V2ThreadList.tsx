@@ -1,4 +1,5 @@
 import {
+  createResource,
   createMemo,
   createSignal,
   createUniqueId,
@@ -15,6 +16,7 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
+import { fetchConnectorAvatar } from "@/api/connectors"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { msg, type TranslateFn, useT } from "@/i18n"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
@@ -616,9 +618,9 @@ export default function V2ThreadList(props: {
                               row in the folder carries the same mark, so it
                               prefixes "telegram logo" to all twelve names. */}
                                 <span class="v2-thread-mark" aria-hidden="true">
-                                  <ConnectorLogo
+                                  <ConnectorChatAvatar
+                                    threadId={session.metadata?.threadId}
                                     logoKey={folder.logoKey}
-                                    size={14}
                                   />
                                 </span>
                                 <span>
@@ -966,6 +968,47 @@ function formatSearchResultSubtitle(session: Session, t: TranslateFn): string {
 }
 
 type V2SourceKind = "telegram" | "slack" | "gmail" | "messages" | "generic"
+
+/**
+ * One connector chat's peer photo in the sidebar. The avatar route is
+ * owner-scoped, so the URL needs the signed-in user's id alongside the peer
+ * ref the session metadata carries. No cached photo (404) or any load error
+ * falls back to the connector's brand mark - the generic Telegram glyph is
+ * the correct answer for a peer that simply has no photo.
+ */
+function ConnectorChatAvatar(props: {
+  threadId: string | undefined
+  logoKey: string
+}) {
+  const [avatarUrl] = createResource(
+    () =>
+      props.threadId && /^(user|chat|channel):/.test(props.threadId)
+        ? props.threadId
+        : undefined,
+    async (tid: string) => {
+      const result = await fetchConnectorAvatar(
+        (uid) => `/api/v5/users/${uid}/connectors/telegram/avatars/${tid}`
+      )
+      if (result.err) return null
+      return URL.createObjectURL(result.ok)
+    }
+  )
+  return (
+    <Show
+      when={avatarUrl()}
+      fallback={<ConnectorLogo logoKey={props.logoKey} size={14} />}
+    >
+      <img
+        class="v2-thread-avatar-photo"
+        src={avatarUrl() ?? undefined}
+        alt=""
+        width={14}
+        height={14}
+        style={{ "border-radius": "50%", "object-fit": "cover" }}
+      />
+    </Show>
+  )
+}
 
 function sourceKindFromTitle(title: string): V2SourceKind {
   const normalized = title.trim().toLowerCase()

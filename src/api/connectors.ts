@@ -448,11 +448,22 @@ export async function fetchConnectorAttachment(
  * Loads a sender avatar through the same authenticated media path as
  * attachments: avatars render as plain <img> tags otherwise, and a bare img
  * request cannot carry the Firebase bearer token the API requires.
+ *
+ * The string form loads a URL the backend already built (message sender
+ * avatars). The builder form receives the authenticated user's id so a caller
+ * that only knows the peer ref - the sidebar's threadId - can name the
+ * owner-scoped route without a second fetch for the uid.
  */
 export async function fetchConnectorAvatar(
-  url: string,
+  url: string | ((userID: string) => string),
   signal?: AbortSignal
 ): Promise<Result<Blob>> {
+  if (typeof url === "function") {
+    const { fetchWithDittoHeaders } = await import("@/lib/fetch")
+    const response = await fetchWithDittoHeaders(url, { signal })
+    if (!response.ok) return { err: new Error("Could not load avatar") }
+    return { ok: await response.blob() }
+  }
   return fetchConnectorAttachment(url, signal)
 }
 
