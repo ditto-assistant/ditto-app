@@ -236,3 +236,14 @@ export const v2ChatsSortLabel = (
  */
 export const isGroupingChatAgent = (agent: ChatAgent): boolean =>
   agent.kind === "chat" || agent.kind === "main"
+
+export function mergeVisibleManualOrder(
+  saved: readonly string[],
+  visible: readonly string[]
+): string[] {
+  const reordered = [...new Set(visible)]
+  const visibleIDs = new Set(reordered)
+  const complete = [...new Set([...saved, ...reordered])]
+  let index = 0
+  return complete.map((id) => (visibleIDs.has(id) ? reordered[index++] : id))
+}
