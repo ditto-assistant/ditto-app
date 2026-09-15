@@ -5,6 +5,33 @@ import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 /**
+ * The container this sentinel's list actually scrolls in.
+ *
+ * Resolved at EVENT time, never at mount. Solid builds a subtree before it
+ * inserts it, so when the effect runs the sentinel is regularly still
+ * off-document: no scroll ancestors, no computed styles, and nothing
+ * overflowing yet because the list has not been filled. Resolving then always
+ * fell through to `document` — which never scrolls in this app, since the shell
+ * is fixed and every surface scrolls an inner container — so auto-paging stayed
+ * armed by nothing for the life of the sentinel. The phone's chats surface
+ * stopped at its first page, and the desktop rail, whose control is
+ * deliberately invisible (`quiet`), had no way to load older chats at all.
+ */
+function scrollerFor(element: HTMLElement): HTMLElement | Document {
+  let node: HTMLElement | null = element.parentElement
+  while (node) {
+    if (
+      /(auto|scroll|overlay)/.test(getComputedStyle(node).overflowY) &&
+      node.scrollHeight > node.clientHeight
+    ) {
+      return node
+    }
+    node = node.parentElement
+  }
+  return document
+}
+
+/**
  * The bottom of a paged list: loads the next page as the user scrolls to it,
  * and stays operable without scrolling.
  *
@@ -78,31 +105,25 @@ export function InfiniteListSentinel(props: {
   // Wait for a real scroll before arming anything. `once` is not enough on its
   // own because the effect re-runs, so the flag is what actually latches.
   //
-  // Which element scrolls is decided at EVENT time, not at mount: scroll
-  // events do not bubble, but they do run the capture phase through the
-  // document, so one listener sees every container. Resolving the scroller up
-  // front instead — the obvious implementation — is what broke this: Solid
-  // builds a subtree before inserting it, so the sentinel is regularly still
-  // off-document when the effect runs, has no scroll ancestors and no computed
-  // styles, and the resolution settles on `document`. The app shell is fixed
-  // and every surface scrolls an inner container, so `document` never fires a
-  // scroll event at all, and auto-paging then stays armed by nothing for the
-  // life of the sentinel: the phone's chats surface stopped at its first page,
-  // and the desktop rail, whose control is deliberately invisible, had no way
-  // to load older chats at all.
+  // Scroll events do not bubble, but they do run the capture phase through the
+  // document, so one listener sees every container and nothing has to be
+  // resolved while the sentinel may still be off-document (see `scrollerFor`).
+  // Only THIS list's own scroller counts: a scroll of some outer container the
+  // sentinel merely sits inside is not the user reading this list, and arming
+  // on it would page a rail nobody has touched — which, for a `quiet` sentinel
+  // that is always within `rootMargin`, means pages landing under an open menu.
   createEffect(() => {
     const element = sentinel()
     if (!element || scrolled()) return
     const onScroll = (event: Event) => {
       const target = event.target
-      // A scroll somewhere else in the app is not this list being read, so it
-      // must not arm this sentinel — that is the bounded-startup rule above.
-      if (
-        target === document ||
-        (target instanceof Node && target.contains(element))
-      ) {
-        setScrolled(true)
+      // `contains` first: it is cheap, and it keeps the layout-flushing style
+      // read out of every scroll of an unrelated surface — a streaming chat
+      // transcript fires these continuously.
+      if (target !== document) {
+        if (!(target instanceof Node) || !target.contains(element)) return
       }
+      if (target === scrollerFor(element)) setScrolled(true)
     }
     document.addEventListener("scroll", onScroll, {
       capture: true,
