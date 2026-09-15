@@ -273,16 +273,16 @@ describe("V2AccountSurface", () => {
       renderAccountLanding()
       expect(screen.queryByText("Account settings")).not.toBeInTheDocument()
       await fireEvent.click(
-        screen.getByRole("button", { name: "Edit profile", exact: true })
+        screen.getByRole("button", { name: "Edit profile" })
       )
       expect(screen.getByText("Account settings")).toBeVisible()
       await fireEvent.click(
-        screen.getByRole("button", { name: "Back to Account", exact: true })
+        screen.getByRole("button", { name: "Back to Account" })
       )
       expect(screen.queryByText("Account settings")).not.toBeInTheDocument()
       await waitFor(() =>
         expect(
-          screen.getByRole("button", { name: "Edit profile", exact: true })
+          screen.getByRole("button", { name: "Edit profile" })
         ).toHaveFocus()
       )
       expect(screen.getByText("Connected services")).toBeVisible()
