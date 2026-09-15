@@ -81,9 +81,9 @@ export default function RecoveryKit(props: { code: string }) {
       <Show
         when={failed()}
         fallback={
-          <div class="flex flex-wrap gap-2">
+          <div class="grid gap-2">
             <Button
-              class="min-h-11 flex-1"
+              class="h-auto min-h-11 w-full whitespace-normal"
               disabled={!qr() || busy()}
               aria-busy={busy()}
               onClick={() => void save("pdf")}
@@ -91,7 +91,7 @@ export default function RecoveryKit(props: { code: string }) {
               <T>Download recovery kit (PDF)</T>
             </Button>
             <Button
-              class="min-h-11"
+              class="h-auto min-h-11 w-full whitespace-normal"
               variant="outline"
               disabled={!qr() || busy()}
               onClick={() => void save("png")}
