@@ -121,7 +121,12 @@ describe("InfiniteListSentinel", () => {
     // on the document. Auto-paging then never armed anywhere: on a phone the
     // chats surface stopped at its first page, and the desktop rail, whose
     // control is visually hidden, had no way to load older chats at all.
-    fireEvent.scroll(screen.getByTestId("scroller"))
+    const scroller = screen.getByTestId("scroller")
+    // happy-dom lays nothing out, so say so explicitly: a container only
+    // counts as the list's scroller once it actually overflows.
+    Object.defineProperty(scroller, "scrollHeight", { value: 900 })
+    Object.defineProperty(scroller, "clientHeight", { value: 300 })
+    fireEvent.scroll(scroller)
     await waitFor(() => expect(observers.size).toBe(1))
     scrollBottomIntoView()
     expect(fetchNext).toHaveBeenCalledOnce()
