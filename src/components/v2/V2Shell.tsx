@@ -364,6 +364,13 @@ export default function V2Shell(props: V2ShellProps) {
     persistDesktopSidebarWidth(desktopSidebarWidth())
   }
 
+  // The captured handle can disappear before it receives pointerup (for
+  // example, when a resized window switches to the mobile drawer).
+  createEffect(() => {
+    if (!isDesktop() || !desktopContextPaneVisible())
+      finishDesktopSidebarResize()
+  })
+
   // Re-clamping here rather than rewriting storage means shrinking the window
   // borrows width from the panel without discarding the user's preference —
   // widening it again restores the width they chose.
@@ -757,6 +764,8 @@ export default function V2Shell(props: V2ShellProps) {
                 role="separator"
                 aria-orientation="vertical"
                 aria-label={t(msg("Resize sidebar"))}
+                aria-controls="v2-desktop-context-pane"
+                title={t(msg("Drag to resize sidebar. Double-click to reset."))}
                 aria-valuemin={V2_DESKTOP_SIDEBAR_MIN_WIDTH}
                 aria-valuemax={desktopSidebarMaxWidth(
                   desktopSidebarBounds().viewport
