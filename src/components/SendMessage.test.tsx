@@ -154,6 +154,10 @@ const mockModelPreferences = {
   mainModel: "claude-sonnet-4-20250514",
   reasoningEffort: "",
 }
+let reactiveModelPreferences: (() => typeof mockModelPreferences) | undefined
+let realModelDetailsHook:
+  | typeof import("@/hooks/useModelDetails").useLLMModelDetails
+  | undefined
 let mockModelPreferencesIsLoading = false
 let mockModelPreferencesIsError = false
 const mockUpdateModelPreferences = vi.fn()
@@ -441,6 +445,7 @@ type CapturedQueryOptions = () => {
 const capturedUseQueryOptions: CapturedQueryOptions[] = []
 let realMentionQueryClient: QueryClient | undefined
 let realMentionQuery: ((options: CapturedQueryOptions) => unknown) | undefined
+let realModelQuery: ((options: CapturedQueryOptions) => unknown) | undefined
 function findStreamStatusQueryOptions() {
   for (const optionsFn of capturedUseQueryOptions) {
     const options = optionsFn()
@@ -610,7 +615,9 @@ vi.mock("@/hooks/useUser", () => ({
 
 vi.mock("@/hooks/useModelPreferences", () => ({
   useModelPreferences: () => ({
-    preferences: mockModelPreferences,
+    get preferences() {
+      return reactiveModelPreferences?.() ?? mockModelPreferences
+    },
     updatePreferences: mockUpdateModelPreferences,
     isLoading: mockModelPreferencesIsLoading,
     isError: mockModelPreferencesIsError,
@@ -619,17 +626,22 @@ vi.mock("@/hooks/useModelPreferences", () => ({
 }))
 
 vi.mock("@/hooks/useModelDetails", () => ({
-  useLLMModelDetails: () => ({
-    get data() {
-      if (mockModelDetailsSuspendsOnDataAccess) {
-        throw new Promise(() => {})
-      }
-      return mockModelDetailsData
+  useLLMModelDetails: (
+    ...args: Parameters<
+      typeof import("@/hooks/useModelDetails").useLLMModelDetails
+    >
+  ) =>
+    realModelDetailsHook?.(...args) ?? {
+      get data() {
+        if (mockModelDetailsSuspendsOnDataAccess) {
+          throw new Promise(() => {})
+        }
+        return mockModelDetailsData
+      },
+      isLoading: mockModelDetailsIsLoading,
+      isError: mockModelDetailsIsError,
+      isPending: mockModelDetailsIsLoading,
     },
-    isLoading: mockModelDetailsIsLoading,
-    isError: mockModelDetailsIsError,
-    isPending: mockModelDetailsIsLoading,
-  }),
 }))
 
 vi.mock("@/hooks/useEnterKeyBehavior", () => ({
@@ -1020,6 +1032,7 @@ vi.mock("@tanstack/solid-query", () => ({
   useQuery: (options: CapturedQueryOptions) => {
     capturedUseQueryOptions.push(options)
     const key = options().queryKey
+    if (key[0] === "llmModel" && realModelQuery) return realModelQuery(options)
     if (Array.isArray(key) && key[0] === "chatQueue") {
       return {
         data: mockChatQueueState,
@@ -1449,6 +1462,9 @@ function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
 beforeEach(() => {
   realMentionQueryClient = undefined
   realMentionQuery = undefined
+  realModelQuery = undefined
+  realModelDetailsHook = undefined
+  reactiveModelPreferences = undefined
   mockActiveGraphRevision[1](0)
   localCards.enabled = false
   vi.clearAllMocks()
@@ -3239,6 +3255,155 @@ describe("SendMessage", () => {
         expect(modelSlot.getAttribute("style") ?? "").not.toContain("max-width")
       }
     )
+
+    it("keeps the composer attached when real model queries refresh preferences and switch models", async () => {
+      const { QueryClient, QueryClientProvider, useQuery } =
+        await vi.importActual<typeof import("@tanstack/solid-query")>(
+          "@tanstack/solid-query"
+        )
+      const { useLLMModelDetails } = await vi.importActual<
+        typeof import("@/hooks/useModelDetails")
+      >("@/hooks/useModelDetails")
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false, gcTime: Infinity, staleTime: Infinity },
+        },
+      })
+      realMentionQueryClient = client
+      realModelDetailsHook = useLLMModelDetails
+      const [preferences, setPreferences] = createSignal({
+        ...mockModelPreferences,
+      })
+      reactiveModelPreferences = preferences
+      type ModelDetails = NonNullable<typeof mockModelDetailsData>
+      const initial: ModelDetails = {
+        ...mockModelDetailsData!,
+        name: preferences().mainModel,
+      }
+      const modelKey = (model: string) => [
+        "llmModel",
+        "media-capabilities-v2",
+        model,
+        "test-user-123",
+      ]
+      const requests: Array<{
+        key: readonly unknown[]
+        reply: ReturnType<typeof createDeferred<ModelDetails>>
+      }> = []
+      realModelQuery = (options) =>
+        useQuery(() => ({
+          ...options(),
+          queryFn: ({ queryKey }) => {
+            const reply = createDeferred<ModelDetails>()
+            requests.push({ key: queryKey, reply })
+            return reply.promise
+          },
+        }))
+      client.setQueryData(modelKey(initial.name!), initial)
+      const view = render(() => (
+        <QueryClientProvider client={client}>
+          <Suspense fallback={<p>Composer model fallback</p>}>
+            <SendMessage
+              onCameraOpen={vi.fn()}
+              onImageCapture={vi.fn()}
+              onTemporaryChatOpen={vi.fn()}
+            />
+          </Suspense>
+        </QueryClientProvider>
+      ))
+      const textarea = (await screen.findByTestId(
+        "chat-composer-textarea"
+      )) as HTMLTextAreaElement
+      let removals = 0
+      const observer = new MutationObserver((records) => {
+        for (const record of records)
+          for (const node of record.removedNodes)
+            if (node === textarea || node.contains(textarea)) removals += 1
+      })
+      observer.observe(view.container, { childList: true, subtree: true })
+      const expectStable = async () => {
+        // Successful Solid Query emissions can detach and reinsert the same
+        // node in one task; final DOM identity alone misses the lost focus.
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        expect(removals).toBe(0)
+        expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
+        expect(document.activeElement).toBe(textarea)
+        expect(textarea.value).toBe("next prompt")
+        expect(screen.queryByText("Composer model fallback")).toBeNull()
+      }
+      try {
+        textarea.focus()
+        fireEvent.input(textarea, { target: { value: "next prompt" } })
+        await waitFor(() =>
+          expect(
+            screen.getByLabelText("Switch model: Claude Sonnet 4")
+          ).toBeInTheDocument()
+        )
+        expect(
+          client
+            .getQueryCache()
+            .find({ queryKey: modelKey(initial.name!) })
+            ?.getObserversCount()
+        ).toBe(1)
+
+        // Stream completion refreshes the profile. useModelPreferences returns
+        // a new object even when its selected model has not changed, causing
+        // the actual useLLMModelDetails query options to emit again.
+        for (let refresh = 0; refresh < 2; refresh += 1) {
+          setPreferences((previous) => ({ ...previous }))
+          await expectStable()
+          expect(requests).toHaveLength(0)
+        }
+
+        const nextModel = "google/gemini-3.1-flash-lite-preview"
+        setPreferences((previous) => ({ ...previous, mainModel: nextModel }))
+        await waitFor(() => expect(requests).toHaveLength(1))
+        expect(requests[0].key).toEqual(modelKey(nextModel))
+        expect(
+          screen.getByLabelText("Loading selected model")
+        ).toBeInTheDocument()
+        await expectStable()
+        const next: ModelDetails = {
+          ...initial,
+          name: nextModel,
+          displayName: "Gemini switched",
+        }
+        requests[0].reply.resolve(next)
+        await waitFor(() =>
+          expect(
+            screen.getByLabelText("Switch model: Gemini switched")
+          ).toBeInTheDocument()
+        )
+        await expectStable()
+
+        // Same-timestamp writes must still update visible capabilities/labels;
+        // a non-suspending reader must not silently retain an older snapshot.
+        const updatedAt = Date.now()
+        for (const displayName of ["Gemini refreshed", "Gemini latest"]) {
+          client.setQueryData(
+            modelKey(nextModel),
+            { ...next, displayName },
+            {
+              updatedAt,
+            }
+          )
+          await waitFor(() =>
+            expect(
+              screen.getByLabelText(`Switch model: ${displayName}`)
+            ).toBeInTheDocument()
+          )
+          await expectStable()
+        }
+      } finally {
+        observer.disconnect()
+        view.unmount()
+        client.clear()
+        realMentionQueryClient = undefined
+        realModelQuery = undefined
+        realModelDetailsHook = undefined
+        reactiveModelPreferences = undefined
+      }
+    })
 
     it("shows model loading while preferences load without blocking prompt send", () => {
       mockModelPreferencesIsLoading = true

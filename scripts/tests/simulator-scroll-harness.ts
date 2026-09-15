@@ -3113,31 +3113,93 @@ async function main() {
             throw new Error("shell identity nodes are missing")
           }
 
-          await sendMessage(page, `surface-finalize ${viewport.id}`)
+          const composerProbe = await page.evaluateHandle((composer) => {
+            let removals = 0
+            // A removed ancestor may already have released its children when
+            // the observer runs. Remember the original path as well as testing
+            // live containment, so detach/reinsert cannot hide behind autofocus.
+            const composerAncestors = new Set<Node>()
+            for (let node: Node | null = composer; node; node = node.parentNode)
+              composerAncestors.add(node)
+            const observer = new MutationObserver((records) => {
+              for (const mutation of records) {
+                for (const node of mutation.removedNodes)
+                  if (composerAncestors.has(node) || node.contains(composer))
+                    removals += 1
+              }
+            })
+            observer.observe(document.body, { childList: true, subtree: true })
+            return {
+              removals: () => removals,
+              dispose: () => observer.disconnect(),
+            }
+          }, textarea)
+
+          const submittedMessage = `surface-finalize ${viewport.id}`
+          await sendMessage(page, submittedMessage)
           await page.getByTestId("chat-composer-textarea").focus()
           await page
             .getByText(/Simulator streamed response paragraph 1/)
             .waitFor({ state: "visible", timeout: 45_000 })
+          // The first paragraph is only the beginning of the stream. The row's
+          // data-streaming flag comes from the live pending-message store and
+          // clears when onPairID finalizes the complete simulator response.
+          await page.waitForFunction(
+            (prompt) => {
+              const pair = Array.from(
+                document.querySelectorAll<HTMLElement>(".message-pair")
+              ).find((row) => row.textContent?.includes(prompt))
+              return (
+                !!pair &&
+                pair.textContent?.includes(
+                  "Simulator streamed response paragraph 4"
+                ) &&
+                pair.getAttribute("data-streaming") !== "true"
+              )
+            },
+            submittedMessage,
+            { timeout: 45_000 }
+          )
+          // Finalization swaps the optimistic pair ID over two animation
+          // frames. Keep the invariant window open through that swap and the
+          // resulting background refresh, rather than ending mid-stream.
+          await page.evaluate(
+            () =>
+              new Promise<void>((resolve) =>
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => resolve())
+                )
+              )
+          )
           await page.waitForTimeout(1200)
 
           const identity = await page.evaluate(
-            ({ main, composer }) => ({
+            ({ main, composer, probe }) => ({
               sameMain: document.querySelector("#main-content") === main,
               sameComposer:
                 document.querySelector(
                   '[data-testid="chat-composer-textarea"]'
                 ) === composer,
               focused: document.activeElement === composer,
+              composerRemovals: probe.removals(),
             }),
-            { main: mainContent, composer: textarea }
+            { main: mainContent, composer: textarea, probe: composerProbe }
           )
+          await composerProbe.evaluate((probe) => probe.dispose())
           if (!identity.sameMain || !identity.sameComposer) {
             throw new Error(
               `shell identity changed: ${JSON.stringify(identity)}`
             )
           }
+          if (identity.composerRemovals !== 0) {
+            throw new Error(
+              `composer was detached during stream finalization: ${JSON.stringify(identity)}`
+            )
+          }
           if (!identity.focused) {
-            throw new Error("composer lost focus during stream finalization")
+            throw new Error(
+              `composer lost focus during stream finalization: ${JSON.stringify(identity)}`
+            )
           }
           return identity
         },
