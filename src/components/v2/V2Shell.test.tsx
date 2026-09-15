@@ -384,6 +384,7 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => mocks.activeThreadID,
     sessions: () => mocks.sessions,
+    sidebarAgents: () => [],
     setActiveThreadId: vi.fn(),
   }),
 }))
