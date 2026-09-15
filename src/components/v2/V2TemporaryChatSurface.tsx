@@ -210,7 +210,7 @@ export default function V2TemporaryChatSurface() {
         <Show when={chat()}>
           <header class="v2-temporary-header">
             <span class="v2-temporary-badge" aria-hidden="true">
-              <V2Icon name="clock" />
+              <V2Icon name="temporary-chat" />
             </span>
             <span class="v2-temporary-heading">
               <p class="v2-files-eyebrow">Temporary chat</p>
