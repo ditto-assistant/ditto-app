@@ -15,7 +15,7 @@ import {
   Link2,
   MessageCircle,
   Search,
-  Settings,
+  SlidersHorizontal,
   UserRound,
   X,
 } from "lucide-solid"
@@ -29,6 +29,7 @@ import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { startNewAgentThread } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
+import { useChatAgentThreads } from "@/hooks/useChatAgents"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useV2ChatsSidebarPrefs } from "@/hooks/useV2ChatsSidebarPrefs"
@@ -82,7 +83,7 @@ const conversationSubtitle = (
   return conversation.detail ? `${conversation.detail} · ${activity}` : activity
 }
 
-/** Which Settings tab owns a contact's configuration. */
+/** Which tab of the Customize surface owns a contact's configuration. */
 const settingsTabForContact = (
   contact: V2ChatContact
 ): "apps" | "agents" | "general" => {
@@ -100,9 +101,6 @@ const settingsTabForContact = (
 const isBookmarkArtifact = (artifact: AgentArtifact): boolean =>
   artifact.artifactType === "bookmark"
 
-const countLabel = (count: number, singular: string, plural = `${singular}s`) =>
-  `${count} ${count === 1 ? singular : plural}`
-
 export default function V2ChatContactsSidebar(props: {
   onNavigate?: () => void
 }) {
@@ -119,7 +117,6 @@ export default function V2ChatContactsSidebar(props: {
     isThreadUnread,
     registerThreadMetadata,
     sidebarAgents,
-    sidebarCounts,
     sessions,
     threadActivityAt,
   } = useThreads()
@@ -221,43 +218,14 @@ export default function V2ChatContactsSidebar(props: {
     () => new Map(displayAgents().map((agent) => [agent.id, agent.threadCount]))
   )
   /**
-   * Server-authoritative per-Router totals, keyed by the identity the server
-   * counts by. A Router row must not advertise "2 sessions" merely because two
-   * of its threads happen to be in the loaded page.
+   * A row's second line. Chat counts read like a developer inspecting the
+   * rail, so the row shows what the contact IS instead: its latest activity.
+   * ("1 chat" under every single-thread agent said nothing; the unread dot is
+   * the signal that matters.) Streaming takes over the line while a reply is
+   * in flight.
    */
-  const routerTotals = createMemo(
-    () =>
-      new Map(
-        (sidebarCounts()?.routers ?? []).map((row) => [row.routerId, row.total])
-      )
-  )
-  /**
-   * A row's second line. Chat apps and Routers both prefer the server's total
-   * over whatever is loaded; during a search the loaded set IS the answer, so
-   * the derived subtitle stands.
-   */
-  const subtitleFor = (contact: V2ChatContact): string => {
-    if (isSearching()) return contact.subtitle
-    if (contact.kind === "app") {
-      const provider = (contact.provider ?? "")
-        .trim()
-        .toLowerCase()
-        .replace(/[ _-]/g, "")
-      return countLabel(
-        sidebarCounts()?.providers.find((row) => row.provider === provider)
-          ?.total ?? contact.conversations.length,
-        "chat"
-      )
-    }
-    if (contact.kind === "router") {
-      const total = routerTotals().get(contact.routerId ?? "")
-      if (total === undefined) return contact.subtitle
-      // The server counts the endpoint's own thread too; the row advertises
-      // sessions, which is that total without the endpoint thread.
-      return countLabel(Math.max(0, total - 1), "session")
-    }
-    return contact.subtitle
-  }
+  const rowSubtitle = (contact: V2ChatContact): string =>
+    formatActivity(contact.updatedAt)
   /**
    * The size a group's default expansion is judged on. The rail pages recent
    * rows, so an agent's loaded threads can be a fraction of what it owns; the
@@ -467,6 +435,30 @@ export default function V2ChatContactsSidebar(props: {
     openConversation(active?.id ?? contact.conversations[0]?.id ?? null)
   }
 
+  /**
+   * Open the agent's MAIN thread, not merely its latest chat. Main Ditto's
+   * main thread is the fixed "main" stream (no row of its own); every other
+   * agent has a real main-thread id, and the feed fetches by id — the thread
+   * does not need to be in the loaded lanes. Registering the stand-in session
+   * first is what lets the row render a title immediately. Apps and Routers
+   * have no main thread of their own; their "main" is their latest chat.
+   */
+  const openMainThread = (contact: V2ChatContact): void => {
+    if (contact.kind === "ditto") {
+      openConversation(null)
+      return
+    }
+    if (contact.kind === "agent" && contact.agentId) {
+      const id = contact.mainThreadId ?? contact.agentId
+      const session = sessionById().get(id) ?? agentMainSessionById().get(id)
+      if (session) registerThreadMetadata(session, displayAgents())
+      surfaces.openThread(id)
+      props.onNavigate?.()
+      return
+    }
+    openLatestConversation(contact)
+  }
+
   return (
     <section class="v2-chat-contacts" aria-label="Chats">
       <Show
@@ -496,28 +488,6 @@ export default function V2ChatContactsSidebar(props: {
                   </button>
                 </Show>
               </div>
-              <Show when={sidebarCounts()}>
-                {(summary) => (
-                  <p class="v2-chat-contacts__counts">
-                    <span>{countLabel(summary().total, "chat")}</span>
-                    <Show when={summary().unreadTotal > 0}>
-                      <span>
-                        {countLabel(summary().unreadTotal, "unread", "unread")}
-                      </span>
-                    </Show>
-                    <Show when={summary().pinnedTotal > 0}>
-                      <span>
-                        {countLabel(summary().pinnedTotal, "pinned", "pinned")}
-                      </span>
-                    </Show>
-                    <Show when={(summary().agentsTotal ?? 0) > 0}>
-                      <span>
-                        {countLabel(summary().agentsTotal ?? 0, "agent")}
-                      </span>
-                    </Show>
-                  </p>
-                )}
-              </Show>
             </div>
             <Show when={isPending()}>
               <div class="v2-chat-contacts__state" role="status">
@@ -600,10 +570,18 @@ export default function V2ChatContactsSidebar(props: {
                       <strong>{contact.name}</strong>
                       <StreamingSubtitle
                         streaming={isContactStreaming(contact)}
-                        text={subtitleFor(contact)}
+                        text={rowSubtitle(contact)}
                       />
                     </span>
-                    <V2Icon name="forward" />
+                    <span class="v2-chat-contact-row__end">
+                      <Show when={isContactUnread(contact)}>
+                        <span
+                          class="v2-chat-contact-row__unread"
+                          aria-hidden="true"
+                        />
+                      </Show>
+                      <V2Icon name="forward" />
+                    </span>
                   </button>
                 )
                 return (
@@ -749,12 +727,9 @@ export default function V2ChatContactsSidebar(props: {
                 </p>
               </div>
               <div class="v2-chat-contact-profile__actions">
-                <button
-                  type="button"
-                  onClick={() => openLatestConversation(contact())}
-                >
+                <button type="button" onClick={() => openMainThread(contact())}>
                   <MessageCircle size={18} />
-                  <span>Message</span>
+                  <span>Main Thread</span>
                 </button>
                 <button
                   type="button"
@@ -763,8 +738,8 @@ export default function V2ChatContactsSidebar(props: {
                     props.onNavigate?.()
                   }}
                 >
-                  <Settings size={18} />
-                  <span>Settings</span>
+                  <SlidersHorizontal size={18} />
+                  <span>Customize</span>
                 </button>
               </div>
             </section>
@@ -825,13 +800,19 @@ export default function V2ChatContactsSidebar(props: {
             >
               <Switch>
                 <Match when={selectedTab() === "chats"}>
-                  {/* A chat app or a Router gets its OWN lane: the server
-                      pages and searches that one scope, so a contact that was
-                      never in a loaded sidebar page is still reachable here.
-                      Every other kind lists what the directory already holds. */}
+                  {/* A chat app, a Router, or Main Ditto gets its OWN lane:
+                      the server pages and searches that one scope, so a
+                      contact that was never in a loaded sidebar page is still
+                      reachable here (Main Ditto's scope is provider "ditto" —
+                      the server's lane for plain chat threads). A named agent
+                      gets its agent-scoped thread lane. Only kinds with
+                      neither list what the directory already holds. */}
                   <Show
                     when={
-                      contact().kind === "app" || contact().kind === "router"
+                      contact().kind === "app" ||
+                      contact().kind === "router" ||
+                      contact().kind === "ditto" ||
+                      contact().kind === "agent"
                     }
                     fallback={
                       <Show
@@ -928,13 +909,16 @@ export default function V2ChatContactsSidebar(props: {
 }
 
 /**
- * One chat app's — or one Router's — own screen.
+ * One chat app's, one Router's, Main Ditto's, or one named agent's own screen.
  *
  * The list, the search and the pagination are all SERVER-scoped to this one
- * provider/endpoint. That is the difference that matters: filtering the rows
- * the directory happens to have loaded can only ever surface conversations
- * from the first page or two, so an old contact in a busy account would be
- * invisible no matter what the user typed.
+ * contact. That is the difference that matters: filtering the rows the
+ * directory happens to have loaded can only ever surface conversations from
+ * the first page or two, so an old contact in a busy account would be
+ * invisible no matter what the user typed. Apps/Routers/Main Ditto page
+ * through the bounded sidebar endpoint (provider/router scope); a named agent
+ * reads its agent thread list, which has no cursor, so search filters the
+ * returned threads client-side.
  */
 function ScopedChatsPanel(props: {
   contact: V2ChatContact
@@ -944,17 +928,43 @@ function ScopedChatsPanel(props: {
   onNewScopedChat: (contact: V2ChatContact) => void
 }) {
   const [search, setSearch] = createSignal("")
+  const isAgentLane = () => props.contact.kind === "agent"
+  const agentThreads = useChatAgentThreads(() =>
+    isAgentLane() ? (props.contact.agentId ?? "") : ""
+  )
   const lane = useAppScopedThreads({
     provider: () =>
-      props.contact.kind === "app" ? (props.contact.provider ?? "") : "",
+      props.contact.kind === "app"
+        ? (props.contact.provider ?? "")
+        : props.contact.kind === "ditto"
+          ? "ditto"
+          : "",
     router: () =>
       props.contact.kind === "router" ? (props.contact.routerId ?? "") : "",
     search,
+    enabled: () => !isAgentLane(),
   })
   const searching = () => search().trim().length > 0
+  // The agent lane has no server search; filter its threads by title. Server
+  // lanes search server-side, so their rows pass through untouched.
+  const laneSessions = createMemo(() => {
+    // Track plain query state, read `.data` UNTRACKED: a tracked read registers
+    // this panel with the nearest <Suspense>, which then swaps the subtree for
+    // its fallback on every observer emission (the documented detach).
+    // `dataUpdatedAt` keeps the reactivity that untracking would drop.
+    void agentThreads.dataUpdatedAt
+    const rows = isAgentLane()
+      ? untrack(() => agentThreads.data?.items ?? [])
+      : lane.sessions()
+    if (!isAgentLane() || !searching()) return rows
+    const needle = search().trim().toLowerCase()
+    return rows.filter((session) =>
+      (session.title || "").toLowerCase().includes(needle)
+    )
+  })
 
   const conversations = createMemo((): V2ChatContactConversation[] => {
-    const rows = lane.sessions()
+    const rows = laneSessions()
     // Fall back to what the directory already loaded whenever the scoped lane
     // has nothing to show and the user is not searching — pending, failed, or
     // simply unanswered. A screen that already knows about chats must never
@@ -968,6 +978,13 @@ function ScopedChatsPanel(props: {
       updatedAt: session.updatedAt,
     }))
   })
+
+  const laneBusy = () =>
+    isAgentLane() ? agentThreads.isPending : lane.isPending()
+  const laneFetching = () =>
+    isAgentLane() ? agentThreads.isFetching : lane.isFetching()
+  const laneFailed = () =>
+    isAgentLane() ? agentThreads.isError : lane.isError()
 
   const emptyMessage = () =>
     searching()
@@ -1010,22 +1027,18 @@ function ScopedChatsPanel(props: {
         </button>
       </Show>
 
-      <Show when={lane.isFetching() && conversations().length === 0}>
+      <Show when={laneFetching() && conversations().length === 0}>
         <div class="v2-chat-contacts__state" role="status">
           Loading {props.contact.name} chats…
         </div>
       </Show>
-      <Show when={lane.isError() && conversations().length === 0}>
+      <Show when={laneFailed() && conversations().length === 0}>
         <div class="v2-chat-contacts__state">
           {props.contact.name} chats could not be loaded.
         </div>
       </Show>
       <Show
-        when={
-          conversations().length === 0 &&
-          !lane.isFetching() &&
-          !lane.isPending()
-        }
+        when={conversations().length === 0 && !laneFetching() && !laneBusy()}
       >
         <div class="v2-chat-contacts__state">{emptyMessage()}</div>
       </Show>
@@ -1037,14 +1050,18 @@ function ScopedChatsPanel(props: {
         onOpen={props.onOpen}
       />
 
-      <InfiniteListSentinel
-        class="v2-chat-contacts__sentinel"
-        hasMore={lane.hasNextPage}
-        isFetching={lane.isFetching}
-        isError={lane.isError}
-        fetchNext={() => void lane.fetchNextPage()}
-        label={`${props.contact.name} chats`}
-      />
+      {/* The agent lane has no cursor (single bounded response), so only the
+          server-paged lanes render a load-more sentinel. */}
+      <Show when={!isAgentLane()}>
+        <InfiniteListSentinel
+          class="v2-chat-contacts__sentinel"
+          hasMore={lane.hasNextPage}
+          isFetching={lane.isFetching}
+          isError={lane.isError}
+          fetchNext={() => void lane.fetchNextPage()}
+          label={`${props.contact.name} chats`}
+        />
+      </Show>
     </div>
   )
 }

@@ -67,6 +67,10 @@ const mocks = vi.hoisted(() => ({
   scopedProvider: "",
   scopedRouter: "",
   scopedSearch: (() => "") as () => string,
+  // The per-agent thread lane (GET /api/v5/chat-agents/{id}/threads). The
+  // AGENT it is asked for is recorded, because that is the contract under test.
+  agentThreads: [] as Session[],
+  agentThreadsAgentId: "",
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -137,6 +141,20 @@ vi.mock("@/hooks/useThreadStreaming", () => ({
   useThreadStreaming: () => ({
     isThreadStreaming: (id: string) => mocks.streamingSessionIDs.includes(id),
   }),
+}))
+
+vi.mock("@/hooks/useChatAgents", () => ({
+  useChatAgentThreads: (agentId: () => string) => {
+    // Keep the accessor, not a snapshot: the panel re-reads it per contact.
+    mocks.agentThreadsAgentId = agentId()
+    return {
+      data: { items: mocks.agentThreads, nextCursor: "" },
+      isPending: false,
+      isFetching: false,
+      isError: false,
+      dataUpdatedAt: 0,
+    }
+  },
 }))
 
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
@@ -254,6 +272,8 @@ describe("V2ChatContactsSidebar", () => {
     mocks.scopedProvider = ""
     mocks.scopedRouter = ""
     mocks.scopedSearch = () => ""
+    mocks.agentThreads = []
+    mocks.agentThreadsAgentId = ""
   })
 
   it("marks the contact and the chat whose reply is streaming", async () => {
@@ -476,7 +496,9 @@ describe("V2ChatContactsSidebar", () => {
         name: "Open Slack details",
       })
       expect(slackRows).toHaveLength(1)
-      expect(slackRows[0]).toHaveTextContent("2 chats")
+      // Counts are gone from the row: the second line is activity, and the
+      // unread dot is the row's live signal.
+      expect(slackRows[0]).not.toHaveTextContent("chats")
 
       await fireEvent.click(slackRows[0])
 
@@ -552,7 +574,7 @@ describe("V2ChatContactsSidebar", () => {
       screen.getByRole("button", { name: "Open Telegram details" })
     )
 
-    await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Customize" }))
     expect(mocks.openSettings).toHaveBeenCalledWith("apps")
 
     await fireEvent.click(screen.getByRole("tab", { name: "Files" }))
@@ -565,7 +587,101 @@ describe("V2ChatContactsSidebar", () => {
     )
   })
 
-  it("shows authoritative counts and exposes bounded overflow controls", async () => {
+  it("opens an agent's real main thread from the drill-in", async () => {
+    mocks.agents = [
+      {
+        id: "subnet",
+        kind: "chat",
+        name: "subnet",
+        mainThreadId: "subnet-main",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 2,
+        lastActivityAt: null,
+        metadata: {},
+        connections: [],
+      },
+    ]
+    // The main thread is NOT in the loaded lanes: the feed fetches by id.
+    sessions.push({
+      id: "subnet-main",
+      type: "chat",
+      title: "subnet",
+      status: "active",
+      pinned: false,
+      metadata: null,
+      agentId: "subnet",
+      threadKind: "main",
+      createdAt: "2026-08-28T12:00:00.000Z",
+      updatedAt: "2026-08-28T12:00:00.000Z",
+    })
+
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open subnet details" })
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Main Thread" }))
+
+    expect(mocks.openThread).toHaveBeenCalledWith("subnet-main")
+    expect(mocks.openMainAgent).not.toHaveBeenCalled()
+  })
+
+  it("opens Main Ditto's main stream from the drill-in", async () => {
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Main Ditto details" })
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Main Thread" }))
+
+    // Main Ditto's main thread is the fixed "main" stream, not a row.
+    expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
+  it("lists an agent's server threads beyond the loaded page in the drill-in", async () => {
+    mocks.agents = [
+      {
+        id: "ops",
+        kind: "chat",
+        name: "Ops agent",
+        mainThreadId: "ops-main",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 40,
+        lastActivityAt: null,
+        metadata: {},
+        connections: [],
+      },
+    ]
+    // Threads the sidebar lanes never loaded (page 2+ of a busy agent).
+    mocks.agentThreads = [
+      {
+        id: "ops-ancient",
+        type: "chat",
+        title: "Ancient ops thread",
+        status: "active",
+        pinned: false,
+        metadata: null,
+        agentId: "ops",
+        createdAt: "2026-01-01T12:00:00.000Z",
+        updatedAt: "2026-01-01T12:00:00.000Z",
+      },
+    ]
+
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Ops agent details" })
+    )
+
+    expect(mocks.agentThreadsAgentId).toBe("ops")
+    expect(
+      screen.getByRole("button", { name: /^Ancient ops thread/ })
+    ).toBeInTheDocument()
+  })
+
+  it("drops the count chips, marks unread rows, and keeps bounded overflow controls", async () => {
     mocks.unreadSessionIDs = ["telegram-mom"]
     mocks.hasPinnedNextPage = true
     mocks.hasNextPage = true
@@ -587,10 +703,22 @@ describe("V2ChatContactsSidebar", () => {
 
     render(() => <V2ChatContactsSidebar />)
 
-    expect(screen.getByText("437 chats")).toBeInTheDocument()
-    expect(screen.getByText("1 unread")).toBeInTheDocument()
-    expect(screen.getByText("12 pinned")).toBeInTheDocument()
-    expect(screen.getByText("1 agent")).toBeInTheDocument()
+    // Chat counts read like a developer debugging the rail: gone. The unread
+    // dot on the row carrying an unread chat is the signal that replaced them.
+    expect(screen.queryByText("437 chats")).not.toBeInTheDocument()
+    expect(screen.queryByText("1 unread")).not.toBeInTheDocument()
+    expect(screen.queryByText("12 pinned")).not.toBeInTheDocument()
+    expect(screen.queryByText("1 agent")).not.toBeInTheDocument()
+    const telegram = screen.getByRole("button", {
+      name: "Open Telegram details",
+    })
+    expect(
+      telegram.querySelector(".v2-chat-contact-row__unread")
+    ).not.toBeNull()
+    const roadmap = screen.getByRole("button", {
+      name: "Open Main Ditto details",
+    })
+    expect(roadmap.querySelector(".v2-chat-contact-row__unread")).toBeNull()
 
     await fireEvent.click(
       screen.getByRole("button", { name: "Load older chats" })
@@ -1016,13 +1144,13 @@ describe("V2ChatContactsSidebar", () => {
         screen.queryByRole("button", { name: /Inference endpoints/ })
       ).not.toBeInTheDocument()
       const work = screen.getByRole("button", { name: "Open work details" })
-      expect(work).toHaveTextContent("1 session")
+      expect(work).not.toHaveTextContent("session")
       expect(
         screen.getByRole("button", { name: "Open lab details" })
       ).toBeInTheDocument()
       expect(
         screen.getByRole("button", { name: "Open External agents details" })
-      ).toHaveTextContent("1 agent")
+      ).not.toHaveTextContent("1 agent")
 
       await fireEvent.click(work)
       // The Router detail holds that endpoint's own thread and its sessions,
@@ -1041,7 +1169,7 @@ describe("V2ChatContactsSidebar", () => {
         "external:inference-work-s1"
       )
 
-      await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+      await fireEvent.click(screen.getByRole("button", { name: "Customize" }))
       expect(mocks.openSettings).toHaveBeenCalledWith("agents")
     } finally {
       sessions.splice(sessions.length - added.length, added.length)
