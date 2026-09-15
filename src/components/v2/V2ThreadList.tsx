@@ -370,13 +370,13 @@ export default function V2ThreadList(props: {
                   <span class="v2-thread-mark" aria-hidden="true">
                     <Switch fallback={<V2Icon name="chat" />}>
                       <Match when={session.metadata?.provider}>
-                        <ConnectorLogo
+                        <ConnectorChatAvatar
+                          threadId={session.metadata?.threadId}
                           logoKey={
                             session.metadata?.logoKey ||
                             session.metadata?.provider ||
                             ""
                           }
-                          size={16}
                         />
                       </Match>
                       <Match when={session.type === "external"}>
@@ -458,13 +458,13 @@ export default function V2ThreadList(props: {
                         <V2Glyph />
                       </Match>
                       <Match when={session.metadata?.provider}>
-                        <ConnectorLogo
+                        <ConnectorChatAvatar
+                          threadId={session.metadata?.threadId}
                           logoKey={
                             session.metadata?.logoKey ||
                             session.metadata?.provider ||
                             ""
                           }
-                          size={16}
                         />
                       </Match>
                       <Match when={session.type === "external"}>
