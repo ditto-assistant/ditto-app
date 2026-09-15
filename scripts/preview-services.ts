@@ -97,7 +97,7 @@ export function verifyUnifiedLink(
   pr: number,
   requested: Record<string, ServiceArtifact>,
   value: unknown
-): void {
+): string {
   const manifest = value as {
     status?: string
     api_url?: string
@@ -151,6 +151,7 @@ export function verifyUnifiedLink(
   for (const service of ["api", "share"])
     if (manifest.service_urls[service] !== canonical(service))
       throw new Error(`Unified link did not confirm canonical ${service}`)
+  return secondary?.url ?? canonical("app")
 }
 
 /**

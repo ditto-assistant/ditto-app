@@ -521,8 +521,10 @@ const request = {
     : {}),
 }
 const manifest = callPreviewHost(request)
-if (action === "link" && request.services)
-  verifyUnifiedLink(pr, request.services, manifest)
+if (action === "link" && request.services) {
+  const linkedAppURL = verifyUnifiedLink(pr, request.services, manifest)
+  if (process.env.GITHUB_OUTPUT) emitSelection({ linked_app_url: linkedAppURL })
+}
 if (action === "deploy") {
   const expected = previewAPIURL(pr)
   if (manifest.status !== "ready" || manifest.api_url !== expected) {

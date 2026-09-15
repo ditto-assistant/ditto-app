@@ -270,6 +270,7 @@ jobs:
           ./scripts/sync-firebase-auth-domains.sh --add "$PREVIEW_URL"
 
       - name: Link ephemeral backend to this frontend
+        id: link_backend
         if: steps.backend_alias.outputs.kind == 'branch'
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
@@ -362,6 +363,7 @@ jobs:
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
           PREVIEW_SERVICES_FILE: ${{ runner.temp }}/preview-services.json
           PREVIEW_ROSTER_FILE: ${{ runner.temp }}/preview-roster.json
+          PREVIEW_LINKED_APP_URL: ${{ steps.link_backend.outputs.linked_app_url }}
         run: bun scripts/tests/unified-preview-smoke.ts
 
       - name: Upload unified preview QA evidence

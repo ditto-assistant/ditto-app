@@ -124,7 +124,9 @@ describe("unified link acknowledgement", () => {
     },
   })
   it("accepts exact canonical services and revisions", () => {
-    expect(() => verifyUnifiedLink(2607, artifacts, manifest())).not.toThrow()
+    expect(verifyUnifiedLink(2607, artifacts, manifest())).toBe(
+      "https://pr-2607-app.heyditto.ai"
+    )
   })
   it("accepts a primary rebuild with its validated companion origin", () => {
     const secondary = {
@@ -137,7 +139,7 @@ describe("unified link acknowledgement", () => {
       app_url: secondary.url,
       secondary_app: secondary,
     }
-    expect(() => verifyUnifiedLink(2607, artifacts, paired)).not.toThrow()
+    expect(verifyUnifiedLink(2607, artifacts, paired)).toBe(secondary.url)
     paired.service_urls.app = secondary.url
     expect(() => verifyUnifiedLink(2607, artifacts, paired)).toThrow(
       /revision and URL/
