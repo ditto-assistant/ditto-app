@@ -28,9 +28,8 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useEnrolGraphEncryption,
   useGraphEncryption,
+  useHideSearchData,
   useInvalidateGraphEncryption,
-  useSealEmbeddings,
-  useSealSubjectText,
   useUnsealGraph,
 } from "@/hooks/useMemoryEncryption"
 import { msg, T, useAppLocale, useT, Var } from "@/i18n"
@@ -228,18 +227,25 @@ const EncryptionStatus: Component<{
           >
             {s().lexicalSearchDisabled ? <T>Off</T> : <T>On</T>}
           </StateRow>
-          <StateRow
-            label={<T>Concept names</T>}
-            muted={s().subjectTextMode !== "encrypted"}
-          >
-            {modeLabel(s().subjectTextMode)}
-          </StateRow>
-          <StateRow
-            label={<T>Embeddings</T>}
-            muted={s().embeddingMode !== "encrypted"}
-          >
-            {modeLabel(s().embeddingMode)}
-          </StateRow>
+          <details class="mt-2 text-sm">
+            <summary class="cursor-pointer py-2 text-muted-foreground">
+              <T>Technical details</T>
+            </summary>
+            <dl>
+              <StateRow
+                label={<T>Concept names</T>}
+                muted={s().subjectTextMode !== "encrypted"}
+              >
+                {modeLabel(s().subjectTextMode)}
+              </StateRow>
+              <StateRow
+                label={<T>Embeddings</T>}
+                muted={s().embeddingMode !== "encrypted"}
+              >
+                {modeLabel(s().embeddingMode)}
+              </StateRow>
+            </dl>
+          </details>
           <Show when={s().tier === "sealed"}>
             <StateRow label={<T>Tier</T>}>
               <T>Sealed</T>
@@ -285,9 +291,20 @@ const EncryptionStatus: Component<{
           <p class="text-sm font-medium text-amber-900 dark:text-amber-200">
             <T>Not covered yet</T>
           </p>
-          <ul class="mt-1 list-inside list-disc text-sm text-amber-800 dark:text-amber-300">
-            <For each={notYetProtected()}>{(x) => <li>{x}</li>}</For>
-          </ul>
+          <p class="mt-1 text-sm text-amber-800 dark:text-amber-300">
+            <T>
+              This does not encrypt every copy of your data, and Ditto and its
+              AI providers still process your messages in readable form.
+            </T>
+          </p>
+          <details class="mt-2 text-sm text-amber-800 dark:text-amber-300">
+            <summary class="cursor-pointer py-1">
+              <T>See what's not covered</T>
+            </summary>
+            <ul class="mt-1 list-inside list-disc">
+              <For each={notYetProtected()}>{(x) => <li>{x}</li>}</For>
+            </ul>
+          </details>
         </div>
       </Show>
     </div>
@@ -300,8 +317,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
   const { showConfirmationDialog } = useConfirmationDialog()
   const query = useGraphEncryption(props.kg)
   const enrol = useEnrolGraphEncryption()
-  const sealSubjects = useSealSubjectText()
-  const sealEmbeddings = useSealEmbeddings()
+  const hideSearchData = useHideSearchData()
   const unseal = useUnsealGraph()
   const invalidate = useInvalidateGraphEncryption()
 
@@ -370,32 +386,26 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
     })
   }
 
-  const confirmConceptNames = () => {
+  const confirmSearchPrivacy = (s: GraphEncryption) => {
     const kgID = props.kg()
-    if (!kgID || sealSubjects.isPending) return
+    if (
+      !kgID ||
+      !s.canManage ||
+      hideSearchData.isPending ||
+      (aboveCap(s) && s.embeddingMode !== "encrypted")
+    )
+      return
     showConfirmationDialog({
-      title: t(msg("Encrypt concept names?")),
-      content: `${t(msg("Searching this graph's concepts for part of a word stops using an index. On a large graph that search is turned off rather than made slow."))} ${irreversible()}`,
-      confirmLabel: t(msg("Encrypt concept names")),
-      variant: "destructive",
-      onConfirm: () => sealSubjects.mutate({ kgID }),
-    })
-  }
-
-  const confirmEmbeddings = (s: GraphEncryption) => {
-    const kgID = props.kg()
-    if (!kgID || sealEmbeddings.isPending || aboveCap(s)) return
-    showConfirmationDialog({
-      title: t(msg("Encrypt embeddings?")),
+      title: t(msg("Hide search data too?")),
       content: `${t(
         msg(
           "Search by meaning over this graph stops using an index and gets slower. If the graph grows past {{cap}} memories it turns off entirely; it has {{count}} now."
         ),
         { cap: count(s.exhaustiveRescoreCap), count: count(s.memoryCount) }
       )} ${irreversible()}`,
-      confirmLabel: t(msg("Encrypt embeddings")),
+      confirmLabel: t(msg("Hide search data too")),
       variant: "destructive",
-      onConfirm: () => sealEmbeddings.mutate({ kgID }),
+      onConfirm: () => hideSearchData.mutate({ kgID }),
     })
   }
 
@@ -457,7 +467,7 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
             Encrypt this graph's memories so a copy of Ditto's database doesn't
             contain them in readable form. Ditto's servers still decrypt them to
             answer you, so this protects against a leaked copy, not against
-            Ditto itself. Each option below costs a way of searching.
+            Ditto itself.
           </T>
         </p>
       </div>
@@ -600,73 +610,70 @@ export function GraphEncryptionPanel(props: { kg: Accessor<string> }) {
               }
             >
               <OptIn
-                title={<T>Encrypt concept names</T>}
+                title={<T>Search privacy</T>}
                 protects={
-                  <T>
-                    The knowledge graph's subjects and their descriptions — the
-                    concepts Ditto has learned from this graph.
-                  </T>
-                }
-                costs={
-                  <T>
-                    Searching concepts for part of a word stops using an index.
-                    On a large graph that search is turned off rather than made
-                    slow. This can't be turned off from the app once it's on.
-                  </T>
-                }
-                enabled={s().subjectTextMode === "encrypted"}
-                complete={s().backfillState === "done"}
-                enabledLabel={
-                  <EncryptionModeStatus
-                    state={s()}
-                    mode={s().subjectTextMode}
-                    doneLabel={<T>Concept names are encrypted</T>}
-                  />
-                }
-                actionLabel={<T>Encrypt concept names</T>}
-                pending={sealSubjects.isPending}
-                onEnable={confirmConceptNames}
-              />
-
-              <OptIn
-                title={<T>Encrypt embeddings</T>}
-                protects={
-                  <T>
-                    The vectors Ditto searches by meaning. Left readable, a copy
-                    of the database is an approximate reconstruction of what
-                    this graph contains.
-                  </T>
+                  <Switch
+                    fallback={
+                      <T>
+                        Keep fast search: your memories are encrypted, but
+                        search data can still reveal topics and meaning. For
+                        extra privacy, encrypt that data too.
+                      </T>
+                    }
+                  >
+                    <Match
+                      when={
+                        s().subjectTextMode === "encrypted" &&
+                        s().embeddingMode === "encrypted"
+                      }
+                    >
+                      <T>
+                        Extra privacy: search data is included in your
+                        encryption settings.
+                      </T>
+                    </Match>
+                    <Match when={s().subjectTextMode !== s().embeddingMode}>
+                      <T>
+                        Search privacy is partly enabled. Finish the update to
+                        protect the remaining search data. You can retry if an
+                        earlier update stopped.
+                      </T>
+                    </Match>
+                  </Switch>
                 }
                 costs={
                   <T>
                     Search by meaning stops using an index and gets slower.
                     Above <Var>{count(s().exhaustiveRescoreCap)}</Var> memories
-                    it turns off entirely, leaving concepts and recency. This
-                    can't be turned off from the app once it's on.
+                    it turns off entirely. Partial-word topic search is also
+                    limited. This can't be turned off from the app once it's on.
                   </T>
                 }
-                enabled={s().embeddingMode === "encrypted"}
+                enabled={
+                  s().embeddingMode === "encrypted" &&
+                  s().subjectTextMode === "encrypted"
+                }
                 complete={s().backfillState === "done"}
                 enabledLabel={
                   <EncryptionModeStatus
                     state={s()}
                     mode={s().embeddingMode}
-                    doneLabel={<T>Embeddings are encrypted</T>}
+                    doneLabel={<T>Extra privacy is on</T>}
                   />
                 }
-                actionLabel={<T>Encrypt embeddings</T>}
-                blocked={aboveCap(s())}
+                actionLabel={<T>Hide search data too</T>}
+                blocked={aboveCap(s()) && s().embeddingMode !== "encrypted"}
                 blockedReason={
                   <T>
                     This graph has <Var>{count(s().memoryCount)}</Var> memories,
                     more than the <Var>{count(s().exhaustiveRescoreCap)}</Var>{" "}
-                    that encrypted embeddings can search. Encrypting them would
-                    turn search by meaning off for this graph entirely, so it
-                    isn't offered.
+                    that extra-private search supports. Continuing would turn
+                    search by meaning off for this graph entirely, so it isn't
+                    offered.
                   </T>
                 }
-                pending={sealEmbeddings.isPending}
-                onEnable={() => confirmEmbeddings(s())}
+                pending={hideSearchData.isPending}
+                onEnable={() => confirmSearchPrivacy(s())}
               />
             </Show>
 

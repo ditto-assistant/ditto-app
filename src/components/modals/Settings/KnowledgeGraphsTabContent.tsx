@@ -1683,7 +1683,13 @@ export default function KnowledgeGraphsTabContent() {
               It takes the graph's kg_id, NOT the app id the sharing panels
               use: the encryption routes are /graphs/{kgID}/… and resolve
               nothing, and the main graph has no app id at all. */}
-          <GraphEncryptionPanel kg={() => activeAccessGraph()?.kgID ?? ""} />
+          <Show when={user()?.uid} keyed>
+            {(_uid) => (
+              <GraphEncryptionPanel
+                kg={() => activeAccessGraph()?.kgID ?? ""}
+              />
+            )}
+          </Show>
           <SubscribersList kg={selectedAppId} />
         </Show>
       </Show>

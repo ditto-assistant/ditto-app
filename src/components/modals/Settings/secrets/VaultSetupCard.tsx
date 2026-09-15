@@ -1,10 +1,11 @@
 import { ShieldCheck } from "@/components/v2/V2AppIcons"
-import { createSignal, Show } from "solid-js"
+import { createSignal, onCleanup, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { msg, T, useT } from "@/i18n"
 import { useSetupVault } from "@/hooks/useSecrets"
+import RecoveryKit from "./RecoveryKit"
 
 /** Mirrors the backend's ValidatePassphrase floor. */
 const MIN_PASSPHRASE_LENGTH = 12
@@ -50,6 +51,10 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
   const [recoveryCode, setRecoveryCode] = createSignal<string | null>(null)
   const [saved, setSaved] = createSignal(false)
   const [understoodLoss, setUnderstoodLoss] = createSignal(false)
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
 
   const tooShort = () =>
     passphrase().length > 0 && passphrase().length < MIN_PASSPHRASE_LENGTH
@@ -64,6 +69,7 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
     if (!canSubmit()) return
     setup.mutate(passphrase(), {
       onSuccess: (res) => {
+        if (disposed) return
         // Clear the passphrase from memory the moment it is no longer needed.
         setPassphrase("")
         setConfirm("")
@@ -100,9 +106,9 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
           </h3>
           <p class="mt-2 text-sm text-muted-foreground">
             <T>
-              Your secrets are encrypted with a key only your passphrase can
-              open. Ditto stores the encrypted values and never sees your
-              passphrase.
+              Choose a separate passphrase for your vault. Save it in your
+              password manager. You'll also get a recovery kit in case you
+              forget it.
             </T>
           </p>
           <form onSubmit={create} class="mt-5 space-y-3">
@@ -162,15 +168,16 @@ export default function VaultSetupCard(props: VaultSetupCardProps) {
       {(code) => (
         <div class="mx-auto max-w-lg rounded-lg border border-[var(--status-warning,theme(colors.amber.500))] bg-card p-6">
           <h3 class="text-base font-semibold">
-            <T>Save your recovery code</T>
+            <T>Save your recovery kit</T>
           </h3>
           <p class="mt-2 text-sm text-muted-foreground">
             <T>
-              This is shown once and never again. It's the only way back into
-              your vault if you forget your passphrase. Store it in your
-              password manager now.
+              This is shown only once. Download the PDF to print or store in
+              your password manager. It contains a QR code and readable backup
+              text so you can recover your vault if you forget your passphrase.
             </T>
           </p>
+          <RecoveryKit code={code()} />
           <code
             class="mt-4 block w-full select-all break-all rounded-md bg-muted p-3 font-mono text-sm"
             data-testid="secrets-recovery-code"
