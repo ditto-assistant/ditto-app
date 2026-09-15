@@ -966,6 +966,132 @@ async function main() {
         },
       },
       {
+        id: "v2-contact-scoped-query-keeps-search-focus",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only contact detail contract" }
+          }
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openNewChat()
+            window.__dittoSimulator!.setEndpointOverride(
+              "/api/v5/chat-agents/sim-chat-agent/threads",
+              {
+                method: "GET",
+                status: 200,
+                delayMs: 600,
+                body: {
+                  items: [
+                    {
+                      id: "sim-scoped-focus-old-thread",
+                      title: "Historical scope focus result",
+                      type: "chat",
+                      status: "active",
+                      pinned: false,
+                      agentId: "sim-chat-agent",
+                      threadKind: "normal",
+                      unread: true,
+                      unreadMessages: 1,
+                      metadata: null,
+                      createdAt: "2000-01-01T12:00:00.000Z",
+                      updatedAt: "2000-01-01T12:00:00.000Z",
+                    },
+                  ],
+                },
+              }
+            )
+          })
+          if (viewport.id !== "desktop") {
+            await page
+              .getByRole("button", { name: "Open profile menu", exact: true })
+              .click()
+          }
+          // Root search reaches the named agent under either stored layout.
+          // This avoids changing the user's one-list/by-agent preference.
+          await page.locator("#v2-chat-contacts-search").fill("Research agent")
+          await page
+            .getByRole("button", {
+              name: "Open Research agent details",
+              exact: true,
+            })
+            .click()
+          const input = page.getByRole("searchbox", {
+            name: "Search Research agent",
+            exact: true,
+          })
+          const identity = await input.evaluateHandle((input) => {
+            const main = document.querySelector("#main-content")
+            const ancestorsRemoved: string[] = []
+            let mainRemoved = 0
+            const observer = new MutationObserver((records) => {
+              for (const record of records) {
+                for (const node of record.removedNodes) {
+                  if (!(node instanceof Element)) continue
+                  if (node === input || node.contains(input)) {
+                    ancestorsRemoved.push(node.className || node.tagName)
+                  }
+                  if (main && (node === main || node.contains(main)))
+                    mainRemoved++
+                }
+              }
+            })
+            observer.observe(document.querySelector("#root")!, {
+              childList: true,
+              subtree: true,
+            })
+            return {
+              input,
+              main,
+              ancestorsRemoved,
+              observer,
+              get mainRemoved() {
+                return mainRemoved
+              },
+            }
+          })
+          try {
+            await input.fill("Historical scope focus result")
+            await page
+              .getByRole("button", { name: /^Historical scope focus result/ })
+              .waitFor({ state: "visible" })
+            const metrics = await page.evaluate(
+              (identity) => ({
+                inputSame:
+                  identity.input ===
+                  document.querySelector(
+                    'input[aria-label="Search Research agent"]'
+                  ),
+                inputFocused: identity.input === document.activeElement,
+                value: (identity.input as HTMLInputElement).value,
+                ancestorsRemoved: identity.ancestorsRemoved,
+                mainSame:
+                  identity.main === document.querySelector("#main-content"),
+                mainRemoved: identity.mainRemoved,
+                fetchedUnread: !!document.querySelector(
+                  ".v2-chat-contact-conversations > button .v2-chat-contact-row__unread"
+                ),
+              }),
+              identity
+            )
+            if (
+              !metrics.inputSame ||
+              !metrics.inputFocused ||
+              metrics.ancestorsRemoved.length ||
+              !metrics.mainSame ||
+              metrics.mainRemoved ||
+              !metrics.fetchedUnread
+            ) {
+              throw new Error(
+                `scoped query detached sidebar focus: ${JSON.stringify(metrics)}`
+              )
+            }
+            return metrics
+          } finally {
+            await identity.evaluate((probe) => probe.observer.disconnect())
+            await identity.dispose()
+          }
+        },
+      },
+      {
         // One-list is the compatibility default. Opt into By agent here so the
         // hierarchy itself remains covered: an agent row opens its detail and
         // the chevron beside it expands that agent's threads in place. A busy
@@ -976,8 +1102,13 @@ async function main() {
           await page
             .getByRole("button", { name: "Chats sidebar options" })
             .click()
-          await page.getByRole("menuitem", { name: /Organize sidebar/ }).click()
-          await page.getByRole("menuitemradio", { name: "By agent" }).click()
+          // Use the submenu's keyboard contract so its entrance animation
+          // cannot move the pointer target across the parent-menu boundary.
+          await page.getByRole("menuitem", { name: /Organize sidebar/ }).focus()
+          await page.keyboard.press("ArrowRight")
+          const byAgent = page.getByRole("menuitemradio", { name: "By agent" })
+          await byAgent.waitFor({ state: "visible" })
+          await byAgent.press("Enter")
           // Kobalte keeps the submenu and its parent menu open after a radio
           // choice. Close both overlays before asserting on the rail behind it.
           await page.keyboard.press("Escape")

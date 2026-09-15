@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/solid-query"
-import { type Accessor, createMemo } from "solid-js"
+import { type Accessor, createEffect, createMemo, createSignal } from "solid-js"
 
 import { ChatAgentThreadsResponseSchema } from "@/api/chatAgents"
 import { isSearchCardSession, type Session } from "@/api/sessions"
@@ -83,9 +83,29 @@ export function useV2AgentScopedThreads(options: {
     }
   })
 
+  const scopeKey = () => JSON.stringify([activeKgID(), user()?.uid, agentId()])
+  const [snapshot, setSnapshot] = createSignal<{
+    scope: string
+    rows: Session[]
+  }>({
+    scope: "",
+    rows: [],
+  })
+  // Solid Query's resource can briefly refetch after its status becomes
+  // success. Reading it during render would enroll the entire sidebar in
+  // Suspense and detach focused chrome. Effect reads do not enroll Suspense;
+  // scope-tagging prevents a previous account/graph/agent snapshot leaking.
+  createEffect(() => {
+    const scope = scopeKey()
+    const rows = !enabled() || query.isPending ? [] : (query.data?.items ?? [])
+    setSnapshot({ scope, rows })
+  })
   const serverSessions = createMemo(() =>
-    !enabled() || query.isPending ? [] : (query.data?.items ?? [])
+    !enabled() || query.isPending || snapshot().scope !== scopeKey()
+      ? []
+      : snapshot().rows
   )
+
   const sessions = createMemo(() => {
     if (!enabled()) return []
     const fallback = (options.fallbackSessions?.() ?? []).filter(
