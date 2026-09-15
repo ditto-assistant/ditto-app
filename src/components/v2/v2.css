@@ -4431,6 +4431,11 @@ button.v2-search-result {
     width: 100%;
   }
 
+  .v2-storage-overview {
+    gap: 16px;
+    padding: 16px 32px 24px;
+  }
+
   .v2-storage-folders-desktop-hint {
     display: inline;
   }
