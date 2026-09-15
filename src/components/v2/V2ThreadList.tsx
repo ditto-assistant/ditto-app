@@ -14,21 +14,11 @@ import { isSearchCardSession, type Session } from "@/api/sessions"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
-import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
+import V2ChatContactsSidebar from "@/components/v2/V2ChatContactsSidebar"
+import { V2ChatsSidebarMenu } from "@/components/v2/V2ChatsSidebarMenu"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { msg, type TranslateFn, useT } from "@/i18n"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
-import {
-  groupConnectorSessions,
-  isConnectorFolderOpen,
-  loadChatAppsOpen,
-  loadConnectorFolderPrefs,
-  loadExternalAgentsOpen,
-  persistChatAppsOpen,
-  persistConnectorFolderPrefs,
-  persistExternalAgentsOpen,
-  ungroupedConnectorSessions,
-} from "@/lib/connectorFolders"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
@@ -52,18 +42,9 @@ export default function V2ThreadList(props: {
   const {
     activeThreadId,
     unreadCount,
-    sidebarCounts,
-    hasNextPage,
-    fetchNextPage,
-    isFetchingNextPage,
-    hasPinnedNextPage,
-    fetchNextPinnedPage,
-    isFetchingPinnedNextPage,
     hasUnreadNextPage,
     fetchNextUnreadPage,
     isFetchingUnreadNextPage,
-    isError,
-    isPending,
     isThreadUnread,
     registerThreadMetadata,
     sessions,
@@ -73,9 +54,6 @@ export default function V2ThreadList(props: {
   // Which chats have a reply in flight right now (local send or background
   // stream) — the row says "Streaming" and its mark breathes.
   const { isThreadStreaming } = useThreadStreaming()
-  const streamingCount = (items: Session[]): number =>
-    items.filter((session) => isThreadStreaming(session.id)).length
-  const mainStreaming = (): boolean => isThreadStreaming("main")
   const { isMac } = getPlatformInfo()
   const searchInputId = createUniqueId()
   let searchInputRef: HTMLInputElement | undefined
@@ -91,37 +69,11 @@ export default function V2ThreadList(props: {
   const directorySessions = createMemo(() =>
     sessions().filter((session) => !isSearchCardSession(session))
   )
-  const mainSession = createMemo(() =>
-    directorySessions().find((session) => session.id === "main")
-  )
-  const visibleSessions = createMemo(() =>
-    sortSessionsForDirectory(
-      directorySessions().filter(
-        (session) => session.id !== "main" && session.type !== "external"
-      ),
-      isThreadUnread
-    )
-  )
   const externalSessions = createMemo(() =>
     sortSessionsForDirectory(
       directorySessions().filter(
         (session) => session.id !== "main" && session.type === "external"
       ),
-      isThreadUnread
-    )
-  )
-  // Connector-backed threads (metadata.provider set — Telegram, Slack, …)
-  // fold into one section per service; sources with no connector origin keep
-  // the loose chip row below.
-  const connectorFolders = createMemo(() =>
-    groupConnectorSessions(externalSessions())
-  )
-  // External agents (claude.ai, Cursor, an MCP client — one thread per source)
-  // carry no connector origin, so they get their own collapsible section of
-  // ordinary rows, folded the same way a connector is.
-  const externalAgents = createMemo(() =>
-    sortSessionsForDirectory(
-      ungroupedConnectorSessions(externalSessions()),
       isThreadUnread
     )
   )
@@ -157,81 +109,6 @@ export default function V2ThreadList(props: {
       isThreadUnread
     )
   })
-  // Sessions arrive newest-first, but sort defensively: the collapsed header
-  // is only useful if it names the source that actually synced last.
-  const latestExternalAgent = createMemo(() =>
-    externalAgents().reduce<Session | undefined>(
-      (latest, session) =>
-        !latest || session.updatedAt > latest.updatedAt ? session : latest,
-      undefined
-    )
-  )
-  const [externalOpen, setExternalOpen] = createSignal(loadExternalAgentsOpen())
-  const [chatAppsOpen, setChatAppsOpen] = createSignal(loadChatAppsOpen())
-  // The server reports Ditto chats and inference-endpoint threads as providers
-  // too; neither belongs in the Chat apps total.
-  const connectorProviderCounts = () =>
-    sidebarCounts()?.providers.filter((row) =>
-      isConnectorProviderCount(row.provider)
-    )
-  const connectorThreadCount = createMemo(
-    () =>
-      connectorProviderCounts()?.reduce((sum, row) => sum + row.total, 0) ??
-      connectorFolders().reduce(
-        (total, folder) => total + folder.sessions.length,
-        0
-      )
-  )
-  const connectorUnreadCount = createMemo(
-    () =>
-      connectorProviderCounts()?.reduce(
-        (sum, row) => sum + (row.unread ?? 0),
-        0
-      ) ??
-      externalSessions().filter(
-        (session) => session.metadata?.provider && isThreadUnread(session)
-      ).length
-  )
-  const externalAgentUnreadCount = createMemo(
-    () => externalAgents().filter(isThreadUnread).length
-  )
-  const connectorStreamingCount = createMemo(() =>
-    streamingCount(
-      externalSessions().filter((session) => session.metadata?.provider)
-    )
-  )
-  const externalAgentStreamingCount = createMemo(() =>
-    streamingCount(externalAgents())
-  )
-  const folderUnreadCount = (items: Session[]): number =>
-    sidebarCounts()?.providers.find(
-      (row) => row.provider === sidebarProvider(items[0]?.metadata?.provider)
-    )?.unread ?? items.filter(isThreadUnread).length
-  const toggleChatApps = (): void => {
-    const next = !chatAppsOpen()
-    setChatAppsOpen(next)
-    persistChatAppsOpen(next)
-  }
-  const toggleExternal = (): void => {
-    const next = !externalOpen()
-    setExternalOpen(next)
-    persistExternalAgentsOpen(next)
-  }
-  // Explicit choices only; folders with no pref follow the size-based default
-  // (over the threshold renders collapsed, so a 100-thread Telegram doesn't
-  // bury Main Ditto and every conversation — worst on mobile, where this
-  // directory IS the Chats surface). Shared storage with the legacy sidebar.
-  const [folderPrefs, setFolderPrefs] = createSignal<Record<string, boolean>>(
-    loadConnectorFolderPrefs()
-  )
-  const isFolderOpen = (key: string, size: number): boolean =>
-    isConnectorFolderOpen(folderPrefs(), key, size)
-  const toggleFolder = (key: string, size: number): void => {
-    const next = { ...folderPrefs(), [key]: !isFolderOpen(key, size) }
-    setFolderPrefs(next)
-    persistConnectorFolderPrefs(next)
-  }
-
   const openMain = (): void => {
     surfaces.openMainAgent()
     props.onNavigate?.()
@@ -247,6 +124,7 @@ export default function V2ThreadList(props: {
     <section class="v2-thread-directory" aria-label={t(msg("Chats"))}>
       <header>
         <span>{t(msg("Chats"))}</span>
+        <V2ChatsSidebarMenu variant="mobile" />
         <Show when={props.showCreate}>
           <V2CreateControl variant="compact" />
         </Show>
@@ -500,346 +378,11 @@ export default function V2ThreadList(props: {
       </Show>
 
       <Show when={!isSearching() && filter() === "all"}>
-        <Show when={connectorFolders().length > 0}>
-          <section
-            class="v2-connected-sources"
-            aria-label={t(msg("Chat apps"))}
-          >
-            <button
-              type="button"
-              class="v2-chat-apps-header"
-              onClick={toggleChatApps}
-              aria-expanded={chatAppsOpen()}
-              aria-controls="v2-chat-apps-list"
-            >
-              <span class="v2-chat-apps-mark" aria-hidden="true">
-                <V2Icon name="chat" />
-              </span>
-              <span class="v2-chat-apps-label">{t(msg("Chat apps"))}</span>
-              <span class="v2-connector-folder-count">
-                {connectorThreadCount()}
-              </span>
-              <Show when={connectorUnreadCount() > 0}>
-                <span class="v2-unread-count">
-                  {connectorUnreadCount()} unread
-                </span>
-              </Show>
-              <Show when={connectorStreamingCount() > 0}>
-                <FolderStreamingDot />
-              </Show>
-              <span
-                class="v2-connector-folder-chevron"
-                classList={{ "is-open": chatAppsOpen() }}
-                aria-hidden="true"
-              >
-                <V2Icon name="forward" />
-              </span>
-            </button>
-            <Show when={chatAppsOpen()}>
-              <div id="v2-chat-apps-list" class="v2-chat-apps-list">
-                <For each={connectorFolders()}>
-                  {(folder) => (
-                    <div class="v2-connector-folder">
-                      <button
-                        type="button"
-                        class="v2-connector-folder-header"
-                        onClick={() =>
-                          toggleFolder(folder.key, folder.sessions.length)
-                        }
-                        aria-expanded={isFolderOpen(
-                          folder.key,
-                          folder.sessions.length
-                        )}
-                        aria-controls={`v2-connector-folder-${folder.key}`}
-                      >
-                        {/* Decorative: the folder name sits right beside it, so a
-                      screen reader announcing "telegram logo Telegram" says
-                      the same thing twice. */}
-                        <span aria-hidden="true">
-                          <ConnectorLogo logoKey={folder.logoKey} size={16} />
-                        </span>
-                        <span class="v2-connector-folder-label">
-                          {folder.label}
-                        </span>
-                        <span class="v2-connector-folder-count">
-                          {sidebarCounts()?.providers.find(
-                            (row) =>
-                              row.provider ===
-                              sidebarProvider(
-                                folder.sessions[0]?.metadata?.provider
-                              )
-                          )?.total ?? folder.sessions.length}
-                        </span>
-                        <Show when={folderUnreadCount(folder.sessions) > 0}>
-                          <span class="v2-unread-count">
-                            {folderUnreadCount(folder.sessions)} unread
-                          </span>
-                        </Show>
-                        <Show when={streamingCount(folder.sessions) > 0}>
-                          <FolderStreamingDot />
-                        </Show>
-                        <span
-                          class="v2-connector-folder-chevron"
-                          classList={{
-                            "is-open": isFolderOpen(
-                              folder.key,
-                              folder.sessions.length
-                            ),
-                          }}
-                          aria-hidden="true"
-                        >
-                          <V2Icon name="forward" />
-                        </span>
-                      </button>
-                      <Show
-                        when={isFolderOpen(folder.key, folder.sessions.length)}
-                      >
-                        <div
-                          id={`v2-connector-folder-${folder.key}`}
-                          class="v2-connector-folder-list"
-                        >
-                          <For each={folder.sessions}>
-                            {(session) => (
-                              <button
-                                type="button"
-                                class="v2-thread-row is-connector-thread"
-                                classList={{
-                                  "is-selected":
-                                    mainSurface() === "chat" &&
-                                    activeThreadId() === session.id,
-                                  "is-unread": isThreadUnread(session),
-                                  "is-streaming": isThreadStreaming(session.id),
-                                }}
-                                onClick={() => openSession(session)}
-                              >
-                                {/* Decorative for the same reason, and louder: every
-                              row in the folder carries the same mark, so it
-                              prefixes "telegram logo" to all twelve names. */}
-                                <span class="v2-thread-mark" aria-hidden="true">
-                                  <ConnectorLogo
-                                    logoKey={folder.logoKey}
-                                    size={14}
-                                  />
-                                </span>
-                                <span>
-                                  <strong>
-                                    {connectorTitles().get(session.id) ||
-                                      session.title ||
-                                      "Untitled chat"}
-                                  </strong>
-                                  <ThreadSubtitle
-                                    unread={isThreadUnread(session)}
-                                    streaming={isThreadStreaming(session.id)}
-                                    text={formatThreadUpdatedAt(
-                                      session.updatedAt,
-                                      t
-                                    )}
-                                  />
-                                </span>
-                              </button>
-                            )}
-                          </For>
-                        </div>
-                      </Show>
-                    </div>
-                  )}
-                </For>
-              </div>
-            </Show>
-          </section>
-        </Show>
-
-        {/* External agents read as chats, because that is what they are: one
-          conversation per source. Same row, same rhythm as a Ditto thread —
-          only the mark differs, so the origin stays legible at a glance. The
-          section folds like a connector, and starts folded: a long-lived
-          account collects a row per MCP client, and expanded they bury Main
-          Ditto and every real conversation. */}
-        <Show when={externalAgents().length > 0}>
-          <section
-            class="v2-external-agents"
-            aria-label={t(msg("External agents"))}
-          >
-            <button
-              type="button"
-              class="v2-external-agents-header"
-              onClick={toggleExternal}
-              aria-expanded={externalOpen()}
-              aria-controls="v2-external-agents-list"
-            >
-              <span class="v2-external-agents-mark" aria-hidden="true">
-                <V2Icon name="plug" />
-              </span>
-              <span class="v2-external-agents-title">
-                <strong>{t(msg("External agents"))}</strong>
-                {/* Collapsed, the header carries the section's news: which source
-                  spoke last, and when. Expanded, every row says it already. */}
-                <Show when={!externalOpen() && latestExternalAgent()}>
-                  {(latest) => (
-                    <small>
-                      {latest().title || t(msg("Connected source"))} ·{" "}
-                      {formatSourceRecency(latest().updatedAt, t)}
-                    </small>
-                  )}
-                </Show>
-              </span>
-              <span class="v2-external-agents-counts">
-                <span class="v2-external-agents-count">
-                  {externalAgents().length}
-                </span>
-                <Show when={externalAgentUnreadCount() > 0}>
-                  <span class="v2-unread-count">
-                    {externalAgentUnreadCount()} unread
-                  </span>
-                </Show>
-                <Show when={externalAgentStreamingCount() > 0}>
-                  <FolderStreamingDot />
-                </Show>
-              </span>
-              <span
-                class="v2-external-agents-chevron"
-                classList={{ "is-open": externalOpen() }}
-                aria-hidden="true"
-              >
-                <V2Icon name="forward" />
-              </span>
-            </button>
-            <Show when={externalOpen()}>
-              <div id="v2-external-agents-list" class="v2-external-agents-list">
-                <For each={externalAgents()}>
-                  {(session) => (
-                    <button
-                      type="button"
-                      class="v2-thread-row"
-                      classList={{
-                        "is-selected":
-                          mainSurface() === "chat" &&
-                          activeThreadId() === session.id,
-                        "is-unread": isThreadUnread(session),
-                        "is-streaming": isThreadStreaming(session.id),
-                      }}
-                      title={t(msg("{{status}}; last sync {{when}}"), {
-                        status: session.status || t(msg("Connected")),
-                        when: formatSourceSync(session.updatedAt, t),
-                      })}
-                      onClick={() => openSession(session)}
-                    >
-                      <V2SourceMark title={session.title} />
-                      <span>
-                        <strong>
-                          {session.title || t(msg("Connected source"))}
-                        </strong>
-                        <ThreadSubtitle
-                          unread={isThreadUnread(session)}
-                          streaming={isThreadStreaming(session.id)}
-                          text={formatSourceSubtitle(session.updatedAt, t)}
-                        />
-                      </span>
-                    </button>
-                  )}
-                </For>
-              </div>
-            </Show>
-          </section>
-        </Show>
-
-        <button
-          type="button"
-          class="v2-thread-row"
-          classList={{
-            "is-selected":
-              mainSurface() === "chat" && activeThreadId() === null,
-            "is-unread": !!mainSession() && isThreadUnread(mainSession()!),
-            "is-streaming": mainStreaming(),
-          }}
-          onClick={openMain}
-        >
-          <span class="v2-thread-mark">
-            <V2Glyph />
-          </span>
-          <span>
-            <strong>{t(msg("Main Ditto"))}</strong>
-            <ThreadSubtitle
-              unread={!!mainSession() && isThreadUnread(mainSession()!)}
-              streaming={mainStreaming()}
-              text={t(msg("All conversations"))}
-            />
-          </span>
-        </button>
-
-        <Show when={hasPinnedNextPage()}>
-          <button
-            type="button"
-            class="v2-thread-row"
-            disabled={isFetchingPinnedNextPage()}
-            onClick={() => void fetchNextPinnedPage()}
-          >
-            Load more pinned
-          </button>
-        </Show>
-        <Show when={hasNextPage()}>
-          <button
-            type="button"
-            class="v2-thread-row"
-            disabled={isFetchingNextPage()}
-            onClick={() => void fetchNextPage()}
-          >
-            Load more recent
-          </button>
-        </Show>
-        <Show when={isPending()}>
-          <div class="v2-thread-state" role="status">
-            {t(msg("Loading conversations…"))}
-          </div>
-        </Show>
-        <Show when={isError() && visibleSessions().length === 0}>
-          <div class="v2-thread-state">
-            {t(msg("Conversations could not be loaded."))}
-          </div>
-        </Show>
-        <Show
-          when={!isPending() && !isError() && visibleSessions().length === 0}
-        >
-          <div class="v2-thread-state">
-            {t(msg("New chats will appear here."))}
-          </div>
-        </Show>
-
-        <For each={visibleSessions()}>
-          {(session) => (
-            // The menu is a sibling of the row, not a child: nesting a button
-            // inside a button is invalid and would swallow the row's click.
-            <div class="v2-thread-row-wrap">
-              <button
-                type="button"
-                class="v2-thread-row"
-                classList={{
-                  "is-selected":
-                    mainSurface() === "chat" && activeThreadId() === session.id,
-                  "is-unread": isThreadUnread(session),
-                  "is-streaming": isThreadStreaming(session.id),
-                }}
-                onClick={() => openSession(session)}
-              >
-                <span class="v2-thread-mark">
-                  <V2Icon name="chat" />
-                </span>
-                <span>
-                  <strong>{session.title || t(msg("Untitled chat"))}</strong>
-                  <ThreadSubtitle
-                    unread={isThreadUnread(session)}
-                    streaming={isThreadStreaming(session.id)}
-                    text={formatThreadUpdatedAt(session.updatedAt, t)}
-                  />
-                </span>
-              </button>
-              <V2ThreadRowMenu
-                session={session}
-                onArchived={props.onNavigate}
-              />
-            </div>
-          )}
-        </For>
+        <V2ChatContactsSidebar
+          desktop={false}
+          hideSearch
+          onNavigate={props.onNavigate}
+        />
       </Show>
     </section>
   )
@@ -876,19 +419,6 @@ function ThreadSubtitle(props: {
   )
 }
 
-/** A collapsed section's only sign that a chat inside it is streaming. */
-function FolderStreamingDot(): JSX.Element {
-  const t = useT()
-  return (
-    <span
-      class="v2-streaming-dot is-folder"
-      role="img"
-      aria-label={t(msg("Streaming"))}
-      title={t(msg("Streaming"))}
-    />
-  )
-}
-
 function sortSessionsForDirectory(
   items: Session[],
   isUnread: (session: Session) => boolean
@@ -898,22 +428,6 @@ function sortSessionsForDirectory(
       Number(isUnread(b)) - Number(isUnread(a)) ||
       sessionUpdatedAtTime(b) - sessionUpdatedAtTime(a)
   )
-}
-
-const CONNECTOR_PROVIDERS = new Set([
-  "telegram",
-  "whatsapp",
-  "slack",
-  "discord",
-  "googlemessages",
-])
-
-function sidebarProvider(provider: string | undefined): string {
-  return (provider ?? "").trim().toLowerCase().replace(/[ _-]/g, "")
-}
-
-function isConnectorProviderCount(provider: string): boolean {
-  return CONNECTOR_PROVIDERS.has(sidebarProvider(provider))
 }
 
 function sortSessionsByRecency(items: Session[]): Session[] {
@@ -963,91 +477,6 @@ function formatSearchResultSubtitle(session: Session, t: TranslateFn): string {
   const provider = session.metadata?.connector || session.metadata?.provider
   const updated = formatThreadUpdatedAt(session.updatedAt, t)
   return provider ? `${provider} · ${updated}` : updated
-}
-
-type V2SourceKind = "telegram" | "slack" | "gmail" | "messages" | "generic"
-
-function sourceKindFromTitle(title: string): V2SourceKind {
-  const normalized = title.trim().toLowerCase()
-  if (/telegram|\btg\b/.test(normalized)) return "telegram"
-  if (/slack/.test(normalized)) return "slack"
-  if (/gmail|google mail/.test(normalized)) return "gmail"
-  if (/imessage|messages/.test(normalized)) return "messages"
-  return "generic"
-}
-
-/**
- * The row's leading mark. A recognised source keeps its brand glyph; anything
- * else gets the plug — one distinct icon type that separates an external agent
- * from a Ditto chat (speech bubble) or Main Ditto (the Ditto glyph) without
- * inventing a per-source letter tile.
- */
-function V2SourceMark(props: { title: string }): JSX.Element {
-  const kind = sourceKindFromTitle(props.title)
-  return (
-    <span
-      class="v2-thread-mark is-source"
-      data-source-kind={kind}
-      aria-hidden="true"
-    >
-      <Show when={kind !== "generic"} fallback={<V2Icon name="plug" />}>
-        <svg viewBox="0 0 24 24">
-          <Show when={kind === "telegram"}>
-            <path d="M3.3 11.3 20.2 4.8l-3.1 14.3-5.2-4.1-2.7 2.6.4-4.3 7.8-5.1-9.7 3.8-4.4-1.4Z" />
-          </Show>
-          <Show when={kind === "slack"}>
-            <path d="M8.8 3.5a2.1 2.1 0 1 1 0 4.2H6.7V5.6c0-1.2.9-2.1 2.1-2.1Zm0 5.3h5.3a2.1 2.1 0 1 1 0 4.2H8.8a2.1 2.1 0 1 1 0-4.2Zm11.7 2.1a2.1 2.1 0 1 1-4.2 0V8.8h2.1c1.2 0 2.1.9 2.1 2.1Zm-5.3 0v5.3a2.1 2.1 0 1 1-4.2 0v-5.3a2.1 2.1 0 1 1 4.2 0Zm-2.1 9.6a2.1 2.1 0 1 1 0-4.2h2.1v2.1c0 1.2-.9 2.1-2.1 2.1Zm-2.2-5.3H5.6a2.1 2.1 0 1 1 0-4.2h5.3a2.1 2.1 0 1 1 0 4.2ZM3.5 13.1a2.1 2.1 0 1 1 4.2 0v2.1H5.6c-1.2 0-2.1-.9-2.1-2.1Zm5.3-2.2V5.6a2.1 2.1 0 1 1 4.2 0v5.3a2.1 2.1 0 1 1-4.2 0Z" />
-          </Show>
-          <Show when={kind === "gmail"}>
-            <path d="M3.5 6.2 12 12.6l8.5-6.4v11.6H17V11l-5 3.7L7 11v6.8H3.5V6.2Z" />
-          </Show>
-          <Show when={kind === "messages"}>
-            <path d="M4.2 5.2h15.6v11.2h-8.9l-4.8 3.1 1-3.1H4.2V5.2Z" />
-          </Show>
-        </svg>
-      </Show>
-    </span>
-  )
-}
-
-/**
- * Compact recency for the collapsed header. The rows can afford the full
- * "Synced Apr 30, 3:30 AM"; the header shares one line with the source name,
- * the count and the chevron inside a ~180px sidebar, where the long form is
- * ellipsed away exactly at the part that carries the information.
- */
-// These build sentences, so they take `t` rather than returning a bare key —
-// word order around the date differs by language.
-function formatSourceRecency(value: string, t: TranslateFn): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return t(msg("connected"))
-  const elapsed = Date.now() - date.getTime()
-  if (elapsed < 60_000) return t(msg("just now"))
-  if (elapsed < 3_600_000) {
-    return t(msg("{{n}} min ago"), {
-      n: Math.max(1, Math.floor(elapsed / 60_000)),
-    })
-  }
-  if (elapsed < 86_400_000) return t(msg("today"))
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
-}
-
-function formatSourceSubtitle(value: string, t: TranslateFn): string {
-  const synced = formatSourceSync(value, t)
-  return synced === t(msg("unknown"))
-    ? t(msg("Connected"))
-    : t(msg("Synced {{when}}"), { when: synced })
-}
-
-function formatSourceSync(value: string, t: TranslateFn): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return t(msg("unknown"))
-  return date.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  })
 }
 
 function formatThreadUpdatedAt(value: string, t: TranslateFn): string {

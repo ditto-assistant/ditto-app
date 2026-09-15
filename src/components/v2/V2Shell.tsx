@@ -22,6 +22,8 @@ import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
 import { V2AppMark, V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import { V2ChatsSidebarMenu } from "@/components/v2/V2ChatsSidebarMenu"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
+import V2ContactSheet from "@/components/v2/V2ContactSheet"
+import { buildV2SidebarHierarchy } from "@/components/v2/v2SidebarHierarchy"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import V2ProfileMenu, {
   useV2ProfileIdentity,
@@ -38,6 +40,7 @@ import V2MobileSidebarWave from "@/components/v2/V2MobileSidebarWave"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { mainSurface, type SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@tanstack/solid-hotkeys"
@@ -150,10 +153,25 @@ export default function V2Shell(props: V2ShellProps) {
   const [desktopSidebarResizing, setDesktopSidebarResizing] =
     createSignal(false)
   const [sidebarOpen, setSidebarOpen] = createSignal(false)
+  const [contactSheetId, setContactSheetId] = createSignal<string | null>(null)
+  const [contactContext, setContactContext] = createSignal<{
+    contactId: string
+    threadId: string
+  } | null>(null)
   const [sidebarClosing, setSidebarClosing] = createSignal(false)
   const [sidebarDragging, setSidebarDragging] = createSignal(false)
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
   const { user } = useAuth()
+  createEffect(
+    on([() => user()?.uid, activeGraphAlias, isDesktop, mainSurface], () => {
+      setContactSheetId(null)
+    })
+  )
+  createEffect(
+    on([() => user()?.uid, activeGraphAlias, isDesktop], () => {
+      setContactContext(null)
+    })
+  )
   const shellSurfaces = useSurfaceCoordinator()
   const shellModal = useModal()
   // The Spotlight-style palette V1 had: ⌘K anywhere, type a few letters, jump
@@ -631,6 +649,9 @@ export default function V2Shell(props: V2ShellProps) {
         openSidebar,
         sidebarOpen,
         openQuickSearch: () => openQuickSearch("sidebar"),
+        openContactDetails: setContactSheetId,
+        contactContext,
+        setContactContext,
       }}
     >
       <Portal mount={document.getElementById("modal-root") ?? document.body}>
@@ -639,6 +660,14 @@ export default function V2Shell(props: V2ShellProps) {
           onClose={() => setQuickSearchOpen(false)}
         />
       </Portal>
+      <Show when={!isDesktop() && contactSheetId()}>
+        {(contactId) => (
+          <V2ContactSheet
+            contactId={contactId()}
+            onClose={() => setContactSheetId(null)}
+          />
+        )}
+      </Show>
       <div
         ref={(element) => {
           shellRef = element
@@ -990,10 +1019,38 @@ function V2ShellHeader(props: {
   showSidebarTrigger: boolean
   loadOlderMessagesControl?: LoadOlderMessagesControl | null
 }) {
-  const { activeThreadId, sessions } = useThreads()
+  const { activeThreadId, sessions, sidebarAgents } = useThreads()
+  const shellNavigation = useV2ShellNavigation()
   const surfaces = useSurfaceCoordinator()
   const [memoryDrawerOpen, setMemoryDrawerOpen] = createSignal(false)
   const isThread = () => mainSurface() === "chat"
+  const activeContact = createMemo(() => {
+    if (props.isDesktop || !isThread()) return undefined
+    const id = activeThreadId() ?? "main"
+    const hierarchy = buildV2SidebarHierarchy(
+      sessions(),
+      [],
+      undefined,
+      sidebarAgents()
+    )
+    const contacts = [
+      hierarchy.main,
+      ...hierarchy.agentGroups,
+      ...hierarchy.connectionGroups,
+    ]
+    const context = shellNavigation.contactContext?.()
+    if (context?.threadId === id) {
+      const selected = contacts.find(
+        (contact) => contact.id === context.contactId
+      )
+      if (selected) return selected
+    }
+    return contacts.find(
+      (contact) =>
+        contact.mainThreadId === id ||
+        contact.conversations.some((thread) => (thread.id ?? "main") === id)
+    )
+  })
   const activeSession = createMemo(() => {
     if (!isThread()) return null
     const id = activeThreadId()
@@ -1106,35 +1163,80 @@ function V2ShellHeader(props: {
         </Show>
 
         <Show
-          when={mobileConnectorSession()}
-          fallback={<h1 class="v2-header-title">{headerTitle()}</h1>}
+          when={activeContact()}
+          fallback={
+            <Show
+              when={mobileConnectorSession()}
+              fallback={<h1 class="v2-header-title">{headerTitle()}</h1>}
+            >
+              {(session) => (
+                <div class="v2-header-connector-identity">
+                  <ConnectorLogo
+                    logoKey={session().metadata?.logoKey}
+                    provider={session().metadata?.provider}
+                    size={18}
+                    avatar
+                    avatarSize={32}
+                    aria-label={connectorProviderLabel()}
+                  />
+                  <div class="v2-header-connector-copy">
+                    <h1 class="v2-header-title is-mobile-connector">
+                      {headerTitle()}
+                    </h1>
+                    <span class="v2-header-connector-provider">
+                      {connectorProviderLabel()}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </Show>
+          }
         >
-          {(session) => (
-            <div class="v2-header-connector-identity">
-              <ConnectorLogo
-                logoKey={session().metadata?.logoKey}
-                provider={session().metadata?.provider}
-                size={18}
-                avatar
-                avatarSize={32}
-                aria-label={connectorProviderLabel()}
-              />
-              <div class="v2-header-connector-copy">
-                <h1 class="v2-header-title is-mobile-connector">
-                  {headerTitle()}
-                </h1>
-                <span class="v2-header-connector-provider">
-                  {connectorProviderLabel()}
+          {(contact) => (
+            <h1
+              class="v2-header-contact-title"
+              classList={{ "is-mobile-connector": !!mobileConnectorSession() }}
+              aria-label={headerTitle()}
+            >
+              <button
+                type="button"
+                class="v2-header-contact"
+                aria-label={`Open ${contact().name} details`}
+                aria-haspopup="dialog"
+                onClick={() =>
+                  shellNavigation.openContactDetails?.(contact().id)
+                }
+              >
+                <Show when={mobileConnectorSession()}>
+                  {(session) => (
+                    <ConnectorLogo
+                      logoKey={session().metadata?.logoKey}
+                      provider={session().metadata?.provider}
+                      size={18}
+                      avatar
+                      avatarSize={32}
+                      aria-label={connectorProviderLabel()}
+                    />
+                  )}
+                </Show>
+                <span class="v2-header-contact-copy">
+                  <strong>{headerTitle()}</strong>
+                  <span>
+                    {headerTitle() === contact().name
+                      ? "Main thread"
+                      : contact().name}{" "}
+                    <V2Icon name="down" />
+                  </span>
                 </span>
-              </div>
-            </div>
+              </button>
+            </h1>
           )}
         </Show>
       </Show>
       <Show when={showWorkspaceInHeader()}>
         <V2HeaderWorkspaceBoundary
           drawerOpen={memoryDrawerOpen()}
-          iconOnly={!!mobileConnectorSession()}
+          iconOnly={!!activeContact() || !!mobileConnectorSession()}
           onDrawerOpenChange={setMemoryDrawerOpen}
         />
       </Show>

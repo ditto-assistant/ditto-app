@@ -35,6 +35,18 @@ import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { registerCardProvider } from "@/a2ui/providers/live"
 import { settingsCard } from "@/a2ui/providers/settings"
+import { mainSurface, requestNewChat } from "@/hooks/useHomeScreen"
+import {
+  clearPendingAgentThread,
+  pendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
+
+const mockCreateChatAgentThread = vi.hoisted(() => vi.fn())
+vi.mock("@/api/chatAgents", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/chatAgents")>()),
+  createChatAgentThread: mockCreateChatAgentThread,
+}))
 
 const localCards = vi.hoisted(() => ({ enabled: false }))
 vi.mock("@/hooks/useFeatures", () => ({
@@ -1425,6 +1437,9 @@ function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
 beforeEach(() => {
   localCards.enabled = false
   vi.clearAllMocks()
+  clearPendingAgentThread()
+  requestNewChat()
+  mockCreateChatAgentThread.mockReset()
   vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "false")
   delete window.__dittoDesktopInitialComposerAutofocusDone
   delete window.__dittoComposerFocusLeaseUntil
@@ -7144,6 +7159,48 @@ describe("SendMessage", () => {
   // Upload Files Function (via submit)
   // --------------------------------------------------------------------------
   describe("uploadFiles (via handleSubmit)", () => {
+    it("keeps a newly created agent thread active through failed upload and retry", async () => {
+      startNewAgentThread({ agentId: "research", agentName: "Research" })
+      mockCreateChatAgentThread.mockResolvedValue({
+        ok: { id: "research-new" },
+      })
+      const failedFile = createTestFile("retry.pdf", "application/pdf")
+      mockDocuments[1]([failedFile])
+      mockRollbackOptimisticMessage.mockReturnValue({
+        messageText: "",
+        images: [],
+        documents: [failedFile],
+        audios: [],
+      })
+      const upload = createDeferred<Error>()
+      mockUploadFile.mockImplementationOnce(() => upload.promise)
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
+
+      // Mobile's new-chat composer is gated on this intent until the created
+      // conversation becomes active. An upload must not leave it on Main.
+      expect(mockActiveThreadId[0]()).toBe("research-new")
+      expect(mainSurface()).toBe("chat")
+      expect(pendingAgentThread()).toBeNull()
+      upload.resolve(new Error("HTTP 413"))
+      await vi.waitFor(() =>
+        expect(screen.getByLabelText("Send message")).toBeEnabled()
+      )
+      expect(mockActiveThreadId[0]()).toBe("research-new")
+      expect(mockDocuments[0]()).toContain(failedFile)
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+      expect(mockCreateChatAgentThread).toHaveBeenCalledExactlyOnceWith(
+        "research",
+        {}
+      )
+      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
+        sessionId: "research-new",
+      })
+    })
+
     it("uploads images and passes URIs to prompt", async () => {
       // We can't directly set the images signal from outside.
       // Instead, test that text-only submit doesn't call upload functions.

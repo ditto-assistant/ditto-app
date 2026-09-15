@@ -1,4 +1,8 @@
 import { Show } from "solid-js"
+import {
+  clearPendingAgentThread,
+  pendingAgentThread,
+} from "@/hooks/usePendingAgentThread"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2ThreadList from "@/components/v2/V2ThreadList"
 import {
@@ -19,28 +23,56 @@ export default function V2HomeSurface() {
   return (
     <section class="v2-home-surface" aria-label="Chats home">
       <Show
-        when={isDesktop()}
+        when={isDesktop() || pendingAgentThread()}
         fallback={
           <div class="v2-mobile-chat-directory">
             <V2ThreadList showCreate />
           </div>
         }
       >
-        <Show when={runningJobCount() > 0} fallback={<V2ThreadEmptyState />}>
-          <button
-            type="button"
-            class="v2-whats-next"
-            onClick={requestAgentTasksContextual}
-          >
-            <span>What’s next</span>
-            <strong>
-              {runningJobCount()}{" "}
-              {runningJobCount() === 1 ? "task is" : "tasks are"} in progress
-            </strong>
-            <small>
-              Open the real task queue without leaving this workspace behind.
-            </small>
-          </button>
+        <Show
+          when={pendingAgentThread()}
+          fallback={
+            <Show
+              when={runningJobCount() > 0}
+              fallback={<V2ThreadEmptyState />}
+            >
+              <button
+                type="button"
+                class="v2-whats-next"
+                onClick={requestAgentTasksContextual}
+              >
+                <span>What’s next</span>
+                <strong>
+                  {runningJobCount()}{" "}
+                  {runningJobCount() === 1 ? "task is" : "tasks are"} in
+                  progress
+                </strong>
+                <small>
+                  Open the real task queue without leaving this workspace
+                  behind.
+                </small>
+              </button>
+            </Show>
+          }
+        >
+          {(target) => (
+            <section class="v2-thread-zero" aria-label="New agent thread">
+              <div class="v2-thread-zero-compact">
+                <div class="v2-thread-zero-copy">
+                  <h2>New thread in {target().agentName}</h2>
+                  <p>Send a message to start this thread.</p>
+                  <button
+                    type="button"
+                    class="v2-onboarding-resume"
+                    onClick={clearPendingAgentThread}
+                  >
+                    Cancel new thread
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
         </Show>
       </Show>
     </section>

@@ -68,7 +68,7 @@ describe("V2ChatsSidebarMenu", () => {
 
     expect(
       await screen.findByRole("menuitem", { name: /Organize sidebar/ })
-    ).toHaveTextContent("In one list")
+    ).toHaveTextContent("Recents with sources")
     expect(
       screen.getByRole("menuitem", { name: /Sort chats by/ })
     ).toHaveTextContent("Priority")
@@ -81,7 +81,9 @@ describe("V2ChatsSidebarMenu", () => {
     const byAgent = await screen.findByRole("menuitemradio", {
       name: "By agent",
     })
-    const flat = screen.getByRole("menuitemradio", { name: "In one list" })
+    const flat = screen.getByRole("menuitemradio", {
+      name: "Recents with sources",
+    })
     expect(byAgent).toHaveAttribute("aria-checked", "true")
     expect(flat).toHaveAttribute("aria-checked", "false")
 

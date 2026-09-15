@@ -31,6 +31,7 @@ import {
   X,
 } from "@/components/v2/V2AppIcons"
 import {
+  batch,
   createEffect,
   createMemo,
   createSignal,
@@ -142,6 +143,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import {
   mainSurface,
+  requestMainAgent,
   requestSettings,
   setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
@@ -4087,7 +4089,14 @@ export default function SendMessage(props: SendMessageProps) {
           return { status: "blocked", reason: "Couldn't start a new thread." }
         }
         targetThreadId = created.ok.id
-        clearPendingAgentThread()
+        // Keep the created destination through a failed upload/retry. Moving
+        // to chat in the same batch also keeps the mobile composer visible
+        // when its pending-agent intent is consumed.
+        batch(() => {
+          requestMainAgent()
+          setActiveThreadId(targetThreadId, { invalidateConversations: false })
+          clearPendingAgentThread()
+        })
         queryClient.invalidateQueries({ queryKey: ["sessions"] })
         queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
         queryClient.invalidateQueries({

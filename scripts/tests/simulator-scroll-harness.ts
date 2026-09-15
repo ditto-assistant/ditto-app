@@ -1007,13 +1007,30 @@ async function main() {
           }
           // Root search reaches the named agent under either stored layout.
           // This avoids changing the user's one-list/by-agent preference.
-          await page.locator("#v2-chat-contacts-search").fill("Research agent")
+          const rootSearch = page
+            .locator("#v2-chat-contacts-search:visible")
+            .first()
+          await rootSearch.fill("Research agent")
           await page
             .getByRole("button", {
-              name: "Open Research agent details",
+              name: "Open Research agent",
               exact: true,
             })
             .click()
+          if (viewport.id !== "desktop") {
+            await page
+              .getByRole("dialog", { name: "Chats sidebar" })
+              .waitFor({ state: "detached" })
+            await page
+              .getByRole("button", {
+                name: "Open Research agent details",
+                exact: true,
+              })
+              .click()
+            await page
+              .getByRole("dialog", { name: "Contact details", exact: true })
+              .waitFor({ state: "visible" })
+          }
           const input = page.getByRole("searchbox", {
             name: "Search Research agent",
             exact: true,
@@ -1067,7 +1084,7 @@ async function main() {
                   identity.main === document.querySelector("#main-content"),
                 mainRemoved: identity.mainRemoved,
                 fetchedUnread: !!document.querySelector(
-                  ".v2-chat-contact-conversations > button .v2-chat-contact-row__unread"
+                  ".v2-chat-contact-conversations .v2-chat-conversation-button .v2-chat-contact-row__unread"
                 ),
               }),
               identity
@@ -1092,8 +1109,8 @@ async function main() {
         },
       },
       {
-        // One-list is the compatibility default. Opt into By agent here so the
-        // hierarchy itself remains covered: an agent row opens its detail and
+        // Grouped mode is the Stage 2 default. Select it explicitly so the
+        // hierarchy is covered independently of saved preferences: a row opens its main and detail, and
         // the chevron beside it expands that agent's threads in place. A busy
         // agent stays collapsed so it cannot bury the rest of the rail.
         id: "v2-desktop-chats-agent-hierarchy",
@@ -1129,18 +1146,32 @@ async function main() {
             exact: true,
           })
           await ops.waitFor({ state: "attached", timeout: 15_000 })
-          // A collapsed toggle announces how many threads it holds.
-          const opsLoadedThreads = async () =>
-            Number((await ops.locator(".sr-only").textContent())?.trim())
+          const opsList = page.locator(
+            `[id="${(await ops.getAttribute("aria-controls"))!}"]`
+          )
+          const opsLoadedThreads = async () => {
+            await ops.click()
+            const count = await opsList
+              .locator(".v2-chat-conversation-button")
+              .count()
+            const first = await opsList
+              .locator(".v2-chat-conversation-button strong")
+              .first()
+              .textContent()
+            if (first !== "Ops agent")
+              throw new Error("Ops main thread is not first")
+            await ops.click()
+            return count
+          }
           if ((await ops.getAttribute("aria-expanded")) !== "false") {
             throw new Error(
-              "an 11-thread agent should start collapsed on the first recent page"
+              "a 12-thread agent should start collapsed on the first recent page"
             )
           }
           const opsThreadsOnFirstPage = await opsLoadedThreads()
-          if (!(opsThreadsOnFirstPage > 0 && opsThreadsOnFirstPage < 11)) {
+          if (!(opsThreadsOnFirstPage > 0 && opsThreadsOnFirstPage < 12)) {
             throw new Error(
-              `expected a partial Ops group on the first recent page, got ${opsThreadsOnFirstPage} of 11 threads`
+              `expected a partial Ops group on the first recent page, got ${opsThreadsOnFirstPage} of 12 threads`
             )
           }
 
@@ -1169,7 +1200,7 @@ async function main() {
           }
 
           if ((await research.getAttribute("aria-expanded")) !== "true") {
-            throw new Error("a 3-thread agent should start expanded")
+            throw new Error("a 4-thread agent should start expanded")
           }
           const researchList = page.locator(
             `[id="${(await research.getAttribute("aria-controls"))!}"]`
@@ -1180,13 +1211,13 @@ async function main() {
 
           if ((await ops.getAttribute("aria-expanded")) !== "false") {
             throw new Error(
-              "an 11-thread agent should stay collapsed with every page loaded"
+              "a 12-thread agent should stay collapsed with every page loaded"
             )
           }
           const opsThreadsAfterPaging = await opsLoadedThreads()
-          if (opsThreadsAfterPaging !== 11) {
+          if (opsThreadsAfterPaging !== 12) {
             throw new Error(
-              `expected all 11 Ops threads after paging, got ${opsThreadsAfterPaging}`
+              `expected all 12 Ops threads after paging, got ${opsThreadsAfterPaging}`
             )
           }
           await ops.click()
@@ -1198,24 +1229,37 @@ async function main() {
             .getByText("Incident 01", { exact: true })
             .waitFor({ state: "detached", timeout: 15_000 })
 
-          // A standalone agent has no session, so no loaded row brings it into
-          // the rail; like the backend, only server search reaches it. Found
-          // that way, an agent with no other thread IS its row — no chevron.
+          // Standalone identities also have a navigable main-thread stand-in.
+          // Search must retain that child, without duplicating the agent name.
           const search = page.locator("#v2-chat-contacts-search")
           await search.fill("Scratch")
           await page
-            .getByRole("button", { name: "Open Scratch agent details" })
+            .getByRole("button", { name: "Open Scratch agent" })
             .waitFor({ state: "visible", timeout: 15_000 })
+          const scratchToggle = page.getByRole("button", {
+            name: "Scratch agent threads",
+            exact: true,
+          })
+          await scratchToggle.waitFor({ state: "visible" })
+          if ((await scratchToggle.getAttribute("aria-expanded")) !== "true")
+            await scratchToggle.click()
+          const scratchList = page.locator(
+            `[id="${await scratchToggle.getAttribute("aria-controls")}"]`
+          )
+          const scratchTitles = await scratchList
+            .locator(".v2-chat-conversation-button strong")
+            .allTextContents()
           if (
-            (await page
-              .getByRole("button", { name: "Scratch agent threads" })
-              .count()) !== 0
+            scratchTitles.length !== 1 ||
+            scratchTitles[0] !== "Main thread"
           ) {
-            throw new Error("a thread-less agent must not render an expander")
+            throw new Error(
+              `standalone main thread is missing or repeats the agent name: ${JSON.stringify(scratchTitles)}`
+            )
           }
           await page.getByRole("button", { name: "Clear chat search" }).click()
           await page
-            .getByRole("button", { name: "Open Scratch agent details" })
+            .getByRole("button", { name: "Open Scratch agent" })
             .waitFor({ state: "detached", timeout: 15_000 })
           return {
             recentPagesLoaded,
@@ -1244,20 +1288,27 @@ async function main() {
           }
           const choose = async (group: string, option: string) => {
             await openMenu()
-            await page.getByRole("menuitem", { name: group }).click()
-            await page
-              .getByRole("menuitemradio", { name: option, exact: true })
-              .click()
+            await page.getByRole("menuitem", { name: group }).focus()
+            await page.keyboard.press("ArrowRight")
+            const choice = page.getByRole("menuitemradio", {
+              name: option,
+              exact: true,
+            })
+            await choice.waitFor({ state: "visible" })
+            await choice.press("Enter")
+            await page.keyboard.press("Escape")
             await page.keyboard.press("Escape")
           }
 
           await choose("Sort chats by", "Priority")
-          await choose("Organize sidebar", "In one list")
+          await choose("Organize sidebar", "Recents with sources")
           await page
             .getByRole("button", { name: "Research agent threads" })
             .waitFor({ state: "detached", timeout: 15_000 })
           const flatRows = await page
-            .locator(".v2-chat-contacts__directory .v2-chat-contact-row")
+            .locator(
+              ".v2-chat-contacts__directory .v2-chat-conversation-button"
+            )
             .count()
           if (flatRows === 0) throw new Error("one-list mode emptied the rail")
 
@@ -1287,7 +1338,7 @@ async function main() {
           if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }
           await page
             .getByRole("button", {
-              name: "Open Main Ditto details",
+              name: "Open Main Ditto",
               exact: true,
             })
             .click()
@@ -1315,7 +1366,7 @@ async function main() {
           )
           const metrics = await panel.evaluate((list) => {
             const last = list.querySelector(
-              ".v2-chat-contact-conversations > button:last-child"
+              ".v2-chat-contact-conversations > .v2-chat-conversation-row:last-child .v2-chat-conversation-button"
             )
             return {
               scrollTop: list.scrollTop,
@@ -1515,7 +1566,9 @@ async function main() {
               )
             )
 
-            const rows = directory.querySelectorAll(".v2-thread-row")
+            const rows = directory.querySelectorAll(
+              ".v2-chat-contact-row, .v2-chat-conversation-button"
+            )
             const finalRow = rows.item(rows.length - 1)
             if (!finalRow) throw new Error("Chats directory has no rows")
 
@@ -2125,7 +2178,9 @@ async function main() {
                 .waitFor({ state: "visible", timeout: 45_000 })
 
               const directory = page.locator(".v2-mobile-chat-directory")
-              const lastRow = directory.locator(".v2-thread-row").last()
+              const lastRow = directory
+                .locator(".v2-chat-contact-row, .v2-chat-conversation-button")
+                .last()
               await directory.waitFor({ state: "visible", timeout: 45_000 })
               await lastRow.scrollIntoViewIfNeeded()
               await lastRow.focus()
@@ -2137,10 +2192,9 @@ async function main() {
                 const directoryElement = document.querySelector(
                   ".v2-mobile-chat-directory"
                 )
-                const rows =
-                  directoryElement?.querySelectorAll<HTMLElement>(
-                    ".v2-thread-row"
-                  )
+                const rows = directoryElement?.querySelectorAll<HTMLElement>(
+                  ".v2-chat-contact-row, .v2-chat-conversation-button"
+                )
                 const lastRowElement = rows?.item(rows.length - 1) ?? null
                 if (!commandRegion || !directoryElement || !lastRowElement) {
                   throw new Error("narrow Chats directory is incomplete")
@@ -3280,11 +3334,13 @@ async function main() {
                   ".v2-card-indicator-toggle"
                 )
                 const identity = header?.querySelector<HTMLElement>(
-                  ".v2-header-connector-identity"
+                  ".v2-header-contact-title"
                 )
-                const heading = identity?.querySelector<HTMLElement>("h1")
+                const heading = identity?.querySelector<HTMLElement>(
+                  ".v2-header-contact-copy > strong"
+                )
                 const providerLabel = identity?.querySelector<HTMLElement>(
-                  ".v2-header-connector-provider"
+                  ".v2-header-contact-copy > span"
                 )
                 const innerHeader = document.querySelector<HTMLElement>(
                   ".v2-connector-chat-header"
@@ -3328,7 +3384,8 @@ async function main() {
                   const style = getComputedStyle(element)
                   const box = element.getBoundingClientRect()
                   return (
-                    element.textContent?.trim() === title &&
+                    (element.getAttribute("aria-label") ||
+                      element.textContent?.trim()) === title &&
                     style.display !== "none" &&
                     style.visibility !== "hidden" &&
                     box.width > 0 &&
@@ -3424,7 +3481,7 @@ async function main() {
 
           await page.locator(".v2-header-back").click()
           await page
-            .getByRole("region", { name: "Chats", exact: true })
+            .locator(".v2-mobile-chat-directory .v2-thread-directory")
             .waitFor({ state: "visible", timeout: 45_000 })
 
           return results
@@ -3818,7 +3875,9 @@ async function main() {
           // directory row instead of a typed draft. Either way the question is
           // the same: does opening and closing the sidebar rebuild the shell.
           const directoryRow = await page
-            .locator(".v2-thread-row, .v2-chat-contact-row")
+            .locator(
+              ".v2-thread-row, .v2-chat-contact-row, .v2-chat-conversation-button"
+            )
             .first()
             .elementHandle()
           if (!mainContent || !directoryRow) {
@@ -3935,7 +3994,7 @@ async function main() {
               return {
                 rowIdentity:
                   document.querySelector(
-                    ".v2-thread-row, .v2-chat-contact-row"
+                    ".v2-thread-row, .v2-chat-contact-row, .v2-chat-conversation-button"
                   ) === row,
                 focusedLabel:
                   document.activeElement?.getAttribute("aria-label"),
@@ -3974,46 +4033,91 @@ async function main() {
       {
         id: "v2-mobile-chat-contact-sidebar-scrolls",
         run: async () => {
-          if (viewport.id === "desktop") {
-            return { skipped: "mobile and tablet chat sidebar" }
-          }
-          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
-            return { skipped: "V2-only chat sidebar" }
-          }
+          if (viewport.id === "desktop")
+            return { skipped: "mobile and tablet contact sheet" }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0)
+            return { skipped: "V2-only contact sheet" }
 
           await page.evaluate(() => window.__dittoSimulator!.openNewChat())
-          await page
-            .getByRole("button", { name: "Open profile menu" })
-            .waitFor({ state: "visible", timeout: 45_000 })
           const mainContent = await page
             .locator("#main-content")
             .elementHandle()
           if (!mainContent) throw new Error("V2 main content is missing")
-
-          await page.getByRole("button", { name: "Open profile menu" }).click()
-          const drawer = page.getByRole("dialog", { name: "Chats sidebar" })
-          await drawer.waitFor({ state: "visible", timeout: 45_000 })
-
-          // The root directory represents chat apps, not account identities.
-          // Opening Slack must reveal every Slack channel contributed by the
-          // simulator connection before we exercise the long Main Ditto list.
-          const slack = drawer.getByRole("button", {
-            name: "Open Slack details",
+          await page
+            .getByRole("button", { name: "Open profile menu", exact: true })
+            .click()
+          const drawer = page.getByRole("dialog", {
+            name: "Chats sidebar",
+            exact: true,
           })
-          await slack.waitFor({ state: "visible", timeout: 45_000 })
-          if (
-            (await drawer
-              .getByRole("button", { name: "Open Omni Aura details" })
-              .count()) > 0
-          ) {
-            throw new Error("chat app directory exposed a Slack account name")
-          }
-          await slack.click()
-          const slackThreads = drawer.locator(
-            ".v2-chat-contact-conversations > button"
+          await drawer.waitFor({ state: "visible" })
+          const directory = drawer.locator(".v2-chat-contacts__directory")
+          await directory.hover()
+          await page.mouse.wheel(0, 10000)
+          await page.waitForFunction(
+            () =>
+              (document.querySelector<HTMLElement>(
+                "#v2-mobile-sidebar .v2-chat-contacts__directory"
+              )?.scrollTop ?? 0) > 0
           )
-          const slackThreadTitles = await slackThreads
-            .locator("strong")
+          const directoryMetrics = await drawer.evaluate((drawer) => {
+            const list = drawer.querySelector<HTMLElement>(
+              ".v2-chat-contacts__directory"
+            )!
+            const outer = drawer.querySelector<HTMLElement>(
+              ".v2-mobile-utility-directory.is-chats-directory"
+            )!
+            const settings = drawer.querySelector<HTMLElement>(
+              ".v2-mobile-sidebar-settings-entry"
+            )!
+            const settingsRect = settings.getBoundingClientRect()
+            return {
+              scrollTop: list.scrollTop,
+              outerScrollTop: outer.scrollTop,
+              listAboveSettings:
+                list.getBoundingClientRect().bottom <= settingsRect.top + 1,
+              settingsVisible:
+                settingsRect.top >= 0 && settingsRect.bottom <= innerHeight,
+            }
+          })
+          if (
+            !directoryMetrics.scrollTop ||
+            directoryMetrics.outerScrollTop ||
+            !directoryMetrics.listAboveSettings ||
+            !directoryMetrics.settingsVisible
+          ) {
+            throw new Error(
+              `mobile navigation lost its directory scroll or Settings entry: ${JSON.stringify(directoryMetrics)}`
+            )
+          }
+          if (
+            await drawer
+              .getByRole("button", { name: "Open Omni Aura", exact: true })
+              .count()
+          )
+            throw new Error("chat app directory exposed a Slack account name")
+          await drawer
+            .getByRole("button", { name: "Open Slack", exact: true })
+            .click()
+          await drawer.waitFor({ state: "detached" })
+          await page
+            .locator('[data-testid="v2-connector-chat"]')
+            .waitFor({ state: "visible" })
+          await page
+            .getByRole("button", { name: "Open Slack details", exact: true })
+            .click()
+          const sheet = page.getByRole("dialog", {
+            name: "Contact details",
+            exact: true,
+          })
+          await sheet.waitFor({ state: "visible" })
+          await sheet
+            .getByRole("button", { name: /^#random,/ })
+            .waitFor({ state: "visible" })
+          const slackThreadTitles = await sheet
+            .locator(
+              ".v2-chat-contact-conversations .v2-chat-conversation-button strong"
+            )
             .allTextContents()
           if (
             slackThreadTitles.length !== 7 ||
@@ -4021,78 +4125,157 @@ async function main() {
             !slackThreadTitles.includes("#random")
           ) {
             throw new Error(
-              `Slack detail did not contain every channel: ${JSON.stringify(slackThreadTitles)}`
+              `Slack sheet omitted channels: ${JSON.stringify(slackThreadTitles)}`
             )
           }
-          await drawer
-            .getByRole("button", { name: "Back to chat contacts" })
+          await sheet
+            .getByRole("button", { name: "Close contact details", exact: true })
+            .click()
+          await sheet.waitFor({ state: "detached" })
+          await page.waitForFunction(
+            () =>
+              document.activeElement?.getAttribute("aria-label") ===
+              "Open Slack details",
+            undefined,
+            { timeout: 2_000 }
+          )
+          await page.locator(".v2-header-back").click()
+          await page
+            .getByRole("button", { name: "Open profile menu", exact: true })
             .click()
           await drawer
-            .getByRole("button", { name: "Open Main Ditto details" })
+            .getByRole("button", { name: "Open Main Ditto", exact: true })
             .click()
-
-          const panel = drawer.locator(".v2-chat-contact-panel")
-          await panel.waitFor({ state: "visible", timeout: 45_000 })
+          await drawer.waitFor({ state: "detached" })
+          // The drawer unmounts before the shell's scale transition completes.
+          // Touch geometry belongs to the settled, interactive header.
+          await page.locator(".v2-shell-stage").evaluate(async (element) => {
+            await Promise.all(
+              element
+                .getAnimations()
+                .map((animation) => animation.finished.catch(() => {}))
+            )
+          })
+          const standardHeader = await page
+            .locator(".v2-shell-header")
+            .evaluate((header) => {
+              const controls = [
+                ".v2-header-back",
+                ".v2-header-contact",
+                ".v2-workspace-trigger",
+                ".v2-card-indicator-toggle",
+              ].map((selector) => header.querySelector<HTMLElement>(selector))
+              if (controls.some((control) => !control))
+                throw new Error("standard agent header is incomplete")
+              const bounds = controls.map((control) =>
+                control!.getBoundingClientRect()
+              )
+              const centers = bounds.map((box) => box.top + box.height / 2)
+              return {
+                controls: bounds.map((box, index) => ({
+                  label: controls[index]!.getAttribute("aria-label"),
+                  width: box.width,
+                  height: box.height,
+                })),
+                sameRow: Math.max(...centers) - Math.min(...centers) <= 1,
+                bounded: bounds.every(
+                  (box) =>
+                    box.left >= 0 &&
+                    box.right <= innerWidth &&
+                    box.top >= 0 &&
+                    box.bottom <= innerHeight
+                ),
+                touchTargets: bounds.every(
+                  (box) => box.width >= 44 && box.height >= 44
+                ),
+                nonOverlapping: bounds.every(
+                  (box, index) =>
+                    index === 0 || box.left >= bounds[index - 1].right - 1
+                ),
+              }
+            })
+          if (
+            !standardHeader.sameRow ||
+            !standardHeader.bounded ||
+            !standardHeader.touchTargets ||
+            !standardHeader.nonOverlapping
+          ) {
+            throw new Error(
+              `standard agent header displaced or clipped a control: ${JSON.stringify(standardHeader)}`
+            )
+          }
+          await page
+            .getByRole("button", {
+              name: "Open Main Ditto details",
+              exact: true,
+            })
+            .click()
+          await sheet.waitFor({ state: "visible" })
+          const panel = sheet.locator(".v2-chat-contact-panel")
+          const header = sheet.locator(".v2-chat-contact-detail__topbar")
+          await sheet.evaluate(async (element) => {
+            await Promise.all(
+              element
+                .getAnimations()
+                .map((animation) => animation.finished.catch(() => {}))
+            )
+          })
+          const headerBefore = await header.boundingBox()
           await panel.hover()
           await page.mouse.wheel(0, 900)
           await page.waitForFunction(
             () =>
-              (document.querySelector<HTMLElement>(".v2-chat-contact-panel")
-                ?.scrollTop ?? 0) > 0,
-            undefined,
-            { timeout: 2_000 }
+              (document.querySelector<HTMLElement>(
+                ".v2-contact-sheet .v2-chat-contact-panel"
+              )?.scrollTop ?? 0) > 0
           )
-
-          const metrics = await page.evaluate((main) => {
-            const outer = document.querySelector<HTMLElement>(
-              ".v2-mobile-utility-directory.is-chats-directory"
-            )
-            const context = outer?.querySelector<HTMLElement>(
-              ":scope > .v2-sidebar-context"
-            )
-            const panel = document.querySelector<HTMLElement>(
+          const sheetMetrics = await sheet.evaluate((sheet) => {
+            const panel = sheet.querySelector<HTMLElement>(
               ".v2-chat-contact-panel"
-            )
-            const settings = document.querySelector<HTMLElement>(
-              ".v2-mobile-sidebar-settings-entry"
-            )
-            if (!outer || !context || !panel || !settings) {
-              throw new Error("mobile chat sidebar scroll nodes are missing")
-            }
-            const panelRect = panel.getBoundingClientRect()
-            const settingsRect = settings.getBoundingClientRect()
+            )!
+            const close = sheet.querySelector<HTMLElement>(
+              ".v2-chat-contact-detail__back"
+            )!
+            const closeRect = close.getBoundingClientRect()
             return {
-              mainIdentity: document.querySelector("#main-content") === main,
-              outerOverflow: getComputedStyle(outer).overflowY,
-              outerScrollTop: outer.scrollTop,
-              contextHeight: context.clientHeight,
-              panelClientHeight: panel.clientHeight,
-              panelScrollHeight: panel.scrollHeight,
               panelScrollTop: panel.scrollTop,
-              panelEndsAboveSettings: panelRect.bottom <= settingsRect.top + 1,
-              settingsVisible:
-                settingsRect.top >= 0 && settingsRect.bottom <= innerHeight,
+              sheetScrollTop: sheet.scrollTop,
+              panelFitsSheet:
+                panel.getBoundingClientRect().bottom <=
+                sheet.getBoundingClientRect().bottom + 1,
+              closeVisible:
+                closeRect.top >= 0 && closeRect.bottom <= innerHeight,
+              closeTouchTarget: closeRect.width >= 44 && closeRect.height >= 44,
             }
-          }, mainContent)
-
+          })
+          const headerAfter = await header.boundingBox()
           if (
-            !metrics.mainIdentity ||
-            metrics.outerOverflow !== "hidden" ||
-            metrics.outerScrollTop !== 0 ||
-            metrics.panelScrollHeight <= metrics.panelClientHeight ||
-            metrics.panelScrollTop <= 0 ||
-            !metrics.panelEndsAboveSettings ||
-            !metrics.settingsVisible
+            !sheetMetrics.panelScrollTop ||
+            sheetMetrics.sheetScrollTop ||
+            !sheetMetrics.panelFitsSheet ||
+            !sheetMetrics.closeVisible ||
+            !sheetMetrics.closeTouchTarget ||
+            headerBefore?.y !== headerAfter?.y
           ) {
             throw new Error(
-              `mobile chat sidebar did not keep one usable scroll owner: ${JSON.stringify(metrics)}`
+              `contact sheet lost its independent scroll owner: ${JSON.stringify(sheetMetrics)}`
             )
           }
-
-          await drawer.getByRole("button", { name: "Close sidebar" }).click()
-          await drawer.waitFor({ state: "detached", timeout: 45_000 })
-
-          return metrics
+          await page.keyboard.press("Escape")
+          await sheet.waitFor({ state: "detached" })
+          const mainIdentity = await page.evaluate(
+            (main) => document.querySelector("#main-content") === main,
+            mainContent
+          )
+          if (!mainIdentity)
+            throw new Error("contact sheet navigation remounted the shell")
+          return {
+            directoryMetrics,
+            sheetMetrics,
+            standardHeader,
+            slackThreadTitles,
+            mainIdentity,
+          }
         },
       },
       {

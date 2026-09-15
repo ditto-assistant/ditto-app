@@ -24,6 +24,7 @@ import {
   settingsSurfaceTab,
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useThreads } from "@/hooks/useThreads"
 import type { ParsedView } from "@/lib/viewRoutes"
 
@@ -87,6 +88,7 @@ export interface SurfaceCoordinator {
 export function useSurfaceCoordinator(): SurfaceCoordinator {
   const { activeThreadId, setActiveThreadId } = useThreads()
   const leaveCardSurface = (): void => {
+    clearPendingAgentThread()
     if (v2CardSurfaceView() !== "cards") return
     const target = showV2Chat()
     if (target && target.threadId !== activeThreadId()) {
@@ -96,18 +98,21 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openNewChat = (): void => {
+    clearPendingAgentThread()
     showV2Chat()
     setActiveThreadId(null)
     requestNewChat()
   }
 
   const openMainAgent = (): void => {
+    clearPendingAgentThread()
     showV2Chat()
     setActiveThreadId(null)
     requestMainAgent()
   }
 
   const openThread = (threadId: string): void => {
+    clearPendingAgentThread()
     // Historical Search-card sessions open as ordinary conversations now —
     // the Cards surface hosts notifications, not threads (Aug 28 redesign).
     showV2Chat()

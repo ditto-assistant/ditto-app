@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@solidjs/testing-library"
+import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import V2ThreadList from "./V2ThreadList"
 import {
@@ -24,6 +24,8 @@ const BASE_SESSIONS = [
 ]
 
 const mocks = vi.hoisted(() => ({
+  organize: "by-agent" as "by-agent" | "one-list",
+  agents: [] as unknown[],
   counts: null as null | {
     total: number
     pinnedTotal: number
@@ -53,6 +55,8 @@ mocks.sessions = BASE_SESSIONS
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     sidebarCounts: () => mocks.counts,
+    sidebarAgents: () => mocks.agents,
+    threadActivityAt: () => undefined,
     hasNextPage: () => mocks.overflow,
     hasPinnedNextPage: () => mocks.overflow,
     hasUnreadNextPage: () => mocks.overflow,
@@ -132,6 +136,9 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 }))
 
 beforeEach(() => {
+  mocks.organize = "by-agent"
+  mocks.agents = []
+  localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
   mocks.counts = null
   mocks.totalUnread = null
   mocks.overflow = false
@@ -143,704 +150,233 @@ beforeEach(() => {
   mocks.openThread.mockReset()
 })
 
-describe("V2ThreadList", () => {
-  it("owns chats without a second creation entry point", () => {
-    render(() => <V2ThreadList />)
+vi.mock("@/components/v2/V2ChatsSidebarMenu", () => ({
+  V2ChatsSidebarMenu: () => <button aria-label="Chats sidebar options" />,
+}))
+vi.mock("@/hooks/useV2ChatsSidebarPrefs", () => ({
+  useV2ChatsSidebarPrefs: () => ({
+    organize: () => mocks.organize,
+    sort: () => "updated",
+    manualOrder: () => [],
+    seedManualOrder: vi.fn(),
+    moveInManualOrder: vi.fn(),
+  }),
+}))
+vi.mock("@/lib/useDittoQuery", () => ({
+  useDittoQuery: () => ({ isPending: false, data: { connections: [] } }),
+}))
 
-    expect(screen.getByText("Chats")).toBeInTheDocument()
-    expect(screen.queryByLabelText("New agent")).not.toBeInTheDocument()
-    expect(screen.queryByText("Agents")).not.toBeInTheDocument()
-    // The desktop sidebar owns New chat; generic creation stays out of its
-    // directory and with the surface that owns the object being created.
+const agent = (id: string, name: string, kind = "chat") => ({
+  id,
+  name,
+  kind,
+  mainThreadId: id,
+  kgId: "",
+  status: "active",
+  pinned: false,
+  threadCount: 1,
+  lastActivityAt: new Date("2026-07-20"),
+  metadata: {},
+  connections: [],
+})
+const connector = (id: string, title: string) => ({
+  id,
+  title,
+  type: "external",
+  status: "active",
+  updatedAt: "2026-07-20T12:00:00Z",
+  metadata: { provider: "telegram", connector: "Telegram" },
+})
+
+describe("V2ThreadList", () => {
+  it("keeps Create and sidebar organization reachable on the mobile Chats surface", () => {
+    render(() => <V2ThreadList showCreate />)
+    expect(screen.getByRole("button", { name: "Create" })).toHaveAttribute(
+      "data-variant",
+      "compact"
+    )
+    expect(
+      screen.getByRole("button", { name: "Chats sidebar options" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getAllByRole("searchbox", { name: "Search chats" })
+    ).toHaveLength(1)
+  })
+  it("does not add a second Create when the caller owns it", () => {
+    render(() => <V2ThreadList />)
     expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
   })
-
-  it("carries its own Create when it is the whole Chats surface", () => {
-    // On mobile this directory *is* the Chats surface — no sidebar in sight —
-    // so Create has to be reachable right here rather than behind the drawer.
-    render(() => <V2ThreadList showCreate />)
-
-    const create = screen.getByRole("button", { name: "Create" })
-    expect(create).toHaveAttribute("data-variant", "compact")
-    expect(create.closest("header")).toBeTruthy()
-  })
-
-  it("advertises the customizable chat-search shortcut", () => {
+  it("preserves the customizable search shortcut", () => {
     render(() => <V2ThreadList />)
-
-    const search = screen.getByRole("searchbox", { name: "Search chats" })
-    expect(search).toHaveAttribute(
+    expect(
+      screen.getByRole("searchbox", { name: "Search chats" })
+    ).toHaveAttribute(
       "aria-keyshortcuts",
       shortcutAriaKeyShortcuts(keyboardShortcut("search-chats"))
     )
-    expect(
-      search.closest(".v2-chat-search")?.querySelector("kbd")
-    ).toHaveTextContent(/F$/)
   })
-
-  it("folds external agents into a collapsed section that reports the latest", () => {
-    // A long-lived account collects a row per MCP client; expanded they would
-    // bury Main Ditto, so the section starts folded and the header carries the
-    // news — which source synced last, and when.
-    localStorage.removeItem("ditto:sidebar:external-agents-open")
+  it("shows Main, normal agents, and provider connections in the same hierarchy as desktop", () => {
+    mocks.agents = [agent("claude", "Claude", "agent_account")]
+    mocks.sessions = [...BASE_SESSIONS, connector("tg-mom", "Mom")]
     const { container } = render(() => <V2ThreadList />)
-
-    const header = screen.getByRole("button", { name: /External agents/ })
-    expect(header).toHaveAttribute("aria-expanded", "false")
-    expect(header.textContent).toContain("Telegram")
-    // Compact recency, not the rows' full "Synced <date>, <time>": the header
-    // shares one line with the count and chevron in a ~180px sidebar.
-    expect(header.textContent).toMatch(
-      /Telegram · (Jul 20|today|just now|\d+ min ago)/
+    const names = [...container.querySelectorAll("[data-chat-row-id]")].map(
+      (row) => row.getAttribute("aria-label")
     )
-    expect(header.textContent).not.toContain("Synced")
-    expect(container.querySelector(".v2-external-agents-list")).toBeNull()
-    expect(container.querySelector(".v2-source-filters")).toBeNull()
-
-    // Expanding lists them as ordinary chat rows, marked by source.
-    fireEvent.click(header)
-    expect(header).toHaveAttribute("aria-expanded", "true")
-    expect(localStorage.getItem("ditto:sidebar:external-agents-open")).toBe("1")
-    // The summary belongs to the collapsed state; every row says it expanded.
-    expect(header.textContent).not.toContain("Jul 20")
-
-    const telegram = screen.getByRole("button", { name: /Telegram.*Synced/ })
-    expect(telegram).toHaveClass("v2-thread-row")
+    expect(names).toEqual(["Open Main Ditto", "Open Claude", "Open Telegram"])
+    expect(screen.getByRole("heading", { name: "Agents" })).toBeInTheDocument()
     expect(
-      screen.getByRole("region", { name: "External agents" }).contains(telegram)
-    ).toBe(true)
-    expect(
-      telegram.querySelector(
-        '.v2-thread-mark.is-source[data-source-kind="telegram"]'
-      )
+      screen.getByRole("heading", { name: "Connections" })
     ).toBeInTheDocument()
-    fireEvent.click(telegram)
-    expect(mocks.openThread).toHaveBeenCalledWith("source-1")
-
-    localStorage.removeItem("ditto:sidebar:external-agents-open")
+    expect(screen.queryByText("External agents")).toBeNull()
+    expect(screen.queryByText(/\d+ chats/)).toBeNull()
   })
-
-  it("keeps connector folders out of the external agents section", () => {
-    mocks.sessions = [
-      ...BASE_SESSIONS,
-      {
-        id: "tg-1",
-        type: "external",
-        title: "Mom",
-        status: "connected",
-        updatedAt: "2026-07-21T12:00:00Z",
-        metadata: { provider: "telegram", connector: "Telegram" },
-      },
-    ]
-    try {
-      render(() => <V2ThreadList />)
-
-      const connections = screen.getByRole("region", { name: "Chat apps" })
-      const external = screen.getByRole("region", { name: "External agents" })
-      expect(
-        connections.contains(screen.getByRole("button", { name: /Mom/ }))
-      ).toBe(true)
-
-      fireEvent.click(screen.getByRole("button", { name: /External agents/ }))
-      expect(
-        external.contains(
-          screen.getByRole("button", { name: /Telegram.*Synced/ })
-        )
-      ).toBe(true)
-    } finally {
-      mocks.sessions = BASE_SESSIONS
-    }
-  })
-
-  it("keeps Search-card sessions out of the ordinary Chats directory", () => {
-    mocks.sessions = [
-      ...BASE_SESSIONS,
-      {
-        id: "search-card-1",
-        type: "chat",
-        title: "Search",
-        status: "active",
-        updatedAt: "2026-08-21T12:00:00Z",
-        metadata: { searchCard: { version: 1, state: "active" } },
-      },
-    ]
-    try {
-      render(() => <V2ThreadList />)
-
-      expect(screen.queryByRole("button", { name: /Search/ })).toBeNull()
-      expect(
-        screen.getByRole("button", { name: /Roadmap.*Updated/ })
-      ).toBeInTheDocument()
-    } finally {
-      mocks.sessions = BASE_SESSIONS
-      localStorage.removeItem("ditto:sidebar:external-agents-open")
-    }
-  })
-
-  it("keeps Search-card sessions out of server chat search results", () => {
-    mocks.sessions = [
-      ...BASE_SESSIONS,
-      {
-        id: "search-card-roadmap",
-        type: "chat",
-        title: "Roadmap search",
-        status: "active",
-        updatedAt: "2026-08-21T12:00:00Z",
-        metadata: { searchCard: { version: 1, state: "active" } },
-      },
-    ]
-    try {
-      render(() => <V2ThreadList />)
-      fireEvent.input(screen.getByRole("searchbox", { name: "Search chats" }), {
-        target: { value: "roadmap" },
-      })
-
-      const results = screen.getByRole("region", {
-        name: "Chat search results",
-      })
-      expect(results).toHaveTextContent("1 chat")
-      expect(
-        within(results).getByRole("button", { name: /^Roadmap/ })
-      ).toBeInTheDocument()
-      expect(within(results).queryByText("Roadmap search")).toBeNull()
-    } finally {
-      mocks.sessions = BASE_SESSIONS
-    }
-  })
-
-  it("counts only connector providers in the Chat apps header", () => {
-    mocks.sessions = [
-      ...BASE_SESSIONS,
-      {
-        id: "tg-1",
-        type: "external",
-        title: "Mom",
-        status: "connected",
-        updatedAt: "2026-07-21T12:00:00Z",
-        metadata: { provider: "telegram", connector: "Telegram" },
-      },
-    ]
-    mocks.counts = {
-      total: 69,
-      pinnedTotal: 0,
-      unreadTotal: 9,
-      unreadMessages: 9,
-      providers: [
-        { provider: "ditto", total: 50, pinned: 0, unread: 4 },
-        { provider: "inference", total: 7, pinned: 0, unread: 3 },
-        { provider: "telegram", total: 12, pinned: 0, unread: 2 },
-      ],
-    }
-    try {
-      render(() => <V2ThreadList />)
-      const header = within(
-        screen.getByRole("region", { name: "Chat apps" })
-      ).getByRole("button", { name: /^Chat apps/ })
-      expect(
-        header.querySelector(".v2-connector-folder-count")
-      ).toHaveTextContent(/^12$/)
-      expect(header).toHaveTextContent("2 unread")
-    } finally {
-      mocks.sessions = BASE_SESSIONS
-    }
-  })
-
-  it("searches chat names and connector providers across collapsed folders", () => {
-    mocks.sessions = [
-      {
-        id: "chat-1",
-        type: "chat",
-        title: "Roadmap",
-        status: "active",
-        updatedAt: "2026-07-20T12:00:00Z",
-      },
-      {
-        id: "tg-1",
-        type: "external",
-        title: "Design group",
-        status: "connected",
-        updatedAt: "2026-07-22T12:00:00Z",
-        metadata: { provider: "telegram", connector: "Telegram" },
-      },
-      {
-        id: "discord-1",
-        type: "external",
-        title: "Launch room",
-        status: "connected",
-        updatedAt: "2026-07-21T12:00:00Z",
-        metadata: { provider: "discord", connector: "Discord" },
-      },
-    ]
-    try {
-      localStorage.setItem(
-        "ditto:sidebar:connector-folder-prefs",
-        JSON.stringify({ telegram: false, discord: false })
-      )
-      render(() => <V2ThreadList />)
-
-      expect(screen.queryByRole("button", { name: /Design group/ })).toBeNull()
-      fireEvent.input(screen.getByRole("searchbox", { name: "Search chats" }), {
-        target: { value: "telegram" },
-      })
-
-      expect(
-        screen.getByRole("button", { name: /Design group.*Telegram/ })
-      ).toBeInTheDocument()
-      expect(screen.queryByRole("button", { name: /Launch room/ })).toBeNull()
-      expect(screen.queryByRole("button", { name: /Roadmap/ })).toBeNull()
-
-      fireEvent.input(screen.getByRole("searchbox", { name: "Search chats" }), {
-        target: { value: "launch" },
-      })
-      expect(
-        screen.getByRole("button", { name: /Launch room.*Discord/ })
-      ).toBeInTheDocument()
-      expect(screen.queryByRole("button", { name: /Design group/ })).toBeNull()
-    } finally {
-      mocks.sessions = BASE_SESSIONS
-      localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
-    }
-  })
-
-  it("orders connector folders and their chats by most recent activity", () => {
-    mocks.sessions = [
-      {
-        id: "tg-old",
-        type: "external",
-        title: "Older Telegram chat",
-        status: "connected",
-        updatedAt: "2026-07-18T12:00:00Z",
-        metadata: { provider: "telegram", connector: "Telegram" },
-      },
-      {
-        id: "discord-new",
-        type: "external",
-        title: "Newest Discord chat",
-        status: "connected",
-        updatedAt: "2026-07-23T12:00:00Z",
-        metadata: { provider: "discord", connector: "Discord" },
-      },
-      {
-        id: "tg-new",
-        type: "external",
-        title: "Newest Telegram chat",
-        status: "connected",
-        updatedAt: "2026-07-22T12:00:00Z",
-        metadata: { provider: "telegram", connector: "Telegram" },
-      },
-    ]
-    try {
-      render(() => <V2ThreadList />)
-
-      const connections = screen.getByRole("region", { name: "Chat apps" })
-      const folders = within(connections).getAllByRole("button", {
-        name: /Telegram|Discord/,
-      })
-      expect(folders[0]).toHaveTextContent("Discord")
-
-      const telegramFolder = within(connections).getByRole("button", {
-        name: (accessibleName) => accessibleName.includes("Telegram2"),
-      })
-      expect(telegramFolder).toHaveAttribute("aria-expanded", "true")
-      const telegramRows = within(connections)
-        .getAllByRole("button", { name: /Telegram chat/ })
-        .map((button) => button.textContent)
-      expect(telegramRows).toEqual([
-        expect.stringContaining("Newest Telegram chat"),
-        expect.stringContaining("Older Telegram chat"),
-      ])
-    } finally {
-      mocks.sessions = BASE_SESSIONS
-      localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
-    }
-  })
-
-  it("orders ordinary chats by most recent activity", () => {
-    mocks.sessions = [
-      {
-        id: "old",
-        type: "chat",
-        title: "Older chat",
-        status: "active",
-        updatedAt: "2026-07-18T12:00:00Z",
-      },
-      {
-        id: "new",
-        type: "chat",
-        title: "Newest chat",
-        status: "active",
-        updatedAt: "2026-07-23T12:00:00Z",
-      },
-    ]
-    try {
-      const { container } = render(() => <V2ThreadList />)
-      const titles = Array.from(
-        container.querySelectorAll(".v2-thread-row-wrap .v2-thread-row strong")
-      ).map((title) => title.textContent)
-      expect(titles).toEqual(["Newest chat", "Older chat"])
-    } finally {
-      mocks.sessions = BASE_SESSIONS
-    }
-  })
-
-  it("surfaces unread chats first and exposes an unread-only filter", () => {
-    mocks.sessions = [
-      {
-        id: "read-newer",
-        type: "chat",
-        title: "Read newer",
-        status: "active",
-        updatedAt: "2026-07-23T12:00:00Z",
-      },
-      {
-        id: "unread-older",
-        type: "chat",
-        title: "Unread older",
-        status: "active",
-        updatedAt: "2026-07-18T12:00:00Z",
-      },
-    ]
-    mocks.unreadSessionIDs = ["unread-older"]
-
-    const { container } = render(() => <V2ThreadList />)
-    const titles = Array.from(
-      container.querySelectorAll(".v2-thread-row-wrap .v2-thread-row strong")
-    ).map((title) => title.textContent)
-    expect(titles).toEqual(["Unread older", "Read newer"])
-    expect(
-      screen.getByRole("button", { name: /Unread older.*Unread/ })
-    ).toHaveClass("is-unread")
-
-    const unreadFilter = screen.getByRole("button", {
-      name: "Unread chats, 1 unread",
-    })
-    fireEvent.click(unreadFilter)
-    expect(unreadFilter).toHaveAttribute("aria-pressed", "true")
-    expect(
-      screen.getByRole("region", { name: "Unread chats" })
-    ).toHaveTextContent("Unread older")
-    expect(screen.queryByText("Read newer")).toBeNull()
-
-    fireEvent.click(
-      screen.getByRole("button", { name: /Unread older.*Unread/ })
-    )
+  it("opens a named agent's real main thread directly on mobile", async () => {
+    mocks.agents = [agent("claude-main", "Claude", "mcp")]
+    render(() => <V2ThreadList />)
+    await fireEvent.click(screen.getByRole("button", { name: "Open Claude" }))
+    expect(mocks.openThread).toHaveBeenCalledWith("claude-main")
     expect(mocks.registerThreadMetadata).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "unread-older" }),
-      []
+      expect.objectContaining({ id: "claude-main" }),
+      mocks.agents
     )
-    expect(mocks.openThread).toHaveBeenCalledWith("unread-older")
+    expect(screen.queryByRole("region", { name: "Claude details" })).toBeNull()
   })
-
-  it("marks the chat whose reply is streaming, including Main Ditto", () => {
+  it("keeps Main's actual thread first and opens the Main stream", async () => {
     mocks.sessions = [
-      {
-        id: "main",
-        type: "chat",
-        title: "Main",
-        status: "active",
-        updatedAt: "2026-07-23T12:00:00Z",
-      },
-      {
-        id: "streaming-chat",
-        type: "chat",
-        title: "Streaming chat",
-        status: "active",
-        updatedAt: "2026-07-22T12:00:00Z",
-      },
-      {
-        id: "idle-chat",
-        type: "chat",
-        title: "Idle chat",
-        status: "active",
-        updatedAt: "2026-07-23T12:00:00Z",
-      },
+      ...BASE_SESSIONS,
+      { ...BASE_SESSIONS[0], id: "main", title: "A real main title" },
     ]
-    // Unread too: "Streaming" must win the one-line subtitle, not stack.
-    mocks.unreadSessionIDs = ["streaming-chat"]
-    mocks.streamingSessionIDs = ["streaming-chat", "main"]
-
     render(() => <V2ThreadList />)
-
-    const streaming = screen.getByRole("button", {
-      name: /Streaming chat.*Streaming/,
-    })
-    expect(streaming).toHaveClass("is-streaming")
-    expect(streaming).toHaveTextContent(/Streaming · Updated/)
-    expect(streaming).not.toHaveTextContent("Unread ·")
-    expect(streaming.querySelector(".v2-streaming-dot")).not.toBeNull()
-
-    const main = screen.getByRole("button", { name: /Main Ditto/ })
-    expect(main).toHaveClass("is-streaming")
-    expect(main).toHaveTextContent("Streaming · All conversations")
-
-    // Anchored: the row's menu sibling is "Chat actions for Idle chat".
-    const idle = screen.getByRole("button", { name: /^Idle chat/ })
-    expect(idle).not.toHaveClass("is-streaming")
-    expect(idle).not.toHaveTextContent("Streaming")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Main Ditto" })
+    )
+    expect(mocks.openMainAgent).toHaveBeenCalledOnce()
+    expect(
+      screen.getByRole("button", { name: /^A real main title/ })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Start a new chat")).toBeNull()
   })
-
-  it("shows a streaming dot on a collapsed connector folder", () => {
-    mocks.sessions = [
-      {
-        id: "tg-1",
-        type: "external",
-        title: "Mom",
-        status: "connected",
-        updatedAt: "2026-07-23T12:00:00Z",
-        metadata: { provider: "telegram" },
-      },
-    ]
-    mocks.streamingSessionIDs = ["tg-1"]
-    localStorage.setItem("ditto:sidebar:chat-apps-open", "0")
-    try {
-      render(() => <V2ThreadList />)
-
-      const header = screen.getByRole("button", { name: /Chat apps/ })
-      expect(header).toHaveAttribute("aria-expanded", "false")
-      expect(
-        within(header).getByRole("img", { name: "Streaming" })
-      ).toBeTruthy()
-    } finally {
-      localStorage.removeItem("ditto:sidebar:chat-apps-open")
-    }
-  })
-
-  it("reports unread chats hidden inside connector folders", () => {
-    mocks.sessions = [
-      {
-        id: "tg-1",
-        type: "external",
-        title: "Design group",
-        status: "connected",
-        updatedAt: "2026-07-22T12:00:00Z",
-        metadata: { provider: "telegram", connector: "Telegram" },
-      },
-      {
-        id: "tg-2",
-        type: "external",
-        title: "Family",
-        status: "connected",
-        updatedAt: "2026-07-21T12:00:00Z",
-        metadata: { provider: "telegram", connector: "Telegram" },
-      },
-    ]
-    mocks.unreadSessionIDs = ["tg-2"]
-
+  it("keeps provider folders collapsible with existing preference keys and real DM titles", async () => {
+    mocks.sessions = Array.from({ length: 12 }, (_, i) =>
+      connector(`tg-${i}`, `Friend ${i}`)
+    )
     render(() => <V2ThreadList />)
-    const chatApps = screen.getByRole("region", { name: "Chat apps" })
+    const folder = screen.getByRole("button", { name: "Telegram threads" })
+    expect(folder).toHaveAttribute("aria-expanded", "false")
+    await fireEvent.click(folder)
+    expect(folder).toHaveAttribute("aria-expanded", "true")
     expect(
-      within(chatApps).getByRole("button", { name: /Chat apps.*1 unread/ })
-    ).toBeInTheDocument()
-    expect(
-      within(chatApps).getByRole("button", { name: /Telegram.*1 unread/ })
-    ).toBeInTheDocument()
-  })
-
-  it("folds connector-backed threads into one folder per service", () => {
-    // Connector threads carry metadata.provider (from #2185/#2236); one
-    // Telegram account can contribute dozens of chats, so they group under a
-    // collapsible folder instead of flooding the pane. Sources with no
-    // provider list under External agents.
-    mocks.sessions = [
-      ...BASE_SESSIONS,
-      {
-        id: "tg-1",
-        type: "external",
-        title: "Mom",
-        status: "connected",
-        updatedAt: "2026-07-21T12:00:00Z",
-        metadata: { provider: "telegram", connector: "Telegram" },
-      },
-      {
-        id: "tg-2",
-        type: "external",
-        title: "Design group",
-        status: "connected",
-        updatedAt: "2026-07-20T09:00:00Z",
-        metadata: { provider: "telegram", connector: "Telegram" },
-      },
-    ]
-    try {
-      localStorage.removeItem("ditto:sidebar:collapsed-connector-folders")
-      localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
-      render(() => <V2ThreadList />)
-
-      // Scoped to Chat apps: the External agents section holds a loose
-      // "Telegram" source row of its own.
-      const connections = screen.getByRole("region", { name: "Chat apps" })
-      const folder = within(connections).getByRole("button", {
-        name: (accessibleName) =>
-          accessibleName.includes("Telegram") && accessibleName.includes("2"),
-      })
-      expect(folder).toHaveAttribute("aria-expanded", "true")
-      expect(screen.getByRole("button", { name: /Mom/ })).toBeInTheDocument()
-
-      // Collapsing hides the folder's threads and persists across renders.
-      fireEvent.click(folder)
-      expect(folder).toHaveAttribute("aria-expanded", "false")
-      expect(screen.queryByRole("button", { name: /Mom/ })).toBeNull()
-
-      // Opening a folder thread routes like any other conversation.
-      fireEvent.click(folder)
-      fireEvent.click(screen.getByRole("button", { name: /Mom/ }))
-      expect(mocks.openThread).toHaveBeenCalledWith("tg-1")
-
-      // The connector threads do NOT leak into the External agents section or
-      // the regular conversation list.
-      expect(screen.queryByRole("button", { name: "Mom" })).toBeNull()
-    } finally {
-      mocks.sessions = BASE_SESSIONS
-      localStorage.removeItem("ditto:sidebar:collapsed-connector-folders")
-      localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
-    }
-  })
-
-  it("collapses the whole chat-app directory and remembers the choice", () => {
-    mocks.sessions = [
-      ...BASE_SESSIONS,
-      {
-        id: "tg-chat",
-        type: "external",
-        title: "Design group",
-        status: "connected",
-        updatedAt: "2026-07-20T09:00:00Z",
-        metadata: { provider: "telegram", connector: "Telegram" },
-      },
-    ]
-    try {
-      localStorage.removeItem("ditto:sidebar:chat-apps-open")
-      render(() => <V2ThreadList />)
-      const chatApps = screen.getByRole("region", { name: "Chat apps" })
-      const header = within(chatApps).getByRole("button", {
-        name: /Chat apps.*1/,
-      })
-      expect(header).toHaveAttribute("aria-expanded", "true")
-
-      fireEvent.click(header)
-      expect(header).toHaveAttribute("aria-expanded", "false")
-      expect(
-        within(chatApps).queryByRole("button", { name: /Telegram/ })
-      ).toBeNull()
-      expect(localStorage.getItem("ditto:sidebar:chat-apps-open")).toBe("0")
-    } finally {
-      mocks.sessions = BASE_SESSIONS
-      localStorage.removeItem("ditto:sidebar:chat-apps-open")
-    }
-  })
-
-  it("auto-collapses a large connector folder and a tap expands it (mobile regression)", () => {
-    // Over the size threshold (8) a folder defaults to COLLAPSED — on mobile
-    // this directory IS the Chats surface, and 12 expanded Telegram threads
-    // buried Main Ditto and every conversation below the fold. The tap on the
-    // collapsed header must expand it and its threads must open: this is the
-    // regression test for the narrow-layout "folder unreachable" report.
-    mocks.sessions = [
-      ...BASE_SESSIONS,
-      ...Array.from({ length: 12 }, (_, index) => ({
-        id: `tg-${index + 1}`,
-        type: "external",
-        title: `Telegram chat ${index + 1}`,
-        status: "connected",
-        updatedAt: "2026-07-21T12:00:00Z",
-        metadata: { provider: "telegram", connector: "Telegram" },
-      })),
-    ]
-    try {
-      localStorage.removeItem("ditto:sidebar:collapsed-connector-folders")
-      localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
-      render(() => <V2ThreadList showCreate />)
-
-      const connections = screen.getByRole("region", { name: "Chat apps" })
-      const folder = within(connections).getByRole("button", {
-        name: (accessibleName) =>
-          accessibleName.includes("Telegram") && accessibleName.includes("12"),
-      })
-      // Size-based default: collapsed, threads hidden.
-      expect(folder).toHaveAttribute("aria-expanded", "false")
-      expect(
-        screen.queryByRole("button", { name: /Telegram chat 3/ })
-      ).toBeNull()
-
-      // Tapping the collapsed header expands the folder…
-      fireEvent.click(folder)
-      expect(folder).toHaveAttribute("aria-expanded", "true")
-      // …the explicit choice persists (survives the size-based default)…
-      expect(
-        JSON.parse(
-          localStorage.getItem("ditto:sidebar:connector-folder-prefs") ?? "{}"
-        )
-      ).toMatchObject({ telegram: true })
-      // …and its threads open like any conversation.
-      fireEvent.click(screen.getByRole("button", { name: /Telegram chat 3/ }))
-      expect(mocks.openThread).toHaveBeenCalledWith("tg-3")
-    } finally {
-      mocks.sessions = BASE_SESSIONS
-      localStorage.removeItem("ditto:sidebar:collapsed-connector-folders")
-      localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
-    }
-  })
-
-  it("migrates the legacy V2 collapsed-keys array as explicit closed prefs", () => {
-    mocks.sessions = [
-      ...BASE_SESSIONS,
-      {
-        id: "tg-1",
-        type: "external",
-        title: "Mom",
-        status: "connected",
-        updatedAt: "2026-07-21T12:00:00Z",
-        metadata: { provider: "telegram", connector: "Telegram" },
-      },
-    ]
-    try {
-      localStorage.setItem(
-        "ditto:sidebar:collapsed-connector-folders",
-        JSON.stringify(["telegram"])
+      JSON.parse(
+        localStorage.getItem("ditto:sidebar:connector-folder-prefs") || "{}"
       )
-      localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
-      render(() => <V2ThreadList />)
-
-      const connections = screen.getByRole("region", { name: "Chat apps" })
-      const folder = within(connections).getByRole("button", {
-        name: (accessibleName) => accessibleName.includes("Telegram"),
-      })
-      // One thread would default open; the migrated collapse wins.
-      expect(folder).toHaveAttribute("aria-expanded", "false")
-      fireEvent.click(folder)
-      expect(folder).toHaveAttribute("aria-expanded", "true")
-    } finally {
-      mocks.sessions = BASE_SESSIONS
-      localStorage.removeItem("ditto:sidebar:collapsed-connector-folders")
-      localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
-    }
+    ).toMatchObject({ telegram: true })
+    await fireEvent.click(screen.getByRole("button", { name: /^Friend 3\b/ }))
+    expect(mocks.openThread).toHaveBeenCalledWith("tg-3")
   })
-
-  it("does not add a stray scrollbar marker below connected sources", () => {
+  it("renders Recents with sources as actual deduplicated thread rows", async () => {
+    mocks.organize = "one-list"
+    mocks.agents = [agent("helper", "Research")]
+    mocks.sessions = [
+      {
+        ...BASE_SESSIONS[0],
+        id: "helper",
+        agentId: "helper",
+        title: "Launch plan",
+      },
+    ]
+    render(() => <V2ThreadList />)
+    const row = screen.getByRole("button", {
+      name: /Launch plan.*Research · Main thread/,
+    })
+    expect(screen.getAllByText("Launch plan")).toHaveLength(1)
+    expect(
+      screen.queryByRole("button", { name: "Research threads" })
+    ).toBeNull()
+    await fireEvent.click(row)
+    expect(mocks.openThread).toHaveBeenCalledWith("helper")
+  })
+  it("searches provider metadata across collapsed folders", async () => {
+    mocks.sessions = [
+      connector("tg-1", "Design group"),
+      {
+        ...connector("dc-1", "Launch room"),
+        metadata: { provider: "discord", connector: "Discord" },
+      },
+    ]
+    localStorage.setItem(
+      "ditto:sidebar:connector-folder-prefs",
+      JSON.stringify({ telegram: false, discord: false })
+    )
+    render(() => <V2ThreadList />)
+    await fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search chats" }),
+      { target: { value: "telegram" } }
+    )
+    expect(
+      screen.getByRole("button", { name: /Design group.*Telegram/ })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Launch room")).toBeNull()
+  })
+  it("keeps Search-card rows out of both directory and server results", async () => {
+    mocks.sessions = [
+      ...BASE_SESSIONS,
+      {
+        ...BASE_SESSIONS[0],
+        id: "search-card",
+        title: "Search",
+        metadata: { searchCard: true },
+      },
+    ]
+    render(() => <V2ThreadList />)
+    expect(screen.queryByRole("button", { name: /^Search / })).toBeNull()
+    await fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search chats" }),
+      { target: { value: "Search" } }
+    )
+    expect(screen.queryByRole("button", { name: /^Search / })).toBeNull()
+  })
+  it("preserves authoritative unread totals and the unread-only lane", async () => {
+    mocks.totalUnread = 234
+    mocks.overflow = true
+    mocks.unreadSessionIDs = ["chat-1"]
+    render(() => <V2ThreadList />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Unread chats, 234 unread" })
+    )
+    expect(
+      screen.getByRole("button", { name: /Roadmap.*Unread/ })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /^Telegram/ })).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load more unread" })
+    )
+    expect(mocks.fetchNextUnreadPage).toHaveBeenCalled()
+  })
+  it("retains recent and pinned pagination without visible count chips", async () => {
+    mocks.overflow = true
     const { container } = render(() => <V2ThreadList />)
-    expect(container.querySelector(".v2-source-scroll-indicator")).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load older chats" })
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Load older pinned chats" })
+    )
+    expect(mocks.fetchNextPage).toHaveBeenCalled()
+    expect(mocks.fetchNextPinnedPage).toHaveBeenCalled()
+    expect(container.querySelector(".v2-connector-folder-count")).toBeNull()
   })
-})
-
-it("keeps authoritative unread and overflow beyond loaded rows", async () => {
-  mocks.totalUnread = 234
-  mocks.overflow = true
-  render(() => <V2ThreadList />)
-  expect(
-    screen.getByRole("button", { name: "Unread chats, 234 unread" })
-  ).toBeInTheDocument()
-  await fireEvent.click(
-    screen.getByRole("button", { name: "Load more recent" })
-  )
-  await fireEvent.click(
-    screen.getByRole("button", { name: "Load more pinned" })
-  )
-  await fireEvent.click(
-    screen.getByRole("button", { name: "Unread chats, 234 unread" })
-  )
-  await fireEvent.click(
-    screen.getByRole("button", { name: "Load more unread" })
-  )
-  expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
-  expect(mocks.fetchNextPinnedPage).toHaveBeenCalledOnce()
-  expect(mocks.fetchNextUnreadPage).toHaveBeenCalledOnce()
+  it("marks streaming and unread contacts even while their folder is collapsed", () => {
+    mocks.sessions = [connector("tg-1", "Mom")]
+    mocks.streamingSessionIDs = ["tg-1"]
+    mocks.unreadSessionIDs = ["tg-1"]
+    localStorage.setItem(
+      "ditto:sidebar:connector-folder-prefs",
+      JSON.stringify({ telegram: false })
+    )
+    render(() => <V2ThreadList />)
+    const row = screen.getByRole("button", { name: "Open Telegram" })
+    expect(row).toHaveClass("is-streaming")
+    expect(row.querySelector(".v2-chat-contact-row__unread")).not.toBeNull()
+    expect(screen.queryByRole("button", { name: /^Mom/ })).toBeNull()
+  })
 })

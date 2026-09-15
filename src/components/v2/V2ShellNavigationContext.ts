@@ -5,6 +5,12 @@ export interface V2ShellNavigation {
   sidebarOpen: () => boolean
   /** Open the Spotlight-style quick search palette (⌘K). */
   openQuickSearch: () => void
+  /** Mobile chat headers open contact details without reopening navigation. */
+  openContactDetails?: (contactId: string) => void
+  contactContext?: () => { contactId: string; threadId: string } | null
+  setContactContext?: (
+    context: { contactId: string; threadId: string } | null
+  ) => void
 }
 
 export const V2ShellNavigationContext = createContext<V2ShellNavigation>({
