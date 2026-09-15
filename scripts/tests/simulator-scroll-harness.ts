@@ -1315,8 +1315,296 @@ async function main() {
         },
       },
       {
-        // Agents own their chats by default; this drives the same hierarchy,
-        // selection and connector identity contract covered on mobile below.
+        id: "v2-contact-scoped-query-keeps-search-focus",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only contact detail contract" }
+          }
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openNewChat()
+            window.__dittoSimulator!.setEndpointOverride(
+              "/api/v5/chat-agents/sim-chat-agent/threads",
+              {
+                method: "GET",
+                status: 200,
+                delayMs: 600,
+                body: {
+                  items: [
+                    {
+                      id: "sim-scoped-focus-old-thread",
+                      title: "Historical scope focus result",
+                      type: "chat",
+                      status: "active",
+                      pinned: false,
+                      agentId: "sim-chat-agent",
+                      threadKind: "normal",
+                      unread: true,
+                      unreadMessages: 1,
+                      metadata: null,
+                      createdAt: "2000-01-01T12:00:00.000Z",
+                      updatedAt: "2000-01-01T12:00:00.000Z",
+                    },
+                  ],
+                },
+              }
+            )
+          })
+          if (viewport.id !== "desktop") {
+            await page
+              .getByRole("button", { name: "Open profile menu", exact: true })
+              .click()
+          }
+          // Root search reaches the named agent under either stored layout.
+          // This avoids changing the user's one-list/by-agent preference.
+          const rootSearch = page
+            .locator("#v2-chat-contacts-search:visible")
+            .first()
+          await rootSearch.fill("Research agent")
+          await page
+            .getByRole("button", {
+              name: "Open Research agent",
+              exact: true,
+            })
+            .click()
+          if (viewport.id !== "desktop") {
+            await page
+              .getByRole("dialog", { name: "Chats sidebar" })
+              .waitFor({ state: "detached" })
+            await page
+              .getByRole("button", {
+                name: "Open Research agent details",
+                exact: true,
+              })
+              .click()
+            await page
+              .getByRole("dialog", { name: "Contact details", exact: true })
+              .waitFor({ state: "visible" })
+          }
+          const input = page.getByRole("searchbox", {
+            name: "Search Research agent",
+            exact: true,
+          })
+          const identity = await input.evaluateHandle((input) => {
+            const main = document.querySelector("#main-content")
+            const ancestorsRemoved: string[] = []
+            let mainRemoved = 0
+            const observer = new MutationObserver((records) => {
+              for (const record of records) {
+                for (const node of record.removedNodes) {
+                  if (!(node instanceof Element)) continue
+                  if (node === input || node.contains(input)) {
+                    ancestorsRemoved.push(node.className || node.tagName)
+                  }
+                  if (main && (node === main || node.contains(main)))
+                    mainRemoved++
+                }
+              }
+            })
+            observer.observe(document.querySelector("#root")!, {
+              childList: true,
+              subtree: true,
+            })
+            return {
+              input,
+              main,
+              ancestorsRemoved,
+              observer,
+              get mainRemoved() {
+                return mainRemoved
+              },
+            }
+          })
+          try {
+            await input.fill("Historical scope focus result")
+            await page
+              .getByRole("button", { name: /^Historical scope focus result/ })
+              .waitFor({ state: "visible" })
+            const metrics = await page.evaluate(
+              (identity) => ({
+                inputSame:
+                  identity.input ===
+                  document.querySelector(
+                    'input[aria-label="Search Research agent"]'
+                  ),
+                inputFocused: identity.input === document.activeElement,
+                value: (identity.input as HTMLInputElement).value,
+                ancestorsRemoved: identity.ancestorsRemoved,
+                mainSame:
+                  identity.main === document.querySelector("#main-content"),
+                mainRemoved: identity.mainRemoved,
+                fetchedUnread: !!document.querySelector(
+                  ".v2-chat-contact-conversations .v2-chat-conversation-button .v2-chat-contact-row__unread"
+                ),
+              }),
+              identity
+            )
+            if (
+              !metrics.inputSame ||
+              !metrics.inputFocused ||
+              metrics.ancestorsRemoved.length ||
+              !metrics.mainSame ||
+              metrics.mainRemoved ||
+              !metrics.fetchedUnread
+            ) {
+              throw new Error(
+                `scoped query detached sidebar focus: ${JSON.stringify(metrics)}`
+              )
+            }
+            return metrics
+          } finally {
+            await identity.evaluate((probe) => probe.observer.disconnect())
+            await identity.dispose()
+          }
+        },
+      },
+      {
+        id: "v2-desktop-sidebar-resize-preserves-reader",
+        run: async () => {
+          if (viewport.id !== "desktop") return { skipped: "desktop resize" }
+          const sidebar = page.locator(".v2-desktop-sidebar")
+          const handle = page.getByRole("separator", { name: "Resize sidebar" })
+          await handle.waitFor({ state: "visible" })
+          const dragTo = async (width: number) => {
+            const panel = await sidebar.boundingBox()
+            const edge = await handle.boundingBox()
+            if (!panel || !edge)
+              throw new Error("sidebar resize bounds missing")
+            const x = edge.x + edge.width / 2
+            const y = edge.y + edge.height / 2
+            await page.mouse.move(x, y)
+            await page.mouse.down()
+            await page.mouse.move(x + width - panel.width, y, { steps: 12 })
+            await page.mouse.up()
+            await page.waitForTimeout(250)
+            const actual = (await sidebar.boundingBox())?.width
+            if (actual === undefined || Math.abs(actual - width) > 2)
+              throw new Error(
+                `sidebar drag requested ${width}px, got ${actual}`
+              )
+          }
+          const identity = await page.evaluateHandle(() => {
+            const main = document.querySelector("#main-content")
+            const composer = document.querySelector(
+              '[data-testid="chat-composer-textarea"]'
+            )
+            if (!main || !composer)
+              throw new Error("shell identity nodes missing")
+            const ancestors = new Set<Node>()
+            for (const element of [main, composer])
+              for (
+                let node: Node | null = element;
+                node;
+                node = node.parentNode
+              )
+                ancestors.add(node)
+            let removals = 0
+            const observer = new MutationObserver((records) => {
+              for (const record of records)
+                for (const node of record.removedNodes)
+                  if (
+                    ancestors.has(node) ||
+                    node.contains(main) ||
+                    node.contains(composer)
+                  )
+                    removals += 1
+            })
+            observer.observe(document.body, { childList: true, subtree: true })
+            return { main, composer, removals: () => removals, observer }
+          })
+          let midBefore: GoodScrollReading
+          let midAfter: GoodScrollReading
+          let bottomAfter: GoodScrollReading
+          try {
+            await dragTo(360)
+            await setScrollFraction(page, 0.45)
+            await page.waitForTimeout(150)
+            midBefore = await readScroll(page)
+            if (
+              !midBefore.anchor ||
+              midBefore.wasAtBottom ||
+              midBefore.wasAtTop
+            )
+              throw new Error(
+                "resize fixture did not establish a mid-history reader"
+              )
+            await dragTo(800)
+            midAfter = await readScroll(page)
+            if (midAfter.anchor?.messageId !== midBefore.anchor.messageId)
+              throw new Error(
+                `resize changed reading anchor: ${JSON.stringify({ midBefore, midAfter })}`
+              )
+            assertAnchorPreserved(midBefore, midAfter, 3)
+
+            await dragTo(360)
+            await setScrollFraction(page, 1)
+            await page.waitForTimeout(150)
+            const bottomBefore = await readScroll(page)
+            if (bottomBefore.distanceFromBottom > 3)
+              throw new Error(
+                "resize fixture did not establish a bottom-pinned reader"
+              )
+            await dragTo(800)
+            bottomAfter = await readScroll(page)
+            if (bottomAfter.distanceFromBottom > 3)
+              throw new Error(
+                `resize stranded bottom reader ${bottomAfter.distanceFromBottom}px above bottom`
+              )
+            const stable = await identity.evaluate((probe) => ({
+              main: document.querySelector("#main-content") === probe.main,
+              composer:
+                document.querySelector(
+                  '[data-testid="chat-composer-textarea"]'
+                ) === probe.composer,
+              removals: probe.removals(),
+            }))
+            if (!stable.main || !stable.composer || stable.removals !== 0)
+              throw new Error(
+                `resize detached shell: ${JSON.stringify(stable)}`
+              )
+          } finally {
+            await identity.evaluate((probe) => probe.observer.disconnect())
+            await identity.dispose()
+          }
+
+          try {
+            const storedWidth = await page.evaluate(() =>
+              localStorage.getItem("ditto.v2.desktopSidebarWidth")
+            )
+            if (storedWidth !== "800")
+              throw new Error(`resize saved ${storedWidth}`)
+            // Reload is deliberate and outside the drag identity invariant.
+            await page.reload()
+            await waitForSimulator(page)
+            await openLongThread(page)
+            await handle.waitFor({ state: "visible" })
+            const reloadedWidth = (await sidebar.boundingBox())?.width
+            if (
+              reloadedWidth === undefined ||
+              Math.abs(reloadedWidth - 800) > 2
+            )
+              throw new Error(
+                `saved sidebar width not restored: ${reloadedWidth}`
+              )
+            return {
+              anchor: midBefore.anchor,
+              anchorOffsetDelta:
+                midAfter.anchor!.offsetTop - midBefore.anchor!.offsetTop,
+              bottomDistance: bottomAfter.distanceFromBottom,
+              storedWidth,
+              reloadedWidth,
+            }
+          } finally {
+            await page.evaluate(() =>
+              localStorage.removeItem("ditto.v2.desktopSidebarWidth")
+            )
+          }
+        },
+      },
+      {
+        // Grouped mode is the Stage 2 default. Select it explicitly so the
+        // hierarchy is covered independently of saved preferences: a row opens its main and detail, and
+        // the chevron beside it expands that agent's threads in place. A busy
+        // agent stays collapsed so it cannot bury the rest of the rail.
         id: "v2-desktop-chats-agent-hierarchy",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }
@@ -3690,6 +3978,7 @@ async function main() {
           const textarea = page.getByTestId("chat-composer-textarea")
           await textarea.fill("Task context draft")
           await textarea.focus()
+          await traceScrollState(page, "task-pane: before open", { before })
           await page.evaluate(() => {
             const main = document.getElementById("main-content")
             if (!main) throw new Error("#main-content is missing")
@@ -3731,9 +4020,21 @@ async function main() {
           }
           await page.waitForTimeout(500)
           const after = await readScroll(page)
+          await traceScrollState(page, "task-pane: after open", {
+            before,
+            after,
+          })
           assertNotTopReset(before, after)
-          assertScrollTopStable(before, after, 120)
-          assertAnchorPreserved(before, after, 140)
+          // Opening the pane narrows the transcript, so wrapping legitimately
+          // changes absolute scrollTop. Preserve what the reader sees instead.
+          if (
+            !before.anchor ||
+            after.anchor?.messageId !== before.anchor.messageId
+          )
+            throw new Error(
+              `task pane changed reading anchor: ${JSON.stringify({ before, after })}`
+            )
+          assertAnchorPreserved(before, after, 3)
 
           await pane.getByRole("button", { name: "Close context pane" }).click()
           await pane.waitFor({ state: "detached", timeout: 15_000 })
@@ -3758,7 +4059,9 @@ async function main() {
           return {
             beforeTop: before.scrollTop,
             afterTop: after.scrollTop,
-            anchor: before.anchor?.messageId,
+            anchor: before.anchor.messageId,
+            beforeAnchorOffset: before.anchor.offsetTop,
+            afterAnchorOffset: after.anchor!.offsetTop,
             selectedJob: "sim-job-001",
             draft: closeContinuity.draft,
           }

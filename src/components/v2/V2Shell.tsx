@@ -48,6 +48,10 @@ import { ModalId, useModal } from "@/hooks/useModal"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
 import { getPlatformInfo } from "@/lib/platform"
 import { track } from "@/lib/analytics"
+import {
+  captureChatScrollState,
+  restoreChatScrollState,
+} from "@/lib/chat-scroll"
 import { useThreads } from "@/hooks/useThreads"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
 import {
@@ -333,9 +337,26 @@ export default function V2Shell(props: V2ShellProps) {
     })
   }
 
+  const resizeDesktopSidebar = (width: number | null): void => {
+    const container = document.querySelector<HTMLElement>(
+      ".messages-scroll-view"
+    )
+    const snapshot = container ? captureChatScrollState(container) : null
+    setDesktopSidebarWidth(width)
+    // Wait for Solid's event batch to apply the grid width before measuring
+    // reflow. Restore before the next pointer event so each drag step retains
+    // the same reading anchor, or follows the bottom for a pinned reader.
+    if (container && snapshot) {
+      queueMicrotask(() => {
+        if (container.isConnected && isDesktop())
+          restoreChatScrollState(snapshot, { container })
+      })
+    }
+  }
+
   const commitDesktopSidebarWidth = (width: number): number => {
     const next = clampDesktopSidebarWidth(width, window.innerWidth)
-    setDesktopSidebarWidth(next)
+    resizeDesktopSidebar(next)
     return next
   }
 
@@ -381,7 +402,7 @@ export default function V2Shell(props: V2ShellProps) {
   })
 
   const resetDesktopSidebarWidth = (): void => {
-    setDesktopSidebarWidth(null)
+    resizeDesktopSidebar(null)
     persistDesktopSidebarWidth(null)
   }
 
