@@ -33,7 +33,9 @@ if (!sa.client_email || !sa.private_key) {
 }
 
 const now = Math.floor(Date.now() / 1000)
-const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" }))
+const header = Buffer.from(
+  JSON.stringify({ alg: "RS256", typ: "JWT" })
+).toString("base64url")
 const claims = Buffer.from(
   JSON.stringify({
     iss: sa.client_email,
@@ -43,7 +45,7 @@ const claims = Buffer.from(
     iat: now,
     exp: now + 3600,
   })
-)
+).toString("base64url")
 const signer = createSign("RSA-SHA256")
 signer.update(`${header}.${claims}`)
 const assertion = `${header}.${claims}.${signer.sign(
