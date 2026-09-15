@@ -79,9 +79,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          SA_FILE="$RUNNER_TEMP/firebase-sa-auth.json"
-          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$SA_FILE"
-          export CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE="$SA_FILE"
+          export FIREBASE_ACCESS_TOKEN="$(bun scripts/firebase-auth-access-token.ts)"
 
           HOSTING_SITE="${FIREBASE_HOSTING_SITE:-${FIREBASE_PROJECT_ID}}"
           PR_DOMAINS=$(

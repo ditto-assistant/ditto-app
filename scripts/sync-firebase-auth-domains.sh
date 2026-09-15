@@ -103,7 +103,12 @@ if [ -z "${FIREBASE_PROJECT_ID:-}" ]; then
     exit 1
 fi
 
-for tool in curl gcloud jq; do
+if [ -n "${FIREBASE_ACCESS_TOKEN:-}" ]; then
+    REQUIRED_TOOLS="curl jq"
+else
+    REQUIRED_TOOLS="curl gcloud jq"
+fi
+for tool in $REQUIRED_TOOLS; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         echo "$tool is required"
         exit 1
@@ -136,7 +141,13 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 
 CURRENT_CONFIG="$TMP_DIR/current-config.json"
 PATCH_BODY="$TMP_DIR/authorized-domains-patch.json"
-TOKEN=$(gcloud auth print-access-token)
+if [ -n "${FIREBASE_ACCESS_TOKEN:-}" ]; then
+    # Pre-minted token (CI runners without gcloud; see
+    # scripts/firebase-auth-access-token.ts).
+    TOKEN="$FIREBASE_ACCESS_TOKEN"
+else
+    TOKEN=$(gcloud auth print-access-token)
+fi
 CONFIG_URL="https://identitytoolkit.googleapis.com/admin/v2/projects/${FIREBASE_PROJECT_ID}/config"
 
 curl -sS \
