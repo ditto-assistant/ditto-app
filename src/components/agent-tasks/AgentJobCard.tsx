@@ -100,9 +100,14 @@ export function AgentJobCard(props: AgentJobCardProps) {
       <button
         type="button"
         onClick={props.onClick}
-        class="w-full rounded-xl p-4 pr-28 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        class="w-full rounded-xl p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
-        <div class="flex items-center justify-between gap-2">
+        <div
+          class={cn(
+            "flex flex-wrap items-center justify-between gap-x-2 gap-y-1",
+            props.canMutate && (isRunning() ? "min-h-9 pr-24" : "min-h-9 pr-12")
+          )}
+        >
           <StatusBadge status={props.job.status} />
           <Show when={isLive()}>
             <TimeRemaining
@@ -110,7 +115,7 @@ export function AgentJobCard(props: AgentJobCardProps) {
               timeoutSeconds={props.job.timeoutSeconds}
             />
           </Show>
-          <span class="text-[11px] text-muted-foreground">
+          <span class="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground">
             {relativeTime(props.job.createdAt, t)}
           </span>
         </div>
@@ -130,7 +135,7 @@ export function AgentJobCard(props: AgentJobCardProps) {
               type="button"
               onClick={() => handleAction(props.onCancel)}
               disabled={acting()}
-              class="flex h-11 w-11 items-center justify-center rounded-lg text-amber-500 opacity-70 transition-colors hover:bg-amber-500/15 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
+              class="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--v2-warning,var(--status-warning))]! transition-colors hover:bg-[var(--v2-warning,var(--status-warning))]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
               aria-label={t(msg("Stop task"))}
             >
               <StopCircle class="h-4 w-4" />
@@ -140,7 +145,7 @@ export function AgentJobCard(props: AgentJobCardProps) {
             type="button"
             onClick={() => handleAction(props.onDelete)}
             disabled={acting()}
-            class="flex h-11 w-11 items-center justify-center rounded-lg text-destructive opacity-70 transition-colors hover:bg-destructive/10 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
+            class="flex h-11 w-11 items-center justify-center rounded-lg text-[var(--v2-danger,var(--status-danger))]! transition-colors hover:bg-[var(--v2-danger,var(--status-danger))]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
             aria-label={t(msg("Delete task"))}
           >
             <Trash2 class="h-4 w-4" />
