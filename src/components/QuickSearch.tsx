@@ -426,6 +426,39 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     })
   })
 
+  // The on-screen keyboard can shrink the visual viewport without resizing
+  // the layout viewport. Keep attached results above it, with their own scroll
+  // area, while the header and the underlying page keep their geometry.
+  createEffect(() => {
+    if (!props.isOpen || !isHeader() || !inputRef() || !panelRef) return
+    const panel = panelRef
+    const viewport = window.visualViewport
+    const updateAvailableHeight = () => {
+      const bottom = viewport
+        ? viewport.offsetTop + viewport.height
+        : window.innerHeight
+      panel.style.setProperty(
+        "--v2-search-available-height",
+        `${Math.max(0, bottom - panel.getBoundingClientRect().bottom - 12)}px`
+      )
+    }
+    updateAvailableHeight()
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(updateAvailableHeight)
+    observer?.observe(panel)
+    viewport?.addEventListener("resize", updateAvailableHeight)
+    viewport?.addEventListener("scroll", updateAvailableHeight)
+    window.addEventListener("resize", updateAvailableHeight)
+    onCleanup(() => {
+      observer?.disconnect()
+      viewport?.removeEventListener("resize", updateAvailableHeight)
+      viewport?.removeEventListener("scroll", updateAvailableHeight)
+      window.removeEventListener("resize", updateAvailableHeight)
+    })
+  })
+
   createEffect(() => {
     const resultCount = navigationResults().length
 

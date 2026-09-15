@@ -13,7 +13,6 @@ import {
   Suspense,
   Switch,
 } from "solid-js"
-import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
 import type { LoadOlderMessagesControl } from "@/components/ChatFeed"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
@@ -156,23 +155,39 @@ export default function V2Shell(props: V2ShellProps) {
   const { user } = useAuth()
   const shellSurfaces = useSurfaceCoordinator()
   const shellModal = useModal()
-  // Desktop search lives in the persistent header; mobile uses the drawer.
+  // Search shares the persistent header on every viewport.
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
   const openQuickSearch = (
     entry: "keyboard_shortcut" | "sidebar" | "header"
   ): void => {
     track("search", { action: "view", entry })
+    // Hand off directly from the mobile drawer so its modal lock and delayed
+    // focus restoration cannot keep the header input behind an inert surface.
+    if (sidebarMounted()) {
+      clearSidebarCloseTimer()
+      setSidebarDragging(false)
+      setSidebarDragOffset(0)
+      setSidebarClosing(false)
+      setSidebarOpen(false)
+      sidebarReturnFocus = null
+    }
     setQuickSearchOpen(true)
+    // Focus the connected field inside the tap handler, preserving the mobile
+    // keyboard's user gesture. QuickSearch also retries after cold loading.
+    const input = shellRef?.querySelector<HTMLInputElement>(
+      ".v2-quick-search.is-header input"
+    )
+    input?.focus({ preventScroll: true })
+    if (input) restoreFocusAfterModalClose(input)
   }
   const dismissQuickSearch = (): void => {
     setQuickSearchOpen(false)
-    if (isDesktop()) {
-      requestAnimationFrame(() => {
-        shellRef
-          ?.querySelector<HTMLButtonElement>(".v2-header-search-trigger")
-          ?.focus({ preventScroll: true })
-      })
-    }
+    requestAnimationFrame(() => {
+      if (quickSearchOpen()) return
+      shellRef
+        ?.querySelector<HTMLButtonElement>(".v2-header-search-trigger")
+        ?.focus({ preventScroll: true })
+    })
   }
   let sidebarCloseTimer: ReturnType<typeof setTimeout> | undefined
   const pendingChatSearchFocusTimers = new Set<number>()
@@ -642,14 +657,6 @@ export default function V2Shell(props: V2ShellProps) {
         openQuickSearch: () => openQuickSearch("sidebar"),
       }}
     >
-      <Show when={!isDesktop()}>
-        <Portal mount={document.getElementById("modal-root") ?? document.body}>
-          <QuickSearch
-            isOpen={quickSearchOpen()}
-            onClose={() => setQuickSearchOpen(false)}
-          />
-        </Portal>
-      </Show>
       <div
         ref={(element) => {
           shellRef = element
@@ -1007,7 +1014,7 @@ function V2ShellHeader(props: {
   const surfaces = useSurfaceCoordinator()
   const [memoryDrawerOpen, setMemoryDrawerOpen] = createSignal(false)
   let headerRef: HTMLElement | undefined
-  const headerSearchOpen = () => props.isDesktop && props.quickSearchOpen
+  const headerSearchOpen = () => props.quickSearchOpen
   const isThread = () => mainSurface() === "chat"
   const activeSession = createMemo(() => {
     if (!isThread()) return null
@@ -1154,24 +1161,36 @@ function V2ShellHeader(props: {
           </>
         }
       >
-        <Show
-          when={isThread()}
-          fallback={
-            <Show when={props.showSidebarTrigger}>
-              <V2ProfileMenu label="Open profile menu" />
-            </Show>
-          }
-        >
+        <div class="v2-header-leading-actions">
+          <Show
+            when={isThread()}
+            fallback={
+              <Show when={props.showSidebarTrigger}>
+                <V2ProfileMenu label="Open profile menu" />
+              </Show>
+            }
+          >
+            <button
+              type="button"
+              class="v2-header-back"
+              aria-label="Back to chats"
+              onClick={backToChats}
+            >
+              <V2Icon name="back" />
+              <span class="v2-header-back-label">Chats</span>
+            </button>
+          </Show>
           <button
             type="button"
-            class="v2-header-back"
-            aria-label="Back to chats"
-            onClick={backToChats}
+            class="v2-icon-action v2-header-search-trigger"
+            aria-label="Search everything"
+            title="Search everything"
+            aria-expanded={headerSearchOpen()}
+            onClick={props.onOpenQuickSearch}
           >
-            <V2Icon name="back" />
-            <span class="v2-header-back-label">Chats</span>
+            <V2Icon name="search" />
           </button>
-        </Show>
+        </div>
 
         <Show
           when={mobileConnectorSession()}
@@ -1250,43 +1269,41 @@ function V2ShellHeader(props: {
           </button>
         </div>
       </div>
-      <Show when={props.isDesktop}>
-        <Suspense
-          fallback={
-            <Show when={headerSearchOpen()}>
-              <div class="v2-quick-search is-header" aria-busy="true">
-                <div class="v2-quick-search-panel">
-                  <div class="v2-quick-search-header">
-                    <label class="v2-search-field v2-quick-search-field">
-                      <V2Icon name="search" />
-                      <input
-                        disabled
-                        aria-label="Loading search"
-                        placeholder="Search Ditto…"
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      class="v2-icon-action v2-quick-search-close"
-                      aria-label="Close search"
-                      onClick={props.onDismissQuickSearch}
-                    >
-                      <V2Icon name="close" />
-                    </button>
-                  </div>
+      <Suspense
+        fallback={
+          <Show when={headerSearchOpen()}>
+            <div class="v2-quick-search is-header" aria-busy="true">
+              <div class="v2-quick-search-panel">
+                <div class="v2-quick-search-header">
+                  <label class="v2-search-field v2-quick-search-field">
+                    <V2Icon name="search" />
+                    <input
+                      disabled
+                      aria-label="Loading search"
+                      placeholder="Search Ditto…"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    class="v2-icon-action v2-quick-search-close"
+                    aria-label="Close search"
+                    onClick={props.onDismissQuickSearch}
+                  >
+                    <V2Icon name="close" />
+                  </button>
                 </div>
               </div>
-            </Show>
-          }
-        >
-          <QuickSearch
-            presentation="header"
-            isOpen={headerSearchOpen()}
-            onClose={props.onCloseQuickSearch}
-            onDismiss={props.onDismissQuickSearch}
-          />
-        </Suspense>
-      </Show>
+            </div>
+          </Show>
+        }
+      >
+        <QuickSearch
+          presentation="header"
+          isOpen={headerSearchOpen()}
+          onClose={props.onCloseQuickSearch}
+          onDismiss={props.onDismissQuickSearch}
+        />
+      </Suspense>
     </header>
   )
 }
