@@ -16,13 +16,15 @@ import {
 import QuickSearch from "@/components/QuickSearch"
 import type { LoadOlderMessagesControl } from "@/components/ChatFeed"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
-import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import {
+  toggleV2NotificationsPopover,
+  v2NotificationsPopoverOpen,
+} from "@/components/v2/v2Notifications"
 import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
 import { V2AppMark, V2Icon } from "@/components/v2/V2Brand"
 import { V2ChatsSidebarMenu } from "@/components/v2/V2ChatsSidebarMenu"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ContactSheet from "@/components/v2/V2ContactSheet"
-import { buildV2SidebarHierarchy } from "@/components/v2/v2SidebarHierarchy"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import V2ProfileMenu, {
   useV2ProfileIdentity,
@@ -1044,7 +1046,6 @@ function V2ActivityIslandBoundary() {
 
 function V2HeaderWorkspaceBoundary(props: {
   drawerOpen: boolean
-  iconOnly?: boolean
   onDrawerOpenChange: (open: boolean) => void
 }) {
   return (
@@ -1053,7 +1054,6 @@ function V2HeaderWorkspaceBoundary(props: {
     >
       <V2WorkspaceStrip
         compact
-        iconOnly={props.iconOnly}
         presentation="header-drawer"
         drawerOpen={props.drawerOpen}
         onDrawerOpenChange={props.onDrawerOpenChange}
@@ -1071,40 +1071,12 @@ function V2ShellHeader(props: {
   onDismissQuickSearch: () => void
   loadOlderMessagesControl?: LoadOlderMessagesControl | null
 }) {
-  const { activeThreadId, sessions, sidebarAgents } = useThreads()
-  const shellNavigation = useV2ShellNavigation()
+  const { activeThreadId, sessions } = useThreads()
   const surfaces = useSurfaceCoordinator()
   const [memoryDrawerOpen, setMemoryDrawerOpen] = createSignal(false)
   let headerRef: HTMLElement | undefined
   const headerSearchOpen = () => props.quickSearchOpen
   const isThread = () => mainSurface() === "chat"
-  const activeContact = createMemo(() => {
-    if (props.isDesktop || !isThread()) return undefined
-    const id = activeThreadId() ?? "main"
-    const hierarchy = buildV2SidebarHierarchy(
-      sessions(),
-      [],
-      undefined,
-      sidebarAgents()
-    )
-    const contacts = [
-      hierarchy.main,
-      ...hierarchy.agentGroups,
-      ...hierarchy.connectionGroups,
-    ]
-    const context = shellNavigation.contactContext?.()
-    if (context?.threadId === id) {
-      const selected = contacts.find(
-        (contact) => contact.id === context.contactId
-      )
-      if (selected) return selected
-    }
-    return contacts.find(
-      (contact) =>
-        contact.mainThreadId === id ||
-        contact.conversations.some((thread) => (thread.id ?? "main") === id)
-    )
-  })
   const activeSession = createMemo(() => {
     if (!isThread()) return null
     const id = activeThreadId()
@@ -1153,13 +1125,6 @@ function V2ShellHeader(props: {
     }
     return session.title || "Chat"
   })
-  const connectorProviderLabel = (): string => {
-    const session = mobileConnectorSession()
-    return (
-      session?.metadata?.connector || session?.metadata?.provider || "Connected"
-    )
-  }
-
   const backToChats = (): void => {
     surfaces.openNewChat()
   }
@@ -1174,20 +1139,27 @@ function V2ShellHeader(props: {
     mainSurface() === "files" ||
     mainSurface() === "agent-tasks"
   const visibleHistoryControl = () =>
-    memoryDrawerOpen() ? null : historyControl()
+    memoryDrawerOpen() || v2NotificationsPopoverOpen() ? null : historyControl()
   const headerDrawerLayout = () =>
     headerSearchOpen()
       ? "search"
-      : memoryDrawerOpen()
-        ? "memory"
-        : visibleHistoryControl()
-          ? "history"
-          : "idle"
+      : v2NotificationsPopoverOpen()
+        ? "notifications"
+        : memoryDrawerOpen()
+          ? "memory"
+          : visibleHistoryControl()
+            ? "history"
+            : "idle"
 
   createEffect(() => {
-    if (!showWorkspaceInHeader() || headerSearchOpen()) {
+    if (
+      !showWorkspaceInHeader() ||
+      headerSearchOpen() ||
+      v2NotificationsPopoverOpen()
+    ) {
       setMemoryDrawerOpen(false)
     }
+    if (headerSearchOpen()) toggleV2NotificationsPopover(false)
   })
 
   // Keep query-backed header controls mounted while search owns the bar.
@@ -1282,82 +1254,15 @@ function V2ShellHeader(props: {
           </button>
         </div>
 
-        <Show
-          when={activeContact()}
-          fallback={
-            <Show
-              when={mobileConnectorSession()}
-              fallback={<h1 class="v2-header-title">{headerTitle()}</h1>}
-            >
-              {(session) => (
-                <div class="v2-header-connector-identity">
-                  <ConnectorLogo
-                    logoKey={session().metadata?.logoKey}
-                    provider={session().metadata?.provider}
-                    size={18}
-                    avatar
-                    avatarSize={32}
-                    aria-label={connectorProviderLabel()}
-                  />
-                  <div class="v2-header-connector-copy">
-                    <h1 class="v2-header-title is-mobile-connector">
-                      {headerTitle()}
-                    </h1>
-                    <span class="v2-header-connector-provider">
-                      {connectorProviderLabel()}
-                    </span>
-                  </div>
-                </div>
-              )}
-            </Show>
-          }
-        >
-          {(contact) => (
-            <h1
-              class="v2-header-contact-title"
-              classList={{ "is-mobile-connector": !!mobileConnectorSession() }}
-              aria-label={headerTitle()}
-            >
-              <button
-                type="button"
-                class="v2-header-contact"
-                aria-label={`Open ${contact().name} details`}
-                aria-haspopup="dialog"
-                onClick={() =>
-                  shellNavigation.openContactDetails?.(contact().id)
-                }
-              >
-                <Show when={mobileConnectorSession()}>
-                  {(session) => (
-                    <ConnectorLogo
-                      logoKey={session().metadata?.logoKey}
-                      provider={session().metadata?.provider}
-                      size={18}
-                      avatar
-                      avatarSize={32}
-                      aria-label={connectorProviderLabel()}
-                    />
-                  )}
-                </Show>
-                <span class="v2-header-contact-copy">
-                  <strong>{headerTitle()}</strong>
-                  <span>
-                    {headerTitle() === contact().name
-                      ? "Main thread"
-                      : contact().name}{" "}
-                    <V2Icon name="down" />
-                  </span>
-                </span>
-              </button>
-            </h1>
-          )}
-        </Show>
+        <h1 class="v2-header-title">{headerTitle()}</h1>
       </Show>
       <Show when={showWorkspaceInHeader()}>
         <V2HeaderWorkspaceBoundary
           drawerOpen={memoryDrawerOpen()}
-          iconOnly={!!activeContact() || !!mobileConnectorSession()}
-          onDrawerOpenChange={setMemoryDrawerOpen}
+          onDrawerOpenChange={(open) => {
+            if (open) toggleV2NotificationsPopover(false)
+            setMemoryDrawerOpen(open)
+          }}
         />
       </Show>
       <V2ActivityIslandBoundary />
