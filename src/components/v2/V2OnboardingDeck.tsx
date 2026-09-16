@@ -420,8 +420,8 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
     }
     setNotificationStatus(
       permission === "denied"
-        ? "Notifications are blocked. You can enable them later in iOS Settings."
-        : "Notifications are available in the native iPhone app."
+        ? "Notifications are blocked. You can enable them later in your device settings."
+        : "Notifications are available in the native app."
     )
   }
 
@@ -1011,7 +1011,7 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
                           onClick={() => void enableNotifications()}
                         >
                           {nativeNotificationPermission() === "denied"
-                            ? "Open iOS Settings"
+                            ? "Open Settings"
                             : "Enable notifications"}
                         </button>
                       </div>
