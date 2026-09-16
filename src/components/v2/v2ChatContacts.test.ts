@@ -397,6 +397,49 @@ const agent = (id: string, options: Partial<ChatAgent> = {}): ChatAgent => ({
 })
 
 describe("buildV2ChatContacts agent grouping", () => {
+  it.each([
+    ["Personal assistant", "Personal assistant"],
+    ["  Planning partner  ", "Planning partner"],
+    ["Main Ditto", "Main Ditto"],
+    ["Main Agent", "Main Ditto"],
+    ["New Chat", "Main Ditto"],
+    ["", "Main Ditto"],
+    ["   ", "Main Ditto"],
+  ])("uses the Main agent name %j as %j", (name, expected) => {
+    const [main] = buildV2ChatContacts(
+      [
+        session("main-child", {
+          title: "Unrelated child title",
+          agentId: "main",
+          threadKind: "normal",
+        }),
+      ],
+      [],
+      undefined,
+      [agent("main", { kind: "main", mainThreadId: "main", name })]
+    )
+    expect(main).toMatchObject({
+      id: "ditto:main",
+      name: expected,
+      agentId: "main",
+      resourceAgentId: "main",
+    })
+    expect(main.conversations.map((chat) => chat.title)).toEqual([
+      "Main chat",
+      "Unrelated child title",
+    ])
+  })
+
+  it("keeps Main Ditto when its agent is absent, regardless of other names", () => {
+    const [main] = buildV2ChatContacts(
+      [session("main", { title: "Legacy chat title" })],
+      [],
+      undefined,
+      [agent("research", { name: "Research assistant" })]
+    )
+    expect(main.name).toBe("Main Ditto")
+  })
+
   it("gives every API-known chat agent its own root row holding its threads", () => {
     const contacts = buildV2ChatContacts(
       [

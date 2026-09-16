@@ -399,11 +399,19 @@ export function buildV2ChatContacts(
     .map((session) => toConversation(session, activityAt))
     .sort(newestFirst)
   const now = ordinary[0]?.updatedAt ?? ""
+  const mainAgentName = chatAgents
+    ?.find((agent) => agent.id === MAIN_AGENT_ID)
+    ?.name.trim()
+  // Retain the brand for legacy defaults, but honor an explicitly named Main.
+  const mainDisplayName =
+    mainAgentName && !["Main Agent", "New Chat"].includes(mainAgentName)
+      ? mainAgentName
+      : "Main Ditto"
   const contacts: V2ChatContact[] = [
     {
       id: "ditto:main",
       kind: "ditto",
-      name: "Main Ditto",
+      name: mainDisplayName,
       subtitle: "Ditto agent",
       resourceAgentId: MAIN_AGENT_ID,
       agentId: MAIN_AGENT_ID,
