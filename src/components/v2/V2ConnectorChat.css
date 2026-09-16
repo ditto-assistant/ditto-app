@@ -39,6 +39,21 @@
   min-width: 0;
 }
 
+/* The thread peer's real photo (Telegram DM/group avatars). It overlaps the
+   provider glyph's corner so the header reads as "this conversation, on
+   Telegram" without spending a second slot; absent photo = glyph alone,
+   exactly the pre-avatar header. */
+.v2-connector-chat-peer-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  margin-left: -14px;
+  margin-top: 12px;
+  border: 2px solid var(--background);
+  align-self: flex-start;
+}
+
 .v2-connector-chat-title {
   font-size: 15px;
   font-weight: 600;

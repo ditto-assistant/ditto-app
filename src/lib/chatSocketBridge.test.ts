@@ -654,6 +654,7 @@ describe("connectorEventInvalidations", () => {
     clientActionId: "action-1",
     senderId: "sender-1",
     senderName: "Alice",
+    senderAvatarUrl: "",
     text: "hello over websocket",
     sentAt: "2026-09-02T12:00:00Z",
     editedAt: "",

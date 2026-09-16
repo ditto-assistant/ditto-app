@@ -36,6 +36,7 @@ function message(reactions: ConnectorMessage["reactions"]): ConnectorMessage {
     clientActionId: "",
     senderId: "sender-1",
     senderName: "Jared",
+    senderAvatarUrl: "",
     text: "Even I need some demos",
     sentAt: "2026-09-11T13:35:48Z",
     editedAt: "",
