@@ -826,7 +826,7 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
     if (settingsActive()) return t(msg("Account and workspace"))
     return t(
       {
-        chats: msg("Agents and their chats"),
+        chats: msg("Agents & chats"),
         files: msg("Browse by folder"),
         friends: msg("People and shared context"),
         temporary: msg("Temporary conversations"),

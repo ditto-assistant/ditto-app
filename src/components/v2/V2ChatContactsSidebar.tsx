@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   type JSX,
   Match,
@@ -111,6 +112,10 @@ const countLabel = (count: number, singular: string, plural = `${singular}s`) =>
 export default function V2ChatContactsSidebar(props: {
   onNavigate?: () => void
 }) {
+  // The mobile directory and drawer can coexist. Labels and tabs must point
+  // into their own instance rather than another surface's hidden controls.
+  const instanceId = createUniqueId()
+  const searchInputId = `${instanceId}-agent-search`
   const {
     activeThreadId,
     fetchNextPage,
@@ -542,13 +547,14 @@ export default function V2ChatContactsSidebar(props: {
                   New agent
                 </button>
               </div>
-              <label class="sr-only" for="v2-chat-contacts-search">
+              <label class="sr-only" for={searchInputId}>
                 {grouped() ? "Search agents" : "Search chats"}
               </label>
               <div class="v2-chat-contacts__search">
                 <Search size={16} aria-hidden="true" />
                 <input
-                  id="v2-chat-contacts-search"
+                  id={searchInputId}
+                  data-v2-agent-search
                   type="search"
                   value={searchQuery()}
                   placeholder={grouped() ? "Search agents" : "Search chats"}
@@ -635,7 +641,7 @@ export default function V2ChatContactsSidebar(props: {
                   // an HTML id but need escaping in a CSS selector — so keep the
                   // id itself selector-safe.
                   const listId = () =>
-                    `v2-chat-agent-threads-${(
+                    `${instanceId}-v2-chat-agent-threads-${(
                       contact.folderKey ?? contact.id
                     ).replace(/[^a-zA-Z0-9_-]/g, "-")}`
                   const open = () =>
@@ -892,8 +898,8 @@ export default function V2ChatContactsSidebar(props: {
                   <button
                     type="button"
                     role="tab"
-                    id={`v2-chat-contact-tab-${tab.id}`}
-                    aria-controls={`v2-chat-contact-panel-${tab.id}`}
+                    id={`${instanceId}-v2-chat-contact-tab-${tab.id}`}
+                    aria-controls={`${instanceId}-v2-chat-contact-panel-${tab.id}`}
                     aria-selected={selectedTab() === tab.id}
                     tabindex={selectedTab() === tab.id ? 0 : -1}
                     classList={{ "is-active": selectedTab() === tab.id }}
@@ -931,10 +937,10 @@ export default function V2ChatContactsSidebar(props: {
             </div>
 
             <section
-              id={`v2-chat-contact-panel-${selectedTab()}`}
+              id={`${instanceId}-v2-chat-contact-panel-${selectedTab()}`}
               class="v2-chat-contact-panel"
               role="tabpanel"
-              aria-labelledby={`v2-chat-contact-tab-${selectedTab()}`}
+              aria-labelledby={`${instanceId}-v2-chat-contact-tab-${selectedTab()}`}
             >
               <Switch>
                 <Match when={selectedTab() === "chats"}>

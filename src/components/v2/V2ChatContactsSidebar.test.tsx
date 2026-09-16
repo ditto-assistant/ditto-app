@@ -291,6 +291,39 @@ describe("V2ChatContactsSidebar", () => {
     mocks.scopedSearch = () => ""
   })
 
+  it("keeps labels and tabs distinct when the phone directory and drawer coexist", async () => {
+    const { container } = render(() => (
+      <>
+        <V2ChatContactsSidebar />
+        <V2ChatContactsSidebar />
+      </>
+    ))
+    const inputs = screen.getAllByRole("searchbox", {
+      name: "Search agents",
+    })
+    expect(inputs).toHaveLength(2)
+    expect(inputs[0].id).not.toBe(inputs[1].id)
+    const assertUniqueIds = () => {
+      const ids = [...container.querySelectorAll("[id]")].map((node) => node.id)
+      expect(new Set(ids).size).toBe(ids.length)
+    }
+    assertUniqueIds()
+    for (const button of screen.getAllByRole("button", {
+      name: "Open Main Ditto details",
+    })) {
+      await fireEvent.click(button)
+    }
+    assertUniqueIds()
+    for (const tab of screen.getAllByRole("tab", {
+      name: "Chats",
+    })) {
+      const panelId = tab.getAttribute("aria-controls")!
+      expect(
+        document.getElementById(panelId)?.getAttribute("aria-labelledby")
+      ).toBe(tab.id)
+    }
+  })
+
   it("marks the contact and the chat whose reply is streaming", async () => {
     mocks.streamingSessionIDs = ["telegram-mom"]
 

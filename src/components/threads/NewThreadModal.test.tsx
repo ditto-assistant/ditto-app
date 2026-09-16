@@ -2,6 +2,7 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { Session } from "@/api/sessions"
 
 const mockCreateThread = vi.fn()
 const mockUpdateThread = vi.fn()
@@ -10,6 +11,12 @@ const mockSetActiveThreadId = vi.fn()
 const mockCreateCloseHandler = vi.fn(() => vi.fn())
 const mockTrack = vi.fn()
 const mockFocusMainInput = vi.fn()
+const mockFetch = vi.fn()
+let mockEditingSession: Session | null = null
+
+vi.mock("@/lib/fetch", () => ({
+  fetchWithDittoHeaders: (...args: unknown[]) => mockFetch(...args),
+}))
 
 const mockTopSubjects = [
   { id: "top-1", subjectText: "Finance", description: "" },
@@ -100,7 +107,7 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     createThread: mockCreateThread,
     updateThread: mockUpdateThread,
-    editingSession: () => null,
+    editingSession: () => mockEditingSession,
     setEditingSession: mockSetEditingSession,
     setActiveThreadId: mockSetActiveThreadId,
   }),
@@ -357,6 +364,8 @@ describe("NewThreadModal", () => {
     mockCreateCloseHandler.mockClear()
     mockTrack.mockReset()
     mockFocusMainInput.mockReset()
+    mockEditingSession = null
+    mockFetch.mockReset()
     mockSearchState.search.mockClear()
     mockSearchState.clear.mockClear()
   })
@@ -365,6 +374,85 @@ describe("NewThreadModal", () => {
     vi.runOnlyPendingTimers()
     vi.useRealTimers()
   })
+
+  it.each(["normal", "subagent", undefined] as const)(
+    "renames an owned %s chat without agent configuration writes",
+    async (threadKind) => {
+      mockEditingSession = {
+        id: "child-chat",
+        agentId: "coding-agent",
+        threadKind,
+        title: "claude-code 0badf00d",
+        type: "external",
+        status: "active",
+        pinned: false,
+        metadata: { allowed_tools: ["search_web"], thought_train_id: 42 },
+        createdAt: "2026-09-16T12:00:00Z",
+        updatedAt: "2026-09-16T12:00:00Z",
+      }
+      mockUpdateThread.mockResolvedValue(undefined)
+      render(() => <NewThreadModal />)
+      expect(
+        screen.getByRole("heading", { name: "Edit chat" })
+      ).toBeInTheDocument()
+      const input = screen.getByRole("textbox", { name: "Chat name" })
+      expect(input).toHaveValue("claude-code 0badf00d")
+      expect(screen.queryByText("Agent name")).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("radio", { name: /Limited access/i })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByPlaceholderText("Search subjects or memories...")
+      ).not.toBeInTheDocument()
+      expect(screen.queryByText("Notes")).not.toBeInTheDocument()
+      fireEvent.input(input, { target: { value: "Investigate latency" } })
+      fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+      await Promise.resolve()
+      expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith("child-chat", {
+        title: "Investigate latency",
+      })
+      expect(mockFetch).not.toHaveBeenCalled()
+      expect(mockCreateThread).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(["main", undefined] as const)(
+    "keeps agent settings for a %s main thread",
+    async (threadKind) => {
+      mockEditingSession = {
+        id: "agent-main",
+        agentId: "agent-main",
+        threadKind,
+        title: "Coding agent",
+        type: "chat",
+        status: "active",
+        pinned: false,
+        metadata: { allowed_tools: ["search_web"] },
+        createdAt: "2026-09-16T12:00:00Z",
+        updatedAt: "2026-09-16T12:00:00Z",
+      }
+      mockUpdateThread.mockResolvedValue(undefined)
+      render(() => <NewThreadModal />)
+      expect(
+        screen.getByRole("heading", { name: "Edit Agent" })
+      ).toBeInTheDocument()
+      expect(screen.getByRole("textbox", { name: "Agent name" })).toHaveValue(
+        "Coding agent"
+      )
+      expect(
+        screen.getByRole("radio", { name: /Limited access/i })
+      ).toBeInTheDocument()
+      expect(
+        screen.getByPlaceholderText("Search subjects or memories...")
+      ).toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+      await Promise.resolve()
+      expect(mockUpdateThread).toHaveBeenCalledWith("agent-main", {
+        title: "Coding agent",
+        allowedTools: ["search_web"],
+      })
+    }
+  )
 
   it("keeps the search text after adding a subject from search results", async () => {
     render(() => <NewThreadModal />)

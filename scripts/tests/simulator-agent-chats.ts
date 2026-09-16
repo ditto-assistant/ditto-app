@@ -424,7 +424,7 @@ async function resetChatLane(page: Page, lane: "directory" | "agent") {
     const main = document.querySelector("#main-content")!
     const input = document.querySelector<HTMLInputElement>(
       lane === "directory"
-        ? "#v2-chat-contacts-search"
+        ? "[data-v2-agent-search]"
         : '[aria-label="Search Ops agent"]'
     )!
     const section = document.querySelector<HTMLElement>(

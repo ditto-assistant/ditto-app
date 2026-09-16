@@ -20,6 +20,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { toast } from "sonner-solid"
 import { msg, T, useT, Var } from "@/i18n"
 import { ThoughtTrainSeedItem } from "@/api/sessions"
+import { isMainThread } from "@/components/threads/agentFolders"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -108,6 +109,10 @@ export function NewThreadModal() {
   >(new Map())
 
   const isEditing = () => !!editingSession()
+  const isEditingChat = () => {
+    const session = editingSession()
+    return !!session && !isMainThread(session)
+  }
   const allItems = () => [...subjects(), ...memories(), ...notes()]
   const hasSelected = () => subjects().length > 0 || memories().length > 0
 
@@ -135,6 +140,9 @@ export function NewThreadModal() {
         }
 
         setTitle(session.title || "")
+        // Child chats share their agent's configuration. Renaming one must
+        // neither load nor rewrite the agent's context or tool allowlist.
+        if (!isMainThread(session)) return
         const allowedTools = session.metadata?.allowed_tools ?? []
         setToolMode(allowedTools.length > 0 ? "custom" : "all")
         setSelectedTools(allowedTools)
@@ -211,11 +219,23 @@ export function NewThreadModal() {
   }
 
   const handleSave = async () => {
-    if (toolMode() === "custom" && selectedTools().length === 0) return
+    if (
+      !isEditingChat() &&
+      toolMode() === "custom" &&
+      selectedTools().length === 0
+    )
+      return
     const editing = isEditing()
+    const editingChat = isEditingChat()
     setIsSaving(true)
     try {
-      if (editing) {
+      if (editingChat) {
+        await updateThread(editingSession()!.id, {
+          title: title() || undefined,
+        })
+        track("threads", { action: "update", context: "title_only" })
+        toast.success(t(msg("Chat updated")))
+      } else if (editing) {
         const session = editingSession()!
         const uid = user()?.uid
 
@@ -359,9 +379,11 @@ export function NewThreadModal() {
       }
     } catch {
       toast.error(
-        editing
-          ? t(msg("Failed to update agent"))
-          : t(msg("Failed to create agent"))
+        editingChat
+          ? t(msg("Failed to update chat"))
+          : editing
+            ? t(msg("Failed to update agent"))
+            : t(msg("Failed to create agent"))
       )
     } finally {
       setIsSaving(false)
@@ -417,46 +439,59 @@ export function NewThreadModal() {
   return (
     <Modal
       id={ModalId.newThread}
-      title={isEditing() ? t(msg("Edit Agent")) : t(msg("New Agent"))}
-      initialSize={{ width: 620, height: 740 }}
+      title={
+        isEditingChat()
+          ? t(msg("Edit chat"))
+          : isEditing()
+            ? t(msg("Edit Agent"))
+            : t(msg("New Agent"))
+      }
+      initialSize={{ width: 620, height: isEditingChat() ? 240 : 740 }}
       fixedCentered={isWidescreen()}
     >
       <div class="flex flex-col gap-5 p-4 h-full overflow-y-auto">
         {/* Title */}
         <div class="space-y-1.5">
-          <label class="text-sm font-medium">
-            <T>Agent name</T>
+          <label for="thread-editor-name" class="text-sm font-medium">
+            {isEditingChat() ? <T>Chat name</T> : <T>Agent name</T>}
           </label>
           <input
+            id="thread-editor-name"
             type="text"
-            placeholder={t(msg("e.g. Resume Research, Career Chat..."))}
+            placeholder={
+              isEditingChat()
+                ? t(msg("Chat name"))
+                : t(msg("e.g. Resume Research, Career Chat..."))
+            }
             value={title()}
             onInput={(e) => setTitle(e.currentTarget.value)}
             class="w-full px-3 py-2 rounded-md border border-input bg-background text-sm focus:outline-none focus:ring-1 focus:ring-ring"
           />
         </div>
 
-        <AgentToolPicker
-          catalog={
-            !agentToolsQuery.isPending && agentToolsQuery.isSuccess
-              ? agentToolsQuery.data
-              : undefined
-          }
-          // isLoading (isPending && isFetching) — NOT isPending: a disabled
-          // query (graph not ready / read-only) stays "pending" forever, which
-          // would trap the picker in "Loading tools…".
-          loading={agentToolsQuery.isLoading}
-          error={agentToolsQuery.isError}
-          mode={toolMode()}
-          selected={selectedTools()}
-          onModeChange={setToolMode}
-          onSelectedChange={setSelectedTools}
-          requestingConnectionId={requestingConnectionId()}
-          onRequestConnection={requestConnectionAccess}
-        />
+        <Show when={!isEditingChat()}>
+          <AgentToolPicker
+            catalog={
+              !agentToolsQuery.isPending && agentToolsQuery.isSuccess
+                ? agentToolsQuery.data
+                : undefined
+            }
+            // isLoading (isPending && isFetching) — NOT isPending: a disabled
+            // query (graph not ready / read-only) stays "pending" forever, which
+            // would trap the picker in "Loading tools…".
+            loading={agentToolsQuery.isLoading}
+            error={agentToolsQuery.isError}
+            mode={toolMode()}
+            selected={selectedTools()}
+            onModeChange={setToolMode}
+            onSelectedChange={setSelectedTools}
+            requestingConnectionId={requestingConnectionId()}
+            onRequestConnection={requestConnectionAccess}
+          />
+        </Show>
 
         {/* Loading state for edit mode */}
-        <Show when={isLoadingItems()}>
+        <Show when={!isEditingChat() && isLoadingItems()}>
           <div class="flex items-center gap-2 text-xs text-muted-foreground py-2 px-1">
             <div class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
             <T>Loading agent context...</T>
@@ -465,7 +500,7 @@ export function NewThreadModal() {
 
         {/* Add Context — always available so users can search to seed even
             when they have no top subjects yet. */}
-        <Show when={!isLoadingItems()}>
+        <Show when={!isEditingChat() && !isLoadingItems()}>
           <div class="space-y-3">
             {/* Section header */}
             <div class="flex items-center gap-2">
@@ -776,7 +811,7 @@ export function NewThreadModal() {
         </Show>
 
         {/* Notes section */}
-        <Show when={!isLoadingItems()}>
+        <Show when={!isEditingChat() && !isLoadingItems()}>
           <div class="space-y-2.5">
             <div class="flex items-center gap-2">
               <div class="h-px flex-1 bg-border" />
@@ -845,7 +880,9 @@ export function NewThreadModal() {
             onClick={handleSave}
             disabled={
               isSaving() ||
-              (toolMode() === "custom" && selectedTools().length === 0)
+              (!isEditingChat() &&
+                toolMode() === "custom" &&
+                selectedTools().length === 0)
             }
           >
             {isSaving() ? (

@@ -438,9 +438,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(sidebar).getByRole("region", { name: "Chats navigation" })
     ).toBeInTheDocument()
-    expect(
-      within(sidebar).getByText("Agents and their chats")
-    ).toBeInTheDocument()
+    expect(within(sidebar).getByText("Agents & chats")).toBeInTheDocument()
     expect(
       within(sidebar).getByRole("region", { name: "Sidebar context" })
     ).toBeInTheDocument()
