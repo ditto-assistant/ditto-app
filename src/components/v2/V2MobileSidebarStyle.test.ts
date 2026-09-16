@@ -9,6 +9,15 @@ const revealStyles = styles.slice(
 )
 
 describe("V2 mobile sidebar reveal style contract", () => {
+  it("masks only the duplicated directory peek without hiding or unmounting the conversation stage", () => {
+    expect(revealStyles).toMatch(
+      /\.v2-product-shell\.is-mobile-sidebar-open\s+\.v2-shell-stage\s+\.v2-mobile-chat-directory:has\(\.v2-chat-contacts__directory\) \{\s*visibility: hidden;/
+    )
+    expect(revealStyles).not.toMatch(
+      /\.v2-shell-stage\s*\{[^}]*(?:visibility: hidden|display: none)/
+    )
+  })
+
   it("scales and slides the mounted shell stage over a stationary sidebar", () => {
     expect(revealStyles).toContain(
       "--v2-mobile-sidebar-reveal-width: min(100vw, max(84vw, 320px), 720px)"
@@ -73,7 +82,7 @@ describe("V2 mobile sidebar reveal style contract", () => {
 
   it("gives chat contact details one bounded mobile scroll viewport", () => {
     expect(revealStyles).toMatch(
-      /\.v2-mobile-utility-directory\.is-chats-directory \{[^}]*display: grid;[^}]*grid-template-rows: auto minmax\(0, 1fr\);[^}]*overflow: hidden;/
+      /\.v2-mobile-utility-directory\.is-chats-directory \{[^}]*display: grid;[^}]*grid-template-rows: minmax\(0, 1fr\);[^}]*overflow: hidden;/
     )
     expect(revealStyles).toMatch(
       /\.v2-mobile-utility-directory\.is-chats-directory > \.v2-sidebar-context \{[^}]*height: auto;[^}]*grid-template-rows: minmax\(0, 1fr\);/

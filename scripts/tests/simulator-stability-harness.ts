@@ -10,6 +10,11 @@
  */
 import { chromium, type Locator, type Page } from "playwright"
 import { agentChatScenarios } from "./simulator-agent-chats"
+import {
+  narrowChatCases,
+  prepareNarrowChatLayout,
+  runNarrowChatLayout,
+} from "./simulator-narrow-chat-layout"
 
 type ScenarioResult = {
   id: string
@@ -6966,6 +6971,18 @@ async function runScenario(
 
 async function main() {
   const browser = await chromium.launch({ headless: true })
+  // Theme and directory membership are cold-start contracts. Each narrow
+  // case owns a context so edits/search/persisted queries cannot mask them.
+  const narrowChatPages = await Promise.all(
+    narrowChatCases.map(async (testCase) => {
+      const page = await browser.newPage({
+        viewport: testCase.viewport,
+        hasTouch: true,
+      })
+      await prepareNarrowChatLayout(page, testCase)
+      return { testCase, page }
+    })
+  )
   const page = await browser.newPage({
     viewport: { width: 1440, height: 900 },
   })
@@ -7054,6 +7071,7 @@ async function main() {
     viewport: { width: 1275, height: 567 },
   })
   for (const target of [
+    ...narrowChatPages.map(({ page }) => page),
     page,
     accountPage,
     friendsPage,
@@ -7122,6 +7140,11 @@ async function main() {
     //     field moved into ChatAppDialog (PhoneInput), reachable from Apps —
     //     so the port is a retarget, not a rewrite.
   }> = [
+    ...narrowChatPages.map(({ testCase, page }) => ({
+      id: `v2-narrow-chat-layout-${testCase.id}`,
+      page,
+      run: () => runNarrowChatLayout(page, testCase),
+    })),
     ...Object.entries(agentChatScenarios).flatMap(([name, scenario]) => {
       const desktopTarget =
         name === "new-user-creation"
@@ -7442,6 +7465,7 @@ async function main() {
     })
   }
 
+  for (const { page } of narrowChatPages) await page.close()
   await page.close().catch(() => undefined)
   await mobilePage.close().catch(() => undefined)
   await deepLinkDesktopPage.close().catch(() => undefined)

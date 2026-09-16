@@ -360,6 +360,83 @@ describe("V2ChatContactsSidebar", () => {
 
   afterEach(clearPendingAgentThread)
 
+  it("keeps manual reordering within the visible agent section", async () => {
+    mocks.agents = [settingsAgent()]
+    mocks.sort = "manual"
+    mocks.manualOrders.root = ["ditto:main", "app:telegram", "agent:research"]
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.keyDown(
+      screen.getByRole("button", { name: "Open Main Ditto details" }),
+      { key: "ArrowDown", altKey: true }
+    )
+    expect(mocks.moveInManualOrder).toHaveBeenCalledWith(
+      "root",
+      ["ditto:main", "agent:research", "app:telegram"],
+      "ditto:main",
+      1
+    )
+    mocks.moveInManualOrder.mockClear()
+    await fireEvent.keyDown(
+      screen.getByRole("button", { name: "Open Research agent details" }),
+      { key: "ArrowDown", altKey: true }
+    )
+    expect(mocks.moveInManualOrder).not.toHaveBeenCalled()
+  })
+
+  it("separates messaging apps from native and connected agents without redundant identity copy", () => {
+    mocks.agents = [
+      {
+        id: "planner",
+        mainThreadId: "planner-main",
+        name: "Product planner",
+        kind: "chat",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: null,
+        metadata: {},
+        connections: [],
+      },
+      {
+        id: "coding",
+        mainThreadId: "coding-main",
+        name: "My coding assistant",
+        kind: "chat",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: null,
+        metadata: { connector: "Claude Code" },
+        connections: [],
+      },
+    ]
+    render(() => <V2ChatContactsSidebar />)
+    const agents = screen.getByRole("region", { name: "Agents" })
+    const apps = screen.getByRole("region", { name: "Messaging apps" })
+    expect(
+      within(agents).getByRole("button", {
+        name: "Open Product planner details",
+      })
+    ).toBeVisible()
+    const coding = within(agents).getByRole("button", {
+      name: "Open My coding assistant details",
+    })
+    expect(within(coding).getByText("Claude Code")).toBeVisible()
+    expect(
+      within(agents).queryByRole("button", { name: "Open Telegram details" })
+    ).toBeNull()
+    expect(
+      within(apps).getByRole("button", { name: "Open Telegram details" })
+    ).toBeVisible()
+    expect(screen.queryByText("Ditto agent")).toBeNull()
+    expect(
+      agents.compareDocumentPosition(apps) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+    expect(screen.getAllByRole("button", { name: "New agent" })).toHaveLength(1)
+  })
+
   it("loads an expanded agent's own cold chats without opening details or Recents", async () => {
     mocks.agents = [
       {
@@ -570,7 +647,8 @@ describe("V2ChatContactsSidebar", () => {
     // This row is fed by cursor-paged data, so a number here would describe
     // only the pages loaded so far (8 on the reported Android account, then 23
     // after paging to the end), not the user's actual personal-chat total.
-    expect(mainDitto).toHaveTextContent("Ditto agent")
+    expect(mainDitto).toHaveTextContent("Main Ditto")
+    expect(mainDitto.querySelector("small")).toBeNull()
     expect(mainDitto).not.toHaveTextContent(/\d+ chats?/)
     expect(
       screen.getByRole("button", { name: "Open Telegram details" })

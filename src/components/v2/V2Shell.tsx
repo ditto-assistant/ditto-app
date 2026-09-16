@@ -34,7 +34,6 @@ import {
   V2ShellNavigationContext,
 } from "@/components/v2/V2ShellNavigationContext"
 import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
-import V2MobileSidebarWave from "@/components/v2/V2MobileSidebarWave"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
@@ -926,21 +925,16 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
             </span>
             <Show when={showNewChat()}>
               <V2ChatsSidebarMenu />
-              <V2CreateControl variant="compact" />
-              <button
-                type="button"
-                class="v2-desktop-context-action"
-                aria-label="New chat"
-                title="New chat"
-                onClick={() => surfaces.openNewChat()}
-              >
-                <V2Icon name="chat-plus" />
-              </button>
             </Show>
           </header>
           <div class="v2-desktop-context-scroll">
             <V2SidebarContext desktop />
           </div>
+          <Show when={showNewChat()}>
+            <div class="v2-desktop-context-footer">
+              <V2CreateControl variant="sidebar" />
+            </div>
+          </Show>
         </section>
       </Show>
     </div>
@@ -1249,7 +1243,6 @@ function V2MobileSidebar(props: { onClose: () => void; open: boolean }) {
       data-modal-root="true"
       data-modal-z-index="120"
     >
-      <V2MobileSidebarWave />
       <div
         ref={setPanelRef}
         id="v2-mobile-sidebar"
@@ -1294,10 +1287,6 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
     surfaces.openSettings(tab)
     props.onClose?.()
   }
-  const openNewChat = (): void => {
-    surfaces.openNewChat()
-    props.onClose?.()
-  }
   const goBack = (): void => {
     setSection("menu")
   }
@@ -1329,7 +1318,6 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
         classList={{
           "is-root": section() === "menu",
           "is-persistent": !props.onClose,
-          "has-chat-action": section() === "menu",
         }}
       >
         <Show when={section() !== "menu"}>
@@ -1376,17 +1364,6 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
         <Show when={section() === "menu"}>
           <V2ChatsSidebarMenu variant="mobile" />
         </Show>
-        <Show when={section() === "menu"}>
-          <button
-            type="button"
-            class="v2-mobile-chats-action"
-            onClick={openNewChat}
-            aria-label="New chat"
-            title="New chat"
-          >
-            <V2Icon name="chat-plus" />
-          </button>
-        </Show>
         <Show when={props.onClose}>
           {(onClose) => (
             <button
@@ -1404,24 +1381,26 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
       <Switch>
         <Match when={section() === "menu"}>
           <div class="v2-mobile-utility-directory is-chats-directory">
-            <V2CreateControl variant="compact" />
             <V2SidebarContext
               forceDestination="chats"
               onNavigate={props.onClose}
             />
           </div>
-          <button
-            ref={(element) => {
-              settingsToggleRef = element
-            }}
-            type="button"
-            class="v2-mobile-sidebar-settings-entry"
-            onClick={() => setSection("settings-directory")}
-          >
-            <V2Icon name="sliders" />
-            <span>Settings</span>
-            <V2Icon name="forward" />
-          </button>
+          <div class="v2-mobile-utility-footer">
+            <V2CreateControl variant="sidebar" />
+            <button
+              ref={(element) => {
+                settingsToggleRef = element
+              }}
+              type="button"
+              class="v2-mobile-sidebar-settings-entry"
+              onClick={() => setSection("settings-directory")}
+            >
+              <V2Icon name="sliders" />
+              <span>Settings</span>
+              <V2Icon name="forward" />
+            </button>
+          </div>
           <Show when={!props.onClose}>
             <V2UnifiedSidebarNavigation />
           </Show>

@@ -11115,15 +11115,15 @@ button.v2-search-result {
   grid-column: 1 / -1;
 }
 
-.v2-mobile-utility-header.is-root.has-chat-action {
+.v2-mobile-utility-header.is-root {
   grid-template-columns: minmax(0, 1fr) 44px 44px 44px;
 }
 
-.v2-mobile-utility-header.is-root.has-chat-action > span {
+.v2-mobile-utility-header.is-root > span {
   grid-column: 1;
 }
 
-.v2-mobile-utility-header.is-root.is-persistent.has-chat-action > span {
+.v2-mobile-utility-header.is-root.is-persistent > span {
   grid-column: 1;
 }
 
@@ -11324,6 +11324,37 @@ button.v2-search-result {
 .v2-mobile-sidebar-settings-entry > span {
   font-size: 13px;
   font-weight: 680;
+}
+
+.v2-mobile-utility-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px calc(14px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-mobile-utility-footer .v2-mobile-sidebar-settings-entry {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+}
+
+:is(.v2-mobile-utility-footer, .v2-desktop-context-footer)
+  .v2-create-control.is-labelled {
+  min-height: 44px;
+  flex-direction: row;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--v2-radius-control);
+}
+
+:is(.v2-mobile-utility-footer, .v2-desktop-context-footer)
+  .v2-create-control.is-labelled
+  > .v2-icon {
+  width: 20px;
+  height: 20px;
 }
 
 .v2-files-sidebar-directory {
@@ -12426,6 +12457,15 @@ html.dark
     transition: none;
   }
 
+  /* Keep the directory's DOM, scroll and queries alive while the drawer is
+     open, but don't show the same directory twice. Conversation/detail peeks
+     remain visible; the existing stage dismiss target still owns gestures. */
+  .v2-product-shell.is-mobile-sidebar-open
+    .v2-shell-stage
+    .v2-mobile-chat-directory:has(.v2-chat-contacts__directory) {
+    visibility: hidden;
+  }
+
   .v2-sidebar-overlay {
     position: absolute;
     inset: 0;
@@ -12435,85 +12475,6 @@ html.dark
     overflow: hidden;
     background: var(--v2-canvas);
     pointer-events: auto;
-  }
-
-  /* The same full-bleed wave used by the V2 launch surface, now as the
-     stationary material revealed beneath the mobile stage. The dark treatment
-     is white-hot; light mode below alpha-inverts it into a black-hot field. */
-  .v2-sidebar-overlay::before,
-  .v2-sidebar-overlay::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-  }
-
-  .v2-sidebar-overlay::before {
-    z-index: 0;
-    background-image: url("/assets/v2-waitlist/wave-grid.webp");
-    background-position: center;
-    background-size: cover;
-    background-repeat: no-repeat;
-    opacity: 0.78;
-    filter: grayscale(1) contrast(1.16) brightness(0.86);
-  }
-
-  .v2-sidebar-overlay::after {
-    z-index: 2;
-    background: linear-gradient(
-      90deg,
-      color-mix(in oklch, var(--v2-canvas) 30%, transparent),
-      color-mix(in oklch, var(--v2-canvas) 66%, transparent) 72%,
-      var(--v2-canvas)
-    );
-  }
-
-  html:not(.dark) .v2-sidebar-overlay::before {
-    opacity: 0.68;
-    filter: invert(1) grayscale(1) contrast(1.38) brightness(0.52);
-    mix-blend-mode: multiply;
-  }
-
-  html:not(.dark) .v2-sidebar-overlay::after {
-    background: linear-gradient(
-      90deg,
-      color-mix(in oklch, var(--v2-canvas) 24%, transparent),
-      color-mix(in oklch, var(--v2-canvas) 64%, transparent) 72%,
-      var(--v2-canvas)
-    );
-  }
-
-  .v2-sidebar-overlay:has(> .v2-mobile-sidebar-wave.is-ready)::before {
-    opacity: 0;
-  }
-
-  /* A procedural canvas is the live layer for the stationary drawer. The
-     poster stays visible until the first frame is painted, then the gradient
-     remains above the canvas to preserve the quiet content rail. */
-  .v2-mobile-sidebar-wave {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    opacity: 0.78;
-    filter: grayscale(1) contrast(1.16) brightness(0.86);
-    pointer-events: none;
-  }
-
-  .v2-mobile-sidebar-wave-canvas {
-    position: absolute;
-    inset: 0;
-    display: block;
-    width: 100%;
-    height: 100%;
-  }
-
-  html:not(.dark) .v2-mobile-sidebar-wave {
-    opacity: 0.68;
-    filter: invert(1) grayscale(1) contrast(1.38) brightness(0.52);
-    mix-blend-mode: multiply;
   }
 
   .v2-sidebar-overlay.is-closing {
@@ -12563,7 +12524,7 @@ html.dark
      scrolling at all. */
   .v2-mobile-utility-directory.is-chats-directory {
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     overflow: hidden;
   }
 
@@ -12612,7 +12573,7 @@ html.dark
     overflow: visible;
     border: 0;
     border-radius: 0;
-    background: transparent;
+    background: var(--v2-canvas);
     box-shadow: none;
     animation: none;
     z-index: 3;
@@ -17996,20 +17957,6 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   }
 }
 
-/* Quick search (⌘K) lives in the sidebar header beside the settings toggle
-   or the drawer's close button; the header grows a fourth column for it. */
-.v2-mobile-utility-header:has(.v2-sidebar-quick-search) {
-  grid-template-columns: 44px minmax(0, 1fr) 44px 44px;
-}
-
-.v2-sidebar-quick-search {
-  grid-column: 3;
-}
-
-.v2-sidebar-quick-search ~ :is(.v2-sidebar-settings-toggle, .v2-sidebar-close) {
-  grid-column: 4;
-}
-
 /* Mobile chat density pass. */
 @media (max-width: 1023px) {
   /* Keyboard shortcuts stay available to attached keyboards through
@@ -19310,6 +19257,12 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     padding: 8px;
     scrollbar-color: var(--v2-line) transparent;
     scrollbar-width: thin;
+  }
+
+  .v2-desktop-context-footer {
+    flex: none;
+    padding: 8px 12px;
+    border-top: 1px solid var(--v2-line);
   }
 
   .v2-desktop-context-scroll

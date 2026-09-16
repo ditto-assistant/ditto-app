@@ -59,8 +59,8 @@ const setMainSurface = (value: string): void => {
 // The menu reaches useAuth/useUser through its preference hook; the shell
 // tests only care that the header renders it.
 vi.mock("@/components/v2/V2ChatsSidebarMenu", () => ({
-  V2ChatsSidebarMenu: () => null,
-  default: () => null,
+  V2ChatsSidebarMenu: () => <button aria-label="Chats sidebar options" />,
+  default: () => <button aria-label="Chats sidebar options" />,
 }))
 
 vi.mock("@tanstack/solid-hotkeys", () => ({
@@ -449,11 +449,16 @@ describe("V2Shell desktop sidebar", () => {
       within(sidebar).queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
     expect(
-      within(sidebar).getByRole("button", { name: "New chat" })
-    ).toBeVisible()
+      within(sidebar).queryByRole("button", { name: "New chat" })
+    ).toBeNull()
     expect(
       within(sidebar).getByRole("button", { name: "Create" })
     ).toBeInTheDocument()
+    expect(
+      within(sidebar)
+        .getByRole("button", { name: "Create" })
+        .closest(".v2-desktop-context-footer")
+    ).not.toBeNull()
     expect(within(sidebar).queryByText("Memory selector")).toBeNull()
     const header = document.querySelector<HTMLElement>(".v2-shell-header")
     expect(header).not.toBeNull()
@@ -934,11 +939,25 @@ describe("V2Shell desktop sidebar", () => {
     })
     expect(within(drawer).getByRole("region", { name: "Chats" })).toBeVisible()
     expect(
-      within(drawer).getByRole("button", { name: "New chat" })
-    ).toBeVisible()
+      within(drawer).queryByRole("button", { name: "New chat" })
+    ).toBeNull()
     expect(
       within(drawer).getByRole("button", { name: "Create" })
     ).toBeInTheDocument()
+    const header = drawer.querySelector(".v2-mobile-utility-header")!
+    expect(
+      within(header as HTMLElement)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label"))
+    ).toEqual(["Search everything", "Chats sidebar options", "Close sidebar"])
+    expect(
+      within(header as HTMLElement).queryByRole("button", { name: "Create" })
+    ).toBeNull()
+    expect(
+      within(drawer)
+        .getByRole("button", { name: "Create" })
+        .closest(".v2-mobile-utility-footer")
+    ).not.toBeNull()
   })
 
   it("uses the board navigation names and icons on the shared mobile dock", () => {
@@ -1087,19 +1106,12 @@ describe("V2Shell desktop sidebar", () => {
       name: "Chats sidebar",
     })
     const drawerQueries = within(drawer)
-    const wave = screen.getByTestId("v2-mobile-sidebar-wave")
-    const canvas = wave.querySelector("canvas")
-    expect(wave).toHaveAttribute("aria-hidden", "true")
-    expect(wave).toHaveAttribute("data-loop-duration", "8000")
-    expect(canvas).toHaveClass("v2-mobile-sidebar-wave-canvas")
-    expect(wave.querySelector("video")).toBeNull()
+    expect(screen.queryByTestId("v2-mobile-sidebar-wave")).toBeNull()
     expect(drawerQueries.getByRole("region", { name: "Chats" })).toBeVisible()
     expect(
       drawerQueries.queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
-    expect(
-      drawerQueries.getByRole("button", { name: "New chat" })
-    ).toBeVisible()
+    expect(drawerQueries.queryByRole("button", { name: "New chat" })).toBeNull()
     expect(
       drawerQueries.getByRole("button", { name: "Settings" })
     ).toBeVisible()

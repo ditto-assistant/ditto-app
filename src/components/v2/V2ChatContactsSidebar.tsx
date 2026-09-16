@@ -268,17 +268,24 @@ export default function V2ChatContactsSidebar(props: {
   createEffect(() => {
     setContactRows(
       reconcile(
-        anchoredOrder(prefs.sort()).filter(
-          (contact) =>
-            !isSearching() ||
-            contact.kind !== "ditto" ||
-            contact.conversations.some((chat) => chat.id !== null)
-        ),
+        anchoredOrder(prefs.sort())
+          .filter(
+            (contact) =>
+              !isSearching() ||
+              contact.kind !== "ditto" ||
+              contact.conversations.some((chat) => chat.id !== null)
+          )
+          .sort((a, b) => Number(a.kind === "app") - Number(b.kind === "app")),
         { key: "id" }
       )
     )
   })
   const contacts = () => contactRows
+  const directorySections = ["agents", "messaging"] as const
+  const contactsInSection = (section: "agents" | "messaging") =>
+    contacts().filter(
+      (contact) => (contact.kind === "app") === (section === "messaging")
+    )
   const agentThreadCounts = createMemo(
     () => new Map(displayAgents().map((agent) => [agent.id, agent.threadCount]))
   )
@@ -303,7 +310,7 @@ export default function V2ChatContactsSidebar(props: {
     if (isSearching()) return contact.subtitle
     // Main owns only its own chats now. Preserve #2777's no-partial-count
     // invariant without describing Main as a catch-all for other agents.
-    if (contact.kind === "ditto") return "Ditto agent"
+    if (contact.kind === "ditto") return ""
     if (contact.kind === "app") {
       const provider = (contact.provider ?? "")
         .trim()
@@ -322,7 +329,7 @@ export default function V2ChatContactsSidebar(props: {
       // sessions, which is that total without the endpoint thread.
       return countLabel(Math.max(0, total - 1), "session")
     }
-    return contact.kind === "agent" ? "Ditto agent" : contact.subtitle
+    return contact.kind === "agent" ? "" : contact.subtitle
   }
   /**
    * The size a group's default expansion is judged on. The rail pages recent
@@ -441,7 +448,11 @@ export default function V2ChatContactsSidebar(props: {
         const overId = rowIdAt(move.clientX, move.clientY)
         if (!overId) return
         const index = contacts().findIndex((row) => row.id === overId)
-        if (index !== -1) setDropIndex(index)
+        if (
+          index !== -1 &&
+          (contacts()[index].kind === "app") === (contact.kind === "app")
+        )
+          setDropIndex(index)
       })
     }
 
@@ -476,6 +487,7 @@ export default function V2ChatContactsSidebar(props: {
     const from = ids.indexOf(contact.id)
     const to = from + delta
     if (from === -1 || to < 0 || to >= ids.length) return
+    if ((contacts()[to].kind === "app") !== (contact.kind === "app")) return
     prefs.moveInManualOrder("root", ids, contact.id, to)
     setReorderStatus(`${contact.name}, position ${to + 1} of ${ids.length}`)
   }
@@ -650,15 +662,14 @@ export default function V2ChatContactsSidebar(props: {
         fallback={
           <nav class="v2-chat-contacts__directory" aria-label="Chat contacts">
             <div class="v2-chat-contacts__tools">
-              <div class="flex w-full min-w-0 flex-wrap items-center justify-between gap-1">
+              <div class="v2-chat-contacts__toolbar">
                 <div
-                  class="flex items-center gap-1"
+                  class="v2-chat-contacts__views"
                   role="group"
                   aria-label="Chat view"
                 >
                   <button
                     type="button"
-                    class="min-h-11 rounded-lg px-3 text-sm focus-visible:outline"
                     classList={{ "bg-muted": grouped() }}
                     aria-pressed={grouped()}
                     onClick={() => prefs.setOrganize("by-agent")}
@@ -667,7 +678,6 @@ export default function V2ChatContactsSidebar(props: {
                   </button>
                   <button
                     type="button"
-                    class="min-h-11 rounded-lg px-3 text-sm focus-visible:outline"
                     classList={{ "bg-muted": !grouped() }}
                     aria-pressed={!grouped()}
                     onClick={() => prefs.setOrganize("one-list")}
@@ -677,7 +687,7 @@ export default function V2ChatContactsSidebar(props: {
                 </div>
                 <button
                   type="button"
-                  class="flex min-h-11 shrink-0 items-center gap-1 rounded-lg px-2 text-sm focus-visible:outline"
+                  class="v2-chat-contacts__new-agent"
                   onClick={() => setNewAgentOpen(true)}
                 >
                   <V2Icon name="plus" size={16} />
@@ -767,176 +777,213 @@ export default function V2ChatContactsSidebar(props: {
               />
             </Show>
             <Show when={grouped()}>
-              <For each={contacts()}>
-                {(contact) => {
-                  const threads = () => threadsFor(contact)
-                  const isActive = () => isContactActive(contact)
-                  // Folder keys carry colons ("agent:main"), which are legal in
-                  // an HTML id but need escaping in a CSS selector — so keep the
-                  // id itself selector-safe.
-                  const listId = () =>
-                    `${instanceId}-v2-chat-agent-threads-${(
-                      contact.folderKey ?? contact.id
-                    ).replace(/[^a-zA-Z0-9_-]/g, "-")}`
-                  const open = () =>
-                    isGroupOpen(contact, groupSize(contact, threads().length))
-                  const row = (
-                    <button
-                      ref={(element) => rowRefs.set(contact.id, element)}
-                      type="button"
-                      class="v2-chat-contact-row"
-                      classList={{
-                        "is-active": isActive(),
-                        "is-streaming": isContactStreaming(contact),
-                        "is-dragging": dragId() === contact.id,
-                        "is-drop-target":
-                          dragId() !== null &&
-                          dragId() !== contact.id &&
-                          dropIndex() ===
-                            contacts().findIndex(
-                              (row) => row.id === contact.id
-                            ),
-                        "is-reorderable": prefs.sort() === "manual",
-                      }}
-                      aria-label={`Open ${contact.name} details`}
-                      aria-current={isActive() ? "page" : undefined}
-                      data-chat-contact-kind={contact.kind}
-                      data-chat-row-id={contact.id}
-                      onClick={() => {
-                        // A drag ends on pointerup; don't also open the contact.
-                        if (dragId() === contact.id) return
-                        openContact(contact)
-                      }}
-                      onPointerDown={(event) => beginDrag(contact, event)}
-                      onKeyDown={(event) => {
-                        // Manual mode only: elsewhere the order is derived and
-                        // nudging it would be a lie.
-                        if (prefs.sort() !== "manual" || !event.altKey) return
-                        if (event.key === "ArrowUp") {
-                          event.preventDefault()
-                          nudgeContact(contact, -1)
-                        } else if (event.key === "ArrowDown") {
-                          event.preventDefault()
-                          nudgeContact(contact, 1)
-                        }
-                      }}
+              <For each={directorySections}>
+                {(section) => (
+                  <Show when={contactsInSection(section).length > 0}>
+                    <section
+                      class="v2-chat-contacts__section"
+                      data-chat-directory-section={section}
+                      aria-label={
+                        section === "agents" ? "Agents" : "Messaging apps"
+                      }
                     >
-                      <ContactMark contact={contact} />
-                      <span class="v2-chat-contact-row__copy">
-                        <strong>{contact.name}</strong>
-                        <StreamingSubtitle
-                          streaming={isContactStreaming(contact)}
-                          text={subtitleFor(contact)}
-                        />
-                      </span>
-                      <V2Icon name="forward" />
-                    </button>
-                  )
-                  return (
-                    <Show when={threads().length > 0} fallback={row}>
-                      <div
-                        class="v2-chat-contact-group"
-                        data-chat-contact-kind={contact.kind}
-                      >
-                        <div class="v2-chat-contact-group__head">
-                          {/* The chevron toggles; the row still navigates. Same
+                      <h3 class="v2-chat-contacts__section-title">
+                        {section === "agents" ? "Agents" : "Messaging apps"}
+                      </h3>
+                      <For each={contactsInSection(section)}>
+                        {(contact) => {
+                          const threads = () => threadsFor(contact)
+                          const isActive = () => isContactActive(contact)
+                          // Folder keys carry colons ("agent:main"), which are legal in
+                          // an HTML id but need escaping in a CSS selector — so keep the
+                          // id itself selector-safe.
+                          const listId = () =>
+                            `${instanceId}-v2-chat-agent-threads-${(
+                              contact.folderKey ?? contact.id
+                            ).replace(/[^a-zA-Z0-9_-]/g, "-")}`
+                          const open = () =>
+                            isGroupOpen(
+                              contact,
+                              groupSize(contact, threads().length)
+                            )
+                          const row = (
+                            <button
+                              ref={(element) =>
+                                rowRefs.set(contact.id, element)
+                              }
+                              type="button"
+                              class="v2-chat-contact-row"
+                              classList={{
+                                "is-active": isActive(),
+                                "is-streaming": isContactStreaming(contact),
+                                "is-dragging": dragId() === contact.id,
+                                "is-drop-target":
+                                  dragId() !== null &&
+                                  dragId() !== contact.id &&
+                                  dropIndex() ===
+                                    contacts().findIndex(
+                                      (row) => row.id === contact.id
+                                    ),
+                                "is-reorderable": prefs.sort() === "manual",
+                              }}
+                              aria-label={`Open ${contact.name} details`}
+                              aria-current={isActive() ? "page" : undefined}
+                              data-chat-contact-kind={contact.kind}
+                              data-chat-row-id={contact.id}
+                              onClick={() => {
+                                // A drag ends on pointerup; don't also open the contact.
+                                if (dragId() === contact.id) return
+                                openContact(contact)
+                              }}
+                              onPointerDown={(event) =>
+                                beginDrag(contact, event)
+                              }
+                              onKeyDown={(event) => {
+                                // Manual mode only: elsewhere the order is derived and
+                                // nudging it would be a lie.
+                                if (prefs.sort() !== "manual" || !event.altKey)
+                                  return
+                                if (event.key === "ArrowUp") {
+                                  event.preventDefault()
+                                  nudgeContact(contact, -1)
+                                } else if (event.key === "ArrowDown") {
+                                  event.preventDefault()
+                                  nudgeContact(contact, 1)
+                                }
+                              }}
+                            >
+                              <ContactMark contact={contact} />
+                              <span class="v2-chat-contact-row__copy">
+                                <strong>{contact.name}</strong>
+                                <Show
+                                  when={
+                                    isContactStreaming(contact) ||
+                                    subtitleFor(contact)
+                                  }
+                                >
+                                  <StreamingSubtitle
+                                    streaming={isContactStreaming(contact)}
+                                    text={subtitleFor(contact)}
+                                  />
+                                </Show>
+                              </span>
+                              <V2Icon name="forward" />
+                            </button>
+                          )
+                          return (
+                            <Show when={threads().length > 0} fallback={row}>
+                              <div
+                                class="v2-chat-contact-group"
+                                data-chat-contact-kind={contact.kind}
+                              >
+                                <div class="v2-chat-contact-group__head">
+                                  {row}
+                                  {/* The chevron toggles; the row still navigates. Same
                             split as the V1 sidebar, and it keeps the row's
                             "Open <name> details" name unique. */}
-                          <button
-                            type="button"
-                            class="v2-chat-contact-group__toggle"
-                            classList={{ "is-open": open() }}
-                            aria-expanded={open()}
-                            aria-controls={listId()}
-                            aria-label={`${contact.name} chats`}
-                            onClick={() =>
-                              toggleGroup(
-                                contact,
-                                groupSize(contact, threads().length)
-                              )
-                            }
-                          >
-                            <V2Icon name="forward" />
-                            <Show when={!open()}>
-                              <span class="sr-only">{threads().length}</span>
-                            </Show>
-                          </button>
-                          {row}
-                        </div>
-                        <Show when={open()}>
-                          <div
-                            id={listId()}
-                            class="v2-chat-contact-group__threads"
-                          >
-                            {/* Aim the composer at this agent. No thread exists
+                                  <button
+                                    type="button"
+                                    class="v2-chat-contact-group__toggle"
+                                    classList={{ "is-open": open() }}
+                                    aria-expanded={open()}
+                                    aria-controls={listId()}
+                                    aria-label={`${contact.name} chats`}
+                                    onClick={() =>
+                                      toggleGroup(
+                                        contact,
+                                        groupSize(contact, threads().length)
+                                      )
+                                    }
+                                  >
+                                    <V2Icon name="forward" />
+                                    <Show when={!open()}>
+                                      <span class="sr-only">
+                                        {threads().length}
+                                      </span>
+                                    </Show>
+                                  </button>
+                                </div>
+                                <Show when={open()}>
+                                  <div
+                                    id={listId()}
+                                    class="v2-chat-contact-group__threads"
+                                  >
+                                    {/* Aim the composer at this agent. No thread exists
                             until the first message is sent — usePendingAgentThread
                             holds the target, and NewChat/SendMessage already
                             consume it. Retiring the legacy sidebar left
                             startNewAgentThread with no caller, which is why
                             every new chat landed on the Main agent. */}
-                            <Show when={contact.agentId}>
-                              {(agentId) => (
-                                <button
-                                  type="button"
-                                  class="v2-chat-contact-group__new"
-                                  aria-label={`New chat in ${contact.name}`}
-                                  onClick={(event) => {
-                                    event.stopPropagation()
-                                    surfaces.openNewChat({
-                                      agentId: agentId(),
-                                      agentName: contact.name,
-                                    })
-                                    props.onNavigate?.()
-                                  }}
-                                >
-                                  <V2Icon name="edit" />
-                                  <span>New chat</span>
-                                </button>
-                              )}
+                                    <Show when={contact.agentId}>
+                                      {(agentId) => (
+                                        <button
+                                          type="button"
+                                          class="v2-chat-contact-group__new"
+                                          aria-label={`New chat in ${contact.name}`}
+                                          onClick={(event) => {
+                                            event.stopPropagation()
+                                            surfaces.openNewChat({
+                                              agentId: agentId(),
+                                              agentName: contact.name,
+                                            })
+                                            props.onNavigate?.()
+                                          }}
+                                        >
+                                          <V2Icon name="edit" />
+                                          <span>New chat</span>
+                                        </button>
+                                      )}
+                                    </Show>
+                                    <Show
+                                      when={contact.agentId}
+                                      fallback={
+                                        <ConversationList
+                                          containerClass="v2-chat-contact-group__list"
+                                          conversations={threads()}
+                                          activeThreadId={activeThreadId()}
+                                          isStreaming={isConversationStreaming}
+                                          onOpen={openConversation}
+                                        />
+                                      }
+                                    >
+                                      <ScopedChatsPanel
+                                        compact
+                                        contact={contact}
+                                        activeThreadId={activeThreadId()}
+                                        isStreaming={isConversationStreaming}
+                                        onOpen={openConversation}
+                                        onNewScopedChat={startScopedChat}
+                                      />
+                                    </Show>
+                                    <button
+                                      type="button"
+                                      class="min-h-11 w-full px-3 text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline"
+                                      onClick={() => openContact(contact)}
+                                    >
+                                      View all chats
+                                    </button>
+                                  </div>
+                                </Show>
+                              </div>
                             </Show>
-                            <Show
-                              when={contact.agentId}
-                              fallback={
-                                <ConversationList
-                                  containerClass="v2-chat-contact-group__list"
-                                  conversations={threads()}
-                                  activeThreadId={activeThreadId()}
-                                  isStreaming={isConversationStreaming}
-                                  onOpen={openConversation}
-                                />
-                              }
-                            >
-                              <ScopedChatsPanel
-                                compact
-                                contact={contact}
-                                activeThreadId={activeThreadId()}
-                                isStreaming={isConversationStreaming}
-                                onOpen={openConversation}
-                                onNewScopedChat={startScopedChat}
-                              />
-                            </Show>
-                            <button
-                              type="button"
-                              class="min-h-11 w-full px-3 text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline"
-                              onClick={() => openContact(contact)}
-                            >
-                              View all chats
-                            </button>
-                          </div>
-                        </Show>
-                      </div>
-                    </Show>
-                  )
-                }}
+                          )
+                        }}
+                      </For>
+                      <Show when={section === "agents"}>
+                        <InfiniteListSentinel
+                          class="v2-chat-contacts__sentinel"
+                          hasMore={directory.hasNextPage}
+                          isFetching={directory.isFetching}
+                          isError={directory.isError}
+                          fetchNext={() => void directory.fetchNextPage()}
+                          label="agents"
+                          maxAutoPages={0}
+                        />
+                      </Show>
+                    </section>
+                  </Show>
+                )}
               </For>
-              <InfiniteListSentinel
-                class="v2-chat-contacts__sentinel"
-                hasMore={directory.hasNextPage}
-                isFetching={directory.isFetching}
-                isError={directory.isError}
-                fetchNext={() => void directory.fetchNextPage()}
-                label="agents"
-              />
             </Show>
             <Show when={isSearching() && !grouped()}>
               <InfiniteListSentinel

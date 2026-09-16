@@ -727,16 +727,25 @@ export async function runAgentChatPagination(page: Page) {
     "Directory eagerly loaded every archive agent"
   )
   const beforePaging = (await requests(page)).length
-  // A click scrolls this offscreen button into view. That scroll correctly
-  // arms InfiniteListSentinel, which can finish the next page and remove the
-  // exhausted button before Playwright dispatches its click. Drive the actual
-  // scroll path here; short-page separately asserts the explicit button.
+  // Paging is explicit: the directory puts its pager before Messaging apps
+  // so reaching those providers never eagerly enumerates the whole roster.
+  // Scroll the real long list, prove it did not auto-page, then click its pager.
   const scroller = root(page).locator(".v2-chat-contacts__directory")
   await scroller.hover()
   await page.mouse.wheel(
     0,
     await scroller.evaluate((element) => element.scrollHeight)
   )
+  await loadAgents.scrollIntoViewIfNeeded()
+  assert(
+    (await archiveAgents.count()) === initialArchives &&
+      !(await requests(page)).slice(beforePaging).some(({ path }) => {
+        const params = new URL(path, "http://simulator.local").searchParams
+        return params.get("view") === "agents" && !!params.get("agentCursor")
+      }),
+    "Scrolling to Messaging apps eagerly paged the agent directory"
+  )
+  await loadAgents.click()
   await root(page)
     .getByRole("button", { name: "Open Archive assistant 01 details" })
     .waitFor({ state: "visible" })
@@ -750,7 +759,7 @@ export async function runAgentChatPagination(page: Page) {
       const params = new URL(path, "http://simulator.local").searchParams
       return params.get("view") === "agents" && !!params.get("agentCursor")
     }),
-    "Scrolling did not request the next directory cursor"
+    "Explicit paging did not request the next directory cursor"
   )
   await root(page)
     .getByRole("button", { name: "Open Ops agent details" })
@@ -773,7 +782,7 @@ export async function runAgentChatPagination(page: Page) {
   )
   return {
     directorySecondPage: true,
-    scrollPagedDirectory: true,
+    explicitPagedDirectory: true,
     archiveAgents: archiveNames.length,
     opsChats: names.length,
     exactSearchResult: true,
@@ -824,19 +833,10 @@ export async function runAgentChatShortPage(page: Page) {
           "agentCursor"
         ) === cursor
     )
-  if (pageSize !== 2) {
-    // Auto-fill is also a valid way to reach page two. Prove it continued from
-    // the injected two-agent cursor, rather than accepting an unmocked page.
-    assert(
-      pageSize > 2 && (await advancedFromShortPage()),
-      `Short page was neither visible nor paged: ${pageSize} agents`
-    )
-    return {
-      firstPageAgents: 2,
-      noScrollRequired: true,
-      secondPageReached: "automatic",
-    }
-  }
+  assert(
+    pageSize === 2 && !(await advancedFromShortPage()),
+    `Short directory page advanced without an explicit click: ${pageSize} agents`
+  )
   const geometry = await root(page)
     .locator(".v2-chat-contacts__directory")
     .evaluate((node) => ({
