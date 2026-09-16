@@ -6985,6 +6985,15 @@ button.v2-search-result {
   overscroll-behavior: contain;
 }
 
+.v2-file-filter-agent-group-label {
+  padding: 10px 12px 4px;
+  color: var(--v2-text-tertiary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .v2-file-filter-agent-option,
 .v2-file-filter-source-list button,
 .v2-file-filter-sort-list button {
