@@ -114,14 +114,22 @@ export default function UpgradeHandleSection() {
   })
   // Keep-mode suggestion for the COMPANY handle: firstname + "-co", slugified to
   // the lowercase [a-z0-9-] form the backend expects, and never equal to the
-  // user's own handle (which the backend rejects in keep mode).
+  // user's own handle (which the backend rejects in keep mode). Capped at 32 —
+  // the backend 422s a slugified companyHandle longer than 32, so the prefill
+  // must always be submittable as-is (mirrors strutils.SlugifyMax server-side).
   const suggestedCompanyHandle = createMemo(() => {
     const first = (profile()?.firstName || "")
       .toLowerCase()
       .replace(/[^a-z0-9]/g, "")
     const base = oldHandle().toLowerCase()
-    const candidate = first ? `${first}-${base}-co` : `${base}-co`
-    return candidate === base ? `${base}-company` : candidate
+    const build = (suffix: string) => {
+      const full = first ? `${first}-${base}${suffix}` : `${base}${suffix}`
+      if (full.length <= 32) return full
+      // Reserve room for the suffix, trim any dash the cut leaves behind.
+      return full.slice(0, 32 - suffix.length).replace(/-+$/, "") + suffix
+    }
+    let candidate = build("-co")
+    return candidate === base ? build("-company") : candidate
   })
 
   const [open, setOpen] = createSignal(false)

@@ -308,4 +308,40 @@ describe("UpgradeHandleSection handle mode", () => {
     )
     expect(state.upgradeMutate).not.toHaveBeenCalled()
   })
+
+  it("caps the keep-mode suggestion at 32 chars so the prefill stays submittable", async () => {
+    // A 9+ char first name with a 20-char handle overflows the backend's
+    // 32-char companyHandle limit (alexandra + 20 + "-co" = 33). The prefill
+    // the user sees must be accepted as-is, not 422 on first click.
+    const longProfile = {
+      ...profile,
+      username: "a-very-long-handle-name-xxxxxx",
+      handle: "a-very-long-handle-name-xxxxxx",
+      firstName: "Alexandra",
+    }
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    state.fetch.mockImplementation((url) => {
+      if (url === "/api/v2/users/upgrade-user")
+        return Promise.resolve(longProfile)
+      if (url === "/api/v5/companies") return Promise.resolve(emptyCompanies)
+      return Promise.reject(new Error(`Unexpected request ${url}`))
+    })
+    renderSection(client)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Convert to company" })
+    )
+    const companyInput = await screen.findByRole("textbox", {
+      name: "New company handle",
+    })
+    const value = (companyInput as HTMLInputElement).value
+    expect(value.length).toBeLessThanOrEqual(32)
+    expect(value.endsWith("-co")).toBe(true)
+    // Still distinct from the user's own handle (the backend rejects it).
+    expect(value).not.toBe("a-very-long-handle-name-xxxxxx")
+  })
 })
