@@ -238,6 +238,13 @@ export default function V2ChatContactsSidebar(props: {
    */
   const subtitleFor = (contact: V2ChatContact): string => {
     if (isSearching()) return contact.subtitle
+    // Main Ditto folds every loaded, non-provider chat into one identity. Its
+    // derived count is therefore the size of the pages downloaded so far, not
+    // an account total: on a real 411-chat account it said 8 on page one and
+    // climbed to 23 only after all nine pages were fetched. Do not present a
+    // moving partial count as authoritative. This also matches the phone's
+    // Main Ditto row in V2ThreadList.
+    if (contact.kind === "ditto") return "All conversations"
     if (contact.kind === "app") {
       const provider = (contact.provider ?? "")
         .trim()
