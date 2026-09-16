@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import type { ChatAgent } from "@/api/chatAgents"
 import {
   loadV2ProjectEntrypoint,
   v2ArtifactMatchesCategory,
   v2ArtifactMatchesSource,
+  v2BuildAgentFilterOptions,
+  v2IsLegacyAppArtifact,
   type V2ProjectSummary,
   v2SortArtifacts,
   v2SortProjects,
@@ -228,5 +231,153 @@ describe("V2 Files shared state", () => {
       compact: true,
       kg: "app_workspace_user",
     })
+  })
+})
+
+describe("v2IsLegacyAppArtifact", () => {
+  it("recognizes standalone HTML files in the legacy apps folder", () => {
+    expect(
+      v2IsLegacyAppArtifact(
+        artifact({
+          path: "apps/freelancer-tax-calc.html",
+          fileType: "html",
+          contentType: "text/html",
+        })
+      )
+    ).toBe(true)
+    expect(
+      v2IsLegacyAppArtifact(
+        artifact({
+          path: "apps/readme.md",
+          fileType: "markdown",
+          contentType: "text/markdown",
+        })
+      )
+    ).toBe(false)
+    expect(
+      v2IsLegacyAppArtifact(
+        artifact({
+          path: "apps/current/index.html",
+          fileType: "html",
+          contentType: "text/html",
+          metadata: { projectDir: "current" },
+        })
+      )
+    ).toBe(false)
+  })
+})
+
+const chatAgent = (overrides: Partial<ChatAgent> = {}): ChatAgent =>
+  ({
+    id: "agent-1",
+    kind: "chat",
+    name: "Agent one",
+    mainThreadId: "",
+    kgId: "",
+    status: "active",
+    pinned: false,
+    threadCount: 1,
+    lastActivityAt: null,
+    metadata: {},
+    connections: [],
+    ...overrides,
+  }) as ChatAgent
+
+describe("v2BuildAgentFilterOptions", () => {
+  it("lists an agent the server knows even when it owns no loaded file", () => {
+    const options = v2BuildAgentFilterOptions({
+      agents: [
+        chatAgent({
+          id: "external:slack-1",
+          kind: "connector",
+          name: "Slack",
+          metadata: { provider: "slack" },
+        }),
+      ],
+      // Page one is all main's — which is exactly why deriving the rows from
+      // it hid every chat app.
+      artifactAgentIds: ["main", "main"],
+    })
+
+    expect(options.map((option) => option.label)).toEqual([
+      "Main Agent",
+      "Slack",
+    ])
+  })
+
+  it("folds a chat app's per-thread agents into one selectable row", () => {
+    const options = v2BuildAgentFilterOptions({
+      agents: [
+        chatAgent({
+          id: "external:telegram-1",
+          kind: "connector",
+          name: "Telegram",
+          metadata: { provider: "telegram" },
+        }),
+        chatAgent({
+          id: "external:telegram-2",
+          kind: "connector",
+          name: "Telegram",
+          metadata: { provider: "telegram" },
+        }),
+      ],
+    })
+
+    const telegram = options.find((option) => option.label === "Telegram")
+    expect(telegram?.agentIds).toEqual([
+      "external:telegram-1",
+      "external:telegram-2",
+    ])
+  })
+
+  it("keeps differently named clients apart despite a shared provider", () => {
+    // Everything that is not a recognised chat app reports provider "ditto",
+    // so folding on the provider merged cursor, mcp and ditto-code into one.
+    const options = v2BuildAgentFilterOptions({
+      agents: ["cursor", "mcp", "ditto-code"].map((name) =>
+        chatAgent({
+          id: `external:${name}`,
+          kind: "connector",
+          name,
+          metadata: { provider: "ditto" },
+        })
+      ),
+    })
+
+    expect(options.map((option) => option.label)).toEqual([
+      "Main Agent",
+      "cursor",
+      "ditto-code",
+      "mcp",
+    ])
+  })
+
+  it("keeps a row for an agent that owns files but has left the roster", () => {
+    const options = v2BuildAgentFilterOptions({
+      agents: [],
+      artifactAgentIds: ["retired-agent"],
+      sessionTitles: new Map([["retired-agent", "Launch"]]),
+    })
+
+    expect(options.map((option) => option.id)).toEqual([
+      "main",
+      "retired-agent",
+    ])
+    expect(options[1].label).toBe("Launch")
+  })
+
+  it("skips archived and deleted agents", () => {
+    const options = v2BuildAgentFilterOptions({
+      agents: [
+        chatAgent({ id: "gone", name: "Gone", status: "deleted" }),
+        chatAgent({ id: "old", name: "Old", status: "archived" }),
+        chatAgent({ id: "here", name: "Here" }),
+      ],
+    })
+
+    expect(options.map((option) => option.label)).toEqual([
+      "Main Agent",
+      "Here",
+    ])
   })
 })

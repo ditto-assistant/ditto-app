@@ -8,6 +8,7 @@ import {
   Switch,
 } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import {
   formatV2FileSize,
@@ -19,7 +20,6 @@ import {
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import type { V2FileCategory } from "@/components/v2/v2FilesState"
 import V2FileRowMenu from "@/components/v2/V2FileRowMenu"
-import { useThreads } from "@/hooks/useThreads"
 import { msg, useT } from "@/i18n"
 import {
   artifactExtension,
@@ -403,7 +403,6 @@ function emptyDescription(category: V2FileCategory): string {
 export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
   const t = useT()
   const directory = useV2FilesDirectory()
-  const { sessions } = useThreads()
   const isSidebar = () => props.variant === "sidebar"
   const artifacts = () =>
     props.limit == null
@@ -422,13 +421,6 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
 
   // Prod badges each folder with the agent(s) whose files it holds: one agent
   // by name, two named and joined, three or more counted.
-  const agentNames = createMemo(() => {
-    const names = new Map<string, string>()
-    for (const session of sessions()) {
-      if (session.title) names.set(session.id, session.title)
-    }
-    return names
-  })
   const agentLabel = (agentIds: string[], more = false): string => {
     if (agentIds.length === 0) return "Main Agent"
     // `agentIds` is accumulated from the rows loaded so far, exactly like
@@ -438,9 +430,10 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
     // floor-marking only half of "5 agents · 50+ files".
     if (more) return `${agentIds.length}+ agents`
     if (agentIds.length > 2) return `${agentIds.length} agents`
-    const names = agentIds.map(
-      (agentId) => agentNames().get(agentId) ?? "Main Agent"
-    )
+    // Named from the agent roster, not from the loaded thread list: a badge
+    // that fell back to "Main Agent" whenever a thread title was missing
+    // labelled every connector folder as the user's own main agent.
+    const names = agentIds.map((agentId) => directory.agentDisplayName(agentId))
     return names.length === 1 ? names[0] : `${names[0]} and ${names[1]}`
   }
   const showFolders = () =>
@@ -560,6 +553,19 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
             Loading {directory.categoryLabel().toLowerCase()}…
           </div>
         </Match>
+        {/*
+          A filter still walking the feed has not finished looking, so it has
+          not yet earned the right to say "no files from Telegram".
+        */}
+        <Match when={directory.filterDraining() && directory.categoryEmpty()}>
+          <div class={stateClass()} role="status">
+            Searching {directory.categoryLabel().toLowerCase()} from{" "}
+            {directory.agentFilter() !== null
+              ? directory.agentFilterLabel()
+              : directory.sourceFilterLabel()}
+            …
+          </div>
+        </Match>
         <Match when={directory.categoryError() && directory.categoryEmpty()}>
           <div class={`${stateClass()} is-error`}>
             {directory.categoryLabel()} could not be loaded.
@@ -615,7 +621,10 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
           </Show>
         </Match>
         <Match
-          when={directory.category() === "projects" && projects().length > 0}
+          when={
+            directory.category() === "projects" &&
+            (projects().length > 0 || artifacts().length > 0)
+          }
         >
           <For each={projects()}>
             {(project) => (
@@ -632,6 +641,7 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
               />
             )}
           </For>
+          {fileRows(artifacts())}
         </Match>
         <Match
           when={directory.category() !== "projects" && artifacts().length > 0}
@@ -643,23 +653,21 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
         </Match>
       </Switch>
       {/*
-        Explicit paging. The feed is keyset-paginated, so without this only the
-        first page is ever reachable — an account with more files than one page
-        would silently lose the rest.
+        The feed is keyset-paginated, so without this only the first page is
+        ever reachable. The sentinel pages as the list is scrolled (and stays a
+        real, focusable button for keyboard users and for lists too short to
+        scroll), which is what a file browser with more than 100 files needs —
+        a single footer button meant the rest of the corpus was one click deep,
+        forever.
       */}
-      <Show
-        when={directory.category() !== "projects" && directory.hasMoreFiles()}
-      >
-        <button
-          type="button"
-          class="v2-file-load-more"
-          disabled={directory.loadingMoreFiles()}
-          onClick={() => directory.loadMoreFiles()}
-        >
-          {directory.loadingMoreFiles()
-            ? t(msg("Loading…"))
-            : t(msg("Load more files"))}
-        </button>
+      <Show when={directory.hasMoreFiles()}>
+        <InfiniteListSentinel
+          class="v2-file-load-more-sentinel"
+          hasMore={directory.hasMoreFiles}
+          isFetching={directory.loadingMoreFiles}
+          fetchNext={directory.loadMoreFiles}
+          label={t(msg("files"))}
+        />
       </Show>
       <Show when={directory.projectError()}>
         <div class={`${stateClass()} is-error`} role="alert">

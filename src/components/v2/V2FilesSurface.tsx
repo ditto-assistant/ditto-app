@@ -100,7 +100,7 @@ export default function V2FilesSurface() {
                 activeCategory={directory.category()}
                 itemCount={
                   directory.category() === "projects"
-                    ? directory.projects().length
+                    ? directory.projects().length + directory.artifacts().length
                     : directory.artifacts().length
                 }
                 pending={directory.categoryPending()}
@@ -428,7 +428,7 @@ export function V2FilesSidebarDirectory() {
       if (directory.categoryPending()) return t(msg("Loading…"))
       const count =
         folder.id === "projects"
-          ? directory.projects().length
+          ? directory.projects().length + directory.artifacts().length
           : directory.artifacts().length
       return count === 1
         ? t(msg("1 item"))
