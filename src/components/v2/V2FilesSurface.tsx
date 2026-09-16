@@ -493,7 +493,7 @@ export function V2FilesSidebarDirectory() {
       requestAgentTasks()
       return
     }
-    if (mainSurface() !== "files") requestFiles()
+    requestFiles({ view: "list", navigation: "browse", workspaceId: null })
     if (id === "memories") {
       directory.showList()
       setFilesMemoryView("list")

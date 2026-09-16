@@ -12,6 +12,10 @@ import {
   v2FilePreviewRequest,
 } from "@/lib/v2FilePreview"
 import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
+import {
+  clearRequestedFilesNavigation,
+  requestFiles,
+} from "@/hooks/useHomeScreen"
 import V2FileDirectoryList, { v2ArtifactIcon } from "./V2FileDirectoryList"
 import type { V2ProjectSummary } from "./v2FilesState"
 
@@ -131,7 +135,8 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({ openFiles: mocks.openFiles }),
 }))
 
-vi.mock("@/hooks/useHomeScreen", () => ({
+vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useHomeScreen")>()),
   mainSurface: () => mocks.scope().surface,
 }))
 
@@ -250,6 +255,8 @@ function DirectoryHarness() {
   return (
     <div>
       <span data-testid="view">{directory.view()}</span>
+      <span data-testid="category">{directory.category()}</span>
+      <span data-testid="query">{directory.query()}</span>
       <span data-testid="preview-target">
         {directory.previewTarget()
           ? `${directory.previewTarget()?.artifactId}/${directory.previewTarget()?.agentId}`
@@ -363,6 +370,29 @@ function DirectoryHarness() {
 }
 
 describe("V2FilesDirectory", () => {
+  it("opens a task's Projects directory instead of retaining an old file preview", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Open artifact" }))
+    expect(screen.getByTestId("view")).toHaveTextContent("editor")
+    requestFiles({ view: "projects", workspaceId: "agent-9" })
+    expect(screen.getByTestId("view")).toHaveTextContent("list")
+    expect(screen.getByTestId("category")).toHaveTextContent("projects")
+    expect(screen.getByTestId("preview-target")).toHaveTextContent("none")
+    expect(screen.getByTestId("agent-filter-label")).toHaveTextContent(
+      "Research Agent"
+    )
+
+    requestFiles({ view: "list", navigation: "browse", workspaceId: null })
+    expect(screen.getByTestId("agent-filter-label")).toHaveTextContent(
+      "All agents"
+    )
+    expect(screen.getByTestId("view")).toHaveTextContent("list")
+    clearRequestedFilesNavigation()
+  })
   it("maps visible document types into the Hugeicons file family", () => {
     expect(v2ArtifactIcon(artifact, "docs")).toBe("file-md")
     expect(
