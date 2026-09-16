@@ -43,25 +43,17 @@ import { isDevSettingsTabVisible } from "@/lib/apiBase"
 // Presentational grouping for the settings nav. Purely cosmetic — it does NOT
 // change tab ids/routes, so deep links keep working. Consumers that want a flat
 // list (Settings.tsx, QuickSearch) ignore `section` entirely.
-export type SettingsSection =
-  | "Personalization"
-  | "Account"
-  | "Connections"
-  | "Notifications"
-  | "Privacy & Data"
-  | "Plans & Usage"
-  | "Advanced"
-
-// Section render order for the grouped sidebar nav.
-export const SETTINGS_SECTION_ORDER: SettingsSection[] = [
-  "Personalization",
+export const SETTINGS_SECTION_ORDER = [
   "Account",
+  "Preferences",
+  "Agents & AI",
   "Connections",
-  "Notifications",
-  "Privacy & Data",
-  "Plans & Usage",
-  "Advanced",
-]
+  "Data & Privacy",
+  "Developer tools",
+  "Help & About",
+] as const
+
+export type SettingsSection = (typeof SETTINGS_SECTION_ORDER)[number]
 
 export interface SettingsNavItem {
   id: SettingsSurfaceTab
@@ -104,7 +96,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Personalization"),
     pageTitle: msg("Personalization"),
     icon: <InterfaceSettings size={16} />,
-    section: "Personalization",
+    section: "Preferences",
     aliases: [
       "preferences",
       "personalize",
@@ -128,7 +120,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Keyboard"),
     pageTitle: msg("Keyboard Shortcuts"),
     icon: <Keyboard size={16} />,
-    section: "Advanced",
+    section: "Preferences",
     aliases: [
       "shortcuts",
       "hotkeys",
@@ -142,7 +134,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "notifications",
     label: msg("Notifications"),
     icon: <Bell size={16} />,
-    section: "Notifications",
+    section: "Preferences",
     aliases: [
       "notification",
       "alerts",
@@ -179,7 +171,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "usage",
     label: msg("Usage"),
     icon: <UsageSettings size={16} />,
-    section: "Plans & Usage",
+    section: "Account",
     aliases: [
       "credits",
       "tokens",
@@ -195,7 +187,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "feedback",
     label: msg("Feedback"),
     icon: <Megaphone size={16} />,
-    section: "Account",
+    section: "Help & About",
     aliases: [
       "feedback",
       "bug report",
@@ -237,14 +229,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "agents",
     label: msg("Agents"),
     icon: <AgentsSettings size={16} />,
-    section: "Account",
+    section: "Agents & AI",
     aliases: ["bots", "assistants"],
   },
   {
     id: "workflows",
     label: msg("Workflows"),
     icon: <CalendarClock size={16} />,
-    section: "Advanced",
+    section: "Agents & AI",
     // Merged from the retired Automations + Recipes tabs; keep every old alias so
     // Quick Search never regresses.
     aliases: [
@@ -268,7 +260,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Code Mode"),
     pageTitle: msg("Code Mode"),
     icon: <Code2 size={16} />,
-    section: "Advanced",
+    section: "Developer tools",
     aliases: [
       "script",
       "scripting",
@@ -291,7 +283,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "archived",
     label: msg("Archived"),
     icon: <ArchivedSettings size={16} />,
-    section: "Account",
+    section: "Data & Privacy",
     aliases: ["archive", "history", "old", "stored"],
   },
   {
@@ -306,14 +298,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "models",
     label: msg("Models"),
     icon: <Models size={16} />,
-    section: "Personalization",
+    section: "Agents & AI",
     aliases: ["ai", "llm", "claude", "openai", "gpt", "gemini"],
   },
   {
     id: "voice",
     label: msg("Voice"),
     icon: <VoiceSettings size={16} />,
-    section: "Personalization",
+    section: "Preferences",
     aliases: [
       "audio",
       "speech",
@@ -394,7 +386,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Router"),
     pageTitle: msg("Router"),
     icon: <Server size={16} />,
-    section: "Connections",
+    section: "Agents & AI",
     aliases: [
       "router",
       "ditto router",
@@ -411,14 +403,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("App development"),
     pageTitle: msg("Developer"),
     icon: <DeveloperSettings size={16} />,
-    section: "Connections",
+    section: "Developer tools",
     aliases: ["api keys", "apps", "publish", "developer"],
   },
   {
     id: "import",
     label: msg("Import"),
     icon: <ImportSettings size={16} />,
-    section: "Privacy & Data",
+    section: "Data & Privacy",
     aliases: ["upload"],
   },
   {
@@ -426,7 +418,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Export & Backup"),
     pageTitle: msg("Passport"),
     icon: <ExportBackupSettings size={16} />,
-    section: "Privacy & Data",
+    section: "Data & Privacy",
     aliases: ["passport", "export", "backup"],
   },
   ...(isDevSettingsTabVisible()
@@ -435,7 +427,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
           id: "dev" as const,
           label: msg("Dev"),
           icon: <DevSettings size={16} />,
-          section: "Advanced" as const,
+          section: "Developer tools" as const,
           aliases: ["development", "debug", "api base", "staging"],
         },
       ]
@@ -445,14 +437,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("About"),
     pageTitle: msg("About Ditto"),
     icon: <Info size={16} />,
-    section: "Advanced",
+    section: "Help & About",
     aliases: ["version", "info", "credits", "build"],
   },
   {
     id: "danger",
     label: msg("Danger Zone"),
     icon: <DangerZoneSettings size={16} />,
-    section: "Advanced",
+    section: "Data & Privacy",
     customClass: "danger",
     aliases: ["delete account"],
   },
@@ -488,20 +480,20 @@ export const visibleSettingsNavItems = (
  */
 export const settingsSectionLabel = (section: SettingsSection): string => {
   switch (section) {
-    case "Personalization":
-      return msg("Personalization")
     case "Account":
       return msg("Account")
+    case "Preferences":
+      return msg("Preferences")
+    case "Agents & AI":
+      return msg("Agents & AI")
     case "Connections":
       return msg("Connections")
-    case "Notifications":
-      return msg("Notifications")
-    case "Privacy & Data":
-      return msg("Privacy & Data")
-    case "Plans & Usage":
-      return msg("Plans & Usage")
-    case "Advanced":
-      return msg("Advanced")
+    case "Data & Privacy":
+      return msg("Data & Privacy")
+    case "Developer tools":
+      return msg("Developer tools")
+    case "Help & About":
+      return msg("Help & About")
   }
 }
 

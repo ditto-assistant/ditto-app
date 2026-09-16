@@ -3598,9 +3598,9 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
     {
       id: "preferences",
       label: "Personalization",
-      section: "Personalization",
+      section: "Preferences",
     },
-    { id: "models", label: "Models", section: "Personalization" },
+    { id: "models", label: "Models", section: "Agents & AI" },
   ] as const) {
     await openMobileSettingsLayoutTab(page, tab)
     await page.waitForTimeout(700)
@@ -3647,12 +3647,12 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
 type MobileSettingsTab = {
   id: "apps" | "companies" | "models" | "preferences"
   label: "Apps" | "Companies" | "Models" | "Personalization"
-  section: "Account" | "Connections" | "Personalization"
+  section: "Account" | "Connections" | "Preferences" | "Agents & AI"
 }
 
 const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
   { id: "companies", label: "Companies", section: "Account" },
-  { id: "models", label: "Models", section: "Personalization" },
+  { id: "models", label: "Models", section: "Agents & AI" },
   { id: "apps", label: "Apps", section: "Connections" },
 ]
 

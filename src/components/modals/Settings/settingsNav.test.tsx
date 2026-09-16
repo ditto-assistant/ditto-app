@@ -106,16 +106,9 @@ describe("visibleSettingsNavItems", () => {
 describe("settingsNavItems", () => {
   it("uses the seven-section information architecture without dropping a tab", () => {
     const expected: Record<SettingsSection, string[]> = {
-      Personalization: ["preferences", "models", "voice"],
-      Account: [
-        "general",
-        "friends",
-        "groups",
-        "feedback",
-        "agents",
-        "companies",
-        "archived",
-      ],
+      Account: ["general", "friends", "usage", "companies"],
+      Preferences: ["preferences", "keyboard", "notifications", "voice"],
+      "Agents & AI": ["groups", "agents", "workflows", "models", "endpoints"],
       Connections: [
         "apps",
         "ditto-code",
@@ -123,20 +116,10 @@ describe("settingsNavItems", () => {
         "teleport",
         "mcp",
         "secrets",
-        "endpoints",
-        "developer",
       ],
-      Notifications: ["notifications"],
-      "Privacy & Data": ["import", "passport"],
-      "Plans & Usage": ["usage"],
-      Advanced: [
-        "keyboard",
-        "workflows",
-        "code-mode",
-        "dev",
-        "about",
-        "danger",
-      ],
+      "Data & Privacy": ["archived", "import", "passport", "danger"],
+      "Developer tools": ["code-mode", "developer", "dev"],
+      "Help & About": ["feedback", "about"],
     }
     const items = settingsNavItems()
     const actual = Object.fromEntries(
@@ -147,13 +130,13 @@ describe("settingsNavItems", () => {
     )
 
     expect(SETTINGS_SECTION_ORDER).toEqual([
-      "Personalization",
       "Account",
+      "Preferences",
+      "Agents & AI",
       "Connections",
-      "Notifications",
-      "Privacy & Data",
-      "Plans & Usage",
-      "Advanced",
+      "Data & Privacy",
+      "Developer tools",
+      "Help & About",
     ])
     expect(actual).toEqual(expected)
     expect(items.map((item) => item.id)).toHaveLength(28)
@@ -217,10 +200,10 @@ describe("settingsNavItems", () => {
     expect(ids).toContain("dev")
   })
 
-  it("keeps keyboard shortcuts in Advanced", () => {
+  it("keeps keyboard shortcuts with Preferences", () => {
     expect(
       settingsNavItems().find((item) => item.id === "keyboard")?.section
-    ).toBe("Advanced")
+    ).toBe("Preferences")
   })
 
   it("uses the supplied Voice Settings glyph only for the Voice destination", () => {
@@ -419,7 +402,7 @@ describe("settingsNavItems", () => {
     const developerIcon = container.querySelector(
       '[data-v2-icon="developer-settings"]'
     )
-    expect(developerItem?.section).toBe("Connections")
+    expect(developerItem?.section).toBe("Developer tools")
     expect(developerIcon).toHaveAttribute("data-v2-icon-source", "provided")
     expect(developerIcon).toHaveAttribute(
       "data-v2-provided-icon",
@@ -429,7 +412,7 @@ describe("settingsNavItems", () => {
     expect(developerIcon?.querySelectorAll("path")).toHaveLength(4)
 
     const devIcon = container.querySelector('[data-v2-icon="dev-settings"]')
-    expect(devItem?.section).toBe("Advanced")
+    expect(devItem?.section).toBe("Developer tools")
     expect(devIcon).toHaveAttribute("data-v2-icon-source", "provided")
     expect(devIcon).toHaveAttribute(
       "data-v2-provided-icon",
@@ -446,7 +429,7 @@ describe("settingsNavItems", () => {
     const icon = container.querySelector(
       '[data-v2-icon="danger-zone-settings"]'
     )
-    expect(dangerItem?.section).toBe("Advanced")
+    expect(dangerItem?.section).toBe("Data & Privacy")
     expect(icon).toHaveAttribute("data-v2-icon-source", "provided")
     expect(icon).toHaveAttribute(
       "data-v2-provided-icon",
