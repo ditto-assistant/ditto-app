@@ -78,9 +78,12 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
   assert.match(stabilityRunner, /export VITE_SIMULATOR=true/)
 })
 
-test("CI runners reject focused harness filters and retain full evidence", () => {
+test("CI scroll runner runs every viewport concurrently and retains full evidence", () => {
   assert.match(scrollRunner, /Simulator scroll filters are local-only/)
+  assert.match(scrollRunner, /SCROLL_VIEWPORTS=\(mobile tablet desktop\)/)
+  assert.match(scrollRunner, /SCROLL_HARNESS_VIEWPORTS="\$viewport"/)
   assert.match(scrollRunner, /simulator-scroll-report\.txt/)
+  assert.match(scrollRunner, /simulator-scroll-\$\{viewport\}-report\.txt/)
   assert.match(stabilityRunner, /STABILITY_HARNESS_SCENARIOS is local-only/)
   assert.match(stabilityRunner, /simulator-stability-report\.txt/)
 })
