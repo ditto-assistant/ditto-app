@@ -855,7 +855,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
 
     try {
-      // Start audio capture first to request mic permissions
+      // The explicit offline demo uses fixture input; real sessions request the mic.
       let captureMode: "client_vad" | "continuous"
       try {
         captureMode =

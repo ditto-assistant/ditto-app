@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
-  VirtualClock,
   type SimSocket,
   type StreamContext,
+  VirtualClock,
 } from "@omniaura/scenario-sim"
 import { LIVE_MODE_DEMO, liveModeStreams } from "./liveMode"
 

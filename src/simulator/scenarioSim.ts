@@ -1,13 +1,13 @@
-import { LIVE_MODE_WS_PATH, liveModeStreams } from "./scenarios/liveMode"
 /**
- * In-page scenario simulator for simulator builds. Only the agent-chat
- * WebSocket path is intercepted; every REST route keeps flowing through the
+ * In-page scenario simulator for simulator builds. The agent-chat and opt-in
+ * Live Mode demo WebSocket paths are intercepted; every REST route keeps flowing through the
  * existing mockFetch/mockFetchDittoAPI aliases, so nothing already covered
  * changes behaviour. Opt the real socket client in with `?simWs=1` (or
  * `localStorage["ditto-simulator-real-ws"] = "1"`); the stub client stays the
  * default so existing harness scenarios are unaffected.
  */
 
+import { LIVE_MODE_WS_PATH, liveModeStreams } from "./scenarios/liveMode"
 import { installBrowserSimulator } from "@omniaura/scenario-sim/browser"
 import { defineScenario, type ScenarioDefinition } from "@omniaura/scenario-sim"
 import {
