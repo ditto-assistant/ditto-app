@@ -79,56 +79,6 @@ jobs:
           DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
         run: bun scripts/manage-preview-backend.ts deploy
 
-      # Temporary PR #2642-only test grant. Remove after the Android delivery
-      # path is verified; this writes only to the isolated PR preview database.
-      - name: Enable Android notification test recipient
-        if: github.event.pull_request.number == 2642 && steps.backend_alias.outputs.kind == 'branch'
-        shell: bash
-        env:
-          DITTOBOX_SSH_KEY: ${{ secrets.DITTOBOX_SSH_KEY }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          set -euo pipefail
-          key="$RUNNER_TEMP/native-push-test-key"
-          trap 'rm -f "$key"' EXIT
-          install -m 600 /dev/null "$key"
-          printf '%s\n' "$DITTOBOX_SSH_KEY" > "$key"
-          ssh_args=(
-            -i "$key"
-            -o IdentitiesOnly=yes
-            -o BatchMode=yes
-            -o StrictHostKeyChecking=yes
-            -o UserKnownHostsFile=scripts/preview-known-hosts
-            deploy@88.99.56.60
-          )
-          manifest="$(
-            printf '{"action":"status","pr":%s}\n' "$PR_NUMBER" |
-              ssh "${ssh_args[@]}" \
-                'sudo -n /usr/bin/python3 /opt/ditto/preview/previewctl.py'
-          )"
-          database="$(jq -r '.database // ""' <<< "$manifest")"
-          if [[ ! "$database" =~ ^ditto_preview_pr_${PR_NUMBER}_[a-z0-9]+$ ]]; then
-            echo 'Could not resolve the isolated PR 2642 database' >&2
-            exit 1
-          fi
-          ssh "${ssh_args[@]}" sudo -n -u postgres /usr/bin/psql \
-            --dbname "$database" --no-psqlrc --quiet --set ON_ERROR_STOP=1 <<'SQL'
-          INSERT INTO feature_flag_overrides (
-            flag_key, subject_type, subject_id, state, updated_by
-          ) VALUES (
-            'native_notifications_android',
-            'email',
-            'nicktakashi314159@gmail.com',
-            TRUE,
-            'pr-2642-android-push-test'
-          )
-          ON CONFLICT (flag_key, subject_type, subject_id)
-          DO UPDATE SET
-            state = EXCLUDED.state,
-            updated_at = now(),
-            updated_by = EXCLUDED.updated_by;
-          SQL
-
       - name: Mint read-only token for unified preview sources
         if: steps.backend_alias.outputs.kind == 'branch'
         id: preview_sources_token
@@ -198,6 +148,8 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           FIREBASE_WEB_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           PREVIEW_TEST_ACCOUNT_SECRET: ${{ secrets.PREVIEW_TEST_ACCOUNT_SECRET }}
+          PREVIEW_FEATURE_OVERRIDE_KEY: ${{ github.event.pull_request.number == 2642 && 'native_notifications_android' || '' }}
+          PREVIEW_FEATURE_OVERRIDE_EMAIL: ${{ github.event.pull_request.number == 2642 && 'nicktakashi314159@gmail.com' || '' }}
           PREVIEW_ROSTER_OUT: ${{ runner.temp }}/preview-roster.json
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
