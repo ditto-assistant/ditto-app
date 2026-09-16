@@ -7,6 +7,7 @@
  * default so existing harness scenarios are unaffected.
  */
 
+import { isSimulatedLiveMode } from "@/lib/liveModeSimulation"
 import { LIVE_MODE_WS_PATH, liveModeStreams } from "./scenarios/liveMode"
 import { installBrowserSimulator } from "@omniaura/scenario-sim/browser"
 import { defineScenario, type ScenarioDefinition } from "@omniaura/scenario-sim"
@@ -77,16 +78,15 @@ export function installDittoScenarioSim(): DittoSim | null {
   if (installed) return installed
   installed = installBrowserSimulator({
     scenarios: dittoScenarios,
-    defaultScenario:
-      new URLSearchParams(window.location.search).get("scenario") ??
-      "agent-chat-live",
+    defaultScenario: isSimulatedLiveMode()
+      ? "live-mode-talking"
+      : (new URLSearchParams(window.location.search).get("scenario") ??
+        "agent-chat-live"),
     origin: window.location.origin,
     run: "default",
     match: (url) =>
       url.pathname === AGENT_CHAT_WS_PATH ||
-      (new URLSearchParams(window.location.search).get("scenario") ===
-        "live-mode-talking" &&
-        url.pathname === LIVE_MODE_WS_PATH),
+      (isSimulatedLiveMode() && url.pathname === LIVE_MODE_WS_PATH),
     log: (line) => {
       if (import.meta.env.DEV || import.meta.env.VITE_SIMULATOR)
         console.debug(line)

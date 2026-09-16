@@ -1,9 +1,11 @@
-/** Explicit opt-in: ordinary simulator sessions keep their existing voice gate. */
+// Capture before routing can normalize away the opt-in query parameter.
+const SIMULATED_LIVE_MODE =
+  import.meta.env.VITE_SIMULATOR === "true" &&
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).get("scenario") ===
+    "live-mode-talking"
+
+/** Explicit startup opt-in: ordinary simulator sessions keep their voice gate. */
 export function isSimulatedLiveMode(): boolean {
-  return (
-    import.meta.env.VITE_SIMULATOR === "true" &&
-    typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).get("scenario") ===
-      "live-mode-talking"
-  )
+  return SIMULATED_LIVE_MODE
 }

@@ -43,6 +43,10 @@ try {
   await page
     .getByRole("button", { name: "Main Ditto All conversations", exact: true })
     .click()
+  // Model router normalization before the user opens Live Mode.
+  await page.evaluate(() =>
+    window.history.replaceState({}, "", window.location.pathname)
+  )
   await page
     .getByRole("button", { name: "Add context or action", exact: true })
     .click()
