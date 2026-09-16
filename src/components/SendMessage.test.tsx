@@ -981,6 +981,10 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
 }))
 
 let mockMentionFileItems: Array<Record<string, unknown>> = []
+// When set, the mention query reports success with NO data — the #2713 shape,
+// where `status` and `data` are separate store properties and the guard
+// admits a successful status whose `.data` read would throw.
+let mockMentionDataAbsent = false
 
 // Mock @tanstack/solid-query — useQuery is called for stream status polling,
 // useMutation by useFusionModels (via the composer's Fusion indicator).
@@ -1015,12 +1019,14 @@ vi.mock("@tanstack/solid-query", () => ({
       key[1] === "mentions"
     ) {
       return {
-        data: mockMentionFileItems,
+        data: mockMentionDataAbsent ? undefined : mockMentionFileItems,
         isLoading: false,
         isPending: false,
         isFetching: false,
         isError: false,
         status: "success",
+        dataUpdatedAt: 0,
+        fetchStatus: "idle",
         refetch: vi.fn(),
       }
     }
@@ -1517,6 +1523,7 @@ beforeEach(() => {
 
   // Reset mock implementations
   mockMentionFileItems = []
+  mockMentionDataAbsent = false
   mockUseGitHubRepos.mockReturnValue({
     data: [],
     isLoading: false,
@@ -2262,6 +2269,34 @@ describe("SendMessage", () => {
           },
         ],
       })
+    })
+
+    it("keeps the mention menu empty instead of throwing when the query reports success with no data", () => {
+      // #2713 shape: `status` and `data` are separate store properties, so the
+      // `status !== "success"` guard admits a success whose `.data` is still
+      // undefined. The read must not throw out of the mention memo into the
+      // app-root boundary, and the file group is simply absent.
+      mockMentionDataAbsent = true
+      mockMentionFileItems = [
+        {
+          id: "22222222-2222-2222-2222-222222222222",
+          path: "reports/Absent.md",
+          title: "Absent Data Report",
+          fileType: "markdown",
+          artifactType: "markdown",
+        },
+      ]
+      renderSendMessage()
+
+      expect(() =>
+        fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+          target: { value: "Read @" },
+        })
+      ).not.toThrow()
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(props?.items.find((item) => item.kind === "artifact")).toBe(
+        undefined
+      )
     })
 
     it("sends a selected app mention as trusted per-turn context", async () => {
