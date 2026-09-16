@@ -94,9 +94,29 @@ export function V2FileFilterMenu(props: { class?: string }) {
   const sortLabel = () =>
     V2_FILE_SORT_OPTIONS.find((option) => option.id === directory.sort())
       ?.label ?? t(msg("Date"))
-  const agentChoices = () => [
-    { id: null, label: t(msg("All agents")) },
-    ...directory.agentOptions(),
+  const agentChoices = () => {
+    const options = directory.agentOptions()
+    return [
+      {
+        id: null,
+        label: t(msg("All agents and chat apps")),
+        kind: "all" as const,
+      },
+      ...options.filter((option) => option.kind === "agent"),
+      ...options.filter((option) => option.kind === "chat-app"),
+    ]
+  }
+  const agentGroups = () => [
+    {
+      label: t(msg("Agents")),
+      choices: agentChoices().filter(
+        (choice) => choice.kind === "all" || choice.kind === "agent"
+      ),
+    },
+    {
+      label: t(msg("Chat apps")),
+      choices: agentChoices().filter((choice) => choice.kind === "chat-app"),
+    },
   ]
   const selectAgent = (agentId: string | null): void => {
     directory.selectAgentFilter(agentId)
@@ -178,26 +198,44 @@ export function V2FileFilterMenu(props: { class?: string }) {
               role="radiogroup"
               aria-label={t(msg("Filter files by agent"))}
             >
-              <Index each={agentChoices()}>
-                {(agent, index) => (
-                  <label
-                    class="v2-file-filter-agent-option"
-                    classList={{
-                      "is-selected": directory.agentFilter() === agent().id,
-                    }}
-                  >
-                    <input
-                      type="radio"
-                      name={agentRadioName}
-                      checked={directory.agentFilter() === agent().id}
-                      onChange={() => selectAgent(agent().id)}
-                      onKeyDown={(event) => handleAgentKeyDown(event, index)}
-                    />
-                    <span>{agent().label}</span>
-                    <V2Icon name="check" />
-                  </label>
+              <For each={agentGroups()}>
+                {(group) => (
+                  <Show when={group.choices.length > 0}>
+                    <div class="v2-file-filter-agent-group-label">
+                      {group.label}
+                    </div>
+                    <Index each={group.choices}>
+                      {(agent) => {
+                        const index = () =>
+                          agentChoices().findIndex(
+                            (choice) => choice.id === agent().id
+                          )
+                        return (
+                          <label
+                            class="v2-file-filter-agent-option"
+                            classList={{
+                              "is-selected":
+                                directory.agentFilter() === agent().id,
+                            }}
+                          >
+                            <input
+                              type="radio"
+                              name={agentRadioName}
+                              checked={directory.agentFilter() === agent().id}
+                              onChange={() => selectAgent(agent().id)}
+                              onKeyDown={(event) =>
+                                handleAgentKeyDown(event, index())
+                              }
+                            />
+                            <span>{agent().label}</span>
+                            <V2Icon name="check" />
+                          </label>
+                        )
+                      }}
+                    </Index>
+                  </Show>
                 )}
-              </Index>
+              </For>
             </div>
           </section>
 

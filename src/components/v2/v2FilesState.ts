@@ -69,6 +69,8 @@ export interface V2FileAgentOption {
   id: string
   label: string
   agentIds: readonly string[]
+  /** Chat apps are connector-owned identities; all other rows are agents. */
+  kind: "agent" | "chat-app"
 }
 
 export function v2NormalizeAgentId(agentId: string): string {
@@ -129,22 +131,34 @@ export function v2BuildAgentFilterOptions(input: {
   /** Kept selectable even if nothing else lists it, so a stale pick still reads back. */
   selectedId?: string | null
 }): V2FileAgentOption[] {
-  const byKey = new Map<string, { label: string; agentIds: string[] }>([
+  const byKey = new Map<
+    string,
+    { label: string; agentIds: string[]; kind: "agent" | "chat-app" }
+  >([
     [
       V2_MAIN_AGENT_ID,
-      { label: V2_MAIN_AGENT_LABEL, agentIds: [V2_MAIN_AGENT_ID] },
+      {
+        label: V2_MAIN_AGENT_LABEL,
+        agentIds: [V2_MAIN_AGENT_ID],
+        kind: "agent",
+      },
     ],
   ])
   const keyForAgentId = new Map<string, string>([
     [V2_MAIN_AGENT_ID, V2_MAIN_AGENT_ID],
   ])
 
-  const add = (key: string, label: string, agentId: string): void => {
+  const add = (
+    key: string,
+    label: string,
+    agentId: string,
+    kind: "agent" | "chat-app" = "agent"
+  ): void => {
     const existing = byKey.get(key)
     if (existing) {
       if (!existing.agentIds.includes(agentId)) existing.agentIds.push(agentId)
     } else {
-      byKey.set(key, { label, agentIds: [agentId] })
+      byKey.set(key, { label, agentIds: [agentId], kind })
     }
     keyForAgentId.set(agentId, key)
   }
@@ -152,7 +166,12 @@ export function v2BuildAgentFilterOptions(input: {
   for (const agent of input.agents) {
     const agentId = v2NormalizeAgentId(agent.id)
     if (INACTIVE_AGENT_STATUSES.has(agent.status)) continue
-    add(agentGroupKey(agent), agentGroupLabel(agent), agentId)
+    add(
+      agentGroupKey(agent),
+      agentGroupLabel(agent),
+      agentId,
+      agent.kind === "connector" ? "chat-app" : "agent"
+    )
   }
 
   for (const rawId of input.artifactAgentIds ?? []) {
@@ -175,6 +194,7 @@ export function v2BuildAgentFilterOptions(input: {
       id,
       label: group.label,
       agentIds: group.agentIds,
+      kind: group.kind,
     }))
     .sort((left, right) => {
       if (left.id === V2_MAIN_AGENT_ID) return -1
