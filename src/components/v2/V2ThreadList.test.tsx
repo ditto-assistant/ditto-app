@@ -828,17 +828,28 @@ it("keeps authoritative unread and overflow beyond loaded rows", async () => {
   expect(
     screen.getByRole("button", { name: "Unread chats, 234 unread" })
   ).toBeInTheDocument()
+  const loadOlderChats = screen.getByRole("button", {
+    name: "Load older chats",
+  })
+  // Paging reads as a broken chat row when it sits above the chats it
+  // appends — bare text in a `.v2-thread-row` wraps into the 36px mark
+  // column — and a phone, whose only chats surface this is, then has no
+  // sane way to reach anything past the first page.
+  const rows = screen.getAllByRole("button", { name: /Updated/ })
+  expect(
+    rows[rows.length - 1].compareDocumentPosition(loadOlderChats) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy()
+
+  await fireEvent.click(loadOlderChats)
   await fireEvent.click(
-    screen.getByRole("button", { name: "Load more recent" })
-  )
-  await fireEvent.click(
-    screen.getByRole("button", { name: "Load more pinned" })
+    screen.getByRole("button", { name: "Load older pinned chats" })
   )
   await fireEvent.click(
     screen.getByRole("button", { name: "Unread chats, 234 unread" })
   )
   await fireEvent.click(
-    screen.getByRole("button", { name: "Load more unread" })
+    screen.getByRole("button", { name: "Load older unread chats" })
   )
   expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
   expect(mocks.fetchNextPinnedPage).toHaveBeenCalledOnce()
