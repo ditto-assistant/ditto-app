@@ -6,6 +6,12 @@
 import { handleMockChatSidebar } from "./mockChatSidebar"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import type { InstructionView } from "@/api/instructionExtensions"
+import type { AgentArtifact } from "@/api/agentArtifacts"
+import {
+  isAudioArtifact,
+  isBookmarkArtifact,
+  isImageArtifact,
+} from "@/lib/artifactTypes"
 import { z, ZodType } from "zod"
 import { Result } from "@/types/common"
 import {
@@ -161,6 +167,25 @@ This note belongs in the launch tracker once a partner asks for workspace memory
 
 const lineCount = (content: string) => content.split(/\r?\n/).length
 
+/**
+ * The agent ids of two REAL connector threads from the chat fixtures. Files
+ * used to be seeded against an invented `sim-agent-telegram` that owns no
+ * thread, so the Files agent filter could only ever label it from the artifact
+ * itself ("Agent legram") and no scenario exercised a file owned by an agent
+ * the sidebar actually knows about.
+ */
+const SIM_TELEGRAM_AGENT_ID = "external:telegram-sim-1"
+const SIM_SLACK_AGENT_ID = "external:slack-sim-frontend"
+
+/**
+ * Deliberately older than every other fixture, so these rows sort BEHIND the
+ * first keyset page of /api/v5/artifacts/recent. The Files feed pages at 100
+ * and the agent/source filters are applied client-side, so a filter that only
+ * ever sees page one reports "No files from Telegram" while Telegram's files
+ * sit behind the cursor — the bug this fixture exists to reproduce.
+ */
+const simulatorOlderArtifactTimestamp = "2026-03-01T00:00:00.000Z"
+
 const makeArtifact = (
   id: string,
   path: string,
@@ -257,7 +282,9 @@ let simulatorArtifacts = [
     "Launch brief from Telegram",
     "# Launch brief\n\nShared by the connected Telegram agent.",
     {
-      agentId: "sim-agent-telegram",
+      agentId: SIM_TELEGRAM_AGENT_ID,
+      createdAt: simulatorOlderArtifactTimestamp,
+      updatedAt: simulatorOlderArtifactTimestamp,
       metadata: { source: "telegram", kind: "shared" },
     }
   ),
@@ -267,7 +294,9 @@ let simulatorArtifacts = [
     "Telegram memory map",
     "",
     {
-      agentId: "sim-agent-telegram",
+      agentId: SIM_TELEGRAM_AGENT_ID,
+      createdAt: simulatorOlderArtifactTimestamp,
+      updatedAt: simulatorOlderArtifactTimestamp,
       artifactType: "image_generation",
       fileType: "png",
       contentType: "image/png",
@@ -362,7 +391,65 @@ let simulatorArtifacts = [
       content
     )
   ),
+  // Files the user made by talking to Ditto inside a Slack thread. Aged with
+  // the Telegram pair above so they land on page TWO of the Files feed.
+  ...[
+    ["slack/launch-week/standup-notes.md", "Standup notes"],
+    ["slack/launch-week/rollback-plan.md", "Rollback plan"],
+  ].map(([path, title]) =>
+    makeArtifact(
+      `sim-slack-${path.replace(/[^a-z0-9]+/gi, "-")}`,
+      path,
+      title,
+      `# ${title}\n\nWritten with Ditto inside #launch-week.`,
+      {
+        agentId: SIM_SLACK_AGENT_ID,
+        createdAt: simulatorOlderArtifactTimestamp,
+        updatedAt: simulatorOlderArtifactTimestamp,
+        metadata: { source: "slack" },
+      }
+    )
+  ),
+  // One full keyset page of Main Agent docs. Without these every agent's files
+  // fit on page one, and no simulator scenario can reach the state real
+  // accounts are permanently in: a filter judging the whole corpus from the
+  // first 100 rows. Kept deliberately tiny — these exist for their COUNT.
+  ...Array.from({ length: 120 }, (_, index) => {
+    const number = String(index + 1).padStart(3, "0")
+    return makeArtifact(
+      `sim-archive-note-${number}`,
+      `archive/decision-log-${number}.md`,
+      `Decision log ${number}`,
+      `# Decision log ${number}\n\nArchived Main Agent note.`
+    )
+  }),
 ]
+
+function simulatorArtifactProjectDir(artifact: SimulatorArtifact): string {
+  const projectDir = (artifact.metadata as Record<string, unknown> | undefined)
+    ?.projectDir
+  return typeof projectDir === "string" ? projectDir.trim() : ""
+}
+
+/**
+ * The server's `kind` narrowing, mirroring v2ArtifactMatchesCategory exactly —
+ * "doc" is that function's default branch: not an image, not audio, not a
+ * bookmark.
+ */
+function simulatorArtifactMatchesKind(
+  artifact: SimulatorArtifact,
+  kind: string
+): boolean {
+  const row = artifact as unknown as AgentArtifact
+  if (kind === "image") return isImageArtifact(row)
+  if (kind === "audio") return isAudioArtifact(row)
+  if (kind === "doc") {
+    return (
+      !isBookmarkArtifact(row) && !isImageArtifact(row) && !isAudioArtifact(row)
+    )
+  }
+  return true
+}
 
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
 let simulatorTOSAccepted = true
@@ -5968,10 +6055,22 @@ const handleSimulatorRequest = (
     const q = (url.searchParams.get("q") ?? "").toLowerCase()
     const includeConnectors =
       url.searchParams.get("includeConnectorThreads") !== "false"
+    const kind = url.searchParams.get("kind") ?? ""
+    const projectParam = url.searchParams.get("project") ?? ""
     const cursor = url.searchParams.get("cursor") ?? ""
     const matches = simulatorArtifacts
       .filter((artifact) => {
         if (!includeConnectors && artifact.agentId.startsWith("external:tele"))
+          return false
+        // kind/project are applied HERE because the backend applies them in
+        // SQL. A mock that ignores them hands the client a page it then cuts
+        // down itself, which hides exactly the class of bug this endpoint's
+        // own comment warns about: a full page looking short, and a category
+        // looking empty while matching rows sit behind the cursor.
+        if (kind && !simulatorArtifactMatchesKind(artifact, kind)) return false
+        if (projectParam === "true" && !simulatorArtifactProjectDir(artifact))
+          return false
+        if (projectParam === "false" && simulatorArtifactProjectDir(artifact))
           return false
         if (!q) return true
         return `${artifact.title} ${artifact.path}`.toLowerCase().includes(q)

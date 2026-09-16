@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { createSignal } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
   useV2FilesDirectory,
@@ -65,6 +66,33 @@ const mocks = vi.hoisted(() => ({
   } as Record<string, unknown>,
   useArtifacts: vi.fn(),
   useProjects: vi.fn(),
+  /**
+   * A keyset feed the test drives page by page, because that IS the bug: the
+   * agent and source filters are applied to loaded rows, so a filter that only
+   * ever sees page one answers for page one.
+   */
+  feed: {
+    loaded: [] as Array<{ items: unknown[] }>,
+    remaining: [] as Array<{ items: unknown[] }>,
+    fetches: 0,
+    // Set by the test file once Solid is imported; the mock factory cannot
+    // import it itself.
+    revision: (() => 0) as () => number,
+    bump: (() => {}) as () => void,
+  },
+  /** The SERVER's agent roster, as useThreads exposes it. */
+  sidebarAgents: [] as unknown[],
+  chatAgents: [] as unknown[],
+}))
+
+vi.mock("@/hooks/useChatAgents", () => ({
+  useChatAgents: () => ({
+    get data() {
+      return { agents: mocks.chatAgents }
+    },
+    isSuccess: true,
+  }),
+  useArtifactOwnerAgents: () => ({ data: [], isSuccess: true }),
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -79,6 +107,7 @@ vi.mock("@/hooks/useThreads", () => ({
         updatedAt: "2026-07-26T12:00:00Z",
       },
     ],
+    sidebarAgents: () => mocks.sidebarAgents,
   }),
 }))
 
@@ -116,7 +145,25 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
   useRecentArtifactsInfinite: (...args: unknown[]) => {
     mocks.useArtifacts(...args)
     return {
-      data: { pages: [{ items: [artifact, otherArtifact, sharedArtifact] }] },
+      get data() {
+        mocks.feed.revision()
+        return { pages: mocks.feed.loaded }
+      },
+      get hasNextPage() {
+        mocks.feed.revision()
+        return mocks.feed.remaining.length > 0
+      },
+      get isFetchingNextPage() {
+        mocks.feed.revision()
+        return false
+      },
+      fetchNextPage: () => {
+        const next = mocks.feed.remaining.shift()
+        if (!next) return
+        mocks.feed.fetches += 1
+        mocks.feed.loaded = [...mocks.feed.loaded, next]
+        mocks.feed.bump()
+      },
       isError: false,
       isLoading: false,
       isPending: false,
@@ -137,6 +184,51 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
   }),
 }))
 
+// The mock factory is hoisted above every import, so Solid is handed to it
+// here instead. Bumping this signal is what makes a fetched page reactive.
+const [feedRevision, setFeedRevision] = createSignal(0)
+mocks.feed.revision = feedRevision
+mocks.feed.bump = () => setFeedRevision((value) => value + 1)
+
+const telegramAgent = {
+  id: "external:telegram-1",
+  kind: "connector",
+  name: "Telegram",
+  status: "active",
+  metadata: { provider: "telegram" },
+}
+const telegramSibling = { ...telegramAgent, id: "external:telegram-2" }
+const financialAdviceAgent = {
+  id: "agent-financial-advice",
+  kind: "chat",
+  name: "Financial Advice",
+  status: "active",
+  metadata: {},
+}
+
+/** A Telegram file old enough to sit on page TWO of the feed. */
+const telegramArtifact = {
+  ...artifact,
+  id: "artifact-telegram",
+  agentId: "external:telegram-2",
+  title: "Launch brief from Telegram",
+  path: "telegram/launch-brief.md",
+  createdAt: "2026-01-02T12:00:00Z",
+  updatedAt: "2026-01-02T12:00:00Z",
+} as AgentArtifact
+
+const legacyTaxApp = {
+  ...artifact,
+  id: "artifact-tax-app",
+  agentId: "agent-financial-advice",
+  title: "freelancer-tax-calc.html",
+  path: "apps/freelancer-tax-calc.html",
+  artifactType: "html",
+  fileType: "html",
+  contentType: "text/html",
+  metadata: {},
+} as AgentArtifact
+
 function DirectoryHarness() {
   const directory = useV2FilesDirectory()
   return (
@@ -151,6 +243,17 @@ function DirectoryHarness() {
       <span data-testid="storage-status">{directory.storageStatus()}</span>
       <span data-testid="agent-filter-label">
         {directory.agentFilterLabel()}
+      </span>
+      <span data-testid="agent-options">
+        {directory
+          .agentOptions()
+          .map((option) => option.label)
+          .join(",")}
+      </span>
+      <span data-testid="telegram-folder-label">
+        {/* Optional so this harness still renders against a build without it,
+            and the red below is a wrong ANSWER rather than a TypeError. */}
+        {directory.agentDisplayName?.("external:telegram-2") ?? ""}
       </span>
       <span data-testid="matches">
         {directory
@@ -185,6 +288,12 @@ function DirectoryHarness() {
       <button type="button" onClick={() => directory.selectCategory("recents")}>
         Show recents
       </button>
+      <button
+        type="button"
+        onClick={() => directory.selectCategory("projects")}
+      >
+        Show projects
+      </button>
       <button type="button" onClick={() => directory.setQuery("meeting")}>
         Filter
       </button>
@@ -199,6 +308,12 @@ function DirectoryHarness() {
         onClick={() => directory.selectAgentFilter("agent-9")}
       >
         Research Agent
+      </button>
+      <button
+        type="button"
+        onClick={() => directory.selectAgentFilter("connector:telegram")}
+      >
+        Telegram
       </button>
       <button
         type="button"
@@ -318,6 +433,15 @@ describe("V2FilesDirectory", () => {
         "projects"
       )
     ).toBe("file-code")
+  })
+
+  beforeEach(() => {
+    mocks.feed.loaded = [{ items: [artifact, otherArtifact, sharedArtifact] }]
+    mocks.feed.remaining = []
+    mocks.feed.fetches = 0
+    mocks.sidebarAgents = []
+    mocks.chatAgents = []
+    mocks.feed.bump()
   })
 
   afterEach(() => {
@@ -518,6 +642,108 @@ describe("V2FilesDirectory", () => {
     expect(screen.getByTestId("matches")).toHaveTextContent(
       "Project brief,Meeting notes,Shared roadmap"
     )
+  })
+
+  // Both halves of the same report: "I don't see files from certain agents"
+  // and "the filter doesn't show all my agents / chat apps". The feed is
+  // keyset-paginated and BOTH of these were answered from page one only — the
+  // options were derived from the artifacts already downloaded, and the filter
+  // itself was applied to them.
+  it("lists every agent the server knows, not just the ones on page one", () => {
+    // Neither row is in the recent-chat sidebar. The complete account roster
+    // must still expose the older agent and fold the chat app's identities.
+    mocks.chatAgents = [financialAdviceAgent, telegramAgent, telegramSibling]
+    mocks.feed.loaded = [{ items: [artifact, otherArtifact] }]
+    mocks.feed.remaining = [{ items: [telegramArtifact] }]
+    mocks.feed.bump()
+
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    // Telegram owns no file on page one, and its twelve per-thread agents fold
+    // into ONE row rather than twelve identical ones.
+    expect(screen.getByTestId("agent-options")).toHaveTextContent(
+      "Main Agent,Financial Advice,Research Agent,Telegram"
+    )
+    // And a row from that agent is named after the agent, not after whichever
+    // thread title happened to be loaded.
+    expect(screen.getByTestId("telegram-folder-label")).toHaveTextContent(
+      "Telegram"
+    )
+  })
+
+  it("includes legacy standalone HTML apps in Projects", async () => {
+    mocks.chatAgents = [financialAdviceAgent]
+    mocks.feed.loaded = [{ items: [artifact, legacyTaxApp] }]
+    mocks.feed.bump()
+
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Show projects" }))
+
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "freelancer-tax-calc.html"
+    )
+    expect(screen.getByTestId("agent-options")).toHaveTextContent(
+      "Financial Advice"
+    )
+  })
+
+  it("pages the feed until a filtered agent's files are found", async () => {
+    mocks.sidebarAgents = [telegramAgent, telegramSibling]
+    mocks.feed.loaded = [{ items: [artifact, otherArtifact] }]
+    mocks.feed.remaining = [
+      { items: [sharedArtifact] },
+      { items: [telegramArtifact] },
+    ]
+    mocks.feed.bump()
+
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Project brief,Meeting notes"
+    )
+
+    await fireEvent.click(screen.getByRole("button", { name: "Telegram" }))
+
+    // Page one holds nothing from Telegram, so answering from it would say
+    // "No files from Telegram" for an account that has one two pages back.
+    expect(screen.getByTestId("agent-filter-label")).toHaveTextContent(
+      "Telegram"
+    )
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Launch brief from Telegram"
+    )
+    expect(mocks.feed.fetches).toBe(2)
+  })
+
+  it("stops paging for a filter once the feed is exhausted", async () => {
+    mocks.sidebarAgents = [telegramAgent]
+    mocks.feed.loaded = [{ items: [artifact, otherArtifact] }]
+    mocks.feed.remaining = [{ items: [sharedArtifact] }]
+    mocks.feed.bump()
+
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Telegram" }))
+
+    expect(mocks.feed.fetches).toBe(1)
+    expect(screen.getByTestId("matches")).toHaveTextContent("")
   })
 
   it("sorts the shared directory by name, date, and size", async () => {
