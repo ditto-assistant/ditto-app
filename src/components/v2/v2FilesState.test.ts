@@ -6,6 +6,7 @@ import {
   v2ArtifactMatchesCategory,
   v2ArtifactMatchesSource,
   v2BuildAgentFilterOptions,
+  v2IsLegacyAppArtifact,
   type V2ProjectSummary,
   v2SortArtifacts,
   v2SortProjects,
@@ -230,6 +231,39 @@ describe("V2 Files shared state", () => {
       compact: true,
       kg: "app_workspace_user",
     })
+  })
+})
+
+describe("v2IsLegacyAppArtifact", () => {
+  it("recognizes standalone HTML files in the legacy apps folder", () => {
+    expect(
+      v2IsLegacyAppArtifact(
+        artifact({
+          path: "apps/freelancer-tax-calc.html",
+          fileType: "html",
+          contentType: "text/html",
+        })
+      )
+    ).toBe(true)
+    expect(
+      v2IsLegacyAppArtifact(
+        artifact({
+          path: "apps/readme.md",
+          fileType: "markdown",
+          contentType: "text/markdown",
+        })
+      )
+    ).toBe(false)
+    expect(
+      v2IsLegacyAppArtifact(
+        artifact({
+          path: "apps/current/index.html",
+          fileType: "html",
+          contentType: "text/html",
+          metadata: { projectDir: "current" },
+        })
+      )
+    ).toBe(false)
   })
 })
 

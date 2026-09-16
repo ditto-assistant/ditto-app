@@ -621,7 +621,10 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
           </Show>
         </Match>
         <Match
-          when={directory.category() === "projects" && projects().length > 0}
+          when={
+            directory.category() === "projects" &&
+            (projects().length > 0 || artifacts().length > 0)
+          }
         >
           <For each={projects()}>
             {(project) => (
@@ -638,6 +641,7 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
               />
             )}
           </For>
+          {fileRows(artifacts())}
         </Match>
         <Match
           when={directory.category() !== "projects" && artifacts().length > 0}
@@ -656,7 +660,7 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
         a single footer button meant the rest of the corpus was one click deep,
         forever.
       */}
-      <Show when={directory.category() !== "projects"}>
+      <Show when={directory.hasMoreFiles()}>
         <InfiniteListSentinel
           class="v2-file-load-more-sentinel"
           hasMore={directory.hasMoreFiles}
