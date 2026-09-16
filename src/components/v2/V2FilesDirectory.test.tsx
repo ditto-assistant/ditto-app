@@ -774,9 +774,7 @@ describe("V2FilesDirectory", () => {
       expect(screen.getByTestId("agent-filter-label")).toHaveTextContent(
         "Launch"
       )
-      expect(screen.getByTestId("agent-options")).toHaveTextContent(
-        "Launch"
-      )
+      expect(screen.getByTestId("agent-options")).toHaveTextContent("Launch")
       expect(mocks.useArtifacts).toHaveBeenCalledOnce()
     }
   )
@@ -833,7 +831,10 @@ describe("V2FilesDirectory", () => {
       mocks.agentMetadata = known
         ? [{ id: "owner", mainThreadId: "agent-9", name: "Research agent" }]
         : []
-      mocks.directoryArtifacts = [{ ...artifact, path: "research/brief.md" }]
+      mocks.feed.loaded = [
+        { items: [{ ...artifact, path: "research/brief.md" }] },
+      ]
+      mocks.feed.bump()
       render(() => (
         <V2FilesDirectoryProvider>
           <V2FileDirectoryList variant="main" />
