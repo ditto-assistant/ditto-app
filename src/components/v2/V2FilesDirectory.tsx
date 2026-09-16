@@ -37,7 +37,11 @@ import {
   setRightPaneTab,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
-import { mainSurface } from "@/hooks/useHomeScreen"
+import {
+  clearRequestedFilesNavigation,
+  mainSurface,
+  requestedFilesNavigation,
+} from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
@@ -437,6 +441,17 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     setCategory(nextCategory)
     showList()
   }
+
+  createEffect(() => {
+    const request = requestedFilesNavigation()
+    if (!request || !directoryActive()) return
+    clearRequestedFilesNavigation()
+    showList()
+    if (request.view === "projects") setCategory("projects")
+    if ("workspaceId" in request) setAgentFilter(request.workspaceId ?? null)
+    setSourceFilter("all")
+    setQuery("")
+  })
 
   const recentAccessedAt = (artifact: AgentArtifact): number =>
     v2RecentFileAccessedAt(artifact, recentFiles())
