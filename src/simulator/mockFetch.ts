@@ -69,6 +69,11 @@ export function waitForAuthReady(): Promise<any> {
   })
 }
 
+/** Simulator responses are local fixtures and never represent account state. */
+export function detectAccountSuspension(_response: Response): Promise<void> {
+  return Promise.resolve()
+}
+
 type SimulatorAuthUser = {
   uid: string
   email: string | null
@@ -148,7 +153,9 @@ export async function fetchWithDittoHeadersForUser(
     }
     if (method === "POST" && !sessionsMatch[1]) {
       const body = options.body ? JSON.parse(String(options.body)) : {}
-      return simulatorRawResponse(createSimulatorSession(body), { status: 201 })
+      return simulatorRawResponse(createSimulatorSession(body), {
+        status: 201,
+      })
     }
     if (method === "PATCH" && sessionsMatch[1]) {
       const body = options.body ? JSON.parse(String(options.body)) : {}

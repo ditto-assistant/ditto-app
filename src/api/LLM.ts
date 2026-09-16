@@ -6,6 +6,7 @@ import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
+import { detectAccountSuspension } from "@/lib/fetch"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
@@ -708,6 +709,7 @@ export async function prompt(opts: {
       openWhenHidden: true,
       body: JSON.stringify(body),
       onopen: async (response) => {
+        await detectAccountSuspension(response)
         if (response.status === 402) throw ErrorPaymentRequired
         if (!response.ok) throw await parsePromptErrorResponse(response)
         opts.onOpen?.()

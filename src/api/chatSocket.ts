@@ -28,6 +28,7 @@ import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
+import { detectAccountSuspension } from "@/lib/fetch"
 import { getPlatformString } from "@/lib/platform"
 import { DittoHTTPError } from "@/types/errors"
 
@@ -775,6 +776,7 @@ export function createChatSocketClient(
           fetch: getNativeEventSourceFetch(),
           openWhenHidden: true,
           onopen: async (response) => {
+            await detectAccountSuspension(response)
             if (!response.ok) {
               throw new Error(`Chat event stream failed (${response.status})`)
             }

@@ -3,6 +3,10 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 import { APP_VERSION, getDeviceID } from "./deviceId"
 import { getActiveAuth } from "./firebase"
 import { getPlatformString } from "./platform"
+import {
+  parseAccountSuspensionPayload,
+  reportAccountSuspension,
+} from "./accountSuspension"
 
 // Promise that resolves when Firebase auth state is determined (after page refresh)
 let authReadyPromise: {
@@ -88,5 +92,20 @@ export async function fetchWithDittoHeadersForUser(
     }
   }
 
-  return fetch(url, { ...options, headers })
+  const response = await fetch(url, { ...options, headers })
+  await detectAccountSuspension(response)
+  return response
+}
+
+export async function detectAccountSuspension(response: Response) {
+  if (response.status !== 423) return
+
+  try {
+    const payload: unknown = await response.clone().json()
+    const suspension = parseAccountSuspensionPayload(response.status, payload)
+    if (suspension) reportAccountSuspension(suspension)
+  } catch {
+    // Preserve the original response for its caller. A malformed 423 remains a
+    // normal HTTP error rather than triggering a misleading suspension notice.
+  }
 }
