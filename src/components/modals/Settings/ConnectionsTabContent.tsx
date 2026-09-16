@@ -18,6 +18,7 @@ import {
   For,
   type JSX,
   Match,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
@@ -28,6 +29,8 @@ import {
   Challenge,
   Connection,
   Connector,
+  ConnectorAuthKind,
+  connectorAuthMethods,
   ConnectorCredentials,
   connectProvider,
   disconnectConnection,
@@ -38,12 +41,14 @@ import {
 import { FLAG_CHAT_CONNECTORS } from "@/api/features"
 import { connectorProjectionRevision } from "@/api/chatSocket"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import QRCodeImage from "@/components/connectors/QRCodeImage"
 import { DiscordSection, SlackSection } from "./AppsTabContent"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { isLikelyE164, PhoneInput } from "@/components/ui/phone-input"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Textarea } from "@/components/ui/textarea"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useFeatures } from "@/hooks/useFeatures"
 import { useAuth } from "@/hooks/useAuth"
@@ -52,13 +57,19 @@ import {
   connectorOAuthRedirectUri,
   savePendingConnectorOAuth,
 } from "@/lib/connectorOAuth"
+import {
+  DITTO_DESKTOP_DOWNLOAD_URL,
+  GOOGLE_MESSAGES_SIGN_IN_URL,
+  PAIRING_POLL_INTERVAL_MS,
+  parseGoogleMessagesCookies,
+} from "@/lib/googleMessagesPairing"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
 import { formatRelative } from "./passport/formatters"
 
 // One round of the connect flow: advance to a challenge, finish, or fail
 // (retryable). Returned by handleConnect so ConnectForm can drive the loop.
-type ConnectStep =
+export type ConnectStep =
   | { kind: "challenge"; challenge: Challenge }
   | { kind: "done" }
   | { kind: "error" }
@@ -172,7 +183,11 @@ function ConnectionsTabPanel() {
     provider: string,
     creds: ConnectorCredentials
   ): Promise<ConnectStep> => {
-    track("connectors", { action: "connect_started", provider })
+    // Only the first round starts a connect; a challenge answer or a pairing
+    // poll (which repeats every few seconds) continues the same one.
+    if (!("_state" in creds)) {
+      track("connectors", { action: "connect_started", provider })
+    }
     const result = await connectProvider(provider, creds)
     if (result.err) {
       toast.error(`Couldn't connect ${provider}: ${result.err.message}`)
@@ -683,11 +698,62 @@ const ConnectorCard: Component<{
   )
 }
 
-// Inline credential form, shaped by the connector's authKind. Drives the
+// Human labels for the auth flows a connector can offer, used by the
+// "Use … instead" fallback links. The "cookies" flow is Google Messages'
+// Google Account pairing (done from Ditto Desktop; pasting cookies is the
+// demoted fallback here), so it is labelled as such.
+const AUTH_METHOD_LABELS: Record<ConnectorAuthKind, string> = {
+  cookies: "Google Account sign-in",
+  qr: "a QR code",
+  phone: "a phone number",
+  oauth: "sign-in",
+  token: "a token",
+  unknown: "another method",
+}
+
+// A device-pairing wait: the backend shows something (a QR code, an emoji)
+// and the client polls by echoing "1" under `field` until the phone confirms.
+const isPairingWait = (ch: Challenge | null): ch is Challenge =>
+  !!ch && ch.field === "poll" && (ch.kind === "qr" || ch.kind === "emoji")
+
+// What to do on the phone while a pairing wait is showing. Per provider,
+// because each app hides its pairing screen somewhere different.
+const pairingInstructions = (connector: Connector, kind: string): string => {
+  if (connector.id === "googlemessages") {
+    return kind === "emoji"
+      ? "Google Messages on your phone will ask you to confirm a new device. Tap this emoji there to finish pairing."
+      : "On your phone, open Google Messages, tap your profile picture, choose Device pairing, then QR code scanner, and scan this code."
+  }
+  if (connector.id === "whatsapp") {
+    return "On your phone, open WhatsApp, go to Settings, Linked devices, Link a device, and scan this code."
+  }
+  return kind === "emoji"
+    ? `Confirm this emoji in ${connector.name} on your phone.`
+    : `Scan this code from ${connector.name}'s device-linking screen on your phone.`
+}
+
+// What the QR fallback is about to do, shown before the code is requested.
+const qrIntro = (connector: Connector): string => {
+  if (connector.id === "googlemessages") {
+    return "Ditto will show a QR code to scan from Google Messages on your phone (profile picture, Device pairing, QR code scanner). If your phone only offers Google Account pairing, use Google Account sign-in from Ditto Desktop instead."
+  }
+  if (connector.id === "whatsapp") {
+    return "Ditto will show a QR code to scan from WhatsApp on your phone (Settings, Linked devices, Link a device)."
+  }
+  return `Ditto will show a QR code to scan from ${connector.name}'s device-linking screen on your phone.`
+}
+
+// Inline credential form, shaped by the connector's auth flow. Drives the
 // (possibly interactive) connect flow: it starts with the provider's initial
-// input (handle+password / phone), then follows any AuthChallenge rounds (e.g.
-// Telegram's login code, then 2FA password) until connected.
-const ConnectForm: Component<{
+// input (phone / cookies / nothing for QR), then follows any AuthChallenge
+// rounds (Telegram's login code, then 2FA password; a device-pairing wait
+// that polls until the phone confirms) until connected.
+//
+// A connector may offer more than one flow (Google Messages: QR by default,
+// Google Account sign-in via Ditto Desktop with cookie paste as a demoted
+// fallback). The form opens on the preferred one and offers the others as
+// "Use … instead" links until a flow is underway.
+export const ConnectForm: Component<{
   connector: Connector
   onCancel: () => void
   onConnect: (
@@ -697,20 +763,95 @@ const ConnectForm: Component<{
 }> = (props) => {
   const [submitting, setSubmitting] = createSignal(false)
 
+  const authMethods = createMemo(() => connectorAuthMethods(props.connector))
+  const [method, setMethod] = createSignal<ConnectorAuthKind>(
+    authMethods()[0] ?? props.connector.authKind
+  )
+  const alternateMethods = createMemo(() =>
+    authMethods().filter((kind) => kind !== method())
+  )
+
   // Initial inputs.
   const [phone, setPhone] = createSignal("") // phone (Telegram), E.164 from PhoneInput
+  const [cookieText, setCookieText] = createSignal("") // cookies (Google Messages)
+  // The paste box is a last resort behind a disclosure: the supported way to
+  // do Google Account pairing is Ditto Desktop, which captures the sign-in.
+  const [showCookiePaste, setShowCookiePaste] = createSignal(false)
+  // Parsed client-side so the form can say exactly which Google cookie is
+  // missing before anything is sent; the backend re-validates.
+  const cookieCheck = createMemo(() =>
+    cookieText().trim() ? parseGoogleMessagesCookies(cookieText()) : null
+  )
 
-  // Active interactive challenge (code / 2FA password) + its answer.
+  // Active interactive challenge (code / 2FA password / pairing wait) + its
+  // answer. A pairing wait has no answer: the form polls instead.
   const [challenge, setChallenge] = createSignal<Challenge | null>(null)
   const [answer, setAnswer] = createSignal("")
+  const pairingWait = () => (isPairingWait(challenge()) ? challenge() : null)
+  // Set when a poll round failed (rejected on the phone, expired). The toast
+  // already said why; the form offers "Start over".
+  const [pairingFailed, setPairingFailed] = createSignal(false)
+
+  // Poll loop for pairing waits. A generation counter, not a timer handle:
+  // any in-flight request from an older loop sees a stale generation and
+  // drops its result, so switching flows / starting over / unmounting can't
+  // race a late response into the form.
+  let pollGeneration = 0
+  const stopPolling = () => {
+    pollGeneration++
+  }
+  onCleanup(stopPolling)
+
+  const startPolling = (initial: Challenge) => {
+    const generation = ++pollGeneration
+    let current = initial
+    const tick = async () => {
+      if (generation !== pollGeneration) return
+      const step = await props.onConnect(props.connector.id, {
+        [current.field]: "1",
+        _state: current.state,
+      })
+      if (generation !== pollGeneration) return
+      if (step.kind === "challenge") {
+        // Still waiting (the QR payload rotates; keep the newest), or the
+        // provider moved on to a typed challenge the user answers instead.
+        current = step.challenge
+        setChallenge(current)
+        if (isPairingWait(current)) {
+          window.setTimeout(tick, PAIRING_POLL_INTERVAL_MS)
+        }
+        return
+      }
+      if (step.kind === "error") setPairingFailed(true)
+      // "done" — the parent closes the form.
+    }
+    window.setTimeout(tick, PAIRING_POLL_INTERVAL_MS)
+  }
+
+  const startOver = () => {
+    stopPolling()
+    setChallenge(null)
+    setAnswer("")
+    setPairingFailed(false)
+  }
+
+  const switchMethod = (kind: ConnectorAuthKind) => {
+    startOver()
+    setMethod(kind)
+  }
 
   const canSubmit = (): boolean => {
-    if (challenge()) return answer().trim() !== ""
-    switch (props.connector.authKind) {
+    const ch = challenge()
+    if (ch) return !isPairingWait(ch) && answer().trim() !== ""
+    switch (method()) {
       case "phone":
         return isLikelyE164(phone())
+      case "cookies":
+        return showCookiePaste() && !!cookieCheck()?.ok
       case "oauth":
-        // No fields — the provider's authorize page collects everything.
+      case "qr":
+        // No fields — the provider's authorize page / the pairing wait
+        // collects everything.
         return true
       default:
         return false
@@ -720,9 +861,15 @@ const ConnectForm: Component<{
   const buildCreds = (): ConnectorCredentials | null => {
     const ch = challenge()
     if (ch) return { [ch.field]: answer().trim(), _state: ch.state }
-    switch (props.connector.authKind) {
+    switch (method()) {
       case "phone":
         return { phone: phone() }
+      case "cookies": {
+        const cookies = cookieCheck()?.ok
+        return cookies ? { cookies: JSON.stringify(cookies) } : null
+      }
+      case "qr":
+        return { method: "qr", start: "1" }
       case "oauth":
         // The backend builds the authorize URL around this exact redirect URI;
         // the same URI must be registered in the provider's app config.
@@ -755,6 +902,8 @@ const ConnectForm: Component<{
         }
         setChallenge(step.challenge)
         setAnswer("")
+        setPairingFailed(false)
+        if (isPairingWait(step.challenge)) startPolling(step.challenge)
       }
       // "done" — parent closes the form; "error" — toast shown, stay for retry.
     } finally {
@@ -767,7 +916,61 @@ const ConnectForm: Component<{
   return (
     <form class="space-y-3 border-t pt-3" onSubmit={submit}>
       <Switch>
-        {/* An interactive challenge overrides the initial fields. */}
+        {/* A device-pairing wait: show the QR / emoji and poll for the phone. */}
+        <Match when={pairingWait()}>
+          {(ch) => (
+            <div class="space-y-3">
+              <p class="text-xs text-muted-foreground">
+                {pairingInstructions(props.connector, ch().kind)}
+              </p>
+              <div class="flex justify-center">
+                <Show
+                  when={ch().kind === "qr"}
+                  fallback={
+                    <span
+                      role="img"
+                      aria-label={`Pairing emoji: ${ch().prompt}`}
+                      class="rounded-xl border bg-card px-6 py-4 text-6xl leading-none"
+                    >
+                      {ch().prompt}
+                    </span>
+                  }
+                >
+                  <QRCodeImage
+                    value={ch().prompt}
+                    label={`${props.connector.name} pairing QR code`}
+                  />
+                </Show>
+              </div>
+              <p
+                class="flex items-center justify-center gap-1.5 text-xs text-muted-foreground"
+                role="status"
+                aria-live="polite"
+              >
+                <Show
+                  when={!pairingFailed()}
+                  fallback={
+                    <>
+                      <AlertTriangle
+                        class="h-3.5 w-3.5 text-destructive"
+                        aria-hidden="true"
+                      />
+                      Pairing didn't finish. Start over to try again.
+                    </>
+                  }
+                >
+                  <Loader2
+                    class="h-3.5 w-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                  Waiting for your phone…
+                </Show>
+              </p>
+            </div>
+          )}
+        </Match>
+
+        {/* A typed challenge overrides the initial fields. */}
         <Match when={challenge()}>
           {(ch) => (
             <Field label={ch().prompt}>
@@ -784,7 +987,7 @@ const ConnectForm: Component<{
           )}
         </Match>
 
-        <Match when={!challenge() && props.connector.authKind === "phone"}>
+        <Match when={method() === "phone"}>
           <Field label="Phone number">
             <PhoneInput onChange={setPhone} disabled={submitting()} />
           </Field>
@@ -794,7 +997,125 @@ const ConnectForm: Component<{
           </p>
         </Match>
 
-        <Match when={!challenge() && props.connector.authKind === "oauth"}>
+        {/* Google Account pairing: Ditto Desktop signs in to Google and starts
+            the flow; the phone then shows an emoji to confirm. Pasting the
+            Messages-for-web cookies by hand stays available behind a
+            disclosure for anyone who can't run the desktop app. */}
+        <Match when={method() === "cookies"}>
+          <p class="text-xs text-muted-foreground">
+            Google Account pairing signs in to Google on this computer and
+            confirms an emoji on your phone. Ditto Desktop does the sign-in for
+            you; the web app can't read that session itself.
+          </p>
+          <ol class="list-decimal space-y-1.5 pl-4 text-xs text-muted-foreground">
+            <li>
+              <a
+                href={DITTO_DESKTOP_DOWNLOAD_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-0.5 font-medium text-foreground underline underline-offset-2"
+              >
+                Get Ditto Desktop
+                <ExternalLink class="h-3 w-3" aria-hidden="true" />
+              </a>{" "}
+              and sign in with your Ditto account.
+            </li>
+            <li>
+              In Ditto Desktop, open Settings, Ditto Account, then choose
+              Connect Google Messages and sign in with the same Google Account
+              as your phone.
+            </li>
+            <li>
+              Tap the matching emoji in Google Messages on your phone. The
+              connection then shows up here.
+            </li>
+          </ol>
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            class="h-auto p-0 text-xs"
+            aria-expanded={showCookiePaste()}
+            aria-controls="google-messages-cookie-paste"
+            onClick={() => setShowCookiePaste((open) => !open)}
+            disabled={submitting()}
+          >
+            {showCookiePaste()
+              ? "Hide the manual option"
+              : "Can't use Ditto Desktop? Paste cookies instead"}
+          </Button>
+          <Show when={showCookiePaste()}>
+            <div id="google-messages-cookie-paste" class="space-y-3">
+              <ol class="list-decimal space-y-1.5 pl-4 text-xs text-muted-foreground">
+                <li>
+                  In a private browser window,{" "}
+                  <a
+                    href={GOOGLE_MESSAGES_SIGN_IN_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex items-center gap-0.5 font-medium text-foreground underline underline-offset-2"
+                  >
+                    open Messages for web
+                    <ExternalLink class="h-3 w-3" aria-hidden="true" />
+                  </a>{" "}
+                  and sign in with the same Google Account as your phone.
+                  Cookies from a normal Chrome profile can be device-bound and
+                  stop working.
+                </li>
+                <li>
+                  Copy that page's cookies: open your browser's developer tools,
+                  go to Network, right-click any messages.google.com request and
+                  choose <strong>Copy as cURL</strong>. A cookie-manager
+                  extension's JSON export works too.
+                </li>
+                <li>
+                  Paste it below. Ditto uses the cookies once to pair, then
+                  keeps only an encrypted session.
+                </li>
+              </ol>
+              <Field label="Cookies from messages.google.com">
+                <Textarea
+                  value={cookieText()}
+                  onInput={(e) => setCookieText(e.currentTarget.value)}
+                  rows={4}
+                  placeholder={`curl 'https://messages.google.com/…' -H 'cookie: SID=…' — or {"SID": "…", …}`}
+                  autocomplete="off"
+                  spellcheck={false}
+                  disabled={submitting()}
+                  aria-invalid={!!cookieCheck()?.err}
+                  aria-describedby="google-messages-cookie-status"
+                />
+              </Field>
+              <p
+                id="google-messages-cookie-status"
+                class={cn(
+                  "text-xs",
+                  cookieCheck()?.err
+                    ? "text-destructive"
+                    : "text-emerald-600 dark:text-emerald-400"
+                )}
+                role="status"
+                aria-live="polite"
+              >
+                <Switch>
+                  <Match when={cookieCheck()?.err}>{(err) => err()}</Match>
+                  <Match when={cookieCheck()?.ok}>
+                    Google sign-in cookies found. Connect to get your pairing
+                    emoji.
+                  </Match>
+                </Switch>
+              </p>
+            </div>
+          </Show>
+        </Match>
+
+        <Match when={method() === "qr"}>
+          <p class="text-xs text-muted-foreground">
+            {qrIntro(props.connector)}
+          </p>
+        </Match>
+
+        <Match when={method() === "oauth"}>
           <p class="text-xs text-muted-foreground">
             You'll be sent to {props.connector.name} to authorize read-only
             access, then brought straight back here.
@@ -802,31 +1123,73 @@ const ConnectForm: Component<{
         </Match>
       </Switch>
 
-      <div class="flex items-center justify-end gap-2">
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          onClick={props.onCancel}
-          disabled={submitting()}
-        >
-          <X class="h-3.5 w-3.5" aria-hidden="true" />
-          Cancel
-        </Button>
-        <Button type="submit" size="sm" disabled={!canSubmit() || submitting()}>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        {/* Fallback flows, offered until one is underway. */}
+        <div class="flex flex-wrap items-center gap-3">
+          <Show when={!challenge()}>
+            <For each={alternateMethods()}>
+              {(kind) => (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  class="h-auto p-0 text-xs"
+                  onClick={() => switchMethod(kind)}
+                  disabled={submitting()}
+                >
+                  Use {AUTH_METHOD_LABELS[kind]} instead
+                </Button>
+              )}
+            </For>
+          </Show>
+        </div>
+        <div class="ml-auto flex items-center gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={props.onCancel}
+            disabled={submitting()}
+          >
+            <X class="h-3.5 w-3.5" aria-hidden="true" />
+            Cancel
+          </Button>
           <Show
-            when={submitting()}
+            when={!pairingWait()}
             fallback={
-              <>
-                <Plus class="h-3.5 w-3.5" aria-hidden="true" />
-                Connect
-              </>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={startOver}
+              >
+                <RefreshCw class="h-3.5 w-3.5" aria-hidden="true" />
+                Start over
+              </Button>
             }
           >
-            <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            Connecting…
+            <Button
+              type="submit"
+              size="sm"
+              disabled={!canSubmit() || submitting()}
+            >
+              <Show
+                when={submitting()}
+                fallback={
+                  <>
+                    <Plus class="h-3.5 w-3.5" aria-hidden="true" />
+                    {method() === "qr" && !challenge()
+                      ? "Show QR code"
+                      : "Connect"}
+                  </>
+                }
+              >
+                <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                Connecting…
+              </Show>
+            </Button>
           </Show>
-        </Button>
+        </div>
       </div>
     </form>
   )

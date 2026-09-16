@@ -7,6 +7,9 @@ import { Result } from "@/types/common"
 //   token        → a bearer/user token
 //   phone        → phone number + login code (Telegram)
 //   oauth        → server-driven redirect flow (Slack, Discord; no inline form)
+//   cookies      → paste the provider's signed-in web cookies to pair as a
+//                  companion device, then confirm on the phone (Google
+//                  Messages' Google Account pairing)
 //   qr           → scan a QR to link a device (WhatsApp, Google Messages)
 //   unknown      → a kind this build predates; that one card degrades
 //
@@ -18,7 +21,7 @@ import { Result } from "@/types/common"
 // Degrade the one connector instead of the page; `unknown` has no form branch,
 // so it renders read-only and existing switches stay exhaustive.
 export const ConnectorAuthKindSchema = z
-  .enum(["token", "phone", "oauth", "qr", "unknown"])
+  .enum(["token", "phone", "oauth", "cookies", "qr", "unknown"])
   .catch("unknown")
 export type ConnectorAuthKind = z.infer<typeof ConnectorAuthKindSchema>
 
@@ -35,6 +38,14 @@ export const ConnectorSchema = z.object({
   id: z.string(),
   name: z.string(),
   authKind: ConnectorAuthKindSchema,
+  // Every auth flow the connector accepts, preferred first, when it offers
+  // more than one (Google Messages: Google Account pairing, then the QR link
+  // as a fallback). Empty means `authKind` is the only flow.
+  authMethods: z
+    .array(ConnectorAuthKindSchema)
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
   logoKey: z.string().optional().default(""),
   description: z.string().optional().default(""),
   enabled: z.boolean().optional().default(true),
@@ -45,6 +56,23 @@ export const ConnectorSchema = z.object({
   setupUrl: z.string().optional().default(""),
 })
 export type Connector = z.infer<typeof ConnectorSchema>
+
+/**
+ * The auth flows the Connections tab can offer for a connector, preferred
+ * first. `authKind` always leads; `authMethods` adds the fallbacks. Kinds this
+ * build doesn't know how to render are dropped so an unknown fallback can't
+ * become a dead button.
+ */
+export function connectorAuthMethods(
+  connector: Connector
+): ConnectorAuthKind[] {
+  const methods: ConnectorAuthKind[] = []
+  for (const kind of [connector.authKind, ...connector.authMethods]) {
+    if (kind === "unknown" || methods.includes(kind)) continue
+    methods.push(kind)
+  }
+  return methods
+}
 
 export const ConnectorListSchema = z.object({
   connectors: z
@@ -102,7 +130,11 @@ export const ConnectionEnvelopeSchema = z.object({
 // back under creds["_state"] on the next connect call.
 export const ChallengeSchema = z.object({
   field: z.string(),
-  kind: z.string(), // "code" | "password" | "text" | "oauth" | "select"
+  // "code" | "password" | "text" | "oauth" | "select" | "qr" | "emoji". The
+  // "qr" and "emoji" kinds are device-pairing waits: `prompt` is the QR payload
+  // or the emoji to confirm on the phone, and the client polls by echoing "1"
+  // under `field` until the connection lands.
+  kind: z.string(),
   prompt: z.string(),
   state: z.string(),
   // Present for kind "select" (e.g. Discord's choose-your-servers step). The
