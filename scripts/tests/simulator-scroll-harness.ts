@@ -3964,6 +3964,82 @@ async function main() {
         },
       },
       {
+        id: "desktop-tasks-folder-navigation",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: "desktop folder directory navigation" }
+          }
+          await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
+          await page
+            .locator('[data-main-surface="files"]')
+            .waitFor({ state: "visible" })
+          const main = await page.locator("#main-content").elementHandle()
+          const folders = page.getByRole("navigation", { name: "File folders" })
+          const destinations = ["Docs", "Images", "Memories", "Projects"]
+          for (const destination of destinations) {
+            await folders
+              .getByRole("button", { name: "Open Tasks folder" })
+              .click()
+            await page
+              .locator('[data-main-surface="agent-tasks"]')
+              .waitFor({ state: "visible" })
+            await folders
+              .getByRole("button", { name: `Open ${destination} folder` })
+              .click()
+            await page
+              .locator('[data-main-surface="files"]')
+              .waitFor({ state: "visible" })
+            if (
+              await page
+                .getByRole("button", { name: "Back to tasks", exact: true })
+                .count()
+            ) {
+              throw new Error(
+                `Tasks became the parent of ordinary ${destination} navigation`
+              )
+            }
+            if (
+              (await folders
+                .getByRole("button", { name: `Open ${destination} folder` })
+                .getAttribute("aria-current")) !== "page"
+            ) {
+              throw new Error(
+                `${destination} was not selected after leaving Tasks`
+              )
+            }
+          }
+          await folders
+            .getByRole("button", { name: "Open Tasks folder" })
+            .click()
+          await page
+            .locator('[data-main-surface="agent-tasks"]')
+            .waitFor({ state: "visible" })
+          await page
+            .getByRole("complementary", { name: "Ditto navigation" })
+            .getByRole("button", { name: "Folders", exact: true })
+            .click()
+          await page
+            .locator('[data-main-surface="files"]')
+            .waitFor({ state: "visible" })
+          if (
+            await page
+              .getByRole("button", { name: "Back to tasks", exact: true })
+              .count()
+          ) {
+            throw new Error(
+              "Primary Folders navigation retained the task return link"
+            )
+          }
+          const sameMain = await page.evaluate(
+            (original) => original === document.getElementById("main-content"),
+            main
+          )
+          if (!sameMain)
+            throw new Error("Tasks/folder navigation replaced #main-content")
+          return { destinations, primaryFolders: true, sameMain }
+        },
+      },
+      {
         id: "desktop-task-context-pane-preserves-chat-continuity",
         run: async () => {
           if (viewport.id !== "desktop") {

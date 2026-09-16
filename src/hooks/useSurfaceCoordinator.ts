@@ -217,7 +217,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
         openFriends()
         break
       case "files":
-        openFiles({ workspaceId: null })
+        openFiles({ workspaceId: null, view: "list", navigation: "browse" })
         break
       case "temporary":
         openTemporaryChats()
