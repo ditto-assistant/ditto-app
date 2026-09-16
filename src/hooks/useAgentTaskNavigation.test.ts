@@ -13,6 +13,7 @@ import {
   requestNewChat,
 } from "@/hooks/useHomeScreen"
 import {
+  dismissAgentTaskSelection,
   rememberSelectedAgentTask,
   requestAgentTask,
   selectedAgentTaskForScope,
@@ -82,5 +83,59 @@ describe("exact task navigation scope", () => {
     // neither may replace the explicit queued/running task selection.
     expect(shouldAutoSelectAgentTask("actor-a", "kg-1", true)).toBe(false)
     expect(selectedAgentTaskForScope("actor-a", "kg-1")).toBe("requested-docx")
+  })
+
+  it("keeps dismissals specific to task kind, account, and graph", () => {
+    dismissAgentTaskSelection("dismissed-actor", "kg-1", { jobId: "shared-id" })
+
+    expect(
+      shouldAutoSelectAgentTask("dismissed-actor", "kg-1", true, {
+        jobId: "shared-id",
+      })
+    ).toBe(false)
+    expect(
+      shouldAutoSelectAgentTask("other-actor", "kg-1", true, {
+        jobId: "shared-id",
+      })
+    ).toBe(true)
+    expect(
+      shouldAutoSelectAgentTask("dismissed-actor", "kg-2", true, {
+        jobId: "shared-id",
+      })
+    ).toBe(true)
+    expect(
+      shouldAutoSelectAgentTask("dismissed-actor", "kg-1", true, {
+        workflowId: "shared-id",
+      })
+    ).toBe(true)
+    expect(
+      shouldAutoSelectAgentTask("dismissed-actor", "kg-1", true, {
+        jobId: "new-job",
+      })
+    ).toBe(true)
+  })
+
+  it("treats only the matching account and graph's workflow request as explicit", () => {
+    requestAgentTask({
+      jobId: "",
+      workflowId: "requested-workflow",
+      userId: "workflow-actor",
+      kgID: "kg-workflow",
+    })
+    expect(
+      shouldAutoSelectAgentTask("workflow-actor", "kg-workflow", true)
+    ).toBe(false)
+    expect(
+      shouldAutoSelectAgentTask("different-actor", "kg-workflow", true)
+    ).toBe(true)
+    expect(
+      shouldAutoSelectAgentTask("workflow-actor", "different-kg", true)
+    ).toBe(true)
+    dismissAgentTaskSelection("workflow-actor", "kg-workflow", {
+      workflowId: "requested-workflow",
+    })
+    expect(
+      shouldAutoSelectAgentTask("workflow-actor", "kg-workflow", true)
+    ).toBe(true)
   })
 })
