@@ -291,9 +291,15 @@ describe("V2ChatContactsSidebar", () => {
   it("shows identities at the root and their own threads one level down", () => {
     render(() => <V2ChatContactsSidebar />)
 
-    expect(
-      screen.getByRole("button", { name: "Open Main Ditto details" })
-    ).toBeInTheDocument()
+    const mainDitto = screen.getByRole("button", {
+      name: "Open Main Ditto details",
+    })
+    expect(mainDitto).toBeInTheDocument()
+    // This row is fed by cursor-paged data, so a number here would describe
+    // only the pages loaded so far (8 on the reported Android account, then 23
+    // after paging to the end), not the user's actual personal-chat total.
+    expect(mainDitto).toHaveTextContent("All conversations")
+    expect(mainDitto).not.toHaveTextContent(/\d+ chats?/)
     expect(
       screen.getByRole("button", { name: "Open Telegram details" })
     ).toBeInTheDocument()
