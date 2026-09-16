@@ -624,49 +624,6 @@ async function assertAppPreviewAccess(
   }
 }
 
-async function applyRequestedFeatureOverride(
-  apiURL: string,
-  idToken: string,
-  account: DerivedAccount
-): Promise<void> {
-  const key = process.env.PREVIEW_FEATURE_OVERRIDE_KEY?.trim() ?? ""
-  const email = process.env.PREVIEW_FEATURE_OVERRIDE_EMAIL?.trim() ?? ""
-  if (!key || !email || account.backroomRole !== "admin") return
-
-  const response = await fetch(
-    apiURL +
-      "/api/v5/admin/feature-flags/" +
-      encodeURIComponent(key) +
-      "/overrides",
-    {
-      method: "PUT",
-      headers: {
-        Authorization: "Bearer " + idToken,
-        "Content-Type": "application/json",
-        "X-Device-ID": DEVICE_ID,
-        "X-Email": account.email,
-        "X-Platform": "ci",
-      },
-      body: JSON.stringify({
-        reason: "PR 2642 Android native-push verification",
-        subjectType: "email",
-        subject: email,
-        state: true,
-      }),
-      signal: AbortSignal.timeout(60_000),
-    }
-  )
-  if (!response.ok) {
-    throw new Error(
-      "feature override failed: " +
-        response.status +
-        " " +
-        (await response.text())
-    )
-  }
-  log(account.handle + ": enabled the requested preview feature override")
-}
-
 interface GitHubComment {
   id: number
   body?: string
@@ -875,7 +832,6 @@ async function seed() {
         }
         outcome.backroomRole = result.backroomRole
       }
-      await applyRequestedFeatureOverride(apiURL, idToken, account)
       if (account.orgRole) {
         // Org QA on the admin/platform consoles is the point of the role; a
         // backend that ignored it would mint a plain personal account.
