@@ -59,6 +59,10 @@ vi.mock("@/lib/fetch", () => ({
     threadMocks.fetchWithDittoHeaders(...args),
 }))
 
+vi.mock("@/firebaseConfig", () => ({
+  getAPIBaseURL: () => "https://preview-api.example",
+}))
+
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: threadMocks.fetchDittoAPIOrThrow,
 }))
@@ -252,6 +256,40 @@ describe("ThreadProvider", () => {
     await queryClient.invalidateQueries({ queryKey: ["sessions"] })
     expect(requested().every((url) => url.includes("/items/"))).toBe(true)
     expect(threads().activeThreadId()).toBe("deep-linked-chat")
+  })
+
+  it("keeps unloaded-child lanes stale when optimistic messages touch the new child", async () => {
+    const threads = renderThreadProvider(() => true)
+    const keys = ["recent", "pinned", "search", "app-scoped"].map((lane) => [
+      "sessions",
+      "",
+      "user-1",
+      lane,
+      "agent:planner",
+      "",
+    ])
+    const data = {
+      pages: [sidebarListResponse([makeSession("planner-main")])],
+      pageParams: [""],
+    }
+    for (const key of keys)
+      queryClient.setQueryData(key, data, { updatedAt: 1 })
+    // First-send creation invalidates the collapsed agent's cached list.
+    // Its optimistic prompt and response must not mark that old list fresh.
+    await queryClient.invalidateQueries({
+      queryKey: ["sessions"],
+      refetchType: "none",
+    })
+    threads().registerThreadMetadata(makeSession("new-child"))
+    threads().touchSession("new-child")
+
+    for (const key of keys) {
+      expect(queryClient.getQueryState(key)).toMatchObject({
+        dataUpdatedAt: 1,
+        isInvalidated: true,
+      })
+      expect(queryClient.getQueryData(key)).toEqual(data)
+    }
   })
 
   it("publishes a successful rename to registered, selected and loaded scoped metadata without Recents", async () => {
@@ -1210,7 +1248,7 @@ describe("ThreadProvider", () => {
     // The fresh frontier is what gets acknowledged.
     await threads().acknowledgeSelectedThreadRead("thread-1")
     expect(threadMocks.fetchWithDittoHeaders).toHaveBeenCalledWith(
-      "/api/v3/users/user-1/chat-sidebar/items/thread-1/read",
+      "https://preview-api.example/api/v3/users/user-1/chat-sidebar/items/thread-1/read",
       expect.objectContaining({
         body: JSON.stringify({ readToken: "after-reply" }),
       })
@@ -1296,7 +1334,7 @@ describe("ThreadProvider", () => {
     await threads().acknowledgeSelectedThreadRead("thread-1")
 
     expect(threadMocks.fetchWithDittoHeaders).toHaveBeenCalledWith(
-      "/api/v3/users/user-1/chat-sidebar/items/thread-1/read?provider=slack",
+      "https://preview-api.example/api/v3/users/user-1/chat-sidebar/items/thread-1/read?provider=slack",
       expect.objectContaining({
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1360,7 +1398,7 @@ describe("ThreadProvider", () => {
     await threads().acknowledgeSelectedThreadRead("main")
 
     expect(threadMocks.fetchWithDittoHeaders).toHaveBeenCalledWith(
-      "/api/v3/users/user-1/chat-sidebar/items/main/read",
+      "https://preview-api.example/api/v3/users/user-1/chat-sidebar/items/main/read",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({ readToken: "main-read-token" }),

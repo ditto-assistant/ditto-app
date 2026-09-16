@@ -618,7 +618,17 @@ export function ThreadProvider(props: {
     const kgID = activeKgID()
     if (!uid || kgID === undefined) return
     const applyListPatch = (old: InfiniteData<ChatSidebarList> | undefined) => {
-      if (!old) return old
+      // Returning unchanged data still marks a TanStack query fresh. Leave
+      // unrelated lanes untouched so a newly created, not-yet-loaded child
+      // cannot cancel the invalidation that will bring it into the list.
+      if (
+        !old?.pages.some(
+          (page) =>
+            page.items.some((session) => session.id === sessionId) ||
+            page.pinned.items.some((session) => session.id === sessionId)
+        )
+      )
+        return undefined
       return {
         ...old,
         pages: old.pages.map((page) => ({
@@ -693,7 +703,7 @@ export function ThreadProvider(props: {
     readRequestsInFlight.add(requestKey)
     try {
       const response = await fetchWithDittoHeaders(
-        chatSidebarReadUrl(uid, sessionId, kgID, provider),
+        `${getAPIBaseURL()}${chatSidebarReadUrl(uid, sessionId, kgID, provider)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },

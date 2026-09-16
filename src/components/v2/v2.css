@@ -7005,6 +7005,11 @@ button.v2-search-result {
   text-align: left;
 }
 
+.v2-file-filter-agent-option {
+  /* Keep hidden radios inside the nested list, not the outer menu's scroll area. */
+  position: relative;
+}
+
 .v2-file-filter-agent-option > input {
   position: absolute;
   width: 1px;
