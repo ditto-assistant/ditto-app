@@ -3914,7 +3914,7 @@ async function main() {
           )
           await account.waitFor({ state: "visible", timeout: 45_000 })
           const privacyAndData = page.locator(
-            'button.v2-sidebar-settings-group-trigger[aria-label="Privacy & Data"]'
+            'button.v2-sidebar-settings-group-trigger[aria-label="Data & Privacy"]'
           )
 
           await account.click()
@@ -3944,7 +3944,7 @@ async function main() {
             throw new Error("Settings drawers do not stay independently open")
           }
 
-          // One row from each independently-open drawer. Privacy & Data lost
+          // One row from each independently-open drawer. Data & Privacy lost
           // its Memory tab when Memory settings were removed (#2573), so this
           // reads Import — the point is that both drawers stay open, not which
           // row is in them.
