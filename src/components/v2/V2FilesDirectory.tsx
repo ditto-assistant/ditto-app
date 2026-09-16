@@ -41,6 +41,7 @@ import {
 } from "@/hooks/useArtifactViewer"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
+import { useChatAgents } from "@/hooks/useChatAgents"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import {
@@ -166,6 +167,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const surfaces = useSurfaceCoordinator()
   const activeGraphKgID = useActiveGraphKgID()
   const directoryActive = () => mainSurface() === "files"
+  const chatAgentsQuery = useChatAgents({ enabled: directoryActive })
   const storageQuery = useHippiusStorage(directoryActive)
   const createArtifact = useCreateAgentArtifact()
   const recentFiles = createMemo(() => {
@@ -240,11 +242,25 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       new Map(sessions().map((session) => [session.id, session.title.trim()]))
   )
 
+  const completeAgentRoster = createMemo(() => {
+    // The chat-agent endpoint is the account/graph roster. The sidebar is a
+    // fallback only: it is paginated by recent conversations and cannot
+    // define which agents own Files.
+    const complete = chatAgentsQuery.isSuccess
+      ? (chatAgentsQuery.data?.agents ?? [])
+      : []
+    const byId = new Map(complete.map((agent) => [agent.id, agent]))
+    for (const agent of sidebarAgents()) {
+      if (!byId.has(agent.id)) byId.set(agent.id, agent)
+    }
+    return [...byId.values()]
+  })
+
   const agentOptions = createMemo(() =>
     v2BuildAgentFilterOptions({
-      // Server-authoritative: the same roster the Chats sidebar shows, so an
-      // agent with no file on page one still gets a row to select.
-      agents: sidebarAgents(),
+      // Account-wide, including older agents such as Financial Advice that
+      // may not appear in the currently loaded chat-sidebar pages.
+      agents: completeAgentRoster(),
       artifactAgentIds: [
         ...folderArtifacts().map((artifact) => artifact.agentId),
         ...fetchedArtifacts().map((artifact) => artifact.agentId),
