@@ -3,6 +3,7 @@ import {
   type AgentProject,
   listAgentArtifactsPage,
 } from "@/api/agentArtifacts"
+import type { ChatAgent } from "@/api/chatAgents"
 import type { AgentArtifactListFilters } from "@/hooks/useAgentArtifacts"
 import {
   isAudioArtifact,
@@ -55,6 +56,155 @@ export const V2_FILE_SORT_OPTIONS: ReadonlyArray<{
   { id: "size", label: "Size" },
 ]
 
+export const V2_MAIN_AGENT_ID = "main"
+export const V2_MAIN_AGENT_LABEL = "Main Agent"
+
+/**
+ * One row of the Files → Agent filter. `id` is the option's identity, NOT an
+ * agent id: a chat app owns one agent per thread, so "Telegram" is a single
+ * option covering every Telegram agent. Matching therefore goes through
+ * `agentIds`, never through `id`.
+ */
+export interface V2FileAgentOption {
+  id: string
+  label: string
+  agentIds: readonly string[]
+  /** Chat apps are connector-owned identities; all other rows are agents. */
+  kind: "agent" | "chat-app"
+}
+
+export function v2NormalizeAgentId(agentId: string): string {
+  return agentId.trim() || V2_MAIN_AGENT_ID
+}
+
+const INACTIVE_AGENT_STATUSES = new Set(["archived", "deleted"])
+
+/**
+ * Connector agents are per-thread — twelve Telegram chats are twelve agents,
+ * all named "Telegram" — so they fold into one option the way the Chats
+ * sidebar folds them into one contact. Everything else (the main agent, chat
+ * agents, Routers) keeps its own row.
+ *
+ * Folding is keyed on the NAME, not on `metadata.provider`: every client that
+ * is not one of the handful of recognised chat apps reports the provider
+ * "ditto", so a provider key merged claude.ai, cursor, ditto-code and mcp into
+ * a single row labelled whichever arrived first. Two agents that really do
+ * render the same name are indistinguishable in a filter anyway, so folding
+ * them is the honest outcome.
+ */
+function agentGroupKey(agent: ChatAgent): string {
+  // Anything that is not folded keeps its AGENT ID as its option id, so a
+  // caller that already has an agent id (a deep link, a stored filter) can
+  // still select it directly.
+  if (agent.kind !== "connector") return v2NormalizeAgentId(agent.id)
+  const name = agent.name.trim().toLowerCase()
+  const provider = String(agent.metadata?.provider ?? "")
+    .trim()
+    .toLowerCase()
+  return `connector:${name || provider || agent.id}`
+}
+
+function agentGroupLabel(agent: ChatAgent): string {
+  if (agent.id === V2_MAIN_AGENT_ID) return V2_MAIN_AGENT_LABEL
+  return agent.name.trim() || `Agent ${agent.id.slice(-6)}`
+}
+
+/**
+ * The Agent filter's rows, built from the SERVER's agent roster.
+ *
+ * They used to be derived from the artifacts already downloaded, which made
+ * the filter a description of page one rather than of the account: the feed is
+ * keyset-paginated at 100 rows, so an agent whose newest file sat behind the
+ * cursor had no row at all and could not be asked for. Chat apps suffered
+ * worst — a connector's files are usually older than the main agent's — which
+ * is exactly the "the filter doesn't show all my agents / chat apps" report.
+ *
+ * `artifactAgentIds` is still unioned in, so an agent that owns files but has
+ * left the roster (deleted connector, revoked MCP key) keeps a row rather than
+ * stranding its files behind a filter nobody can select.
+ */
+export function v2BuildAgentFilterOptions(input: {
+  agents: readonly ChatAgent[]
+  artifactAgentIds?: readonly string[]
+  /** Thread titles, used only to name an agent the roster no longer has. */
+  sessionTitles?: ReadonlyMap<string, string>
+  /** Kept selectable even if nothing else lists it, so a stale pick still reads back. */
+  selectedId?: string | null
+}): V2FileAgentOption[] {
+  const byKey = new Map<
+    string,
+    { label: string; agentIds: string[]; kind: "agent" | "chat-app" }
+  >([
+    [
+      V2_MAIN_AGENT_ID,
+      {
+        label: V2_MAIN_AGENT_LABEL,
+        agentIds: [V2_MAIN_AGENT_ID],
+        kind: "agent",
+      },
+    ],
+  ])
+  const keyForAgentId = new Map<string, string>([
+    [V2_MAIN_AGENT_ID, V2_MAIN_AGENT_ID],
+  ])
+
+  const add = (
+    key: string,
+    label: string,
+    agentId: string,
+    kind: "agent" | "chat-app" = "agent"
+  ): void => {
+    const existing = byKey.get(key)
+    if (existing) {
+      if (!existing.agentIds.includes(agentId)) existing.agentIds.push(agentId)
+    } else {
+      byKey.set(key, { label, agentIds: [agentId], kind })
+    }
+    keyForAgentId.set(agentId, key)
+  }
+
+  for (const agent of input.agents) {
+    const agentId = v2NormalizeAgentId(agent.id)
+    if (INACTIVE_AGENT_STATUSES.has(agent.status)) continue
+    add(
+      agentGroupKey(agent),
+      agentGroupLabel(agent),
+      agentId,
+      agent.kind === "connector" ? "chat-app" : "agent"
+    )
+  }
+
+  for (const rawId of input.artifactAgentIds ?? []) {
+    const agentId = v2NormalizeAgentId(rawId)
+    if (keyForAgentId.has(agentId)) continue
+    const title = input.sessionTitles?.get(agentId)?.trim()
+    add(agentId, title || `Agent ${agentId.slice(-6)}`, agentId)
+  }
+
+  const selected = input.selectedId
+  if (selected && !byKey.has(selected)) {
+    const title = input.sessionTitles?.get(selected)?.trim()
+    add(selected, title || `Agent ${selected.slice(-6)}`, selected)
+  }
+
+  // Main first — it is where a Ditto account's files actually are — then
+  // alphabetical, because a roster ordered by chat activity is unscannable.
+  return [...byKey]
+    .map(([id, group]) => ({
+      id,
+      label: group.label,
+      agentIds: group.agentIds,
+      kind: group.kind,
+    }))
+    .sort((left, right) => {
+      if (left.id === V2_MAIN_AGENT_ID) return -1
+      if (right.id === V2_MAIN_AGENT_ID) return 1
+      return left.label.localeCompare(right.label, undefined, {
+        sensitivity: "base",
+      })
+    })
+}
+
 export function v2ArtifactFiltersForCategory(
   category: V2FileCategory
 ): AgentArtifactListFilters {
@@ -88,6 +238,19 @@ export function v2ArtifactMatchesCategory(
     !isBookmarkArtifact(artifact) &&
     !isImageArtifact(artifact) &&
     !isAudioArtifact(artifact)
+  )
+}
+
+/** Older single-file apps live at `apps/*.html` without project metadata. */
+export function v2IsLegacyAppArtifact(artifact: AgentArtifact): boolean {
+  const path = artifact.path.toLowerCase().replaceAll("\\", "/")
+  if (!path.startsWith("apps/")) return false
+  if (artifact.metadata?.projectDir) return false
+  return (
+    path.endsWith(".html") ||
+    path.endsWith(".htm") ||
+    artifact.fileType.toLowerCase() === "html" ||
+    artifact.contentType.toLowerCase().startsWith("text/html")
   )
 }
 

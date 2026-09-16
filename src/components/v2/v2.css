@@ -6985,6 +6985,15 @@ button.v2-search-result {
   overscroll-behavior: contain;
 }
 
+.v2-file-filter-agent-group-label {
+  padding: 10px 12px 4px;
+  color: var(--v2-text-tertiary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
 .v2-file-filter-agent-option,
 .v2-file-filter-source-list button,
 .v2-file-filter-sort-list button {
@@ -7343,12 +7352,15 @@ button.v2-search-result {
 }
 
 /*
- * The Files feed is keyset-paginated, so this button is the ONLY way to reach
- * page two. Styled to match .v2-memory-load-more rather than shipping a
- * default UA button inside the V2 surface.
+ * The Files feed is keyset-paginated, so this sentinel is how page two and
+ * beyond are reached: it pages as the list scrolls, and keeps a real focusable
+ * button for keyboard users and for a list too short to scroll. Styled to
+ * match .v2-memory-load-more rather than shipping a default shadcn button
+ * inside the V2 surface.
  */
-.v2-file-load-more {
+.v2-file-load-more-sentinel button {
   display: block;
+  width: auto;
   min-width: 112px;
   min-height: 44px;
   margin: 8px auto 0;
@@ -7360,13 +7372,13 @@ button.v2-search-result {
   cursor: pointer;
 }
 
-.v2-file-load-more:hover,
-.v2-file-load-more:focus-visible {
+.v2-file-load-more-sentinel button:hover,
+.v2-file-load-more-sentinel button:focus-visible {
   background: var(--v2-raised);
   color: var(--v2-ink);
 }
 
-.v2-file-load-more:disabled {
+.v2-file-load-more-sentinel button:disabled {
   cursor: progress;
   opacity: 0.55;
 }

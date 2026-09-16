@@ -294,6 +294,7 @@ vi.mock("./V2FilesDirectory", () => ({
     categoryPending: () => mocks.categoryPending,
     categoryError: () => false,
     categoryEmpty: () => mocks.fileArtifacts.length === 0,
+    filterDraining: () => false,
     openingProject: () => null,
     projectError: () => "",
     // Unconfigured BYOK DittoStorage now reports nothing at all.
@@ -304,7 +305,10 @@ vi.mock("./V2FilesDirectory", () => ({
     sort: () => "date",
     sourceFilterLabel: () => "",
     agentFilterLabel: () => "All agents",
-    agentOptions: () => [{ id: "main", label: "Main Agent" }],
+    agentOptions: () => [
+      { id: "main", label: "Main Agent", agentIds: ["main"] },
+    ],
+    agentDisplayName: () => "Main Agent",
     createPending: () => false,
     showList: vi.fn(),
     showCreate: vi.fn(),
