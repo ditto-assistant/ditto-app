@@ -250,6 +250,10 @@ let bootWatchdog: ReturnType<typeof setTimeout> | undefined
  */
 export const markAppBooted = () => {
   appBooted = true
+  // Read by the pre-bundle handler in index.html: a transient network failure
+  // AFTER the app is up must not trip the full-screen stale-chunk overlay or
+  // an unconsented reload. The boundaries own post-boot recovery.
+  window.__dittoAppBooted = true
   if (bootWatchdog !== undefined) {
     clearTimeout(bootWatchdog)
     bootWatchdog = undefined
@@ -587,5 +591,9 @@ export const applyUpdate = () => {
 declare global {
   interface Window {
     __updateSW?: (reloadPage?: boolean) => void
+    // Set by markAppBooted when the app shell has rendered; read by the
+    // pre-bundle lazyLoadErrorHandler in index.html to keep its overlay and
+    // auto-reload confined to the pre-boot window.
+    __dittoAppBooted?: boolean
   }
 }

@@ -633,7 +633,7 @@
             )) ||
           error?.name === "ChunkLoadError"
 
-        if (isChunkError) {
+        if (isChunkError && !window.__dittoAppBooted) {
           window.chunkLoadErrorCount = (window.chunkLoadErrorCount || 0) + 1
           console.error(
             `[ChunkLoadError] Occurrence #${window.chunkLoadErrorCount}:`,
@@ -652,11 +652,6 @@
 
           // Show a basic error message if the app hasn't loaded yet
           if (!document.getElementById("chunk-error-overlay")) {
-            const existingError = document.getElementById("chunk-error-overlay")
-            if (existingError) {
-              existingError.remove()
-            }
-
             const errorDiv = document.createElement("div")
             errorDiv.id = "chunk-error-overlay"
             errorDiv.setAttribute("role", "alert")
@@ -721,6 +716,11 @@
           window.recoverFromChunkLoadError()
         }
 
+        // Post-boot, the boundaries own recovery (RouterErrorBoundary's
+        // AppUpdatingScreen, LazyLoadErrorBoundary's handleLazyLoadError): a
+        // transient failure — a dropped request, a missing avatar — must not
+        // blank the page with the stale-chunk overlay or reload out from
+        // under the user. See #2786.
         return isChunkError
       }
 
