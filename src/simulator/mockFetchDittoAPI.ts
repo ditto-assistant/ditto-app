@@ -3601,6 +3601,16 @@ const handleSimulatorRequest = (
       body: { connections: simulatorConnections },
     }
   }
+  // Sender avatars (#2760). The simulator's connector sessions have no cached
+  // peer photo, so every thread route answers 404 and the caller renders the
+  // initials fallback. Without this route the fetch falls through to the
+  // real network and every connector-chat scenario logs page errors.
+  if (
+    method === "GET" &&
+    /\/api\/v5\/users\/[^/]+\/connectors\/telegram\/avatars\/[^/?]+$/.test(path)
+  ) {
+    return { handled: true, status: 404, body: { error: "not found" } }
+  }
   const connectorConnectMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/connectors\/([^/?]+)\/connect$/
   )
