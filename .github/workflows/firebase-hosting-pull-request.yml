@@ -133,7 +133,8 @@ jobs:
           FIREBASE_PROJECT_ID: ditto-app-dev
         run: |
           set -euo pipefail
-          export FIREBASE_ACCESS_TOKEN="$(bun scripts/firebase-auth-access-token.ts)"
+          TOKEN=$(bun scripts/firebase-auth-access-token.ts)
+          export FIREBASE_ACCESS_TOKEN="$TOKEN"
           ./scripts/sync-firebase-auth-domains.sh --add "$PREVIEW_URL"
 
       - name: Link ephemeral backend to this frontend
@@ -243,7 +244,8 @@ jobs:
           FIREBASE_PROJECT_ID: ditto-app-dev
         run: |
           set -euo pipefail
-          export FIREBASE_ACCESS_TOKEN="$(bun scripts/firebase-auth-access-token.ts)"
+          TOKEN=$(bun scripts/firebase-auth-access-token.ts)
+          export FIREBASE_ACCESS_TOKEN="$TOKEN"
           ./scripts/sync-firebase-auth-domains.sh --remove-pr "$PR_NUMBER"
 
       - name: Remove the closed PR backend and database
