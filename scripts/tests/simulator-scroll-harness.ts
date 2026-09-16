@@ -7041,10 +7041,146 @@ async function main() {
           const A = CONNECTOR_TELEGRAM_A
           await openConnectorThread(page, A)
           const field = page.locator(CONNECTOR_FIELD)
+          const toggle = page.locator(".v2-connector-mode-toggle")
+          const visibleChoices = toggle.locator("button:visible")
+          const composerGeometry = () =>
+            field.evaluate((element) => {
+              const wrapper = element.parentElement!
+              const composer = element.closest(".v2-connector-composer")!
+              const wrapperBox = wrapper.getBoundingClientRect()
+              const center = wrapperBox.top + wrapperBox.height / 2
+              const fieldStyle = getComputedStyle(element)
+              const canvas = document.createElement("canvas")
+              const context = canvas.getContext("2d")!
+              context.font = `${fieldStyle.fontSize} ${fieldStyle.fontFamily}`
+              const fontMetrics = context.measureText("Message")
+              const textCenter =
+                element.getBoundingClientRect().top +
+                parseFloat(fieldStyle.paddingTop) +
+                parseFloat(fieldStyle.lineHeight) / 2
+              const toggle = wrapper.querySelector(".v2-connector-mode-toggle")!
+              const controls = [
+                toggle,
+                composer.querySelector(".v2-connector-composer-attach")!,
+                composer.querySelector(".v2-connector-composer-send")!,
+              ].filter((control) => control.getBoundingClientRect().height > 0)
+              const controlOffsets = controls
+                .filter((control) => control.getBoundingClientRect().height > 0)
+                .map((control) => {
+                  const box = control.getBoundingClientRect()
+                  return box.top + box.height / 2 - center
+                })
+              return {
+                controlOffsets,
+                caretFontHeight:
+                  fontMetrics.fontBoundingBoxAscent +
+                  fontMetrics.fontBoundingBoxDescent,
+                textCenterOffset: textCenter - center,
+                bottomBorderVisible: document
+                  .elementsFromPoint(
+                    wrapperBox.left + wrapperBox.width / 2,
+                    wrapperBox.bottom - 0.5
+                  )
+                  .includes(wrapper),
+                controlHeights: controls.map(
+                  (control) => control.getBoundingClientRect().height
+                ),
+                expectedControlHeight: window.innerWidth < 1024 ? 48 : 44,
+                field: element.getBoundingClientRect().height,
+                wrapper: wrapper.getBoundingClientRect().height,
+                composer: composer.getBoundingClientRect().height,
+                shadow: getComputedStyle(wrapper).boxShadow,
+                transform: getComputedStyle(composer).transform,
+              }
+            })
+          await field.focus()
+          await field.press("Tab")
+          await page.waitForTimeout(250)
+          const restingGeometry = await composerGeometry()
+          await field.focus()
+          await page.waitForTimeout(250)
+          const focusedGeometry = await composerGeometry()
+          await field.fill("Short draft")
+          await page.waitForTimeout(250)
+          const typingGeometry = await composerGeometry()
+          for (const geometry of [focusedGeometry, typingGeometry]) {
+            if (
+              Math.abs(geometry.composer - restingGeometry.composer) > 1 ||
+              Math.abs(geometry.wrapper - restingGeometry.wrapper) > 1 ||
+              geometry.shadow !== "none" ||
+              geometry.caretFontHeight > 17 ||
+              Math.abs(geometry.textCenterOffset) > 0.5 ||
+              !geometry.bottomBorderVisible ||
+              geometry.transform !== "none" ||
+              geometry.controlOffsets.some((offset) => Math.abs(offset) > 0.5)
+            ) {
+              throw new Error(
+                `Focus or short typing changed composer geometry or added glow: ${JSON.stringify({ restingGeometry, focusedGeometry, typingGeometry })}`
+              )
+            }
+          }
+          if (
+            Math.abs(restingGeometry.textCenterOffset) > 0.5 ||
+            !restingGeometry.bottomBorderVisible ||
+            restingGeometry.controlOffsets.some(
+              (offset) => Math.abs(offset) > 0.5
+            ) ||
+            restingGeometry.controlHeights.some(
+              (height) => height !== restingGeometry.expectedControlHeight
+            )
+          ) {
+            throw new Error(
+              `Resting composer pill is not centered around its toggle: ${JSON.stringify(restingGeometry)}`
+            )
+          }
+          await field.fill("First line\nSecond line\nThird line")
+          await page.waitForTimeout(250)
+          const multilineGeometry = await composerGeometry()
+          if (multilineGeometry.field <= typingGeometry.field) {
+            throw new Error("Composer must still grow for multiline drafts")
+          }
+          await field.fill("")
+          // Exercise both selected-icon orders, including touch-style focus
+          // expansion, before the existing draft/refetch stability checks.
+          for (const next of ["ditto", "thread"]) {
+            await field.focus()
+            await field.press("Tab")
+            await page.mouse.move(0, 0)
+            if ((await visibleChoices.count()) !== 1) {
+              throw new Error("Inactive destination toggle must show one icon")
+            }
+            await visibleChoices.click()
+            if ((await visibleChoices.count()) !== 2) {
+              throw new Error(
+                "Interacting with destination toggle must reveal both icons"
+              )
+            }
+            await page.getByTestId(`composer-mode-${next}`).click()
+            if (
+              (await page
+                .getByTestId("v2-connector-composer")
+                .getAttribute("data-mode")) !== next ||
+              !(await toggle.isVisible()) ||
+              (await field.evaluate(
+                (element) => element === document.activeElement
+              ))
+            ) {
+              throw new Error(
+                "Destination selection must keep the toggle available without activating the composer"
+              )
+            }
+          }
           await field.click()
           await field.pressSequentially("kept through every refetch", {
             delay: 5,
           })
+          const destinationToggle = page.locator(".v2-connector-mode-toggle")
+          const selectedDestination = await page
+            .locator('.v2-connector-mode-option[aria-pressed="true"]')
+            .getAttribute("data-testid")
+          if (await destinationToggle.isVisible()) {
+            throw new Error("Destination toggle must hide while typing")
+          }
           await parkConnectorReader(page, 0.5)
           await field.click()
           await page.waitForTimeout(300)
@@ -7107,8 +7243,32 @@ async function main() {
               `reader moved off ${before.first} to ${after.first} across the refetches`
             )
           }
+          await field.press("Tab")
+          if (!(await destinationToggle.isVisible())) {
+            throw new Error(
+              "Destination toggle did not return after leaving the field"
+            )
+          }
+          if (
+            (await page
+              .locator('.v2-connector-mode-option[aria-pressed="true"]')
+              .getAttribute("data-testid")) !== selectedDestination ||
+            (await field.inputValue()) !== "kept through every refetch"
+          ) {
+            throw new Error(
+              "Hiding the destination toggle changed its mode or draft"
+            )
+          }
           await connectorResetBetweenScenarios(page)
-          return { before, after, perTrigger }
+          return {
+            before,
+            after,
+            perTrigger,
+            restingGeometry,
+            focusedGeometry,
+            typingGeometry,
+            multilineGeometry,
+          }
         },
       },
       {
