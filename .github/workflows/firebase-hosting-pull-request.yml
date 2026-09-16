@@ -120,6 +120,23 @@ jobs:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
           projectId: ditto-app-dev
 
+      # Register this PR's ephemeral web.app domain with Firebase Auth so
+      # Google OAuth (signInWithPopup) works on the preview. Incremental
+      # add against the live config only; other PRs' domains are untouched.
+      # OAuth is a convenience on top of a deployed preview, so a failure
+      # here must not fail the deploy (it surfaces as a warning instead).
+      - name: Register preview domain with Firebase Auth
+        continue-on-error: true
+        env:
+          PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
+          FIREBASE_PROJECT_ID: ditto-app-dev
+        run: |
+          set -euo pipefail
+          TOKEN=$(bun scripts/firebase-auth-access-token.ts)
+          export FIREBASE_ACCESS_TOKEN="$TOKEN"
+          ./scripts/sync-firebase-auth-domains.sh --add "$PREVIEW_URL"
+
       - name: Link ephemeral backend to this frontend
         if: steps.backend_alias.outputs.kind == 'branch'
         env:
@@ -215,6 +232,22 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
         run: bun scripts/manage-preview-test-accounts.ts destroy
+      # Best-effort: an already-absent domain is a no-op and must never fail
+      # the cleanup. --remove-pr matches only THIS PR's domains; a leftover
+      # domain is harmless and the daily sweep retries it.
+      - name: Deregister the preview domain from Firebase Auth
+        if: always()
+        continue-on-error: true
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
+          FIREBASE_PROJECT_ID: ditto-app-dev
+        run: |
+          set -euo pipefail
+          TOKEN=$(bun scripts/firebase-auth-access-token.ts)
+          export FIREBASE_ACCESS_TOKEN="$TOKEN"
+          ./scripts/sync-firebase-auth-domains.sh --remove-pr "$PR_NUMBER"
+
       - name: Remove the closed PR backend and database
         if: always()
         env:
