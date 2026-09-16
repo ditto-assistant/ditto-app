@@ -92,6 +92,7 @@ vi.mock("@/hooks/useChatAgents", () => ({
     },
     isSuccess: true,
   }),
+  useArtifactOwnerAgents: () => ({ data: [], isSuccess: true }),
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -216,6 +217,18 @@ const telegramArtifact = {
   updatedAt: "2026-01-02T12:00:00Z",
 } as AgentArtifact
 
+const legacyTaxApp = {
+  ...artifact,
+  id: "artifact-tax-app",
+  agentId: "agent-financial-advice",
+  title: "freelancer-tax-calc.html",
+  path: "apps/freelancer-tax-calc.html",
+  artifactType: "html",
+  fileType: "html",
+  contentType: "text/html",
+  metadata: {},
+} as AgentArtifact
+
 function DirectoryHarness() {
   const directory = useV2FilesDirectory()
   return (
@@ -274,6 +287,12 @@ function DirectoryHarness() {
       </button>
       <button type="button" onClick={() => directory.selectCategory("recents")}>
         Show recents
+      </button>
+      <button
+        type="button"
+        onClick={() => directory.selectCategory("projects")}
+      >
+        Show projects
       </button>
       <button type="button" onClick={() => directory.setQuery("meeting")}>
         Filter
@@ -653,6 +672,27 @@ describe("V2FilesDirectory", () => {
     // thread title happened to be loaded.
     expect(screen.getByTestId("telegram-folder-label")).toHaveTextContent(
       "Telegram"
+    )
+  })
+
+  it("includes legacy standalone HTML apps in Projects", async () => {
+    mocks.chatAgents = [financialAdviceAgent]
+    mocks.feed.loaded = [{ items: [artifact, legacyTaxApp] }]
+    mocks.feed.bump()
+
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Show projects" }))
+
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "freelancer-tax-calc.html"
+    )
+    expect(screen.getByTestId("agent-options")).toHaveTextContent(
+      "Financial Advice"
     )
   })
 
