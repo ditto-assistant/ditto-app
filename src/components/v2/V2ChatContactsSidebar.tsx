@@ -266,13 +266,9 @@ export default function V2ChatContactsSidebar(props: {
   const subtitleFor = (contact: V2ChatContact): string => {
     if (contact.connectorLabel) return contact.connectorLabel
     if (isSearching()) return contact.subtitle
-    // Main Ditto folds every loaded, non-provider chat into one identity. Its
-    // derived count is therefore the size of the pages downloaded so far, not
-    // an account total: on a real 411-chat account it said 8 on page one and
-    // climbed to 23 only after all nine pages were fetched. Do not present a
-    // moving partial count as authoritative. This also matches the phone's
-    // Main Ditto row in V2ThreadList.
-    if (contact.kind === "ditto") return "All conversations"
+    // Main owns only its own chats now. Preserve #2777's no-partial-count
+    // invariant without describing Main as a catch-all for other agents.
+    if (contact.kind === "ditto") return "Ditto agent"
     if (contact.kind === "app") {
       const provider = (contact.provider ?? "")
         .trim()
@@ -291,9 +287,7 @@ export default function V2ChatContactsSidebar(props: {
       // sessions, which is that total without the endpoint thread.
       return countLabel(Math.max(0, total - 1), "session")
     }
-    return contact.kind === "agent" || contact.kind === "ditto"
-      ? "Ditto agent"
-      : contact.subtitle
+    return contact.kind === "agent" ? "Ditto agent" : contact.subtitle
   }
   /**
    * The size a group's default expansion is judged on. The rail pages recent

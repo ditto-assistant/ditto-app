@@ -333,7 +333,7 @@ describe("V2ChatContactsSidebar", () => {
     // This row is fed by cursor-paged data, so a number here would describe
     // only the pages loaded so far (8 on the reported Android account, then 23
     // after paging to the end), not the user's actual personal-chat total.
-    expect(mainDitto).toHaveTextContent("All conversations")
+    expect(mainDitto).toHaveTextContent("Ditto agent")
     expect(mainDitto).not.toHaveTextContent(/\d+ chats?/)
     expect(
       screen.getByRole("button", { name: "Open Telegram details" })
