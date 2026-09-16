@@ -10838,6 +10838,35 @@ button.v2-search-result {
   font-weight: 650;
 }
 
+/* The directory's paged lanes end in a sentinel, not a thread row: bare text
+   in a `.v2-thread-row` lands in the 36px mark column and wraps one word per
+   line. It renders the shared Button, so restyle that to the V2 row language
+   the way the chats rail does. */
+.v2-thread-directory__sentinel {
+  padding: 4px 9px 2px;
+}
+
+.v2-thread-directory__sentinel button {
+  width: 100%;
+  /* 44px: the one control at the end of a long list on a phone. */
+  min-height: 44px;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  color: var(--v2-muted);
+  background: var(--v2-raised);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.v2-thread-directory__sentinel button:hover {
+  color: var(--v2-ink);
+  background: var(--v2-control-hover);
+}
+
+.v2-thread-directory__sentinel button:disabled {
+  opacity: 0.65;
+}
+
 .v2-unread-dot {
   display: inline-block;
   width: 7px;

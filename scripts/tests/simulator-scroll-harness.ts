@@ -1377,6 +1377,20 @@ async function main() {
               throw new Error("mobile Chats shell is incomplete")
             }
 
+            // The directory pages as it is scrolled, so "the bottom" moves
+            // while older chats land. Settle it — scroll, let a page arrive,
+            // repeat until the list stops growing — before measuring, or the
+            // final row is measured mid-append and reads as clipped.
+            let settledHeight = -1
+            for (
+              let attempt = 0;
+              attempt < 12 && settledHeight !== directory.scrollHeight;
+              attempt += 1
+            ) {
+              settledHeight = directory.scrollHeight
+              directory.scrollTop = directory.scrollHeight
+              await new Promise<void>((resolve) => setTimeout(resolve, 250))
+            }
             directory.scrollTop = directory.scrollHeight
             await new Promise<void>((resolve) =>
               requestAnimationFrame(() =>
