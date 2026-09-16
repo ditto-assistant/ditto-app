@@ -26,6 +26,7 @@ import {
 } from "@/lib/authProviders"
 import { getActiveAccountID, getActiveAuth } from "@/lib/firebase"
 import { firebaseErrorCode } from "@/lib/firebaseErrors"
+import { remintActiveSession } from "@/lib/sharedSession"
 
 /**
  * Credential management for the signed-in user.
@@ -203,11 +204,35 @@ export async function changeEmail(
   return { pendingEmail }
 }
 
+/**
+ * Replaces the shared session cookie that the change just invalidated.
+ *
+ * Firebase revokes every credential minted before a password change, and the
+ * backend checks for that on every request. The Firebase SDK re-mints its own
+ * tokens for the browser doing the change, but the first-party `__session`
+ * cookie behind the consoles and share pages is left behind — so this browser
+ * would lose them silently while the app kept working. The re-authentication
+ * that `withReauth` just performed is what lets the backend's recent-sign-in
+ * gate accept a new one.
+ *
+ * Deliberately not done for `changeEmail`: `verifyBeforeUpdateEmail` changes
+ * nothing yet. The revocation happens when the user opens the link, possibly
+ * on another device, so there is no cookie to replace here.
+ */
+async function replaceRevokedSessionCookie(options?: {
+  forceRefresh?: boolean
+}): Promise<void> {
+  const user = getActiveAuth().currentUser
+  if (!user) return
+  await remintActiveSession(user, options)
+}
+
 export async function changePassword(
   newPassword: string,
   resolveReauth: ResolveReauth
 ): Promise<void> {
   await withReauth((user) => updatePassword(user, newPassword), resolveReauth)
+  await replaceRevokedSessionCookie()
 }
 
 export type CreatePasswordResult = {
@@ -265,6 +290,9 @@ export async function createPassword(
   const user = requireActiveUser()
   await user.reload()
   await user.getIdToken(true)
+
+  // The forced refresh just above already produced a current token.
+  await replaceRevokedSessionCookie({ forceRefresh: false })
 
   const refreshed = getActiveAuth().currentUser
   if (refreshed && !canAccessAuthenticatedRoutes(refreshed)) {

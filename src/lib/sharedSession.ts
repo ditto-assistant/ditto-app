@@ -114,6 +114,40 @@ export async function mirrorSignIn(user: User): Promise<boolean> {
 }
 
 /**
+ * Re-mints this browser's shared session cookie after a credential change.
+ *
+ * Changing a password revokes every token minted before it — including the
+ * `__session` cookie held right here, which the backend verifies with
+ * `VerifySessionCookieAndCheckRevoked`. Without this, the user who changes
+ * their own password is quietly signed out of the consoles and share pages on
+ * the very browser they did it from, while the app itself carries on because
+ * the Firebase SDK refreshed its own tokens.
+ *
+ * Takes a fresh ID token so the backend's recent-sign-in gate sees the
+ * re-authentication that just happened; `forceRefresh: false` is for callers
+ * that have already forced one and would otherwise pay for a second round
+ * trip. Best effort like the rest of this module: a failure here never turns a
+ * successful password change into a failed one.
+ */
+export async function remintActiveSession(
+  user: User,
+  options: { forceRefresh?: boolean } = {}
+): Promise<boolean> {
+  if (!sharedSessionSupported()) return false
+  try {
+    const token = await user.getIdToken(options.forceRefresh ?? true)
+    const response = await sessionFetch("/api/v5/auth/session", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    return response.ok
+  } catch (error) {
+    warn("session re-mint", error)
+    return false
+  }
+}
+
+/**
  * Files an account the app already holds into the shared roster, however old
  * its sign-in. The backend keeps the current active session unless none is
  * active. Used on load to bring pre-existing accounts along to the consoles.

@@ -37,6 +37,7 @@ const mocks = vi.hoisted(() => {
       })
     ),
     nativeSignOut: vi.fn(async () => {}),
+    remintActiveSession: vi.fn(async () => true),
   }
 })
 
@@ -82,6 +83,10 @@ vi.mock("@/lib/firebase", () => ({
     },
   }),
   getActiveAccountID: () => mocks.state.accountID,
+}))
+
+vi.mock("@/lib/sharedSession", () => ({
+  remintActiveSession: mocks.remintActiveSession,
 }))
 
 vi.mock("@/lib/authActionCodeSettings", () => ({
@@ -200,6 +205,15 @@ describe("describeProviders", () => {
 })
 
 describe("changeEmail", () => {
+  // verifyBeforeUpdateEmail changes nothing yet: the address only moves when
+  // the user opens the link, possibly on another device. Nothing is revoked
+  // here, so there is no cookie to replace.
+  it("does not touch the shared session cookie", async () => {
+    signIn()
+    await changeEmail("new@example.com", withPassword)
+    expect(mocks.remintActiveSession).not.toHaveBeenCalled()
+  })
+
   it("sends a confirmation link to a normalized address", async () => {
     const user = signIn()
 
@@ -433,6 +447,26 @@ describe("changePassword", () => {
       user,
       "new-password"
     )
+  })
+
+  // Firebase revokes every credential minted before the change, the shared
+  // session cookie included. Without a replacement the user who changed their
+  // own password is quietly signed out of the consoles and share pages on this
+  // very browser.
+  it("replaces the shared session cookie the change just revoked", async () => {
+    const user = signIn()
+    await changePassword("new-password", withPassword)
+    expect(mocks.remintActiveSession).toHaveBeenCalledExactlyOnceWith(
+      user,
+      undefined
+    )
+  })
+
+  it("leaves the cookie alone when the change fails", async () => {
+    signIn()
+    mocks.updatePassword.mockRejectedValueOnce(codedError("auth/weak-password"))
+    await expect(changePassword("short", withPassword)).rejects.toThrow()
+    expect(mocks.remintActiveSession).not.toHaveBeenCalled()
   })
 })
 
