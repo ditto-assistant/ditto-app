@@ -1,3 +1,4 @@
+import { LIVE_MODE_WS_PATH, liveModeStreams } from "./scenarios/liveMode"
 /**
  * In-page scenario simulator for simulator builds. Only the agent-chat
  * WebSocket path is intercepted; every REST route keeps flowing through the
@@ -24,21 +25,36 @@ import {
  * One scenario per WebSocket variant, each carrying every REST resource that
  * has been ported to the engine. Add ported resources here.
  */
-export const dittoScenarios: ScenarioDefinition[] = agentChatVariants.map((v) =>
+export const dittoScenarios: ScenarioDefinition[] = [
+  ...agentChatVariants.map((v) =>
+    defineScenario({
+      name: v.name,
+      label: v.label,
+      description: v.description,
+      tags: ["ditto", "agent-chat", "websocket", "rest"],
+      clock: v.clock,
+      setup: (ctx) => {
+        seedNotifications(ctx)
+      },
+      routes: [...notificationRoutes()],
+      streams: agentChatStreamsFor(v),
+      actions: agentChatActions,
+    })
+  ),
   defineScenario({
-    name: v.name,
-    label: v.label,
-    description: v.description,
-    tags: ["ditto", "agent-chat", "websocket", "rest"],
-    clock: v.clock,
-    setup: (ctx) => {
-      seedNotifications(ctx)
-    },
-    routes: [...notificationRoutes()],
-    streams: agentChatStreamsFor(v),
-    actions: agentChatActions,
-  })
-)
+    name: "live-mode-talking",
+    label: "Live Mode · talking demo",
+    description:
+      "Scripted prompt and voiced reply through the real Live Mode screen. Open with ?scenario=live-mode-talking; no microphone or backend is used.",
+    tags: ["ditto", "live-mode", "demo"],
+    setup: seedNotifications,
+    routes: notificationRoutes(),
+    streams: [
+      ...agentChatStreamsFor(agentChatVariants[0]),
+      ...liveModeStreams(),
+    ],
+  }),
+]
 
 export type DittoSim = ReturnType<typeof installBrowserSimulator>
 
@@ -66,7 +82,11 @@ export function installDittoScenarioSim(): DittoSim | null {
       "agent-chat-live",
     origin: window.location.origin,
     run: "default",
-    match: (url) => url.pathname === AGENT_CHAT_WS_PATH,
+    match: (url) =>
+      url.pathname === AGENT_CHAT_WS_PATH ||
+      (new URLSearchParams(window.location.search).get("scenario") ===
+        "live-mode-talking" &&
+        url.pathname === LIVE_MODE_WS_PATH),
     log: (line) => {
       if (import.meta.env.DEV || import.meta.env.VITE_SIMULATOR)
         console.debug(line)
