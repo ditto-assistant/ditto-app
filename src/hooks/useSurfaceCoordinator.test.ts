@@ -144,7 +144,11 @@ describe("useSurfaceCoordinator", () => {
       const surfaces = useSurfaceCoordinator()
       surfaces.openPrimary("files")
 
-      expect(mocks.requestFiles).toHaveBeenCalledWith({ workspaceId: null })
+      expect(mocks.requestFiles).toHaveBeenCalledWith({
+        workspaceId: null,
+        view: "list",
+        navigation: "browse",
+      })
       dispose()
     })
   })
