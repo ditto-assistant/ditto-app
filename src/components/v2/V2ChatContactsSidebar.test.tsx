@@ -848,6 +848,40 @@ describe("V2ChatContactsSidebar", () => {
     )
   })
 
+  it.each([
+    "0001-01-01T00:00:00Z",
+    "1969-12-31T23:59:59Z",
+    "1970-01-01T00:00:00Z",
+  ])(
+    "does not invent Main activity for canonical timestamp %s",
+    async (timestamp) => {
+      const main = {
+        ...configuredMain(),
+        id: "main",
+        agentId: "main",
+        metadata: null,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+      }
+      mocks.scopedSessions = [main]
+      mocks.fetchSession.mockResolvedValue({ ok: main })
+      render(() => <V2ChatContactsSidebar />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Open Main Ditto details" })
+      )
+      await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+      await waitFor(() =>
+        expect(mocks.registerThreadMetadata).toHaveBeenCalledWith(main)
+      )
+      expect(
+        screen.getByRole("button", {
+          name: /^Main chat\s*Activity unavailable$/,
+        })
+      ).toBeInTheDocument()
+      expect(mocks.setEditingSession).toHaveBeenCalledWith(main)
+    }
+  )
+
   it.each(["request failure", "child response", "wrong owner"])(
     "does not open agent settings after %s and permits retry",
     async (failure) => {

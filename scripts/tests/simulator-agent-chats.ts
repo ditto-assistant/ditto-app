@@ -3,7 +3,7 @@
  * Agent/chat browser regressions, also imported by the shell stability harness.
  * SIMULATOR_URL=http://127.0.0.1:3018 bun scripts/tests/simulator-agent-chats.ts
  * AGENT_CHAT_SCENARIOS=hierarchy,pagination,short-page,creation,reset,deep-link,error,lifecycle,new-user-creation,settings
- * AGENT_CHAT_VIEWPORTS=desktop,mobile
+ * AGENT_CHAT_VIEWPORTS=desktop,mobile,narrow-mobile
  */
 import { chromium, type Page } from "playwright"
 import { version } from "../../package.json"
@@ -354,6 +354,50 @@ export async function runAgentSettings(page: Page) {
       "A failed configuration write closed the editor"
     )
   }
+  const mobileTargetGeometry = async () => {
+    if (
+      !(await page.evaluate(
+        () => matchMedia("(max-width: 639px), (pointer: coarse)").matches
+      ))
+    )
+      return []
+    const buttons = name.locator("xpath=ancestor::fieldset").getByRole("button")
+    const measurements = []
+    for (const button of await buttons.all()) {
+      if (!(await button.isVisible())) continue
+      await button.scrollIntoViewIfNeeded()
+      const geometry = await button.evaluate((element) => {
+        const box = element.getBoundingClientRect()
+        return {
+          label:
+            element.getAttribute("aria-label") || element.textContent?.trim(),
+          width: box.width,
+          height: box.height,
+          left: box.left,
+          right: box.right,
+          viewportWidth: window.innerWidth,
+          documentWidth: document.documentElement.scrollWidth,
+        }
+      })
+      assert(
+        geometry.width >= 44 && geometry.height >= 44,
+        `Mobile editor button is smaller than 44px: ${JSON.stringify(geometry)}`
+      )
+      assert(
+        geometry.documentWidth <= geometry.viewportWidth &&
+          geometry.left >= 0 &&
+          geometry.right <= geometry.viewportWidth,
+        `Mobile editor overflows horizontally: ${JSON.stringify(geometry)}`
+      )
+      measurements.push(geometry)
+    }
+    for (const label of ["Add", "Save Changes", "Cancel"])
+      assert(
+        measurements.some((button) => button.label === label),
+        `Missing mobile editor target: ${label}`
+      )
+    return measurements
+  }
   const proofs = []
   for (const agent of [
     {
@@ -442,6 +486,7 @@ export async function runAgentSettings(page: Page) {
       .getByPlaceholder("e.g. Focus on my work experience in SF...")
       .fill(note)
     await page.getByRole("button", { name: "Add", exact: true }).click()
+    const mobileTargets = await mobileTargetGeometry()
     if (agent.native) {
       await page.evaluate(() =>
         window.__dittoSimulator!.setEndpointOverride(
@@ -576,6 +621,7 @@ export async function runAgentSettings(page: Page) {
       activeChildUnchanged: agent.child,
       persistedItems: stored.train.items.length,
       survivesReload: true,
+      mobileTargets,
     })
   }
   return {
@@ -1150,9 +1196,11 @@ if (import.meta.main) {
       if (selected && !selected.includes(id)) continue
       const context = await browser.newContext({
         viewport:
-          viewport === "mobile"
-            ? { width: 390, height: 844 }
-            : { width: 1440, height: 900 },
+          viewport === "narrow-mobile"
+            ? { width: 320, height: 568 }
+            : viewport === "mobile"
+              ? { width: 390, height: 844 }
+              : { width: 1440, height: 900 },
       })
       const page = await context.newPage()
       const issues: string[] = []

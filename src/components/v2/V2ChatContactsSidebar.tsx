@@ -84,7 +84,8 @@ const CONTACT_TABS: ReadonlyArray<{
 
 const formatActivity = (value: string): string => {
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return "Activity unavailable"
+  if (Number.isNaN(date.getTime()) || date.getTime() <= 0)
+    return "Activity unavailable"
   return `Active ${date.toLocaleDateString(undefined, {
     month: "short",
     day: "numeric",

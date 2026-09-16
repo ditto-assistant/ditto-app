@@ -481,7 +481,7 @@ export function NewThreadModal() {
     >
       <fieldset
         disabled={isSaving()}
-        class="flex min-w-0 flex-col gap-5 p-4 h-full overflow-y-auto"
+        class="flex min-w-0 flex-col gap-5 p-4 h-full overflow-y-auto max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 max-sm:[&_input]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11 [@media(pointer:coarse)]:[&_input]:min-h-11"
       >
         {/* Title */}
         <div class="space-y-1.5">
@@ -922,7 +922,7 @@ export function NewThreadModal() {
                 value={noteText()}
                 onInput={(e) => setNoteText(e.currentTarget.value)}
                 onKeyDown={(e) => e.key === "Enter" && addNote()}
-                class="flex-1 px-3 py-2 rounded-md border border-input bg-background text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                class="min-w-0 flex-1 px-3 py-2 rounded-md border border-input bg-background text-sm focus:outline-none focus:ring-1 focus:ring-ring"
               />
               <Button variant="outline" size="sm" onClick={addNote}>
                 <T>Add</T>
