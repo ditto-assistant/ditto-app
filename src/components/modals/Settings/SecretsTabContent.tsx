@@ -11,6 +11,7 @@ import {
   V2SettingsPage,
 } from "@/components/v2/V2SettingsPrimitives"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useAuth } from "@/hooks/useAuth"
 import {
   useDeleteSecret,
   useDestroyVault,
@@ -51,6 +52,7 @@ const SecretsTabContent: Component = () => {
     null
   )
   const [destroyOpen, setDestroyOpen] = createSignal(false)
+  const [holdRecovery, setHoldRecovery] = createSignal(false)
 
   const configured = () => {
     if (keyringQuery.isPending || !keyringQuery.isSuccess) return undefined
@@ -100,6 +102,15 @@ const SecretsTabContent: Component = () => {
       />
 
       <Switch>
+        <Match when={holdRecovery() || configured() === false}>
+          <VaultSetupCard
+            onRecoveryCodeShown={() => setHoldRecovery(true)}
+            onCreated={() => {
+              setHoldRecovery(false)
+              void keyringQuery.refetch()
+            }}
+          />
+        </Match>
         <Match when={keyringQuery.isError}>
           <ErrorState
             title={t(msg("Couldn't load your vault"))}
@@ -113,10 +124,6 @@ const SecretsTabContent: Component = () => {
             <Skeleton class="h-20 w-full" />
             <Skeleton class="h-20 w-full" />
           </div>
-        </Match>
-
-        <Match when={configured() === false}>
-          <VaultSetupCard onCreated={() => keyringQuery.refetch()} />
         </Match>
 
         <Match when={configured() === true}>
@@ -299,4 +306,11 @@ const SecretsTabContent: Component = () => {
   )
 }
 
-export default SecretsTabContent
+export default function ScopedSecretsTabContent() {
+  const { user } = useAuth()
+  return (
+    <Show when={user()?.uid} keyed>
+      {(_uid) => <SecretsTabContent />}
+    </Show>
+  )
+}

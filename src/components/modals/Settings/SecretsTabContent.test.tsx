@@ -3,6 +3,9 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import SecretsTabContent from "./SecretsTabContent"
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "test-user" }) }),
+}))
 
 const mocks = vi.hoisted(() => ({
   showConfirmationDialog: vi.fn(),

@@ -1672,6 +1672,13 @@ export default function KnowledgeGraphsTabContent() {
             kg={selectedAppId}
             ownerCompanyId={() => activeAccessGraph()?.companyID ?? ""}
           />
+          <Show when={user()?.uid} keyed>
+            {(_uid) => (
+              <GraphEncryptionPanel
+                kg={() => activeAccessGraph()?.kgID ?? ""}
+              />
+            )}
+          </Show>
           <SubscribersList kg={selectedAppId} />
         </Show>
       </Show>
@@ -1693,3 +1700,4 @@ export default function KnowledgeGraphsTabContent() {
     </V2SettingsPage>
   )
 }
+import { GraphEncryptionPanel } from "./GraphEncryptionPanel"
