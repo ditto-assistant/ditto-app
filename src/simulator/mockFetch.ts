@@ -209,6 +209,20 @@ export async function fetchWithDittoHeadersForUser(
   const parsedURL = new URL(url)
   const path = parsedURL.pathname + parsedURL.search
   const method = options.method ?? "GET"
+  // Sidebar avatars use the raw authenticated fetch helper, not fetchDittoAPI.
+  // Keep these binary responses in-process so mobile boot never contacts a
+  // real backend (a rejected avatar fetch can trigger lazy-load recovery).
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/users\/[^/]+\/connectors\/[^/]+\/avatars\/[^/]+$/.test(
+      parsedURL.pathname
+    )
+  ) {
+    return new Response(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><rect width="48" height="48" rx="24" fill="#6750a4"/><circle cx="24" cy="18" r="8" fill="#fff"/><path d="M10 42a14 14 0 0 1 28 0" fill="#fff"/></svg>',
+      { headers: { "Content-Type": "image/svg+xml" } }
+    )
+  }
   const sidebar = handleMockChatSidebar(path, options)
   if (sidebar) {
     return simulatorRawResponse(sidebar.body, { status: sidebar.status })

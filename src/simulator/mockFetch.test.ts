@@ -28,6 +28,33 @@ describe("simulator account-pinned fetch", () => {
     expect(headers.get("X-Email")).toBe("captured@example.com")
   })
 
+  it.each(["user:8673243716", "chat:5152192324", "channel:4449218883"])(
+    "serves connector avatar %s without contacting a backend",
+    async (peer) => {
+      const fetchMock = vi.fn().mockRejectedValue(new Error("Network escaped"))
+      vi.stubGlobal("fetch", fetchMock)
+      const user = {
+        uid: "captured-user",
+        email: "captured@example.com",
+        getIdToken: async () => "captured-token",
+      }
+      for (const url of [
+        `/api/v5/users/${user.uid}/connectors/telegram/avatars/${peer}`,
+        (uid: string) =>
+          `/api/v5/users/${uid}/connectors/telegram/avatars/${encodeURIComponent(peer)}`,
+      ]) {
+        const response = await fetchWithDittoHeadersForUser(user, url)
+        expect(response.status).toBe(200)
+        const blob = await response.blob()
+        expect(blob.type).toBe("image/svg+xml")
+        expect(await blob.text()).toContain(
+          '<svg xmlns="http://www.w3.org/2000/svg"'
+        )
+      }
+      expect(fetchMock).not.toHaveBeenCalled()
+    }
+  )
+
   it("fails closed when a user-scoped URL has no captured principal", async () => {
     const fetchMock = vi.fn()
     vi.stubGlobal("fetch", fetchMock)
