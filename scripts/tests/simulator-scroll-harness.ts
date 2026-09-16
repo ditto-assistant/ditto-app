@@ -4463,6 +4463,77 @@ async function main() {
         },
       },
       {
+        id: "v2-attached-header-notifications-drawer",
+        run: async () => {
+          const header = page.locator(".v2-shell-header")
+          const bell = header.locator(".v2-card-indicator-toggle")
+          const memory = header.locator(".v2-workspace-trigger")
+          const drawer = header.locator(".v2-header-notifications-drawer")
+          await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
+          const before = await readScroll(page)
+          const main = await page.locator("#main-content").elementHandle()
+          await memory.click()
+          await bell.click()
+          await drawer.waitFor({ state: "visible" })
+          const metrics = await drawer.evaluate((element) => {
+            const header = element.closest(".v2-shell-header")!
+            const a = header.getBoundingClientRect()
+            const b = element.getBoundingClientRect()
+            return {
+              leftDelta: Math.abs(a.left - b.left),
+              rightDelta: Math.abs(a.right - b.right),
+              seam: a.bottom - b.top,
+              sameBackground:
+                getComputedStyle(header).backgroundColor ===
+                getComputedStyle(element).backgroundColor,
+              layout: header.getAttribute("data-header-drawer-layout"),
+              memoryOpen: header
+                .querySelector(".v2-workspace-trigger")
+                ?.getAttribute("aria-expanded"),
+            }
+          })
+          if (
+            metrics.leftDelta > 1 ||
+            metrics.rightDelta > 1 ||
+            Math.abs(metrics.seam - 6) > 1 ||
+            !metrics.sameBackground ||
+            metrics.layout !== "notifications" ||
+            metrics.memoryOpen !== "false"
+          ) {
+            throw new Error(
+              `Notifications are not attached to the header: ${JSON.stringify(metrics)}`
+            )
+          }
+          assertScrollTopStable(before, await readScroll(page), 2)
+          await page.keyboard.press("Escape")
+          await drawer.waitFor({ state: "detached" })
+          if (
+            !(await bell.evaluate(
+              (element) => document.activeElement === element
+            ))
+          )
+            throw new Error("Escape did not return focus to the bell")
+          await bell.click()
+          await memory.click()
+          await drawer.waitFor({ state: "detached" })
+          if ((await memory.getAttribute("aria-expanded")) !== "true")
+            throw new Error("Memory did not replace notifications")
+          await bell.click()
+          await header.locator(".v2-header-search-trigger").click()
+          await drawer.waitFor({ state: "detached" })
+          await page.keyboard.press("Escape")
+          if (
+            !(await page.evaluate(
+              (node) => document.querySelector("#main-content") === node,
+              main
+            ))
+          )
+            throw new Error("Notifications remounted the main surface")
+          assertScrollTopStable(before, await readScroll(page), 2)
+          return metrics
+        },
+      },
+      {
         id: "v2-mobile-attached-header-memory-drawer",
         run: async () => {
           if (viewport.id === "desktop") {
@@ -4566,7 +4637,7 @@ async function main() {
       {
         id: "v2-mobile-connector-header-keeps-context-and-controls",
         run: async () => {
-          if (viewport.id !== "mobile") {
+          if (viewport.id === "desktop") {
             return { skipped: "mobile connector header composition" }
           }
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
@@ -4625,13 +4696,17 @@ async function main() {
                 const notifications = header?.querySelector<HTMLElement>(
                   ".v2-card-indicator-toggle"
                 )
+                const memoryLabel = memory?.querySelector<HTMLElement>(
+                  ".v2-workspace-trigger-label"
+                )
+                const memoryCaret = memory?.querySelector<SVGElement>(
+                  ".v2-workspace-trigger-caret"
+                )
                 const identity = header?.querySelector<HTMLElement>(
-                  ".v2-header-contact-title"
+                  ".v2-header-connector-identity"
                 )
-                const heading = identity
-                const providerLabel = identity?.querySelector<HTMLElement>(
-                  ".v2-header-contact-copy > span"
-                )
+                const heading =
+                  header?.querySelector<HTMLElement>(".v2-header-title")
                 const innerHeader = document.querySelector<HTMLElement>(
                   ".v2-connector-chat-header"
                 )
@@ -4645,10 +4720,10 @@ async function main() {
                   !header ||
                   !back ||
                   !memory ||
+                  !memoryLabel ||
+                  !memoryCaret ||
                   !notifications ||
-                  !identity ||
                   !heading ||
-                  !providerLabel ||
                   !innerHeader ||
                   !scroll ||
                   !composer
@@ -4674,10 +4749,10 @@ async function main() {
                   const style = getComputedStyle(element)
                   const box = element.getBoundingClientRect()
                   return (
-                    (element.getAttribute("aria-label") ||
-                      element.textContent?.trim()) === title &&
+                    element.textContent?.trim() === title &&
                     style.display !== "none" &&
                     style.visibility !== "hidden" &&
+                    style.clip !== "rect(0px, 0px, 0px, 0px)" &&
                     box.width > 0 &&
                     box.height > 0
                   )
@@ -4700,8 +4775,20 @@ async function main() {
                 )
                 return {
                   sameMain: document.querySelector("#main-content") === main,
-                  title: heading.getAttribute("aria-label"),
-                  provider: providerLabel.textContent?.trim(),
+                  title: heading.textContent?.trim(),
+                  hasConnectorIdentity: !!identity,
+                  memoryLabelVisible:
+                    memoryLabel.getBoundingClientRect().width > 0 &&
+                    memoryLabel.scrollWidth <= memoryLabel.clientWidth + 1,
+                  memoryCaretVisible:
+                    memoryCaret.getBoundingClientRect().width > 0,
+                  memoryCenterOffset: Math.abs(
+                    memory.getBoundingClientRect().left +
+                      memory.getBoundingClientRect().width / 2 -
+                      (header.getBoundingClientRect().left +
+                        header.getBoundingClientRect().width / 2)
+                  ),
+                  memoryShouldBeCentered: window.innerWidth >= 640,
                   visibleMatchingTitles,
                   innerHeaderDisplay: getComputedStyle(innerHeader).display,
                   controlsInsideViewport: controlRects.every(
@@ -4726,14 +4813,14 @@ async function main() {
             }
             if (
               metrics.title !== connector.title ||
-              metrics.provider !== connector.provider
+              metrics.hasConnectorIdentity
             ) {
               throw new Error(
-                `${connector.provider} identity is incomplete: ${JSON.stringify(metrics)}`
+                `${connector.provider} accessible title or simplified header is incorrect: ${JSON.stringify(metrics)}`
               )
             }
             if (
-              metrics.visibleMatchingTitles !== 1 ||
+              metrics.visibleMatchingTitles !== 0 ||
               metrics.innerHeaderDisplay !== "none"
             ) {
               throw new Error(
@@ -4743,6 +4830,10 @@ async function main() {
             if (
               !metrics.controlsInsideViewport ||
               !metrics.controlsMeetTouchTarget ||
+              !metrics.memoryLabelVisible ||
+              !metrics.memoryCaretVisible ||
+              (metrics.memoryShouldBeCentered &&
+                metrics.memoryCenterOffset > 1) ||
               !metrics.composerFocused
             ) {
               throw new Error(
