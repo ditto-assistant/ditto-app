@@ -38,17 +38,17 @@ while [ "$#" -gt 0 ]; do
         --add)
             MODE="add"
             DOMAIN="${2:-}"
-            shift 2
+            shift $(( $# >= 2 ? 2 : $# ))
             ;;
         --remove)
             MODE="remove"
             DOMAIN="${2:-}"
-            shift 2
+            shift $(( $# >= 2 ? 2 : $# ))
             ;;
         --remove-pr)
             MODE="remove-pr"
             DOMAIN="${2:-}"
-            shift 2
+            shift $(( $# >= 2 ? 2 : $# ))
             ;;
         --list)
             MODE="list"
@@ -124,7 +124,7 @@ normalize_domain() {
     d="${d%%:*}"
     d=$(printf '%s' "$d" | tr '[:upper:]' '[:lower:]')
     if [ -z "$d" ] || ! printf '%s' "$d" | grep -Eq '^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$'; then
-        echo "Invalid domain: $1"
+        echo "Invalid domain: $1" >&2
         exit 1
     fi
     printf '%s' "$d"
