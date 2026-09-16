@@ -390,7 +390,7 @@ export default function V2Shell(props: V2ShellProps) {
     // The final retry runs after V2_MOBILE_SIDEBAR_TRANSITION_MS so focus lands
     // on the live search input rather than the drawer's return-focus target.
     if (sidebarOpen()) closeSidebar()
-    shellSurfaces.openNewChat()
+    shellSurfaces.openChatDirectory()
     const focusToken = chatSearchFocusToken
     for (const delay of [0, 60, 160, 320]) {
       const timer = window.setTimeout(() => {
@@ -826,7 +826,7 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
     if (settingsActive()) return t(msg("Account and workspace"))
     return t(
       {
-        chats: msg("Recents and connected agents"),
+        chats: msg("Agents and their chats"),
         files: msg("Browse by folder"),
         friends: msg("People and shared context"),
         temporary: msg("Temporary conversations"),
@@ -1050,7 +1050,7 @@ function V2ShellHeader(props: {
   }
 
   const backToChats = (): void => {
-    surfaces.openNewChat()
+    surfaces.openChatDirectory()
   }
   const historyControl = () =>
     props.loadOlderMessagesControl?.visible

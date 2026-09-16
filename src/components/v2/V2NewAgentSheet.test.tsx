@@ -3,7 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import V2NewAgentSheet from "./V2NewAgentSheet"
 
 const mocks = vi.hoisted(() => ({
+  kg: "work-kg" as string | undefined,
   createThread: vi.fn(),
+  createAgent: vi.fn(),
+  registerThreadMetadata: vi.fn(),
   openThread: vi.fn(),
   onClose: vi.fn(),
   search: vi.fn(),
@@ -24,7 +27,20 @@ vi.mock("@/components/v2/V2Brand", () => ({
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
-  useThreads: () => ({ createThread: mocks.createThread }),
+  useThreads: () => ({
+    createThread: mocks.createThread,
+    registerThreadMetadata: mocks.registerThreadMetadata,
+  }),
+}))
+
+vi.mock("@/hooks/useChatAgents", () => ({
+  useCreateChatAgent: () => ({ mutateAsync: mocks.createAgent }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => mocks.kg,
+}))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user" }) }),
 }))
 
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
@@ -73,7 +89,16 @@ const typeInto = (element: HTMLElement, value: string) => {
 describe("V2NewAgentSheet", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.kg = "work-kg"
     mocks.createThread.mockResolvedValue({ id: "session-9", title: "Launch" })
+    mocks.createAgent.mockResolvedValue({
+      id: "agent-9",
+      mainThreadId: "session-9",
+      name: "Launch",
+      kind: "chat",
+      status: "active",
+      pinned: false,
+    })
   })
 
   it("creates a bare agent and opens it", async () => {
@@ -82,10 +107,10 @@ describe("V2NewAgentSheet", () => {
     typeInto(screen.getByTestId("v2-new-agent-name"), "Launch war room")
     fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
 
-    await waitFor(() => expect(mocks.createThread).toHaveBeenCalledOnce())
-    expect(mocks.createThread).toHaveBeenCalledWith({
-      title: "Launch war room",
-      thoughtTrainItems: undefined,
+    await waitFor(() => expect(mocks.createAgent).toHaveBeenCalledOnce())
+    expect(mocks.createAgent).toHaveBeenCalledWith({
+      name: "Launch war room",
+      kg: "work-kg",
     })
     // The user lands in the agent they just made, as on main.
     await waitFor(() =>
@@ -96,6 +121,43 @@ describe("V2NewAgentSheet", () => {
       context: "empty",
     })
     expect(mocks.onClose).toHaveBeenCalledOnce()
+  })
+
+  it("refuses unresolved Space creation", () => {
+    mocks.kg = undefined
+    render(() => <V2NewAgentSheet onClose={mocks.onClose} />)
+    fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
+    expect(mocks.createAgent).not.toHaveBeenCalled()
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Wait for this Space to finish loading"
+    )
+  })
+
+  it("does not register or open a late result after a Space switch", async () => {
+    let resolve!: (agent: unknown) => void
+    mocks.createAgent.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done
+        })
+    )
+    render(() => <V2NewAgentSheet onClose={mocks.onClose} />)
+    fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
+    await waitFor(() => expect(mocks.createAgent).toHaveBeenCalledOnce())
+    mocks.kg = "other-space"
+    resolve({
+      id: "old",
+      name: "Old Space agent",
+      mainThreadId: "old-main",
+      kind: "chat",
+      status: "active",
+      pinned: false,
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId("v2-new-agent-submit")).not.toBeDisabled()
+    )
+    expect(mocks.registerThreadMetadata).not.toHaveBeenCalled()
+    expect(mocks.openThread).not.toHaveBeenCalled()
   })
 
   it("seeds the agent with a subject and a note", async () => {
@@ -130,22 +192,22 @@ describe("V2NewAgentSheet", () => {
     })
   })
 
-  it("sends no title when the name is left blank", async () => {
+  it("uses a clear default agent name when the name is left blank", async () => {
     render(() => <V2NewAgentSheet onClose={mocks.onClose} />)
 
     // Whitespace is not a name — the backend titles the session itself.
     typeInto(screen.getByTestId("v2-new-agent-name"), "   ")
     fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
 
-    await waitFor(() => expect(mocks.createThread).toHaveBeenCalledOnce())
-    expect(mocks.createThread).toHaveBeenCalledWith({
-      title: undefined,
-      thoughtTrainItems: undefined,
+    await waitFor(() => expect(mocks.createAgent).toHaveBeenCalledOnce())
+    expect(mocks.createAgent).toHaveBeenCalledWith({
+      name: "New agent",
+      kg: "work-kg",
     })
   })
 
   it("keeps the sheet open when creation fails", async () => {
-    mocks.createThread.mockRejectedValue(new Error("nope"))
+    mocks.createAgent.mockRejectedValue(new Error("nope"))
     render(() => <V2NewAgentSheet onClose={mocks.onClose} />)
 
     typeInto(screen.getByTestId("v2-new-agent-name"), "Doomed")

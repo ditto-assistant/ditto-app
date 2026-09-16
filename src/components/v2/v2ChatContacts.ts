@@ -10,6 +10,7 @@ import {
   buildAgentSidebarModel,
   folderSessions,
   MAIN_AGENT_ID,
+  synthesizeAgentMainThread,
 } from "@/components/threads/agentFolders"
 
 /**
@@ -27,6 +28,8 @@ import {
 export type V2ChatContactKind = "ditto" | "agent" | "app" | "router" | "agents"
 
 export interface V2ChatContactConversation {
+  /** Preserve the real session for rename, pin, and archive actions. */
+  session?: Session
   id: string | null
   title: string
   /**
@@ -57,6 +60,8 @@ export interface V2ChatContact {
   kind: V2ChatContactKind
   name: string
   subtitle: string
+  /** Verified connector/client name, separate from the agent's identity. */
+  connectorLabel?: string
   provider?: string
   /**
    * Set on a `router` contact: the endpoint identity the SERVER counts by
@@ -118,6 +123,7 @@ const toConversation = (
   session: Session,
   activityAt?: ThreadActivityLookup
 ): V2ChatContactConversation => ({
+  session,
   id: session.id,
   title: session.title || "Untitled chat",
   status: session.status,
@@ -290,59 +296,51 @@ function buildRouterContacts(sessions: readonly Session[]): V2ChatContact[] {
  * per source, usually) into one contact. An agent with a single thread is one
  * row named after the agent; an agent with several gets its own section.
  */
-function buildExternalAgentsContact(
-  groups: Map<string, Session[]>
-): V2ChatContact | null {
-  if (groups.size === 0) return null
-  const agentName = (latest: Session): string =>
-    latest.metadata?.source?.trim() || latest.title || "Connected agent"
-  const singles: V2ChatContactConversation[] = []
-  const multi: V2ChatContactSection[] = []
-  let soleAgentId: string | undefined
+function buildConnectedAgentContacts(
+  groups: Map<string, Session[]>,
+  agents: readonly ChatAgent[],
+  activityAt?: ThreadActivityLookup
+): V2ChatContact[] {
+  const contacts: V2ChatContact[] = []
   for (const [key, group] of groups) {
     const latest = newestSession(group)
-    if (groups.size === 1) {
-      soleAgentId =
-        latest.metadata?.agentId?.trim() ||
-        latest.metadata?.agentUserID?.trim() ||
-        undefined
-    }
-    if (group.length === 1) {
-      singles.push({ ...toConversation(group[0]), title: agentName(latest) })
-      continue
-    }
-    multi.push({
-      key,
-      label: agentName(latest),
-      conversations: group
-        .map((session) => toConversation(session))
-        .sort(newestFirst),
+    const agent = agents.find((candidate) => candidate.id === key)
+    const agentId =
+      agent?.id ||
+      latest.agentId ||
+      latest.metadata?.agentId ||
+      latest.metadata?.agentUserID
+    const connectorLabel =
+      agent?.connections
+        .find((connection) => !connection.revokedAt && connection.name.trim())
+        ?.name.trim() ||
+      latest.metadata?.connector?.trim() ||
+      latest.metadata?.source?.trim()
+    const conversations = group
+      .map((session) => toConversation(session, activityAt))
+      .sort(newestFirst)
+    contacts.push({
+      id: `agent:${key}`,
+      kind: "agent",
+      name:
+        agent?.name.trim() ||
+        connectorLabel ||
+        latest.title ||
+        "Untitled agent",
+      subtitle: countLabel(
+        Math.max(agent?.threadCount ?? 0, conversations.length)
+      ),
+      connectorLabel,
+      agentId,
+      resourceAgentId: agentId,
+      folderKey: `agent:${key}`,
+      status: agent?.status || latest.status,
+      updatedAt: latestValue(conversations),
+      conversations,
+      threads: conversations,
     })
   }
-  const sections: V2ChatContactSection[] = [
-    ...(singles.length
-      ? [{ key: "agents", label: "", conversations: singles.sort(newestFirst) }]
-      : []),
-    ...multi.sort(
-      (left, right) =>
-        timestamp(latestValue(right.conversations)) -
-        timestamp(latestValue(left.conversations))
-    ),
-  ]
-  const conversations = sections
-    .flatMap((section) => section.conversations)
-    .sort(newestFirst)
-  return {
-    id: "agents:external",
-    kind: "agents",
-    name: "External agents",
-    subtitle: plural(groups.size, "agent"),
-    resourceAgentId: soleAgentId,
-    status: "Connected",
-    updatedAt: latestValue(conversations),
-    conversations,
-    sections,
-  }
+  return contacts
 }
 
 /**
@@ -373,16 +371,21 @@ export function buildV2ChatContacts(
   // Only genuine chat agents group threads. A connector or endpoint agent id
   // would otherwise synthesize a phantom chat folder for a conversation that
   // already belongs to its provider/endpoint contact below.
-  const groupingAgents = (chatAgents ?? []).filter(
-    (agent) => agent.kind === "chat" || agent.kind === MAIN_AGENT_ID
+  const groupingAgents = (chatAgents ?? []).filter((agent) =>
+    ["chat", "main", "mcp", "agent_account", "inference_endpoint"].includes(
+      agent.kind
+    )
   )
   const realAgentIds = new Set(groupingAgents.map((agent) => agent.id))
   const model = buildAgentSidebarModel(
-    visibleSessions.filter((session) => session.type !== "external"),
+    visibleSessions.filter(
+      (session) =>
+        session.type !== "external" || realAgentIds.has(session.agentId ?? "")
+    ),
     groupingAgents.length > 0 ? [...groupingAgents] : undefined
   )
-  const namedFolders = model.chatFolders.filter((folder) =>
-    realAgentIds.has(folder.agentId)
+  const namedFolders = [...model.chatFolders, ...model.externalFolders].filter(
+    (folder) => realAgentIds.has(folder.agentId)
   )
   // A folder whose agent the API never returned is a bare thread that
   // synthesized itself into one. Fold it back under Main Ditto.
@@ -401,18 +404,21 @@ export function buildV2ChatContacts(
       id: "ditto:main",
       kind: "ditto",
       name: "Main Ditto",
-      subtitle: countLabel(ordinary.length),
+      subtitle: "Ditto agent",
       resourceAgentId: MAIN_AGENT_ID,
       agentId: MAIN_AGENT_ID,
       folderKey: `agent:${MAIN_AGENT_ID}`,
-      status: "Available",
+      status: "active",
       updatedAt: now,
-      threads: ordinary,
+      threads: [
+        { id: null, title: "Main chat", status: "active", updatedAt: now },
+        ...ordinary,
+      ],
       conversations: [
         {
           id: null,
-          title: "Start a new chat",
-          status: "Available",
+          title: "Main chat",
+          status: "active",
           updatedAt: now,
         },
         ...ordinary,
@@ -425,19 +431,39 @@ export function buildV2ChatContacts(
       .map((session) => toConversation(session, activityAt))
       .sort(newestFirst)
     const mainThread = toConversation(folder.mainThread, activityAt)
+    const agent = chatAgents?.find((agent) => agent.id === folder.agentId)
+    const connectorLabel =
+      agent?.connections
+        .find((connection) => !connection.revokedAt && connection.name.trim())
+        ?.name.trim() ||
+      ([
+        agent?.metadata.source,
+        agent?.metadata.connector,
+        agent?.metadata.provider,
+      ].find(
+        (value) =>
+          typeof value === "string" && value.trim() && value !== "ditto"
+      ) as string | undefined)
     contacts.push({
       id: `agent:${folder.agentId}`,
       kind: "agent",
       name: folder.label,
-      subtitle: countLabel(threads.length + 1),
+      subtitle: countLabel(
+        Math.max(
+          chatAgents?.find((agent) => agent.id === folder.agentId)
+            ?.threadCount ?? 0,
+          threads.length + 1
+        )
+      ),
+      connectorLabel,
       resourceAgentId: folder.agentId,
       agentId: folder.agentId,
       folderKey: folder.key,
       pinned: !!folder.mainThread.pinned,
-      status: folder.mainThread.status || "Available",
+      status: folder.mainThread.status,
       updatedAt: latestValue([mainThread, ...threads]),
-      threads,
-      conversations: [mainThread, ...threads],
+      threads: [{ ...mainThread, title: "Main chat" }, ...threads],
+      conversations: [{ ...mainThread, title: "Main chat" }, ...threads],
     })
   }
 
@@ -447,6 +473,7 @@ export function buildV2ChatContacts(
 
   for (const session of visibleSessions) {
     if (session.type !== "external") continue
+    if (realAgentIds.has(session.agentId ?? "")) continue
     if (isInferenceSession(session)) {
       inferenceSessions.push(session)
       continue
@@ -459,12 +486,37 @@ export function buildV2ChatContacts(
     }
 
     const stableAgentId =
+      session.agentId?.trim() ||
       session.metadata?.agentId?.trim() ||
       session.metadata?.agentUserID?.trim() ||
       session.metadata?.source?.trim() ||
       session.id
-    const key = stableAgentId.toLowerCase()
+    const key = stableAgentId
     agentGroups.set(key, [...(agentGroups.get(key) ?? []), session])
+  }
+
+  // Directory-only loads have no recent chat rows. Discover chat apps from
+  // their agent metadata, retaining provider grouping rather than inventing
+  // one top-level agent per remote DM.
+  for (const agent of chatAgents ?? []) {
+    if (
+      agent.kind !== "connector" ||
+      ["archived", "deleted"].includes(agent.status)
+    )
+      continue
+    const provider =
+      typeof agent.metadata.provider === "string"
+        ? agent.metadata.provider.trim().toLowerCase()
+        : ""
+    if (!provider) continue
+    const group = providerGroups.get(provider) ?? []
+    if (!group.some((session) => session.agentId === agent.id)) {
+      group.push({
+        ...synthesizeAgentMainThread(agent),
+        metadata: { provider },
+      })
+    }
+    providerGroups.set(provider, group)
   }
 
   for (const [provider, groupedSessions] of providerGroups) {
@@ -498,8 +550,9 @@ export function buildV2ChatContacts(
   }
 
   contacts.push(...buildRouterContacts(inferenceSessions))
-  const agents = buildExternalAgentsContact(agentGroups)
-  if (agents) contacts.push(agents)
+  contacts.push(
+    ...buildConnectedAgentContacts(agentGroups, chatAgents ?? [], activityAt)
+  )
 
   return [
     contacts[0],

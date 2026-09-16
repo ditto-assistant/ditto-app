@@ -39,6 +39,7 @@ import {
 } from "./simulatorOverrides"
 import { configureSimulatorGitHub } from "./simulatorGitHub"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
+import { simulatorSidebarRequests } from "./mockChatSidebar"
 
 type ThreadsContext = ReturnType<typeof useThreads>
 
@@ -341,6 +342,15 @@ declare global {
       resetAgentTasks: () => Promise<void>
       /** Snapshot query cache state for simulator stability diagnostics. */
       queryStates: () => SimulatorQueryState[]
+      sidebarRequests: typeof simulatorSidebarRequests
+      activeChat: () => { threadId: string | null; agentId: string | undefined }
+      /** Exercise a real no-data reset of the currently mounted directory or agent lane. */
+      resetChatSidebarLane: (
+        lane: "directory" | "agent",
+        agentId?: string,
+        delayMs?: number
+      ) => Promise<void>
+      refetchChatSidebar: () => Promise<void>
       /**
        * Inject a server frame into the stub chat socket (e.g. a
        * `compaction.status` with status pending/running/completed) so the
@@ -425,6 +435,58 @@ export function installSimulatorControls(
       await queryClient.refetchQueries({
         queryKey: conversationsQueryKey(),
       })
+    },
+    sidebarRequests: simulatorSidebarRequests,
+    activeChat: () => ({
+      threadId: threads.activeThreadId(),
+      agentId: threads
+        .sessions()
+        .find((session) => session.id === (threads.activeThreadId() ?? "main"))
+        ?.agentId,
+    }),
+    refetchChatSidebar: async () => {
+      await queryClient.refetchQueries({
+        queryKey: ["sessions"],
+        type: "active",
+      })
+    },
+    resetChatSidebarLane: async (lane, agentId = "", delayMs = 600) => {
+      const query = queryClient
+        .getQueryCache()
+        .getAll()
+        .find(
+          (candidate) =>
+            candidate.queryKey[0] === "sessions" &&
+            candidate.getObserversCount() > 0 &&
+            (lane === "directory"
+              ? candidate.queryKey.includes("agent-directory")
+              : candidate.queryKey.includes(`agent:${agentId}`))
+        )
+      const cached = query?.state.data as { pages?: unknown[] } | undefined
+      if (!query || cached?.pages?.[0] === undefined)
+        throw new Error(`Cannot reset cold ${lane} chat sidebar lane`)
+      const matcher =
+        lane === "directory"
+          ? /\/chat-sidebar\?[^#]*\bview=agents(?:&|$)/
+          : new RegExp(
+              `/chat-sidebar\\?[^#]*\\bagentId=${encodeURIComponent(agentId).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:&|$)`
+            )
+      setSimulatorOverride(matcher, {
+        method: "GET",
+        status: 200,
+        body: structuredClone(cached.pages[0]),
+        delayMs,
+      })
+      try {
+        await queryClient.resetQueries({
+          queryKey: query.queryKey,
+          exact: true,
+        })
+      } finally {
+        clearSimulatorOverride(matcher)
+      }
+      if (query.state.status !== "success")
+        throw new Error(`${lane} chat sidebar did not finish its reset`)
     },
     refetchAdminFeatureFlags: async () => {
       await queryClient.refetchQueries({ queryKey: ["adminFeatureFlags"] })

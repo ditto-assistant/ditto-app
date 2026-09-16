@@ -147,6 +147,7 @@ import { V2Glyph } from "@/components/v2/V2Brand"
 import V2HomeSurface, {
   V2ThreadEmptyState,
 } from "@/components/v2/V2HomeSurface"
+import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import V2TemporaryChatSurface from "@/components/v2/V2TemporaryChatSurface"
 import { v2TemporaryChatScrollControl } from "@/components/v2/v2TemporaryChatComposer"
 import V2ConnectorChatSurface, {
@@ -301,7 +302,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
 
   const showComposer = () =>
-    shouldShowV2Composer(mainSurface(), filesDirectory.view(), isDesktop()) &&
+    shouldShowV2Composer(
+      mainSurface(),
+      filesDirectory.view(),
+      isDesktop(),
+      !!pendingAgentThread()
+    ) &&
     // The native connector chat surface brings its own platform composer;
     // the Ditto composer would send to the Ditto agent, not the platform.
     !connectorChatSession() &&

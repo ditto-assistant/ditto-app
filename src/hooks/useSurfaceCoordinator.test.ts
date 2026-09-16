@@ -1,6 +1,7 @@
 import { createRoot } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import {
   setV2CardSurfaceScope,
   v2CardSurfaceView,
@@ -58,6 +59,21 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 }))
 
 describe("useSurfaceCoordinator", () => {
+  it("starts new chats in the chosen agent and resets a generic new chat to Main Ditto", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      surfaces.openNewChat({ agentId: "research", agentName: "Research" })
+      expect(pendingAgentThread()).toEqual({
+        agentId: "research",
+        agentName: "Research",
+      })
+      surfaces.openNewChat()
+      expect(pendingAgentThread()?.agentId).toBe("main")
+      surfaces.openMainAgent()
+      expect(pendingAgentThread()).toBeNull()
+      dispose()
+    })
+  })
   afterEach(() => {
     vi.clearAllMocks()
     mocks.activeThreadID = null

@@ -143,7 +143,7 @@ const recentKey = (kgID = "", uid = "user-1") =>
 const unreadKey = (kgID = "", uid = "user-1") =>
   ["sessions", kgID, uid, "unread", ""] as const
 
-function renderThreadProvider() {
+function renderThreadProvider(directoryOnly: () => boolean = () => false) {
   let threads!: ThreadsContext
 
   const Harness = () => {
@@ -153,7 +153,7 @@ function renderThreadProvider() {
 
   render(() => (
     <QueryClientProvider client={queryClient}>
-      <ThreadProvider>
+      <ThreadProvider directoryOnly={directoryOnly()}>
         <Harness />
       </ThreadProvider>
     </QueryClientProvider>
@@ -223,6 +223,37 @@ function deferSelectedItems(sessionId: string) {
 }
 
 describe("ThreadProvider", () => {
+  it("loads only selected metadata until Recents is explicitly enabled, then disables the global lanes again", async () => {
+    const [directoryOnly, setDirectoryOnly] = createSignal(true)
+    const threads = renderThreadProvider(directoryOnly)
+    const requested = () =>
+      threadMocks.fetchDittoAPIOrThrow.mock.calls.map(([url]) =>
+        typeof url === "function" ? String(url()) : String(url)
+      )
+    await waitFor(() =>
+      expect(requested().some((url) => url.includes("/items/main"))).toBe(true)
+    )
+    expect(requested().every((url) => url.includes("/items/"))).toBe(true)
+    expect(threads().isPending()).toBe(false)
+
+    threads().setActiveThreadId("deep-linked-chat")
+    await waitFor(() =>
+      expect(
+        requested().some((url) => url.includes("/items/deep-linked-chat"))
+      ).toBe(true)
+    )
+    setDirectoryOnly(false)
+    await waitFor(() =>
+      expect(requested().some((url) => url.includes("limit=50"))).toBe(true)
+    )
+    await waitFor(() => expect(threads().isFetching()).toBe(false))
+    setDirectoryOnly(true)
+    threadMocks.fetchDittoAPIOrThrow.mockClear()
+    await queryClient.invalidateQueries({ queryKey: ["sessions"] })
+    expect(requested().every((url) => url.includes("/items/"))).toBe(true)
+    expect(threads().activeThreadId()).toBe("deep-linked-chat")
+  })
+
   it("re-reads a late terminal response that raced a newer lane frontier", async () => {
     const row = {
       ...makeSession("thread-1"),

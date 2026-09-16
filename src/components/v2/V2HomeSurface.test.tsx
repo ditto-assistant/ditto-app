@@ -2,11 +2,16 @@ import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import V2HomeSurface, { V2ThreadEmptyState } from "./V2HomeSurface"
 import {
+  clearPendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
+import {
   activateV2Onboarding,
   skipRemainingV2OnboardingCards,
 } from "./v2OnboardingState"
 
 const mocks = vi.hoisted(() => ({
+  desktop: true,
   requestAgentTasksContextual: vi.fn(),
 }))
 
@@ -23,7 +28,7 @@ vi.mock("@/hooks/useAgentTaskNavigation", () => ({
 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
-  useMediaQuery: () => () => true,
+  useMediaQuery: () => () => mocks.desktop,
 }))
 
 describe("V2ThreadEmptyState", () => {
@@ -76,6 +81,28 @@ describe("V2ThreadEmptyState", () => {
 })
 
 describe("V2HomeSurface task navigation", () => {
+  beforeEach(() => {
+    clearPendingAgentThread()
+    mocks.desktop = true
+  })
+  it.each([true, false])(
+    "shows the intended agent before sending (desktop=%s)",
+    (desktop) => {
+      mocks.desktop = desktop
+      startNewAgentThread({ agentId: "research", agentName: "Research agent" })
+      render(() => <V2HomeSurface />)
+      expect(
+        screen.getByRole("heading", { name: "New chat in Research agent" })
+      ).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: /What’s next/ })
+      ).not.toBeInTheDocument()
+      startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+      expect(
+        screen.getByRole("heading", { name: "New chat in Main Ditto" })
+      ).toBeInTheDocument()
+    }
+  )
   it("opens running Tasks contextually from the desktop chat home", async () => {
     render(() => <V2HomeSurface />)
 

@@ -20,13 +20,13 @@ const createActions: CreateAction[] = [
   {
     id: "chat",
     label: "New chat",
-    description: "Start from the main Ditto prompt",
+    description: "A new conversation with Main Ditto",
     icon: "chat-plus",
   },
   {
     id: "agent",
     label: "New agent",
-    description: "A named thread with its own context",
+    description: "An assistant with its own context and chats",
     icon: "bot",
   },
   {

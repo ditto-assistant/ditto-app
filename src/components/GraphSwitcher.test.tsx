@@ -138,12 +138,12 @@ describe("GraphSwitcher backdrop dismissal", () => {
   it("mounts as a modal dialog, closes on Escape, and restores trigger focus", async () => {
     render(() => <GraphSwitcher />)
     const trigger = screen.getByRole("button", {
-      name: /Ditto: Main memory/i,
+      name: /Space: Main Space/i,
     })
     trigger.focus()
     fireEvent.click(trigger)
 
-    const dialog = screen.getByRole("dialog", { name: "Switch Ditto" })
+    const dialog = screen.getByRole("dialog", { name: "Switch Space" })
     expect(dialog).toHaveAttribute("aria-modal", "true")
     fireEvent.keyDown(dialog, { key: "Escape" })
 
@@ -154,11 +154,11 @@ describe("GraphSwitcher backdrop dismissal", () => {
   it("offers a discoverable Close button and restores trigger focus", async () => {
     render(() => <GraphSwitcher />)
     const trigger = screen.getByRole("button", {
-      name: /Ditto: Main memory/i,
+      name: /Space: Main Space/i,
     })
     fireEvent.click(trigger)
     const close = screen.getByRole("button", {
-      name: "Close Ditto switcher",
+      name: "Close Space switcher",
     })
     expect(close).toBeVisible()
     fireEvent.click(close)
@@ -167,9 +167,9 @@ describe("GraphSwitcher backdrop dismissal", () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger))
   })
 
-  it("renders nested company Dittos with parent-first indentation and context", () => {
+  it("renders nested company Spaces with parent-first indentation and context", () => {
     render(() => <GraphSwitcher />)
-    fireEvent.click(screen.getByRole("button", { name: /Ditto: Main memory/i }))
+    fireEvent.click(screen.getByRole("button", { name: /Space: Main Space/i }))
 
     const companyHeading = screen.getByText("Omni Aura")
     const ditto = screen.getByRole("button", { name: "ditto" })
@@ -205,12 +205,12 @@ describe("GraphSwitcher backdrop dismissal", () => {
     ))
 
     const trigger = screen.getByRole("button", {
-      name: /Ditto: Main memory/i,
+      name: /Space: Main Space/i,
     })
     fireEvent.click(trigger)
 
     expect(onBeforeOpen).toHaveBeenCalledOnce()
-    const dialog = screen.getByRole("dialog", { name: "Switch Ditto" })
+    const dialog = screen.getByRole("dialog", { name: "Switch Space" })
     fireEvent.keyDown(dialog, { key: "Escape" })
 
     const fallback = screen.getByRole("button", { name: "Open menu" })
@@ -228,7 +228,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
         <GraphSwitcher />
       </>
     ))
-    fireEvent.click(screen.getByRole("button", { name: /Ditto: Main memory/i }))
+    fireEvent.click(screen.getByRole("button", { name: /Space: Main Space/i }))
     const backdrop = screen.getByTestId("graph-switcher-backdrop")
     fireEvent.pointerDown(backdrop)
 
@@ -283,12 +283,12 @@ describe("GraphSwitcher backdrop dismissal", () => {
     authUserAccessor = authUser
 
     render(() => <GraphSwitcher />)
-    fireEvent.click(screen.getByRole("button", { name: /Ditto: Main memory/i }))
+    fireEvent.click(screen.getByRole("button", { name: /Space: Main Space/i }))
 
-    const dialog = screen.getByRole("dialog", { name: "Switch Ditto" })
+    const dialog = screen.getByRole("dialog", { name: "Switch Space" })
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        screen.getByPlaceholderText("Search Dittos…")
+        screen.getByPlaceholderText("Search Spaces…")
       )
     )
     const results = dialog.querySelector(".overflow-y-auto") as HTMLDivElement
@@ -338,7 +338,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
     // A signed-in identity change must fail closed before the next list arrives.
     setAuthUser({ uid: "user-b" })
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Main memory" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Main Space" })).toBeNull()
     )
   })
 })

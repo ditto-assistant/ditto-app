@@ -9,6 +9,7 @@
  *   SIMULATOR_URL=http://127.0.0.1:3001/ bun scripts/tests/simulator-stability-harness.ts
  */
 import { chromium, type Locator, type Page } from "playwright"
+import { agentChatScenarios } from "./simulator-agent-chats"
 
 type ScenarioResult = {
   id: string
@@ -7036,6 +7037,14 @@ async function main() {
     //     field moved into ChatAppDialog (PhoneInput), reachable from Apps —
     //     so the port is a retarget, not a rewrite.
   }> = [
+    ...Object.entries(agentChatScenarios).flatMap(([name, scenario]) => [
+      { id: `v2-agent-chats-${name}-desktop`, run: () => scenario(page) },
+      {
+        id: `v2-agent-chats-${name}-mobile`,
+        page: mobilePage,
+        run: () => scenario(mobilePage),
+      },
+    ]),
     {
       id: "settings-apps-google-toggle-keeps-panel-shell",
       run: () => runSettingsAppsGoogleToggleStability(page),

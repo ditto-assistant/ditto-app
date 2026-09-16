@@ -25,6 +25,11 @@ import {
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
+import {
+  clearPendingAgentThread,
+  type PendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
 import type { ParsedView } from "@/lib/viewRoutes"
 
 export type PrimarySurfaceDestination =
@@ -63,7 +68,8 @@ export interface SurfaceCoordinator {
   setTemporaryChatDraft: (value: string) => void
   setFriendsSearchQuery: (value: string) => void
   openPrimary: (destination: PrimarySurfaceDestination) => void
-  openNewChat: () => void
+  openNewChat: (agent?: PendingAgentThread) => void
+  openChatDirectory: () => void
   openMainAgent: () => void
   openThread: (threadId: string) => void
   openFiles: (options?: RequestFilesOptions) => void
@@ -95,13 +101,22 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     if (target) setMainSurface(target.surface)
   }
 
-  const openNewChat = (): void => {
+  const openNewChat = (agent?: PendingAgentThread): void => {
     showV2Chat()
     setActiveThreadId(null)
+    startNewAgentThread(agent ?? { agentId: "main", agentName: "Main Ditto" })
+    requestNewChat()
+  }
+
+  const openChatDirectory = (): void => {
+    showV2Chat()
+    setActiveThreadId(null)
+    clearPendingAgentThread()
     requestNewChat()
   }
 
   const openMainAgent = (): void => {
+    clearPendingAgentThread()
     showV2Chat()
     setActiveThreadId(null)
     requestMainAgent()
@@ -175,7 +190,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     switch (destination) {
       case "chats":
         if (activeThreadId()) requestMainAgent()
-        else openNewChat()
+        else openChatDirectory()
         break
       case "friends":
         openFriends()
@@ -238,6 +253,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     setFriendsSearchQuery,
     openPrimary,
     openNewChat,
+    openChatDirectory,
     openMainAgent,
     openThread,
     openFiles,

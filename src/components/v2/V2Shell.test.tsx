@@ -333,6 +333,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openMainAgent: mocks.openMainAgent,
     openNewChat: mocks.openNewChat,
+    openChatDirectory: mocks.openNewChat,
     openFiles: mocks.openFiles,
     openAgentTasks: mocks.openAgentTasks,
     openPrimary: mocks.openPrimary,
@@ -438,7 +439,7 @@ describe("V2Shell desktop sidebar", () => {
       within(sidebar).getByRole("region", { name: "Chats navigation" })
     ).toBeInTheDocument()
     expect(
-      within(sidebar).getByText("Recents and connected agents")
+      within(sidebar).getByText("Agents and their chats")
     ).toBeInTheDocument()
     expect(
       within(sidebar).getByRole("region", { name: "Sidebar context" })

@@ -35,6 +35,15 @@ import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { registerCardProvider } from "@/a2ui/providers/live"
 import { settingsCard } from "@/a2ui/providers/settings"
+import {
+  clearPendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
+
+const agentThreads = vi.hoisted(() => ({ create: vi.fn() }))
+vi.mock("@/api/chatAgents", () => ({
+  createChatAgentThread: agentThreads.create,
+}))
 
 const localCards = vi.hoisted(() => ({ enabled: false }))
 vi.mock("@/hooks/useFeatures", () => ({
@@ -806,6 +815,7 @@ vi.mock("@/hooks/useThreads", () => ({
     activeThreadId: mockActiveThreadId[0],
     sessions: mockSessions[0],
     setActiveThreadId: mockSetActiveThreadId,
+    registerThreadMetadata: vi.fn(),
   }),
 }))
 
@@ -1429,6 +1439,10 @@ function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
 // ============================================================================
 
 beforeEach(() => {
+  clearPendingAgentThread()
+  agentThreads.create.mockReset().mockResolvedValue({
+    ok: { id: "owned-chat", agentId: "main", title: "New chat" },
+  })
   localCards.enabled = false
   vi.clearAllMocks()
   vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "false")
@@ -8306,6 +8320,34 @@ describe("Temporary Chats composer text lifecycle", () => {
 })
 
 describe("local card submission", () => {
+  it("creates a chat under the deliberately selected agent before sending", async () => {
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "hello research" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() =>
+      expect(agentThreads.create).toHaveBeenCalledWith("research", {}, "")
+    )
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+  })
+
+  it("does not send across a Space change while creating the owned chat", async () => {
+    const deferred = createDeferred<{ ok: { id: string } }>()
+    agentThreads.create.mockReturnValueOnce(deferred.promise)
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "stay private" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(agentThreads.create).toHaveBeenCalledOnce())
+    Object.assign(mockActiveGraph.state, { alias: "other", kgID: "other-kg" })
+    deferred.resolve({ ok: { id: "owned-chat" } })
+    await waitFor(() => expect(mockIsWaitingForResponse[0]()).toBe(false))
+    expect(mockPrompt).not.toHaveBeenCalled()
+  })
   it("reuses a single optimistic user turn for a settings answer", async () => {
     localCards.enabled = true
     mockAddOptimisticMessage.mockReturnValue("local-pair")

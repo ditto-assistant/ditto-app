@@ -712,7 +712,7 @@ export default function SendMessage(props: SendMessageProps) {
       <DropdownMenuSeparator />
       <DropdownMenuGroup>
         <DropdownMenuLabel>
-          <T>Chats in other Dittos</T>
+          <T>Chats in other Spaces</T>
         </DropdownMenuLabel>
         <DropdownMenuItem
           class="min-h-11"
@@ -1129,7 +1129,8 @@ export default function SendMessage(props: SendMessageProps) {
     clearRemoteStream,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
-  const { activeThreadId, setActiveThreadId } = useThreads()
+  const { activeThreadId, setActiveThreadId, registerThreadMetadata } =
+    useThreads()
   // True on the Temporary Chats surface, where the composer's Temporary button
   // reads as toggled on: it is no longer an action you still have to take.
   const isTemporaryContext = createMemo(() => temporaryComposerActive())
@@ -4094,14 +4095,29 @@ export default function SendMessage(props: SendMessageProps) {
       // the first message, so abandoned composers never leave empty threads.
       const pendingAgent = pendingAgentThread()
       if (pendingAgent && !targetThreadId) {
-        const created = await createChatAgentThread(pendingAgent.agentId, {})
+        const created = await createChatAgentThread(
+          pendingAgent.agentId,
+          {},
+          target.kgID
+        )
         if (created.err || !created.ok) {
           toast.error(
             created.err?.message || t(msg("Couldn't start a new thread."))
           )
           return { status: "blocked", reason: "Couldn't start a new thread." }
         }
+        if (
+          authUser()?.uid !== userID ||
+          !activeGraphTargetMatches(target, activeGraph()) ||
+          pendingAgentThread() !== pendingAgent
+        ) {
+          return {
+            status: "blocked",
+            reason: "The chat target changed before the message was sent.",
+          }
+        }
         targetThreadId = created.ok.id
+        registerThreadMetadata(created.ok)
         clearPendingAgentThread()
         queryClient.invalidateQueries({ queryKey: ["sessions"] })
         queryClient.invalidateQueries({ queryKey: ["chatAgents"] })

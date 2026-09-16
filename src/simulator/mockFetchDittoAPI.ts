@@ -4,6 +4,7 @@
  */
 
 import { handleMockChatSidebar } from "./mockChatSidebar"
+import { handleMockChatAgents } from "./mockChatAgents"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import type { InstructionView } from "@/api/instructionExtensions"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -1959,6 +1960,9 @@ const handleSimulatorRequest = (
       delayMs: override.delayMs,
     }
   }
+
+  const chatAgents = handleMockChatAgents(path, options)
+  if (chatAgents) return chatAgents
 
   const sidebar = handleMockChatSidebar(path, {
     method,
@@ -4715,114 +4719,6 @@ const handleSimulatorRequest = (
       instructionViews.set(agentId, view)
     }
     return { handled: true, status: 200, body: view }
-  }
-
-  // First-class agents (sidebar folders, connections).
-  if (/^\/api\/v5\/chat-agents(\?.*)?$/.test(path)) {
-    if (method === "POST") {
-      return {
-        handled: true,
-        status: 201,
-        body: {
-          id: "sim-agent",
-          kind: "chat",
-          name: "Simulator agent",
-          mainThreadId: "sim-agent",
-          kgId: "",
-          status: "active",
-          pinned: false,
-          threadCount: 1,
-          lastActivityAt: simulatorTimestamp,
-          createdAt: simulatorTimestamp,
-          updatedAt: simulatorTimestamp,
-          metadata: {},
-          connections: [],
-        },
-      }
-    }
-    // Three chat agents, each covering one shape of the Chats rail's two-level
-    // grouping: a small expanded group, a large auto-collapsed pinned one, and
-    // an agent with no loaded threads (which the sidebar renders chevron-less
-    // from a synthesized main thread).
-    //
-    // `mainThreadId` must NOT be "main": that is the synthetic Main Ditto
-    // session, and pointing an agent at it made a phantom agent row whose
-    // click target was Main Ditto's own thread.
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        agents: [
-          {
-            id: "sim-chat-agent",
-            kind: "chat",
-            name: "Research agent",
-            mainThreadId: "sim-agent-research-main",
-            kgId: "",
-            status: "active",
-            pinned: false,
-            threadCount: 4,
-            lastActivityAt: simulatorTimestamp,
-            createdAt: simulatorTimestamp,
-            updatedAt: simulatorTimestamp,
-            metadata: {},
-            connections: [],
-          },
-          {
-            id: "sim-chat-agent-ops",
-            kind: "chat",
-            name: "Ops agent",
-            mainThreadId: "sim-agent-ops-main",
-            kgId: "",
-            status: "active",
-            pinned: true,
-            threadCount: 12,
-            lastActivityAt: simulatorTimestamp,
-            createdAt: simulatorTimestamp,
-            updatedAt: simulatorTimestamp,
-            metadata: {},
-            connections: [],
-          },
-          {
-            id: "sim-chat-agent-empty",
-            kind: "chat",
-            name: "Scratch agent",
-            mainThreadId: "sim-agent-empty-main",
-            kgId: "",
-            status: "active",
-            pinned: false,
-            threadCount: 1,
-            lastActivityAt: simulatorTimestamp,
-            createdAt: simulatorTimestamp,
-            updatedAt: simulatorTimestamp,
-            metadata: {},
-            connections: [],
-          },
-        ],
-      },
-    }
-  }
-
-  if (/^\/api\/v5\/chat-agents\/[^/]+\/threads(\?.*)?$/.test(path)) {
-    if (method === "POST") {
-      return {
-        handled: true,
-        status: 201,
-        body: {
-          id: `sim-thread-${Date.now()}`,
-          type: "chat",
-          title: "New Thread",
-          status: "active",
-          pinned: false,
-          agentId: "sim-agent",
-          threadKind: "normal",
-          metadata: null,
-          createdAt: simulatorTimestamp,
-          updatedAt: simulatorTimestamp,
-        },
-      }
-    }
-    return { handled: true, status: 200, body: { items: [] } }
   }
 
   if (/^\/api\/v5\/chat-agents\/[^/]+\/sessions(\?.*)?$/.test(path)) {

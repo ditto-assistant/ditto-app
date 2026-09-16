@@ -179,7 +179,10 @@ interface ThreadContextType {
 
 const ThreadContext = createContext<ThreadContextType>()
 
-export function ThreadProvider(props: { children: JSX.Element }) {
+export function ThreadProvider(props: {
+  children: JSX.Element
+  directoryOnly?: boolean
+}) {
   const [activeThreadId, setActiveThreadIdSignal] = createSignal<string | null>(
     null
   )
@@ -246,7 +249,8 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     },
     initialPageParam: "",
     getNextPageParam: (lastPage) => lastPage.nextCursor || undefined,
-    enabled: !!user()?.uid && activeKgID() !== undefined,
+    enabled:
+      !props.directoryOnly && !!user()?.uid && activeKgID() !== undefined,
     // A compatible socket delivers both message-row and durable-thread-shell
     // events. Until that capability is negotiated, retain a slow sweep of the
     // bounded recent, unread and counts metadata so a frontend-first rollout or
@@ -278,7 +282,8 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     },
     initialPageParam: "",
     getNextPageParam: (lastPage) => lastPage.pinned.nextCursor || undefined,
-    enabled: !!user()?.uid && activeKgID() !== undefined,
+    enabled:
+      !props.directoryOnly && !!user()?.uid && activeKgID() !== undefined,
     staleTime: 5 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
   }))
@@ -302,7 +307,8 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     },
     initialPageParam: "",
     getNextPageParam: (lastPage) => lastPage.nextCursor || undefined,
-    enabled: !!user()?.uid && activeKgID() !== undefined,
+    enabled:
+      !props.directoryOnly && !!user()?.uid && activeKgID() !== undefined,
     refetchInterval: connectorRecoveryInterval(),
     staleTime: 60 * 1000,
     gcTime: 30 * 60 * 1000,
@@ -320,7 +326,8 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         ChatSidebarCountsSchema
       )
     },
-    enabled: !!user()?.uid && activeKgID() !== undefined,
+    enabled:
+      !props.directoryOnly && !!user()?.uid && activeKgID() !== undefined,
     refetchInterval: connectorRecoveryInterval(),
     staleTime: 60 * 1000,
     gcTime: 30 * 60 * 1000,
@@ -428,7 +435,8 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const data: unknown = await res.json()
     queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
     const session = SessionSchema.parse(data)
-    registerThreadMetadata(session)
+    if (user()?.uid === uid && activeKgID() === kgID)
+      registerThreadMetadata(session)
     return session
   }
 
@@ -931,6 +939,12 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   }
 
   const refetchThreads = async () => {
+    if (props.directoryOnly) {
+      await queryClient.invalidateQueries({
+        queryKey: ["sessions", activeKgID() ?? "", user()?.uid ?? ""],
+      })
+      return
+    }
     await Promise.all([
       recentQuery.refetch(),
       pinnedQuery.refetch(),
@@ -947,7 +961,9 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         editingSession,
         setEditingSession,
         sessions: sortedSessions,
-        isPending: () => recentQuery.isPending || pinnedQuery.isPending,
+        isPending: () =>
+          !props.directoryOnly &&
+          (recentQuery.isPending || pinnedQuery.isPending),
         isLoading: () => recentQuery.isLoading || pinnedQuery.isLoading,
         isFetching: () =>
           recentQuery.isFetching ||

@@ -1,6 +1,6 @@
 import { Show } from "solid-js"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
-import V2ThreadList from "@/components/v2/V2ThreadList"
+import V2ChatContactsSidebar from "@/components/v2/V2ChatContactsSidebar"
 import {
   hasUnfinishedV2OnboardingWork,
   resumeV2Onboarding,
@@ -10,6 +10,7 @@ import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { requestAgentTasksContextual } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
 export default function V2HomeSurface() {
@@ -19,28 +20,38 @@ export default function V2HomeSurface() {
   return (
     <section class="v2-home-surface" aria-label="Chats home">
       <Show
-        when={isDesktop()}
+        when={!pendingAgentThread()}
         fallback={
-          <div class="v2-mobile-chat-directory">
-            <V2ThreadList showCreate />
-          </div>
+          <section class="v2-thread-zero" aria-label="New chat">
+            <h2>New chat in {pendingAgentThread()?.agentName}</h2>
+            <p>Your first message starts a separate chat with this agent.</p>
+          </section>
         }
       >
-        <Show when={runningJobCount() > 0} fallback={<V2ThreadEmptyState />}>
-          <button
-            type="button"
-            class="v2-whats-next"
-            onClick={requestAgentTasksContextual}
-          >
-            <span>What’s next</span>
-            <strong>
-              {runningJobCount()}{" "}
-              {runningJobCount() === 1 ? "task is" : "tasks are"} in progress
-            </strong>
-            <small>
-              Open the real task queue without leaving this workspace behind.
-            </small>
-          </button>
+        <Show
+          when={isDesktop()}
+          fallback={
+            <div class="v2-mobile-chat-directory">
+              <V2ChatContactsSidebar />
+            </div>
+          }
+        >
+          <Show when={runningJobCount() > 0} fallback={<V2ThreadEmptyState />}>
+            <button
+              type="button"
+              class="v2-whats-next"
+              onClick={requestAgentTasksContextual}
+            >
+              <span>What’s next</span>
+              <strong>
+                {runningJobCount()}{" "}
+                {runningJobCount() === 1 ? "task is" : "tasks are"} in progress
+              </strong>
+              <small>
+                Open the real task queue without leaving this workspace behind.
+              </small>
+            </button>
+          </Show>
         </Show>
       </Show>
     </section>
