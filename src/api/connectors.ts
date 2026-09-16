@@ -295,6 +295,9 @@ export const ConnectorMessageSchema = z.object({
   clientActionId: z.string().optional().default(""),
   senderId: z.string().optional().default(""),
   senderName: z.string().optional().default(""),
+  // Owner-scoped URL serving the sender's cached peer photo (Telegram DM
+  // and group avatars). Empty = none cached; render the initials fallback.
+  senderAvatarUrl: z.string().optional().default(""),
   text: z.string().optional().default(""),
   sentAt: z.string(),
   // Present only on an edited message; the app renders its marker from it.
@@ -439,6 +442,29 @@ export async function fetchConnectorAttachment(
         error instanceof Error ? error : new Error("Could not load attachment"),
     }
   }
+}
+
+/**
+ * Loads a sender avatar through the same authenticated media path as
+ * attachments: avatars render as plain <img> tags otherwise, and a bare img
+ * request cannot carry the Firebase bearer token the API requires.
+ *
+ * The string form loads a URL the backend already built (message sender
+ * avatars). The builder form receives the authenticated user's id so a caller
+ * that only knows the peer ref - the sidebar's threadId - can name the
+ * owner-scoped route without a second fetch for the uid.
+ */
+export async function fetchConnectorAvatar(
+  url: string | ((userID: string) => string),
+  signal?: AbortSignal
+): Promise<Result<Blob>> {
+  if (typeof url === "function") {
+    const { fetchWithDittoHeaders } = await import("@/lib/fetch")
+    const response = await fetchWithDittoHeaders(url, { signal })
+    if (!response.ok) return { err: new Error("Could not load avatar") }
+    return { ok: await response.blob() }
+  }
+  return fetchConnectorAttachment(url, signal)
 }
 
 // Files a single send may carry, mirroring the backend's own caps. The size
