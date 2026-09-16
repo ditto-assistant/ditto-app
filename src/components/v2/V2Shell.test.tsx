@@ -1430,7 +1430,33 @@ describe("V2Shell desktop sidebar", () => {
     expect(screen.queryByText("@ditto")).toBeNull()
   })
 
-  it("combines connector identity with mobile shell controls", () => {
+  it("opens the memory selector from the mobile chat header, not contact details", async () => {
+    setIsDesktop(false)
+    mocks.mainSurface = "chat"
+
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+
+    const header = screen.getByRole("banner")
+    const memory = within(header).getByRole("button", {
+      name: "Compact memory selector",
+    })
+    expect(memory).toHaveTextContent("Compact memory selector")
+    expect(
+      within(header).queryByRole("button", { name: "Open Main Ditto details" })
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(memory)
+    expect(memory).toHaveAttribute("aria-expanded", "true")
+    expect(
+      within(header).getByRole("menu", { name: "Choose memory" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("dialog", { name: "Contact details" })).toBeNull()
+
+    fireEvent.click(memory)
+    expect(memory).toHaveAttribute("aria-expanded", "false")
+  })
+
+  it("keeps mobile shell controls without redundant connector identity", () => {
     setIsDesktop(false)
     mocks.mainSurface = "chat"
     mocks.activeThreadID = "external:slack-launch"
@@ -1456,15 +1482,13 @@ describe("V2Shell desktop sidebar", () => {
     ).toBeInTheDocument()
     expect(
       within(header).getByRole("heading", { name: "#launch-week" })
-    ).toHaveClass("is-mobile-connector")
-    expect(within(header).getByTestId("connector-logo")).toHaveAttribute(
-      "aria-label",
-      "Slack"
-    )
-    expect(within(header).getByText("Slack")).toBeInTheDocument()
+    ).toHaveClass("v2-header-title")
+    expect(header.querySelector(".v2-header-connector-identity")).toBeNull()
+    expect(within(header).queryByTestId("connector-logo")).toBeNull()
+    expect(within(header).queryByText("Slack")).toBeNull()
     expect(
       within(header).getByRole("button", { name: "Compact memory selector" })
-    ).toHaveTextContent("Memory icon")
+    ).toHaveTextContent("Compact memory selector")
     expect(
       within(header).getByRole("button", { name: "No cards available" })
     ).toBeInTheDocument()

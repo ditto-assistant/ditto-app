@@ -6,7 +6,6 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
-import { Portal } from "solid-js/web"
 import {
   AlertTriangle,
   Bell,
@@ -332,13 +331,13 @@ export const V2NotificationList: Component<{
 }
 
 /**
- * Flush-top popover under the app header — the lightweight, non-interrupting
- * notification pattern the Aug 28 meeting picked. "View all" expands into the
- * full-screen surface that replaced the swipe deck.
+ * Notifications expand from the shell header, sharing its card and theme.
+ * "View all" opens the full-screen notification surface.
  */
 export const V2NotificationsPopover: Component = () => {
+  let panelRef: HTMLElement | undefined
   // Escape closes the popover and hands focus back to the bell that opened
-  // it, so keyboard users are not stranded behind the click-eating backdrop.
+  // it, so keyboard users return to the control that opened the drawer.
   createEffect(() => {
     if (!v2NotificationsPopoverOpen()) return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -346,61 +345,68 @@ export const V2NotificationsPopover: Component = () => {
       toggleV2NotificationsPopover(false)
       document.querySelector<HTMLElement>(".v2-card-indicator-toggle")?.focus()
     }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (panelRef?.closest(".v2-island-anchor")?.contains(target)) return
+      // These controls replace the drawer on click. Closing on pointerdown
+      // first can restore the history shelf and move the target before mouseup.
+      if (
+        target instanceof Element &&
+        target.closest(
+          ".v2-shell-header .v2-workspace-trigger, .v2-shell-header .v2-header-search-trigger"
+        )
+      )
+        return
+      toggleV2NotificationsPopover(false)
+    }
     document.addEventListener("keydown", onKeyDown)
-    onCleanup(() => document.removeEventListener("keydown", onKeyDown))
+    document.addEventListener("pointerdown", onPointerDown)
+    onCleanup(() => {
+      document.removeEventListener("keydown", onKeyDown)
+      document.removeEventListener("pointerdown", onPointerDown)
+    })
   })
 
   return (
     <Show when={v2NotificationsPopoverOpen()}>
-      {/* Portal to <body>: the bell lives in the shell header, whose
-        backdrop-filter makes it the containing block for position:fixed —
-        rendered in place, the panel positioned against (and was clipped by)
-        the header instead of the viewport. */}
-      <Portal>
-        {/* v2-portal-scope re-establishes the theme tokens outside the shell
-          subtree — without it every var() resolves to nothing at <body>. */}
-        <div class="v2-portal-scope">
-          <div
-            class="v2-notifications-popover-backdrop"
-            onClick={() => toggleV2NotificationsPopover(false)}
-          />
-          <section
-            class="v2-notifications-popover"
-            role="dialog"
-            aria-label="Notifications"
-          >
-            <header class="v2-notifications-header">
-              <h2>Notifications</h2>
-              <div class="v2-notifications-header-actions">
-                <Show when={v2UnreadNotificationCount() > 0}>
-                  <button
-                    type="button"
-                    class="v2-notifications-view-all"
-                    onClick={() => markAllV2NotificationsSeen()}
-                  >
-                    Mark all read
-                  </button>
-                </Show>
-                <button
-                  type="button"
-                  class="v2-notifications-view-all"
-                  onClick={() => {
-                    toggleV2NotificationsPopover(false)
-                    showV2Cards()
-                  }}
-                >
-                  View all
-                </button>
-              </div>
-            </header>
-            <V2NotificationList
-              onDismiss={(entry) =>
-                entry.serverId && dismissV2Notification(entry.serverId)
-              }
-            />
-          </section>
-        </div>
-      </Portal>
+      <section
+        ref={panelRef}
+        id="v2-header-notifications-drawer"
+        class="v2-notifications-popover v2-header-notifications-drawer"
+        data-active="true"
+        role="dialog"
+        aria-label="Notifications"
+      >
+        <header class="v2-notifications-header">
+          <h2>Notifications</h2>
+          <div class="v2-notifications-header-actions">
+            <Show when={v2UnreadNotificationCount() > 0}>
+              <button
+                type="button"
+                class="v2-notifications-view-all"
+                onClick={() => markAllV2NotificationsSeen()}
+              >
+                Mark all read
+              </button>
+            </Show>
+            <button
+              type="button"
+              class="v2-notifications-view-all"
+              onClick={() => {
+                toggleV2NotificationsPopover(false)
+                showV2Cards()
+              }}
+            >
+              View all
+            </button>
+          </div>
+        </header>
+        <V2NotificationList
+          onDismiss={(entry) =>
+            entry.serverId && dismissV2Notification(entry.serverId)
+          }
+        />
+      </section>
     </Show>
   )
 }

@@ -557,7 +557,7 @@
 
 @media (max-width: 1023px) {
   .v2-shell-header[data-mobile-thread-layout="connector"] {
-    grid-template-columns: 44px minmax(0, 1fr) 44px auto;
+    grid-template-columns: 44px minmax(0, 1fr) minmax(144px, 180px) auto;
     gap: 4px;
     padding-inline: 12px;
   }
@@ -571,11 +571,18 @@
     gap: 8px;
   }
 
-  .v2-header-connector-copy {
-    min-width: 0;
+  .v2-header-connector-app {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
   }
 
   .v2-header-title.is-mobile-connector {
+    min-width: 0;
     position: static;
     display: block;
     width: auto;
@@ -591,6 +598,11 @@
   }
 
   .v2-header-connector-provider {
+    position: absolute;
+    top: calc(100% + 1px);
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
     display: block;
     overflow: hidden;
     color: var(--v2-muted);
@@ -604,18 +616,12 @@
   .v2-shell-header[data-mobile-thread-layout="connector"]
     > .v2-workspace-context {
     grid-column: 3;
-    width: 44px;
+    width: 100%;
   }
 
   .v2-shell-header[data-mobile-thread-layout="connector"]
     .v2-workspace-trigger {
-    width: 44px;
-    padding: 0;
-  }
-
-  .v2-shell-header[data-mobile-thread-layout="connector"]
-    .v2-workspace-trigger-icon {
-    margin: auto;
+    width: 100%;
   }
 
   .v2-shell-header[data-mobile-thread-layout="connector"]
@@ -1464,7 +1470,7 @@
 
 /* The drawer stays inert until the later header-card rules establish its
    attached geometry. Sidebar selectors still use their compact dropdown. */
-.v2-header-memory-drawer {
+:is(.v2-header-memory-drawer, .v2-header-notifications-drawer) {
   display: none;
 }
 
@@ -5207,62 +5213,14 @@ button.v2-search-result {
   }
 }
 
-/* ============================== Notifications ==============================
-   Flush-top popover from the bell, and the full-screen surface behind
-   "View all" (the slot the swipe deck used to own). */
-.v2-notifications-popover-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-}
-
+/* Notifications share the header's attached drawer treatment. */
 .v2-notifications-popover {
-  position: fixed;
-  /* Below the shell header, not over it: overlapping the header card read
-     as a rendering glitch (the pill poked out beneath the panel and the
-     header bell collided with the empty state's). */
-  top: calc(env(safe-area-inset-top, 0px) + 60px);
-  right: 14px;
-  z-index: 61;
-  width: min(400px, calc(100vw - 28px));
-  max-height: min(70dvh, 560px);
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--v2-control-border);
-  border-radius: 18px;
-  /* --v2-surface is the opaque theme surface; translucent panels read as a
-     glitch with page chrome bleeding through. */
-  background: var(--v2-surface);
-  box-shadow: 0 18px 48px rgb(0 0 0 / 0.3);
-  overflow: hidden;
-  animation: v2-notifications-pop-in 140ms ease-out;
-  transform-origin: top right;
 }
 
-@keyframes v2-notifications-pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .v2-notifications-popover {
-    animation: none;
-  }
-}
-
-@media (max-width: 640px) {
-  .v2-notifications-popover {
-    right: 8px;
-    left: 8px;
-    width: auto;
-    border-radius: 16px;
-  }
+.v2-shell-header .v2-island-anchor.has-notification-drawer {
+  position: static;
 }
 
 .v2-notifications-header {
@@ -17971,7 +17929,10 @@ html:is(.dark, :not(.dark))
    the full header width; desktop only changes the card radius and rail inset.
    Keeping the choices in this positioned child avoids a floating portal and
    makes the trigger plus choices read as one opening surface. */
-.v2-shell-header[data-header-drawer-layout="memory"] {
+.v2-shell-header:is(
+  [data-header-drawer-layout="memory"],
+  [data-header-drawer-layout="notifications"]
+) {
   overflow: visible;
   border-bottom-color: transparent;
   border-radius: 0;
@@ -17995,7 +17956,7 @@ html:is(.dark, :not(.dark))
   transform: rotate(180deg);
 }
 
-.v2-header-memory-drawer {
+:is(.v2-header-memory-drawer, .v2-header-notifications-drawer) {
   position: absolute;
   z-index: 2;
   top: calc(100% - 6px);
@@ -18021,7 +17982,10 @@ html:is(.dark, :not(.dark))
     visibility 0s linear var(--v2-motion-state);
 }
 
-.v2-header-memory-drawer[data-active="true"] {
+:is(
+  .v2-header-memory-drawer,
+  .v2-header-notifications-drawer
+)[data-active="true"] {
   visibility: visible;
   opacity: 1;
   pointer-events: auto;
@@ -18155,11 +18119,14 @@ html:is(.dark, :not(.dark))
   /* Memory and history share the header card's lower edge. The drawer overlaps
      that edge by 6px, matching the composer's upper shelf construction, so it
      reads as the card opening instead of a second floating surface. */
-  .v2-shell-header[data-header-drawer-layout="memory"] {
+  .v2-shell-header:is(
+    [data-header-drawer-layout="memory"],
+    [data-header-drawer-layout="notifications"]
+  ) {
     border-radius: 28px 28px 0 0;
   }
 
-  .v2-header-memory-drawer {
+  :is(.v2-header-memory-drawer, .v2-header-notifications-drawer) {
     right: -1px;
     left: -1px;
     max-height: min(48vh, 380px);
@@ -18182,7 +18149,11 @@ html.dark .v2-shell-header {
   background: color-mix(in srgb, var(--v2-surface) 78%, transparent);
 }
 
-html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
+html.dark
+  .v2-shell-header:is(
+    [data-header-drawer-layout="memory"],
+    [data-header-drawer-layout="notifications"]
+  ) {
   background: var(--v2-surface);
 }
 
@@ -20509,7 +20480,7 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   }
 
   .v2-shell-header[data-device="mobile"][data-mobile-thread-layout="connector"] {
-    grid-template-columns: 88px minmax(0, 1fr) 44px auto;
+    grid-template-columns: 88px minmax(0, 1fr) minmax(144px, 180px) auto;
   }
 
   .v2-shell-header > .v2-header-leading-actions {
@@ -20577,5 +20548,79 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
       .v2-quick-search-results.has-content
     ) {
     border-radius: 0;
+  }
+}
+
+/* Connected chats use the same uncluttered controls as the main chat bar.
+   Center Memory when possible, allowing the leading actions extra room. */
+@media (max-width: 1023px) {
+  .v2-shell-header[data-device="mobile"][data-mobile-thread-layout="connector"] {
+    grid-template-columns: minmax(88px, 1fr) minmax(0, 180px) minmax(44px, 1fr);
+    grid-template-rows: 52px 0;
+    padding-inline: 8px;
+  }
+  .v2-shell-header[data-device="mobile"][data-mobile-thread-layout="connector"][data-history-layout="history"] {
+    grid-template-rows: 52px 60px;
+  }
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    > .v2-workspace-context {
+    grid-column: 2;
+  }
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    > .v2-card-indicator-anchor {
+    grid-column: 3;
+  }
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    > .v2-header-history-deck {
+    grid-row: 2;
+  }
+}
+
+@media (max-width: 599px) {
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-workspace-trigger {
+    gap: 4px;
+    padding-inline: 0;
+  }
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-workspace-trigger-icon {
+    width: 28px;
+    height: 28px;
+  }
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-workspace-trigger-icon
+    .v2-icon {
+    width: 28px !important;
+    height: 28px !important;
+  }
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-workspace-trigger-label {
+    max-width: none;
+    min-width: 0;
+  }
+}
+
+.v2-header-notifications-drawer {
+  display: flex;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-header-notifications-drawer {
+    transition: none;
+  }
+}
+
+/* The connector owns its draft inside the transcript surface, while the dock
+   stays mounted in ChatFeed. Their adjoining edges form one command region. */
+@media (max-width: 1023px) {
+  html:is(.dark, :not(.dark))
+    .v2-product-shell:has(.v2-connector-composer)
+    .v2-mobile-command-region {
+    border-top: 0;
+    border-radius: 0;
+    background: var(--v2-surface);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 }

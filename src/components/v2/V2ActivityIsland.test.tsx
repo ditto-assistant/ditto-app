@@ -61,6 +61,29 @@ afterEach(() => {
   vi.useRealTimers()
 })
 describe("V2ActivityIsland", () => {
+  it("keeps notifications inside the header and closes on Escape or outside press", async () => {
+    const { container } = render(() => (
+      <header>
+        <V2ActivityIsland />
+      </header>
+    ))
+    const bell = screen.getByRole("button", { name: "Notifications" })
+    await fireEvent.click(bell)
+    expect(container.querySelector("header")).toContainElement(
+      screen.getByRole("dialog", { name: "Notifications" })
+    )
+    await fireEvent.pointerDown(
+      screen.getByRole("dialog", { name: "Notifications" })
+    )
+    expect(v2NotificationsPopoverOpen()).toBe(true)
+    await fireEvent.keyDown(document, { key: "Escape" })
+    expect(v2NotificationsPopoverOpen()).toBe(false)
+    expect(bell).toHaveFocus()
+    await fireEvent.click(bell)
+    await fireEvent.pointerDown(document.body)
+    expect(v2NotificationsPopoverOpen()).toBe(false)
+  })
+
   it("is the notification bell and toggles the popover", async () => {
     render(() => <V2ActivityIsland />)
 
