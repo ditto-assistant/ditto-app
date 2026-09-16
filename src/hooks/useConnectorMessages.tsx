@@ -394,6 +394,7 @@ export function useConnectorMessages(
         clientActionId: input.actionId,
         senderId: "",
         senderName: "",
+        senderAvatarUrl: "",
         text: input.text,
         sentAt: new Date().toISOString(),
         editedAt: "",

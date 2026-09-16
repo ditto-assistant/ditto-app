@@ -123,6 +123,7 @@ import {
   stripDittoPrefix,
 } from "@/lib/connectorChat"
 import { speakerAccent, speakerInitials } from "@/lib/connectorTranscript"
+import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 import {
   connectorGestureTargetIsInteractive,
   connectorQuickReactionEmoji,
@@ -1259,6 +1260,7 @@ const PlatformMessageRow: Component<{
   const t = useT()
   const item = () => props.item
   const senderName = () => item().message.senderName || item().message.senderId
+  const avatarUrl = useConnectorAvatar(() => item().message.senderAvatarUrl)
   const [contextPoint, setContextPoint] = createSignal<{
     x: number
     y: number
@@ -1646,7 +1648,15 @@ const PlatformMessageRow: Component<{
           data-accent={speakerAccent(senderName())}
           aria-hidden="true"
         >
-          {speakerInitials(senderName())}
+          <Show when={avatarUrl()} fallback={speakerInitials(senderName())}>
+            <img
+              class="connector-avatar-photo"
+              src={avatarUrl() ?? undefined}
+              alt=""
+              loading="lazy"
+              draggable={false}
+            />
+          </Show>
         </div>
       </Show>
       <div class="connector-bubble-column">
@@ -2229,6 +2239,22 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       if (fieldRef && !draft()) fieldRef.style.height = ""
     },
   })
+  // The thread peer's cached photo, when the newest incoming message carries
+  // one. DM and group chats alike: the header shows WHO the conversation is
+  // with, the provider glyph alone only says WHERE it is.
+  const threadAvatarUrl = createMemo(() => {
+    const list = thread.messages()
+    for (let i = list.length - 1; i >= 0; i--) {
+      const message = list[i]
+      if (!message.isFromSelf && message.senderAvatarUrl) {
+        return message.senderAvatarUrl
+      }
+    }
+    return ""
+  })
+  // Authenticated fetch + blob URL: a bare <img src="/api/..."> cannot carry
+  // the bearer token the avatar route requires.
+  const threadAvatarBlob = useConnectorAvatar(threadAvatarUrl)
   const connections = useConnectorConnections()
   useConnectorAutoSync(() => props.session)
 
@@ -3012,6 +3038,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           avatarSize={36}
           aria-label={providerLabel()}
         />
+        <Show when={threadAvatarBlob()}>
+          <img
+            class="v2-connector-chat-peer-avatar"
+            src={threadAvatarBlob() ?? undefined}
+            alt=""
+            draggable={false}
+          />
+        </Show>
         <div class="v2-connector-chat-heading">
           <h2 class="v2-connector-chat-title">{chatLabel()}</h2>
           <p class="v2-connector-chat-subtitle">
