@@ -86,6 +86,7 @@ const mocks = vi.hoisted(() => ({
   scopedProvider: "",
   scopedRouter: "",
   scopedAgentId: "",
+  scopedAgentCalls: [] as string[],
   openNewChat: vi.fn(),
   scopedSearch: (() => "") as () => string,
 }))
@@ -243,20 +244,30 @@ vi.mock("@/hooks/useAppScopedThreads", () => ({
     mocks.scopedProvider = options.provider()
     mocks.scopedRouter = options.router?.() ?? ""
     mocks.scopedAgentId = options.agentId?.() ?? ""
+    mocks.scopedAgentCalls.push(options.agentId?.() ?? "")
     // Keep the accessor, not a snapshot: the test types into the box after
     // render and then asserts what the lane would have been asked for.
     mocks.scopedSearch = options.search
     return {
       sessions: () =>
         mocks.scopedSessions.length
-          ? mocks.scopedSessions
-          : mocks.scopedAgentId === "main"
-            ? sessions.filter((s) => s.type !== "external")
-            : mocks.scopedProvider
+          ? mocks.scopedSessions.filter((session) =>
+              options.agentId?.()
+                ? (session.agentId ?? "main") === options.agentId?.()
+                : true
+            )
+          : options.agentId?.()
+            ? sessions.filter(
+                (s) =>
+                  s.type !== "external" &&
+                  (s.agentId ?? "main") === options.agentId?.() &&
+                  (s.kgID ?? "") === (mocks.kgID() ?? "")
+              )
+            : options.provider()
               ? sessions.filter(
                   (s) =>
                     s.metadata?.provider?.toLowerCase() ===
-                    mocks.scopedProvider.toLowerCase()
+                    options.provider().toLowerCase()
                 )
               : [],
       isPending: () => mocks.scopedIsPending,
@@ -338,6 +349,7 @@ describe("V2ChatContactsSidebar", () => {
     mocks.moveInManualOrder.mockReset()
     mocks.folderPrefs = {}
     mocks.scopedSessions = []
+    mocks.scopedAgentCalls = []
     mocks.scopedHasNextPage = false
     mocks.scopedIsPending = false
     mocks.fetchNextScopedPage.mockReset()
@@ -347,6 +359,52 @@ describe("V2ChatContactsSidebar", () => {
   })
 
   afterEach(clearPendingAgentThread)
+
+  it("loads an expanded agent's own cold chats without opening details or Recents", async () => {
+    mocks.agents = [
+      {
+        id: "research",
+        mainThreadId: "research-main",
+        name: "Research agent",
+        kind: "chat",
+        kgId: "",
+        status: "active",
+        pinned: false,
+        threadCount: 2,
+        lastActivityAt: null,
+        metadata: {},
+        connections: [],
+      },
+    ]
+    mocks.scopedSessions = [
+      {
+        ...sessions[0],
+        id: "research-child",
+        title: "Cold research chat",
+        agentId: "research",
+        threadKind: "normal",
+      },
+    ]
+    render(() => <V2ChatContactsSidebar />)
+    expect(mocks.scopedAgentCalls).not.toContain("research")
+    expect(
+      screen.queryByRole("button", { name: /^Cold research chat/ })
+    ).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Research agent chats" })
+    )
+    expect(
+      await screen.findByRole("button", { name: /^Cold research chat/ })
+    ).toBeVisible()
+    expect(mocks.scopedAgentCalls).toContain("research")
+    expect(
+      screen.getByRole("searchbox", { name: "Search agents" })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("searchbox", { name: "Search Research agent" })
+    ).toBeNull()
+    expect(mocks.fetchNextPage).not.toHaveBeenCalled()
+  })
 
   it("keeps labels and tabs distinct when the phone directory and drawer coexist", async () => {
     const { container } = render(() => (

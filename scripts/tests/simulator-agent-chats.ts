@@ -2,7 +2,7 @@
 /**
  * Agent/chat browser regressions, also imported by the shell stability harness.
  * SIMULATOR_URL=http://127.0.0.1:3018 bun scripts/tests/simulator-agent-chats.ts
- * AGENT_CHAT_SCENARIOS=hierarchy,pagination,short-page,creation,reset,deep-link,error,lifecycle,new-user-creation,settings,space-main
+ * AGENT_CHAT_SCENARIOS=hierarchy,pagination,short-page,creation,reset,deep-link,error,lifecycle,new-user-creation,settings,space-main,inline-expansion
  * AGENT_CHAT_VIEWPORTS=desktop,mobile,narrow-mobile
  */
 import { chromium, type Page } from "playwright"
@@ -1493,6 +1493,185 @@ export async function runSpaceMainAgentChat(page: Page) {
   }
 }
 
+/** Fresh contexts are required: cached detail rows can hide missing inline fetches. */
+export async function runAgentChatInlineExpansion(page: Page) {
+  await directory(page)
+  await page.waitForFunction(() =>
+    window
+      .__dittoSimulator!.queryStates()
+      .filter(
+        (query) => query.queryKey[0] === "sessions" && query.observerCount > 0
+      )
+      .every((query) => query.fetchStatus !== "fetching")
+  )
+  const initialRequests = await requests(page)
+  assert(
+    !initialRequests.some(
+      ({ path }) =>
+        new URL(path, "http://simulator.local").searchParams.get("agentId") ===
+        "sim-chat-agent"
+    ),
+    "Inline expansion did not start cold: Research chats were already fetched"
+  )
+  assert(
+    await page.evaluate(
+      () =>
+        !window
+          .__dittoSimulator!.queryStates()
+          .some(
+            (query) =>
+              query.queryKey.includes("agent:sim-chat-agent") && query.hasData
+          )
+    ),
+    "Inline expansion reused a persisted Research lane"
+  )
+  const toggle = root(page).getByRole("button", {
+    name: "Research agent chats",
+    exact: true,
+  })
+  assert(
+    (await toggle.getAttribute("aria-expanded")) === "false",
+    "Research starts unexpectedly expanded"
+  )
+  const groupId = await toggle.getAttribute("aria-controls")
+  assert(groupId, "Research toggle has no controlled chat group")
+  await toggle.click()
+  const group = page.locator(`[id=${JSON.stringify(groupId)}]`)
+  const children = group.locator("button[data-chat-thread-id]")
+  await page.waitForFunction(
+    (id) =>
+      document
+        .getElementById(id)
+        ?.querySelectorAll("button[data-chat-thread-id]").length === 4,
+    groupId,
+    { timeout: 5000 }
+  )
+  const expectedIds = [
+    "sim-agent-research-main",
+    "sim-agent-research-t1",
+    "sim-agent-research-t2",
+    "sim-agent-research-t3",
+  ].sort()
+  const childIds = async () =>
+    (
+      await children.evaluateAll((elements) =>
+        elements.map((element) => element.getAttribute("data-chat-thread-id"))
+      )
+    ).sort()
+  assert(
+    JSON.stringify(await childIds()) === JSON.stringify(expectedIds),
+    "Inline expansion returned missing, duplicate, or foreign chats"
+  )
+  assert(
+    await root(page)
+      .getByRole("searchbox", { name: "Search agents", exact: true })
+      .isVisible(),
+    "Expanding an agent navigated away from the directory"
+  )
+  assert(
+    (await root(page)
+      .getByRole("button", { name: "Back to chat contacts", exact: true })
+      .count()) === 0,
+    "Inline expansion opened Details"
+  )
+  const laneRequests = (await requests(page))
+    .slice(initialRequests.length)
+    .map(({ path }) => new URL(path, "http://simulator.local"))
+    .filter((url) => url.searchParams.has("agentId"))
+  assert(
+    laneRequests.length > 0 &&
+      laneRequests.every(
+        (url) =>
+          url.searchParams.get("agentId") === "sim-chat-agent" &&
+          url.searchParams.get("limit") === "30" &&
+          url.searchParams.get("pinnedLimit") === "30"
+      ),
+    `Expansion did not use only the bounded Research lane: ${laneRequests.map(String).join(", ")}`
+  )
+  const probe = await page.evaluateHandle(() => {
+    const toggle = document.querySelector<HTMLButtonElement>(
+      '[aria-label="Research agent chats"]'
+    )!
+    const main = document.querySelector("#main-content")!
+    const search = document.querySelector("[data-v2-agent-search]")!
+    const scroller = document.querySelector<HTMLElement>(
+      ".v2-chat-contacts__directory"
+    )!
+    const targets = [toggle, main, search, scroller]
+    let removals = 0
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations)
+        for (const node of mutation.removedNodes)
+          if (
+            targets.some((target) => node === target || node.contains(target))
+          )
+            removals++
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    return {
+      snapshot: () => ({
+        removals,
+        focused: document.activeElement === toggle,
+        expanded: toggle.getAttribute("aria-expanded"),
+        top: scroller.scrollTop,
+        connected: targets.every((node) => node.isConnected),
+      }),
+      dispose: () => observer.disconnect(),
+    }
+  })
+  let collapsed
+  let reopened
+  try {
+    const before = await probe.evaluate((state) => state.snapshot())
+    await toggle.click()
+    await group.waitFor({ state: "detached" })
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")))
+    await page.waitForTimeout(250)
+    collapsed = await probe.evaluate((state) => state.snapshot())
+    assert(
+      collapsed.expanded === "false" &&
+        collapsed.focused &&
+        collapsed.connected &&
+        collapsed.removals === 0 &&
+        Math.abs(collapsed.top - before.top) <= 2,
+      `Collapse/refocus replaced the directory or lost focus/scroll: ${JSON.stringify({ before, collapsed })}`
+    )
+    await toggle.press("Enter")
+    await group.waitFor({ state: "visible" })
+    assert(
+      JSON.stringify(await childIds()) === JSON.stringify(expectedIds),
+      "Reopening lost the agent's owned chats"
+    )
+    reopened = await probe.evaluate((state) => state.snapshot())
+    assert(
+      reopened.expanded === "true" &&
+        reopened.focused &&
+        reopened.connected &&
+        reopened.removals === 0,
+      `Reopening remounted the directory or stole focus: ${JSON.stringify(reopened)}`
+    )
+  } finally {
+    await probe.evaluate((state) => state.dispose())
+    await probe.dispose()
+  }
+  assert(
+    !(await requests(page)).some(
+      ({ path }) =>
+        globalChatRequest(path) ||
+        /\/chat-sidebar\/(counts|unread)(?:\?|$)/.test(path)
+    ),
+    "Inline expansion enabled global Recents/counts/unread requests"
+  )
+  return {
+    coldInline: true,
+    exactOwnedIds: expectedIds,
+    scopedRequests: laneRequests.length,
+    noDetailsOrRecents: true,
+    collapsed,
+    reopened,
+  }
+}
+
 export const agentChatScenarios = {
   hierarchy: runAgentChatHierarchy,
   pagination: runAgentChatPagination,
@@ -1505,6 +1684,7 @@ export const agentChatScenarios = {
   "new-user-creation": runNewUserAgentChatCreation,
   settings: runAgentSettings,
   "space-main": runSpaceMainAgentChat,
+  "inline-expansion": runAgentChatInlineExpansion,
 }
 
 if (import.meta.main) {

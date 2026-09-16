@@ -894,13 +894,27 @@ export default function V2ChatContactsSidebar(props: {
                                 </button>
                               )}
                             </Show>
-                            <ConversationList
-                              containerClass="v2-chat-contact-group__list"
-                              conversations={threads()}
-                              activeThreadId={activeThreadId()}
-                              isStreaming={isConversationStreaming}
-                              onOpen={openConversation}
-                            />
+                            <Show
+                              when={contact.agentId}
+                              fallback={
+                                <ConversationList
+                                  containerClass="v2-chat-contact-group__list"
+                                  conversations={threads()}
+                                  activeThreadId={activeThreadId()}
+                                  isStreaming={isConversationStreaming}
+                                  onOpen={openConversation}
+                                />
+                              }
+                            >
+                              <ScopedChatsPanel
+                                compact
+                                contact={contact}
+                                activeThreadId={activeThreadId()}
+                                isStreaming={isConversationStreaming}
+                                onOpen={openConversation}
+                                onNewScopedChat={startScopedChat}
+                              />
+                            </Show>
                             <button
                               type="button"
                               class="min-h-11 w-full px-3 text-left text-sm text-muted-foreground hover:text-foreground focus-visible:outline"
@@ -1191,6 +1205,8 @@ export default function V2ChatContactsSidebar(props: {
  * invisible no matter what the user typed.
  */
 function ScopedChatsPanel(props: {
+  /** Mount only for expanded groups; share the same bounded cache as details. */
+  compact?: boolean
   contact: V2ChatContact
   activeThreadId: string | null
   isStreaming: (conversation: { id: string | null }) => boolean
@@ -1219,7 +1235,7 @@ function ScopedChatsPanel(props: {
     if (
       rows.length === 0 &&
       !searching() &&
-      (lane.isPending() || lane.isError())
+      (props.compact || lane.isPending() || lane.isError())
     )
       return props.contact.conversations
     return rows.map((session) => ({
@@ -1241,31 +1257,39 @@ function ScopedChatsPanel(props: {
       : `No chats in ${props.contact.name} yet.`
 
   return (
-    <div class="v2-chat-contact-scoped">
-      <div class="v2-chat-contacts__search">
-        <Search size={16} aria-hidden="true" />
-        <input
-          type="search"
-          value={search()}
-          placeholder={`Search ${props.contact.name}`}
-          aria-label={`Search ${props.contact.name}`}
-          onInput={(event) => setSearch(event.currentTarget.value)}
-        />
-        <Show when={search().trim()}>
-          <button
-            type="button"
-            aria-label={`Clear ${props.contact.name} search`}
-            onClick={() => setSearch("")}
-          >
-            <X size={15} />
-          </button>
-        </Show>
-      </div>
+    <div class={props.compact ? undefined : "v2-chat-contact-scoped"}>
+      <Show when={!props.compact}>
+        <div class="v2-chat-contacts__search">
+          <Search size={16} aria-hidden="true" />
+          <input
+            type="search"
+            value={search()}
+            placeholder={`Search ${props.contact.name}`}
+            aria-label={`Search ${props.contact.name}`}
+            onInput={(event) => setSearch(event.currentTarget.value)}
+          />
+          <Show when={search().trim()}>
+            <button
+              type="button"
+              aria-label={`Clear ${props.contact.name} search`}
+              onClick={() => setSearch("")}
+            >
+              <X size={15} />
+            </button>
+          </Show>
+        </div>
+      </Show>
 
       {/* Scoped creation: a Ditto chat aimed at this app's own agent. Absent
           when the app exposes no verified agent scope, rather than offering a
           button that would silently create an unscoped chat. */}
-      <Show when={props.contact.resourceAgentId && !props.contact.agentId}>
+      <Show
+        when={
+          !props.compact &&
+          props.contact.resourceAgentId &&
+          !props.contact.agentId
+        }
+      >
         <button
           type="button"
           class="v2-chat-contact-scoped__new"
@@ -1305,6 +1329,9 @@ function ScopedChatsPanel(props: {
       </Show>
 
       <ConversationList
+        containerClass={
+          props.compact ? "v2-chat-contact-group__list" : undefined
+        }
         conversations={conversations()}
         activeThreadId={props.activeThreadId}
         isStreaming={props.isStreaming}
@@ -1324,6 +1351,7 @@ function ScopedChatsPanel(props: {
         isError={lane.isError}
         fetchNext={() => void lane.fetchNextPage()}
         label={`${props.contact.name} chats`}
+        maxAutoPages={props.compact ? 0 : undefined}
       />
     </div>
   )

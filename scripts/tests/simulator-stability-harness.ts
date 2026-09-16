@@ -6993,6 +6993,14 @@ async function main() {
   const deepLinkMobilePage = await browser.newPage({
     viewport: { width: 390, height: 844 },
   })
+  // Expanding without ever opening Details must fetch its own bounded lane.
+  // Separate contexts prevent earlier detail tests/registered rows masking it.
+  const inlineDesktopPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
+  const inlineMobilePage = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  })
   // Configuration edits intentionally rename fixtures and persist context;
   // isolate them so sibling regression scenarios keep their original agents.
   const agentSettingsDesktopPage = await browser.newPage({
@@ -7052,6 +7060,8 @@ async function main() {
     mobilePage,
     deepLinkDesktopPage,
     deepLinkMobilePage,
+    inlineDesktopPage,
+    inlineMobilePage,
     agentSettingsDesktopPage,
     agentSettingsMobilePage,
     newUserDesktopPage,
@@ -7118,17 +7128,21 @@ async function main() {
           ? newUserDesktopPage
           : name === "deep-link"
             ? deepLinkDesktopPage
-            : name === "settings"
-              ? agentSettingsDesktopPage
-              : page
+            : name === "inline-expansion"
+              ? inlineDesktopPage
+              : name === "settings"
+                ? agentSettingsDesktopPage
+                : page
       const mobileTarget =
         name === "new-user-creation"
           ? newUserMobilePage
           : name === "deep-link"
             ? deepLinkMobilePage
-            : name === "settings"
-              ? agentSettingsMobilePage
-              : mobilePage
+            : name === "inline-expansion"
+              ? inlineMobilePage
+              : name === "settings"
+                ? agentSettingsMobilePage
+                : mobilePage
       return [
         {
           id: `v2-agent-chats-${name}-desktop`,
@@ -7432,6 +7446,8 @@ async function main() {
   await mobilePage.close().catch(() => undefined)
   await deepLinkDesktopPage.close().catch(() => undefined)
   await deepLinkMobilePage.close().catch(() => undefined)
+  await inlineDesktopPage.close().catch(() => undefined)
+  await inlineMobilePage.close().catch(() => undefined)
   await agentSettingsDesktopPage.close().catch(() => undefined)
   await agentSettingsMobilePage.close().catch(() => undefined)
   await newUserDesktopPage.close().catch(() => undefined)
