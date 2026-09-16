@@ -1439,6 +1439,10 @@ export default function SendMessage(props: SendMessageProps) {
     const scope = `${authUser()?.uid ?? ""}\0${activeGraph().kgID}\0${
       activeThreadId() ?? MAIN_SESSION_ID
     }`
+    // `mentionFiles`'s query key embeds the typed term; with the `.data` read
+    // untracked below, THIS read is what makes each keystroke re-rank the
+    // mention list. Tracked here in the same scope, per the helper's contract.
+    void mentionQuery()
     if (!mentionActive()) {
       if (retainedMentionScope !== scope) {
         retainedMentionScope = scope
@@ -1456,12 +1460,21 @@ export default function SendMessage(props: SendMessageProps) {
     // this memo into the app-root boundary. `AppCatalog` reads the same query
     // from a `createEffect`, which cannot register either. (#2713)
     //
-    // Scope, so the next reader does not over-trust this: the memo is NOT free
-    // of resource ownership. `mentionFiles.data.pages` further down and
-    // `githubRepos.data` above are still tracked `.data` reads, and
-    // `mentionFiles` sets no `placeholderData`, so it registers this boundary
-    // on the first mention-open and can still throw the same shape. Those are
-    // #2716's to fix; only the composio read is hardened here.
+    // Scope, so the next reader does not over-trust this: the composio read
+    // above is one of THREE queries this memo touches, and none of the three
+    // sets `placeholderData`, so each registers this boundary on the first
+    // mention-open while its fetch is in flight — the #2665 regressions
+    // ([tablet] v2-files-chat-stream-keeps-shell-mounted and
+    // settings-workflows-reset-preserves-rows-focus-scroll, measured on
+    // #2716). All three `.data` reads therefore go through the helper. The
+    // guard still checks `status` as before, but `status` is NOT a witness
+    // that `data` is present, so the reads also carry `?? []` (#2713 shape).
+    //
+    // Key tracking per the helper's contract: `mentionFiles`'s key embeds the
+    // typed `mentionQuery()`, `agentId`, `uid`, `kg` and thread (the last
+    // four via `scope` above); `githubRepos`'s key embeds `uid` only. Both
+    // are tracked in this scope, so a keystroke or an account/thread switch
+    // re-runs the memo and re-reads the (possibly new) entry.
     const connectedApps =
       composioApps.status !== "success"
         ? []
@@ -1556,7 +1569,7 @@ export default function SendMessage(props: SendMessageProps) {
     const repos =
       githubRepos.isPending || githubRepos.status !== "success"
         ? []
-        : (githubRepos.data ?? []).map((repo) => {
+        : (untrackedQueryData(githubRepos) ?? []).map((repo) => {
             const token = githubRepoMentionToken(repo.fullName)
             return {
               key: `repo:${repo.id}`,
@@ -1582,7 +1595,7 @@ export default function SendMessage(props: SendMessageProps) {
     const files: MentionOption[] =
       mentionFiles.status !== "success" || pendingAgentThread()
         ? []
-        : mentionFiles.data.map((file) => {
+        : (untrackedQueryData(mentionFiles) ?? []).map((file) => {
             const token = artifactMentionToken(file.path, file.id)
             return {
               key: `artifact:${file.id}`,
