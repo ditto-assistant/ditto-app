@@ -382,7 +382,7 @@ describe("V2SidebarContext", () => {
     ).toBeInTheDocument()
 
     const personalizationButtons = screen.getAllByRole("button", {
-      name: "Personalization",
+      name: "Preferences",
     })
     await fireEvent.click(personalizationButtons[0])
     await fireEvent.click(
@@ -446,7 +446,7 @@ describe("V2SidebarContext", () => {
     expect(screen.queryByRole("button", { name: "Import" })).toBeNull()
 
     await fireEvent.click(
-      screen.getByRole("button", { name: "Privacy & Data" })
+      screen.getByRole("button", { name: "Data & Privacy" })
     )
     await fireEvent.click(screen.getByRole("button", { name: "Import" }))
 
@@ -488,13 +488,13 @@ describe("V2SidebarContext", () => {
 
     await fireEvent.click(connections)
     for (const section of [
-      "Personalization",
       "Account",
+      "Preferences",
+      "Agents & AI",
       "Connections",
-      "Notifications",
-      "Privacy & Data",
-      "Plans & Usage",
-      "Advanced",
+      "Data & Privacy",
+      "Developer tools",
+      "Help & About",
     ]) {
       expect(screen.getByRole("button", { name: section })).toHaveAttribute(
         "aria-expanded",
@@ -515,24 +515,24 @@ describe("V2SidebarContext", () => {
     expect(
       sectionTriggers.map((trigger) => trigger.textContent?.trim())
     ).toEqual([
-      "Personalization3",
-      "Account7",
-      "Connections8",
-      "Notifications1",
-      "Privacy & Data2",
-      "Plans & Usage1",
-      "Advanced6",
+      "Account4",
+      "Preferences4",
+      "Agents & AI5",
+      "Connections6",
+      "Data & Privacy4",
+      "Developer tools3",
+      "Help & About2",
     ])
     expect(
       screen
-        .getByRole("button", { name: "Privacy & Data" })
+        .getByRole("button", { name: "Data & Privacy" })
         .getAttribute("aria-controls")
-    ).toBe("v2-settings-section-privacy-and-data")
+    ).toBe("v2-settings-section-data-and-privacy")
     expect(
       screen
-        .getByRole("button", { name: "Plans & Usage" })
+        .getByRole("button", { name: "Agents & AI" })
         .getAttribute("aria-controls")
-    ).toBe("v2-settings-section-plans-and-usage")
+    ).toBe("v2-settings-section-agents-and-ai")
     expect(
       sectionTriggers.every(
         (trigger) => !trigger.getAttribute("aria-controls")?.includes("&")
@@ -552,24 +552,24 @@ describe("V2SidebarContext", () => {
     expect(
       sectionTriggers.map((trigger) => trigger.textContent?.trim())
     ).toEqual([
-      "Personalization3",
-      "Account7",
-      "Connections8",
-      "Notifications1",
-      "Privacy & Data2",
-      "Plans & Usage1",
-      "Advanced6",
+      "Account4",
+      "Preferences4",
+      "Agents & AI5",
+      "Connections6",
+      "Data & Privacy4",
+      "Developer tools3",
+      "Help & About2",
     ])
     expect(
       screen
-        .getByRole("button", { name: "Privacy & Data" })
+        .getByRole("button", { name: "Data & Privacy" })
         .getAttribute("aria-controls")
-    ).toBe("v2-settings-section-privacy-and-data")
+    ).toBe("v2-settings-section-data-and-privacy")
     expect(
       screen
-        .getByRole("button", { name: "Plans & Usage" })
+        .getByRole("button", { name: "Agents & AI" })
         .getAttribute("aria-controls")
-    ).toBe("v2-settings-section-plans-and-usage")
+    ).toBe("v2-settings-section-agents-and-ai")
     expect(
       sectionTriggers.every(
         (trigger) => !trigger.getAttribute("aria-controls")?.includes("&")
@@ -583,7 +583,7 @@ describe("V2SidebarContext", () => {
     render(() => <V2SettingsSidebarContext />)
 
     const connections = screen.getByRole("button", { name: "Connections" })
-    const privacy = screen.getByRole("button", { name: "Privacy & Data" })
+    const privacy = screen.getByRole("button", { name: "Data & Privacy" })
 
     await fireEvent.click(connections)
     expect(connections).toHaveAttribute("aria-expanded", "false")
