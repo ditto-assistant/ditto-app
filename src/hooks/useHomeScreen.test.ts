@@ -4,11 +4,13 @@ import {
   autoOpenBrowser,
   browserOpen,
   closeBrowser,
+  filesReturnSurface,
   mainSurface,
   normalizeSettingsSurfaceTab,
   rearmBrowserAutoOpen,
   requestAgentTasks,
   requestBrowser,
+  requestedFilesNavigation,
   requestedFilesWorkspaceId,
   requestFiles,
   requestFriends,
@@ -203,6 +205,39 @@ describe("useHomeScreen browser navigation", () => {
 describe("useHomeScreen tasks navigation", () => {
   beforeEach(() => {
     resetHomeScreen()
+  })
+
+  it("does not make Tasks the parent of ordinary folder navigation", () => {
+    requestFiles()
+    requestAgentTasks()
+    requestFiles({ view: "list", navigation: "browse", workspaceId: null })
+    expect(mainSurface()).toBe("files")
+    expect(filesReturnSurface()).not.toBe("agent-tasks")
+    expect(requestedFilesNavigation()).toMatchObject({
+      view: "list",
+      workspaceId: null,
+    })
+  })
+
+  it("returns from Tasks to the folder list instead of a retained editor", () => {
+    requestFiles()
+    requestAgentTasks()
+    returnFromAgentTasks()
+    expect(mainSurface()).toBe("files")
+    expect(filesReturnSurface()).not.toBe("agent-tasks")
+    expect(requestedFilesNavigation()).toMatchObject({ view: "list" })
+  })
+
+  it("keeps a task-output handoff nested and requests Projects explicitly", () => {
+    requestAgentTasks()
+    requestFiles({ view: "projects", workspaceId: "agent-9" })
+    expect(filesReturnSurface()).toBe("agent-tasks")
+    expect(requestedFilesNavigation()).toMatchObject({
+      view: "projects",
+      workspaceId: "agent-9",
+    })
+    returnFromFiles()
+    expect(mainSurface()).toBe("agent-tasks")
   })
 
   it("returns from tasks to the surface that opened it", () => {

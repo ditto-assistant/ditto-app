@@ -1180,7 +1180,8 @@ function V2ShellHeader(props: {
     !props.isDesktop ||
     mainSurface() === "chat" ||
     mainSurface() === "new-chat" ||
-    mainSurface() === "files"
+    mainSurface() === "files" ||
+    mainSurface() === "agent-tasks"
   const visibleHistoryControl = () =>
     memoryDrawerOpen() ? null : historyControl()
   const headerDrawerLayout = () =>
