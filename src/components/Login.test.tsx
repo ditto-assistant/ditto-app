@@ -45,7 +45,6 @@ const mocks = vi.hoisted(() => ({
   shouldFallbackGooglePopupToRedirect: false,
   supportsGoogleRedirectHostname: true,
   createUser: vi.fn(),
-  v2DoorEmail: "",
 }))
 
 vi.mock("@solidjs/router", () => ({
@@ -145,10 +144,6 @@ vi.mock("@/api/getUser", () => ({
   getUser: (...args: unknown[]) => mocks.getUser(...args),
 }))
 
-vi.mock("@/hooks/useV2Waitlist", () => ({
-  v2DoorEmail: () => mocks.v2DoorEmail,
-}))
-
 vi.mock("@/lib/googleAuthRedirect", () => ({
   beginGoogleRedirectSignIn: (...args: unknown[]) =>
     mocks.beginGoogleRedirectSignIn(...args),
@@ -207,7 +202,6 @@ describe("Login", () => {
     mocks.shouldFallbackGooglePopupToRedirect = false
     mocks.supportsGoogleRedirectHostname = true
     mocks.createUser.mockReset()
-    mocks.v2DoorEmail = ""
     mocks.signOut.mockImplementation(() => {
       mocks.authUser = null
       return Promise.resolve()

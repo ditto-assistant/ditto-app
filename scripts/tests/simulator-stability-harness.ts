@@ -3927,7 +3927,7 @@ async function runV2MobileSettingsResponsiveLayout(
  * Reproduces the persisted-cache boot remount: with a warm IndexedDB query
  * cache, first-render `.data` reads happen while the solid-query resource
  * behind the `.data` proxy has not yet resolved its first promise, so tracked
- * reads in always-mounted gate positions (useV2Access on the features query)
+ * reads in always-mounted shell positions (historically the V2 access gate)
  * register with the Suspense boundary that wraps the entire shell. Any later
  * observer emission on that query — the 30s staleTime timer during real usage
  * (the "#main-content remounted ~20s after a cold boot" report), or the
@@ -3935,8 +3935,8 @@ async function runV2MobileSettingsResponsiveLayout(
  * whose promise is unresolved for one microtask: long enough to flip that
  * boundary to its fallback and back, detaching and re-attaching #main-content
  * and losing scroll + focus everywhere. Guarded at the source by UNTRACKING
- * the gate-level `.data` reads (useV2Access, useRegionStatus); this scenario
- * pins that fix.
+ * shell-level `.data` reads; this scenario retains coverage after removal of
+ * the access gate.
  */
 async function runV2PersistedReloadFeaturesRefetchStability(page: Page) {
   // The harness's waitForSimulator already loaded the app once; give the

@@ -18,9 +18,7 @@ const simulatorEmail = () => {
   return localStorage.getItem("ditto-simulator-email") || SIMULATOR_EMAIL
 }
 
-// `?signedOut=1` drives the simulator as an anonymous visitor. The V2 pre-auth
-// waitlist is the default screen now and only renders with no session, so
-// without this there is no way to exercise the door in the harness.
+// `?signedOut=1` drives login and signup as an anonymous visitor.
 //
 // Captured ONCE at module load: the router rewrites the URL during startup, so
 // a lazy read of the query string finds it already gone.

@@ -670,7 +670,7 @@ Any hook exposing `data`, a derived accessor over `.data`, or a `get`-property o
 
 An `isSuccess`/`isPending` guard is **not sufficient** for a hook whose tracked
 `.data` read sits between the app-wide `<Suspense>` and the shell — today that
-is `useV2Access` (V2AccessGate) and `useRegionStatus` (RegionGate). After a boot
+is `useRegionStatus` (RegionGate). After a boot
 with a **persisted query cache**, `data` is hydrated before the solid-query
 resource behind the `.data` proxy resolves its first promise, so the guard
 passes and the first-render read goes `resource.latest` → `read()`, permanently
@@ -726,11 +726,12 @@ return () => {
 }
 ```
 
-`useV2Access` (`src/hooks/useV2Waitlist.ts`) does this. Regression coverage:
+The V2 access gate has been removed; the remaining shell gates must preserve
+this invariant. Regression coverage:
 the stability-harness scenario
 `settings-ditto-code-reset-preserves-draft-focus-scroll` (which resets `user`,
-`keyStorage` and `features` under an open settings panel with a dirty draft),
-plus unit cases in `src/hooks/useV2Waitlist.test.ts`. When you see the
+`keyStorage` and `features` under an open settings panel with a dirty draft).
+When you see the
 `[REGRESSION] #main-content remounted` log, check the gates before hunting for
 an unguarded `.data` read: the pending query keys in that report name the query
 that reset, not necessarily anything that suspended.

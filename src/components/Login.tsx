@@ -52,7 +52,6 @@ import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
 import { V2Wordmark } from "@/components/v2/V2Brand"
 import "@/components/v2/v2-auth.css"
 import { useAuth } from "@/hooks/useAuth"
-import { v2DoorEmail } from "@/hooks/useV2Waitlist"
 import { msg, T, useT, Var } from "@/i18n"
 import { deviceFunnelLabel } from "@/lib/deviceFunnel"
 import { track } from "@/lib/analytics"
@@ -715,8 +714,6 @@ const Login = () => {
   const googleProvider = () => {
     const provider = new GoogleAuthProvider()
     const params: Record<string, string> = {}
-    const doorEmail = v2DoorEmail().trim()
-    if (doorEmail) params.login_hint = doorEmail
     if (wantsAccountChooser()) params.prompt = "select_account"
     if (Object.keys(params).length > 0) provider.setCustomParameters(params)
     return provider
