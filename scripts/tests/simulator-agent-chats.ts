@@ -718,10 +718,40 @@ export async function runAgentChatPagination(page: Page) {
     name: "Load older agents",
   })
   await loadAgents.waitFor({ state: "visible" })
-  await loadAgents.click()
+  const archiveAgents = root(page).getByRole("button", {
+    name: /^Open Archive assistant \d+ details$/,
+  })
+  const initialArchives = await archiveAgents.count()
+  assert(
+    initialArchives > 0 && initialArchives < 55,
+    "Directory eagerly loaded every archive agent"
+  )
+  const beforePaging = (await requests(page)).length
+  // A click scrolls this offscreen button into view. That scroll correctly
+  // arms InfiniteListSentinel, which can finish the next page and remove the
+  // exhausted button before Playwright dispatches its click. Drive the actual
+  // scroll path here; short-page separately asserts the explicit button.
+  const scroller = root(page).locator(".v2-chat-contacts__directory")
+  await scroller.hover()
+  await page.mouse.wheel(
+    0,
+    await scroller.evaluate((element) => element.scrollHeight)
+  )
   await root(page)
     .getByRole("button", { name: "Open Archive assistant 01 details" })
     .waitFor({ state: "visible" })
+  const archiveNames = await archiveAgents.allTextContents()
+  assert(
+    archiveNames.length === 55 && new Set(archiveNames).size === 55,
+    "Directory paging lost or duplicated archive agents"
+  )
+  assert(
+    (await requests(page)).slice(beforePaging).some(({ path }) => {
+      const params = new URL(path, "http://simulator.local").searchParams
+      return params.get("view") === "agents" && !!params.get("agentCursor")
+    }),
+    "Scrolling did not request the next directory cursor"
+  )
   await root(page)
     .getByRole("button", { name: "Open Ops agent details" })
     .click()
@@ -729,7 +759,7 @@ export async function runAgentChatPagination(page: Page) {
   await waitForRows(page, 31)
   await root(page)
     .getByRole("button", { name: "Load older Ops agent chats" })
-    .click()
+    .press("Enter")
   await waitForRows(page, 38)
   const names = await rows(page).allTextContents()
   assert(new Set(names).size === names.length, "Paging duplicated a chat row")
@@ -743,6 +773,8 @@ export async function runAgentChatPagination(page: Page) {
   )
   return {
     directorySecondPage: true,
+    scrollPagedDirectory: true,
+    archiveAgents: archiveNames.length,
     opsChats: names.length,
     exactSearchResult: true,
   }
