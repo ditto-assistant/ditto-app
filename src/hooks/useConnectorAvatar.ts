@@ -30,11 +30,16 @@ export function useConnectorAvatar(
     }
     let cancelled = false
     let current: string | null = null
-    fetchConnectorAvatar(avatarUrl).then((result) => {
-      if (result.err) return
-      current = URL.createObjectURL(result.ok)
-      if (!cancelled) setBlob(current)
-    })
+    fetchConnectorAvatar(avatarUrl)
+      .then((result) => {
+        if (result.err) return
+        current = URL.createObjectURL(result.ok)
+        if (!cancelled) setBlob(current)
+      })
+      // Cosmetic: a missing avatar renders the initials fallback. An
+      // unhandled rejection used to reach the pre-bundle global handler,
+      // which treated plain "Failed to fetch" as a stale-chunk error (#2786).
+      .catch(() => {})
     onCleanup(() => {
       cancelled = true
       if (current) URL.revokeObjectURL(current)

@@ -400,5 +400,20 @@ export async function fetchWithDittoHeadersForUser(
     })
   }
 
+  // Connector sender avatars (#2760) reach the network through THIS helper
+  // (fetchConnectorAvatar's builder form), not through fetchDittoAPI — the
+  // mock there never sees these requests. The simulator's connector sessions
+  // have no cached peer photo, so answer 404 and let callers render the
+  // initials fallback; without this route every connector-chat scenario fell
+  // through to the real network with 72-84 page errors per harness run. (#2786)
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/users\/[^/]+\/connectors\/telegram\/avatars\/[^/?]+$/.test(
+      parsedURL.pathname
+    )
+  ) {
+    return simulatorRawResponse({ error: "not found" }, { status: 404 })
+  }
+
   return fetch(url, { ...options, headers })
 }

@@ -983,11 +983,16 @@ function ConnectorChatAvatar(props: {
     let current: string | null = null
     fetchConnectorAvatar(
       (uid: string) => `/api/v5/users/${uid}/connectors/telegram/avatars/${tid}`
-    ).then((result) => {
-      if (result.err) return
-      current = URL.createObjectURL(result.ok)
-      if (!cancelled) setAvatarUrl(current)
-    })
+    )
+      .then((result) => {
+        if (result.err) return
+        current = URL.createObjectURL(result.ok)
+        if (!cancelled) setAvatarUrl(current)
+      })
+      // A missing avatar is cosmetic: no result and no rejection. An unhandled
+      // rejection here used to reach the pre-bundle global handler, which
+      // treated plain "Failed to fetch" as a stale-chunk error (#2786).
+      .catch(() => {})
     onCleanup(() => {
       cancelled = true
       if (current) URL.revokeObjectURL(current)
