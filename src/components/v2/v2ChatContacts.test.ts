@@ -397,6 +397,59 @@ const agent = (id: string, options: Partial<ChatAgent> = {}): ChatAgent => ({
 })
 
 describe("buildV2ChatContacts agent grouping", () => {
+  it("represents canonical Space Main once with its actual chat and child targets", () => {
+    const kgID = "app_design_owner"
+    const id = `main:${kgID}`
+    const main = session(id, {
+      agentId: id,
+      kgID,
+      threadKind: "main",
+      title: "Design assistant",
+    })
+    const child = session("space-child", {
+      agentId: id,
+      threadKind: "normal",
+      title: "Space work",
+    })
+    const contacts = buildV2ChatContacts(
+      [main, child],
+      [],
+      undefined,
+      [agent(id, { mainThreadId: id, kgId: kgID, name: "Design assistant" })],
+      kgID
+    )
+    expect(contacts).toHaveLength(1)
+    expect(contacts[0]).toMatchObject({
+      id: "ditto:main",
+      agentId: id,
+      resourceAgentId: id,
+      name: "Design assistant",
+    })
+    expect(contacts[0].conversations.map((row) => row.id)).toEqual([
+      id,
+      child.id,
+    ])
+    expect(contacts[0].conversations[0]).toMatchObject({
+      title: "Main chat",
+      session: main,
+    })
+  })
+
+  it("uses a verified virtual Space Main without duplicating it as an ordinary chat", () => {
+    const kgID = "app_design_owner"
+    const id = `main:${kgID}`
+    const main = session(id, {
+      agentId: id,
+      kgID,
+      threadKind: "main",
+      createdAt: "0001-01-01T00:00:00Z",
+    })
+    const [contact] = buildV2ChatContacts([main], [], undefined, [], kgID)
+    expect(contact.agentId).toBe(id)
+    expect(contact.conversations).toHaveLength(1)
+    expect(contact.conversations[0].id).toBe(id)
+  })
+
   it.each([
     ["Personal assistant", "Personal assistant"],
     ["  Planning partner  ", "Planning partner"],

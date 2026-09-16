@@ -35,6 +35,7 @@ import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -67,6 +68,7 @@ import {
   persistConnectorFolderPrefs,
 } from "@/lib/connectorFolders"
 import { isImageArtifact } from "@/lib/artifactTypes"
+import { isCanonicalSpaceMainSession } from "@/lib/mainAgentIdentity"
 import "./V2ChatContactsSidebar.css"
 
 type ContactTab = "chats" | "files" | "links" | "images"
@@ -217,7 +219,8 @@ export default function V2ChatContactsSidebar(props: {
       displaySessions(),
       connections(),
       threadActivityAt,
-      displayAgents()
+      displayAgents(),
+      activeKgID()
     )
   )
   const sessionById = createMemo(
@@ -343,12 +346,17 @@ export default function V2ChatContactsSidebar(props: {
     )
   }
   const [folderPrefs, setFolderPrefs] = createSignal(loadConnectorFolderPrefs())
-  // Shares the V1 sidebar's `agent:<id>` keys and its >8 auto-collapse, so a
-  // hundred folded threads under Main Ditto do not bury every other identity,
-  // and collapsing an agent in one shell collapses it in the other.
+  const isContactActive = (contact: V2ChatContact): boolean => {
+    const pending = pendingAgentThread()
+    return pending
+      ? (contact.agentId ?? contact.resourceAgentId) === pending.agentId ||
+          (contact.kind === "ditto" && pending.agentId === "main")
+      : contact.conversations.some((chat) => chat.id === activeThreadId())
+  }
+  // Keep deliberate folder choices shared with V1. Otherwise follow the
+  // composer target: a pending draft has an agent but no active thread yet.
   const isGroupOpen = (contact: V2ChatContact, _size: number): boolean =>
-    folderPrefs()[contact.folderKey ?? contact.id] ??
-    contact.conversations.some((chat) => chat.id === activeThreadId())
+    folderPrefs()[contact.folderKey ?? contact.id] ?? isContactActive(contact)
   const toggleGroup = (contact: V2ChatContact, size: number): void => {
     const key = contact.folderKey ?? contact.id
     const next = { ...folderPrefs(), [key]: !isGroupOpen(contact, size) }
@@ -541,12 +549,20 @@ export default function V2ChatContactsSidebar(props: {
       )
       if (!isCurrent()) return
       const session = result.ok
+      const resolvedMainAlias =
+        session &&
+        mainThreadId === "main" &&
+        agentId === "main" &&
+        isCanonicalSpaceMainSession(session, kgID)
       if (
         result.err ||
         !session ||
-        session.id !== mainThreadId ||
+        (session.id !== mainThreadId && !resolvedMainAlias) ||
+        (kgID &&
+          mainThreadId === `main:${kgID}` &&
+          !isCanonicalSpaceMainSession(session, kgID)) ||
         !isMainThread(session) ||
-        (session.agentId && session.agentId !== agentId)
+        (session.agentId && session.agentId !== agentId && !resolvedMainAlias)
       ) {
         throw result.err ?? new Error("Agent main thread could not be loaded")
       }
@@ -596,6 +612,13 @@ export default function V2ChatContactsSidebar(props: {
   }
 
   const openConversation = (id: string | null): void => {
+    const virtualMain = contacts().find(
+      (contact) => contact.virtualMain && contact.conversations[0]?.id === id
+    )
+    if (virtualMain) {
+      startScopedChat(virtualMain)
+      return
+    }
     if (id !== null) {
       const session = sessionById().get(id) ?? agentMainSessionById().get(id)
       if (session) registerThreadMetadata(session, displayAgents())
@@ -747,10 +770,7 @@ export default function V2ChatContactsSidebar(props: {
               <For each={contacts()}>
                 {(contact) => {
                   const threads = () => threadsFor(contact)
-                  const isActive = () =>
-                    contact.conversations.some(
-                      (conversation) => conversation.id === activeThreadId()
-                    )
+                  const isActive = () => isContactActive(contact)
                   // Folder keys carry colons ("agent:main"), which are legal in
                   // an HTML id but need escaping in a CSS selector — so keep the
                   // id itself selector-safe.
@@ -1373,7 +1393,9 @@ function ConversationList(props: {
               type="button"
               data-chat-thread-id={conversation.id ?? "main"}
               classList={{
-                "is-active": conversation.id === props.activeThreadId,
+                "is-active":
+                  !pendingAgentThread() &&
+                  conversation.id === props.activeThreadId,
                 "is-streaming": props.isStreaming(conversation),
               }}
               onClick={() => props.onOpen(conversation.id)}

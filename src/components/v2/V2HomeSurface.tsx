@@ -9,6 +9,7 @@ import {
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { requestAgentTasksContextual } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
+import { requestMainAgent } from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
@@ -83,7 +84,10 @@ export function V2ThreadEmptyState() {
             <button
               type="button"
               class="v2-onboarding-resume"
-              onClick={() => resumeV2Onboarding(auth.user()?.uid ?? "")}
+              onClick={() => {
+                resumeV2Onboarding(auth.user()?.uid ?? "")
+                requestMainAgent()
+              }}
             >
               <V2Icon name="card-stack-check" />
               Finish setting up Ditto

@@ -4,7 +4,10 @@
  */
 
 import { handleMockChatSidebar } from "./mockChatSidebar"
-import { handleMockChatAgents } from "./mockChatAgents"
+import {
+  handleMockChatAgents,
+  simulatorPersonalSpaceKGs,
+} from "./mockChatAgents"
 import { handleMockAgentSettings } from "./mockAgentSettings"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import type { InstructionView } from "@/api/instructionExtensions"
@@ -2782,6 +2785,24 @@ const handleSimulatorRequest = (
       status: 200,
       body: {
         knowledgeGraphs: [
+          ...simulatorPersonalSpaceKGs.map((kgID) => {
+            const slug = kgID.slice("app_sim_".length)
+            return {
+              alias: slug,
+              kgID,
+              name: slug === "research" ? "Research" : "Writing",
+              appID: `sim-${slug}`,
+              graphSlug: slug,
+              graphPath: slug,
+              isMain: false,
+              isCompanyMain: false,
+              mode: "personal",
+              role: "owner",
+              owned: true,
+              canRead: true,
+              canWrite: true,
+            }
+          }),
           {
             alias: "main",
             kgID: "user_memories_simulator",

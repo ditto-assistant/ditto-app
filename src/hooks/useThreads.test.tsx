@@ -254,6 +254,189 @@ describe("ThreadProvider", () => {
     expect(threads().activeThreadId()).toBe("deep-linked-chat")
   })
 
+  it("publishes a successful rename to registered, selected and loaded scoped metadata without Recents", async () => {
+    const row = {
+      ...makeSession("child"),
+      title: "New Thread",
+      agentId: "planner",
+      threadKind: "normal" as const,
+    }
+    const selectedKey = ["sessions", "", "user-1", "selected", row.id]
+    const scopedKey = [
+      "sessions",
+      "",
+      "user-1",
+      "app-scoped",
+      "agent:planner",
+      "",
+    ]
+    const searchKey = ["sessions", "", "user-1", "search", "new"]
+    const otherScopeKey = [
+      "sessions",
+      "other-space",
+      "user-1",
+      "app-scoped",
+      "agent:planner",
+      "",
+    ]
+    const lane = {
+      pages: [sidebarListResponse([row], "next", { pinnedItems: [row] })],
+      pageParams: [""],
+    }
+    for (const key of [scopedKey, searchKey, otherScopeKey, recentKey()])
+      queryClient.setQueryData(key, lane)
+    queryClient.setQueryData(selectedKey, { item: row, agents: [] })
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(row)
+    threads().setActiveThreadId(row.id)
+    await waitFor(() =>
+      expect(
+        threads()
+          .sessions()
+          .find((item) => item.id === row.id)?.title
+      ).toBe("New Thread")
+    )
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({ ok: true })
+
+    await threads().updateThread(row.id, { title: "Launch readiness" })
+
+    expect(
+      threads()
+        .sessions()
+        .find((item) => item.id === row.id)
+    ).toMatchObject({ ...row, title: "Launch readiness" })
+    for (const key of [scopedKey, searchKey, recentKey()]) {
+      expect(queryClient.getQueryData(key)).toMatchObject({
+        pages: [
+          {
+            items: [{ ...row, title: "Launch readiness" }],
+            pinned: { items: [{ ...row, title: "Launch readiness" }] },
+            nextCursor: "next",
+          },
+        ],
+        pageParams: [""],
+      })
+    }
+    expect(queryClient.getQueryData(selectedKey)).toMatchObject({
+      item: { ...row, title: "Launch readiness" },
+    })
+    expect(queryClient.getQueryData(otherScopeKey)).toEqual(lane)
+    queryClient.removeQueries({ queryKey: selectedKey, exact: true })
+    queryClient.removeQueries({ queryKey: recentKey(), exact: true })
+    expect(
+      threads()
+        .sessions()
+        .find((item) => item.id === row.id)?.title
+    ).toBe("Launch readiness")
+    const urls = threadMocks.fetchDittoAPIOrThrow.mock.calls.map(([url]) =>
+      typeof url === "function" ? String(url()) : String(url)
+    )
+    expect(urls.every((url) => url.includes("/items/"))).toBe(true)
+  })
+
+  it("retains the registered title on a failed rename", async () => {
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(makeSession("child"))
+    threads().setActiveThreadId("child")
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({ ok: false })
+    await expect(
+      threads().updateThread("child", { title: "Not saved" })
+    ).rejects.toThrow("Failed to update thread")
+    expect(
+      threads()
+        .sessions()
+        .find((item) => item.id === "child")?.title
+    ).toBe("Work")
+  })
+
+  it("refreshes only the selected registered item's server title on directory invalidation", async () => {
+    const row = {
+      ...makeSession("child"),
+      title: "New Thread",
+      agentId: "planner",
+      threadKind: "normal" as const,
+    }
+    let title = row.title
+    const urls: string[] = []
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(async (urlFactory) => {
+      const url =
+        typeof urlFactory === "function"
+          ? String(urlFactory())
+          : String(urlFactory)
+      urls.push(url)
+      return {
+        item: url.includes("/items/child")
+          ? { ...row, title, readToken: title, unread: true, unreadMessages: 1 }
+          : makeSession("main"),
+        agents: [],
+      }
+    })
+    queryClient.setQueryData(recentKey(), {
+      pages: [sidebarListResponse([row])],
+      pageParams: [""],
+    })
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(row)
+    threads().setActiveThreadId(row.id)
+    await waitFor(() =>
+      expect(
+        threads()
+          .sessions()
+          .find((item) => item.id === row.id)?.title
+      ).toBe("New Thread")
+    )
+    await waitFor(() =>
+      expect(
+        queryClient.getQueryData(["sessions", "", "user-1", "selected", row.id])
+      ).toMatchObject({ item: { title: "New Thread" } })
+    )
+    title = "QA ready confirmation"
+    await queryClient.invalidateQueries({
+      queryKey: ["sessions", "", "user-1"],
+    })
+    await waitFor(() =>
+      expect(
+        threads()
+          .sessions()
+          .find((item) => item.id === row.id)?.title
+      ).toBe(title)
+    )
+    expect(threads().selectedReadState()).toMatchObject({
+      sessionId: row.id,
+      readToken: title,
+      unread: true,
+    })
+    expect(urls.every((url) => url.includes("/items/"))).toBe(true)
+    expect(urls.some((url) => url.includes("/items/child"))).toBe(true)
+  })
+
+  it("does not apply a delayed rename to a replacement account scope", async () => {
+    const threads = renderThreadProvider(() => true)
+    threads().registerThreadMetadata(makeSession("child"))
+    let resolve!: (value: { ok: boolean }) => void
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      () =>
+        new Promise((done) => {
+          resolve = done
+        })
+    )
+    const saving = threads().updateThread("child", {
+      title: "Old account title",
+    })
+    setAccountScopedStateVersion(1)
+    threads().registerThreadMetadata({
+      ...makeSession("child"),
+      title: "Current scope title",
+    })
+    resolve({ ok: true })
+    await saving
+    expect(
+      threads()
+        .sessions()
+        .find((item) => item.id === "child")?.title
+    ).toBe("Current scope title")
+  })
+
   it("re-reads a late terminal response that raced a newer lane frontier", async () => {
     const row = {
       ...makeSession("thread-1"),

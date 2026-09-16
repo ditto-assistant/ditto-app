@@ -1,5 +1,5 @@
 import { render, waitFor } from "@solidjs/testing-library"
-import { batch, createSignal } from "solid-js"
+import { batch, createEffect, createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 import {
@@ -8,6 +8,7 @@ import {
 } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import ViewUrlSync from "./ViewUrlSync"
+import { shouldActivateV2Onboarding } from "@/components/v2/v2OnboardingState"
 
 const [pathname, setPathname] = createSignal("/chat/research-main")
 const [threadId, setThreadId] = createSignal<string | null>(null)
@@ -26,11 +27,17 @@ vi.mock("@solidjs/router", () => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: threadId,
+    sidebarAgents: () => [],
+    sessions: () => [],
     setActiveThreadId: (id: string | null) => {
       setThreadId(id)
       if (id !== null) clearPendingAgentThread()
     },
   }),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
 }))
 
 beforeEach(() => {
@@ -80,6 +87,39 @@ describe("ViewUrlSync", () => {
     await waitFor(() => expect(threadId()).toBe("other-chat"))
     expect(pendingAgentThread()).toBeNull()
     setPathname("/")
-    await waitFor(() => expect(pendingAgentThread()?.agentId).toBe("main"))
+    await waitFor(() => expect(mainSurface()).toBe("new-chat"))
+    expect(pendingAgentThread()).toBeNull()
+  })
+
+  it("lets an empty-Main user return to the agent directory without onboarding or a draft taking over", async () => {
+    setPathname("/chat")
+    let surfaces!: ReturnType<typeof useSurfaceCoordinator>
+    render(() => {
+      surfaces = useSurfaceCoordinator()
+      createEffect(() => {
+        if (
+          shouldActivateV2Onboarding({
+            uid: "fresh-user",
+            isPersonalMain: !threadId() && !pendingAgentThread(),
+            surface: mainSurface(),
+            authPending: false,
+            historyPending: false,
+            historyError: false,
+            messageCount: 0,
+          })
+        ) {
+          setMainSurface("chat")
+        }
+      })
+      return <ViewUrlSync />
+    })
+    expect(mainSurface()).toBe("chat")
+    surfaces.openChatDirectory()
+    await waitFor(() => expect(pathname()).toBe("/"))
+    expect(mainSurface()).toBe("new-chat")
+    expect(pendingAgentThread()).toBeNull()
+    surfaces.openPrimary("chats")
+    expect(mainSurface()).toBe("new-chat")
+    expect(pendingAgentThread()).toBeNull()
   })
 })

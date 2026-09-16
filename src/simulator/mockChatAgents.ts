@@ -22,6 +22,12 @@ const createdThreads = new Set<string>()
 let hydrated = false
 let titlesHydrated = false
 
+// Registered dedicated graphs owned by this simulator user. Never synthesize a
+// Main for an arbitrary namespace, company graph, or shared/read-only graph.
+export const simulatorPersonalSpaceKGs = ["app_sim_research", "app_sim_writing"]
+const isCanonicalSpaceMain = (id: string, kg: string | undefined) =>
+  !!kg && simulatorPersonalSpaceKGs.includes(kg) && id === `main:${kg}`
+
 // Persist only records created by the user; shipped fixtures remain deterministic.
 // This makes a real reload a useful creation check, rather than losing every
 // new agent/chat simply because the in-page simulator was reinitialized.
@@ -36,13 +42,25 @@ function hydrateCreatedChats() {
       sessions: Session[]
     }
     for (const row of saved.agents ?? []) {
-      if (!row.id.startsWith("sim-created-agent-")) continue
+      if (
+        !row.id.startsWith("sim-created-agent-") &&
+        !(isCanonicalSpaceMain(row.id, row.kgId) && row.mainThreadId === row.id)
+      )
+        continue
       if (!simulatorChatAgentRows.some((existing) => existing.id === row.id))
         simulatorChatAgentRows.push(row)
       createdAgents.add(row.id)
     }
     for (const session of saved.sessions ?? []) {
-      if (!session.id.startsWith("sim-thread-")) continue
+      if (
+        !session.id.startsWith("sim-thread-") &&
+        !(
+          isCanonicalSpaceMain(session.id, session.kgID) &&
+          session.agentId === session.id &&
+          session.threadKind === "main"
+        )
+      )
+        continue
       if (!simulatorSessions.some((existing) => existing.id === session.id)) {
         simulatorSessions.unshift(session)
         simulatorConversationsBySession.set(session.id, [])
@@ -68,6 +86,54 @@ function persistCreatedChats() {
   } catch {
     // The current tab remains usable when persistent storage is unavailable.
   }
+}
+
+/** Resolve the same exact-KG Main alias used by canonical v3 metadata writes. */
+export function resolveSimulatorMainSession(
+  id: string,
+  kg: string,
+  materialize = false
+): Session | undefined {
+  const scope = kg === "user_memories_simulator" ? "" : kg
+  if (id.startsWith("main:") && (!scope || id !== `main:${scope}`)) return
+  const sessions = simulatorSessionsForGraph(scope)
+  const legacy = sessions.find((session) => session.id === "main")
+  if (legacy && (id === "main" || id === `main:${scope}`))
+    return id === "main" ? legacy : undefined
+  const actualId = scope && id === "main" ? `main:${scope}` : id
+  const existing = sessions.find((session) => session.id === actualId)
+  if (existing) return existing
+  if (!isCanonicalSpaceMain(actualId, scope)) return
+  const session: Session = {
+    id: actualId,
+    agentId: actualId,
+    kgID: scope,
+    type: "chat",
+    threadKind: "main",
+    title: "Main Ditto",
+    status: "active",
+    pinned: false,
+    metadata: {},
+    createdAt: "0001-01-01T00:00:00Z",
+    updatedAt: "0001-01-01T00:00:00Z",
+  }
+  if (materialize) {
+    session.createdAt = session.updatedAt = new Date().toISOString()
+    simulatorSessions.unshift(session)
+    simulatorConversationsBySession.set(actualId, [])
+    simulatorChatAgentRows.push({
+      id: actualId,
+      mainThreadId: actualId,
+      kgId: scope,
+      kind: "chat",
+      name: "Main Ditto",
+      pinned: false,
+    })
+    createdAgents.add(actualId)
+    createdThreads.add(actualId)
+    persistCreatedChats()
+  }
+  return session
 }
 
 function createThread(
@@ -115,7 +181,7 @@ export function handleMockChatAgents(
   const method = options.method ?? "GET"
   const body = (options.body ?? {}) as Record<string, unknown>
   const kg = url.searchParams.get("kg") ?? String(body.kg ?? "")
-  const id = match[1] ? decodeURIComponent(match[1]) : ""
+  let id = match[1] ? decodeURIComponent(match[1]) : ""
   const sub = match[2]
   if (!id) {
     if (method === "GET")
@@ -159,6 +225,16 @@ export function handleMockChatAgents(
     return { handled: true, status: 405, body: { error: "method not allowed" } }
   }
 
+  if (
+    sub === "threads" &&
+    method === "POST" &&
+    (id === "main" || id.startsWith("main:"))
+  ) {
+    const main = resolveSimulatorMainSession(id, kg, true)
+    if (!main)
+      return { handled: true, status: 404, body: { error: "agent not found" } }
+    id = main.id
+  }
   const agent = simulatorChatAgentsForGraph(kg).find((row) => row.id === id)
   if (!agent)
     return { handled: true, status: 404, body: { error: "agent not found" } }

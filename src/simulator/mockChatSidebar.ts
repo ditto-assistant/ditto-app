@@ -150,7 +150,10 @@ export function simulatorSessionsForGraph(kgID: string) {
     const row = simulatorChatAgentRows.find(
       (agent) => agent.id === simulatorSessionAgentId(session)
     )
-    return String(session.metadata?.kgId ?? row?.kgId ?? "") === scope
+    return (
+      String(session.kgID ?? session.metadata?.kgId ?? row?.kgId ?? "") ===
+      scope
+    )
   })
 }
 

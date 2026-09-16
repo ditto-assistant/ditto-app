@@ -1,6 +1,9 @@
 import { z } from "zod"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
-import { hydrateSimulatorChatEdits } from "./mockChatAgents"
+import {
+  hydrateSimulatorChatEdits,
+  resolveSimulatorMainSession,
+} from "./mockChatAgents"
 import {
   type MockChatSidebarResult,
   simulatorSessionsForGraph,
@@ -112,13 +115,21 @@ export function handleMockAgentSettings(
   if (sessionMatch) {
     // Collection creation/listing and DELETE retain their existing handlers.
     if (method !== "GET" && method !== "PATCH") return null
-    const session = simulatorSessionsForGraph(
-      url.searchParams.get("kg") ?? ""
-    ).find((row) => row.id === decodeURIComponent(sessionMatch[1]!))
+    const kg = url.searchParams.get("kg") ?? ""
+    const id = decodeURIComponent(sessionMatch[1]!)
+    const mainRequest = id === "main" || id.startsWith("main:")
+    const session = mainRequest
+      ? resolveSimulatorMainSession(id, kg, method === "PATCH")
+      : simulatorSessionsForGraph(kg).find((row) => row.id === id)
     if (!session) return result(404, { error: "Session not found" })
+    const canonicalMain = session.id === `main:${kg}`
+    const updates =
+      canonicalMain && body.metadata && typeof body.metadata === "object"
+        ? { ...body, metadata: { ...session.metadata, ...body.metadata } }
+        : body
     return result(
       200,
-      method === "GET" ? session : updateSimulatorSession(session.id, body)
+      method === "GET" ? session : updateSimulatorSession(session.id, updates)
     )
   }
   readTrains()

@@ -25,6 +25,8 @@ import {
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import {
   clearPendingAgentThread,
   type PendingAgentThread,
@@ -91,7 +93,11 @@ export interface SurfaceCoordinator {
  * ThreadContext independently.
  */
 export function useSurfaceCoordinator(): SurfaceCoordinator {
-  const { activeThreadId, setActiveThreadId } = useThreads()
+  const { activeThreadId, setActiveThreadId, sidebarAgents, sessions } =
+    useThreads()
+  const activeKgID = useActiveGraphKgID()
+  const mainIdentity = () =>
+    resolveMainAgentIdentity(activeKgID(), sidebarAgents(), sessions())
   const leaveCardSurface = (): void => {
     if (v2CardSurfaceView() !== "cards") return
     const target = showV2Chat()
@@ -102,25 +108,37 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openNewChat = (agent?: PendingAgentThread): void => {
+    // Read the safe, already-loaded directory only on this action; no new
+    // query or render-time dependency is needed to label a Main draft.
+    const main = agent ? undefined : mainIdentity()
     batch(() => {
       showV2Chat()
       setActiveThreadId(null)
-      startNewAgentThread(agent ?? { agentId: "main", agentName: "Main Ditto" })
+      startNewAgentThread(
+        agent ?? { agentId: main!.agentId, agentName: main!.name }
+      )
       requestNewChat()
     })
   }
 
   const openChatDirectory = (): void => {
-    showV2Chat()
-    setActiveThreadId(null)
-    clearPendingAgentThread()
-    requestNewChat()
+    batch(() => {
+      showV2Chat()
+      setActiveThreadId(null)
+      clearPendingAgentThread()
+      requestNewChat()
+    })
   }
 
   const openMainAgent = (): void => {
+    const main = mainIdentity()
+    if (main.virtual) {
+      openNewChat({ agentId: main.agentId, agentName: main.name })
+      return
+    }
     clearPendingAgentThread()
     showV2Chat()
-    setActiveThreadId(null)
+    setActiveThreadId(main.mainThreadId === "main" ? null : main.mainThreadId)
     requestMainAgent()
   }
 
@@ -209,7 +227,9 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   const applyView = (view: ParsedView): void => {
     switch (view.surface) {
       case "new-chat":
-        openNewChat()
+        // The root URL is the agent directory, not an implicit Main draft.
+        // Only an explicit New chat action chooses a pending agent.
+        openChatDirectory()
         break
       case "chat":
         if (view.threadId) openThread(view.threadId)

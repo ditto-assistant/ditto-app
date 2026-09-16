@@ -94,11 +94,15 @@ export function shouldActivateV2Onboarding(
     !context.uid ||
     context.authPending ||
     !context.isPersonalMain ||
-    (context.surface !== "chat" && context.surface !== "new-chat")
+    (context.surface !== "chat" &&
+      !(context.surface === "new-chat" && isV2OnboardingPreviewRequested()))
   ) {
     return false
   }
   if (isV2OnboardingPreviewRequested()) return true
+  // The home surface is the agent directory. An empty personal Main must not
+  // pull Back to chats (or a Space switch) straight into onboarding again.
+  // Opening Main itself still offers setup; explicit preview links also do.
   return (
     !context.historyPending &&
     !context.historyError &&

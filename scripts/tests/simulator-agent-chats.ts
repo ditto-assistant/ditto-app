@@ -2,7 +2,7 @@
 /**
  * Agent/chat browser regressions, also imported by the shell stability harness.
  * SIMULATOR_URL=http://127.0.0.1:3018 bun scripts/tests/simulator-agent-chats.ts
- * AGENT_CHAT_SCENARIOS=hierarchy,pagination,short-page,creation,reset,deep-link,error,lifecycle,new-user-creation,settings
+ * AGENT_CHAT_SCENARIOS=hierarchy,pagination,short-page,creation,reset,deep-link,error,lifecycle,new-user-creation,settings,space-main
  * AGENT_CHAT_VIEWPORTS=desktop,mobile,narrow-mobile
  */
 import { chromium, type Page } from "playwright"
@@ -51,6 +51,50 @@ async function directory(page: Page) {
   await root(page)
     .getByRole("button", { name: "Agents", exact: true })
     .waitFor({ state: "visible" })
+}
+
+/** Reveal the mobile sidebar without navigating away from the active draft/chat. */
+async function revealChatSidebar(page: Page) {
+  if (await root(page).isVisible()) return
+  const profile = page.getByRole("button", {
+    name: "Open profile menu",
+    exact: true,
+  })
+  if (await profile.isVisible()) await profile.click()
+  else {
+    const touch = await page.context().newCDPSession(page)
+    try {
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [{ x: 4, y: 200 }],
+      })
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: 100, y: 200 }],
+      })
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: 220, y: 200 }],
+      })
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      })
+    } finally {
+      await touch.detach()
+    }
+  }
+  await root(page).waitFor({ state: "visible" })
+}
+
+async function closeMobileChatSidebar(page: Page) {
+  const close = page.getByRole("button", { name: "Close sidebar", exact: true })
+  if (await close.isVisible()) {
+    await close.click()
+    await page
+      .getByRole("dialog", { name: "Chats sidebar", exact: true })
+      .waitFor({ state: "detached" })
+  }
 }
 
 async function requests(page: Page) {
@@ -207,6 +251,20 @@ export async function runAgentChatLifecycle(page: Page) {
     .getByRole("button", { name: "Open Research agent details", exact: true })
     .click()
   await waitForRows(page, 4)
+  const childId = "sim-agent-research-t1"
+  await rows(page)
+    .and(page.locator(`[data-chat-thread-id="${childId}"]`))
+    .click()
+  await page
+    .getByRole("heading", { name: "Literature pass 1", exact: true })
+    .waitFor({ state: "visible" })
+  await revealChatSidebar(page)
+  const openResearch = root(page).getByRole("button", {
+    name: "Open Research agent details",
+    exact: true,
+  })
+  if (await openResearch.isVisible()) await openResearch.click()
+  await waitForRows(page, 4)
   const titlesById = () =>
     rows(page).evaluateAll((elements) =>
       Object.fromEntries(
@@ -219,7 +277,6 @@ export async function runAgentChatLifecycle(page: Page) {
       )
     )
   const before = await titlesById()
-  const childId = "sim-agent-research-t1"
   assert(
     before[childId] === "Literature pass 1",
     "Research child fixture is missing"
@@ -293,18 +350,35 @@ export async function runAgentChatLifecycle(page: Page) {
     "The first child's menu opened a different chat or agent editor"
   )
   await input.fill("QA chat")
+  const beforeSaveRequests = (await requests(page)).length
   await page.getByRole("button", { name: "Save Changes", exact: true }).click()
   await input.waitFor({ state: "detached" })
-  await page.evaluate(() => window.__dittoSimulator!.refetchChatSidebar())
+  // Observe the successful mutation itself, without a forced refetch, Recents,
+  // navigation or reload masking stale registered/scoped-list metadata.
   await rows(page)
     .filter({ has: page.locator("strong", { hasText: /^QA chat$/ }) })
-    .waitFor({ state: "visible" })
+    .waitFor({ state: "visible", timeout: 5000 })
+  await page.waitForFunction(
+    () => document.querySelector(".v2-header-title")?.textContent === "QA chat",
+    undefined,
+    { timeout: 5000 }
+  )
   const expected = { ...before, [childId]: "QA chat" }
   const renamed = await titlesById()
   assert(
     JSON.stringify(renamed) === JSON.stringify(expected),
     `Rename changed the wrong chat/agent: ${JSON.stringify({ before, renamed })}`
   )
+  assert(
+    !(await requests(page))
+      .slice(beforeSaveRequests)
+      .some(({ path }) => globalChatRequest(path)),
+    "Renaming an agent-scoped chat enabled global Recents"
+  )
+  await closeMobileChatSidebar(page)
+  await page
+    .getByRole("heading", { name: "QA chat", exact: true })
+    .waitFor({ state: "visible" })
   // Force a server-backed refetch after a real reload; a cached optimistic
   // title alone cannot satisfy the persistence assertion.
   await page.reload({ waitUntil: "domcontentloaded" })
@@ -320,7 +394,14 @@ export async function runAgentChatLifecycle(page: Page) {
     JSON.stringify(reloaded) === JSON.stringify(expected),
     `The exact child rename did not persist: ${JSON.stringify({ expected, reloaded })}`
   )
-  return { menus, renamedChildId: childId, renamed, survivesReload: true }
+  return {
+    menus,
+    renamedChildId: childId,
+    renamed,
+    immediateHeaderAndDirectory: true,
+    noRecentsRequired: true,
+    survivesReload: true,
+  }
 }
 
 /** Configuration always belongs to the selected agent's canonical main chat. */
@@ -828,6 +909,27 @@ export async function runNewUserAgentChatCreation(page: Page) {
     await page
       .getByRole("region", { name: "New account setup", exact: true })
       .waitFor({ state: "visible" })
+    if ((page.viewportSize()?.width ?? 1440) < 1280) {
+      await page
+        .getByRole("button", { name: "Back to chats", exact: true })
+        .click()
+      await root(page)
+        .getByRole("button", { name: "Agents", exact: true })
+        .waitFor({ state: "visible" })
+      // Let the onboarding effect run: a transient directory paint is not a
+      // pass if it immediately redirects this empty account back into Main.
+      await page.waitForTimeout(400)
+      assert(
+        await root(page).isVisible(),
+        "Back to chats redirected an empty account to Main"
+      )
+      assert(
+        !(await page
+          .getByRole("region", { name: "New account setup", exact: true })
+          .isVisible()),
+        "Empty Main onboarding consumed explicit directory navigation"
+      )
+    }
     await openDirectory()
     const toggle = root(page).getByRole("button", {
       name: `${agent.name} chats`,
@@ -947,16 +1049,45 @@ export async function runAgentChatCreation(page: Page) {
     initial.threadId && initial.agentId?.startsWith("sim-created-agent-"),
     `New agent did not open its own main chat: ${JSON.stringify(initial)}`
   )
+  await revealChatSidebar(page)
   await directory(page)
   const expand = root(page).getByRole("button", {
     name: `${name} chats`,
     exact: true,
   })
-  if ((await expand.getAttribute("aria-expanded")) !== "true")
-    await expand.click()
+  await expand.waitFor({ state: "visible" })
+  assert(
+    (await expand.getAttribute("aria-expanded")) === "true",
+    "The current named agent did not auto-expand"
+  )
   await root(page)
     .getByRole("button", { name: `New chat in ${name}`, exact: true })
     .click()
+  await page
+    .getByRole("heading", { name: `New chat in ${name}`, exact: true })
+    .waitFor({ state: "visible" })
+  await revealChatSidebar(page)
+  assert(
+    (await expand.getAttribute("aria-expanded")) === "true",
+    "Starting a scoped draft collapsed its owning agent"
+  )
+  assert(
+    (await root(page)
+      .getByRole("button", { name: "Main Ditto chats", exact: true })
+      .getAttribute("aria-expanded")) === "false",
+    "A named-agent draft auto-expanded Main"
+  )
+  assert(
+    (await root(page)
+      .getByRole("button", { name: `Open ${name} details`, exact: true })
+      .getAttribute("aria-current")) === "page",
+    "The scoped draft did not retain its agent selection"
+  )
+  assert(
+    (await root(page).locator("[data-chat-thread-id].is-active").count()) === 0,
+    "A pending draft marked an existing chat active"
+  )
+  await closeMobileChatSidebar(page)
   const composer = page.getByTestId("chat-composer-textarea")
   await composer.fill("Keep these project notes in a separate chat.")
   await page.getByRole("button", { name: "Send message", exact: true }).click()
@@ -991,6 +1122,7 @@ export async function runAgentChatCreation(page: Page) {
     agentId: initial.agentId,
     mainChatId: initial.threadId,
     secondChatId: created.threadId,
+    pendingAgentRemainedSelected: true,
     survivesReload: true,
   }
 }
@@ -1170,6 +1302,165 @@ export async function runAgentChatError(page: Page) {
   return { visibleFailure: true, recoveredChats: 4 }
 }
 
+/** A fresh personal Space resolves Main once, then keeps its canonical owner. */
+export async function runSpaceMainAgentChat(page: Page) {
+  const kg = "app_sim_writing"
+  const mainId = `main:${kg}`
+  const name = "Writing partner"
+  const description = "Keep drafts concise and preserve the author's voice."
+  const chooseSpace = async (label: string) => {
+    await closeMobileChatSidebar(page)
+    const trigger = page.getByRole("button", {
+      name: /^Space: .*Activate to switch Spaces\.$/,
+    })
+    if (
+      (await trigger.getAttribute("aria-label"))?.includes(`Space: ${label}.`)
+    )
+      return
+    await trigger.click()
+    await page
+      .getByRole("menu", { name: "Choose Space", exact: true })
+      .getByRole("menuitemradio", { name: new RegExp(`^${label}`) })
+      .click()
+    await page
+      .getByRole("button", {
+        name: `Space: ${label}. Activate to switch Spaces.`,
+        exact: true,
+      })
+      .waitFor()
+  }
+  const openSettings = async (agentName: string) => {
+    await directory(page)
+    await root(page)
+      .getByRole("button", { name: `Open ${agentName} details`, exact: true })
+      .click()
+    await root(page)
+      .getByRole("button", { name: "Settings", exact: true })
+      .click()
+    await page
+      .getByRole("heading", { name: "Edit Agent", exact: true })
+      .waitFor()
+    await page
+      .getByRole("textbox", { name: "Agent name", exact: true })
+      .waitFor()
+  }
+  await chooseSpace("Writing")
+  await openSettings("Main Ditto")
+  const agentName = page.getByRole("textbox", {
+    name: "Agent name",
+    exact: true,
+  })
+  const details = page.getByRole("textbox", { name: "Details", exact: true })
+  assert(
+    (await agentName.inputValue()) === "Main Ditto",
+    "Virtual Space Main has the wrong name"
+  )
+  assert(
+    (await details.inputValue()) === "",
+    "Personal Main configuration leaked into a fresh Space"
+  )
+  const virtualReadCreatedRow = await page.evaluate((id) => {
+    const stored = JSON.parse(
+      localStorage.getItem("ditto-simulator-created-agents-and-chats") ?? "{}"
+    )
+    return (
+      stored.sessions?.some((session: { id: string }) => session.id === id) ??
+      false
+    )
+  }, mainId)
+  assert(
+    !virtualReadCreatedRow,
+    "Reading virtual Main unexpectedly materialized a durable session"
+  )
+  await agentName.fill(name)
+  await details.fill(description)
+  await page.getByRole("button", { name: "Save Changes", exact: true }).click()
+  await agentName.waitFor({ state: "detached" })
+  await directory(page)
+  const owner = root(page).getByRole("button", {
+    name: `Open ${name} details`,
+    exact: true,
+  })
+  await owner.waitFor()
+  assert(
+    (await root(page)
+      .getByRole("button", { name: /^Open .* details$/ })
+      .count()) === 1,
+    "Canonical Space Main appeared as a duplicate or exposed another graph's agents"
+  )
+  await owner.click()
+  await rows(page)
+    .filter({ has: page.locator("strong", { hasText: /^Main chat$/ }) })
+    .click()
+  await page.waitForFunction((id) => {
+    const active = window.__dittoSimulator!.activeChat()
+    return active.threadId === id && active.agentId === id
+  }, mainId)
+  await revealChatSidebar(page)
+  await directory(page)
+  const expand = root(page).getByRole("button", {
+    name: `${name} chats`,
+    exact: true,
+  })
+  if ((await expand.getAttribute("aria-expanded")) !== "true")
+    await expand.click()
+  await root(page)
+    .getByRole("button", { name: `New chat in ${name}`, exact: true })
+    .click()
+  await page
+    .getByRole("heading", { name: `New chat in ${name}`, exact: true })
+    .waitFor()
+  const draft = "Prepare a separate writing outline"
+  await page.getByTestId("chat-composer-textarea").fill(draft)
+  await page.getByRole("button", { name: "Send message", exact: true }).click()
+  await page.waitForFunction((id) => {
+    const active = window.__dittoSimulator!.activeChat()
+    return !!active.threadId && active.threadId !== id && active.agentId === id
+  }, mainId)
+  const child = await page.evaluate(() => window.__dittoSimulator!.activeChat())
+  await page.reload({ waitUntil: "domcontentloaded" })
+  await page.waitForFunction(() => !!window.__dittoSimulator)
+  await chooseSpace("Writing")
+  await openSettings(name)
+  assert(
+    (await agentName.inputValue()) === name &&
+      (await details.inputValue()) === description,
+    "Canonical Space Main name/details did not survive reload"
+  )
+  await page.getByRole("button", { name: "Cancel", exact: true }).click()
+  await agentName.waitFor({ state: "detached" })
+  await waitForRows(page, 2)
+  const ids = await rows(page).evaluateAll((elements) =>
+    elements.map((element) => element.getAttribute("data-chat-thread-id"))
+  )
+  assert(
+    ids.includes(mainId) && ids.includes(child.threadId),
+    "Reload lost the canonical main or its separately owned chat"
+  )
+  // Return the shared stability-harness page to its original graph. This also
+  // proves the saved Space name and child never overwrite personal Main.
+  await chooseSpace("Main Space")
+  await directory(page)
+  await root(page)
+    .getByRole("button", { name: "Open Main Ditto details", exact: true })
+    .waitFor()
+  assert(
+    (await root(page)
+      .getByRole("button", { name: `Open ${name} details`, exact: true })
+      .count()) === 0,
+    "Space Main leaked into the personal Main directory"
+  )
+  return {
+    kg,
+    mainId,
+    childId: child.threadId,
+    virtualReadNoWrite: true,
+    singleMainGroup: true,
+    configAndChildSurviveReload: true,
+    personalMainUntouched: true,
+  }
+}
+
 export const agentChatScenarios = {
   hierarchy: runAgentChatHierarchy,
   pagination: runAgentChatPagination,
@@ -1181,6 +1472,7 @@ export const agentChatScenarios = {
   lifecycle: runAgentChatLifecycle,
   "new-user-creation": runNewUserAgentChatCreation,
   settings: runAgentSettings,
+  "space-main": runSpaceMainAgentChat,
 }
 
 if (import.meta.main) {

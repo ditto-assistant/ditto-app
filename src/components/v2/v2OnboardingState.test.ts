@@ -69,16 +69,27 @@ describe("V2 onboarding ChatFeed projection state", () => {
         })
       ).toBe(false)
 
-      // Clearing the target restores normal fresh-account Main onboarding.
+      // Opening Main explicitly restores normal fresh-account onboarding.
       expect(
         shouldActivateV2Onboarding({
           ...emptyMain,
           isPersonalMain: isV2OnboardingPersonalMain(null, graph, false),
-          surface: "new-chat",
+          surface: "chat",
         })
       ).toBe(true)
     }
   )
+
+  it("never redirects the agent directory into empty Main onboarding", () => {
+    expect(
+      shouldActivateV2Onboarding({ ...emptyMain, surface: "new-chat" })
+    ).toBe(false)
+    activateV2Onboarding(emptyMain.uid)
+    skipRemainingV2OnboardingCards(emptyMain.uid)
+    expect(
+      shouldActivateV2Onboarding({ ...emptyMain, surface: "new-chat" })
+    ).toBe(false)
+  })
 
   it("keeps onboarding out of existing child chats and other Spaces", () => {
     expect(isV2OnboardingPersonalMain("research-chat", "", false)).toBe(false)

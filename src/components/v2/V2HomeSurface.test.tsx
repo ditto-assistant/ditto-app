@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import V2HomeSurface, { V2ThreadEmptyState } from "./V2HomeSurface"
+import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 import {
   clearPendingAgentThread,
   startNewAgentThread,
@@ -35,6 +36,7 @@ describe("V2ThreadEmptyState", () => {
   beforeEach(() => {
     window.localStorage.clear()
     vi.clearAllMocks()
+    setMainSurface("new-chat")
   })
 
   it("renders the idle Ditto surface without the retired product tour", () => {
@@ -73,6 +75,8 @@ describe("V2ThreadEmptyState", () => {
       name: "Finish setting up Ditto",
     })
     await fireEvent.click(resume)
+
+    expect(mainSurface()).toBe("chat")
 
     expect(
       screen.queryByRole("button", { name: "Finish setting up Ditto" })

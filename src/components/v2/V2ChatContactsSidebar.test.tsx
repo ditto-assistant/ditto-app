@@ -5,8 +5,12 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createSignal, Show } from "solid-js"
+import {
+  clearPendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
@@ -40,6 +44,7 @@ const sessions: Session[] = [
 
 const mocks = vi.hoisted(() => ({
   activeThreadId: null as string | null,
+  activeThread: undefined as (() => string | null) | undefined,
   fetchNextPage: vi.fn(),
   fetchNextPinnedPage: vi.fn(),
   fetchNextSearchPage: vi.fn(),
@@ -116,7 +121,7 @@ vi.mock("sonner-solid", () => ({
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
-    activeThreadId: () => mocks.activeThreadId,
+    activeThreadId: () => mocks.activeThread?.() ?? mocks.activeThreadId,
     fetchNextPage: mocks.fetchNextPage,
     fetchNextPinnedPage: mocks.fetchNextPinnedPage,
     hasNextPage: () => mocks.hasNextPage,
@@ -298,7 +303,9 @@ vi.mock("@/hooks/useArtifactViewer", () => ({
 
 describe("V2ChatContactsSidebar", () => {
   beforeEach(() => {
+    clearPendingAgentThread()
     mocks.activeThreadId = null
+    mocks.activeThread = undefined
     mocks.fetchNextPage.mockReset()
     mocks.fetchNextPinnedPage.mockReset()
     mocks.fetchNextSearchPage.mockReset()
@@ -338,6 +345,8 @@ describe("V2ChatContactsSidebar", () => {
     mocks.scopedRouter = ""
     mocks.scopedSearch = () => ""
   })
+
+  afterEach(clearPendingAgentThread)
 
   it("keeps labels and tabs distinct when the phone directory and drawer coexist", async () => {
     const { container } = render(() => (
@@ -526,6 +535,65 @@ describe("V2ChatContactsSidebar", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false")
     expect(screen.queryByText("Roadmap")).not.toBeInTheDocument()
     expect(mocks.folderPrefs["agent:main"]).toBe(false)
+  })
+
+  it("keeps the pending agent expanded and selected when its new chat has no thread yet", async () => {
+    mocks.agents = [settingsAgent()]
+    const [activeThread, setActiveThread] = createSignal<string | null>(
+      "research-main"
+    )
+    mocks.activeThread = activeThread
+    render(() => <V2ChatContactsSidebar />)
+    const research = screen.getByRole("button", {
+      name: "Open Research agent details",
+    })
+    const main = screen.getByRole("button", { name: "Open Main Ditto details" })
+    const researchToggle = screen.getByRole("button", {
+      name: "Research agent chats",
+    })
+    const mainToggle = screen.getByRole("button", { name: "Main Ditto chats" })
+    expect(researchToggle).toHaveAttribute("aria-expanded", "true")
+    mocks.openNewChat.mockImplementation((target) => {
+      setActiveThread(null)
+      startNewAgentThread(target)
+    })
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "New chat in Research agent" })
+    )
+
+    expect(researchToggle).toHaveAttribute("aria-expanded", "true")
+    expect(mainToggle).toHaveAttribute("aria-expanded", "false")
+    expect(research).toHaveAttribute("aria-current", "page")
+    expect(main).not.toHaveAttribute("aria-current")
+    expect(
+      screen.getByRole("button", { name: "Open Research agent details" })
+    ).toBe(research)
+    expect(
+      document.querySelectorAll("[data-chat-thread-id].is-active")
+    ).toHaveLength(0)
+
+    // Deliberate folder choices still work during a draft and stay persisted.
+    await fireEvent.click(researchToggle)
+    expect(researchToggle).toHaveAttribute("aria-expanded", "false")
+    expect(mocks.folderPrefs["agent:research"]).toBe(false)
+    clearPendingAgentThread()
+    expect(mainToggle).toHaveAttribute("aria-expanded", "true")
+    expect(main).toHaveAttribute("aria-current", "page")
+    expect(research).not.toHaveAttribute("aria-current")
+  })
+
+  it("does not mark Main's existing chat selected while an agent draft is pending", () => {
+    mocks.folderPrefs = { "agent:main": true }
+    mocks.agents = [settingsAgent()]
+    startNewAgentThread({ agentId: "research", agentName: "Research agent" })
+    render(() => <V2ChatContactsSidebar />)
+    expect(
+      screen.getByRole("button", { name: "Main Ditto chats" })
+    ).toHaveAttribute("aria-expanded", "true")
+    expect(
+      document.querySelectorAll("[data-chat-thread-id].is-active")
+    ).toHaveLength(0)
   })
 
   it("gives an API-known agent its own root row holding its threads", async () => {
@@ -831,6 +899,154 @@ describe("V2ChatContactsSidebar", () => {
       expect(mocks.onNavigate).toHaveBeenCalledOnce()
     }
   )
+
+  it("opens verified Space Main alias configuration with its complete canonical metadata", async () => {
+    const kgID = "app_design_owner"
+    const id = `main:${kgID}`
+    mocks.kgID = () => kgID
+    const canonical = {
+      ...configuredMain(),
+      id,
+      agentId: id,
+      kgID,
+      title: "Main Ditto",
+    }
+    mocks.fetchSession.mockResolvedValue({ ok: canonical })
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Main Ditto details" })
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    await waitFor(() =>
+      expect(mocks.setEditingSession).toHaveBeenCalledWith(canonical)
+    )
+    expect(mocks.registerThreadMetadata).toHaveBeenCalledWith(canonical)
+    expect(mocks.fetchSession.mock.calls[0][0]).toContain(
+      `/sessions/main?kg=${kgID}`
+    )
+    expect(mocks.openModal).toHaveBeenCalledWith("new-thread")
+  })
+
+  it.each([
+    { kgID: "other-space" },
+    { kgID: undefined },
+    { agentId: "other-agent" },
+    { threadKind: "normal" },
+    { id: "main:other-space" },
+  ])("rejects mismatched Space Main alias metadata %j", async (overrides) => {
+    const kgID = "app_design_owner"
+    const id = `main:${kgID}`
+    mocks.kgID = () => kgID
+    mocks.fetchSession.mockResolvedValue({
+      ok: { ...configuredMain(), id, agentId: id, kgID, ...overrides },
+    })
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Main Ditto details" })
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    await waitFor(() => expect(mocks.settingsError).toHaveBeenCalledOnce())
+    expect(mocks.registerThreadMetadata).not.toHaveBeenCalled()
+    expect(mocks.setEditingSession).not.toHaveBeenCalled()
+    expect(mocks.openModal).not.toHaveBeenCalled()
+  })
+
+  it("keeps a real Space Main single and opens its actual thread and new-chat target", async () => {
+    const kgID = "app_design_owner"
+    const id = `main:${kgID}`
+    mocks.kgID = () => kgID
+    mocks.agents = [
+      {
+        ...settingsAgent(),
+        id,
+        mainThreadId: id,
+        kgId: kgID,
+        name: "Design assistant",
+      },
+    ]
+    mocks.activeThreadId = id
+    render(() => <V2ChatContactsSidebar />)
+    expect(
+      screen.getAllByRole("button", { name: "Open Design assistant details" })
+    ).toHaveLength(1)
+    expect(
+      screen.queryByRole("button", { name: "Open Main Ditto details" })
+    ).not.toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: /^Main chat/ }))
+    expect(mocks.openThread).toHaveBeenCalledWith(id)
+    expect(mocks.openMainAgent).not.toHaveBeenCalled()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "New chat in Design assistant" })
+    )
+    expect(mocks.openNewChat).toHaveBeenCalledWith({
+      agentId: id,
+      agentName: "Design assistant",
+    })
+  })
+
+  it("rejects a canonical Space Main configuration if its returned KG differs", async () => {
+    const kgID = "app_design_owner"
+    const id = `main:${kgID}`
+    mocks.kgID = () => kgID
+    mocks.agents = [
+      {
+        ...settingsAgent(),
+        id,
+        mainThreadId: id,
+        kgId: kgID,
+        name: "Design assistant",
+      },
+    ]
+    mocks.fetchSession.mockResolvedValue({
+      ok: { ...configuredMain(), id, agentId: id, kgID: "other-space" },
+    })
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Design assistant details" })
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    await waitFor(() => expect(mocks.settingsError).toHaveBeenCalledOnce())
+    expect(mocks.openModal).not.toHaveBeenCalled()
+  })
+
+  it("starts a child instead of navigating an unmaterialized Space Main", async () => {
+    const kgID = "app_design_owner"
+    mocks.kgID = () => kgID
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(screen.getByRole("button", { name: /^Main chat/ }))
+    expect(mocks.openNewChat).toHaveBeenCalledWith({
+      agentId: "main",
+      agentName: "Main Ditto",
+    })
+    expect(mocks.openMainAgent).not.toHaveBeenCalled()
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
+  it("keeps an alias Main draft selected when the directory reveals its canonical Space identity", () => {
+    const kgID = "app_design_owner"
+    const id = `main:${kgID}`
+    mocks.kgID = () => kgID
+    mocks.agents = [
+      {
+        ...settingsAgent(),
+        id,
+        mainThreadId: id,
+        kgId: kgID,
+        name: "Design assistant",
+      },
+    ]
+    startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+    render(() => <V2ChatContactsSidebar />)
+    expect(
+      screen.getByRole("button", { name: "Design assistant chats" })
+    ).toHaveAttribute("aria-expanded", "true")
+    expect(
+      screen.getByRole("button", { name: "Open Design assistant details" })
+    ).toHaveAttribute("aria-current", "page")
+    expect(
+      document.querySelectorAll("[data-chat-thread-id].is-active")
+    ).toHaveLength(0)
+  })
 
   it("hydrates personal Main settings without inventing configuration", async () => {
     const main = { ...configuredMain(), id: "main", agentId: "main" }

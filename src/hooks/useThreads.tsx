@@ -361,12 +361,13 @@ export function ThreadProvider(props: {
         return { ...result, item: current }
       return { ...result, item: withLocalRead(uid, kgID, result.item) }
     },
-    // Only a loaded lane or a registered row may switch this query off: its own
-    // cached item must not, or an invalidation while away never refetches.
+    // Without global lanes, keep ONE selected metadata item live. Registered
+    // creation/search snapshots cannot refresh server-generated titles on
+    // invalidation. Its own cached item must never switch this query off.
     enabled:
       !!user()?.uid &&
       activeKgID() !== undefined &&
-      !loadedSessionById(selectedSessionId()),
+      (props.directoryOnly || !loadedSessionById(selectedSessionId())),
     staleTime: 5 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
     retry: false,
@@ -449,6 +450,14 @@ export function ThreadProvider(props: {
     if (!uid) throw new Error("Not authenticated")
     const kgID = activeKgID()
     if (kgID === undefined) throw new Error("Workspace scope is not resolved")
+    const accountVersion = accountScopedStateVersion()
+    // These fields are persisted directly by PATCH. Keep the same snapshot
+    // for the request and the local metadata update after it succeeds.
+    const patch: Partial<Session> = {
+      ...(params.title !== undefined ? { title: params.title } : {}),
+      ...(params.status !== undefined ? { status: params.status } : {}),
+      ...(params.pinned !== undefined ? { pinned: params.pinned } : {}),
+    }
     const res = await fetchWithDittoHeaders(
       sessionEndpoint(uid, kgID, sessionId),
       {
@@ -458,8 +467,21 @@ export function ThreadProvider(props: {
       }
     )
     if (!res.ok) throw new Error("Failed to update thread")
-    if (params.status !== undefined && params.status !== "active") {
-      pruneRegisteredSession(sessionId, kgID, uid)
+    await queryClient.cancelQueries({
+      queryKey: selectedSessionKey(kgID, uid, sessionId),
+      exact: true,
+    })
+    if (
+      user()?.uid === uid &&
+      activeKgID() === kgID &&
+      accountScopedStateVersion() === accountVersion
+    ) {
+      // Directory-only mode has no active global lane to refetch. Publish
+      // successful edits to every loaded copy, including registered rows.
+      patchSidebarSession(sessionId, patch)
+      if (patch.status !== undefined && patch.status !== "active") {
+        pruneRegisteredSession(sessionId, kgID, uid)
+      }
     }
     queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
   }
@@ -474,13 +496,13 @@ export function ThreadProvider(props: {
     const uid = user()?.uid
     const kgID = activeKgID()
     if (!uid || kgID === undefined) return null
-    return (
-      loadedSessionById(id) ??
-      queryClient.getQueryData<ChatSidebarSelectedItem>(
-        selectedSessionKey(kgID, uid, id)
-      )?.item ??
-      null
-    )
+    const selected = queryClient.getQueryData<ChatSidebarSelectedItem>(
+      selectedSessionKey(kgID, uid, id)
+    )?.item
+    // The displayed selected metadata and its read frontier must agree.
+    return props.directoryOnly
+      ? (selected ?? loadedSessionById(id))
+      : (loadedSessionById(id) ?? selected ?? null)
   }
 
   // A row some other source keeps fresh: a loaded lane or registered metadata.
@@ -556,11 +578,12 @@ export function ThreadProvider(props: {
     const selected = queryClient.getQueryData<ChatSidebarSelectedItem>(
       selectedSessionKey(kgID, uid, selectedSessionId())
     )
+    const selectedItems =
+      selected && selected.item.id !== MAIN_SESSION_ID ? [selected.item] : []
     return dedupeSessions([
+      ...(props.directoryOnly ? selectedItems : []),
       ...loadedLaneSessions(kgID, uid),
-      ...(selected && selected.item.id !== MAIN_SESSION_ID
-        ? [selected.item]
-        : []),
+      ...(!props.directoryOnly ? selectedItems : []),
       ...registeredSessions(),
     ])
   }
@@ -612,8 +635,16 @@ export function ThreadProvider(props: {
         })),
       }
     }
-    queryClient.setQueryData(recentSessionsKey(kgID, uid), applyListPatch)
-    queryClient.setQueryData(pinnedSessionsKey(kgID, uid), applyListPatch)
+    queryClient.setQueriesData<InfiniteData<ChatSidebarList>>(
+      {
+        queryKey: ["sessions", kgID, uid],
+        predicate: (query) =>
+          ["recent", "pinned", "search", "app-scoped"].includes(
+            String(query.queryKey[3])
+          ),
+      },
+      applyListPatch
+    )
     queryClient.setQueryData<ChatSidebarSelectedItem>(
       selectedSessionKey(kgID, uid, sessionId),
       (old) => (old ? { ...old, item: { ...old.item, ...patch } } : old)

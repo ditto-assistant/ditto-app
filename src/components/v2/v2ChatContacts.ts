@@ -1,5 +1,6 @@
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Connection } from "@/api/connectors"
+import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import {
   inferenceHarnessLabel,
   isInferenceSession,
@@ -71,6 +72,7 @@ export interface V2ChatContact {
   routerId?: string
   logoKey?: string
   resourceAgentId?: string
+  virtualMain?: boolean
   status: string
   updatedAt: string
   /** Every conversation, newest first — what streaming and "Message" read. */
@@ -363,8 +365,14 @@ export function buildV2ChatContacts(
   // Connector threads only: their row timestamp is bookkeeping, so the caller
   // supplies the conversation's real activity when the backend reports it.
   activityAt?: ThreadActivityLookup,
-  chatAgents?: readonly ChatAgent[]
+  chatAgents?: readonly ChatAgent[],
+  kgID?: string
 ): V2ChatContact[] {
+  const mainIdentity = resolveMainAgentIdentity(
+    kgID,
+    chatAgents ?? [],
+    sessions
+  )
   const visibleSessions = sessions.filter(
     (session) => session.id !== "main" && !isSearchCardSession(session)
   )
@@ -384,53 +392,55 @@ export function buildV2ChatContacts(
     ),
     groupingAgents.length > 0 ? [...groupingAgents] : undefined
   )
-  const namedFolders = [...model.chatFolders, ...model.externalFolders].filter(
-    (folder) => realAgentIds.has(folder.agentId)
+  const allNamedFolders = [
+    ...model.chatFolders,
+    ...model.externalFolders,
+  ].filter((folder) => realAgentIds.has(folder.agentId))
+  const mainFolder = allNamedFolders.find(
+    (folder) => folder.agentId === mainIdentity.agentId
   )
+  const namedFolders = allNamedFolders.filter((folder) => folder !== mainFolder)
   // A folder whose agent the API never returned is a bare thread that
   // synthesized itself into one. Fold it back under Main Ditto.
   const mainSessions = [
     ...model.mainThreads,
+    ...(mainFolder?.threads ?? []),
     ...model.chatFolders
       .filter((folder) => !realAgentIds.has(folder.agentId))
       .flatMap(folderSessions),
   ]
   const ordinary = mainSessions
+    .filter((session) => session.id !== mainIdentity.mainThreadId)
     .map((session) => toConversation(session, activityAt))
     .sort(newestFirst)
   const now = ordinary[0]?.updatedAt ?? ""
-  const mainAgentName = chatAgents
-    ?.find((agent) => agent.id === MAIN_AGENT_ID)
-    ?.name.trim()
-  // Retain the brand for legacy defaults, but honor an explicitly named Main.
-  const mainDisplayName =
-    mainAgentName && !["Main Agent", "New Chat"].includes(mainAgentName)
-      ? mainAgentName
-      : "Main Ditto"
+  const mainSession =
+    mainIdentity.agentId !== MAIN_AGENT_ID
+      ? (sessions.find((session) => session.id === mainIdentity.mainThreadId) ??
+        mainFolder?.mainThread)
+      : undefined
+  const mainConversation: V2ChatContactConversation = {
+    id:
+      mainIdentity.agentId === MAIN_AGENT_ID ? null : mainIdentity.mainThreadId,
+    title: "Main chat",
+    status: mainSession?.status ?? "active",
+    updatedAt: mainSession?.updatedAt ?? now,
+    ...(mainSession ? { session: mainSession } : {}),
+  }
   const contacts: V2ChatContact[] = [
     {
       id: "ditto:main",
       kind: "ditto",
-      name: mainDisplayName,
+      name: mainIdentity.name,
       subtitle: "Ditto agent",
-      resourceAgentId: MAIN_AGENT_ID,
-      agentId: MAIN_AGENT_ID,
-      folderKey: `agent:${MAIN_AGENT_ID}`,
+      resourceAgentId: mainIdentity.agentId,
+      agentId: mainIdentity.agentId,
+      virtualMain: mainIdentity.virtual,
+      folderKey: `agent:${mainIdentity.agentId}`,
       status: "active",
       updatedAt: now,
-      threads: [
-        { id: null, title: "Main chat", status: "active", updatedAt: now },
-        ...ordinary,
-      ],
-      conversations: [
-        {
-          id: null,
-          title: "Main chat",
-          status: "active",
-          updatedAt: now,
-        },
-        ...ordinary,
-      ],
+      threads: [mainConversation, ...ordinary],
+      conversations: [mainConversation, ...ordinary],
     },
   ]
 
