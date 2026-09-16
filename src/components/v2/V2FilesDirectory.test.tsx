@@ -82,6 +82,16 @@ const mocks = vi.hoisted(() => ({
   },
   /** The SERVER's agent roster, as useThreads exposes it. */
   sidebarAgents: [] as unknown[],
+  chatAgents: [] as unknown[],
+}))
+
+vi.mock("@/hooks/useChatAgents", () => ({
+  useChatAgents: () => ({
+    get data() {
+      return { agents: mocks.chatAgents }
+    },
+    isSuccess: true,
+  }),
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -187,6 +197,13 @@ const telegramAgent = {
   metadata: { provider: "telegram" },
 }
 const telegramSibling = { ...telegramAgent, id: "external:telegram-2" }
+const financialAdviceAgent = {
+  id: "agent-financial-advice",
+  kind: "chat",
+  name: "Financial Advice",
+  status: "active",
+  metadata: {},
+}
 
 /** A Telegram file old enough to sit on page TWO of the feed. */
 const telegramArtifact = {
@@ -404,6 +421,7 @@ describe("V2FilesDirectory", () => {
     mocks.feed.remaining = []
     mocks.feed.fetches = 0
     mocks.sidebarAgents = []
+    mocks.chatAgents = []
     mocks.feed.bump()
   })
 
@@ -613,7 +631,9 @@ describe("V2FilesDirectory", () => {
   // options were derived from the artifacts already downloaded, and the filter
   // itself was applied to them.
   it("lists every agent the server knows, not just the ones on page one", () => {
-    mocks.sidebarAgents = [telegramAgent, telegramSibling]
+    // Neither row is in the recent-chat sidebar. The complete account roster
+    // must still expose the older agent and fold the chat app's identities.
+    mocks.chatAgents = [financialAdviceAgent, telegramAgent, telegramSibling]
     mocks.feed.loaded = [{ items: [artifact, otherArtifact] }]
     mocks.feed.remaining = [{ items: [telegramArtifact] }]
     mocks.feed.bump()
@@ -627,7 +647,7 @@ describe("V2FilesDirectory", () => {
     // Telegram owns no file on page one, and its twelve per-thread agents fold
     // into ONE row rather than twelve identical ones.
     expect(screen.getByTestId("agent-options")).toHaveTextContent(
-      "Main Agent,Research Agent,Telegram"
+      "Main Agent,Financial Advice,Research Agent,Telegram"
     )
     // And a row from that agent is named after the agent, not after whichever
     // thread title happened to be loaded.
