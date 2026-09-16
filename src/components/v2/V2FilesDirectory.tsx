@@ -21,6 +21,7 @@ import {
   type V2FileSort,
   type V2FileSourceFilter,
   type V2FilesView,
+  v2IsLegacyAppArtifact,
   v2NormalizeAgentId,
   type V2ProjectSummary,
   v2SortArtifacts,
@@ -41,7 +42,7 @@ import {
 } from "@/hooks/useArtifactViewer"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
-import { useChatAgents } from "@/hooks/useChatAgents"
+import { useArtifactOwnerAgents, useChatAgents } from "@/hooks/useChatAgents"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import {
@@ -186,9 +187,12 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   // matching rows sit behind the cursor — an account whose newest 200 files
   // are all text would see an empty Images tab despite owning hundreds.
   const artifactsQuery = useRecentArtifactsInfinite({
-    enabled: () => directoryActive() && category() !== "projects",
+    enabled: directoryActive,
     pageSize: () => 100,
-    query: () => query().trim(),
+    // Legacy standalone apps were stored at apps/*.html without projectDir.
+    // Ask narrowly for that path family; the user's Projects search remains a
+    // local filter over the resulting app rows and aggregated projects.
+    query: () => (category() === "projects" ? "apps/" : query().trim()),
     // Mirrors v2ArtifactMatchesCategory exactly. "doc" is the server's name
     // for that function's default branch: not an image, not audio, not a
     // bookmark or memory.
@@ -199,6 +203,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         case "audio":
           return "audio"
         case "docs":
+        case "projects":
           return "doc"
         default:
           return undefined
@@ -212,7 +217,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     project: () => {
       switch (category()) {
         case "projects":
-          return true
+          return false
         case "recents":
           return undefined
         default:
@@ -242,15 +247,45 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       new Map(sessions().map((session) => [session.id, session.title.trim()]))
   )
 
-  const completeAgentRoster = createMemo(() => {
-    // The chat-agent endpoint is the account/graph roster. The sidebar is a
-    // fallback only: it is paginated by recent conversations and cannot
-    // define which agents own Files.
+  const baseAgentRoster = createMemo(() => {
     const complete = chatAgentsQuery.isSuccess
       ? (chatAgentsQuery.data?.agents ?? [])
       : []
     const byId = new Map(complete.map((agent) => [agent.id, agent]))
     for (const agent of sidebarAgents()) {
+      if (!byId.has(agent.id)) byId.set(agent.id, agent)
+    }
+    return [...byId.values()]
+  })
+
+  const unknownArtifactOwnerIds = createMemo(() => {
+    const known = new Set(baseAgentRoster().map((agent) => agent.id))
+    return [
+      ...new Set(
+        [
+          ...fetchedArtifacts().map((artifact) => artifact.agentId),
+          ...(projectsQuery.isSuccess ? projectsQuery.data : []).map(
+            (project) => project.agentId
+          ),
+        ]
+          .map(normalizedAgentId)
+          .filter((id) => id !== "main" && !known.has(id))
+      ),
+    ]
+  })
+  const artifactOwnerAgentsQuery = useArtifactOwnerAgents(
+    unknownArtifactOwnerIds,
+    { enabled: directoryActive }
+  )
+
+  const completeAgentRoster = createMemo(() => {
+    // The chat-agent endpoint is the account/graph roster. The sidebar is a
+    // fallback only: it is paginated by recent conversations and cannot
+    // define which agents own Files.
+    const byId = new Map(baseAgentRoster().map((agent) => [agent.id, agent]))
+    for (const agent of artifactOwnerAgentsQuery.isSuccess
+      ? artifactOwnerAgentsQuery.data
+      : []) {
       if (!byId.has(agent.id)) byId.set(agent.id, agent)
     }
     return [...byId.values()]
@@ -342,11 +377,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   })
 
   const artifacts = (): AgentArtifact[] => {
-    if (
-      category() === "projects" ||
-      artifactsQuery.isPending ||
-      artifactsQuery.isLoading
-    ) {
+    if (artifactsQuery.isPending || artifactsQuery.isLoading) {
       return []
     }
     const entries = recentFiles()
@@ -357,7 +388,11 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
           )
         : null
     const matchingArtifacts = fetchedArtifacts()
-      .filter((artifact) => v2ArtifactMatchesCategory(artifact, category()))
+      .filter((artifact) =>
+        category() === "projects"
+          ? v2IsLegacyAppArtifact(artifact)
+          : v2ArtifactMatchesCategory(artifact, category())
+      )
       .filter((artifact) => matchesAgent(artifact.agentId))
       .filter(
         (artifact) => !recentKeys || recentKeys.has(v2RecentFileKey(artifact))
@@ -435,8 +470,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   /** True while pages are being pulled purely to satisfy a client-side filter. */
   const filterDraining = () =>
     clientSideFilterActive() &&
-    category() !== "projects" &&
-    artifacts().length < FILTER_DRAIN_TARGET_ROWS &&
+    artifacts().length + projects().length < FILTER_DRAIN_TARGET_ROWS &&
     drainedPages() < FILTER_DRAIN_MAX_PAGES &&
     (!!artifactsQuery.hasNextPage || artifactsQuery.isFetchingNextPage)
 
@@ -450,13 +484,18 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
 
   const categoryPending = () =>
     category() === "projects"
-      ? projectsQuery.isPending || projectsQuery.isLoading
+      ? projectsQuery.isPending ||
+        projectsQuery.isLoading ||
+        artifactsQuery.isPending ||
+        artifactsQuery.isLoading
       : artifactsQuery.isPending || artifactsQuery.isLoading
   const categoryError = () =>
-    category() === "projects" ? projectsQuery.isError : artifactsQuery.isError
+    category() === "projects"
+      ? projectsQuery.isError && artifactsQuery.isError
+      : artifactsQuery.isError
   const categoryEmpty = () =>
     category() === "projects"
-      ? projects().length === 0
+      ? projects().length === 0 && artifacts().length === 0
       : artifacts().length === 0
   const categoryLabel = () =>
     V2_FILE_CATEGORIES.find((item) => item.id === category())?.label ?? "Files"

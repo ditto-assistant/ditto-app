@@ -241,6 +241,19 @@ export function v2ArtifactMatchesCategory(
   )
 }
 
+/** Older single-file apps live at `apps/*.html` without project metadata. */
+export function v2IsLegacyAppArtifact(artifact: AgentArtifact): boolean {
+  const path = artifact.path.toLowerCase().replaceAll("\\", "/")
+  if (!path.startsWith("apps/")) return false
+  if (artifact.metadata?.projectDir) return false
+  return (
+    path.endsWith(".html") ||
+    path.endsWith(".htm") ||
+    artifact.fileType.toLowerCase() === "html" ||
+    artifact.contentType.toLowerCase().startsWith("text/html")
+  )
+}
+
 export function v2ArtifactMatchesSource(
   artifact: AgentArtifact,
   source: V2FileSourceFilter,
