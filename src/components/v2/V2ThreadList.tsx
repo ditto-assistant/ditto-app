@@ -1,8 +1,11 @@
 import {
+  createResource,
+  createEffect,
   createMemo,
   createSignal,
   createUniqueId,
   For,
+  onCleanup,
   type JSX,
   Match,
   Show,
@@ -15,6 +18,7 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
+import { fetchConnectorAvatar } from "@/api/connectors"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { msg, type TranslateFn, useT } from "@/i18n"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
@@ -366,13 +370,13 @@ export default function V2ThreadList(props: {
                   <span class="v2-thread-mark" aria-hidden="true">
                     <Switch fallback={<V2Icon name="chat" />}>
                       <Match when={session.metadata?.provider}>
-                        <ConnectorLogo
+                        <ConnectorChatAvatar
+                          threadId={session.metadata?.threadId}
                           logoKey={
                             session.metadata?.logoKey ||
                             session.metadata?.provider ||
                             ""
                           }
-                          size={16}
                         />
                       </Match>
                       <Match when={session.type === "external"}>
@@ -454,13 +458,13 @@ export default function V2ThreadList(props: {
                         <V2Glyph />
                       </Match>
                       <Match when={session.metadata?.provider}>
-                        <ConnectorLogo
+                        <ConnectorChatAvatar
+                          threadId={session.metadata?.threadId}
                           logoKey={
                             session.metadata?.logoKey ||
                             session.metadata?.provider ||
                             ""
                           }
-                          size={16}
                         />
                       </Match>
                       <Match when={session.type === "external"}>
@@ -616,9 +620,9 @@ export default function V2ThreadList(props: {
                               row in the folder carries the same mark, so it
                               prefixes "telegram logo" to all twelve names. */}
                                 <span class="v2-thread-mark" aria-hidden="true">
-                                  <ConnectorLogo
+                                  <ConnectorChatAvatar
+                                    threadId={session.metadata?.threadId}
                                     logoKey={folder.logoKey}
-                                    size={14}
                                   />
                                 </span>
                                 <span>
@@ -966,6 +970,55 @@ function formatSearchResultSubtitle(session: Session, t: TranslateFn): string {
 }
 
 type V2SourceKind = "telegram" | "slack" | "gmail" | "messages" | "generic"
+
+/**
+ * One connector chat's peer photo in the sidebar. The avatar route is
+ * owner-scoped, so the URL needs the signed-in user's id alongside the peer
+ * ref the session metadata carries. No cached photo (404) or any load error
+ * falls back to the connector's brand mark - the generic Telegram glyph is
+ * the correct answer for a peer that simply has no photo.
+ */
+function ConnectorChatAvatar(props: {
+  threadId: string | undefined
+  logoKey: string
+}) {
+  const [avatarUrl, setAvatarUrl] = createSignal<string | null>(null)
+  createEffect(() => {
+    const tid = props.threadId
+    if (!tid || !/^(user|chat|channel):/.test(tid)) {
+      setAvatarUrl(null)
+      return
+    }
+    let cancelled = false
+    let current: string | null = null
+    fetchConnectorAvatar(
+      (uid: string) => `/api/v5/users/${uid}/connectors/telegram/avatars/${tid}`
+    ).then((result) => {
+      if (result.err) return
+      current = URL.createObjectURL(result.ok)
+      if (!cancelled) setAvatarUrl(current)
+    })
+    onCleanup(() => {
+      cancelled = true
+      if (current) URL.revokeObjectURL(current)
+    })
+  })
+  return (
+    <Show
+      when={avatarUrl()}
+      fallback={<ConnectorLogo logoKey={props.logoKey} size={14} />}
+    >
+      <img
+        class="v2-thread-avatar-photo"
+        src={avatarUrl() ?? undefined}
+        alt=""
+        width={14}
+        height={14}
+        style={{ "border-radius": "50%", "object-fit": "cover" }}
+      />
+    </Show>
+  )
+}
 
 function sourceKindFromTitle(title: string): V2SourceKind {
   const normalized = title.trim().toLowerCase()
