@@ -1,5 +1,12 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { createSignal, Show } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
@@ -47,11 +54,18 @@ const mocks = vi.hoisted(() => ({
   openMainAgent: vi.fn(),
   openThread: vi.fn(),
   openSettings: vi.fn(),
+  setEditingSession: vi.fn(),
+  openModal: vi.fn(),
+  fetchSession: vi.fn(),
+  settingsError: vi.fn(),
+  uid: (() => "user") as () => string | undefined,
+  kgID: (() => "") as () => string | undefined,
   onNavigate: vi.fn(),
   viewArtifact: vi.fn(),
   streamingSessionIDs: [] as string[],
   unreadSessionIDs: [] as string[],
   agents: undefined as ChatAgent[] | undefined,
+  agentRows: undefined as (() => ChatAgent[]) | undefined,
   organize: "by-agent" as "by-agent" | "one-list",
   sort: "updated" as "priority" | "updated" | "manual",
   manualOrders: {} as Record<string, string[]>,
@@ -77,6 +91,29 @@ vi.mock("@/components/v2/V2ThreadRowMenu", () => ({
   ),
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => (mocks.uid() ? { uid: mocks.uid() } : null) }),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => mocks.kgID(),
+}))
+
+vi.mock("@/hooks/useModal", () => ({
+  ModalId: { newThread: "new-thread" },
+  useModal: () => ({
+    createOpenHandler: (id: string) => () => mocks.openModal(id),
+  }),
+}))
+
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPI: (...args: unknown[]) => mocks.fetchSession(...args),
+}))
+
+vi.mock("sonner-solid", () => ({
+  toast: { error: (...args: unknown[]) => mocks.settingsError(...args) },
+}))
+
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => mocks.activeThreadId,
@@ -91,7 +128,8 @@ vi.mock("@/hooks/useThreads", () => ({
     isThreadUnread: (session: Session) =>
       mocks.unreadSessionIDs.includes(session.id),
     registerThreadMetadata: mocks.registerThreadMetadata,
-    sidebarAgents: () => mocks.agents ?? [],
+    setEditingSession: mocks.setEditingSession,
+    sidebarAgents: () => mocks.agentRows?.() ?? mocks.agents ?? [],
     sidebarCounts: () => ({
       total: 437,
       pinnedTotal: 12,
@@ -113,7 +151,10 @@ vi.mock("@/hooks/useThreads", () => ({
 
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
   useChatAgentDirectory: (_enabled: () => boolean, search: () => string) => ({
-    agents: () => (search() ? mocks.searchAgents : (mocks.agents ?? [])),
+    agents: () =>
+      search()
+        ? mocks.searchAgents
+        : (mocks.agentRows?.() ?? mocks.agents ?? []),
     isPending: () => false,
     isError: () => false,
     isFetching: () => false,
@@ -272,11 +313,18 @@ describe("V2ChatContactsSidebar", () => {
     mocks.openMainAgent.mockReset()
     mocks.openThread.mockReset()
     mocks.openSettings.mockReset()
+    mocks.setEditingSession.mockReset()
+    mocks.openModal.mockReset()
+    mocks.fetchSession.mockReset()
+    mocks.settingsError.mockReset()
+    mocks.uid = () => "user"
+    mocks.kgID = () => ""
     mocks.onNavigate.mockReset()
     mocks.viewArtifact.mockReset()
     mocks.streamingSessionIDs = []
     mocks.unreadSessionIDs = []
     mocks.agents = undefined
+    mocks.agentRows = undefined
     mocks.organize = "by-agent"
     mocks.sort = "updated"
     mocks.manualOrders = {}
@@ -322,6 +370,95 @@ describe("V2ChatContactsSidebar", () => {
         document.getElementById(panelId)?.getAttribute("aria-labelledby")
       ).toBe(tab.id)
     }
+  })
+
+  it("retains directory and child row DOM when a second observer refreshes the same identities", async () => {
+    const research: ChatAgent = {
+      id: "research",
+      mainThreadId: "research-main",
+      name: "Research agent",
+      kind: "chat",
+      kgId: "",
+      status: "active",
+      pinned: false,
+      threadCount: 1,
+      lastActivityAt: null,
+      metadata: { source: "Claude Code" },
+      connections: [],
+    }
+    const [agents, setAgents] = createSignal([research])
+    const [drawer, setDrawer] = createSignal(false)
+    mocks.agentRows = agents
+    render(() => (
+      <>
+        <div data-testid="stage">
+          <V2ChatContactsSidebar />
+        </div>
+        <Show when={drawer()}>
+          <V2ChatContactsSidebar />
+        </Show>
+      </>
+    ))
+    const stage = within(screen.getByTestId("stage"))
+    const mainRow = stage.getByRole("button", {
+      name: "Open Main Ditto details",
+    })
+    const researchRow = stage.getByRole("button", {
+      name: "Open Research agent details",
+    })
+    await fireEvent.click(
+      stage.getByRole("button", { name: "Research agent chats" })
+    )
+    const childRow = screen
+      .getByTestId("stage")
+      .querySelector('[data-chat-thread-id="research-main"]')!
+    researchRow.focus()
+
+    setDrawer(true)
+    setAgents([
+      { ...research, metadata: { ...research.metadata }, connections: [] },
+    ])
+    expect(stage.getByRole("button", { name: "Open Main Ditto details" })).toBe(
+      mainRow
+    )
+    expect(
+      stage.getByRole("button", { name: "Open Research agent details" })
+    ).toBe(researchRow)
+    expect(
+      mainRow.isConnected && researchRow.isConnected && childRow.isConnected
+    ).toBe(true)
+    expect(
+      screen
+        .getByTestId("stage")
+        .querySelector('[data-chat-thread-id="research-main"]')
+    ).toBe(childRow)
+    expect(document.activeElement).toBe(researchRow)
+    setDrawer(false)
+    expect(researchRow.isConnected).toBe(true)
+
+    setAgents([{ ...research, name: "Updated research", metadata: {} }])
+    expect(
+      stage.getByRole("button", { name: "Open Updated research details" })
+    ).toBe(researchRow)
+    expect(researchRow).not.toHaveTextContent("Claude Code")
+    // An authoritative empty/new-scope result must remove the old identity,
+    // rather than retain stale labels or threads merely to keep DOM stable.
+    setAgents([])
+    expect(researchRow.isConnected).toBe(false)
+    expect(childRow.isConnected).toBe(false)
+    expect(mainRow.isConnected).toBe(true)
+    setAgents([
+      {
+        ...research,
+        kgId: "other-space",
+        name: "Private-space agent",
+        metadata: {},
+      },
+    ])
+    expect(
+      stage.getByRole("button", { name: "Open Private-space agent details" })
+    ).not.toBe(researchRow)
+    expect(stage.queryByText("Claude Code")).not.toBeInTheDocument()
   })
 
   it("marks the contact and the chat whose reply is streaming", async () => {
@@ -617,6 +754,168 @@ describe("V2ChatContactsSidebar", () => {
     })
     expect(screen.getByRole("tab", { name: "Images" })).toHaveFocus()
   })
+
+  const settingsAgent = (kind = "chat"): ChatAgent => ({
+    id: "research",
+    kind,
+    name: "Research agent",
+    mainThreadId: "research-main",
+    kgId: "",
+    status: "active",
+    pinned: false,
+    threadCount: 2,
+    lastActivityAt: null,
+    metadata: kind === "chat" ? {} : { source: "Claude Code" },
+    connections: [],
+  })
+
+  const configuredMain = (): Session => ({
+    id: "research-main",
+    type: "chat",
+    title: "Research agent",
+    status: "active",
+    pinned: false,
+    agentId: "research",
+    threadKind: "main",
+    metadata: {
+      thought_train_id: 91,
+      allowed_tools: ["search_memories"],
+      description: "Existing agent details",
+    },
+    createdAt: "2026-08-28T12:00:00.000Z",
+    updatedAt: "2026-08-28T13:00:00.000Z",
+  })
+
+  const openResearchSettings = async () => {
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Research agent details" })
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+  }
+
+  it.each(["chat", "inference_endpoint"])(
+    "hydrates %s agent's canonical main configuration instead of its selected child",
+    async (kind) => {
+      mocks.agents = [settingsAgent(kind)]
+      mocks.activeThreadId = "research-child"
+      mocks.kgID = () => "app_team/owner"
+      const main = configuredMain()
+      main.type = kind === "chat" ? "chat" : "external"
+      if (kind === "inference_endpoint")
+        main.title = "inference:research-endpoint"
+      mocks.scopedSessions = [
+        { ...main, id: "research-child", threadKind: "normal", metadata: null },
+      ]
+      mocks.fetchSession.mockResolvedValue({ ok: main })
+      render(() => <V2ChatContactsSidebar onNavigate={mocks.onNavigate} />)
+
+      await openResearchSettings()
+
+      await waitFor(() => expect(mocks.openModal).toHaveBeenCalledOnce())
+      expect(mocks.fetchSession).toHaveBeenCalledWith(
+        "/api/v3/users/user/sessions/research-main?kg=app_team%2Fowner",
+        expect.anything(),
+        expect.objectContaining({
+          user: expect.objectContaining({ uid: "user" }),
+          signal: expect.any(AbortSignal),
+        })
+      )
+      expect(mocks.setEditingSession).toHaveBeenCalledWith({
+        ...main,
+        title: "Research agent",
+      })
+      expect(mocks.registerThreadMetadata).toHaveBeenCalledWith(main)
+      expect(mocks.openModal).toHaveBeenCalledWith("new-thread")
+      expect(mocks.openSettings).not.toHaveBeenCalled()
+      expect(mocks.openThread).not.toHaveBeenCalled()
+      expect(mocks.onNavigate).toHaveBeenCalledOnce()
+    }
+  )
+
+  it("hydrates personal Main settings without inventing configuration", async () => {
+    const main = { ...configuredMain(), id: "main", agentId: "main" }
+    mocks.fetchSession.mockResolvedValue({ ok: main })
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Main Ditto details" })
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+    await waitFor(() =>
+      expect(mocks.setEditingSession).toHaveBeenCalledWith(main)
+    )
+    expect(mocks.fetchSession.mock.calls[0]?.[0]).toBe(
+      "/api/v3/users/user/sessions/main"
+    )
+  })
+
+  it.each(["request failure", "child response", "wrong owner"])(
+    "does not open agent settings after %s and permits retry",
+    async (failure) => {
+      mocks.agents = [settingsAgent()]
+      const bad = configuredMain()
+      if (failure === "child response") bad.threadKind = "normal"
+      if (failure === "wrong owner") bad.agentId = "other-agent"
+      mocks.fetchSession.mockResolvedValue(
+        failure === "request failure"
+          ? { err: new Error("Unavailable") }
+          : { ok: bad }
+      )
+      render(() => <V2ChatContactsSidebar onNavigate={mocks.onNavigate} />)
+      await openResearchSettings()
+      await waitFor(() => expect(mocks.settingsError).toHaveBeenCalledOnce())
+      expect(mocks.openModal).not.toHaveBeenCalled()
+      expect(mocks.setEditingSession).not.toHaveBeenCalled()
+      expect(mocks.registerThreadMetadata).not.toHaveBeenCalled()
+      expect(mocks.onNavigate).not.toHaveBeenCalled()
+
+      mocks.fetchSession.mockResolvedValue({ ok: configuredMain() })
+      await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
+      await waitFor(() => expect(mocks.openModal).toHaveBeenCalledOnce())
+    }
+  )
+
+  it.each(["account", "Space", "contact", "unmount"])(
+    "discards pending settings hydration after %s changes",
+    async (change) => {
+      const [uid, setUID] = createSignal<string | undefined>("user")
+      const [kg, setKG] = createSignal<string | undefined>("")
+      mocks.uid = uid
+      mocks.kgID = kg
+      mocks.agents = [settingsAgent()]
+      let resolve!: (result: { ok: Session }) => void
+      mocks.fetchSession.mockImplementation(
+        () =>
+          new Promise((done) => {
+            resolve = done
+          })
+      )
+      const { unmount } = render(() => (
+        <V2ChatContactsSidebar onNavigate={mocks.onNavigate} />
+      ))
+      await openResearchSettings()
+      expect(screen.getByRole("button", { name: "Opening…" })).toBeDisabled()
+      const signal = mocks.fetchSession.mock.calls[0]?.[2].signal as AbortSignal
+      if (change === "account") {
+        setUID("someone-else")
+        setUID("user")
+      } else if (change === "Space") {
+        setKG("app_other_owner")
+        setKG("")
+      } else if (change === "contact") {
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Back to chat contacts" })
+        )
+      } else unmount()
+      resolve({ ok: configuredMain() })
+      await Promise.resolve()
+      expect(signal.aborted).toBe(true)
+      expect(mocks.openModal).not.toHaveBeenCalled()
+      expect(mocks.setEditingSession).not.toHaveBeenCalled()
+      expect(mocks.registerThreadMetadata).not.toHaveBeenCalled()
+      expect(mocks.settingsError).not.toHaveBeenCalled()
+      expect(mocks.onNavigate).not.toHaveBeenCalled()
+    }
+  )
 
   it("routes app settings and opens real scoped artifacts", async () => {
     render(() => <V2ChatContactsSidebar onNavigate={mocks.onNavigate} />)
@@ -1108,8 +1407,16 @@ describe("V2ChatContactsSidebar", () => {
         "external:inference-work-s1"
       )
 
+      mocks.fetchSession.mockResolvedValue({ ok: added[0] })
       await fireEvent.click(screen.getByRole("button", { name: "Settings" }))
-      expect(mocks.openSettings).toHaveBeenCalledWith("agents")
+      await waitFor(() =>
+        expect(mocks.setEditingSession).toHaveBeenCalledWith(added[0])
+      )
+      expect(mocks.fetchSession.mock.calls[0]?.[0]).toBe(
+        "/api/v3/users/user/sessions/external%3Ainference-work"
+      )
+      expect(mocks.openModal).toHaveBeenCalledWith("new-thread")
+      expect(mocks.openSettings).not.toHaveBeenCalled()
     } finally {
       sessions.splice(sessions.length - added.length, added.length)
     }

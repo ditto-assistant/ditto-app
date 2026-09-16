@@ -976,8 +976,8 @@ async function main() {
         },
       },
       {
-        // The Codex-style header menu: organize by agent or flatten, and pick
-        // the sort. Both choices must survive a reload.
+        // Sorting persists, but a fresh view defaults to Agents. Recents must
+        // remain an explicit filter choice, including after a reload.
         id: "v2-desktop-chats-sidebar-menu",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop header" }
@@ -1022,19 +1022,46 @@ async function main() {
           await page
             .getByRole("button", { name: "Chats sidebar options" })
             .waitFor({ state: "visible", timeout: 45_000 })
-          if (
-            (await page
-              .getByRole("button", { name: "Research agent chats" })
-              .count()) !== 0
-          ) {
-            throw new Error("one-list choice did not survive a reload")
-          }
-
-          await choose("Show", "Agents")
           await page
             .getByRole("button", { name: "Research agent chats" })
             .waitFor({ state: "visible", timeout: 15_000 })
-          return { flatRows }
+          const contacts = page.getByRole("region", {
+            name: "Agents and chats",
+            exact: true,
+          })
+          if (
+            (await contacts
+              .getByRole("button", { name: "Recents", exact: true })
+              .getAttribute("aria-pressed")) !== "false"
+          )
+            throw new Error(
+              "Reload enabled Recents without an explicit selection"
+            )
+          await openMenu()
+          await page.getByRole("menuitem", { name: "Sort chats by" }).click()
+          if (
+            (await page
+              .getByRole("menuitemradio", { name: "Priority", exact: true })
+              .getAttribute("aria-checked")) !== "true"
+          )
+            throw new Error("The selected sort did not survive reload")
+          await page.keyboard.press("Escape")
+          await page.keyboard.press("Escape")
+          await contacts
+            .getByRole("button", { name: "Recents", exact: true })
+            .click()
+          await contacts
+            .locator("button[data-chat-thread-id]")
+            .first()
+            .waitFor({ state: "visible" })
+          await contacts
+            .getByRole("button", { name: "Agents", exact: true })
+            .click()
+          return {
+            flatRows,
+            sortPersisted: true,
+            recentsExplicitAfterReload: true,
+          }
         },
       },
       {
@@ -1069,6 +1096,27 @@ async function main() {
             undefined,
             { timeout: 5_000 }
           )
+          // Reaching the old bottom can append the next bounded chat page.
+          // Preserve the final-row visibility contract, but measure only once
+          // paging has settled (the same rule as the mobile directory probe).
+          await panel.evaluate(async (list) => {
+            let height = -1
+            for (
+              let attempt = 0;
+              attempt < 12 && height !== list.scrollHeight;
+              attempt++
+            ) {
+              height = list.scrollHeight
+              list.scrollTop = list.scrollHeight
+              await new Promise<void>((resolve) => setTimeout(resolve, 250))
+            }
+            list.scrollTop = list.scrollHeight
+            await new Promise<void>((resolve) =>
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => resolve())
+              )
+            )
+          })
           const metrics = await panel.evaluate((list) => {
             const last = Array.from(
               list.querySelectorAll(
@@ -1297,14 +1345,18 @@ async function main() {
             // The shared sidebar now owns the scroll viewport inside the
             // mobile directory's padded wrapper. The wrapper still owns the
             // exact seam with the command region, as it did before.
-            const directoryBox = document
-              .querySelector(".v2-mobile-chat-directory")!
-              .getBoundingClientRect()
+            const directoryWrapper = document.querySelector(
+              ".v2-mobile-chat-directory"
+            )!
+            const directoryBox = directoryWrapper.getBoundingClientRect()
             const commandBox = command.getBoundingClientRect()
             const finalRowBox = finalRow.getBoundingClientRect()
             return {
               homeBottom: homeBox.bottom,
               directoryBottom: directoryBox.bottom,
+              directoryBottomPadding:
+                parseFloat(getComputedStyle(directoryWrapper).paddingBottom) +
+                parseFloat(getComputedStyle(directory).paddingBottom),
               commandTop: commandBox.top,
               finalRowBottom: finalRowBox.bottom,
               homePaddingBottom: getComputedStyle(home).paddingBottom,
@@ -1328,7 +1380,13 @@ async function main() {
               "final Chats row is clipped below its scroll viewport"
             )
           }
-          if (metrics.directoryBottom - metrics.finalRowBottom > 16) {
+          // scrollHeight/clientHeight are integers; row geometry is fractional.
+          // Allow only authored padding plus one pixel, with the original 16px
+          // budget still capped so growing padding cannot hide a real gap.
+          if (
+            metrics.directoryBottom - metrics.finalRowBottom >
+            Math.min(16, metrics.directoryBottomPadding) + 1
+          ) {
             throw new Error(
               `final Chats row leaves ${(metrics.directoryBottom - metrics.finalRowBottom).toFixed(1)}px of unused space above the command drawer`
             )
@@ -2190,7 +2248,7 @@ async function main() {
           await memoryTrigger.waitFor({ state: "visible", timeout: 45_000 })
           await memoryTrigger.click()
           await page
-            .getByRole("menu", { name: "Choose memory" })
+            .getByRole("menu", { name: "Choose Space" })
             .waitFor({ state: "visible", timeout: 15_000 })
           await page.keyboard.press("Escape")
 
@@ -3204,7 +3262,7 @@ async function main() {
 
           await page.locator(".v2-header-back").click()
           await page
-            .getByRole("region", { name: "Chats", exact: true })
+            .getByRole("region", { name: "Agents and chats", exact: true })
             .waitFor({ state: "visible", timeout: 45_000 })
 
           return results
@@ -3597,10 +3655,25 @@ async function main() {
           // carries no composer (#76370c1e), so the reveal is probed against a
           // directory row instead of a typed draft. Either way the question is
           // the same: does opening and closing the sidebar rebuild the shell.
-          const directoryRow = await page
-            .locator(".v2-thread-row, .v2-chat-contact-row")
-            .first()
-            .elementHandle()
+          const stageResearch = page
+            .locator(".v2-shell-stage")
+            .getByRole("button", {
+              name: "Open Research agent details",
+              exact: true,
+            })
+          await stageResearch.waitFor({ state: "visible" })
+          await page.waitForFunction(() =>
+            window
+              .__dittoSimulator!.queryStates()
+              .some(
+                (query) =>
+                  query.queryKey[3] === "agent-directory" &&
+                  query.observerCount > 0 &&
+                  query.status === "success" &&
+                  query.fetchStatus === "idle"
+              )
+          )
+          const directoryRow = await stageResearch.elementHandle()
           if (!mainContent || !directoryRow) {
             throw new Error("V2 shell identity nodes are missing")
           }
@@ -3715,8 +3788,9 @@ async function main() {
               return {
                 rowIdentity:
                   document.querySelector(
-                    ".v2-thread-row, .v2-chat-contact-row"
+                    '.v2-shell-stage [aria-label="Open Research agent details"]'
                   ) === row,
+                originalRowConnected: row.isConnected,
                 focusedLabel:
                   document.activeElement?.getAttribute("aria-label"),
                 mainIdentity: document.querySelector("#main-content") === main,
@@ -4278,8 +4352,15 @@ async function main() {
               .locator(".messages-scroll-view")
               .waitFor({ state: "attached", timeout: 45_000 })
             await page
-              .getByRole("region", { name: "Chats", exact: true })
+              .getByRole("region", { name: "Agents and chats", exact: true })
               .waitFor({ state: "visible", timeout: 45_000 })
+            const contacts = page.getByRole("region", {
+              name: "Agents and chats",
+              exact: true,
+            })
+            await contacts
+              .getByRole("button", { name: "Recents", exact: true })
+              .click()
           } else {
             await page.locator('button[aria-label="Open menu"]').last().click()
           }

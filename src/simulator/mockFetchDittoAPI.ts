@@ -5,6 +5,7 @@
 
 import { handleMockChatSidebar } from "./mockChatSidebar"
 import { handleMockChatAgents } from "./mockChatAgents"
+import { handleMockAgentSettings } from "./mockAgentSettings"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import type { InstructionView } from "@/api/instructionExtensions"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -1963,12 +1964,40 @@ const handleSimulatorRequest = (
 
   const chatAgents = handleMockChatAgents(path, options)
   if (chatAgents) return chatAgents
+  const agentSettings = handleMockAgentSettings(path, options)
+  if (agentSettings) return agentSettings
 
   const sidebar = handleMockChatSidebar(path, {
     method,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   })
   if (sidebar) return sidebar
+
+  // The agent/chat editor mounts this catalog even for a title-only edit.
+  // Keep its exact read route local; mutation routes must not be swallowed.
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/agent-tools(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        tools: [
+          {
+            name: "search_memory",
+            label: "Search memory",
+            group: "memory",
+            available: true,
+            access: "read_only",
+          },
+        ],
+        connections: [],
+        workspaceKind: "personal",
+        personalConnectionPolicy: "allow_all",
+      },
+    }
+  }
 
   // --- Agent chat realtime (chatSocket.ts) ---
   // The simulator websocket client is a local stub, but the ticket mint and

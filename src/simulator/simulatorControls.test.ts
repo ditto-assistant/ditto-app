@@ -1,12 +1,46 @@
 import { describe, expect, it } from "vitest"
 import { chatSidebarCountsUrl, chatSidebarListUrl } from "@/api/chatSidebar"
 import {
+  isPickerSearchQueryKey,
   isRecentSidebarQueryKey,
+  pickerSearchFirstPageMatcher,
   RECENT_CHAT_SIDEBAR_FIRST_PAGE,
 } from "./simulatorControls"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 
 describe("sessions reset targeting", () => {
+  it("targets the picker search first page without capturing other scopes, lanes or pages", () => {
+    for (const kgID of ["", "app_sim_owner"]) {
+      const key = ["sessions", kgID, SIMULATOR_USER_ID, "search", "founder"]
+      expect(isPickerSearchQueryKey(key)).toBe(true)
+      const matcher = pickerSearchFirstPageMatcher(key)
+      const options = { kgID, q: "founder", limit: 50, pinnedLimit: 10 }
+      expect(matcher.test(chatSidebarListUrl(SIMULATOR_USER_ID, options))).toBe(
+        true
+      )
+      for (const delta of [
+        { q: "other" },
+        { q: "" },
+        { kgID: "another-scope" },
+        { cursor: "next" },
+        { agentCursor: "next" },
+        { pinnedCursor: "next" },
+        { view: "agents" as const },
+      ])
+        expect(
+          matcher.test(
+            chatSidebarListUrl(SIMULATOR_USER_ID, { ...options, ...delta })
+          )
+        ).toBe(false)
+    }
+    expect(
+      isPickerSearchQueryKey(["sessions", "", SIMULATOR_USER_ID, "recent", ""])
+    ).toBe(false)
+    expect(() =>
+      pickerSearchFirstPageMatcher(["sessions", "archived", SIMULATOR_USER_ID])
+    ).toThrow("Not a picker search key")
+  })
+
   it("selects only the recent sidebar lane key", () => {
     expect(
       isRecentSidebarQueryKey(["sessions", "", SIMULATOR_USER_ID, "recent", ""])

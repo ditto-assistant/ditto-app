@@ -6,11 +6,14 @@ import {
   For,
   type JSX,
   Match,
+  on,
   onCleanup,
   Show,
   Switch,
   untrack,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
+import { toast } from "sonner-solid"
 import {
   FileText,
   Image as ImageIcon,
@@ -27,10 +30,14 @@ import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { ConnectionListSchema } from "@/api/connectors"
 import { dedupeAgents } from "@/api/chatSidebar"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import { SessionSchema } from "@/api/sessions"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
@@ -39,7 +46,12 @@ import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useV2ChatsSidebarPrefs } from "@/hooks/useV2ChatsSidebarPrefs"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import {
+  isMainThread,
+  sessionAgentId,
+  synthesizeAgentMainThread,
+} from "@/components/threads/agentFolders"
 import {
   buildV2ChatContacts,
   type V2ChatContact,
@@ -128,11 +140,15 @@ export default function V2ChatContactsSidebar(props: {
     isPending,
     isThreadUnread,
     registerThreadMetadata,
+    setEditingSession,
     sidebarAgents,
     sidebarCounts,
     sessions,
     threadActivityAt,
   } = useThreads()
+  const { user } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+  const modal = useModal()
   const { isThreadStreaming } = useThreadStreaming()
   // A contact's "Start a new chat" row has no session of its own: it IS Main
   // Ditto, whose stream key is "main".
@@ -241,14 +257,24 @@ export default function V2ChatContactsSidebar(props: {
     const [main, ...rest] = all
     return [main, ...rest.sort(compare)]
   }
-  const contacts = createMemo(() =>
-    anchoredOrder(prefs.sort()).filter(
-      (contact) =>
-        !isSearching() ||
-        contact.kind !== "ditto" ||
-        contact.conversations.some((chat) => chat.id !== null)
+  // Derived contact objects are rebuilt on every lane refresh. Reconcile by
+  // identity so a second directory observer (the mobile drawer) cannot replace
+  // the first directory's rows, focus, or expanded child lists.
+  const [contactRows, setContactRows] = createStore<V2ChatContact[]>([])
+  createEffect(() => {
+    setContactRows(
+      reconcile(
+        anchoredOrder(prefs.sort()).filter(
+          (contact) =>
+            !isSearching() ||
+            contact.kind !== "ditto" ||
+            contact.conversations.some((chat) => chat.id !== null)
+        ),
+        { key: "id" }
+      )
     )
-  )
+  })
+  const contacts = () => contactRows
   const agentThreadCounts = createMemo(
     () => new Map(displayAgents().map((agent) => [agent.id, agent.threadCount]))
   )
@@ -451,6 +477,93 @@ export default function V2ChatContactsSidebar(props: {
   const selectedContact = createMemo(() =>
     contacts().find((contact) => contact.id === selectedContactId())
   )
+  const [openingSettings, setOpeningSettings] = createSignal(false)
+  let settingsRequest: AbortController | undefined
+  const cancelSettingsRequest = () => {
+    settingsRequest?.abort()
+    settingsRequest = undefined
+    setOpeningSettings(false)
+  }
+  createEffect(
+    on(
+      () => [user()?.uid, activeKgID(), selectedContactId()],
+      cancelSettingsRequest
+    )
+  )
+  onCleanup(cancelSettingsRequest)
+
+  const openContactSettings = async (contact: V2ChatContact): Promise<void> => {
+    // A service folder aggregates remote chats, not one configurable agent.
+    if (contact.kind === "app") {
+      surfaces.openSettings(settingsTabForContact(contact))
+      props.onNavigate?.()
+      return
+    }
+    if (openingSettings()) return
+    const principal = user()
+    const kgID = activeKgID()
+    const contactId = contact.id
+    const agentId = contact.agentId ?? contact.resourceAgentId
+    const agent = displayAgents().find((row) => row.id === agentId)
+    const agentName = agent?.name.trim()
+    const mainThreadId = agent
+      ? agent.mainThreadId || agent.id
+      : agentId === "main"
+        ? "main"
+        : sessions().find(
+            (row) => sessionAgentId(row) === agentId && isMainThread(row)
+          )?.id
+    if (!principal || kgID === undefined || !agentId || !mainThreadId) {
+      toast.error("Could not open agent settings. Please try again.")
+      return
+    }
+
+    const request = new AbortController()
+    settingsRequest = request
+    setOpeningSettings(true)
+    const isCurrent = () =>
+      settingsRequest === request &&
+      !request.signal.aborted &&
+      user()?.uid === principal.uid &&
+      activeKgID() === kgID &&
+      selectedContact()?.id === contactId
+    try {
+      // Directory rows omit configuration. Always hydrate the canonical main
+      // thread before editing so thought-train/tool metadata is never erased
+      // by a synthesized row or replaced by the currently selected child.
+      const params = new URLSearchParams()
+      if (kgID) params.set("kg", kgID)
+      const result = await fetchDittoAPI(
+        `/api/v3/users/${encodeURIComponent(principal.uid)}/sessions/${encodeURIComponent(mainThreadId)}${params.size ? `?${params}` : ""}`,
+        SessionSchema,
+        { signal: request.signal, user: principal }
+      )
+      if (!isCurrent()) return
+      const session = result.ok
+      if (
+        result.err ||
+        !session ||
+        session.id !== mainThreadId ||
+        !isMainThread(session) ||
+        (session.agentId && session.agentId !== agentId)
+      ) {
+        throw result.err ?? new Error("Agent main thread could not be loaded")
+      }
+      registerThreadMetadata(session)
+      setEditingSession(agentName ? { ...session, title: agentName } : session)
+      modal.createOpenHandler(ModalId.newThread)()
+      props.onNavigate?.()
+    } catch {
+      if (isCurrent()) {
+        toast.error("Could not open agent settings. Please try again.")
+      }
+    } finally {
+      if (settingsRequest === request) {
+        settingsRequest = undefined
+        setOpeningSettings(false)
+      }
+    }
+  }
   const rowRefs = new Map<string, HTMLButtonElement>()
 
   const openContact = (contact: V2ChatContact): void => {
@@ -877,13 +990,12 @@ export default function V2ChatContactsSidebar(props: {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    surfaces.openSettings(settingsTabForContact(contact()))
-                    props.onNavigate?.()
-                  }}
+                  disabled={openingSettings()}
+                  aria-busy={openingSettings()}
+                  onClick={() => void openContactSettings(contact())}
                 >
                   <Settings size={18} />
-                  <span>Settings</span>
+                  <span>{openingSettings() ? "Opening…" : "Settings"}</span>
                 </button>
               </div>
             </section>

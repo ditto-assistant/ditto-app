@@ -1,4 +1,4 @@
-import { type Accessor, createSignal } from "solid-js"
+import { type Accessor, batch, createSignal } from "solid-js"
 import {
   showV2Chat,
   v2CardSurfaceView,
@@ -102,10 +102,12 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openNewChat = (agent?: PendingAgentThread): void => {
-    showV2Chat()
-    setActiveThreadId(null)
-    startNewAgentThread(agent ?? { agentId: "main", agentName: "Main Ditto" })
-    requestNewChat()
+    batch(() => {
+      showV2Chat()
+      setActiveThreadId(null)
+      startNewAgentThread(agent ?? { agentId: "main", agentName: "Main Ditto" })
+      requestNewChat()
+    })
   }
 
   const openChatDirectory = (): void => {

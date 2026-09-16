@@ -5038,25 +5038,25 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("groups"))
   const panel = page.locator(".settings-surface-scroll")
   await panel.waitFor({ state: "visible", timeout: 30_000 })
-  const draft = panel.getByPlaceholder("Ditto name (e.g. engineering)")
+  const draft = panel.getByPlaceholder("Space name (e.g. engineering)")
   const visibility = panel.getByRole("radio", { name: "Specific friends" })
   const subscriber = panel
-    .getByRole("list", { name: "Workspace subscribers" })
+    .getByRole("list", { name: "Space subscribers" })
     .locator("li")
     .first()
   const subscription = panel
-    .getByRole("list", { name: "Subscribed workspaces" })
+    .getByRole("list", { name: "Subscribed Spaces" })
     .locator("li")
     .first()
   const dedicated = panel
     .getByText("Research", { exact: true })
     .locator("xpath=ancestor::li[1]")
   const incoming = panel
-    .getByRole("list", { name: "Workspaces shared with you" })
+    .getByRole("list", { name: "Spaces shared with you" })
     .locator("li")
     .first()
   const appGraph = panel
-    .getByRole("list", { name: "App workspaces" })
+    .getByRole("list", { name: "App Spaces" })
     .locator("li")
     .first()
   await Promise.all([
@@ -5087,7 +5087,7 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
   await appGraph.evaluate((element) =>
     element.setAttribute("data-dittos-probe", "appGraph")
   )
-  await draft.fill("Unsaved Ditto name")
+  await draft.fill("Unsaved Space name")
   await draft.focus()
   await page.waitForFunction(
     () =>
@@ -5110,7 +5110,7 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
   const before = await panel.evaluate((element) => {
     const targets = {
       input: element.querySelector(
-        'input[placeholder="Ditto name (e.g. engineering)"]'
+        'input[placeholder="Space name (e.g. engineering)"]'
       )!,
       visibility: element.querySelector('[data-dittos-probe="visibility"]')!,
       subscriber: element.querySelector('[data-dittos-probe="subscriber"]')!,
@@ -5227,7 +5227,7 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
       Math.abs(pending.top - before.top) > 2 ||
       pending.count !== 7 ||
       !pending.focused ||
-      pending.draft !== "Unsaved Ditto name" ||
+      pending.draft !== "Unsaved Space name" ||
       pending.visibilityChecked !== "true" ||
       pending.probe?.removals.panel ||
       pending.probe?.removals.marked ||
@@ -5276,10 +5276,10 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
     window.__dittoSimulator!.selectDittosGraph("omniaura/ditto")
   )
   const groupPanel = page.locator(".settings-surface-scroll")
-  const slug = groupPanel.getByRole("textbox", { name: "Workspace slug" })
+  const slug = groupPanel.getByRole("textbox", { name: "Space address" })
   const groupVisibility = groupPanel.getByRole("radio", { name: "Restricted" })
   const groupSubscriber = groupPanel
-    .getByRole("list", { name: "Workspace subscribers" })
+    .getByRole("list", { name: "Space subscribers" })
     .locator("li")
     .first()
   await Promise.all([
@@ -5510,6 +5510,21 @@ async function runSettingsAgentsResetPreservesEditors(page: Page) {
   await search.fill("Founder")
   const visibleOption = page.getByRole("option", { name: "Founder Ops" })
   await visibleOption.waitFor()
+  // The picker owns an on-demand bounded search lane, not the disabled global
+  // Recents lane. Reset the exact query that rendered this filtered option.
+  await page.waitForFunction(() =>
+    window
+      .__dittoSimulator!.queryStates()
+      .some(
+        (state) =>
+          state.queryKey[0] === "sessions" &&
+          state.queryKey[3] === "search" &&
+          state.queryKey[4] === "founder" &&
+          state.observerCount > 0 &&
+          state.status === "success" &&
+          state.hasData
+      )
+  )
   await visibleOption.evaluate((element) =>
     element.setAttribute("data-agent-thread-option", "true")
   )
@@ -5526,7 +5541,25 @@ async function runSettingsAgentsResetPreservesEditors(page: Page) {
         600
       )
     }, source)
-    await page.waitForTimeout(100)
+    await page.waitForFunction(
+      (source) =>
+        window
+          .__dittoSimulator!.queryStates()
+          .some(
+            (state) =>
+              (source === "threads"
+                ? state.queryKey[0] === "agentThreads" &&
+                  state.queryKey.includes("sim-account-1")
+                : state.queryKey[0] === "sessions" &&
+                  state.queryKey[3] === "search" &&
+                  state.queryKey[4] === "founder") &&
+              state.observerCount > 0 &&
+              state.status === "pending" &&
+              state.fetchStatus === "fetching" &&
+              !state.hasData
+          ),
+      source
+    )
     const pending = await page.evaluate(() => ({
       sameInput:
         document.querySelector('[data-agent-thread-filter="true"]') !== null,
@@ -5550,18 +5583,23 @@ async function runSettingsAgentsResetPreservesEditors(page: Page) {
       throw new Error(
         `Agent thread picker lost visible filtered rows during ${source} reset: ${JSON.stringify(pending)}`
       )
-    const prefix = source === "threads" ? "agentThreads" : "sessions"
     await page.waitForFunction(
-      (prefix) =>
+      (source) =>
         window
           .__dittoSimulator!.queryStates()
           .some(
             (state) =>
-              state.queryKey[0] === prefix &&
+              (source === "threads"
+                ? state.queryKey[0] === "agentThreads" &&
+                  state.queryKey.includes("sim-account-1")
+                : state.queryKey[0] === "sessions" &&
+                  state.queryKey[3] === "search" &&
+                  state.queryKey[4] === "founder") &&
+              state.observerCount > 0 &&
               state.status === "success" &&
               state.hasData
           ),
-      prefix
+      source
     )
     pickerChecks.push(pending)
   }
@@ -5990,7 +6028,7 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
   })
   const confirmation = dialog.getByRole("textbox")
   await confirmation.fill("scroll audit draft")
-  const summary = dialog.getByText(/^\d+ workspaces.*apps.*API keys/)
+  const summary = dialog.getByText(/^\d+ Spaces.*apps.*API keys/)
   await summary.waitFor()
   await summary.evaluate((element) =>
     element.setAttribute("data-company-impact", "true")
@@ -6944,6 +6982,37 @@ async function main() {
   const mobilePage = await browser.newPage({
     viewport: { width: 390, height: 844 },
   })
+  // Metadata-by-id hydration is a cold-cache contract. Other agent scenarios
+  // load Ops chats and persist their metadata across navigation, so sharing
+  // their pages would correctly reuse cached rows instead of exercising it.
+  // Keep the actual by-id request assertion and give each deep-link test its
+  // own browser context (browser.newPage creates an isolated context).
+  const deepLinkDesktopPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
+  const deepLinkMobilePage = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  })
+  // Configuration edits intentionally rename fixtures and persist context;
+  // isolate them so sibling regression scenarios keep their original agents.
+  const agentSettingsDesktopPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
+  const agentSettingsMobilePage = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  })
+  // Empty-Main onboarding needs a genuinely cold account, not persisted
+  // conversation data from earlier established-account scenarios.
+  const newUserDesktopPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
+  const newUserMobilePage = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  })
+  for (const target of [newUserDesktopPage, newUserMobilePage])
+    await target.addInitScript(() =>
+      sessionStorage.setItem("ditto.simulator.scenario", "new-user")
+    )
   const narrowPhonePage = await browser.newPage({
     viewport: { width: 320, height: 568 },
   })
@@ -6981,6 +7050,12 @@ async function main() {
     accountPage,
     friendsPage,
     mobilePage,
+    deepLinkDesktopPage,
+    deepLinkMobilePage,
+    agentSettingsDesktopPage,
+    agentSettingsMobilePage,
+    newUserDesktopPage,
+    newUserMobilePage,
     narrowPhonePage,
     compactIOSPage,
     touchPortraitPage,
@@ -7037,14 +7112,36 @@ async function main() {
     //     field moved into ChatAppDialog (PhoneInput), reachable from Apps —
     //     so the port is a retarget, not a rewrite.
   }> = [
-    ...Object.entries(agentChatScenarios).flatMap(([name, scenario]) => [
-      { id: `v2-agent-chats-${name}-desktop`, run: () => scenario(page) },
-      {
-        id: `v2-agent-chats-${name}-mobile`,
-        page: mobilePage,
-        run: () => scenario(mobilePage),
-      },
-    ]),
+    ...Object.entries(agentChatScenarios).flatMap(([name, scenario]) => {
+      const desktopTarget =
+        name === "new-user-creation"
+          ? newUserDesktopPage
+          : name === "deep-link"
+            ? deepLinkDesktopPage
+            : name === "settings"
+              ? agentSettingsDesktopPage
+              : page
+      const mobileTarget =
+        name === "new-user-creation"
+          ? newUserMobilePage
+          : name === "deep-link"
+            ? deepLinkMobilePage
+            : name === "settings"
+              ? agentSettingsMobilePage
+              : mobilePage
+      return [
+        {
+          id: `v2-agent-chats-${name}-desktop`,
+          page: desktopTarget,
+          run: () => scenario(desktopTarget),
+        },
+        {
+          id: `v2-agent-chats-${name}-mobile`,
+          page: mobileTarget,
+          run: () => scenario(mobileTarget),
+        },
+      ]
+    }),
     {
       id: "settings-apps-google-toggle-keeps-panel-shell",
       run: () => runSettingsAppsGoogleToggleStability(page),
@@ -7333,6 +7430,12 @@ async function main() {
 
   await page.close().catch(() => undefined)
   await mobilePage.close().catch(() => undefined)
+  await deepLinkDesktopPage.close().catch(() => undefined)
+  await deepLinkMobilePage.close().catch(() => undefined)
+  await agentSettingsDesktopPage.close().catch(() => undefined)
+  await agentSettingsMobilePage.close().catch(() => undefined)
+  await newUserDesktopPage.close().catch(() => undefined)
+  await newUserMobilePage.close().catch(() => undefined)
   await narrowPhonePage.close().catch(() => undefined)
   await compactIOSPage.close().catch(() => undefined)
   await touchPortraitPage.close().catch(() => undefined)

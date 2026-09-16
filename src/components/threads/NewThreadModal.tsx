@@ -30,6 +30,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { useAuth } from "@/hooks/useAuth"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { Subject } from "@/types/common"
@@ -69,11 +70,16 @@ export function NewThreadModal() {
     setEditingSession,
     setActiveThreadId,
   } = useThreads()
+  const isEditingChat = () => {
+    const session = editingSession()
+    return !!session && !isMainThread(session)
+  }
   const topSubjectsResult = useTopSubjects()
   const search = useUnifiedMemorySearch()
   const { user } = useAuth()
+  const activeKgID = useActiveGraphKgID()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
-  const agentToolsQuery = useAgentTools()
+  const agentToolsQuery = useAgentTools(() => !isEditingChat())
   const requestMCPAccess = useRequestCompanyMCPConnectionAccess()
   const [requestingConnectionId, setRequestingConnectionId] = createSignal("")
 
@@ -92,6 +98,7 @@ export function NewThreadModal() {
   }
 
   const [title, setTitle] = createSignal("")
+  const [details, setDetails] = createSignal("")
   const [subjects, setSubjects] = createSignal<ThoughtTrainSeedItem[]>([])
   const [memories, setMemories] = createSignal<ThoughtTrainSeedItem[]>([])
   const [notes, setNotes] = createSignal<ThoughtTrainSeedItem[]>([])
@@ -99,6 +106,10 @@ export function NewThreadModal() {
   const [searchTerm, setSearchTerm] = createSignal("")
   const [noteText, setNoteText] = createSignal("")
   const [isLoadingItems, setIsLoadingItems] = createSignal(false)
+  const [contextError, setContextError] = createSignal(false)
+  let contextGeneration = 0
+  let editorScope: { uid?: string; kgID?: string } = {}
+  onCleanup(() => contextGeneration++)
   const [toolMode, setToolMode] = createSignal<AgentToolMode>("all")
   const [selectedTools, setSelectedTools] = createSignal<string[]>([])
   // Track the thought_train_id for editing (to add/remove items via v4 API)
@@ -109,9 +120,14 @@ export function NewThreadModal() {
   >(new Map())
 
   const isEditing = () => !!editingSession()
-  const isEditingChat = () => {
-    const session = editingSession()
-    return !!session && !isMainThread(session)
+  const hasSharedContext = () => {
+    const metadata = editingSession()?.metadata
+    return (
+      !!metadata?.thought_train_id &&
+      typeof metadata.thought_train_owner_uid === "string" &&
+      !!metadata.thought_train_owner_uid.trim() &&
+      metadata.thought_train_owner_uid !== user()?.uid
+    )
   }
   const allItems = () => [...subjects(), ...memories(), ...notes()]
   const hasSelected = () => subjects().length > 0 || memories().length > 0
@@ -125,7 +141,21 @@ export function NewThreadModal() {
     on(
       () => editingSession()?.id ?? null,
       () => {
+        contextGeneration++
         const session = editingSession()
+        editorScope = { uid: user()?.uid, kgID: activeKgID() }
+        setSubjects([])
+        setMemories([])
+        setNotes([])
+        setThoughtTrainId(null)
+        setOriginalItemIds(new Map())
+        setIsLoadingItems(false)
+        setContextError(false)
+        setDetails(
+          typeof session?.metadata?.description === "string"
+            ? session.metadata.description
+            : ""
+        )
         if (!session) {
           // Reset for new agent
           setTitle("")
@@ -149,7 +179,7 @@ export function NewThreadModal() {
         const ttId = session.metadata?.thought_train_id
         if (ttId) {
           setThoughtTrainId(ttId)
-          loadThoughtTrainItems(ttId)
+          if (!hasSharedContext()) void loadThoughtTrainItems(ttId)
         }
       }
     )
@@ -158,19 +188,27 @@ export function NewThreadModal() {
   const loadThoughtTrainItems = async (trainId: number) => {
     const uid = user()?.uid
     if (!uid) return
+    const generation = ++contextGeneration
+    const kgID = activeKgID()
+    const isCurrent = () =>
+      generation === contextGeneration &&
+      uid === user()?.uid &&
+      kgID === activeKgID()
     setIsLoadingItems(true)
+    setContextError(false)
     try {
       const res = await fetchWithDittoHeaders(
         `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`
       )
-      if (!res.ok) return
+      if (!res.ok) throw new Error("Agent context could not be loaded")
       const data = (await res.json()) as {
         thought_trains: ThoughtTrainFromAPI[]
       }
       const train = data.thought_trains?.find(
         (t: ThoughtTrainFromAPI) => t.id === trainId
       )
-      if (!train?.items) return
+      if (!train?.items) throw new Error("Agent context is unavailable")
+      if (!isCurrent()) return
 
       const newSubjects: ThoughtTrainSeedItem[] = []
       const newMemories: ThoughtTrainSeedItem[] = []
@@ -197,8 +235,9 @@ export function NewThreadModal() {
       setOriginalItemIds(idMap)
     } catch (e) {
       console.error("Failed to load thought train items:", e)
+      if (isCurrent()) setContextError(true)
     } finally {
-      setIsLoadingItems(false)
+      if (isCurrent()) setIsLoadingItems(false)
     }
   }
 
@@ -219,6 +258,7 @@ export function NewThreadModal() {
   }
 
   const handleSave = async () => {
+    if (isSaving() || isLoadingItems() || contextError()) return
     if (
       !isEditingChat() &&
       toolMode() === "custom" &&
@@ -229,6 +269,13 @@ export function NewThreadModal() {
     const editingChat = isEditingChat()
     setIsSaving(true)
     try {
+      if (
+        !editorScope.uid ||
+        editorScope.kgID === undefined ||
+        editorScope.uid !== user()?.uid ||
+        editorScope.kgID !== activeKgID()
+      )
+        throw new Error("Agent configuration scope changed")
       if (editingChat) {
         await updateThread(editingSession()!.id, {
           title: title() || undefined,
@@ -238,115 +285,97 @@ export function NewThreadModal() {
       } else if (editing) {
         const session = editingSession()!
         const uid = user()?.uid
+        const kgID = activeKgID()
+        const generation = contextGeneration
+        const assertCurrent = () => {
+          if (
+            !uid ||
+            uid !== user()?.uid ||
+            kgID !== activeKgID() ||
+            generation !== contextGeneration
+          )
+            throw new Error("Agent configuration scope changed")
+        }
+        assertCurrent()
+        const items = allItems()
+        let ttId = thoughtTrainId()
+        const trainURL = `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`
 
-        // The thought-train sync below is best-effort: if any of these
-        // intermediate writes fail, we still want the final updateThread —
-        // which carries the title and the tool allowlist — to run.
-        try {
-          let ttId = thoughtTrainId()
-
-          // If no thought train exists yet but user added items, create one
-          if (uid && !ttId && allItems().length > 0) {
-            const createRes = await fetchWithDittoHeaders(
-              `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`,
+        // Keep successful steps in local state so a retry does not duplicate
+        // the train or items. Never replace unavailable context with an empty
+        // train, or report a partial save as success.
+        if (!ttId && items.length > 0) {
+          const res = await fetchWithDittoHeaders(trainURL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: title() || session.title || "Agent" }),
+          })
+          if (!res.ok) throw new Error("Could not create agent context")
+          const train = (await res.json()) as { id: number }
+          assertCurrent()
+          ttId = train.id
+          setThoughtTrainId(ttId)
+        }
+        if (ttId && !hasSharedContext()) {
+          const currentRefs = new Set(items.map((item) => item.referenceId))
+          for (const [refId, itemId] of originalItemIds()) {
+            if (currentRefs.has(refId)) continue
+            assertCurrent()
+            const res = await fetchWithDittoHeaders(
+              `${trainURL}/${ttId}/items/${itemId}`,
+              { method: "DELETE" }
+            )
+            if (!res.ok) throw new Error("Could not remove agent context")
+            assertCurrent()
+            setOriginalItemIds((previous) => {
+              const next = new Map(previous)
+              next.delete(refId)
+              return next
+            })
+          }
+          for (const item of items) {
+            if (originalItemIds().has(item.referenceId)) continue
+            assertCurrent()
+            const res = await fetchWithDittoHeaders(
+              `${trainURL}/${ttId}/items`,
               {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
-                  name: title() || session.title || "Agent",
+                  item_type: item.type,
+                  reference_id: item.referenceId,
+                  label: item.label,
+                  content: item.content || undefined,
                 }),
               }
             )
-            if (createRes.ok) {
-              const trainData = (await createRes.json()) as { id: number }
-              ttId = trainData.id
-              // Update session metadata with the new thought_train_id
-              await updateThread(session.id, {
-                metadata: { thought_train_id: ttId },
-              })
-            }
-          }
-
-          if (uid && ttId) {
-            // Verify the thought train exists in this environment's DB.
-            // Session metadata may reference a thought train from a different
-            // environment (staging vs prod share the same S3 bucket).
-            const verifyRes = await fetchWithDittoHeaders(
-              `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`
+            if (!res.ok) throw new Error("Could not add agent context")
+            const saved = (await res.json()) as ThoughtTrainItemFromAPI
+            assertCurrent()
+            setOriginalItemIds((previous) =>
+              new Map(previous).set(item.referenceId, saved.id)
             )
-            let trainExists = false
-            if (verifyRes.ok) {
-              const data = (await verifyRes.json()) as {
-                thought_trains: { id: number }[]
-              }
-              trainExists = data.thought_trains?.some(
-                (t: { id: number }) => t.id === ttId
-              )
-            }
-
-            // Recreate thought train if it doesn't exist in this environment
-            if (!trainExists) {
-              const createRes = await fetchWithDittoHeaders(
-                `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains`,
-                {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    name: title() || session.title || "Agent",
-                  }),
-                }
-              )
-              if (createRes.ok) {
-                const trainData = (await createRes.json()) as { id: number }
-                ttId = trainData.id
-                await updateThread(session.id, {
-                  metadata: { thought_train_id: ttId },
-                })
-                // All items are new since we recreated the train
-                setOriginalItemIds(new Map())
-              }
-            }
-
-            // Remove items that were in original but not in current
-            const currentRefIds = new Set(allItems().map((i) => i.referenceId))
-            for (const [refId, itemId] of originalItemIds()) {
-              if (!currentRefIds.has(refId)) {
-                await fetchWithDittoHeaders(
-                  `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains/${ttId}/items/${itemId}`,
-                  { method: "DELETE" }
-                )
-              }
-            }
-            // Add items that are new (not in original)
-            for (const item of allItems()) {
-              if (!originalItemIds().has(item.referenceId)) {
-                await fetchWithDittoHeaders(
-                  `${getAPIBaseURL()}/api/v4/users/${uid}/thought-trains/${ttId}/items`,
-                  {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      item_type: item.type,
-                      reference_id: item.referenceId,
-                      label: item.label,
-                      content: item.content || undefined,
-                    }),
-                  }
-                )
-              }
-            }
           }
-        } catch (e) {
-          console.error("Failed to sync agent context:", e)
-          toast.error(t(msg("Some agent context could not be saved")))
         }
-
-        // Deliberately last: this write carries allowedTools (and the title),
-        // so the intermediate metadata updates above can't clobber it.
+        assertCurrent()
+        const detailsChanged =
+          details() !== (session.metadata?.description ?? "")
+        const contextChanged =
+          ttId !== (session.metadata?.thought_train_id ?? null)
         await updateThread(session.id, {
           title: title() || undefined,
           allowedTools: toolMode() === "all" ? [] : selectedTools(),
+          ...(detailsChanged || contextChanged
+            ? {
+                metadata: {
+                  ...session.metadata,
+                  description: details(),
+                  ...(ttId ? { thought_train_id: ttId } : {}),
+                },
+              }
+            : {}),
         })
+        assertCurrent()
 
         track("threads", {
           action: "update",
@@ -358,6 +387,7 @@ export function NewThreadModal() {
           title: title() || undefined,
           thoughtTrainItems: allItems().length > 0 ? allItems() : undefined,
           allowedTools: toolMode() === "all" ? [] : selectedTools(),
+          ...(details() ? { metadata: { description: details() } } : {}),
         })
         setActiveThreadId(newSession.id)
         track("threads", {
@@ -449,7 +479,10 @@ export function NewThreadModal() {
       initialSize={{ width: 620, height: isEditingChat() ? 240 : 740 }}
       fixedCentered={isWidescreen()}
     >
-      <div class="flex flex-col gap-5 p-4 h-full overflow-y-auto">
+      <fieldset
+        disabled={isSaving()}
+        class="flex min-w-0 flex-col gap-5 p-4 h-full overflow-y-auto"
+      >
         {/* Title */}
         <div class="space-y-1.5">
           <label for="thread-editor-name" class="text-sm font-medium">
@@ -470,6 +503,19 @@ export function NewThreadModal() {
         </div>
 
         <Show when={!isEditingChat()}>
+          <div class="space-y-1.5">
+            <label for="thread-editor-details" class="text-sm font-medium">
+              <T>Details</T>
+            </label>
+            <textarea
+              id="thread-editor-details"
+              value={details()}
+              onInput={(event) => setDetails(event.currentTarget.value)}
+              placeholder={t(msg("What is this agent for?"))}
+              rows={3}
+              class="w-full resize-y px-3 py-2 rounded-md border border-input bg-background text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+            />
+          </div>
           <AgentToolPicker
             catalog={
               !agentToolsQuery.isPending && agentToolsQuery.isSuccess
@@ -490,6 +536,33 @@ export function NewThreadModal() {
           />
         </Show>
 
+        <Show when={!isEditingChat() && hasSharedContext()}>
+          <p role="status" class="text-sm text-muted-foreground">
+            <T>
+              This agent uses context owned by another member. Its subjects,
+              memories, and notes are managed by that member. You can edit its
+              name, details, and tool access here.
+            </T>
+          </p>
+        </Show>
+
+        <Show when={!isEditingChat() && contextError()}>
+          <div role="alert" class="space-y-2 text-sm text-destructive">
+            <p>
+              <T>Agent context could not be loaded. Retry before saving.</T>
+            </p>
+            <Button
+              variant="outline"
+              onClick={() => {
+                const id = thoughtTrainId()
+                if (id) void loadThoughtTrainItems(id)
+              }}
+            >
+              <T>Retry loading context</T>
+            </Button>
+          </div>
+        </Show>
+
         {/* Loading state for edit mode */}
         <Show when={!isEditingChat() && isLoadingItems()}>
           <div class="flex items-center gap-2 text-xs text-muted-foreground py-2 px-1">
@@ -500,7 +573,14 @@ export function NewThreadModal() {
 
         {/* Add Context — always available so users can search to seed even
             when they have no top subjects yet. */}
-        <Show when={!isEditingChat() && !isLoadingItems()}>
+        <Show
+          when={
+            !isEditingChat() &&
+            !isLoadingItems() &&
+            !contextError() &&
+            !hasSharedContext()
+          }
+        >
           <div class="space-y-3">
             {/* Section header */}
             <div class="flex items-center gap-2">
@@ -811,7 +891,14 @@ export function NewThreadModal() {
         </Show>
 
         {/* Notes section */}
-        <Show when={!isEditingChat() && !isLoadingItems()}>
+        <Show
+          when={
+            !isEditingChat() &&
+            !isLoadingItems() &&
+            !contextError() &&
+            !hasSharedContext()
+          }
+        >
           <div class="space-y-2.5">
             <div class="flex items-center gap-2">
               <div class="h-px flex-1 bg-border" />
@@ -880,6 +967,8 @@ export function NewThreadModal() {
             onClick={handleSave}
             disabled={
               isSaving() ||
+              isLoadingItems() ||
+              contextError() ||
               (!isEditingChat() &&
                 toolMode() === "custom" &&
                 selectedTools().length === 0)
@@ -898,7 +987,7 @@ export function NewThreadModal() {
             )}
           </Button>
         </div>
-      </div>
+      </fieldset>
     </Modal>
   )
 }

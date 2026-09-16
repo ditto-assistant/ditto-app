@@ -4,6 +4,8 @@ import type { Session } from "@/api/sessions"
 import type { ContentV2, Memory } from "@/types/memory"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { isNewUserScenario } from "./simulatorScenario"
+import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
+import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 
 export const simulatorTimestamp = "2026-04-30T00:00:00.000Z"
 
@@ -314,8 +316,9 @@ export const simulatorSessions: Session[] = [
     status: "active",
     pinned: false,
     metadata: null,
-    agentId: "main",
-    threadKind: "normal",
+    // Legacy artifact ownership uses this same ID as its agent namespace.
+    agentId: "sim-history-long",
+    threadKind: "main",
     createdAt: "2026-04-29T18:00:00.000Z",
     updatedAt: "2026-04-30T01:00:00.000Z",
   },
@@ -679,7 +682,12 @@ export const simulatorSessions: Session[] = [
     title: "Research agent",
     status: "active",
     pinned: false,
-    metadata: null,
+    metadata: {
+      description: "Synthesize research with primary-source evidence.",
+      thought_train_id: 71001,
+      allowed_tools: ["search_memory"],
+      researchProtocol: "preserve-this-unrelated-metadata",
+    },
     agentId: "sim-chat-agent",
     threadKind: "main",
     createdAt: "2026-04-26T09:00:00.000Z",
@@ -1415,16 +1423,31 @@ export const createSimulatorSession = (params: {
 
 export const updateSimulatorSession = (
   sessionId: string,
-  params: Partial<Session>
+  params: Partial<Session> & { allowedTools?: string[] }
 ) => {
   const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
   if (idx === -1) return null
+  const { allowedTools, ...sessionParams } = params
   const updated = {
     ...simulatorSessions[idx]!,
-    ...params,
+    ...sessionParams,
     updatedAt: new Date().toISOString(),
   }
+  if (allowedTools !== undefined)
+    updated.metadata = { ...updated.metadata, allowed_tools: allowedTools }
   simulatorSessions[idx] = updated
+  if (typeof params.title === "string")
+    persistSimulatorSessionTitle(sessionId, params.title)
+  // Mirror chat_threads_sync_agent: only a main-thread title changes its
+  // first-class agent name. Child renames must never rename their owner.
+  if (updated.threadKind === "main" && params.title?.trim()) {
+    const agent = simulatorChatAgentRows.find(
+      (row) => row.mainThreadId === sessionId
+    )
+    if (agent) agent.name = params.title
+  }
+  if (params.metadata !== undefined || allowedTools !== undefined)
+    persistSimulatorSessionMetadata(updated)
   return updated
 }
 

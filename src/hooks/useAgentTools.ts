@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import type { Accessor } from "solid-js"
 import {
   AgentConnectionAccessRequestSchema,
   AgentToolsResponseSchema,
@@ -7,7 +8,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
-export function useAgentTools() {
+export function useAgentTools(enabled: Accessor<boolean> = () => true) {
   const graph = useActiveGraphState()
   return useDittoQuery({
     queryKey: () => ["agent-tools", graph().kgID],
@@ -16,7 +17,7 @@ export function useAgentTools() {
       return `/api/v2/users/${userId}/agent-tools${kg ? `?kg=${encodeURIComponent(kg)}` : ""}`
     },
     schema: AgentToolsResponseSchema,
-    enabled: () => graph().ready && graph().canWrite,
+    enabled: () => enabled() && graph().ready && graph().canWrite,
     staleTime: 30_000,
     refetchInterval: 15_000,
   })

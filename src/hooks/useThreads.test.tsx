@@ -1461,6 +1461,43 @@ describe("ThreadProvider", () => {
     expect(current?.pages[0]?.items[0]?.readToken).toBe("org-b-token")
   })
 
+  it("exposes already-cached directory identities without enabling Recents", async () => {
+    const directoryKey = ["sessions", "", "user-1", "agent-directory", ""]
+    const cached = {
+      pages: [
+        {
+          ...sidebarListResponse(),
+          agents: [
+            {
+              id: "research",
+              mainThreadId: "research-main",
+              name: "Research agent",
+            },
+          ],
+        },
+      ],
+      pageParams: [""],
+    }
+    queryClient.setQueryData(directoryKey, cached)
+    const threads = renderThreadProvider(() => true)
+    expect(
+      threads()
+        .sidebarAgents()
+        .map((agent) => agent.name)
+    ).toEqual(["Research agent"])
+    expect(threads().sessions()).toEqual([])
+    queryClient.setQueryData(directoryKey, {
+      ...cached,
+      pages: [{ ...sidebarListResponse(), agents: [] }],
+    })
+    await waitFor(() => expect(threads().sidebarAgents()).toEqual([]))
+    // The selected main chat metadata remains enabled; no list is fetched.
+    expect(threadMocks.fetchDittoAPIOrThrow).toHaveBeenCalledOnce()
+    const request = threadMocks.fetchDittoAPIOrThrow.mock
+      .calls[0][0] as () => string
+    expect(request()).toContain("/chat-sidebar/items/main")
+  })
+
   it("debounces search and does not restart exhausted search lanes", async () => {
     const seenUrls: string[] = []
     threadMocks.fetchDittoAPIOrThrow.mockImplementation(
@@ -1528,6 +1565,71 @@ describe("ThreadProvider", () => {
     expect(finalParams.get("agentCursor")).toBeNull()
     expect(finalParams.get("limit")).toBe("1")
     expect(finalParams.get("pinnedLimit")).toBe("10")
+  })
+
+  it("browses and searches a bounded picker lane only while explicitly open, retaining rows through reset", async () => {
+    const urls: string[] = []
+    threadMocks.fetchDittoAPIOrThrow.mockImplementation(async (factory) => {
+      urls.push(String((factory as () => string)()))
+      return sidebarListResponse([
+        { ...makeSession("founder-ops"), title: "FounderOps" },
+      ])
+    })
+    const [open, setOpen] = createSignal(false)
+    const [query, setQuery] = createSignal("")
+    let search!: ReturnType<typeof useThreadSearch>
+    const Harness = () => {
+      search = useThreadSearch(query, { enabled: open, includeEmpty: true })
+      return (
+        <span>
+          {search
+            .sessions()
+            .map((session) => session.title)
+            .join(",")}
+        </span>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Suspense fallback="Suspended">
+          <Harness />
+        </Suspense>
+      </QueryClientProvider>
+    ))
+    expect(urls).toHaveLength(0)
+    setOpen(true)
+    await screen.findByText("FounderOps")
+    const params = new URL(urls[0], "https://example.test").searchParams
+    expect(params.get("limit")).toBe("50")
+    expect(params.get("pinnedLimit")).toBe("10")
+    setQuery("Founder")
+    await waitFor(() =>
+      expect(urls.some((url) => url.includes("q=founder"))).toBe(true)
+    )
+    await screen.findByText("FounderOps")
+    let resolve!: (value: unknown) => void
+    threadMocks.fetchDittoAPIOrThrow.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done
+        })
+    )
+    const resetting = queryClient.resetQueries({
+      queryKey: ["sessions", "", "user-1", "search", "founder"],
+    })
+    await waitFor(() => expect(resolve).toBeTypeOf("function"))
+    expect(screen.getByText("FounderOps")).toBeInTheDocument()
+    expect(screen.queryByText("Suspended")).not.toBeInTheDocument()
+    resolve(sidebarListResponse())
+    await resetting
+    await waitFor(() =>
+      expect(screen.queryByText("FounderOps")).not.toBeInTheDocument()
+    )
+    setOpen(false)
+    const count = urls.length
+    setQuery("another")
+    await new Promise((resolve) => setTimeout(resolve, 280))
+    expect(urls).toHaveLength(count)
   })
 
   it("still pages standalone agent search results when thread lanes are exhausted", async () => {

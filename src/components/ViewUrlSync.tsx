@@ -30,6 +30,7 @@ export default function ViewUrlSync() {
   // the path has been hydrated into signals (guards against effect-order races
   // and a deep link being clobbered by the default surface on first paint).
   const [hydrated, setHydrated] = createSignal(false)
+  let reflectedPath: string | undefined
 
   // path -> signals
   createEffect(
@@ -37,6 +38,13 @@ export default function ViewUrlSync() {
       () => location.pathname,
       (pathname) => {
         setHydrated(true)
+
+        // A URL we just wrote reflects state that is already authoritative.
+        // Re-applying it would discard state not encoded in the URL, such as
+        // the chosen agent for an unsent chat (all such drafts share "/").
+        const isReflection = pathname === reflectedPath
+        reflectedPath = undefined
+        if (isReflection) return
 
         // Legacy `?openModal=…`/`?openTab=…` deep links are handled by
         // HomeScreen on mount; don't clobber them with the home surface
@@ -69,6 +77,7 @@ export default function ViewUrlSync() {
     })
     const desired = desiredPath + location.search
     if (desired !== location.pathname + location.search) {
+      reflectedPath = desiredPath
       navigate(desired, { replace: true })
     }
   })

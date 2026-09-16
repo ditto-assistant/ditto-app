@@ -2,7 +2,7 @@
 /**
  * Agent/chat browser regressions, also imported by the shell stability harness.
  * SIMULATOR_URL=http://127.0.0.1:3018 bun scripts/tests/simulator-agent-chats.ts
- * AGENT_CHAT_SCENARIOS=hierarchy,pagination,short-page,creation,reset,deep-link,error
+ * AGENT_CHAT_SCENARIOS=hierarchy,pagination,short-page,creation,reset,deep-link,error,lifecycle,new-user-creation,settings
  * AGENT_CHAT_VIEWPORTS=desktop,mobile
  */
 import { chromium, type Page } from "playwright"
@@ -200,6 +200,391 @@ export async function runAgentChatHierarchy(page: Page) {
   }
 }
 
+/** Each child owns a reachable menu; a menu must never rename its sibling. */
+export async function runAgentChatLifecycle(page: Page) {
+  await directory(page)
+  await root(page)
+    .getByRole("button", { name: "Open Research agent details", exact: true })
+    .click()
+  await waitForRows(page, 4)
+  const titlesById = () =>
+    rows(page).evaluateAll((elements) =>
+      Object.fromEntries(
+        elements
+          .map((element) => [
+            element.getAttribute("data-chat-thread-id")!,
+            element.querySelector("strong")!.textContent,
+          ])
+          .sort(([a], [b]) => a!.localeCompare(b!))
+      )
+    )
+  const before = await titlesById()
+  const childId = "sim-agent-research-t1"
+  assert(
+    before[childId] === "Literature pass 1",
+    "Research child fixture is missing"
+  )
+  const menus = []
+  for (const title of [
+    "Literature pass 1",
+    "Literature pass 2",
+    "Literature pass 3",
+  ]) {
+    const menu = root(page).getByRole("button", {
+      name: `Chat actions for ${title}`,
+      exact: true,
+    })
+    await menu.waitFor({ state: "visible" })
+    menus.push(
+      await menu.evaluate((element, title) => {
+        const box = element.getBoundingClientRect()
+        const hit = document.elementFromPoint(
+          box.x + box.width / 2,
+          box.y + box.height / 2
+        )
+        return {
+          title,
+          x: box.x,
+          y: box.y,
+          width: box.width,
+          height: box.height,
+          reachable: !!hit && (hit === element || element.contains(hit)),
+        }
+      }, title)
+    )
+  }
+  assert(
+    menus.every(
+      (menu) => menu.reachable && menu.width >= 44 && menu.height >= 44
+    ),
+    `Child menus must have unobstructed 44px targets: ${JSON.stringify(menus)}`
+  )
+  const ordered = [...menus].sort((a, b) => a.y - b.y)
+  assert(
+    ordered.every(
+      (menu, i) =>
+        i === 0 || menu.y >= ordered[i - 1]!.y + ordered[i - 1]!.height
+    ),
+    `Child menus overlap instead of occupying their own rows: ${JSON.stringify(menus)}`
+  )
+  await root(page)
+    .getByRole("button", {
+      name: "Chat actions for Literature pass 1",
+      exact: true,
+    })
+    .click()
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click()
+  await page.getByRole("heading", { name: "Edit chat", exact: true }).waitFor()
+  assert(
+    (await page
+      .getByRole("textbox", { name: "Agent name", exact: true })
+      .count()) === 0 &&
+      (await page
+        .getByPlaceholder("Search subjects or memories...")
+        .count()) === 0 &&
+      (await page
+        .getByPlaceholder("e.g. Focus on my work experience in SF...")
+        .count()) === 0,
+    "Child Rename exposed agent configuration instead of a title-only editor"
+  )
+  const input = page.getByRole("textbox", { name: "Chat name", exact: true })
+  assert(
+    (await input.inputValue()) === "Literature pass 1",
+    "The first child's menu opened a different chat or agent editor"
+  )
+  await input.fill("QA chat")
+  await page.getByRole("button", { name: "Save Changes", exact: true }).click()
+  await input.waitFor({ state: "detached" })
+  await page.evaluate(() => window.__dittoSimulator!.refetchChatSidebar())
+  await rows(page)
+    .filter({ has: page.locator("strong", { hasText: /^QA chat$/ }) })
+    .waitFor({ state: "visible" })
+  const expected = { ...before, [childId]: "QA chat" }
+  const renamed = await titlesById()
+  assert(
+    JSON.stringify(renamed) === JSON.stringify(expected),
+    `Rename changed the wrong chat/agent: ${JSON.stringify({ before, renamed })}`
+  )
+  // Force a server-backed refetch after a real reload; a cached optimistic
+  // title alone cannot satisfy the persistence assertion.
+  await page.reload({ waitUntil: "domcontentloaded" })
+  await page.waitForFunction(() => !!window.__dittoSimulator)
+  await directory(page)
+  await root(page)
+    .getByRole("button", { name: "Open Research agent details", exact: true })
+    .click()
+  await waitForRows(page, 4)
+  await page.evaluate(() => window.__dittoSimulator!.refetchChatSidebar())
+  const reloaded = await titlesById()
+  assert(
+    JSON.stringify(reloaded) === JSON.stringify(expected),
+    `The exact child rename did not persist: ${JSON.stringify({ expected, reloaded })}`
+  )
+  return { menus, renamedChildId: childId, renamed, survivesReload: true }
+}
+
+/** Configuration always belongs to the selected agent's canonical main chat. */
+export async function runAgentSettings(page: Page) {
+  const name = page.getByRole("textbox", { name: "Agent name", exact: true })
+  const details = page.getByRole("textbox", { name: "Details", exact: true })
+  const save = page.getByRole("button", { name: "Save Changes", exact: true })
+  const openSettings = async (agentName: string) => {
+    await directory(page)
+    await root(page)
+      .getByRole("button", { name: `Open ${agentName} details`, exact: true })
+      .click()
+    await root(page)
+      .getByRole("button", { name: "Settings", exact: true })
+      .click()
+    await page
+      .getByRole("heading", { name: "Edit Agent", exact: true })
+      .waitFor()
+    await name.waitFor({ state: "visible" })
+  }
+  const retryableSave = async () => {
+    await save.click()
+    await page.waitForFunction(() => {
+      const button = [...document.querySelectorAll("button")].find(
+        (element) => element.textContent?.trim() === "Save Changes"
+      )
+      return button && !button.disabled
+    })
+    assert(
+      await name.isVisible(),
+      "A failed configuration write closed the editor"
+    )
+  }
+  const proofs = []
+  for (const agent of [
+    {
+      label: "Research agent",
+      id: "sim-chat-agent",
+      main: "sim-agent-research-main",
+      child: "sim-agent-research-t2",
+      renamed: "QA research agent",
+      native: true,
+    },
+    {
+      label: "Coding agent",
+      id: "external:inference-sim-ep",
+      main: "external:inference-sim-ep",
+      child: "external:inference-sim-named",
+      renamed: "QA coding agent",
+      native: false,
+    },
+  ]) {
+    // Make a child the active transcript first: Settings must still edit main.
+    await directory(page)
+    await root(page)
+      .getByRole("button", { name: `Open ${agent.label} details`, exact: true })
+      .click()
+    const child = rows(page)
+      .filter({ has: page.locator(`strong`) })
+      .and(page.locator(`[data-chat-thread-id="${agent.child}"]`))
+    await child.click()
+    await page.waitForFunction(
+      (id) => window.__dittoSimulator!.activeChat().threadId === id,
+      agent.child
+    )
+    if (agent.native) {
+      await page.evaluate(() =>
+        window.__dittoSimulator!.setEndpointOverride("/thought-trains", {
+          method: "GET",
+          status: 503,
+          times: 1,
+          body: { error: "Context unavailable" },
+        })
+      )
+    }
+    await openSettings(agent.label)
+    assert(
+      (await name.inputValue()) !==
+        (agent.native ? "Literature pass 2" : "Fix the login redirect loop"),
+      "Settings opened the current child instead of the agent"
+    )
+    if (agent.native) {
+      const retry = page.getByRole("button", {
+        name: "Retry loading context",
+        exact: true,
+      })
+      await retry.waitFor({ state: "visible" })
+      assert(
+        await save.isDisabled(),
+        "Missing saved context allowed destructive overwrite"
+      )
+      await retry.click()
+      await page
+        .getByRole("button", {
+          name: "Remove subject Market research",
+          exact: true,
+        })
+        .waitFor()
+      assert(
+        (await details.inputValue()) ===
+          "Synthesize research with primary-source evidence.",
+        "Settings discarded saved Details"
+      )
+      await page
+        .getByRole("button", {
+          name: "Remove note Prefer primary sources",
+          exact: true,
+        })
+        .click()
+    }
+    await name.fill(agent.renamed)
+    const description = `${agent.renamed} configuration survives reload`
+    const note = `${agent.renamed} saved note`
+    await details.fill(description)
+    await page
+      .getByRole("button", { name: "Launch planning", exact: true })
+      .click()
+    await page
+      .getByPlaceholder("e.g. Focus on my work experience in SF...")
+      .fill(note)
+    await page.getByRole("button", { name: "Add", exact: true }).click()
+    if (agent.native) {
+      await page.evaluate(() =>
+        window.__dittoSimulator!.setEndpointOverride(
+          /\/thought-trains\/71001\/items$/,
+          {
+            method: "POST",
+            status: 503,
+            times: 1,
+            body: { error: "Item write unavailable" },
+          }
+        )
+      )
+      await retryableSave()
+      assert(
+        (await name.inputValue()) === agent.renamed &&
+          (await details.inputValue()) === description,
+        "Item failure lost configuration drafts"
+      )
+      // The next save successfully adds items, then fails its final session
+      // write. Retrying must not duplicate those successfully persisted IDs.
+      await page.evaluate(
+        (mainId) =>
+          window.__dittoSimulator!.setEndpointOverride(`/sessions/${mainId}`, {
+            method: "PATCH",
+            status: 503,
+            times: 1,
+            body: { error: "Configuration unavailable" },
+          }),
+        agent.main
+      )
+      await retryableSave()
+    }
+    await save.click()
+    await name.waitFor({ state: "detached" })
+    await page.evaluate(() => window.__dittoSimulator!.refetchChatSidebar())
+    await directory(page)
+    await root(page)
+      .getByRole("button", {
+        name: `Open ${agent.renamed} details`,
+        exact: true,
+      })
+      .waitFor({ state: "visible" })
+    const stored = await page.evaluate(({ main, child }) => {
+      const metadata = JSON.parse(
+        localStorage.getItem("ditto-simulator-session-metadata") ?? "{}"
+      )
+      const titles = JSON.parse(
+        localStorage.getItem("ditto-simulator-session-titles") ?? "{}"
+      )
+      const trains = JSON.parse(
+        localStorage.getItem("ditto-simulator-thought-trains") ?? "[]"
+      )
+      return {
+        main: metadata[main],
+        title: titles[main],
+        childMetadata: metadata[child],
+        childTitle: titles[child],
+        train: trains.find(
+          (train: { id: number }) =>
+            train.id === metadata[main]?.thought_train_id
+        ),
+      }
+    }, agent)
+    assert(
+      stored.title === agent.renamed && stored.main.description === description,
+      "Saved configuration targeted the wrong main chat"
+    )
+    assert(
+      stored.childMetadata === undefined && stored.childTitle === undefined,
+      "Agent Settings changed its active child"
+    )
+    assert(
+      stored.train?.items.length === (agent.native ? 3 : 2),
+      `Retry duplicated or lost context items: ${JSON.stringify(stored)}`
+    )
+    assert(
+      new Set(stored.train.items.map((item: { id: number }) => item.id))
+        .size === stored.train.items.length,
+      "Saved context item IDs are not distinct"
+    )
+    if (agent.native)
+      assert(
+        stored.main.researchProtocol === "preserve-this-unrelated-metadata" &&
+          stored.main.allowed_tools[0] === "search_memory",
+        "Settings erased unrelated metadata or the tool allowlist"
+      )
+    else
+      assert(
+        stored.main.inference?.endpointId === "sim-endpoint-2" &&
+          stored.main.source === "inference:endpoint-2",
+        "Settings erased connected-agent metadata"
+      )
+    await page.reload({ waitUntil: "domcontentloaded" })
+    await page.waitForFunction(() => !!window.__dittoSimulator)
+    await openSettings(agent.renamed)
+    assert(
+      (await name.inputValue()) === agent.renamed &&
+        (await details.inputValue()) === description,
+      "Name or Details did not survive a canonical read after reload"
+    )
+    await page
+      .getByRole("button", {
+        name: "Remove subject Launch planning",
+        exact: true,
+      })
+      .waitFor()
+    await page
+      .getByRole("button", { name: `Remove note ${note}`, exact: true })
+      .waitFor()
+    if (agent.native) {
+      await page
+        .getByRole("button", {
+          name: "Remove subject Market research",
+          exact: true,
+        })
+        .waitFor()
+      assert(
+        (await page
+          .getByRole("button", {
+            name: "Remove note Prefer primary sources",
+            exact: true,
+          })
+          .count()) === 0,
+        "Deleted context returned after reload"
+      )
+    }
+    await page.getByRole("button", { name: "Cancel", exact: true }).click()
+    await name.waitFor({ state: "detached" })
+    proofs.push({
+      agentId: agent.id,
+      mainId: agent.main,
+      activeChildUnchanged: agent.child,
+      persistedItems: stored.train.items.length,
+      survivesReload: true,
+    })
+  }
+  return {
+    agents: proofs,
+    loadFailureBlocked: true,
+    itemAndSessionRetryPreservedDrafts: true,
+  }
+}
+
 export async function runAgentChatPagination(page: Page) {
   await directory(page)
   const loadAgents = root(page).getByRole("button", {
@@ -318,6 +703,186 @@ export async function runAgentChatShortPage(page: Page) {
     noScrollRequired: true,
     secondPageReached: true,
   }
+}
+
+/** Empty personal Main onboarding must not consume an agent-targeted draft. */
+export async function runNewUserAgentChatCreation(page: Page) {
+  assert(
+    await page.evaluate(
+      () => sessionStorage.getItem("ditto.simulator.scenario") === "new-user"
+    ),
+    "This scenario requires an isolated, cold new-user context"
+  )
+  const openDirectory = async () => {
+    // Fresh mobile Main intentionally shows onboarding instead of the empty
+    // Chats home. Its sidebar remains the real entry point to other agents.
+    if (!(await root(page).isVisible())) {
+      const profile = page.getByRole("button", {
+        name: "Open profile menu",
+        exact: true,
+      })
+      if (await profile.isVisible()) await profile.click()
+      else {
+        // The onboarding transcript keeps its Back header, so use the app's
+        // supported edge swipe instead of changing or skipping onboarding.
+        const touch = await page.context().newCDPSession(page)
+        try {
+          await touch.send("Input.dispatchTouchEvent", {
+            type: "touchStart",
+            touchPoints: [{ x: 4, y: 200 }],
+          })
+          await touch.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: [{ x: 100, y: 200 }],
+          })
+          await touch.send("Input.dispatchTouchEvent", {
+            type: "touchMove",
+            touchPoints: [{ x: 220, y: 200 }],
+          })
+          await touch.send("Input.dispatchTouchEvent", {
+            type: "touchEnd",
+            touchPoints: [],
+          })
+        } finally {
+          await touch.detach()
+        }
+      }
+      await root(page).waitFor({ state: "visible" })
+    }
+    await directory(page)
+  }
+  const createdChats = []
+  for (const agent of [
+    {
+      name: "Research agent",
+      id: "sim-chat-agent",
+      main: "sim-agent-research-main",
+      count: 4,
+    },
+    {
+      name: "Planning agent",
+      id: "sim-chat-agent-planning",
+      main: "sim-agent-planning-main",
+      count: 1,
+    },
+  ]) {
+    // Explicitly activate empty personal Main first: the onboarding projection
+    // must remain enabled here, and must disappear only for the scoped draft.
+    const closeSidebar = page.getByRole("button", {
+      name: "Close sidebar",
+      exact: true,
+    })
+    if (await closeSidebar.isVisible()) {
+      await closeSidebar.click()
+      await page
+        .getByRole("dialog", { name: "Chats sidebar", exact: true })
+        .waitFor({ state: "detached" })
+    }
+    await page.evaluate(() => window.__dittoSimulator!.openMainThread())
+    await page
+      .getByRole("region", { name: "New account setup", exact: true })
+      .waitFor({ state: "visible" })
+    await openDirectory()
+    const toggle = root(page).getByRole("button", {
+      name: `${agent.name} chats`,
+      exact: true,
+    })
+    if ((await toggle.getAttribute("aria-expanded")) !== "true")
+      await toggle.click()
+    await root(page)
+      .getByRole("button", { name: `New chat in ${agent.name}`, exact: true })
+      .click()
+    const heading = page.getByRole("heading", {
+      name: `New chat in ${agent.name}`,
+      exact: true,
+    })
+    await heading.waitFor({ state: "visible" })
+    const composer = page.getByTestId("chat-composer-textarea")
+    const draft = `Keep these new-user ${agent.name} notes out of personal Main.`
+    await page.waitForFunction(
+      () =>
+        !window
+          .__dittoSimulator!.queryStates()
+          .some(
+            (query) =>
+              query.observerCount > 0 && query.fetchStatus === "fetching"
+          )
+    )
+    await page.waitForTimeout(400)
+    assert(
+      await heading.isVisible(),
+      "Empty Main onboarding consumed the agent-targeted new-chat surface"
+    )
+    await composer.fill(draft)
+    await page.waitForTimeout(250)
+    assert(await heading.isVisible(), "Typing changed the scoped chat target")
+    assert(
+      (await composer.inputValue()) === draft,
+      "Scoped draft disappeared while its target settled"
+    )
+    assert(
+      (await page
+        .getByRole("region", { name: "New account setup", exact: true })
+        .count()) === 0,
+      "Personal Main onboarding leaked into the scoped composer"
+    )
+    assert(
+      (await page.evaluate(() => window.__dittoSimulator!.activeChat()))
+        .threadId === null,
+      "Opening the scoped composer reused an existing main thread"
+    )
+    await page
+      .getByRole("button", { name: "Send message", exact: true })
+      .click()
+    await page.waitForFunction((agentId) => {
+      const active = window.__dittoSimulator!.activeChat()
+      return !!active.threadId && active.agentId === agentId
+    }, agent.id)
+    const created = await page.evaluate(() =>
+      window.__dittoSimulator!.activeChat()
+    )
+    assert(
+      created.threadId !== "main" && created.threadId !== agent.main,
+      "Send reused personal Main or the agent's existing main chat"
+    )
+    await openDirectory()
+    await root(page)
+      .getByRole("button", { name: `Open ${agent.name} details`, exact: true })
+      .click()
+    await waitForRows(page, agent.count + 1)
+    assert(
+      await rows(page).evaluateAll(
+        (elements, id) =>
+          elements.some(
+            (element) => element.getAttribute("data-chat-thread-id") === id
+          ),
+        created.threadId
+      ),
+      "Created chat is absent from its owning agent's lane"
+    )
+    if (await closeSidebar.isVisible()) {
+      await closeSidebar.click()
+      await page
+        .getByRole("dialog", { name: "Chats sidebar", exact: true })
+        .waitFor({ state: "detached" })
+    }
+    await page.evaluate(() => window.__dittoSimulator!.openMainThread())
+    await page
+      .getByRole("region", { name: "New account setup", exact: true })
+      .waitFor({ state: "visible" })
+    assert(
+      !(await page.locator(".messages-scroll-view").innerText()).includes(
+        draft
+      ),
+      "Scoped message was sent to personal Main"
+    )
+    createdChats.push({
+      ...created,
+      existingMainThreadId: agent.main,
+      pendingHeadingPreserved: true,
+    })
+  }
+  return { createdChats, emptyMainOnboardingPreserved: true }
 }
 
 export async function runAgentChatCreation(page: Page) {
@@ -567,6 +1132,9 @@ export const agentChatScenarios = {
   reset: runAgentChatReset,
   "deep-link": runAgentChatDeepLink,
   error: runAgentChatError,
+  lifecycle: runAgentChatLifecycle,
+  "new-user-creation": runNewUserAgentChatCreation,
+  settings: runAgentSettings,
 }
 
 if (import.meta.main) {
@@ -602,6 +1170,10 @@ if (import.meta.main) {
           issues.push(message.text())
       })
       try {
+        if (id === "new-user-creation")
+          await page.addInitScript(() =>
+            sessionStorage.setItem("ditto.simulator.scenario", "new-user")
+          )
         await page.addInitScript(
           (v) =>
             localStorage.setItem(
@@ -613,9 +1185,17 @@ if (import.meta.main) {
         await page.goto(process.env.SIMULATOR_URL ?? "http://127.0.0.1:3018/", {
           waitUntil: "domcontentloaded",
         })
-        await root(page)
-          .getByRole("button", { name: "Open Research agent details" })
-          .waitFor({ state: "visible", timeout: 30_000 })
+        if (id === "new-user-creation") {
+          await page.waitForFunction(
+            () =>
+              !!window.__dittoSimulator &&
+              !!document.querySelector("#main-content")
+          )
+        } else {
+          await root(page)
+            .getByRole("button", { name: "Open Research agent details" })
+            .waitFor({ state: "visible", timeout: 30_000 })
+        }
         const metrics = await scenario(page)
         assert(issues.length === 0, issues.join("; "))
         console.log(`PASS ${viewport}/${id} ${JSON.stringify(metrics)}`)

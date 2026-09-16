@@ -1,5 +1,7 @@
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
+import { restoreSimulatorSessionTitles } from "./simulatorSessionTitles"
+import { restoreSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 import {
   createSimulatorSession,
   type SimulatorChatAgentRow,
@@ -18,6 +20,7 @@ const STORAGE_KEY = "ditto-simulator-created-agents-and-chats"
 const createdAgents = new Set<string>()
 const createdThreads = new Set<string>()
 let hydrated = false
+let titlesHydrated = false
 
 // Persist only records created by the user; shipped fixtures remain deterministic.
 // This makes a real reload a useful creation check, rather than losing every
@@ -83,11 +86,27 @@ function createThread(
   return session
 }
 
+export function hydrateSimulatorChatEdits() {
+  hydrateCreatedChats()
+  if (!titlesHydrated) {
+    titlesHydrated = true
+    const restoredTitles = restoreSimulatorSessionTitles(simulatorSessions)
+    for (const row of simulatorChatAgentRows) {
+      if (!restoredTitles.includes(row.mainThreadId)) continue
+      const title = simulatorSessions.find(
+        (session) => session.id === row.mainThreadId
+      )?.title
+      if (title?.trim()) row.name = title
+    }
+    restoreSimulatorSessionMetadata(simulatorSessions)
+  }
+}
+
 export function handleMockChatAgents(
   path: string,
   options: { method?: string; body?: unknown } = {}
 ): MockChatSidebarResult | null {
-  hydrateCreatedChats()
+  hydrateSimulatorChatEdits()
   const url = new URL(path, "https://simulator.local")
   const match = url.pathname.match(
     /^\/api\/v5\/chat-agents(?:\/([^/]+)(?:\/(threads|connections|sessions))?)?$/

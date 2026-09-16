@@ -53,6 +53,20 @@ export type V2OnboardingActivationContext = {
   messageCount: number
 }
 
+export function isV2OnboardingPersonalMain(
+  activeThreadId: string | null,
+  activeKgID: string | undefined,
+  hasPendingAgentThread: boolean
+): boolean {
+  // A new agent chat has no thread ID until the first send. It must not be
+  // mistaken for empty Main and redirected away from its pending target.
+  return (
+    !hasPendingAgentThread &&
+    !activeThreadId &&
+    (!activeKgID || activeKgID === "main")
+  )
+}
+
 /**
  * Whether this load asked for the deck to be opened for review.
  *

@@ -16,6 +16,7 @@ import {
   useContext,
 } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
+import { hasErrorStatus } from "@/types/errors"
 import {
   chatSocketCapabilities,
   chatSocketConnected,
@@ -565,6 +566,14 @@ export function ThreadProvider(props: {
   }
 
   function collectAgentsFromCache(kgID: string, uid: string): ChatAgent[] {
+    // Reuse the bounded identity directory without waking any recent lane.
+    const directory = listLane(kgID, uid, [
+      "sessions",
+      kgID,
+      uid,
+      "agent-directory",
+      "",
+    ])
     const pinned = listLane(kgID, uid, pinnedSessionsKey(kgID, uid))
     const recent = listLane(kgID, uid, recentSessionsKey(kgID, uid))
     const unread = unreadLane(kgID, uid)
@@ -572,6 +581,7 @@ export function ThreadProvider(props: {
       selectedSessionKey(kgID, uid, selectedSessionId())
     )
     return dedupeAgents([
+      ...(directory?.pages.flatMap((page) => page.agents) ?? []),
       ...(pinned?.pages.flatMap((page) => page.agents) ?? []),
       ...(recent?.pages.flatMap((page) => page.agents) ?? []),
       ...(unread?.pages.flatMap((page) => page.agents) ?? []),
@@ -1008,7 +1018,14 @@ export function useThreads() {
   return ctx
 }
 
-export function useThreadSearch(query: Accessor<string>) {
+export function useThreadSearch(
+  query: Accessor<string>,
+  options: {
+    /** A picker may browse one bounded page without enabling global Recents. */
+    includeEmpty?: boolean
+    enabled?: Accessor<boolean>
+  } = {}
+) {
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
@@ -1034,17 +1051,18 @@ export function useThreadSearch(query: Accessor<string>) {
       user()?.uid ?? "",
       searchQuery().toLowerCase()
     ),
-    queryFn: async ({ pageParam = {} }) => {
-      const uid = user()?.uid
+    queryFn: async ({ pageParam = {}, queryKey }) => {
+      const uid = queryKey[2] as string
       if (!uid) throw new Error("Not authenticated")
-      const kgID = activeKgID()
+      const kgID = queryKey[1] as string
+      const q = queryKey[4] as string
       if (kgID === undefined) throw new Error("Workspace scope is not resolved")
       const cursors = pageParam as SidebarSearchPageParam
       return fetchDittoAPIOrThrow(
         () =>
           chatSidebarListUrl(uid, {
             kgID,
-            q: searchQuery(),
+            q,
             // A dropped cursor restarts a lane at page one, so shrink a
             // finished lane to one (deduped) row rather than re-download it.
             // The agent search page has no size parameter.
@@ -1076,24 +1094,67 @@ export function useThreadSearch(query: Accessor<string>) {
       } satisfies SidebarSearchPageParam
     },
     enabled:
-      !!user()?.uid && activeKgID() !== undefined && searchQuery().length > 0,
+      !!user()?.uid &&
+      activeKgID() !== undefined &&
+      (options.enabled?.() ?? true) &&
+      (options.includeEmpty || searchQuery().length > 0),
     staleTime: 60 * 1000,
     gcTime: 10 * 60 * 1000,
     retry: false,
   }))
 
-  const sessions = createMemo(() => {
+  const [revision, setRevision] = createSignal(0)
+  onCleanup(
+    queryClient.getQueryCache().subscribe((event) => {
+      if (
+        JSON.stringify(event.query.queryKey) ===
+        JSON.stringify(
+          searchSessionsKey(
+            activeKgID() ?? "",
+            user()?.uid ?? "",
+            searchQuery().toLowerCase()
+          )
+        )
+      )
+        setRevision((value) => value + 1)
+    })
+  )
+  let retained:
+    | { scope: string; data: InfiniteData<ChatSidebarList> }
+    | undefined
+  const visiblePages = createMemo(() => {
+    revision()
     const uid = user()?.uid
     const kgID = activeKgID()
     const q = searchQuery().toLowerCase()
-    void search.dataUpdatedAt
-    if (!uid || kgID === undefined || !q) return []
-    const cached = queryClient.getQueryData<InfiniteData<ChatSidebarList>>(
-      searchSessionsKey(kgID, uid, q)
+    const key = searchSessionsKey(kgID ?? "", uid ?? "", q)
+    const scope = JSON.stringify(key)
+    if (retained?.scope !== scope || !uid || kgID === undefined)
+      retained = undefined
+    if (!uid || kgID === undefined || (!q && !options.includeEmpty)) return []
+    if (
+      hasErrorStatus(search.error, 401) ||
+      hasErrorStatus(search.error, 403)
+    ) {
+      retained = undefined
+      return []
+    }
+    const cached = queryClient.getQueryData<InfiniteData<ChatSidebarList>>(key)
+    if (cached) retained = { scope, data: cached }
+    const status = queryClient.getQueryState(key)?.status
+    return (
+      (
+        cached ??
+        (status === "pending" || status === "error"
+          ? retained?.data
+          : undefined)
+      )?.pages ?? []
     )
+  })
+  const sessions = createMemo(() => {
     return dedupeSessions([
-      ...(cached?.pages.flatMap((page) => page.pinned.items) ?? []),
-      ...(cached?.pages.flatMap((page) => page.items) ?? []),
+      ...visiblePages().flatMap((page) => page.pinned.items),
+      ...visiblePages().flatMap((page) => page.items),
     ])
   })
 
@@ -1116,5 +1177,7 @@ export function useThreadSearch(query: Accessor<string>) {
     isFetching: () => search.isFetching,
     hasNextPage: () => !!search.hasNextPage,
     fetchNextPage: () => search.fetchNextPage(),
+    isError: () => search.isError,
+    refetch: () => search.refetch(),
   }
 }

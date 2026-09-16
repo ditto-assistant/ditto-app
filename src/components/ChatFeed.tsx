@@ -193,6 +193,7 @@ import {
   getV2OnboardingMemories,
   hasUnresolvedV2OnboardingCards,
   isV2OnboardingActive,
+  isV2OnboardingPersonalMain,
   shouldActivateV2Onboarding,
   v2OnboardingStateRevision,
 } from "@/components/v2/v2OnboardingState"
@@ -988,7 +989,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
   const hasContent = () => feedReadyLatch() || hasContentRaw()
   const isPersonalMainConversation = () =>
-    !activeThreadId() && (!activeKgID() || activeKgID() === "main")
+    isV2OnboardingPersonalMain(
+      activeThreadId(),
+      activeKgID(),
+      !!pendingAgentThread()
+    )
 
   // Existing Main history is authoritative. The frontend activates its local
   // onboarding projection only after that history has definitively loaded

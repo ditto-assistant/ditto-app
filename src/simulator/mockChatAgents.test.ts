@@ -5,6 +5,8 @@ import {
   ChatAgentThreadsResponseSchema,
 } from "@/api/chatAgents"
 import { ChatSidebarListSchema } from "@/api/chatSidebar"
+import { AgentToolsResponseSchema } from "@/api/agentTools"
+import { AgentArtifactListResultSchema } from "@/api/agentArtifacts"
 import { fetchDittoAPI } from "./mockFetchDittoAPI"
 import { simulatorChatAgentRows, simulatorSessions } from "./mockChatState"
 import { handleMockChatAgents } from "./mockChatAgents"
@@ -31,6 +33,63 @@ afterEach(() => {
 })
 
 describe("simulator agent and chat mutations", () => {
+  it("keeps Launch's legacy agent, main chat and artifact namespace consistent", async () => {
+    const directory = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${sidebar}?view=agents&agentLimit=50`)?.body
+    )
+    expect(
+      directory.agents.find((agent) => agent.id === "sim-history-long")
+    ).toMatchObject({
+      name: "Launch",
+      mainThreadId: "sim-history-long",
+      threadCount: 1,
+    })
+    const launch = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${sidebar}?agentId=sim-history-long`)?.body
+    )
+    expect(launch.items).toMatchObject([
+      {
+        id: "sim-history-long",
+        agentId: "sim-history-long",
+        threadKind: "main",
+        title: "Launch",
+      },
+    ])
+    const main = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${sidebar}?agentId=main`)?.body
+    )
+    expect(main.items.map((item) => item.id)).not.toContain("sim-history-long")
+    expect(
+      main.items.find((item) => item.id === "sim-images-gallery")
+    ).toMatchObject({ agentId: "main", threadKind: "normal" })
+    const artifacts = await fetchDittoAPI(
+      "/api/v5/agents/sim-history-long/artifacts",
+      AgentArtifactListResultSchema
+    )
+    if (!artifacts.ok) throw artifacts.err
+    expect(artifacts.ok.items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          title: "Launch Partner Checklist",
+          agentId: "sim-history-long",
+        }),
+      ])
+    )
+  })
+
+  it("serves the editor tool catalog without a real backend fallthrough", async () => {
+    const network = vi.fn(() => {
+      throw new Error("unexpected real backend request")
+    })
+    vi.stubGlobal("fetch", network)
+    const result = await fetchDittoAPI(
+      `/api/v2/users/${SIMULATOR_USER_ID}/agent-tools`,
+      AgentToolsResponseSchema
+    )
+    expect(result.ok?.tools[0]?.name).toBe("search_memory")
+    expect(network).not.toHaveBeenCalled()
+  })
+
   it("creates a named agent with a main chat, then a separate owned chat visible after refetch", async () => {
     const network = vi.fn(() => {
       throw new Error("unexpected real backend request")

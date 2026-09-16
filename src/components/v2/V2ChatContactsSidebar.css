@@ -652,8 +652,13 @@
   min-width: 0;
 }
 .v2-chat-conversation-row > .v2-thread-row-menu {
+  position: static;
+  width: 44px;
+  height: 44px;
   flex: 0 0 44px;
   min-height: 44px;
+  opacity: 1;
+  transform: none;
 }
 @media (max-width: 767px) {
   .v2-chat-contact-group__head {
