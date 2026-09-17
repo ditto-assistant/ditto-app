@@ -6,7 +6,7 @@ import solidGrab from "solid-grab/vite"
 import { solidTranslate } from "solid-translate/vite"
 import { VitePWA } from "vite-plugin-pwa"
 import solidPlugin from "vite-plugin-solid"
-import type { Plugin } from "vite"
+import { loadEnv, type Plugin } from "vite"
 import { defineConfig } from "vitest/config"
 
 import i18nConfig from "./solid-translate.config.json"
@@ -144,7 +144,10 @@ export default defineConfig(({ mode }) => ({
     // Dev-server-only devtools (both plugins are `apply: "serve"`): solid-pulse
     // mounts the agent bridge at /__pulse; solid-grab injects data-solid-source
     // attributes. The panel/adapters are mounted by src/devtools/initDevtools.ts.
-    solidPulse({ panel: false }),
+    ...(loadEnv(mode, process.cwd(), "VITE_PULSE_ENABLED")
+      .VITE_PULSE_ENABLED === "false"
+      ? []
+      : [solidPulse({ panel: false })]),
     solidGrab(),
     solidPlugin(),
     // Serve-only mode: virtual translation modules come from the committed

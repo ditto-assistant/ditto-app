@@ -120,17 +120,14 @@ export function V2SettingsSidebarContext(props: V2SettingsSidebarContextProps) {
     )
     return active?.section ?? "Account"
   })
-  const [expandedSections, setExpandedSections] = createStore<
-    Record<SettingsSection, boolean>
-  >({
-    Personalization: activeSection() === "Personalization",
-    Account: activeSection() === "Account",
-    Connections: activeSection() === "Connections",
-    Notifications: activeSection() === "Notifications",
-    "Privacy & Data": activeSection() === "Privacy & Data",
-    "Plans & Usage": activeSection() === "Plans & Usage",
-    Advanced: activeSection() === "Advanced",
-  })
+  const [expandedSections, setExpandedSections] = createStore(
+    Object.fromEntries(
+      SETTINGS_SECTION_ORDER.map((section) => [
+        section,
+        activeSection() === section,
+      ])
+    ) as Record<SettingsSection, boolean>
+  )
 
   const selectSettingsTab = (tab: SettingsSurfaceTab): void => {
     if (props.onSelectTab) props.onSelectTab(tab)

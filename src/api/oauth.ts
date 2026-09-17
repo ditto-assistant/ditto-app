@@ -25,6 +25,8 @@ export type OAuthAuthorizeRequest = {
   connection_name?: string
   /** Chat agent the connection writes into; mutually exclusive with new_agent_name. */
   agent_id?: string
+  /** Selected agents; must include agent_id, the sole destination for new activity. */
+  agent_ids?: string[]
   /** Create a new agent with this name and attach the connection to it. */
   new_agent_name?: string
   /** Implicit-session cooldown for tool activity, in seconds. */
@@ -37,6 +39,7 @@ export const OAuthGrantSchema = z.object({
   clientId: z.string().default(""),
   name: z.string().default(""),
   agentId: z.string().nullable().default(null),
+  agentIds: z.array(z.string()).default([]),
   scope: z.string().default(""),
   spendLimitTokens: z.number().optional(),
   spentTokens: z.number().optional(),
@@ -86,14 +89,25 @@ export const ConsentProfileSchema = z.object({
 export type ConsentProfile = z.infer<typeof ConsentProfileSchema>
 
 export async function getConsentProfile(
-  clientId: string
+  clientId: string,
+  apiBaseOverride?: string
 ): Promise<ConsentProfile | null> {
   const res = await fetchDittoAPI(
-    `/api/v5/consent-profile/${encodeURIComponent(clientId)}`,
+    consentAPIURL(
+      `/api/v5/consent-profile/${encodeURIComponent(clientId)}`,
+      apiBaseOverride
+    ),
     ConsentProfileSchema
   )
   if (res.err) return null
   return res.ok ?? null
+}
+
+/** Keep consent metadata, agent choices and authorization on the same backend. */
+export function consentAPIURL(path: string, apiBaseOverride?: string): string {
+  return apiBaseOverride
+    ? `${apiBaseOverride.replace(/\/+$/, "")}${path}`
+    : path
 }
 
 export function updateOAuthGrant(
@@ -120,9 +134,7 @@ export function createOAuthAuthorize(
   /** Override API base URL (e.g. https://staging-api.heyditto.ai for staging consent) */
   apiBaseOverride?: string
 ): Promise<Result<OAuthAuthorizeResponse>> {
-  const url = apiBaseOverride
-    ? `${apiBaseOverride.replace(/\/+$/, "")}/api/v2/oauth/authorize`
-    : "/api/v2/oauth/authorize"
+  const url = consentAPIURL("/api/v2/oauth/authorize", apiBaseOverride)
   return fetchDittoAPI(url, OAuthAuthorizeResponseSchema, {
     method: "POST",
     body: req,

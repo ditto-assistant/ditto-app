@@ -7,13 +7,17 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import type { JSX } from "solid-js"
+import { type JSX, Suspense } from "solid-js"
 import OAuthConsent from "./OAuthConsent"
 
-const withQuery = (ui: () => JSX.Element) => {
+const withQuery = (
+  ui: () => JSX.Element,
+  onClient?: (client: QueryClient) => void
+) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
+  onClient?.(queryClient)
   return () => (
     <QueryClientProvider client={queryClient}>{ui()}</QueryClientProvider>
   )
@@ -28,6 +32,7 @@ const mocks = vi.hoisted(() => ({
     rationale: Record<string, string>
     endpoints: never[]
   },
+  agentsFetch: vi.fn(),
   params: {
     client_id: "example-app",
     redirect_uri: "https://example.com/callback",
@@ -36,6 +41,8 @@ const mocks = vi.hoisted(() => ({
     code_challenge_method: "S256",
     response_type: "code",
     scope: "credits:spend",
+    nonce: "nonce-value",
+    _api_base: "",
   },
 }))
 vi.mock("@solidjs/router", () => ({
@@ -51,10 +58,174 @@ vi.mock("@/lib/authAccess", () => ({
 vi.mock("@/hooks/useChatAgents", () => ({
   useChatAgents: () => ({ isSuccess: true, data: { agents: [] } }),
 }))
-vi.mock("@/api/oauth", () => ({
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: (...args: unknown[]) => mocks.agentsFetch(...args),
+}))
+vi.mock("@/api/oauth", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/oauth")>()),
   createOAuthAuthorize: (...args: unknown[]) => mocks.authorize(...args),
   getConsentProfile: () => Promise.resolve(mocks.profile),
 }))
+
+const consentAgents = {
+  agents: [
+    { id: "main", name: "Main Agent", status: "active", kind: "main" },
+    { id: "research", name: "Research", status: "active", kind: "chat" },
+    { id: "writing", name: "Writing", status: "active", kind: "chat" },
+    { id: "archived", name: "Archived", status: "archived", kind: "chat" },
+  ],
+}
+
+describe("OAuth multi-agent consent UI", () => {
+  beforeEach(() => {
+    mocks.authorize.mockReset()
+    mocks.authorize.mockResolvedValue({
+      err: new Error("Stop before redirect"),
+    })
+    mocks.agentsFetch.mockReset()
+    mocks.agentsFetch.mockResolvedValue(consentAgents)
+    mocks.params.scope = "memory:read memory:write offline_access"
+    mocks.params._api_base = ""
+  })
+  afterEach(cleanup)
+
+  it("defaults to Main and submits selected agents with one explicit write destination", async () => {
+    render(withQuery(() => <OAuthConsent />))
+    const research = await screen.findByRole("checkbox", { name: "Research" })
+    expect(screen.getByRole("checkbox", { name: "Main Agent" })).toBeChecked()
+    expect(screen.queryByRole("checkbox", { name: "Archived" })).toBeNull()
+    fireEvent.click(research)
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Agent for new sessions" }),
+      {
+        target: { value: "research" },
+      }
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+    expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+      agent_id: "research",
+      agent_ids: ["main", "research"],
+      scope: mocks.params.scope,
+      nonce: "nonce-value",
+      state: "state",
+      code_challenge: "challenge",
+      code_challenge_method: "S256",
+      redirect_uri: "https://example.com/callback",
+    })
+  })
+
+  it("requires a selected writer and at least one agent without silently replacing a removed writer", async () => {
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Research" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Writing" }))
+    fireEvent.click(screen.getByRole("checkbox", { name: "Main Agent" }))
+    expect(
+      screen.getByRole("combobox", { name: "Agent for new sessions" })
+    ).toHaveValue("")
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    fireEvent.click(screen.getByRole("checkbox", { name: "Writing" }))
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+    fireEvent.click(screen.getByRole("checkbox", { name: "Research" }))
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    expect(mocks.authorize).not.toHaveBeenCalled()
+  })
+
+  it("keeps new-agent mode exclusive and preserves the existing selection when switching back", async () => {
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Research" }))
+    fireEvent.change(screen.getByRole("combobox", { name: "Connect to" }), {
+      target: { value: "new" },
+    })
+    expect(screen.queryByRole("checkbox", { name: "Research" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    fireEvent.input(screen.getByRole("textbox", { name: "New agent name" }), {
+      target: { value: "New helper" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+    expect(mocks.authorize.mock.calls[0][0]).toMatchObject({
+      new_agent_name: "New helper",
+    })
+    expect(mocks.authorize.mock.calls[0][0]).not.toHaveProperty("agent_ids")
+    expect(mocks.authorize.mock.calls[0][0].agent_id).toBeUndefined()
+    fireEvent.change(screen.getByRole("combobox", { name: "Connect to" }), {
+      target: { value: "existing" },
+    })
+    expect(screen.getByRole("checkbox", { name: "Research" })).toBeChecked()
+  })
+
+  it("keeps pending agent reads inside the form and loads from the consent backend", async () => {
+    let resolveAgents!: (value: typeof consentAgents) => void
+    mocks.agentsFetch.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveAgents = resolve
+        })
+    )
+    mocks.params._api_base = "https://staging-api.heyditto.ai/"
+    render(
+      withQuery(() => (
+        <Suspense fallback={<div>Outer loading</div>}>
+          <OAuthConsent />
+        </Suspense>
+      ))
+    )
+    expect(screen.queryByText("Outer loading")).toBeNull()
+    expect(screen.getByText("Loading agents…")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    await waitFor(() => expect(mocks.agentsFetch).toHaveBeenCalled())
+    expect(mocks.agentsFetch.mock.calls[0][0]).toBe(
+      "https://staging-api.heyditto.ai/api/v5/chat-agents?status=active"
+    )
+    resolveAgents(consentAgents)
+    await screen.findByRole("checkbox", { name: "Research" })
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    await waitFor(() => expect(mocks.authorize).toHaveBeenCalledOnce())
+    expect(mocks.authorize.mock.calls[0][1]).toBe(mocks.params._api_base)
+  })
+
+  it("allows retry after loading fails and freezes selections during authorization", async () => {
+    mocks.agentsFetch.mockRejectedValueOnce(new Error("Offline"))
+    render(withQuery(() => <OAuthConsent />))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Retry loading agents" })
+    )
+    const research = await screen.findByRole("checkbox", { name: "Research" })
+    mocks.authorize.mockImplementation(() => new Promise(() => {}))
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }))
+    expect(research).toBeDisabled()
+    expect(screen.getByRole("combobox", { name: "Connect to" })).toBeDisabled()
+  })
+
+  it("offers explicit recovery when a selected agent disappears after a refresh", async () => {
+    let client!: QueryClient
+    render(
+      withQuery(
+        () => <OAuthConsent />,
+        (value) => {
+          client = value
+        }
+      )
+    )
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Research" }))
+    fireEvent.change(
+      screen.getByRole("combobox", { name: "Agent for new sessions" }),
+      { target: { value: "research" } }
+    )
+    mocks.agentsFetch.mockResolvedValue({
+      agents: consentAgents.agents.filter((agent) => agent.id !== "research"),
+    })
+    await client.invalidateQueries({ queryKey: ["oauth-consent-agents"] })
+    const reset = await screen.findByRole("button", {
+      name: "Reset agent selection",
+    })
+    expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled()
+    fireEvent.click(reset)
+    expect(screen.getByRole("checkbox", { name: "Main Agent" })).toBeChecked()
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
+  })
+})
 
 describe("OAuth spending consent UI", () => {
   beforeEach(() => {
@@ -64,6 +235,7 @@ describe("OAuth spending consent UI", () => {
     })
     mocks.params.scope = "credits:spend"
     mocks.profile = null
+    mocks.params._api_base = ""
   })
   afterEach(cleanup)
   it("hides app permissions and spending consent for MCP connections", async () => {
