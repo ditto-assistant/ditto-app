@@ -433,7 +433,11 @@ type CapturedQueryOptions = () => {
   queryKey: unknown[]
   enabled?: boolean
 }
-let realChatQueueQuery: ((options: CapturedQueryOptions) => unknown) | undefined
+const realComposerQueries = new Map<string, () => unknown>()
+const realComposerHooks = new Map<string, () => unknown>()
+let realComposerQueryClient:
+  | import("@tanstack/solid-query").QueryClient
+  | undefined
 const capturedUseQueryOptions: CapturedQueryOptions[] = []
 function findStreamStatusQueryOptions() {
   for (const optionsFn of capturedUseQueryOptions) {
@@ -571,14 +575,15 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useConnectorMessages", () => ({
-  useConnectorConnections: () => ({
-    get data() {
-      return mockConnectorConnections[0]()
+  useConnectorConnections: () =>
+    realComposerQueries.get("connections")?.() ?? {
+      get data() {
+        return mockConnectorConnections[0]()
+      },
+      get isSuccess() {
+        return true
+      },
     },
-    get isSuccess() {
-      return true
-    },
-  }),
 }))
 
 vi.mock("@/hooks/useAIDataConsent", () => ({
@@ -588,50 +593,55 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
 }))
 
 vi.mock("@/hooks/useUser", () => ({
-  useUser: () => ({
-    get data() {
-      mockUserDataVersion[0]()
-      return mockUserData
+  useUser: () =>
+    realComposerHooks.get("user")?.() ?? {
+      get data() {
+        mockUserDataVersion[0]()
+        return mockUserData
+      },
+      get dataUpdatedAt() {
+        return mockUserDataUpdatedAt[0]()
+      },
+      isLoading: false,
+      isPending: false,
+      refetch: mockUserRefetch,
     },
-    get dataUpdatedAt() {
-      return mockUserDataUpdatedAt[0]()
-    },
-    isLoading: false,
-    isPending: false,
-    refetch: mockUserRefetch,
-  }),
+  useUserPreferences: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 
 vi.mock("@/hooks/useModelPreferences", () => ({
-  useModelPreferences: () => ({
-    preferences: mockModelPreferences,
-    updatePreferences: mockUpdateModelPreferences,
-    isLoading: mockModelPreferencesIsLoading,
-    isError: mockModelPreferencesIsError,
-    isPending: false,
-  }),
+  useModelPreferences: () =>
+    realComposerHooks.get("preferences")?.() ?? {
+      preferences: mockModelPreferences,
+      updatePreferences: mockUpdateModelPreferences,
+      isLoading: mockModelPreferencesIsLoading,
+      isError: mockModelPreferencesIsError,
+      isPending: false,
+    },
 }))
 
 vi.mock("@/hooks/useModelDetails", () => ({
-  useLLMModelDetails: () => ({
-    get data() {
-      if (mockModelDetailsSuspendsOnDataAccess) {
-        throw new Promise(() => {})
-      }
-      return mockModelDetailsData
+  useLLMModelDetails: () =>
+    realComposerQueries.get("model")?.() ?? {
+      get data() {
+        if (mockModelDetailsSuspendsOnDataAccess) {
+          throw new Promise(() => {})
+        }
+        return mockModelDetailsData
+      },
+      isLoading: mockModelDetailsIsLoading,
+      isError: mockModelDetailsIsError,
+      isPending: mockModelDetailsIsLoading,
     },
-    isLoading: mockModelDetailsIsLoading,
-    isError: mockModelDetailsIsError,
-    isPending: mockModelDetailsIsLoading,
-  }),
 }))
 
 vi.mock("@/hooks/useEnterKeyBehavior", () => ({
-  useEnterKeyBehavior: () => ({
-    enterKeyBehavior: () => mockUserData.preferences.enterKeyBehavior,
-    setEnterKeyBehavior: vi.fn(),
-    isPending: false,
-  }),
+  useEnterKeyBehavior: () =>
+    realComposerHooks.get("enterKeyBehavior")?.() ?? {
+      enterKeyBehavior: () => mockUserData.preferences.enterKeyBehavior,
+      setEnterKeyBehavior: vi.fn(),
+      isPending: false,
+    },
 }))
 
 vi.mock("@/hooks/useModal", () => ({
@@ -1003,6 +1013,7 @@ let mockMentionDataAbsent = false
 // useMutation by useFusionModels (via the composer's Fusion indicator).
 // Option thunks are captured so tests can evaluate reactive options (enabled).
 vi.mock("@tanstack/solid-query", () => ({
+  keepPreviousData: (previousData: unknown) => previousData,
   useInfiniteQuery: () => ({
     status: "success",
     isPending: false,
@@ -1010,12 +1021,13 @@ vi.mock("@tanstack/solid-query", () => ({
     data: { pages: [{ items: mockMentionFileItems }] },
     hasNextPage: false,
   }),
-  useQueryClient: () => mockQueryClient,
+  useQueryClient: () => realComposerQueryClient ?? mockQueryClient,
   useQuery: (options: CapturedQueryOptions) => {
     capturedUseQueryOptions.push(options)
     const key = options().queryKey
+    const realQuery = realComposerQueries.get(String(key[0]))
+    if (realQuery) return realQuery()
     if (Array.isArray(key) && key[0] === "chatQueue") {
-      if (realChatQueueQuery) return realChatQueueQuery(options)
       return {
         data: mockChatQueueState,
         isLoading: false,
@@ -1490,7 +1502,9 @@ beforeEach(() => {
   mockAppStateChangeListener = undefined
   socketEventListeners.clear()
   capturedUseQueryOptions.length = 0
-  realChatQueueQuery = undefined
+  realComposerQueries.clear()
+  realComposerHooks.clear()
+  realComposerQueryClient = undefined
   mockChatQueueState = undefined
   mockQueryClient.setQueryData.mockImplementation(
     (key: unknown, updater: unknown) => {
@@ -1677,29 +1691,145 @@ describe("SendMessage", () => {
   // Rendering & Initial State
   // --------------------------------------------------------------------------
   describe("rendering", () => {
-    it("keeps the focused composer attached through a cached queue refetch", async () => {
-      const { QueryClient, useQuery } = await vi.importActual<
-        typeof import("@tanstack/solid-query")
-      >("@tanstack/solid-query")
-      const client = new QueryClient({
-        defaultOptions: { queries: { retry: false, staleTime: Infinity } },
-      })
-      const key = ["chatQueue", "", "main"]
-      const queue = { agentID: "main", items: [] }
-      client.setQueryData(key, queue)
-      realChatQueueQuery = (options) =>
-        useQuery(
-          () => ({
-            queryKey: options().queryKey,
-            queryFn: async () => queue,
-          }),
-          () => client
+    it.each([
+      "chatQueue",
+      "connections",
+      "model",
+      "user",
+      "subscriptionTiers",
+      "fusion-models",
+      "stream-status",
+    ])(
+      "keeps the focused composer attached through a cached %s refetch",
+      async (source) => {
+        const { QueryClient, useQuery } = await vi.importActual<
+          typeof import("@tanstack/solid-query")
+        >("@tanstack/solid-query")
+        const client = new QueryClient({
+          defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+        })
+        realComposerQueryClient = client
+        const key = [source, "test-user-123"]
+        const values: Record<string, unknown> = {
+          chatQueue: { agentID: "main", items: [] },
+          connections: [],
+          model: mockModelDetailsData,
+          user: mockUserData,
+          subscriptionTiers: { tiers: [] },
+          "fusion-models": { models: [], enabled: false },
+          "stream-status": { isStreaming: false },
+        }
+        client.setQueryData(key, values[source])
+        realComposerQueries.set(source, () =>
+          useQuery(
+            () => ({
+              queryKey: key,
+              queryFn: async () => values[source],
+            }),
+            () => client
+          )
         )
-      // This is the actual ChatFeed/HomeScreen ownership seam: the component's
-      // eager query memos belong to the outer composer Suspense, not the inner
-      // chrome boundaries. Keep the real Solid Query resource in this test.
-      const view = render(() => (
-        <main>
+        if (source === "user") {
+          // useUser intentionally exposes cache data, not the Solid resource.
+          // Exercise that real protection, including both eager derived hooks.
+          const { useUser } =
+            await vi.importActual<typeof import("@/hooks/useUser")>(
+              "@/hooks/useUser"
+            )
+          const { useModelPreferences } = await vi.importActual<
+            typeof import("@/hooks/useModelPreferences")
+          >("@/hooks/useModelPreferences")
+          const { useEnterKeyBehavior } = await vi.importActual<
+            typeof import("@/hooks/useEnterKeyBehavior")
+          >("@/hooks/useEnterKeyBehavior")
+          realComposerHooks.set("user", useUser)
+          realComposerHooks.set("preferences", useModelPreferences)
+          realComposerHooks.set("enterKeyBehavior", useEnterKeyBehavior)
+        }
+        // This is the actual ChatFeed/HomeScreen ownership seam: the component's
+        // eager query memos belong to the outer composer Suspense, not the inner
+        // chrome boundaries. Keep the real Solid Query resource in this test.
+        const view = render(() => (
+          <main>
+            <Suspense fallback={<div data-testid="composer-fallback" />}>
+              <div>
+                <SendMessage
+                  onCameraOpen={vi.fn()}
+                  onImageCapture={vi.fn()}
+                  onTemporaryChatOpen={vi.fn()}
+                />
+              </div>
+            </Suspense>
+          </main>
+        ))
+        try {
+          await waitFor(() =>
+            expect(screen.getByTestId("chat-composer-textarea")).toBeVisible()
+          )
+          const textarea = screen.getByTestId("chat-composer-textarea")
+          textarea.focus()
+          const removals: Node[] = []
+          const observer = new MutationObserver((records) => {
+            for (const record of records) {
+              for (const node of record.removedNodes) {
+                if (node === textarea || node.contains(textarea)) {
+                  removals.push(node)
+                }
+              }
+            }
+          })
+          observer.observe(view.container, { childList: true, subtree: true })
+          try {
+            await client.refetchQueries({ queryKey: key, exact: true })
+            await client.resetQueries({ queryKey: key, exact: true })
+            await Promise.resolve()
+            expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
+            expect(removals).toHaveLength(0)
+            expect(document.activeElement).toBe(textarea)
+          } finally {
+            observer.disconnect()
+          }
+        } finally {
+          view.unmount()
+          client.clear()
+        }
+      }
+    )
+
+    it.each(["model", "fusion-models"])(
+      "adopts same-timestamp %s writes and key changes without detaching the composer",
+      async (source) => {
+        const { QueryClient, useQuery } = await vi.importActual<
+          typeof import("@tanstack/solid-query")
+        >("@tanstack/solid-query")
+        const client = new QueryClient({
+          defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+        })
+        const [scope, setScope] = createSignal("first")
+        const key = () => [source, scope()]
+        const snapshot = (number: number) =>
+          source === "model"
+            ? { ...mockModelDetailsData, displayName: `Model ${number}` }
+            : {
+                enabled: true,
+                models: Array.from({ length: number }, (_, i) => `model-${i}`),
+              }
+        const label = (number: number) =>
+          source === "model"
+            ? `Switch model: Model ${number}`
+            : `Fusion mode: ${number} models. Switch model`
+        client.setQueryData(key(), snapshot(1), { updatedAt: 42 })
+        client.setQueryData([source, "second"], snapshot(4), { updatedAt: 42 })
+        realComposerQueries.set(source, () =>
+          useQuery(
+            () => ({
+              queryKey: key(),
+              queryFn: async () => snapshot(1),
+            }),
+            () => client
+          )
+        )
+        const view = render(() => (
           <Suspense fallback={<div data-testid="composer-fallback" />}>
             <div>
               <SendMessage
@@ -1709,39 +1839,49 @@ describe("SendMessage", () => {
               />
             </div>
           </Suspense>
-        </main>
-      ))
-      try {
-        await waitFor(() =>
-          expect(screen.getByTestId("chat-composer-textarea")).toBeVisible()
-        )
-        const textarea = screen.getByTestId("chat-composer-textarea")
-        textarea.focus()
-        const removals: Node[] = []
-        const observer = new MutationObserver((records) => {
-          for (const record of records) {
-            for (const node of record.removedNodes) {
-              if (node === textarea || node.contains(textarea)) {
-                removals.push(node)
+        ))
+        let observer: MutationObserver | undefined
+        try {
+          await waitFor(() =>
+            expect(screen.getByLabelText(label(1))).toBeVisible()
+          )
+          const textarea = screen.getByTestId("chat-composer-textarea")
+          textarea.focus()
+          const removals: Node[] = []
+          observer = new MutationObserver((records) => {
+            for (const record of records) {
+              for (const node of record.removedNodes) {
+                if (node === textarea || node.contains(textarea))
+                  removals.push(node)
               }
             }
+          })
+          observer.observe(view.container, { childList: true, subtree: true })
+          // Both successful writes keep the exact same updatedAt. A timestamp-
+          // only dependency would miss the second payload entirely.
+          for (const number of [2, 3]) {
+            client.setQueryData(key(), snapshot(number), { updatedAt: 42 })
+            await waitFor(() =>
+              expect(screen.getByLabelText(label(number))).toBeVisible()
+            )
           }
-        })
-        observer.observe(view.container, { childList: true, subtree: true })
-        try {
-          await client.refetchQueries({ queryKey: key, exact: true })
+          setScope("second")
+          await waitFor(() =>
+            expect(screen.getByLabelText(label(4))).toBeVisible()
+          )
+          client.setQueryData([source, "first"], snapshot(1), { updatedAt: 42 })
           await Promise.resolve()
+          expect(screen.getByLabelText(label(4))).toBeVisible()
           expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
           expect(removals).toHaveLength(0)
           expect(document.activeElement).toBe(textarea)
         } finally {
-          observer.disconnect()
+          observer?.disconnect()
+          view.unmount()
+          client.clear()
         }
-      } finally {
-        view.unmount()
-        client.clear()
       }
-    })
+    )
 
     it("renders the textarea with correct placeholder", () => {
       renderSendMessage()

@@ -240,6 +240,7 @@ import {
 import { getModelIcon } from "@/lib/vendor-utils"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import { createQueryProjection } from "@/lib/createQueryProjection"
 import {
   type MentionOption,
   RepoMentionPopover,
@@ -650,7 +651,7 @@ export default function SendMessage(props: SendMessageProps) {
     readMemoryRecallPreference()
   )
   const connections = useConnectorConnections()
-  const chatApps = createMemo(() => {
+  const chatApps = createQueryProjection(() => {
     const seen = new Set<string>()
     return (connections.data ?? [])
       .filter(
@@ -919,7 +920,7 @@ export default function SendMessage(props: SendMessageProps) {
     () => currentModelName() as Model | undefined
   )
   const isCurrentModelLoading = createMemo(() => currentModelQuery.isPending)
-  const currentModelDetails = createMemo(() => {
+  const currentModelDetails = createQueryProjection(() => {
     if (currentModelQuery.isPending || currentModelQuery.isError)
       return undefined
     return currentModelQuery.data
@@ -1319,7 +1320,7 @@ export default function SendMessage(props: SendMessageProps) {
   }))
   // Highest available paid tier. Defaults to Infinity while loading/unknown so
   // the upgrade CTA shows by default rather than being hidden prematurely.
-  const maxPlanTier = createMemo(() => {
+  const maxPlanTier = createQueryProjection(() => {
     // `enabled: showSalesPitch()` keeps this query in status:"pending" /
     // fetchStatus:"idle" whenever the sales pitch is hidden (isLoading is FALSE
     // but .data is undefined). This memo is eager, so it runs during the
