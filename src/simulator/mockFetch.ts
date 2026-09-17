@@ -5,6 +5,11 @@
 
 import { handleMockChatSidebar } from "./mockChatSidebar"
 import {
+  handleMockAgentSettings,
+  isMockAgentSettingsPath,
+} from "./mockAgentSettings"
+import { matchSimulatorOverride } from "./simulatorOverrides"
+import {
   SIMULATOR_EMAIL,
   SIMULATOR_TOKEN,
   SIMULATOR_USER_ID,
@@ -209,6 +214,17 @@ export async function fetchWithDittoHeadersForUser(
   const parsedURL = new URL(url)
   const path = parsedURL.pathname + parsedURL.search
   const method = options.method ?? "GET"
+  if (isMockAgentSettingsPath(path)) {
+    const override = matchSimulatorOverride(path, method)
+    if (override) {
+      if (override.delayMs)
+        await new Promise((resolve) => setTimeout(resolve, override.delayMs))
+      return simulatorRawResponse(override.body, { status: override.status })
+    }
+    const settings = handleMockAgentSettings(path, options)
+    if (settings)
+      return simulatorRawResponse(settings.body, { status: settings.status })
+  }
   const sidebar = handleMockChatSidebar(path, options)
   if (sidebar) {
     return simulatorRawResponse(sidebar.body, { status: sidebar.status })
@@ -291,13 +307,6 @@ export async function fetchWithDittoHeadersForUser(
       details: {},
       externalMemories: [],
     })
-  }
-
-  if (/^\/api\/v4\/users\/[^/]+\/thought-trains/.test(path)) {
-    return simulatorRawResponse(
-      method === "POST" ? { id: Date.now() } : { thought_trains: [] },
-      { status: method === "POST" ? 201 : 200 }
-    )
   }
 
   if (/^\/api\/v2\/users\/[^/]+\/profile\/avatar$/.test(path)) {

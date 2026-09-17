@@ -1,3 +1,4 @@
+import { ariaHideOutside } from "@kobalte/core/primitives/create-hide-outside"
 import { isInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 
 const FOCUSABLE_SELECTOR = [
@@ -11,12 +12,12 @@ const FOCUSABLE_SELECTOR = [
 ].join(",")
 
 const APP_ROOT_LOCK_ATTR = "data-modal-root-lock-count"
-const PREV_ARIA_HIDDEN_ATTR = "data-modal-prev-aria-hidden"
 const PREV_INERT_ATTR = "data-modal-prev-inert"
 
 let backgroundObserver: MutationObserver | null = null
 let pendingFocusRestoreTimer: number | null = null
 let pendingFocusRestoreToken = 0
+const isolatedBackgroundRoots = new Map<HTMLElement, () => void>()
 
 // Scroll positions of nested scrollable elements inside background roots.
 // Browsers reset scrollTop on scrollable children when an ancestor becomes
@@ -96,30 +97,22 @@ function restoreScrollPositions() {
   restore()
 }
 
+function isolateBackgroundRoot(element: HTMLElement) {
+  if (isolatedBackgroundRoots.has(element)) return
+  captureScrollPositions(element)
+  element.setAttribute(PREV_INERT_ATTR, element.inert ? "true" : "false")
+  // Share ARIA ownership with Kobalte dialogs/menus. A direct aria-hidden
+  // write makes Kobalte skip owning this root and hide its descendants instead;
+  // parking/reinserting those descendants can leak its nested refcounts.
+  // Scope to this root so late interactive overlay portals stay excluded.
+  isolatedBackgroundRoots.set(element, ariaHideOutside([], element))
+  element.inert = true
+}
+
 function applyBackgroundIsolation() {
   scrollSnapshot = []
-
   for (const element of getBackgroundElements()) {
-    captureScrollPositions(element as HTMLElement)
-
-    const inertElement = element as HTMLElement & { inert?: boolean }
-
-    if (!element.hasAttribute(PREV_ARIA_HIDDEN_ATTR)) {
-      element.setAttribute(
-        PREV_ARIA_HIDDEN_ATTR,
-        element.getAttribute("aria-hidden") ?? "__unset__"
-      )
-    }
-
-    if (!element.hasAttribute(PREV_INERT_ATTR)) {
-      element.setAttribute(
-        PREV_INERT_ATTR,
-        inertElement.inert ? "true" : "false"
-      )
-    }
-
-    element.setAttribute("aria-hidden", "true")
-    inertElement.inert = true
+    isolateBackgroundRoot(element as HTMLElement)
   }
 }
 
@@ -295,6 +288,8 @@ export function activateModalFocusTrap({
   })
 
   const handleKeyDown = (event: KeyboardEvent) => {
+    // A portaled child menu owns the Escape/Tab event it already handled.
+    if (event.defaultPrevented) return
     if (isKeyboardEventOwnedByStackedModal(event, modalElement)) return
     if (!isTopmostModalElement(modalElement)) return
 
@@ -371,21 +366,7 @@ export function lockAppRootForModal() {
           if (isModalPortalContainer(node)) continue
           if (isInteractiveOverlayRoot(node)) continue
           if (node.tagName === "SCRIPT") continue
-          const inertNode = node as HTMLElement & { inert?: boolean }
-          if (!node.hasAttribute(PREV_ARIA_HIDDEN_ATTR)) {
-            node.setAttribute(
-              PREV_ARIA_HIDDEN_ATTR,
-              node.getAttribute("aria-hidden") ?? "__unset__"
-            )
-          }
-          if (!node.hasAttribute(PREV_INERT_ATTR)) {
-            node.setAttribute(
-              PREV_INERT_ATTR,
-              inertNode.inert ? "true" : "false"
-            )
-          }
-          node.setAttribute("aria-hidden", "true")
-          inertNode.inert = true
+          isolateBackgroundRoot(node)
         }
       }
     })
@@ -406,21 +387,13 @@ export function lockAppRootForModal() {
       backgroundObserver?.disconnect()
       backgroundObserver = null
 
-      for (const element of getBackgroundElements()) {
-        const inertElement = element as HTMLElement & { inert?: boolean }
-        const previousAriaHidden = element.getAttribute(PREV_ARIA_HIDDEN_ATTR)
+      for (const [element, releaseAriaIsolation] of isolatedBackgroundRoots) {
         const previousInert = element.getAttribute(PREV_INERT_ATTR)
-
-        if (previousAriaHidden === "__unset__") {
-          element.removeAttribute("aria-hidden")
-        } else if (previousAriaHidden !== null) {
-          element.setAttribute("aria-hidden", previousAriaHidden)
-        }
-
-        inertElement.inert = previousInert === "true"
-        element.removeAttribute(PREV_ARIA_HIDDEN_ATTR)
+        releaseAriaIsolation()
+        element.inert = previousInert === "true"
         element.removeAttribute(PREV_INERT_ATTR)
       }
+      isolatedBackgroundRoots.clear()
 
       restoreScrollPositions()
 

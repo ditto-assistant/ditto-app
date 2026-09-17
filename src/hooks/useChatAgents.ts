@@ -260,13 +260,14 @@ export function useUpdateChatAgent() {
 export function useCreateChatAgentThread() {
   const t = useT()
   const queryClient = useQueryClient()
+  const kgID = useActiveGraphKgID()
   return useMutation(() => ({
     mutationFn: async (vars: {
       agentId: string
       input?: CreateAgentThreadInput
     }) =>
       unwrap(
-        await createChatAgentThread(vars.agentId, vars.input),
+        await createChatAgentThread(vars.agentId, vars.input, kgID()),
         "Failed to create thread"
       ),
     onSuccess: (_thread, vars) => {

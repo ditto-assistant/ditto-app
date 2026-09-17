@@ -4,36 +4,30 @@ import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, useT } from "@/i18n"
 import {
-  shouldShowV2Dock,
-  V2_DOCK_DESTINATIONS,
   V2_PRIMARY_DESTINATIONS,
-  V2_TEMPORARY_DESTINATION,
   v2DestinationForSurface,
   type V2PrimaryDestination,
 } from "@/lib/v2Shell"
 
-export default function V2MobileNavigation() {
+/** Mobile primary destinations live in the drawer, never below the composer. */
+export default function V2MobileNavigation(props: { onNavigate?: () => void }) {
   const t = useT()
   return (
-    <Show when={shouldShowV2Dock(mainSurface())}>
-      {/* Distinct from the sidebar's "Primary navigation": two landmarks whose
-          names differ only by a word are the same problem as two identical
-          ones when you are moving by landmark. */}
-      <nav class="v2-tab-bar" aria-label={t(msg("Primary tabs"))}>
-        <div class="v2-dock-cluster">
-          <For each={V2_DOCK_DESTINATIONS}>
-            {(destination) => (
-              <V2DestinationButton destination={destination.id} compact />
-            )}
-          </For>
-        </div>
-        <V2DestinationButton
-          destination={V2_TEMPORARY_DESTINATION.id}
-          compact
-          detached
-        />
-      </nav>
-    </Show>
+    <nav
+      class="v2-mobile-primary-navigation"
+      aria-label={t(msg("Primary navigation"))}
+    >
+      <For each={V2_PRIMARY_DESTINATIONS.filter((item) => item.id !== "chats")}>
+        {(destination) => (
+          <V2DestinationButton
+            destination={destination.id}
+            compact
+            onNavigate={props.onNavigate}
+            suppressSelection={mainSurface() === "settings"}
+          />
+        )}
+      </For>
+    </nav>
   )
 }
 

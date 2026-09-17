@@ -481,7 +481,16 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   createEffect(() => {
     const el = scrollContainerRef
     if (!el) return
-    const observer = new ResizeObserver(() => checkOverflow())
+    let resizeFrame: number | undefined
+    const observer = new ResizeObserver(() => {
+      // Measure/update outside ResizeObserver delivery: hidden-to-visible
+      // startup layout can otherwise feed back into WebKit's resize loop.
+      if (resizeFrame !== undefined) return
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = undefined
+        checkOverflow()
+      })
+    })
     let mutationDebounceTimer: ReturnType<typeof setTimeout> | null = null
     const mutationObserver = new MutationObserver(() => {
       if (mutationDebounceTimer) clearTimeout(mutationDebounceTimer)
@@ -501,6 +510,7 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     })
     onCleanup(() => {
       if (mutationDebounceTimer) clearTimeout(mutationDebounceTimer)
+      if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
       observer.disconnect()
       mutationObserver.disconnect()
     })

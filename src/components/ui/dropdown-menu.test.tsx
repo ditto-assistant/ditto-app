@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
@@ -30,6 +30,7 @@ describe("DropdownMenu within an open modal", () => {
   })
 
   afterEach(() => {
+    cleanup()
     vi.runOnlyPendingTimers()
     vi.useRealTimers()
     document.body.innerHTML = ""
@@ -76,4 +77,38 @@ describe("DropdownMenu within an open modal", () => {
 
     release()
   })
+
+  it.each(["content", "trigger"])(
+    "does not steal focus from another menu's %s during delayed close",
+    (destination) => {
+      render(() => (
+        <>
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger>Old menu</DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem>Old item</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <div role="menu" data-expanded="" aria-label="Next menu">
+            <button>Next item</button>
+          </div>
+          <button aria-haspopup="true" aria-expanded="true">
+            Next trigger
+          </button>
+        </>
+      ))
+      const trigger = screen.getByRole("button", { name: "Old menu" })
+      fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+      fireEvent.pointerUp(trigger, { button: 0, pointerType: "mouse" })
+      fireEvent.click(trigger)
+      vi.runAllTimers()
+      fireEvent.keyDown(screen.getByText("Old item"), { key: "Escape" })
+      const next = screen.getByRole("button", {
+        name: destination === "content" ? "Next item" : "Next trigger",
+      })
+      next.focus()
+      vi.runAllTimers()
+      expect(next).toHaveFocus()
+    }
+  )
 })

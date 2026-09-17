@@ -1,14 +1,18 @@
-import { type InfiniteData, useInfiniteQuery } from "@tanstack/solid-query"
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useQueryClient,
+} from "@tanstack/solid-query"
 import {
   type Accessor,
   createEffect,
   createMemo,
   createSignal,
   onCleanup,
-  untrack,
 } from "solid-js"
 
 import {
+  type ChatSidebarList,
   ChatSidebarListSchema,
   chatSidebarListUrl,
   dedupeSessions,
@@ -35,6 +39,7 @@ import { useAuth } from "@/hooks/useAuth"
  * are separated per endpoint rather than lumped under one provider row.
  */
 export const APP_SCOPED_PAGE_SIZE = 30
+type ScopedCursor = { recent: string | null; pinned: string | null }
 
 export interface AppScopedThreads {
   sessions: Accessor<Session[]>
@@ -45,6 +50,7 @@ export interface AppScopedThreads {
   fetchNextPage: () => Promise<unknown>
   /** True while the debounced query still differs from what the user typed. */
   isSearchPending: Accessor<boolean>
+  refetch: () => Promise<unknown>
 }
 
 export function useAppScopedThreads(options: {
@@ -52,12 +58,15 @@ export function useAppScopedThreads(options: {
   provider: Accessor<string>
   /** Router endpoint identity; set INSTEAD of provider for a Router screen. */
   router?: Accessor<string>
+  /** An agent's own chats, including its main/default chat. */
+  agentId?: Accessor<string>
   /** Raw search box text; debounced here. */
   search: Accessor<string>
   enabled?: Accessor<boolean>
 }): AppScopedThreads {
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
+  const client = useQueryClient()
   const [debounced, setDebounced] = createSignal("")
   let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -74,7 +83,8 @@ export function useAppScopedThreads(options: {
 
   const provider = () => options.provider().trim()
   const router = () => options.router?.().trim() ?? ""
-  const scoped = () => provider().length > 0 || router().length > 0
+  const agentId = () => options.agentId?.().trim() ?? ""
+  const scoped = () => !!(provider() || router() || agentId())
   const enabled = () =>
     (options.enabled?.() ?? true) &&
     !!user()?.uid &&
@@ -90,55 +100,104 @@ export function useAppScopedThreads(options: {
       activeKgID() ?? "",
       user()?.uid ?? "",
       "app-scoped",
-      router() ? `router:${router()}` : `provider:${provider()}`,
+      agentId()
+        ? `agent:${agentId()}`
+        : router()
+          ? `router:${router()}`
+          : `provider:${provider()}`,
       debounced().toLowerCase(),
     ] as const
 
-  const query = useInfiniteQuery(() => ({
-    queryKey: queryKey(),
-    queryFn: async ({ pageParam }) => {
-      const uid = user()?.uid
-      if (!uid) throw new Error("Not authenticated")
-      const kgID = activeKgID()
-      if (kgID === undefined) throw new Error("Workspace scope is not resolved")
-      return fetchDittoAPIOrThrow(
-        () =>
-          chatSidebarListUrl(uid, {
-            kgID,
-            provider: router() ? "router" : provider(),
-            router: router() || undefined,
-            q: debounced() || undefined,
-            limit: APP_SCOPED_PAGE_SIZE,
-            // The pinned lane is the directory's concern, not one app screen's:
-            // ask for the smallest page the API allows rather than a second
-            // list nobody renders here.
-            pinnedLimit: 1,
-            cursor: (pageParam as string) || undefined,
-          }),
-        ChatSidebarListSchema
-      )
-    },
-    initialPageParam: "",
-    getNextPageParam: (lastPage) => lastPage.nextCursor || undefined,
-    enabled: enabled(),
-    staleTime: 30 * 1000,
-    gcTime: 5 * 60 * 1000,
-    retry: false,
-  }))
+  let observedKey = ""
+  const query = useInfiniteQuery(() => {
+    const key = queryKey()
+    observedKey = JSON.stringify(key)
+    return {
+      queryKey: key,
+      queryFn: async ({ pageParam, queryKey: key }) => {
+        const uid = key[2]
+        if (!uid) throw new Error("Not authenticated")
+        const kgID = key[1]
+        if (kgID === undefined)
+          throw new Error("Workspace scope is not resolved")
+        const cursor = pageParam as ScopedCursor
+        const scope = key[4]
+        const page = await fetchDittoAPIOrThrow(
+          () =>
+            chatSidebarListUrl(uid, {
+              kgID,
+              provider: scope.startsWith("router:")
+                ? "router"
+                : scope.startsWith("provider:")
+                  ? scope.slice(9)
+                  : undefined,
+              router: scope.startsWith("router:") ? scope.slice(7) : undefined,
+              agentId: scope.startsWith("agent:") ? scope.slice(6) : undefined,
+              q: key[5] || undefined,
+              limit: APP_SCOPED_PAGE_SIZE,
+              pinnedLimit: APP_SCOPED_PAGE_SIZE,
+              cursor: cursor.recent || undefined,
+              pinnedCursor: cursor.pinned || undefined,
+            }),
+          ChatSidebarListSchema
+        )
+        // The endpoint returns two independent lanes. Once either is exhausted,
+        // ignore its default first page while continuing the other cursor.
+        return {
+          ...page,
+          items: cursor.recent === null ? [] : page.items,
+          nextCursor: cursor.recent === null ? "" : page.nextCursor,
+          pinned:
+            cursor.pinned === null
+              ? { ...page.pinned, items: [], nextCursor: "" }
+              : page.pinned,
+        }
+      },
+      initialPageParam: { recent: "", pinned: "" } as ScopedCursor,
+      getNextPageParam: (page): ScopedCursor | undefined =>
+        page.nextCursor || page.pinned.nextCursor
+          ? {
+              recent: page.nextCursor || null,
+              pinned: page.pinned.nextCursor || null,
+            }
+          : undefined,
+      enabled: enabled(),
+      staleTime: 30 * 1000,
+      gcTime: 5 * 60 * 1000,
+      retry: false,
+    }
+  })
 
+  const [revision, setRevision] = createSignal(0)
+  onCleanup(
+    client.getQueryCache().subscribe((event) => {
+      // Query-cache notifications can fire synchronously while another
+      // observer is detaching. The owning Show may already be false; never
+      // re-enter its props/accessors from this external subscription.
+      if (JSON.stringify(event.query.queryKey) === observedKey)
+        setRevision((value) => value + 1)
+    })
+  )
+  let retained:
+    | { scope: string; data: InfiniteData<ChatSidebarList> }
+    | undefined
   const sessions = createMemo(() => {
-    // Track plain store props, read `.data` UNTRACKED. A tracked `.data` read
-    // registers this scope with the nearest <Suspense>, which then swaps the
-    // subtree for its fallback on every observer emission — the documented
-    // detach that costs scroll and focus (AGENTS.md, "Gate hooks above the
-    // shell must UNTRACK their .data reads"). `dataUpdatedAt` keeps the
-    // reactivity that untracking would otherwise drop.
-    void query.dataUpdatedAt
-    if (!query.isSuccess) return []
-    const data = untrack(
-      () => query.data as InfiniteData<{ items: Session[] }> | undefined
+    revision()
+    const key = queryKey()
+    const scope = JSON.stringify(key)
+    if (retained?.scope !== scope || activeKgID() === undefined || !user()?.uid)
+      retained = undefined
+    const data = client.getQueryData<InfiniteData<ChatSidebarList>>(key)
+    if (data) retained = { scope, data }
+    const visible =
+      data ??
+      (client.getQueryState(key)?.status === "pending"
+        ? retained?.data
+        : undefined)
+    return dedupeSessions(
+      visible?.pages.flatMap((page) => [...page.pinned.items, ...page.items]) ??
+        []
     )
-    return dedupeSessions(data?.pages.flatMap((page) => page.items) ?? [])
   })
 
   return {
@@ -148,6 +207,7 @@ export function useAppScopedThreads(options: {
     isError: () => query.isError,
     hasNextPage: () => !!query.hasNextPage,
     fetchNextPage: () => query.fetchNextPage(),
+    refetch: () => query.refetch(),
     isSearchPending: () => options.search().trim() !== debounced(),
   }
 }

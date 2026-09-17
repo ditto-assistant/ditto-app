@@ -1,9 +1,21 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
+import { createResource, createSignal, type JSX, Suspense } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { SettingsSurfaceContent } from "./Settings"
+
+async function press(element: HTMLElement) {
+  await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
+  await fireEvent.pointerUp(element, { pointerType: "mouse", button: 0 })
+  await fireEvent.click(element)
+}
 
 const mocks = vi.hoisted(() => ({
   closeSettingsModal: vi.fn(),
@@ -22,6 +34,8 @@ const mocks = vi.hoisted(() => ({
   }),
   navigate: vi.fn(),
   isNative: false,
+  isDesktop: false,
+  appsPending: undefined as Promise<string> | undefined,
   featureFlags: {
     companies: true,
     dedicated_graphs: true,
@@ -32,6 +46,10 @@ const mocks = vi.hoisted(() => ({
   accountConstructed: vi.fn(),
   mcpKeysConstructed: vi.fn(),
   mcpServersConstructed: vi.fn(),
+}))
+
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => () => mocks.isDesktop,
 }))
 
 vi.mock("@/lib/platform", () => ({
@@ -57,6 +75,8 @@ vi.mock("lucide-solid", () => {
     <svg {...props} />
   )
   return {
+    ChevronDown: Icon,
+    CircleIcon: Icon,
     Rocket: Icon,
     Archive: Icon,
     Bot: Icon,
@@ -126,14 +146,17 @@ vi.mock("@/components/modals/Settings/SecretsTabContent", () => ({
 }))
 
 vi.mock("@/components/modals/Settings/AppsTabContent", () => ({
-  default: () => (
-    <div>
-      Apps settings content
-      <div data-scroll-reset-guard data-scroll-reset-key="apps-list">
-        Nested apps list
+  default: () => {
+    const [loaded] = createResource(() => mocks.appsPending ?? "ready")
+    return (
+      <div data-loaded={loaded()}>
+        Apps settings content
+        <div data-scroll-reset-guard data-scroll-reset-key="apps-list">
+          Nested apps list
+        </div>
       </div>
-    </div>
-  ),
+    )
+  },
 }))
 
 vi.mock("@/components/modals/Settings/DevTabContent", () => ({
@@ -278,6 +301,8 @@ describe("SettingsSurfaceContent", () => {
     sessionStorage.clear()
     mocks.settingsTab = "general"
     mocks.isNative = false
+    mocks.isDesktop = false
+    mocks.appsPending = undefined
     mocks.featureFlags = {
       companies: true,
       dedicated_graphs: true,
@@ -287,9 +312,107 @@ describe("SettingsSurfaceContent", () => {
     }
   })
 
-  it("uses the external settings menu instead of rendering mobile tab buttons", () => {
-    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+  it("keeps all visible sections reachable from the mobile Settings page", async () => {
+    const [activeTab, setActiveTab] =
+      createSignal<SettingsSurfaceTab>("general")
+    render(() => (
+      <SettingsSurfaceContent
+        showDesktopSidebar={false}
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+      />
+    ))
+    const selector = screen.getByRole("button", { name: "Settings section" })
+    expect(selector).toHaveTextContent("Account")
+    for (const [value, label, content] of [
+      ["apps", "Apps", "Apps settings content"],
+      ["companies", "Companies", "Companies settings content"],
+      ["models", "Models", "Models settings content"],
+      ["preferences", "Personalization", "Preferences settings content"],
+    ]) {
+      await press(selector)
+      await press(await screen.findByRole("menuitemradio", { name: label }))
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+      expect(activeTab()).toBe(value)
+      expect(await screen.findByText(content, { exact: false })).toBeVisible()
+      expect(screen.getByRole("button", { name: "Settings section" })).toBe(
+        selector
+      )
+    }
+    expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
+  })
 
+  it("uses existing feature gates for mobile section options", async () => {
+    mocks.featureFlags = { chat_connectors: true }
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+    await press(screen.getByRole("button", { name: "Settings section" }))
+    const selector = within(await screen.findByRole("menu"))
+    expect(
+      selector.getByRole("menuitemradio", { name: "Apps" })
+    ).toBeInTheDocument()
+    expect(
+      selector.queryByRole("menuitemradio", { name: "Companies" })
+    ).toBeNull()
+    expect(
+      selector.queryByRole("menuitemradio", { name: "App development" })
+    ).toBeNull()
+    expect(
+      selector.queryByRole("menuitemradio", { name: "Notifications" })
+    ).toBeNull()
+  })
+
+  it("keeps the mobile selector focused and mounted while a cold section loads", async () => {
+    let resolve!: (value: string) => void
+    mocks.appsPending = new Promise((done) => {
+      resolve = done
+    })
+    const [activeTab, setActiveTab] =
+      createSignal<SettingsSurfaceTab>("general")
+    const { container } = render(() => (
+      <Suspense fallback={<div>Outer loading</div>}>
+        <main id="main-content">
+          <SettingsSurfaceContent
+            showDesktopSidebar={false}
+            activeTab={activeTab}
+            onTabChange={setActiveTab}
+          />
+        </main>
+      </Suspense>
+    ))
+    const main = container.querySelector("#main-content")!
+    const selector = screen.getByRole("button", { name: "Settings section" })
+    selector.focus()
+    await press(selector)
+    await press(await screen.findByRole("menuitemradio", { name: "Apps" }))
+    await waitFor(() => expect(selector).toHaveFocus())
+    expect(
+      screen.getByRole("status", { name: "Loading settings" })
+    ).toBeVisible()
+    expect(screen.queryByText("Outer loading")).toBeNull()
+    expect(main.isConnected).toBe(true)
+    expect(selector).toHaveFocus()
+    resolve("ready")
+    await waitFor(() =>
+      expect(screen.getByText(/Apps settings content/)).toBeVisible()
+    )
+    expect(container.querySelector("#main-content")).toBe(main)
+    expect(screen.getByRole("button", { name: "Settings section" })).toBe(
+      selector
+    )
+    expect(selector).toHaveFocus()
+  })
+
+  it("does not add the mobile selector to desktop or legacy Settings", () => {
+    const legacy = render(() => <SettingsSurfaceContent />)
+    expect(
+      screen.queryByRole("button", { name: "Settings section" })
+    ).toBeNull()
+    legacy.unmount()
+    mocks.isDesktop = true
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+    expect(
+      screen.queryByRole("button", { name: "Settings section" })
+    ).toBeNull()
     expect(screen.getByText("Account settings content")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Account" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Apps" })).toBeNull()

@@ -11,6 +11,10 @@ const sidebarContextSource = readFileSync(
   resolve("src/components/v2/V2SidebarContext.tsx"),
   "utf8"
 )
+const mobileMenuSource = readFileSync(
+  resolve("src/components/v2/V2MobileAppMenu.tsx"),
+  "utf8"
+)
 const finalDesktopStylesStart = styles.indexOf(
   "@media (min-width: 1024px) {\n  /* Desktop uses one quiet split-pane canvas. */"
 )
@@ -35,6 +39,34 @@ const responsiveSources = [
 ].map((path) => readFileSync(resolve(path), "utf8"))
 
 describe("V2 desktop sidebar style contract", () => {
+  it("pins compact three-column navigation above the single-column account footer", () => {
+    expect(styles).toMatch(
+      /\.v2-mobile-app-menu__actions \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\);/
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-primary-navigation \{[\s\S]*?grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/
+    )
+    expect(styles).not.toContain(
+      ".v2-mobile-app-menu__footer .v2-create-control"
+    )
+    const pinned = styles.match(
+      /\.v2-mobile-app-menu__navigation \{([^}]+)\}/
+    )![1]
+    expect(pinned).toContain("flex: none")
+    expect(pinned).not.toMatch(/position: (fixed|absolute)/)
+    expect(styles).toMatch(
+      /\.v2-mobile-app-menu__body \{[^}]*min-height: 0;[^}]*flex: 1;[^}]*overflow: hidden;/
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-primary-navigation \.v2-tab-button \{[^}]*min-height: 44px;/
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-app-menu__header,\s*\.v2-mobile-app-menu__navigation,\s*\.v2-mobile-app-menu__footer \{[^}]*var\(--v2-canvas\)/
+    )
+    expect(mobileMenuSource).not.toContain("V2WorkspaceStrip")
+    expect(styles).not.toContain(".v2-mobile-app-menu__spaces")
+  })
+
   it("uses one 1024px desktop boundary across the V2 shell", () => {
     expect(styles).toContain("@media (min-width: 1024px)")
     expect(styles).toContain("@media (max-width: 1023px)")
@@ -56,15 +88,15 @@ describe("V2 desktop sidebar style contract", () => {
     expect(finalDesktopStyles).not.toContain("radial-gradient(")
   })
 
-  it("uses the desktop rail and mobile unified sidebar without legacy rail states", () => {
+  it("keeps the desktop rail and locally bounded mobile navigation without legacy rail states", () => {
     expect(shellSource).toContain("<V2DesktopSidebarBoundary")
     expect(shellSource).toContain("function V2DesktopSidebarBoundary(props:")
-    expect(shellSource).toContain(
-      "<V2UnifiedSidebarBoundary onClose={props.onClose} />"
+    expect(shellSource).toMatch(
+      /<V2MobileAppMenu\s+onClose=\{props\.onClose\}\s+chatNavigationRequest=\{props\.chatNavigationRequest\}\s*\/>/
     )
-    expect(shellSource).toContain(
-      "function V2UnifiedSidebarBoundary(props: { onClose?: () => void })"
-    )
+    expect(mobileMenuSource).toContain("<V2MobileNavigation")
+    expect(mobileMenuSource).toContain("<V2ChatContactsSidebar")
+    expect(mobileMenuSource).toContain("<Suspense")
     expect(shellSource).not.toContain("V2GlobalRail")
     expect(shellSource).not.toContain("has-desktop-global-rail")
     expect(shellSource).not.toContain("shouldShowV2MasterSidebar")

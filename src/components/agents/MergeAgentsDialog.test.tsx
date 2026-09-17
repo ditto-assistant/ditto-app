@@ -141,6 +141,23 @@ describe("MergeAgentsDialog", () => {
     mocks.onOpenChange.mockReset()
   })
 
+  it("explains when this Space has no other agent to merge into", () => {
+    render(() => (
+      <MergeAgentsDialog
+        agent={source}
+        candidates={[]}
+        currentKgID="app_acme_u9"
+        open
+        onOpenChange={mocks.onOpenChange}
+      />
+    ))
+
+    expect(
+      screen.getByText("There is no other agent in this Space to merge into.")
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Merge agents" })).toBeDisabled()
+  })
+
   it("lists the candidates with the Main Agent labelled and defaults to the first", () => {
     renderDialog()
     const select = screen.getByLabelText("Merge into") as HTMLSelectElement

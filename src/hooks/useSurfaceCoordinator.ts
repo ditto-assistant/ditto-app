@@ -1,4 +1,4 @@
-import { type Accessor, createSignal } from "solid-js"
+import { type Accessor, batch, createSignal } from "solid-js"
 import {
   showV2Chat,
   v2CardSurfaceView,
@@ -25,6 +25,13 @@ import {
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
+import {
+  clearPendingAgentThread,
+  type PendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
 import type { ParsedView } from "@/lib/viewRoutes"
 
 export type PrimarySurfaceDestination =
@@ -63,7 +70,8 @@ export interface SurfaceCoordinator {
   setTemporaryChatDraft: (value: string) => void
   setFriendsSearchQuery: (value: string) => void
   openPrimary: (destination: PrimarySurfaceDestination) => void
-  openNewChat: () => void
+  openNewChat: (agent?: PendingAgentThread) => void
+  openChatDirectory: () => void
   openMainAgent: () => void
   openThread: (threadId: string) => void
   openFiles: (options?: RequestFilesOptions) => void
@@ -85,7 +93,11 @@ export interface SurfaceCoordinator {
  * ThreadContext independently.
  */
 export function useSurfaceCoordinator(): SurfaceCoordinator {
-  const { activeThreadId, setActiveThreadId } = useThreads()
+  const { activeThreadId, setActiveThreadId, sidebarAgents, sessions } =
+    useThreads()
+  const activeKgID = useActiveGraphKgID()
+  const mainIdentity = () =>
+    resolveMainAgentIdentity(activeKgID(), sidebarAgents(), sessions())
   const leaveCardSurface = (): void => {
     if (v2CardSurfaceView() !== "cards") return
     const target = showV2Chat()
@@ -95,15 +107,38 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     if (target) setMainSurface(target.surface)
   }
 
-  const openNewChat = (): void => {
-    showV2Chat()
-    setActiveThreadId(null)
-    requestNewChat()
+  const openNewChat = (agent?: PendingAgentThread): void => {
+    // Read the safe, already-loaded directory only on this action; no new
+    // query or render-time dependency is needed to label a Main draft.
+    const main = agent ? undefined : mainIdentity()
+    batch(() => {
+      showV2Chat()
+      setActiveThreadId(null)
+      startNewAgentThread(
+        agent ?? { agentId: main!.agentId, agentName: main!.name }
+      )
+      requestNewChat()
+    })
+  }
+
+  const openChatDirectory = (): void => {
+    batch(() => {
+      showV2Chat()
+      setActiveThreadId(null)
+      clearPendingAgentThread()
+      requestNewChat()
+    })
   }
 
   const openMainAgent = (): void => {
+    const main = mainIdentity()
+    if (main.virtual) {
+      openNewChat({ agentId: main.agentId, agentName: main.name })
+      return
+    }
+    clearPendingAgentThread()
     showV2Chat()
-    setActiveThreadId(null)
+    setActiveThreadId(main.mainThreadId === "main" ? null : main.mainThreadId)
     requestMainAgent()
   }
 
@@ -175,7 +210,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     switch (destination) {
       case "chats":
         if (activeThreadId()) requestMainAgent()
-        else openNewChat()
+        else openChatDirectory()
         break
       case "friends":
         openFriends()
@@ -192,7 +227,9 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   const applyView = (view: ParsedView): void => {
     switch (view.surface) {
       case "new-chat":
-        openNewChat()
+        // Navigating home returns to the directory. ViewUrlSync handles the
+        // one-time ordinary app launch separately through openNewChat().
+        openChatDirectory()
         break
       case "chat":
         if (view.threadId) openThread(view.threadId)
@@ -238,6 +275,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     setFriendsSearchQuery,
     openPrimary,
     openNewChat,
+    openChatDirectory,
     openMainAgent,
     openThread,
     openFiles,

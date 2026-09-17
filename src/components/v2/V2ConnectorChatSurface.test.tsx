@@ -2451,11 +2451,172 @@ describe("V2ConnectorChatSurface touch gestures", () => {
     const compatibilityClick = new MouseEvent("click", {
       bubbles: true,
       cancelable: true,
+      detail: 1,
       clientX: 120,
       clientY: 140,
     })
     row.querySelector(".connector-bubble")!.dispatchEvent(compatibilityClick)
     expect(compatibilityClick.defaultPrevented).toBe(true)
+  })
+
+  describe("retargeted compatibility clicks", () => {
+    const clickAt = (target: Element, x = 87, y = 625, detail = 1) => {
+      const event = new MouseEvent("click", {
+        bubbles: true,
+        cancelable: true,
+        detail,
+        clientX: x,
+        clientY: y,
+      })
+      target.dispatchEvent(event)
+      return event
+    }
+
+    const renderNeighbors = async () => {
+      const photo = {
+        ...platformMessage,
+        id: "m-photo",
+        messageId: "499",
+        text: "",
+        attachments: [
+          { type: "image", name: "Neighbor", url: "blob:neighbor" },
+        ],
+      }
+      const reacted = {
+        ...touchable,
+        reactions: [{ emoji: "🎉", customEmojiId: "", count: 1, byMe: true }],
+      }
+      const [messages, setMessages] = createSignal<Record<string, unknown>[]>([
+        photo,
+        reacted,
+      ])
+      mocks.messagesSource = messages
+      mocks.threadReact.mockImplementationOnce(() => {
+        setMessages([photo, { ...reacted, reactions: [] }])
+      })
+      mocks.openModal.mockClear()
+      mocks.setMediaUrl.mockClear()
+      const outsideClick = vi.fn()
+      const open = session()
+      const view = render(() => (
+        <>
+          <button onClick={outsideClick}>Outside transcript</button>
+          <V2ConnectorChatSurface session={open} />
+        </>
+      ))
+      const image = await screen.findByRole("img", { name: "Neighbor" })
+      const row = rowFor("500")
+      const scroller = row.closest(".v2-connector-chat-scroll")!
+      const react = () => {
+        tap(row, 87, 625)
+        tap(row, 88, 625)
+        expect(mocks.threadReact).toHaveBeenCalledExactlyOnceWith("500", "")
+        expect(rowFor("500")).toBe(row)
+        expect(row.querySelector(".v2-connector-reactions")).toBeNull()
+      }
+      return { ...view, image, row, scroller, react, outsideClick }
+    }
+
+    it("blocks the remove tap's click retargeted onto the neighboring image", async () => {
+      const view = await renderNeighbors()
+      view.react()
+      // Replay the real browser's hit test AFTER pill removal and scrolling:
+      // the click targets the adjacent photo, not the pointerup's text row.
+      view.scroller.dispatchEvent(new Event("scroll"))
+      expect(clickAt(view.image).defaultPrevented).toBe(true)
+      expect(mocks.openModal).not.toHaveBeenCalled()
+      expect(mocks.setMediaUrl).not.toHaveBeenCalled()
+      expect(screen.queryByTestId("message-menu")).toBeNull()
+
+      // One-shot: a later click still reaches the actual attachment handler.
+      expect(clickAt(view.image).defaultPrevented).toBe(false)
+      expect(mocks.setMediaUrl).toHaveBeenCalledExactlyOnceWith("blob:neighbor")
+      expect(mocks.openModal).toHaveBeenCalledExactlyOnceWith("imageViewer")
+    })
+
+    it.each(["touch", "pen", "mouse"])(
+      "allows a fresh %s tap at the same coordinates when no compatibility click arrived",
+      async (pointerType) => {
+        const view = await renderNeighbors()
+        view.react()
+        // Use the reacting row's pill for this check too: the old row-local
+        // shield incorrectly consumed this genuinely new input.
+        const bubble = view.row.querySelector(".connector-bubble")!
+        pointer(bubble, "pointerdown", { x: 87, y: 625, pointerType })
+        expect(clickAt(bubble).defaultPrevented).toBe(false)
+        tap(view.image, 87, 625, pointerType)
+        expect(clickAt(view.image).defaultPrevented).toBe(false)
+        expect(mocks.openModal).toHaveBeenCalledExactlyOnceWith("imageViewer")
+      }
+    )
+
+    it("leaves distant, outside-transcript and keyboard clicks alone", async () => {
+      const view = await renderNeighbors()
+      view.react()
+      expect(clickAt(view.image, 200, 625).defaultPrevented).toBe(false)
+      expect(mocks.openModal).toHaveBeenCalledTimes(1)
+      expect(
+        clickAt(screen.getByRole("button", { name: "Outside transcript" }))
+          .defaultPrevented
+      ).toBe(false)
+      expect(view.outsideClick).toHaveBeenCalledTimes(1)
+      // Assistive technology / keyboard activation need not have pointerdown.
+      const bubble = view.row.querySelector(".connector-bubble")!
+      expect(clickAt(bubble, 87, 625, 0).defaultPrevented).toBe(false)
+      expect(clickAt(view.image, 87, 625, 0).defaultPrevented).toBe(false)
+      expect(mocks.openModal).toHaveBeenCalledTimes(2)
+    })
+
+    it.each(["consume", "pointerdown", "keydown", "expire", "unmount"])(
+      "removes its temporary listeners and timer on %s",
+      async (end) => {
+        const view = await renderNeighbors()
+        const add = vi.spyOn(view.scroller, "addEventListener")
+        const remove = vi.spyOn(view.scroller, "removeEventListener")
+        const documentAdd = vi.spyOn(document, "addEventListener")
+        const documentRemove = vi.spyOn(document, "removeEventListener")
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+        const clear = vi.spyOn(window, "clearTimeout")
+        const schedule = vi.spyOn(window, "setTimeout")
+        try {
+          view.react()
+          const clickListener = add.mock.calls.find(
+            ([type]) => type === "click"
+          )
+          const timerIndex = schedule.mock.calls.findIndex(
+            ([, ms]) => ms === 500
+          )
+          expect(clickListener).toBeDefined()
+          expect(timerIndex).toBeGreaterThanOrEqual(0)
+          const inputListeners = documentAdd.mock.calls.filter(
+            ([type, , capture]) =>
+              capture === true && (type === "pointerdown" || type === "keydown")
+          )
+          expect(inputListeners.map(([type]) => type).sort()).toEqual([
+            "keydown",
+            "pointerdown",
+          ])
+          if (end === "consume") clickAt(view.image)
+          if (end === "pointerdown") pointer(view.image, "pointerdown")
+          if (end === "keydown") fireEvent.keyDown(view.image, { key: "Enter" })
+          if (end === "expire") vi.advanceTimersByTime(501)
+          if (end === "unmount") view.unmount()
+          expect(remove).toHaveBeenCalledWith(...clickListener!)
+          for (const args of inputListeners) {
+            expect(documentRemove).toHaveBeenCalledWith(...args)
+          }
+          expect(clear).toHaveBeenCalledWith(
+            schedule.mock.results[timerIndex].value
+          )
+          expect(clickAt(view.row).defaultPrevented).toBe(false)
+          expect(clickAt(view.image).defaultPrevented).toBe(false)
+        } finally {
+          view.unmount()
+          vi.restoreAllMocks()
+          vi.useRealTimers()
+        }
+      }
+    )
   })
 
   /**

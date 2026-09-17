@@ -1,6 +1,12 @@
 import { createRoot } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { ChatAgentSchema } from "@/api/chatAgents"
+import { SessionSchema } from "@/api/sessions"
+import {
+  clearPendingAgentThread,
+  pendingAgentThread,
+} from "@/hooks/usePendingAgentThread"
 import {
   setV2CardSurfaceScope,
   v2CardSurfaceView,
@@ -10,6 +16,13 @@ const mocks = vi.hoisted(() => ({
   setActiveThreadId: vi.fn(),
   activeThreadID: null as string | null,
   sessions: [] as Array<Record<string, unknown>>,
+  agents: [] as Array<{
+    id: string
+    name: string
+    kgId?: string
+    mainThreadId?: string
+  }>,
+  kgID: "" as string | undefined,
   genUIEnabled: true,
   requestAgentTasks: vi.fn(),
   requestFiles: vi.fn(),
@@ -28,8 +41,13 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => mocks.activeThreadID,
     sessions: () => mocks.sessions,
+    sidebarAgents: () => mocks.agents,
     setActiveThreadId: mocks.setActiveThreadId,
   }),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => mocks.kgID,
 }))
 
 vi.mock("@/hooks/useFeatures", () => ({
@@ -58,13 +76,146 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 }))
 
 describe("useSurfaceCoordinator", () => {
+  it("starts new chats in the chosen agent and resets a generic new chat to Main Ditto", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      surfaces.openNewChat({ agentId: "research", agentName: "Research" })
+      expect(pendingAgentThread()).toEqual({
+        agentId: "research",
+        agentName: "Research",
+      })
+      surfaces.openNewChat()
+      expect(pendingAgentThread()?.agentId).toBe("main")
+      surfaces.openMainAgent()
+      expect(pendingAgentThread()).toBeNull()
+      dispose()
+    })
+  })
   afterEach(() => {
+    clearPendingAgentThread()
     vi.clearAllMocks()
     mocks.activeThreadID = null
     mocks.sessions = []
+    mocks.agents = []
+    mocks.kgID = ""
     mocks.genUIEnabled = true
     sessionStorage.clear()
     setV2CardSurfaceScope(`reset:${crypto.randomUUID()}`)
+  })
+
+  it.each([
+    ["Personal assistant", "Personal assistant"],
+    ["  Preview Planner  ", "Preview Planner"],
+    ["Main Agent", "Main Ditto"],
+    ["New Chat", "Main Ditto"],
+    ["", "Main Ditto"],
+  ])(
+    "uses Main's cached directory name %j for a generic new chat",
+    (name, expected) => {
+      mocks.agents = [
+        { id: "main", name },
+        { id: "research", name: "Research" },
+      ]
+      createRoot((dispose) => {
+        const surfaces = useSurfaceCoordinator()
+        surfaces.openNewChat()
+        expect(pendingAgentThread()).toEqual({
+          agentId: "main",
+          agentName: expected,
+        })
+        surfaces.openNewChat({
+          agentId: "research",
+          agentName: "Explicit Research",
+        })
+        expect(pendingAgentThread()).toEqual({
+          agentId: "research",
+          agentName: "Explicit Research",
+        })
+        dispose()
+      })
+    }
+  )
+
+  it("reads the latest Main identity only when starting a generic draft", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      mocks.agents = [{ id: "research", name: "Not Main" }]
+      surfaces.openNewChat()
+      expect(pendingAgentThread()?.agentName).toBe("Main Ditto")
+      mocks.agents = [{ id: "main", name: "Renamed Main" }]
+      surfaces.openNewChat()
+      expect(pendingAgentThread()?.agentName).toBe("Renamed Main")
+      dispose()
+    })
+  })
+
+  it("opens a verified persisted Space Main by actual identity and targets new chats there", () => {
+    const kgID = "app_design_owner"
+    const id = `main:${kgID}`
+    mocks.kgID = kgID
+    mocks.agents = [
+      ChatAgentSchema.parse({
+        id,
+        mainThreadId: id,
+        kgId: kgID,
+        name: "Design assistant",
+      }),
+    ]
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      surfaces.openMainAgent()
+      expect(mocks.setActiveThreadId).toHaveBeenLastCalledWith(id)
+      expect(pendingAgentThread()).toBeNull()
+      surfaces.openNewChat()
+      expect(pendingAgentThread()).toEqual({
+        agentId: id,
+        agentName: "Design assistant",
+      })
+      dispose()
+    })
+  })
+
+  it("starts a pending canonical child for a virtual Space Main rather than opening its nonexistent thread", () => {
+    const kgID = "app_design_owner"
+    const id = `main:${kgID}`
+    mocks.kgID = kgID
+    mocks.sessions = [
+      SessionSchema.parse({
+        id,
+        agentId: id,
+        kgID,
+        threadKind: "main",
+        title: "Design assistant",
+        status: "active",
+        createdAt: "0001-01-01T00:00:00Z",
+        updatedAt: "0001-01-01T00:00:00Z",
+      }),
+    ]
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      surfaces.openMainAgent()
+      expect(mocks.setActiveThreadId).toHaveBeenLastCalledWith(null)
+      expect(mocks.requestMainAgent).not.toHaveBeenCalled()
+      expect(pendingAgentThread()).toEqual({
+        agentId: id,
+        agentName: "Design assistant",
+      })
+      dispose()
+    })
+  })
+
+  it("keeps an unknown Space Main as an alias for backend-resolved child creation", () => {
+    mocks.kgID = "app_design_owner"
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      surfaces.openMainAgent()
+      expect(pendingAgentThread()).toEqual({
+        agentId: "main",
+        agentName: "Main Ditto",
+      })
+      expect(mocks.requestMainAgent).not.toHaveBeenCalled()
+      dispose()
+    })
   })
 
   it("opens a thread through one ordered command", () => {

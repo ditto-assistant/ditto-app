@@ -16,6 +16,7 @@ import {
   useContext,
 } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
+import { hasErrorStatus } from "@/types/errors"
 import {
   chatSocketCapabilities,
   chatSocketConnected,
@@ -179,7 +180,10 @@ interface ThreadContextType {
 
 const ThreadContext = createContext<ThreadContextType>()
 
-export function ThreadProvider(props: { children: JSX.Element }) {
+export function ThreadProvider(props: {
+  children: JSX.Element
+  directoryOnly?: boolean
+}) {
   const [activeThreadId, setActiveThreadIdSignal] = createSignal<string | null>(
     null
   )
@@ -246,7 +250,8 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     },
     initialPageParam: "",
     getNextPageParam: (lastPage) => lastPage.nextCursor || undefined,
-    enabled: !!user()?.uid && activeKgID() !== undefined,
+    enabled:
+      !props.directoryOnly && !!user()?.uid && activeKgID() !== undefined,
     // A compatible socket delivers both message-row and durable-thread-shell
     // events. Until that capability is negotiated, retain a slow sweep of the
     // bounded recent, unread and counts metadata so a frontend-first rollout or
@@ -278,7 +283,8 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     },
     initialPageParam: "",
     getNextPageParam: (lastPage) => lastPage.pinned.nextCursor || undefined,
-    enabled: !!user()?.uid && activeKgID() !== undefined,
+    enabled:
+      !props.directoryOnly && !!user()?.uid && activeKgID() !== undefined,
     staleTime: 5 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
   }))
@@ -302,7 +308,8 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     },
     initialPageParam: "",
     getNextPageParam: (lastPage) => lastPage.nextCursor || undefined,
-    enabled: !!user()?.uid && activeKgID() !== undefined,
+    enabled:
+      !props.directoryOnly && !!user()?.uid && activeKgID() !== undefined,
     refetchInterval: connectorRecoveryInterval(),
     staleTime: 60 * 1000,
     gcTime: 30 * 60 * 1000,
@@ -320,7 +327,8 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         ChatSidebarCountsSchema
       )
     },
-    enabled: !!user()?.uid && activeKgID() !== undefined,
+    enabled:
+      !props.directoryOnly && !!user()?.uid && activeKgID() !== undefined,
     refetchInterval: connectorRecoveryInterval(),
     staleTime: 60 * 1000,
     gcTime: 30 * 60 * 1000,
@@ -353,12 +361,13 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         return { ...result, item: current }
       return { ...result, item: withLocalRead(uid, kgID, result.item) }
     },
-    // Only a loaded lane or a registered row may switch this query off: its own
-    // cached item must not, or an invalidation while away never refetches.
+    // Without global lanes, keep ONE selected metadata item live. Registered
+    // creation/search snapshots cannot refresh server-generated titles on
+    // invalidation. Its own cached item must never switch this query off.
     enabled:
       !!user()?.uid &&
       activeKgID() !== undefined &&
-      !loadedSessionById(selectedSessionId()),
+      (props.directoryOnly || !loadedSessionById(selectedSessionId())),
     staleTime: 5 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
     retry: false,
@@ -428,7 +437,8 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const data: unknown = await res.json()
     queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
     const session = SessionSchema.parse(data)
-    registerThreadMetadata(session)
+    if (user()?.uid === uid && activeKgID() === kgID)
+      registerThreadMetadata(session)
     return session
   }
 
@@ -440,6 +450,14 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     if (!uid) throw new Error("Not authenticated")
     const kgID = activeKgID()
     if (kgID === undefined) throw new Error("Workspace scope is not resolved")
+    const accountVersion = accountScopedStateVersion()
+    // These fields are persisted directly by PATCH. Keep the same snapshot
+    // for the request and the local metadata update after it succeeds.
+    const patch: Partial<Session> = {
+      ...(params.title !== undefined ? { title: params.title } : {}),
+      ...(params.status !== undefined ? { status: params.status } : {}),
+      ...(params.pinned !== undefined ? { pinned: params.pinned } : {}),
+    }
     const res = await fetchWithDittoHeaders(
       sessionEndpoint(uid, kgID, sessionId),
       {
@@ -449,8 +467,21 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       }
     )
     if (!res.ok) throw new Error("Failed to update thread")
-    if (params.status !== undefined && params.status !== "active") {
-      pruneRegisteredSession(sessionId, kgID, uid)
+    await queryClient.cancelQueries({
+      queryKey: selectedSessionKey(kgID, uid, sessionId),
+      exact: true,
+    })
+    if (
+      user()?.uid === uid &&
+      activeKgID() === kgID &&
+      accountScopedStateVersion() === accountVersion
+    ) {
+      // Directory-only mode has no active global lane to refetch. Publish
+      // successful edits to every loaded copy, including registered rows.
+      patchSidebarSession(sessionId, patch)
+      if (patch.status !== undefined && patch.status !== "active") {
+        pruneRegisteredSession(sessionId, kgID, uid)
+      }
     }
     queryClient.invalidateQueries({ queryKey: ["sessions", kgID, uid] })
   }
@@ -465,13 +496,13 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const uid = user()?.uid
     const kgID = activeKgID()
     if (!uid || kgID === undefined) return null
-    return (
-      loadedSessionById(id) ??
-      queryClient.getQueryData<ChatSidebarSelectedItem>(
-        selectedSessionKey(kgID, uid, id)
-      )?.item ??
-      null
-    )
+    const selected = queryClient.getQueryData<ChatSidebarSelectedItem>(
+      selectedSessionKey(kgID, uid, id)
+    )?.item
+    // The displayed selected metadata and its read frontier must agree.
+    return props.directoryOnly
+      ? (selected ?? loadedSessionById(id))
+      : (loadedSessionById(id) ?? selected ?? null)
   }
 
   // A row some other source keeps fresh: a loaded lane or registered metadata.
@@ -547,16 +578,25 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const selected = queryClient.getQueryData<ChatSidebarSelectedItem>(
       selectedSessionKey(kgID, uid, selectedSessionId())
     )
+    const selectedItems =
+      selected && selected.item.id !== MAIN_SESSION_ID ? [selected.item] : []
     return dedupeSessions([
+      ...(props.directoryOnly ? selectedItems : []),
       ...loadedLaneSessions(kgID, uid),
-      ...(selected && selected.item.id !== MAIN_SESSION_ID
-        ? [selected.item]
-        : []),
+      ...(!props.directoryOnly ? selectedItems : []),
       ...registeredSessions(),
     ])
   }
 
   function collectAgentsFromCache(kgID: string, uid: string): ChatAgent[] {
+    // Reuse the bounded identity directory without waking any recent lane.
+    const directory = listLane(kgID, uid, [
+      "sessions",
+      kgID,
+      uid,
+      "agent-directory",
+      "",
+    ])
     const pinned = listLane(kgID, uid, pinnedSessionsKey(kgID, uid))
     const recent = listLane(kgID, uid, recentSessionsKey(kgID, uid))
     const unread = unreadLane(kgID, uid)
@@ -564,6 +604,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       selectedSessionKey(kgID, uid, selectedSessionId())
     )
     return dedupeAgents([
+      ...(directory?.pages.flatMap((page) => page.agents) ?? []),
       ...(pinned?.pages.flatMap((page) => page.agents) ?? []),
       ...(recent?.pages.flatMap((page) => page.agents) ?? []),
       ...(unread?.pages.flatMap((page) => page.agents) ?? []),
@@ -577,7 +618,17 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const kgID = activeKgID()
     if (!uid || kgID === undefined) return
     const applyListPatch = (old: InfiniteData<ChatSidebarList> | undefined) => {
-      if (!old) return old
+      // Returning unchanged data still marks a TanStack query fresh. Leave
+      // unrelated lanes untouched so a newly created, not-yet-loaded child
+      // cannot cancel the invalidation that will bring it into the list.
+      if (
+        !old?.pages.some(
+          (page) =>
+            page.items.some((session) => session.id === sessionId) ||
+            page.pinned.items.some((session) => session.id === sessionId)
+        )
+      )
+        return undefined
       return {
         ...old,
         pages: old.pages.map((page) => ({
@@ -594,8 +645,16 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         })),
       }
     }
-    queryClient.setQueryData(recentSessionsKey(kgID, uid), applyListPatch)
-    queryClient.setQueryData(pinnedSessionsKey(kgID, uid), applyListPatch)
+    queryClient.setQueriesData<InfiniteData<ChatSidebarList>>(
+      {
+        queryKey: ["sessions", kgID, uid],
+        predicate: (query) =>
+          ["recent", "pinned", "search", "app-scoped"].includes(
+            String(query.queryKey[3])
+          ),
+      },
+      applyListPatch
+    )
     queryClient.setQueryData<ChatSidebarSelectedItem>(
       selectedSessionKey(kgID, uid, sessionId),
       (old) => (old ? { ...old, item: { ...old.item, ...patch } } : old)
@@ -644,7 +703,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     readRequestsInFlight.add(requestKey)
     try {
       const response = await fetchWithDittoHeaders(
-        chatSidebarReadUrl(uid, sessionId, kgID, provider),
+        `${getAPIBaseURL()}${chatSidebarReadUrl(uid, sessionId, kgID, provider)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -931,6 +990,12 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   }
 
   const refetchThreads = async () => {
+    if (props.directoryOnly) {
+      await queryClient.invalidateQueries({
+        queryKey: ["sessions", activeKgID() ?? "", user()?.uid ?? ""],
+      })
+      return
+    }
     await Promise.all([
       recentQuery.refetch(),
       pinnedQuery.refetch(),
@@ -947,7 +1012,9 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         editingSession,
         setEditingSession,
         sessions: sortedSessions,
-        isPending: () => recentQuery.isPending || pinnedQuery.isPending,
+        isPending: () =>
+          !props.directoryOnly &&
+          (recentQuery.isPending || pinnedQuery.isPending),
         isLoading: () => recentQuery.isLoading || pinnedQuery.isLoading,
         isFetching: () =>
           recentQuery.isFetching ||
@@ -992,7 +1059,14 @@ export function useThreads() {
   return ctx
 }
 
-export function useThreadSearch(query: Accessor<string>) {
+export function useThreadSearch(
+  query: Accessor<string>,
+  options: {
+    /** A picker may browse one bounded page without enabling global Recents. */
+    includeEmpty?: boolean
+    enabled?: Accessor<boolean>
+  } = {}
+) {
   const queryClient = useQueryClient()
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
@@ -1018,17 +1092,18 @@ export function useThreadSearch(query: Accessor<string>) {
       user()?.uid ?? "",
       searchQuery().toLowerCase()
     ),
-    queryFn: async ({ pageParam = {} }) => {
-      const uid = user()?.uid
+    queryFn: async ({ pageParam = {}, queryKey }) => {
+      const uid = queryKey[2] as string
       if (!uid) throw new Error("Not authenticated")
-      const kgID = activeKgID()
+      const kgID = queryKey[1] as string
+      const q = queryKey[4] as string
       if (kgID === undefined) throw new Error("Workspace scope is not resolved")
       const cursors = pageParam as SidebarSearchPageParam
       return fetchDittoAPIOrThrow(
         () =>
           chatSidebarListUrl(uid, {
             kgID,
-            q: searchQuery(),
+            q,
             // A dropped cursor restarts a lane at page one, so shrink a
             // finished lane to one (deduped) row rather than re-download it.
             // The agent search page has no size parameter.
@@ -1060,24 +1135,67 @@ export function useThreadSearch(query: Accessor<string>) {
       } satisfies SidebarSearchPageParam
     },
     enabled:
-      !!user()?.uid && activeKgID() !== undefined && searchQuery().length > 0,
+      !!user()?.uid &&
+      activeKgID() !== undefined &&
+      (options.enabled?.() ?? true) &&
+      (options.includeEmpty || searchQuery().length > 0),
     staleTime: 60 * 1000,
     gcTime: 10 * 60 * 1000,
     retry: false,
   }))
 
-  const sessions = createMemo(() => {
+  const [revision, setRevision] = createSignal(0)
+  onCleanup(
+    queryClient.getQueryCache().subscribe((event) => {
+      if (
+        JSON.stringify(event.query.queryKey) ===
+        JSON.stringify(
+          searchSessionsKey(
+            activeKgID() ?? "",
+            user()?.uid ?? "",
+            searchQuery().toLowerCase()
+          )
+        )
+      )
+        setRevision((value) => value + 1)
+    })
+  )
+  let retained:
+    | { scope: string; data: InfiniteData<ChatSidebarList> }
+    | undefined
+  const visiblePages = createMemo(() => {
+    revision()
     const uid = user()?.uid
     const kgID = activeKgID()
     const q = searchQuery().toLowerCase()
-    void search.dataUpdatedAt
-    if (!uid || kgID === undefined || !q) return []
-    const cached = queryClient.getQueryData<InfiniteData<ChatSidebarList>>(
-      searchSessionsKey(kgID, uid, q)
+    const key = searchSessionsKey(kgID ?? "", uid ?? "", q)
+    const scope = JSON.stringify(key)
+    if (retained?.scope !== scope || !uid || kgID === undefined)
+      retained = undefined
+    if (!uid || kgID === undefined || (!q && !options.includeEmpty)) return []
+    if (
+      hasErrorStatus(search.error, 401) ||
+      hasErrorStatus(search.error, 403)
+    ) {
+      retained = undefined
+      return []
+    }
+    const cached = queryClient.getQueryData<InfiniteData<ChatSidebarList>>(key)
+    if (cached) retained = { scope, data: cached }
+    const status = queryClient.getQueryState(key)?.status
+    return (
+      (
+        cached ??
+        (status === "pending" || status === "error"
+          ? retained?.data
+          : undefined)
+      )?.pages ?? []
     )
+  })
+  const sessions = createMemo(() => {
     return dedupeSessions([
-      ...(cached?.pages.flatMap((page) => page.pinned.items) ?? []),
-      ...(cached?.pages.flatMap((page) => page.items) ?? []),
+      ...visiblePages().flatMap((page) => page.pinned.items),
+      ...visiblePages().flatMap((page) => page.items),
     ])
   })
 
@@ -1100,5 +1218,7 @@ export function useThreadSearch(query: Accessor<string>) {
     isFetching: () => search.isFetching,
     hasNextPage: () => !!search.hasNextPage,
     fetchNextPage: () => search.fetchNextPage(),
+    isError: () => search.isError,
+    refetch: () => search.refetch(),
   }
 }

@@ -24,7 +24,7 @@ import { track } from "@/lib/analytics"
 const PERSONAL_GROUP_LABEL = "Personal"
 
 function workspaceDetail(graph: AccessibleKnowledgeGraph): string {
-  if (graph.isMain) return "Your primary memory"
+  if (graph.isMain) return "Your personal Space for agents, chats, and memories"
   const parentPath = companyGraphParentPath(graph)
   if (parentPath) return `Inside ${parentPath}`
   return graph.alias.startsWith("@") ? graph.alias : ""
@@ -71,7 +71,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
   const activeLabel = createMemo(() => {
     const active = directory.activeWorkspace()
     if (active) return workspaceLabel(active)
-    return directory.isPending() ? "Loading memory…" : "Main memory"
+    return directory.isPending() ? "Loading Space…" : "Main Memory"
   })
 
   const activeIsReadOnly = createMemo(() => {
@@ -155,8 +155,8 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
             <DropdownMenu>
               <DropdownMenuTrigger
                 class="v2-workspace-trigger"
-                aria-label={`Memory: ${activeLabel()}. Activate to switch memory.`}
-                title="Switch memory"
+                aria-label={`Space: ${activeLabel()}. Activate to switch Spaces.`}
+                title="Switch Space"
               >
                 <span
                   class="v2-workspace-trigger-icon"
@@ -209,7 +209,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
                               <V2Icon
                                 name="check"
                                 class="v2-workspace-menu-check"
-                                label="Current memory"
+                                label="Current Space"
                               />
                             </Show>
                           </DropdownMenuItem>
@@ -226,10 +226,10 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
             ref={triggerRef}
             type="button"
             class="v2-workspace-trigger"
-            aria-label={`Memory: ${activeLabel()}. Activate to switch memory.`}
+            aria-label={`Space: ${activeLabel()}. Activate to switch Spaces.`}
             aria-expanded={isDrawerOpen()}
             aria-controls="v2-header-memory-drawer"
-            title="Switch memory"
+            title="Switch Space"
             onClick={() => props.onDrawerOpenChange?.(!isDrawerOpen())}
           >
             <span
@@ -251,7 +251,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
             class="v2-header-memory-drawer"
             data-active={isDrawerOpen() ? "true" : "false"}
             role="menu"
-            aria-label="Choose memory"
+            aria-label="Choose Space"
             aria-hidden={isDrawerOpen() ? undefined : "true"}
           >
             <div class="v2-header-memory-drawer-body">
@@ -296,7 +296,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
                             <V2Icon
                               name="check"
                               class="v2-workspace-menu-check"
-                              label="Current memory"
+                              label="Current Space"
                             />
                           </Show>
                         </button>

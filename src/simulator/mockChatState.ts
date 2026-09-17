@@ -4,6 +4,8 @@ import type { Session } from "@/api/sessions"
 import type { ContentV2, Memory } from "@/types/memory"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
 import { isNewUserScenario } from "./simulatorScenario"
+import { persistSimulatorSessionTitle } from "./simulatorSessionTitles"
+import { persistSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 
 export const simulatorTimestamp = "2026-04-30T00:00:00.000Z"
 
@@ -314,8 +316,9 @@ export const simulatorSessions: Session[] = [
     status: "active",
     pinned: false,
     metadata: null,
-    agentId: "main",
-    threadKind: "normal",
+    // Legacy artifact ownership uses this same ID as its agent namespace.
+    agentId: "sim-history-long",
+    threadKind: "main",
     createdAt: "2026-04-29T18:00:00.000Z",
     updatedAt: "2026-04-30T01:00:00.000Z",
   },
@@ -679,7 +682,12 @@ export const simulatorSessions: Session[] = [
     title: "Research agent",
     status: "active",
     pinned: false,
-    metadata: null,
+    metadata: {
+      description: "Synthesize research with primary-source evidence.",
+      thought_train_id: 71001,
+      allowed_tools: ["search_memory"],
+      researchProtocol: "preserve-this-unrelated-metadata",
+    },
     agentId: "sim-chat-agent",
     threadKind: "main",
     createdAt: "2026-04-26T09:00:00.000Z",
@@ -712,10 +720,9 @@ export const simulatorSessions: Session[] = [
     createdAt: "2026-04-24T09:00:00.000Z",
     updatedAt: "2026-04-30T17:00:00.000Z",
   },
-  // 11 threads puts this group over CONNECTOR_FOLDER_AUTO_COLLAPSE_ABOVE, so
-  // it defaults collapsed — the case that keeps a busy agent from burying the
-  // rest of the rail.
-  ...Array.from({ length: 11 }, (_, index): Session => {
+  // More than one 30-chat page exercises an agent that is both pinned and
+  // busy, without letting its chats bury the rest of the directory.
+  ...Array.from({ length: 37 }, (_, index): Session => {
     const n = index + 1
     return {
       id: `sim-agent-ops-t${n}`,
@@ -727,9 +734,35 @@ export const simulatorSessions: Session[] = [
       agentId: "sim-chat-agent-ops",
       threadKind: "normal",
       createdAt: "2026-04-24T09:00:00.000Z",
-      updatedAt: `2026-04-29T${String(8 + index).padStart(2, "0")}:00:00.000Z`,
+      updatedAt: new Date(
+        Date.UTC(2026, 3, 29, 8) + index * 60_000
+      ).toISOString(),
     }
   }),
+  {
+    id: "sim-agent-planning-main",
+    type: "chat",
+    title: "Weekly planning",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    agentId: "sim-chat-agent-planning",
+    threadKind: "main",
+    createdAt: "2026-04-25T09:00:00.000Z",
+    updatedAt: "2026-04-30T16:30:00.000Z",
+  },
+  {
+    id: "sim-space-research-main",
+    type: "chat",
+    title: "Private space research",
+    status: "active",
+    pinned: false,
+    metadata: { kgId: "app_sim_research" },
+    agentId: "sim-space-research-agent",
+    threadKind: "main",
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
   ...Array.from(
     { length: 96 },
     (_, index): Session => ({
@@ -751,13 +784,38 @@ export const simulatorSessions: Session[] = [
 /**
  * The chat_agents rows behind the agent hierarchy fixtures, matching the
  * /api/v5/chat-agents mock in mockFetchDittoAPI.ts. Research and Ops own
- * sessions above. Scratch is standalone: no session names it, so — as on the
- * backend — the sidebar never attaches it to a row and it is reachable only
- * through server search.
+ * sessions above. Scratch is standalone: it is discoverable in the directory
+ * even when no chat from that agent appears in the recent page.
  */
-export const simulatorChatAgentRows: ReadonlyArray<
-  Pick<ChatAgent, "id" | "kind" | "name" | "mainThreadId" | "pinned">
-> = [
+export type SimulatorChatAgentRow = Pick<
+  ChatAgent,
+  "id" | "kind" | "name" | "mainThreadId" | "pinned"
+> &
+  Partial<
+    Pick<ChatAgent, "kgId" | "metadata" | "connections" | "lastActivityAt">
+  >
+
+export const simulatorChatAgentRows: SimulatorChatAgentRow[] = [
+  // Quiet agents make the second directory page real without flooding Recents
+  // with synthetic chats. Their main chats have not been opened in this run.
+  ...Array.from(
+    { length: 55 },
+    (_, index): SimulatorChatAgentRow => ({
+      id: `sim-archive-assistant-${index + 1}`,
+      kind: "chat",
+      name: `Archive assistant ${String(index + 1).padStart(2, "0")}`,
+      mainThreadId: `sim-archive-assistant-${index + 1}-main`,
+      pinned: false,
+      lastActivityAt: new Date(Date.UTC(2020, 0, 1) + index * 60_000),
+    })
+  ),
+  {
+    id: "main",
+    kind: "main",
+    name: "Main Ditto",
+    mainThreadId: "main",
+    pinned: false,
+  },
   {
     id: "sim-chat-agent",
     kind: "chat",
@@ -778,6 +836,43 @@ export const simulatorChatAgentRows: ReadonlyArray<
     name: "Scratch agent",
     mainThreadId: "sim-agent-empty-main",
     pinned: false,
+  },
+  {
+    id: "sim-chat-agent-planning",
+    kind: "chat",
+    name: "Planning agent",
+    mainThreadId: "sim-agent-planning-main",
+    pinned: false,
+  },
+  {
+    id: "sim-space-research-agent",
+    kind: "chat",
+    name: "Space research agent",
+    mainThreadId: "sim-space-research-main",
+    kgId: "app_sim_research",
+    pinned: false,
+  },
+  {
+    id: "external:inference-sim-ep",
+    kind: "inference_endpoint",
+    name: "Coding agent",
+    mainThreadId: "external:inference-sim-ep",
+    pinned: false,
+    metadata: { description: "Development assistant connected to Claude Code" },
+    connections: [
+      {
+        id: "sim-claude-code-connection",
+        agentId: "external:inference-sim-ep",
+        kind: "inference_endpoint",
+        refId: "sim-endpoint-2",
+        name: "Claude Code",
+        sessionCooldownSeconds: 600,
+        createdAt: new Date(simulatorTimestamp),
+        lastUsedAt: new Date("2026-04-30T09:45:00.000Z"),
+        expiresAt: null,
+        revokedAt: null,
+      },
+    ],
   },
 ]
 
@@ -1303,15 +1398,21 @@ export const createSimulatorSession = (params: {
   thoughtTrainItems?: unknown[]
   metadata?: Record<string, unknown>
   clientRequestID?: string
+  agentId?: string
+  threadKind?: Session["threadKind"]
 }) => {
   const now = new Date().toISOString()
+  const id = `sim-thread-${crypto.randomUUID()}`
   const session: Session = {
-    id: `sim-thread-${Date.now()}`,
+    id,
     type: "chat",
     title: params.title || "Untitled Agent",
     status: "active",
     pinned: false,
     metadata: params.metadata ?? null,
+    // The backend trigger creates an owning agent for legacy seeded sessions.
+    agentId: params.agentId ?? id,
+    threadKind: params.threadKind ?? "main",
     createdAt: now,
     updatedAt: now,
   }
@@ -1322,16 +1423,31 @@ export const createSimulatorSession = (params: {
 
 export const updateSimulatorSession = (
   sessionId: string,
-  params: Partial<Session>
+  params: Partial<Session> & { allowedTools?: string[] }
 ) => {
   const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
   if (idx === -1) return null
+  const { allowedTools, ...sessionParams } = params
   const updated = {
     ...simulatorSessions[idx]!,
-    ...params,
+    ...sessionParams,
     updatedAt: new Date().toISOString(),
   }
+  if (allowedTools !== undefined)
+    updated.metadata = { ...updated.metadata, allowed_tools: allowedTools }
   simulatorSessions[idx] = updated
+  if (typeof params.title === "string")
+    persistSimulatorSessionTitle(sessionId, params.title)
+  // Mirror chat_threads_sync_agent: only a main-thread title changes its
+  // first-class agent name. Child renames must never rename their owner.
+  if (updated.threadKind === "main" && params.title?.trim()) {
+    const agent = simulatorChatAgentRows.find(
+      (row) => row.mainThreadId === sessionId
+    )
+    if (agent) agent.name = params.title
+  }
+  if (params.metadata !== undefined || allowedTools !== undefined)
+    persistSimulatorSessionMetadata(updated)
   return updated
 }
 

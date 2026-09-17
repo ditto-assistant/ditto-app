@@ -163,10 +163,17 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "groups",
-    label: msg("Dittos"),
+    label: msg("Spaces"),
     icon: <V2Glyph face size={16} class="v2-settings-ditto-smile" />,
     section: "Account",
-    aliases: ["groups", "graphs", "knowledge graphs", "workspace"],
+    aliases: [
+      "spaces",
+      "dittos",
+      "groups",
+      "graphs",
+      "knowledge graphs",
+      "workspace",
+    ],
   },
   {
     id: "usage",

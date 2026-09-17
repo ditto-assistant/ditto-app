@@ -32,7 +32,7 @@ describe("settingsNavTitleForTab", () => {
     expect(settingsNavTitleForTab("models")).toBe("Models")
     expect(settingsNavTitleForTab("usage")).toBe("Usage")
     expect(settingsNavTitleForTab("friends")).toBe("Friends")
-    expect(settingsNavTitleForTab("groups")).toBe("Dittos")
+    expect(settingsNavTitleForTab("groups")).toBe("Spaces")
     expect(settingsNavTitleForTab("storage")).toBe("Private Storage")
     expect(settingsNavTitleForTab("mcp")).toBe("MCP")
     expect(settingsNavTitleForTab("developer")).toBe("Developer")
@@ -236,9 +236,9 @@ describe("settingsNavItems", () => {
     expect(icon).not.toHaveAttribute("data-hugeicon-icon")
   })
 
-  it("uses the owned Ditto smile for the Dittos destination", () => {
-    const dittosItem = settingsNavItems().find((item) => item.id === "groups")
-    const { container } = render(() => <>{dittosItem?.icon}</>)
+  it("uses the owned Ditto smile for the Spaces destination", () => {
+    const spacesItem = settingsNavItems().find((item) => item.id === "groups")
+    const { container } = render(() => <>{spacesItem?.icon}</>)
 
     const smile = container.querySelector(
       "svg.ditto-glyph.ditto-smiley.v2-settings-ditto-smile"

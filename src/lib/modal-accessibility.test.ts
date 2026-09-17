@@ -34,6 +34,35 @@ describe("modal-accessibility", () => {
     document.body.innerHTML = ""
   })
 
+  it("respects an Escape already handled by a child overlay", () => {
+    const modal = document.createElement("div")
+    modal.dataset.modalRoot = "true"
+    modal.tabIndex = -1
+    document.body.appendChild(modal)
+    const close = vi.fn()
+    const release = activateModalFocusTrap({
+      modalElement: modal,
+      onClose: close,
+    })
+    const consumed = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    consumed.preventDefault()
+    modal.dispatchEvent(consumed)
+    expect(close).not.toHaveBeenCalled()
+    modal.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      })
+    )
+    expect(close).toHaveBeenCalledOnce()
+    release()
+  })
+
   it("restores focus to the explicit return target after teardown", async () => {
     const appRoot = document.createElement("div")
     appRoot.id = "root"
@@ -230,6 +259,50 @@ describe("modal-accessibility", () => {
     )
 
     releaseBackgroundLock()
+  })
+
+  it("keeps background isolation until the last overlapping modal releases it", () => {
+    const appRoot = document.createElement("div")
+    document.body.appendChild(appRoot)
+    const first = lockAppRootForModal()
+    const second = lockAppRootForModal()
+    first()
+    expect(appRoot).toHaveAttribute("aria-hidden", "true")
+    expect(appRoot.inert).toBe(true)
+    expect(document.body).toHaveAttribute("data-modal-root-lock-count", "1")
+    second()
+    expect(appRoot).not.toHaveAttribute("aria-hidden")
+    expect(appRoot.inert).toBe(false)
+    expect(document.body).not.toHaveAttribute("data-modal-root-lock-count")
+  })
+
+  it("restores every owned root, including a late root removed before closing", async () => {
+    const appRoot = document.createElement("div")
+    document.body.appendChild(appRoot)
+    const release = lockAppRootForModal()
+    const lateRoot = document.createElement("div")
+    document.body.appendChild(lateRoot)
+    await Promise.resolve()
+    expect(lateRoot).toHaveAttribute("aria-hidden", "true")
+    expect(lateRoot.inert).toBe(true)
+    lateRoot.remove()
+    release()
+    expect(lateRoot).not.toHaveAttribute("aria-hidden")
+    expect(lateRoot.inert).toBe(false)
+    document.body.appendChild(lateRoot)
+    await Promise.resolve()
+    expect(lateRoot).not.toHaveAttribute("aria-hidden")
+  })
+
+  it("preserves independently hidden and inert background content", () => {
+    const appRoot = document.createElement("div")
+    appRoot.setAttribute("aria-hidden", "true")
+    appRoot.inert = true
+    document.body.appendChild(appRoot)
+    const release = lockAppRootForModal()
+    release()
+    expect(appRoot).toHaveAttribute("aria-hidden", "true")
+    expect(appRoot.inert).toBe(true)
   })
 
   it("continues restoring background scroll after modal inert teardown", () => {

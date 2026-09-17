@@ -148,8 +148,8 @@ describe("V2ThreadList", () => {
     render(() => <V2ThreadList />)
 
     expect(screen.getByText("Chats")).toBeInTheDocument()
-    expect(screen.queryByLabelText("New agent")).not.toBeInTheDocument()
-    expect(screen.queryByText("Agents")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("New Ditto")).not.toBeInTheDocument()
+    expect(screen.queryByText("Dittos")).not.toBeInTheDocument()
     // The desktop sidebar owns New chat; generic creation stays out of its
     // directory and with the surface that owns the object being created.
     expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
@@ -185,7 +185,7 @@ describe("V2ThreadList", () => {
     localStorage.removeItem("ditto:sidebar:external-agents-open")
     const { container } = render(() => <V2ThreadList />)
 
-    const header = screen.getByRole("button", { name: /External agents/ })
+    const header = screen.getByRole("button", { name: /Connected agents/ })
     expect(header).toHaveAttribute("aria-expanded", "false")
     expect(header.textContent).toContain("Telegram")
     // Compact recency, not the rows' full "Synced <date>, <time>": the header
@@ -207,7 +207,9 @@ describe("V2ThreadList", () => {
     const telegram = screen.getByRole("button", { name: /Telegram.*Synced/ })
     expect(telegram).toHaveClass("v2-thread-row")
     expect(
-      screen.getByRole("region", { name: "External agents" }).contains(telegram)
+      screen
+        .getByRole("region", { name: "Connected agents" })
+        .contains(telegram)
     ).toBe(true)
     expect(
       telegram.querySelector(
@@ -236,12 +238,12 @@ describe("V2ThreadList", () => {
       render(() => <V2ThreadList />)
 
       const connections = screen.getByRole("region", { name: "Chat apps" })
-      const external = screen.getByRole("region", { name: "External agents" })
+      const external = screen.getByRole("region", { name: "Connected agents" })
       expect(
         connections.contains(screen.getByRole("button", { name: /Mom/ }))
       ).toBe(true)
 
-      fireEvent.click(screen.getByRole("button", { name: /External agents/ }))
+      fireEvent.click(screen.getByRole("button", { name: /Connected agents/ }))
       expect(
         external.contains(
           screen.getByRole("button", { name: /Telegram.*Synced/ })
@@ -640,7 +642,7 @@ describe("V2ThreadList", () => {
     // Connector threads carry metadata.provider (from #2185/#2236); one
     // Telegram account can contribute dozens of chats, so they group under a
     // collapsible folder instead of flooding the pane. Sources with no
-    // provider list under External agents.
+    // provider list under Connected agents.
     mocks.sessions = [
       ...BASE_SESSIONS,
       {
@@ -665,7 +667,7 @@ describe("V2ThreadList", () => {
       localStorage.removeItem("ditto:sidebar:connector-folder-prefs")
       render(() => <V2ThreadList />)
 
-      // Scoped to Chat apps: the External agents section holds a loose
+      // Scoped to Chat apps: the Connected agents section holds a loose
       // "Telegram" source row of its own.
       const connections = screen.getByRole("region", { name: "Chat apps" })
       const folder = within(connections).getByRole("button", {
@@ -685,7 +687,7 @@ describe("V2ThreadList", () => {
       fireEvent.click(screen.getByRole("button", { name: /Mom/ }))
       expect(mocks.openThread).toHaveBeenCalledWith("tg-1")
 
-      // The connector threads do NOT leak into the External agents section or
+      // The connector threads do NOT leak into the Connected agents section or
       // the regular conversation list.
       expect(screen.queryByRole("button", { name: "Mom" })).toBeNull()
     } finally {

@@ -139,6 +139,22 @@ describe("V2 material style contract", () => {
     )
   })
 
+  it("makes the header Space drawer subtree immediately focusable only in reduced motion", () => {
+    const reducedMotionOverride = styles.match(
+      /@media \(prefers-reduced-motion: reduce\) \{\s*\.v2-header-memory-drawer,\s*\.v2-header-memory-drawer \* \{\s*transition: none !important;\s*\}\s*\}/
+    )
+    // Resetting only the drawer leaves inherited visibility transitioning on
+    // its body/groups; resetting duration to 1ms still loses synchronous focus.
+    expect(reducedMotionOverride).not.toBeNull()
+    expect(reducedMotionOverride!.index).toBeGreaterThan(
+      styles.indexOf("transition-duration: 1ms !important")
+    )
+    // Normal-motion opening/closing keeps its existing animated transition.
+    expect(styles).toMatch(
+      /\.v2-header-memory-drawer \{[^}]*transition:\s*opacity var\(--v2-motion-state\) var\(--v2-ease-out-quart\),\s*transform var\(--v2-motion-surface\) var\(--v2-ease-out-expo\),\s*visibility 0s linear var\(--v2-motion-state\);/
+    )
+  })
+
   it("matches the desktop composer pill to the header and seats Temporary beside Send", () => {
     const start = styles.indexOf("/* Desktop composer card")
     const end = styles.indexOf("/* End desktop composer card. */", start)

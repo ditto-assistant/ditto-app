@@ -4,6 +4,7 @@ import { useV2ShellNavigation } from "@/components/v2/V2ShellNavigationContext"
 import { v2DisplayName, v2Initials } from "@/components/v2/v2DisplayIdentity"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
+import { msg, useT } from "@/i18n"
 
 interface V2ProfileMenuProps {
   class?: string
@@ -11,18 +12,18 @@ interface V2ProfileMenuProps {
 }
 
 /**
- * The sidebar glyph opens the shared V2 navigation on narrow screens. Desktop
- * keeps that same sidebar body visible, so there is no separate rail or
- * profile-menu interaction model to learn.
+ * Narrow screens use one navigation drawer for destinations, chats and account
+ * controls. Desktop keeps its persistent contextual sidebar.
  */
 export default function V2ProfileMenu(props: V2ProfileMenuProps) {
   const navigation = useV2ShellNavigation()
+  const t = useT()
 
   return (
     <button
       type="button"
       class={`v2-profile-menu-trigger ${props.class ?? ""}`}
-      aria-label={props.label ?? "Open sidebar"}
+      aria-label={props.label ?? t(msg("Open app menu"))}
       aria-haspopup="dialog"
       aria-controls="v2-mobile-sidebar"
       aria-expanded={navigation.sidebarOpen()}

@@ -9,6 +9,24 @@
  *   SIMULATOR_URL=http://127.0.0.1:3001/ bun scripts/tests/simulator-stability-harness.ts
  */
 import { chromium, type Locator, type Page } from "playwright"
+import {
+  agentChatScenarios,
+  closeMobileAppMenu,
+  navigateMobilePrimary,
+  openAgentChatDirectory,
+  openMobileAppMenu,
+  selectChatFilter,
+  selectMobileSettingsSection,
+} from "./simulator-agent-chats"
+import {
+  narrowChatCases,
+  prepareNarrowChatLayout,
+  runNarrowChatLayout,
+} from "./simulator-narrow-chat-layout"
+import {
+  mobileChatNavigationCases,
+  runMobileChatNavigation,
+} from "./simulator-mobile-chat-navigation"
 
 type ScenarioResult = {
   id: string
@@ -271,9 +289,15 @@ async function clearPersistedQueryCache(page: Page) {
 // V2 scenarios assert the same #main-content invariant against the new chrome.
 type ShellVariant = "legacy" | "v2"
 
-async function waitForSimulator(page: Page, shell: ShellVariant = "v2") {
+async function waitForSimulator(
+  page: Page,
+  shell: ShellVariant = "v2",
+  initialPath?: string
+) {
   await prepareSimulatorContext(page)
-  await page.goto(simulatorUrlWithSearch({ shell }), {
+  const url = new URL(simulatorUrlWithSearch({ shell }))
+  if (initialPath) url.pathname = initialPath
+  await page.goto(url.href, {
     waitUntil: "commit",
     timeout: 20_000,
   })
@@ -3380,16 +3404,30 @@ async function runNewChatSettingsReturnFocusStability(
 
 /**
  * Search and an active Chat share one always-mounted composer element in V2,
- * but they do not share text state. Narrow Chats home intentionally hides that
- * composer so the directory can own the available height; reopening a thread
- * must reveal the same chat draft and DOM node. Drive the exact 390x844 dock
+ * but they do not share text state. The sole narrow directory lives in the
+ * drawer, preserving the underlying composer; reopening a thread must reveal
+ * the same chat draft and DOM node. Drive the exact 390x844 navigation
  * path from #2384 and keep the shell / DOM identity assertions beside the value
  * assertions so the fix cannot trade the leak for a focus- or scroll-destroying
  * remount.
  */
 async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
-  const threadId = "sim-long"
+  const threadId = "sim-history-long"
   await page.evaluate((id) => window.__dittoSimulator!.openThread(id), threadId)
+  // Launch already has a visible composer. Wait for this real fixture's scope
+  // and transcript, not the previous pending draft, before starting the probe.
+  await page.waitForFunction(
+    (id) => {
+      const active = window.__dittoSimulator!.activeChat()
+      return active.threadId === id && active.agentId === id
+    },
+    threadId,
+    { timeout: 30_000 }
+  )
+  await page.locator('[data-message-id="sim-long-40"]').waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
   const textarea = page.getByTestId("chat-composer-textarea")
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   await textarea.fill("private chat draft")
@@ -3406,7 +3444,7 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
     window.__dittoStabilityProbe!.resetMainContentRemovalCount()
   })
 
-  await page.locator(".v2-tab-bar button.is-detached-temporary").click()
+  await navigateMobilePrimary(page, "Temporary")
   await page.locator("[data-main-surface='temporary']").waitFor({
     state: "visible",
     timeout: 30_000,
@@ -3416,9 +3454,13 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
   }
 
   await textarea.fill("ux-leak-test")
-  await page
-    .locator(".v2-tab-bar button.v2-tab-button", { hasText: "Chats" })
-    .click()
+  await openAgentChatDirectory(page)
+  const contacts = page.getByRole("region", {
+    name: "Dittos and chats",
+    exact: true,
+  })
+  await selectChatFilter(page, contacts, "Recents")
+  await contacts.locator(`[data-chat-thread-id="${threadId}"]`).click()
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   const restoredChatDraft = await textarea.inputValue()
   if (restoredChatDraft !== "private chat draft") {
@@ -3428,12 +3470,18 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
   }
 
   await page.locator(".v2-header-back").click()
-  await page.locator(".v2-home-surface").waitFor({
+  await page.getByRole("dialog", { name: "App menu", exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
   })
-  await textarea.waitFor({ state: "hidden", timeout: 30_000 })
-  await page.evaluate((id) => window.__dittoSimulator!.openThread(id), threadId)
+  if (
+    (await textarea.inputValue()) !== "private chat draft" ||
+    (await page.evaluate(
+      () => window.__dittoSimulator!.activeChat().threadId
+    )) !== threadId
+  )
+    throw new Error("Back-to-owner changed the underlying chat or draft")
+  await closeMobileAppMenu(page)
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   const restoredAfterDirectory = await textarea.inputValue()
   if (restoredAfterDirectory !== "private chat draft") {
@@ -3442,7 +3490,7 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
     )
   }
 
-  await page.locator(".v2-tab-bar button.is-detached-temporary").click()
+  await navigateMobilePrimary(page, "Temporary")
   await page.locator("[data-main-surface='temporary']").waitFor({
     state: "visible",
     timeout: 30_000,
@@ -3488,7 +3536,7 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
 
 /**
  * The V2 counterpart to the legacy mobile-drawer scenario. V2 replaces the
- * hamburger + ThreadDrawer with a profile trigger and `.v2-mobile-sidebar`, but
+ * legacy ThreadDrawer with the mixed App menu and `.v2-mobile-sidebar`, but
  * the invariant is identical: opening the drawer and walking cold Settings tabs
  * must never remove `#main-content` (that remount is what loses scroll + focus
  * across every surface at once).
@@ -3534,26 +3582,23 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
     await page.waitForTimeout(700)
   }
 
-  // Navigate real primary destinations from the dock — the surface-navigation
+  // Navigate real primary destinations from the drawer — the surface-navigation
   // path that used to remount .main-layout under ?shell=v2.
-  await page
-    .locator(".v2-tab-bar button.v2-tab-button", { hasText: "Folders" })
-    .click()
+  await navigateMobilePrimary(page, "Folders")
   await page.locator("[data-main-surface='files']").waitFor({
     state: "visible",
     timeout: 30_000,
   })
   await page.waitForTimeout(700)
-  await page.locator(".v2-tab-bar button.is-detached-temporary").click()
+  await navigateMobilePrimary(page, "Temporary")
   await page.locator("[data-main-surface='temporary']").waitFor({
     state: "visible",
     timeout: 30_000,
   })
   await page.waitForTimeout(700)
 
-  // Narrow Chats home is the scrollable directory and intentionally has no
-  // composer. Return to the main conversation before checking the composer
-  // stability invariant.
+  // Return to Main before checking the composer stability invariant. The
+  // directory now remains in the drawer rather than replacing this surface.
   await page.evaluate(() => window.__dittoSimulator!.openMainThread())
   await page.getByTestId("chat-composer-textarea").waitFor({
     state: "visible",
@@ -3588,34 +3633,43 @@ const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
 ]
 
 async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
-  const profileTrigger = page.locator("button.v2-profile-menu-trigger")
-  await profileTrigger.waitFor({ state: "visible", timeout: 30_000 })
-  await profileTrigger.click()
-
-  const sidebar = page.locator(".v2-mobile-sidebar")
-  await sidebar.waitFor({ state: "visible", timeout: 30_000 })
-  const settingsEntry = sidebar.locator(
-    "button.v2-mobile-sidebar-settings-entry"
-  )
-  if (await settingsEntry.isVisible()) await settingsEntry.click()
-
-  const group = sidebar.locator(".v2-sidebar-settings-group", {
-    hasText: tab.section,
-  })
-  const trigger = group.locator("button.v2-sidebar-settings-group-trigger")
-  if ((await trigger.getAttribute("aria-expanded")) !== "true") {
-    await trigger.click()
-  }
-  await group
-    .locator("button.v2-sidebar-settings-link", { hasText: tab.label })
+  await openMobileAppMenu(page)
+  const menu = page.getByRole("dialog", { name: "App menu", exact: true })
+  await menu
+    .locator(".v2-mobile-app-menu__footer")
+    .getByRole("button", { name: "Settings", exact: true })
     .click()
-  await page.locator(".v2-sidebar-overlay").waitFor({
+  await menu.waitFor({
     state: "detached",
     timeout: 30_000,
   })
-  await page
-    .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)
-    .waitFor({ state: "visible", timeout: 30_000 })
+  // App-level Settings opens the real surface; sections belong to that
+  // surface, never to a second Settings directory inside the app menu.
+  await selectMobileSettingsSection(page, tab.label)
+  try {
+    await page
+      .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)
+      .waitFor({ state: "visible", timeout: 30_000 })
+  } catch (error) {
+    const destination = await page.evaluate(() => ({
+      url: location.href,
+      surface: document
+        .querySelector("[data-main-surface]")
+        ?.getAttribute("data-main-surface"),
+      tabs: [...document.querySelectorAll("[data-settings-tab]")].map(
+        (node) => ({
+          tab: node.getAttribute("data-settings-tab"),
+          visible: !!node.getClientRects().length,
+        })
+      ),
+      picker: document.querySelector("#settings-mobile-section")?.textContent,
+      focus: document.activeElement?.outerHTML.slice(0, 600),
+      body: document.body.innerText.slice(0, 1500),
+    }))
+    throw new Error(
+      `Settings ${tab.id} destination missing: ${JSON.stringify(destination)}; ${String(error)}`
+    )
+  }
   await page.waitForTimeout(500)
 }
 
@@ -3978,6 +4032,14 @@ async function openSimulatorConnectorThread(page: Page) {
   await dismissBlockingOverlays(page)
   const composer = page.locator("[data-testid=v2-connector-composer] textarea")
   if (await composer.isVisible().catch(() => false)) return
+  // The sole narrow directory is in the drawer. Open it without changing the
+  // underlying surface; the gestures below drive the real connector UI.
+  const narrow = await page.evaluate(
+    () => !matchMedia("(min-width: 1024px)").matches
+  )
+  if (narrow) {
+    await openAgentChatDirectory(page)
+  }
   const thread = page.getByText("Aurora Launch Crew", { exact: false }).first()
   if (!(await thread.isVisible().catch(() => false))) {
     await page.getByText("Telegram", { exact: false }).first().click()
@@ -4415,13 +4477,13 @@ async function runV2ConnectorTypingIndicators(page: Page) {
  * pointer events under test are the browser's own — dispatching synthetic ones
  * would prove the handler runs, not that a finger can reach it.
  *
- * The three failures this is built to catch, all named in the report that
- * started this work and none of them visible to a unit test:
+ * The browser-level failures this is built to catch:
  *
  * 1. a double tap that leaves the first tap's menu on screen,
  * 2. a double tap that sends TWO reaction requests (one pill either way, so
  *    the DOM cannot tell you — the request count can),
- * 3. a tap gesture that fights scrolling.
+ * 3. a tap gesture that fights scrolling,
+ * 4. reaction layout changes retargeting a compatibility click to an image.
  */
 async function runV2ConnectorTouchGestures(page: Page) {
   await openSimulatorConnectorThread(page)
@@ -4450,6 +4512,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
   }
   page.on("request", countNetworkPosts)
 
+  let phase = "open menu"
   try {
     const menu = page.getByTestId("message-menu")
     const sessionID = "external:telegram-sim-1"
@@ -4491,6 +4554,10 @@ async function runV2ConnectorTouchGestures(page: Page) {
     const plainRow = page
       .locator(".connector-message")
       .filter({ hasNot: page.locator("[aria-pressed=true]") })
+      // A media tap intentionally opens its viewer, not the bubble menu.
+      // Choose text-only content so any opened viewer is an unintended
+      // compatibility click, not an intentional tap on a media attachment.
+      .filter({ hasNot: page.locator(".v2-connector-attachment") })
       .last()
     await plainRow.waitFor({ state: "visible", timeout: 10_000 })
     const messageID = await plainRow.getAttribute("data-message-id")
@@ -4514,6 +4581,34 @@ async function runV2ConnectorTouchGestures(page: Page) {
         ups: [] as number[],
         scrolls: [] as number[],
         targets: [] as string[],
+        inputs: [] as Array<{
+          type: string
+          at: number
+          row: string | null
+          target: string
+          x: number
+          y: number
+        }>,
+      }
+      for (const type of ["pointerdown", "pointerup", "click"] as const) {
+        document.addEventListener(
+          type,
+          (event) => {
+            const target = event.target as Element | null
+            probe.inputs.push({
+              type,
+              at: Math.round(event.timeStamp),
+              row:
+                target
+                  ?.closest("[data-message-id]")
+                  ?.getAttribute("data-message-id") ?? null,
+              target: target?.className?.toString().slice(0, 100) ?? "unknown",
+              x: event.clientX,
+              y: event.clientY,
+            })
+          },
+          true
+        )
       }
       ;(window as unknown as { __tapProbe: typeof probe }).__tapProbe = probe
       document.addEventListener(
@@ -4561,6 +4656,9 @@ async function runV2ConnectorTouchGestures(page: Page) {
       )
 
     // --- 1. ONE tap opens the menu -----------------------------------------
+    if (await page.locator(".media-viewer-container").count()) {
+      throw new Error("gesture scenario started with an existing media viewer")
+    }
     await bubble.tap()
     await menu.waitFor({ state: "visible", timeout: 5_000 })
 
@@ -4606,6 +4704,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
     // Dismissed by a tap outside, the way every sheet on a phone is. The
     // composer is the safe outside target — the top edge of a phone viewport
     // belongs to the shell header, and tapping it would navigate.
+    phase = "dismiss menu via composer"
     await page.locator("[data-testid=v2-connector-composer] textarea").tap()
     await menu.waitFor({ state: "hidden", timeout: 5_000 })
 
@@ -4614,6 +4713,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
     // gesture that never fired: both end with no pill. The decision timeline,
     // the landing targets and the served call count separate them.
     const beforeAdd = await reactionCalls()
+    phase = "double tap add"
     await bubble.tap()
     await bubble.tap()
 
@@ -4672,6 +4772,9 @@ async function runV2ConnectorTouchGestures(page: Page) {
     if (await menu.isVisible().catch(() => false)) {
       throw new Error("a double tap left the first tap's menu on screen")
     }
+    if (await page.locator(".media-viewer-container").count()) {
+      throw new Error("adding a reaction clicked through into a media viewer")
+    }
     const addCalls = (await reactionCalls()) - beforeAdd
     if (addCalls !== 1) {
       throw new Error(`a double tap sent ${addCalls} reactions, want exactly 1`)
@@ -4679,6 +4782,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
 
     // --- 3. Double tapping again TAKES IT BACK -----------------------------
     const beforeRemove = await reactionCalls()
+    phase = "double tap remove"
     await bubble.tap()
     await bubble.tap()
     await mine.waitFor({ state: "hidden", timeout: 10_000 })
@@ -4692,6 +4796,12 @@ async function runV2ConnectorTouchGestures(page: Page) {
     if (await menu.isVisible().catch(() => false)) {
       throw new Error("taking a reaction back opened a menu")
     }
+    // Removing the pill can move a neighboring image under the finger before
+    // the browser dispatches its compatibility click. It must be swallowed
+    // even when that click targets a different message row.
+    if (await page.locator(".media-viewer-container").count()) {
+      throw new Error("removing a reaction clicked through into a media viewer")
+    }
 
     // --- 4. A scroll inside the pending window RE-ANCHORS, it does not eat
     // the gesture ------------------------------------------------------------
@@ -4702,6 +4812,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
     // makes this step falsifiable: a synthetic `scroll` event on a container
     // that never moved would pass against any implementation.
     const scroller = page.locator(".v2-connector-chat-scroll")
+    phase = "tap then scroll"
     const scrollBefore = await scroller.evaluate((el) => el.scrollTop)
     const rowTopBefore = (await row.boundingBox())?.y ?? 0
     // THIS tap's own anchor. The step-1 menu is a different tap at a different
@@ -4786,6 +4897,17 @@ async function runV2ConnectorTouchGestures(page: Page) {
       // whole reason the double tap survives to render a pill.
       gestureDecisions: await readDecisions(),
     }
+  } catch (error) {
+    const state = await page.evaluate(() => ({
+      probe: (window as unknown as { __tapProbe?: unknown }).__tapProbe,
+      decisions: (window as unknown as { __connectorGestureLog?: string[] })
+        .__connectorGestureLog,
+      viewer: !!document.querySelector(".media-viewer-container"),
+      focus: document.activeElement?.outerHTML.slice(0, 300),
+    }))
+    throw new Error(
+      `Connector gesture failed during ${phase}: ${JSON.stringify(state)}; ${String(error)}`
+    )
   } finally {
     page.off("request", countNetworkPosts)
   }
@@ -5174,25 +5296,25 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("groups"))
   const panel = page.locator(".settings-surface-scroll")
   await panel.waitFor({ state: "visible", timeout: 30_000 })
-  const draft = panel.getByPlaceholder("Ditto name (e.g. engineering)")
+  const draft = panel.getByPlaceholder("Space name (e.g. engineering)")
   const visibility = panel.getByRole("radio", { name: "Specific friends" })
   const subscriber = panel
-    .getByRole("list", { name: "Workspace subscribers" })
+    .getByRole("list", { name: "Space subscribers" })
     .locator("li")
     .first()
   const subscription = panel
-    .getByRole("list", { name: "Subscribed workspaces" })
+    .getByRole("list", { name: "Subscribed Spaces" })
     .locator("li")
     .first()
   const dedicated = panel
     .getByText("Research", { exact: true })
     .locator("xpath=ancestor::li[1]")
   const incoming = panel
-    .getByRole("list", { name: "Workspaces shared with you" })
+    .getByRole("list", { name: "Spaces shared with you" })
     .locator("li")
     .first()
   const appGraph = panel
-    .getByRole("list", { name: "App workspaces" })
+    .getByRole("list", { name: "App Spaces" })
     .locator("li")
     .first()
   await Promise.all([
@@ -5223,7 +5345,7 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
   await appGraph.evaluate((element) =>
     element.setAttribute("data-dittos-probe", "appGraph")
   )
-  await draft.fill("Unsaved Ditto name")
+  await draft.fill("Unsaved Space name")
   await draft.focus()
   await page.waitForFunction(
     () =>
@@ -5246,7 +5368,7 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
   const before = await panel.evaluate((element) => {
     const targets = {
       input: element.querySelector(
-        'input[placeholder="Ditto name (e.g. engineering)"]'
+        'input[placeholder="Space name (e.g. engineering)"]'
       )!,
       visibility: element.querySelector('[data-dittos-probe="visibility"]')!,
       subscriber: element.querySelector('[data-dittos-probe="subscriber"]')!,
@@ -5363,7 +5485,7 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
       Math.abs(pending.top - before.top) > 2 ||
       pending.count !== 7 ||
       !pending.focused ||
-      pending.draft !== "Unsaved Ditto name" ||
+      pending.draft !== "Unsaved Space name" ||
       pending.visibilityChecked !== "true" ||
       pending.probe?.removals.panel ||
       pending.probe?.removals.marked ||
@@ -5412,10 +5534,10 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
     window.__dittoSimulator!.selectDittosGraph("omniaura/ditto")
   )
   const groupPanel = page.locator(".settings-surface-scroll")
-  const slug = groupPanel.getByRole("textbox", { name: "Workspace slug" })
+  const slug = groupPanel.getByRole("textbox", { name: "Space address" })
   const groupVisibility = groupPanel.getByRole("radio", { name: "Restricted" })
   const groupSubscriber = groupPanel
-    .getByRole("list", { name: "Workspace subscribers" })
+    .getByRole("list", { name: "Space subscribers" })
     .locator("li")
     .first()
   await Promise.all([
@@ -5646,6 +5768,21 @@ async function runSettingsAgentsResetPreservesEditors(page: Page) {
   await search.fill("Founder")
   const visibleOption = page.getByRole("option", { name: "Founder Ops" })
   await visibleOption.waitFor()
+  // The picker owns an on-demand bounded search lane, not the disabled global
+  // Recents lane. Reset the exact query that rendered this filtered option.
+  await page.waitForFunction(() =>
+    window
+      .__dittoSimulator!.queryStates()
+      .some(
+        (state) =>
+          state.queryKey[0] === "sessions" &&
+          state.queryKey[3] === "search" &&
+          state.queryKey[4] === "founder" &&
+          state.observerCount > 0 &&
+          state.status === "success" &&
+          state.hasData
+      )
+  )
   await visibleOption.evaluate((element) =>
     element.setAttribute("data-agent-thread-option", "true")
   )
@@ -5662,7 +5799,25 @@ async function runSettingsAgentsResetPreservesEditors(page: Page) {
         600
       )
     }, source)
-    await page.waitForTimeout(100)
+    await page.waitForFunction(
+      (source) =>
+        window
+          .__dittoSimulator!.queryStates()
+          .some(
+            (state) =>
+              (source === "threads"
+                ? state.queryKey[0] === "agentThreads" &&
+                  state.queryKey.includes("sim-account-1")
+                : state.queryKey[0] === "sessions" &&
+                  state.queryKey[3] === "search" &&
+                  state.queryKey[4] === "founder") &&
+              state.observerCount > 0 &&
+              state.status === "pending" &&
+              state.fetchStatus === "fetching" &&
+              !state.hasData
+          ),
+      source
+    )
     const pending = await page.evaluate(() => ({
       sameInput:
         document.querySelector('[data-agent-thread-filter="true"]') !== null,
@@ -5686,18 +5841,23 @@ async function runSettingsAgentsResetPreservesEditors(page: Page) {
       throw new Error(
         `Agent thread picker lost visible filtered rows during ${source} reset: ${JSON.stringify(pending)}`
       )
-    const prefix = source === "threads" ? "agentThreads" : "sessions"
     await page.waitForFunction(
-      (prefix) =>
+      (source) =>
         window
           .__dittoSimulator!.queryStates()
           .some(
             (state) =>
-              state.queryKey[0] === prefix &&
+              (source === "threads"
+                ? state.queryKey[0] === "agentThreads" &&
+                  state.queryKey.includes("sim-account-1")
+                : state.queryKey[0] === "sessions" &&
+                  state.queryKey[3] === "search" &&
+                  state.queryKey[4] === "founder") &&
+              state.observerCount > 0 &&
               state.status === "success" &&
               state.hasData
           ),
-      prefix
+      source
     )
     pickerChecks.push(pending)
   }
@@ -6126,7 +6286,7 @@ async function runSettingsCompaniesResetPreservesPanel(page: Page) {
   })
   const confirmation = dialog.getByRole("textbox")
   await confirmation.fill("scroll audit draft")
-  const summary = dialog.getByText(/^\d+ workspaces.*apps.*API keys/)
+  const summary = dialog.getByText(/^\d+ Spaces.*apps.*API keys/)
   await summary.waitFor()
   await summary.evaluate((element) =>
     element.setAttribute("data-company-impact", "true")
@@ -7030,12 +7190,16 @@ async function runScenario(
   page: Page,
   id: string,
   fn: () => Promise<Record<string, unknown> | void>,
-  options: { allowLocalNetworkFailures?: boolean; shell?: ShellVariant } = {}
+  options: {
+    allowLocalNetworkFailures?: boolean
+    shell?: ShellVariant
+    initialPath?: string
+  } = {}
 ): Promise<ScenarioResult> {
   const started = Date.now()
   resetPageIssues(page)
   try {
-    await waitForSimulator(page, options.shell)
+    await waitForSimulator(page, options.shell, options.initialPath)
     await installStabilityProbe(page)
     const metrics = (await fn()) ?? {}
     const issues = describePageIssues(page, options)
@@ -7064,6 +7228,27 @@ async function runScenario(
 
 async function main() {
   const browser = await chromium.launch({ headless: true })
+  const mobileNavigationPages = await Promise.all(
+    mobileChatNavigationCases.map(async (testCase) => ({
+      testCase,
+      page: await browser.newPage({
+        viewport: testCase.viewport,
+        hasTouch: true,
+      }),
+    }))
+  )
+  // Theme and directory membership are cold-start contracts. Each narrow
+  // case owns a context so edits/search/persisted queries cannot mask them.
+  const narrowChatPages = await Promise.all(
+    narrowChatCases.map(async (testCase) => {
+      const page = await browser.newPage({
+        viewport: testCase.viewport,
+        hasTouch: true,
+      })
+      await prepareNarrowChatLayout(page, testCase)
+      return { testCase, page }
+    })
+  )
   const page = await browser.newPage({
     viewport: { width: 1440, height: 900 },
   })
@@ -7080,6 +7265,45 @@ async function main() {
   const mobilePage = await browser.newPage({
     viewport: { width: 390, height: 844 },
   })
+  // Metadata-by-id hydration is a cold-cache contract. Other agent scenarios
+  // load Ops chats and persist their metadata across navigation, so sharing
+  // their pages would correctly reuse cached rows instead of exercising it.
+  // Keep the actual by-id request assertion and give each deep-link test its
+  // own browser context (browser.newPage creates an isolated context).
+  const deepLinkDesktopPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
+  const deepLinkMobilePage = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  })
+  // Expanding without ever opening Details must fetch its own bounded lane.
+  // Separate contexts prevent earlier detail tests/registered rows masking it.
+  const inlineDesktopPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
+  const inlineMobilePage = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  })
+  // Configuration edits intentionally rename fixtures and persist context;
+  // isolate them so sibling regression scenarios keep their original agents.
+  const agentSettingsDesktopPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
+  const agentSettingsMobilePage = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  })
+  // Empty-Main onboarding needs a genuinely cold account, not persisted
+  // conversation data from earlier established-account scenarios.
+  const newUserDesktopPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
+  const newUserMobilePage = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+  })
+  for (const target of [newUserDesktopPage, newUserMobilePage])
+    await target.addInitScript(() =>
+      sessionStorage.setItem("ditto.simulator.scenario", "new-user")
+    )
   const narrowPhonePage = await browser.newPage({
     viewport: { width: 320, height: 568 },
   })
@@ -7116,10 +7340,20 @@ async function main() {
     viewport: { width: 980, height: 480 },
   })
   for (const target of [
+    ...mobileNavigationPages.map(({ page }) => page),
+    ...narrowChatPages.map(({ page }) => page),
     page,
     accountPage,
     friendsPage,
     mobilePage,
+    deepLinkDesktopPage,
+    deepLinkMobilePage,
+    inlineDesktopPage,
+    inlineMobilePage,
+    agentSettingsDesktopPage,
+    agentSettingsMobilePage,
+    newUserDesktopPage,
+    newUserMobilePage,
     narrowPhonePage,
     compactIOSPage,
     touchPortraitPage,
@@ -7146,6 +7380,7 @@ async function main() {
   const scenarios: Array<{
     id: string
     page?: Page
+    initialPath?: string
     // Opt-out for intentionally-offline scenarios only: skips the failed
     // localhost-request assertion (page errors still fail the scenario).
     allowLocalNetworkFailures?: boolean
@@ -7177,6 +7412,51 @@ async function main() {
     //     field moved into ChatAppDialog (PhoneInput), reachable from Apps —
     //     so the port is a retarget, not a rewrite.
   }> = [
+    ...mobileNavigationPages.map(({ testCase, page }) => ({
+      id: `v2-mobile-chat-navigation-${testCase.id}`,
+      page,
+      initialPath: testCase.path,
+      run: () => runMobileChatNavigation(page),
+    })),
+    ...narrowChatPages.map(({ testCase, page }) => ({
+      id: `v2-narrow-chat-layout-${testCase.id}`,
+      page,
+      run: () => runNarrowChatLayout(page, testCase),
+    })),
+    ...Object.entries(agentChatScenarios).flatMap(([name, scenario]) => {
+      const desktopTarget =
+        name === "new-user-creation"
+          ? newUserDesktopPage
+          : name === "deep-link"
+            ? deepLinkDesktopPage
+            : name === "inline-expansion"
+              ? inlineDesktopPage
+              : name === "settings"
+                ? agentSettingsDesktopPage
+                : page
+      const mobileTarget =
+        name === "new-user-creation"
+          ? newUserMobilePage
+          : name === "deep-link"
+            ? deepLinkMobilePage
+            : name === "inline-expansion"
+              ? inlineMobilePage
+              : name === "settings"
+                ? agentSettingsMobilePage
+                : mobilePage
+      return [
+        {
+          id: `v2-agent-chats-${name}-desktop`,
+          page: desktopTarget,
+          run: () => scenario(desktopTarget),
+        },
+        {
+          id: `v2-agent-chats-${name}-mobile`,
+          page: mobileTarget,
+          run: () => scenario(mobileTarget),
+        },
+      ]
+    }),
     {
       id: "settings-apps-google-toggle-keeps-panel-shell",
       run: () => runSettingsAppsGoogleToggleStability(page),
@@ -7463,13 +7743,24 @@ async function main() {
       ...(await runScenario(scenario.page ?? page, scenario.id, scenario.run, {
         allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,
         shell: scenario.shell,
+        initialPath: scenario.initialPath,
       })),
       knownFailing: scenario.knownFailing,
     })
   }
 
+  for (const { page } of narrowChatPages) await page.close()
+  for (const { page } of mobileNavigationPages) await page.close()
   await page.close().catch(() => undefined)
   await mobilePage.close().catch(() => undefined)
+  await deepLinkDesktopPage.close().catch(() => undefined)
+  await deepLinkMobilePage.close().catch(() => undefined)
+  await inlineDesktopPage.close().catch(() => undefined)
+  await inlineMobilePage.close().catch(() => undefined)
+  await agentSettingsDesktopPage.close().catch(() => undefined)
+  await agentSettingsMobilePage.close().catch(() => undefined)
+  await newUserDesktopPage.close().catch(() => undefined)
+  await newUserMobilePage.close().catch(() => undefined)
   await narrowPhonePage.close().catch(() => undefined)
   await compactIOSPage.close().catch(() => undefined)
   await touchPortraitPage.close().catch(() => undefined)

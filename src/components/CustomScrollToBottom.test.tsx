@@ -5,7 +5,13 @@ import CustomScrollToBottom, {
   type ScrollToBottomControl,
 } from "./CustomScrollToBottom"
 
-const rafQueue: FrameRequestCallback[] = []
+const rafQueue = new Map<number, FrameRequestCallback>()
+let nextFrameId = 0
+const resizeObservers: Array<{
+  targets: Element[]
+  notify: () => void
+  disconnect: ReturnType<typeof vi.fn>
+}> = []
 
 function setScrollGeometry(
   element: HTMLElement,
@@ -33,15 +39,14 @@ function setScrollGeometry(
 }
 
 function flushRaf() {
-  while (rafQueue.length > 0) {
-    const callback = rafQueue.shift()
-    callback?.(performance.now())
-  }
+  while (rafQueue.size > 0) flushNextRaf()
 }
 
 function flushNextRaf() {
-  const callback = rafQueue.shift()
-  callback?.(performance.now())
+  const frame = rafQueue.entries().next().value
+  if (!frame) return
+  rafQueue.delete(frame[0])
+  frame[1](performance.now())
 }
 
 function dispatchTouchMove(
@@ -58,16 +63,32 @@ function dispatchTouchMove(
 
 describe("CustomScrollToBottom", () => {
   beforeEach(() => {
-    rafQueue.length = 0
+    rafQueue.clear()
+    nextFrameId = 0
+    resizeObservers.length = 0
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
-      rafQueue.push(callback)
-      return rafQueue.length
+      const id = ++nextFrameId
+      rafQueue.set(id, callback)
+      return id
+    })
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => {
+      rafQueue.delete(id)
     })
     vi.stubGlobal(
       "ResizeObserver",
       class {
-        observe() {}
-        disconnect() {}
+        targets: Element[] = []
+        disconnect = vi.fn()
+        constructor(callback: ResizeObserverCallback) {
+          resizeObservers.push({
+            targets: this.targets,
+            disconnect: this.disconnect,
+            notify: () => callback([], this as unknown as ResizeObserver),
+          })
+        }
+        observe(target: Element) {
+          this.targets.push(target)
+        }
       }
     )
     vi.stubGlobal(
@@ -82,6 +103,95 @@ describe("CustomScrollToBottom", () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it("coalesces overflow resize checks without inline geometry reads or UI updates", () => {
+    const atTop = vi.fn()
+    const controls = vi.fn()
+    const view = render(() => (
+      <CustomScrollToBottom
+        scrollViewClassName="messages-scroll-view"
+        externalScrollControl
+        onAtTopChange={atTop}
+        onScrollControlChange={controls}
+      >
+        <div>Chat</div>
+      </CustomScrollToBottom>
+    ))
+    const scrollView = view.container.querySelector<HTMLElement>(
+      ".messages-scroll-view"
+    )!
+    const state = { scrollTop: 180, scrollHeight: 2400, clientHeight: 600 }
+    setScrollGeometry(scrollView, state)
+    // The overflow observer watches both the viewport and its content. The
+    // independent reset guard watches only the viewport and stays untouched.
+    const observer = resizeObservers.find((item) =>
+      item.targets.includes(scrollView.firstElementChild!)
+    )!
+    const reads = (["scrollTop", "scrollHeight", "clientHeight"] as const).map(
+      (key) => vi.spyOn(scrollView, key, "get")
+    )
+    const write = vi.spyOn(scrollView, "scrollTop", "set")
+    try {
+      // Input callers still check synchronously; only the RO delivery defers.
+      scrollView.dispatchEvent(
+        new WheelEvent("wheel", { deltaY: 10, bubbles: true })
+      )
+      expect(atTop).toHaveBeenLastCalledWith(false)
+      expect(controls.mock.lastCall?.[0]?.visible).toBe(true)
+      reads.forEach((read) => read.mockClear())
+      atTop.mockClear()
+      controls.mockClear()
+      state.scrollTop = 0
+      state.scrollHeight = 600
+      observer.notify()
+      observer.notify()
+      reads.forEach((read) => expect(read).not.toHaveBeenCalled())
+      expect(write).not.toHaveBeenCalled()
+      expect(atTop).not.toHaveBeenCalled()
+      expect(controls).not.toHaveBeenCalled()
+      expect(rafQueue.size).toBe(1)
+      flushNextRaf()
+      reads.forEach((read) => expect(read).toHaveBeenCalledOnce())
+      expect(atTop).toHaveBeenLastCalledWith(true)
+      expect(controls.mock.lastCall?.[0]?.visible).toBe(false)
+      expect(write).not.toHaveBeenCalled()
+      expect(rafQueue.size).toBe(0)
+      observer.notify()
+      expect(rafQueue.size).toBe(1)
+    } finally {
+      view.unmount()
+    }
+  })
+
+  it("cancels a queued overflow check on cleanup before it can read detached geometry", () => {
+    const view = render(() => (
+      <CustomScrollToBottom scrollViewClassName="messages-scroll-view">
+        <div>Chat</div>
+      </CustomScrollToBottom>
+    ))
+    const scrollView = view.container.querySelector<HTMLElement>(
+      ".messages-scroll-view"
+    )!
+    setScrollGeometry(scrollView, {
+      scrollTop: 0,
+      scrollHeight: 1200,
+      clientHeight: 600,
+    })
+    const observer = resizeObservers.find((item) =>
+      item.targets.includes(scrollView.firstElementChild!)
+    )!
+    const read = vi.spyOn(scrollView, "scrollHeight", "get")
+    observer.notify()
+    const frame = rafQueue.keys().next().value
+    expect(frame).toBeDefined()
+    view.unmount()
+    expect(observer.disconnect).toHaveBeenCalledOnce()
+    expect(window.cancelAnimationFrame).toHaveBeenCalledWith(frame)
+    read.mockClear()
+    flushRaf()
+    expect(read).not.toHaveBeenCalled()
+    expect(rafQueue.size).toBe(0)
   })
 
   it("scrolls to bottom when mounted with content already ready", async () => {

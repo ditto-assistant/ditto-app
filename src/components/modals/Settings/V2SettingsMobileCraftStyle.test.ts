@@ -12,6 +12,30 @@ const settings = readFileSync(
 )
 
 describe("Craft-inspired mobile Settings styles", () => {
+  it("keeps the section selector touch-sized and uses the shell desktop breakpoint", () => {
+    expect(styles).toMatch(
+      /\.v2-settings-section-trigger \{[^}]*min-height: 44px;/
+    )
+    expect(settings).toContain("useMediaQuery(V2_DESKTOP_MEDIA_QUERY)")
+    expect(settings).toMatch(
+      /!hasSectionOwner\s*&&\s*props\.showDesktopSidebar === false\s*&&\s*!isDesktop\(\)/
+    )
+  })
+  it("bounds the themed picker to narrow viewports with scrollable touch-sized choices", () => {
+    expect(styles).toMatch(/\.v2-settings-section-menu \{[^}]*min-width: 0;/)
+    expect(styles).toContain("max-width: calc(100vw - 24px)")
+    expect(styles).toContain(
+      "max-height: min(60dvh, var(--kb-popper-content-available-height, 60dvh))"
+    )
+    expect(styles).toContain("overscroll-behavior: contain")
+    expect(styles).toMatch(
+      /\.v2-settings-section-option \{[^}]*min-height: 44px;/
+    )
+    expect(styles).toContain('.v2-settings-section-option[aria-checked="true"]')
+    expect(styles).toContain(".v2-settings-section-option:focus-visible")
+    expect(styles).toContain("background: var(--v2-surface)")
+    expect(styles).toContain("color: var(--v2-ink)")
+  })
   it("loads one shared, mobile-only Settings layer", () => {
     expect(settings).toContain('import "./V2SettingsMobileCraft.css"')
     expect(styles).toMatch(/@media \(max-width: 559px\)/)

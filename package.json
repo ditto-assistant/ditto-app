@@ -43,6 +43,7 @@
     "test:simulator-scroll": "bun scripts/tests/simulator-scroll-harness.ts",
     "test:simulator-scroll:ci": "bash scripts/tests/run-simulator-scroll-ci.sh",
     "test:simulator-stability": "bun scripts/tests/simulator-stability-harness.ts",
+    "test:simulator-agent-chats": "bun scripts/tests/simulator-agent-chats.ts",
     "test:simulator-stability:ci": "bash scripts/tests/run-simulator-stability-ci.sh",
     "test:simulator-tool-stream": "bun scripts/tests/simulator-tool-arg-streaming.ts",
     "firebase:auth-domains": "./scripts/sync-firebase-auth-domains.sh",
@@ -133,6 +134,7 @@
     "@faircopy/config": "1.11.0",
     "@faircopy/rules-nlp": "1.11.0",
     "@faircopy/solid": "1.11.0",
+    "@kobalte/utils": "0.9.1",
     "@napi-rs/canvas": "0.1.100",
     "@omniaura/scenario-sim": "^0.1.1",
     "@omniaura/solid-pulse": "^0.2.0",
@@ -184,5 +186,9 @@
       "last 1 firefox version",
       "last 1 safari version"
     ]
+  },
+  "patchedDependencies": {
+    "@kobalte/utils@0.9.1": "patches/@kobalte%2Futils@0.9.1.patch",
+    "@kobalte/core@0.13.11": "patches/@kobalte%2Fcore@0.13.11.patch"
   }
 }

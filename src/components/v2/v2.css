@@ -2386,7 +2386,8 @@
 .v2-mobile-chat-directory {
   min-height: 0;
   flex: 1;
-  overflow-y: auto;
+  /* The contacts directory or selected detail panel owns the scroll viewport. */
+  overflow: hidden;
   border: 1px solid var(--v2-line);
   border-radius: 24px;
   padding: 8px;
@@ -7005,6 +7006,11 @@ button.v2-search-result {
   text-align: left;
 }
 
+.v2-file-filter-agent-option {
+  /* Keep hidden radios inside the nested list, not the outer menu's scroll area. */
+  position: relative;
+}
+
 .v2-file-filter-agent-option > input {
   position: absolute;
   width: 1px;
@@ -11085,6 +11091,291 @@ button.v2-search-result {
   padding: 0;
 }
 
+.v2-mobile-app-menu {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* The animated Ditto grid is decorative inside an opaque, themed drawer.
+   A canvas never becomes the text's primary contrast surface. */
+.v2-mobile-sidebar.is-app-menu {
+  isolation: isolate;
+}
+
+.v2-mobile-sidebar-wave {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.12;
+}
+
+.v2-mobile-sidebar-wave-canvas {
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+
+.v2-mobile-sidebar-wave.is-ready .v2-mobile-sidebar-wave-canvas {
+  opacity: 1;
+}
+
+html.dark .v2-mobile-sidebar-wave {
+  opacity: 0.2;
+}
+
+.v2-mobile-app-menu__header,
+.v2-mobile-app-menu__navigation,
+.v2-mobile-app-menu__footer {
+  background: color-mix(in srgb, var(--v2-canvas) 94%, transparent);
+}
+
+.v2-mobile-app-menu__body {
+  background: color-mix(in srgb, var(--v2-canvas) 65%, transparent);
+}
+
+.v2-mobile-account-settings-owner {
+  display: flex;
+  min-height: 0;
+  height: 100%;
+  flex-direction: column;
+}
+
+.v2-mobile-account-settings-owner > .v2-account-surface {
+  min-height: 0;
+  flex: 1;
+}
+
+@media (min-width: 1024px) {
+  .v2-mobile-account-settings-owner {
+    display: contents;
+  }
+}
+
+@media (max-width: 1023px) {
+  /* Keep the shifted page mounted/inert, without a second readable directory.
+     An active conversation or selected detail remains visible in the peek. */
+  .v2-product-shell.is-mobile-sidebar-open
+    .v2-shell-stage
+    .v2-mobile-chat-directory:has(.v2-chat-contacts__directory) {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-mobile-sidebar-wave {
+    display: none;
+  }
+}
+
+.v2-mobile-app-menu__header {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) 44px 44px;
+  align-items: center;
+  gap: 4px;
+  min-height: calc(64px + env(safe-area-inset-top));
+  padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+  border-bottom: 1px solid var(--v2-line);
+}
+
+.v2-mobile-app-menu__title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.v2-mobile-app-menu__title h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.v2-mobile-app-menu__icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 0;
+  border-radius: var(--v2-radius-control);
+  background: transparent;
+  color: var(--v2-muted);
+}
+
+.v2-mobile-app-menu__body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+}
+
+.v2-mobile-app-menu__navigation {
+  flex: none;
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-mobile-primary-navigation {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 4px 8px;
+}
+
+.v2-mobile-primary-navigation .v2-tab-button {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  height: auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--v2-muted);
+}
+
+.v2-mobile-primary-navigation .v2-tab-button strong {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.v2-mobile-primary-navigation .v2-tab-button.is-selected {
+  background: var(--v2-selection);
+  color: var(--v2-ink);
+}
+
+.v2-mobile-primary-navigation .v2-tab-button:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-mobile-app-menu__chats {
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.v2-mobile-app-menu__row {
+  display: grid;
+  width: 100%;
+  min-height: 48px;
+  flex: none;
+  grid-template-columns: 36px minmax(0, 1fr) 20px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--v2-radius-control);
+  color: var(--v2-ink);
+  background: transparent;
+  text-align: left;
+  font-size: 14px;
+}
+
+.v2-mobile-app-menu__row > .v2-icon {
+  justify-self: center;
+}
+
+.v2-mobile-app-menu__avatar {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--v2-raised);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.v2-mobile-app-menu__identity {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.v2-mobile-app-menu__identity small {
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+
+.v2-mobile-app-menu__account-skeleton {
+  min-height: 68px;
+  padding: 8px;
+  color: var(--v2-muted);
+}
+
+.v2-mobile-app-menu__row:hover,
+.v2-mobile-app-menu__icon:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-mobile-app-menu__row:focus-visible,
+.v2-mobile-app-menu__icon:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-mobile-app-menu__footer {
+  flex: none;
+  padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-mobile-app-menu__actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+
+.v2-mobile-app-menu__actions .v2-mobile-app-menu__row {
+  min-height: 44px;
+  grid-template-columns: 20px minmax(0, 1fr);
+}
+
+.v2-product-shell .v2-mobile-command-region.is-composer-hidden {
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  .v2-shell-header:has(.v2-header-navigation) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 4px;
+    padding-inline: 12px;
+  }
+
+  .v2-shell-header[data-mobile-thread-layout="connector"]:has(
+      .v2-header-navigation
+    ) {
+    grid-template-columns: auto minmax(0, 1fr) 44px auto;
+  }
+
+  .v2-header-navigation {
+    display: flex;
+    grid-column: 1;
+    grid-row: 1;
+    align-items: center;
+  }
+
+  .v2-header-navigation > button {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+}
+
 .v2-mobile-utility-sidebar.is-detail {
   gap: 0;
 }
@@ -11110,15 +11401,15 @@ button.v2-search-result {
   grid-column: 1 / -1;
 }
 
-.v2-mobile-utility-header.is-root.has-chat-action {
+.v2-mobile-utility-header.is-root {
   grid-template-columns: minmax(0, 1fr) 44px 44px 44px;
 }
 
-.v2-mobile-utility-header.is-root.has-chat-action > span {
+.v2-mobile-utility-header.is-root > span {
   grid-column: 1;
 }
 
-.v2-mobile-utility-header.is-root.is-persistent.has-chat-action > span {
+.v2-mobile-utility-header.is-root.is-persistent > span {
   grid-column: 1;
 }
 
@@ -11319,6 +11610,37 @@ button.v2-search-result {
 .v2-mobile-sidebar-settings-entry > span {
   font-size: 13px;
   font-weight: 680;
+}
+
+.v2-mobile-utility-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px calc(14px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-mobile-utility-footer .v2-mobile-sidebar-settings-entry {
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+}
+
+:is(.v2-mobile-utility-footer, .v2-desktop-context-footer)
+  .v2-create-control.is-labelled {
+  min-height: 44px;
+  flex-direction: row;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--v2-radius-control);
+}
+
+:is(.v2-mobile-utility-footer, .v2-desktop-context-footer)
+  .v2-create-control.is-labelled
+  > .v2-icon {
+  width: 20px;
+  height: 20px;
 }
 
 .v2-files-sidebar-directory {
@@ -12432,85 +12754,6 @@ html.dark
     pointer-events: auto;
   }
 
-  /* The same full-bleed wave used by the V2 launch surface, now as the
-     stationary material revealed beneath the mobile stage. The dark treatment
-     is white-hot; light mode below alpha-inverts it into a black-hot field. */
-  .v2-sidebar-overlay::before,
-  .v2-sidebar-overlay::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-  }
-
-  .v2-sidebar-overlay::before {
-    z-index: 0;
-    background-image: url("/assets/v2-waitlist/wave-grid.webp");
-    background-position: center;
-    background-size: cover;
-    background-repeat: no-repeat;
-    opacity: 0.78;
-    filter: grayscale(1) contrast(1.16) brightness(0.86);
-  }
-
-  .v2-sidebar-overlay::after {
-    z-index: 2;
-    background: linear-gradient(
-      90deg,
-      color-mix(in oklch, var(--v2-canvas) 30%, transparent),
-      color-mix(in oklch, var(--v2-canvas) 66%, transparent) 72%,
-      var(--v2-canvas)
-    );
-  }
-
-  html:not(.dark) .v2-sidebar-overlay::before {
-    opacity: 0.68;
-    filter: invert(1) grayscale(1) contrast(1.38) brightness(0.52);
-    mix-blend-mode: multiply;
-  }
-
-  html:not(.dark) .v2-sidebar-overlay::after {
-    background: linear-gradient(
-      90deg,
-      color-mix(in oklch, var(--v2-canvas) 24%, transparent),
-      color-mix(in oklch, var(--v2-canvas) 64%, transparent) 72%,
-      var(--v2-canvas)
-    );
-  }
-
-  .v2-sidebar-overlay:has(> .v2-mobile-sidebar-wave.is-ready)::before {
-    opacity: 0;
-  }
-
-  /* A procedural canvas is the live layer for the stationary drawer. The
-     poster stays visible until the first frame is painted, then the gradient
-     remains above the canvas to preserve the quiet content rail. */
-  .v2-mobile-sidebar-wave {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    width: 100%;
-    height: 100%;
-    overflow: hidden;
-    opacity: 0.78;
-    filter: grayscale(1) contrast(1.16) brightness(0.86);
-    pointer-events: none;
-  }
-
-  .v2-mobile-sidebar-wave-canvas {
-    position: absolute;
-    inset: 0;
-    display: block;
-    width: 100%;
-    height: 100%;
-  }
-
-  html:not(.dark) .v2-mobile-sidebar-wave {
-    opacity: 0.68;
-    filter: invert(1) grayscale(1) contrast(1.38) brightness(0.52);
-    mix-blend-mode: multiply;
-  }
-
   .v2-sidebar-overlay.is-closing {
     pointer-events: none;
   }
@@ -12558,7 +12801,7 @@ html.dark
      scrolling at all. */
   .v2-mobile-utility-directory.is-chats-directory {
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
     overflow: hidden;
   }
 
@@ -12607,7 +12850,7 @@ html.dark
     overflow: visible;
     border: 0;
     border-radius: 0;
-    background: transparent;
+    background: var(--v2-canvas);
     box-shadow: none;
     animation: none;
     z-index: 3;
@@ -14278,9 +14521,8 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 }
 
-/* Monolithic mobile command region ---------------------------------------
-   The Figma shell has one outer bottom surface. The composer controls and
-   navigation pills are internal controls, not separately owned footer bands. */
+/* Mobile composer region -------------------------------------------------
+   Primary navigation lives in the drawer; only the composer owns this footer. */
 @media (max-width: 1023px) {
   .v2-product-shell .v2-mobile-command-region {
     position: relative;
@@ -14290,8 +14532,8 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     --v2-composer-plus-control: 44px;
     width: 100%;
     flex: 0 0 auto;
-    grid-template-rows: auto var(--v2-mobile-dock-height);
-    row-gap: 8px;
+    grid-template-rows: auto;
+    row-gap: 0;
     margin: 0;
     overflow: visible;
     border: 0;
@@ -17347,6 +17589,15 @@ html:is(.dark, :not(.dark))
   transition-delay: 0s;
 }
 
+/* The global 1ms reduced-motion rule also transitions inherited visibility on
+   descendants. They must be visible when the selected Space receives focus. */
+@media (prefers-reduced-motion: reduce) {
+  .v2-header-memory-drawer,
+  .v2-header-memory-drawer * {
+    transition: none !important;
+  }
+}
+
 .v2-header-memory-drawer-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -17989,20 +18240,6 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   .v2-temporary-heading h1 {
     white-space: normal;
   }
-}
-
-/* Quick search (⌘K) lives in the sidebar header beside the settings toggle
-   or the drawer's close button; the header grows a fourth column for it. */
-.v2-mobile-utility-header:has(.v2-sidebar-quick-search) {
-  grid-template-columns: 44px minmax(0, 1fr) 44px 44px;
-}
-
-.v2-sidebar-quick-search {
-  grid-column: 3;
-}
-
-.v2-sidebar-quick-search ~ :is(.v2-sidebar-settings-toggle, .v2-sidebar-close) {
-  grid-column: 4;
 }
 
 /* Mobile chat density pass. */
@@ -19307,6 +19544,12 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     scrollbar-width: thin;
   }
 
+  .v2-desktop-context-footer {
+    flex: none;
+    padding: 8px 12px;
+    border-top: 1px solid var(--v2-line);
+  }
+
   .v2-desktop-context-scroll
     :is(.v2-thread-directory > header, .v2-sidebar-section-header) {
     display: none;
@@ -19330,3 +19573,31 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   }
 }
 /* End desktop navigation. */
+
+/* The drawer's primary Create action is deliberately a button, not an
+   unframed utility glyph. Keep this narrow exception after the icon reset. */
+@media (max-width: 1023px) {
+  .v2-mobile-app-menu .v2-chat-contacts__toolbar .v2-create-control.is-compact {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border: 1px solid var(--v2-line) !important;
+    border-radius: 12px;
+    color: var(--v2-ink);
+    background: var(--v2-raised) !important;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.12) !important;
+  }
+
+  .v2-mobile-app-menu
+    .v2-chat-contacts__toolbar
+    .v2-create-control.is-compact:is(:hover, :active) {
+    background: var(--v2-control-hover) !important;
+  }
+
+  .v2-mobile-app-menu
+    .v2-chat-contacts__toolbar
+    .v2-create-control.is-compact:focus-visible {
+    box-shadow: var(--v2-focus-ring) !important;
+  }
+}

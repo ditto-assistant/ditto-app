@@ -9,6 +9,36 @@ import {
 const now = "2026-09-13T18:00:00.000Z"
 
 describe("chat sidebar API adapters", () => {
+  it("encodes independent directory and exact agent chat scopes", () => {
+    const directory = new URL(
+      chatSidebarListUrl("user", {
+        kgID: "space",
+        view: "agents",
+        agentLimit: 50,
+        agentCursor: "next",
+        q: "Claude Code",
+      }),
+      "https://example.test"
+    )
+    expect(Object.fromEntries(directory.searchParams)).toEqual({
+      status: "active",
+      kg: "space",
+      view: "agents",
+      agentLimit: "50",
+      agentCursor: "next",
+      q: "Claude Code",
+    })
+    const chats = new URL(
+      chatSidebarListUrl("user", {
+        kgID: "space",
+        agentId: "Agent:Case",
+        limit: 30,
+      }),
+      "https://example.test"
+    )
+    expect(chats.searchParams.get("agentId")).toBe("Agent:Case")
+    expect(chats.searchParams.get("view")).toBeNull()
+  })
   it.each(["recent", "pinned"])(
     "loads the %s lane when a pinned seeded chat has a compact numeric-string ID",
     (lane) => {

@@ -3,7 +3,10 @@ import { AlertDialog } from "@kobalte/core"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
+import {
+  lockAppRootForModal,
+  restoreFocusAfterModalClose,
+} from "@/lib/modal-accessibility"
 
 import { Dialog, DialogContent } from "./dialog"
 
@@ -136,4 +139,49 @@ describe("DialogContent", () => {
     await Promise.resolve()
     vi.runAllTimers()
   })
+
+  it.each(["dialog-first", "custom-first"])(
+    "shares ARIA ownership across layout reattachment and %s cleanup",
+    async (order) => {
+      const appRoot = document.createElement("div")
+      appRoot.id = "root"
+      const layout = document.createElement("main")
+      const appButton = document.createElement("button")
+      appButton.textContent = "App action"
+      layout.appendChild(appButton)
+      appRoot.appendChild(layout)
+      document.body.appendChild(appRoot)
+      const modalRoot = document.createElement("div")
+      modalRoot.id = "modal-root"
+      document.body.appendChild(modalRoot)
+      const customModal = document.createElement("div")
+      customModal.dataset.modalRoot = "true"
+      modalRoot.appendChild(customModal)
+      const releaseCustomModal = lockAppRootForModal()
+      render(() => <TestDialog />, { container: customModal })
+      fireEvent.click(screen.getByRole("button", { name: "Open dialog" }))
+      await Promise.resolve()
+      layout.remove()
+      appRoot.appendChild(layout)
+      await Promise.resolve()
+      if (order === "dialog-first")
+        fireEvent.click(screen.getByRole("button", { name: "Close dialog" }))
+      else releaseCustomModal()
+      await Promise.resolve()
+      vi.runAllTimers()
+      expect(appRoot).toHaveAttribute("aria-hidden", "true")
+      expect(appRoot.inert).toBe(true)
+      expect(
+        screen.queryByRole("button", { name: "App action" })
+      ).not.toBeInTheDocument()
+      if (order === "dialog-first") releaseCustomModal()
+      else fireEvent.click(screen.getByRole("button", { name: "Close dialog" }))
+      await Promise.resolve()
+      vi.runAllTimers()
+      expect(layout).not.toHaveAttribute("aria-hidden")
+      expect(appRoot).not.toHaveAttribute("aria-hidden")
+      expect(appRoot.inert).toBe(false)
+      expect(screen.getByRole("button", { name: "App action" })).toBe(appButton)
+    }
+  )
 })

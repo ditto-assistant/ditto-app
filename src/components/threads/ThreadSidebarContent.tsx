@@ -821,7 +821,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             <Show when={!props.compact}>
               <div class="flex items-center gap-2.5">
                 <span class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
-                  <T>External</T>
+                  <T>Connected agents</T>
                 </span>
                 <div class="h-px flex-1 bg-border/45" />
               </div>
