@@ -19,6 +19,11 @@ const stabilityRunner = readFileSync(
   "utf8"
 )
 
+const friendSearchRunner = readFileSync(
+  new URL("../tests/run-simulator-friend-search-layout-ci.sh", import.meta.url),
+  "utf8"
+)
+
 test("every required job uses exact source and cannot honor optimizer skips", () => {
   const parseWorkflow = (source: string) =>
     Bun.YAML.parse(source) as {
@@ -45,6 +50,7 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
     "typecheck",
     "capabilities",
     "test",
+    "friend-search-layout",
     "simulator-scroll",
     "simulator-stability",
     "ui-stability-contracts",
@@ -125,6 +131,8 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
 })
 
 test("CI scroll runner runs every viewport concurrently and retains full evidence", () => {
+  assert.match(friendSearchRunner, /bun run build:simulator/)
+  assert.match(friendSearchRunner, /bun run test:friend-search-layout/)
   assert.match(scrollRunner, /Simulator scroll filters are local-only/)
   assert.match(scrollRunner, /SCROLL_VIEWPORTS=\(mobile tablet desktop\)/)
   assert.match(scrollRunner, /SCROLL_HARNESS_VIEWPORTS="\$viewport"/)

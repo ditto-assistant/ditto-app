@@ -28,6 +28,7 @@ import {
   parseGitHubCallbackMessage,
   parseGitHubOAuthCallbackURL,
 } from "@/lib/githubOAuth"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 
 type UseGitHubStatusOptions = {
   enabled?: boolean | Accessor<boolean>
@@ -93,7 +94,13 @@ export function useGitHubRepos(options: UseGitHubReposOptions = {}) {
       !status.isLoading &&
       !status.isPending &&
       status.status === "success" &&
-      !!status.data?.connected,
+      // This options computation is owned by whichever Suspense boundary
+      // mounted the hook. A tracked `.data` read here registered the whole
+      // composer with the GitHub-status resource; reset-then-enable during an
+      // @ mention could therefore replace SendMessage and drop the focused
+      // textarea. Track the result metadata, but read the payload without
+      // subscribing that ancestor boundary.
+      !!untrackedQueryData(status)?.connected,
     // The composer mounts this query with enabled=false until an @ mention is
     // active. Keep the idle-pending key data-safe without treating the seed as
     // fresh when mention search later enables the real request.

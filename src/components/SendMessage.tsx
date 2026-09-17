@@ -1452,7 +1452,8 @@ export default function SendMessage(props: SendMessageProps) {
     }
 
     const nativeGitHubConnected =
-      githubStatus.status === "success" && !!githubStatus.data?.connected
+      githubStatus.status === "success" &&
+      !!untrackedQueryData(githubStatus)?.connected
     // Read THIS query without owning its Solid Query data resource, and
     // without treating `status` as a witness that `data` is present: they are
     // separate properties of the result store, so the guard below admits a
@@ -1519,7 +1520,8 @@ export default function SendMessage(props: SendMessageProps) {
         ]
       : []
     const googleWorkspaceConnected =
-      googleStatus.status === "success" && !!googleStatus.data?.isConnected
+      googleStatus.status === "success" &&
+      !!untrackedQueryData(googleStatus)?.isConnected
     const googleWorkspaceApp: MentionOption[] = googleWorkspaceConnected
       ? [
           {
