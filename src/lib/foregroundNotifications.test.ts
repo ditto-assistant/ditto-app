@@ -40,7 +40,20 @@ describe("foreground native notification policy", () => {
     vi.clearAllMocks()
   })
 
+  it("renders during foreground startup before lifecycle state resolves", () => {
+    expect(
+      presentForegroundNotification({
+        id: "n-startup",
+        kind: "workflow_alert",
+        title: "Approval needed",
+        body: "Review the pending task.",
+      })
+    ).toBe(true)
+    expect(mocks.toast).toHaveBeenCalledTimes(1)
+  })
+
   it("does not render an in-app alert while the native app is backgrounded", () => {
+    setNativeNotificationAppActive(false)
     expect(
       presentForegroundNotification({
         id: "n-background",

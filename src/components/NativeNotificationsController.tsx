@@ -48,6 +48,7 @@ import {
   setNativeNotificationAppActive,
   suppressForegroundNotification,
 } from "@/lib/foregroundNotifications"
+import { resolveNativeNotificationHref } from "@/lib/nativeNotificationNavigation"
 import {
   isNativeAndroidPlatform,
   isNativeIOSPlatform,
@@ -366,12 +367,18 @@ export default function NativeNotificationsController() {
 
     const href = dataString(data, "href")
     if (!href) return false
-    if (openJobFromURL(href)) return true
-    window.location.assign(href)
+    const target = resolveNativeNotificationHref(href, window.location)
+    if (!target) return false
+    if (openJobFromURL(target.url)) return true
+    window.location.assign(target.path)
     return true
   }
 
   onMount(() => {
+    // Cleanup intentionally silences both native and WebSocket presentation.
+    // Re-arm synchronously on every mount so a foreground notification cannot
+    // be lost while the async Capacitor lifecycle read is still pending.
+    setNativeNotificationAppActive(true)
     void (async () => {
       const initialState = await CapacitorApp.getState().catch(() => ({
         isActive: false,

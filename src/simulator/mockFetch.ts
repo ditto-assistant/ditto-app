@@ -25,9 +25,6 @@ import { isNewUserScenario } from "./simulatorScenario"
 const BASE_URL =
   import.meta.env.VITE_SIMULATOR_API_URL || "http://localhost:4100"
 
-const SIMULATOR_CONNECTOR_AVATAR =
-  '<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80"><rect width="80" height="80" rx="40" fill="#5865f2"/><circle cx="40" cy="31" r="14" fill="#fff"/><path d="M16 73c3-15 12-23 24-23s21 8 24 23" fill="#fff"/></svg>'
-
 const simulatorProfileUploadResponse = () => ({
   balance: 2500,
   email: SIMULATOR_EMAIL,
@@ -347,25 +344,6 @@ export async function fetchWithDittoHeadersForUser(
     /^\/api\/v2\/users\/[^/]+\/discord\/status$/.test(parsedURL.pathname)
   ) {
     return simulatorRawResponse(simulatorDiscordStatus())
-  }
-
-  // Connector avatars are authenticated binary responses. Keep them inside
-  // the in-page simulator just like connector JSON routes; otherwise every
-  // native chat surface retries against the absent localhost backend and the
-  // stability harness sees both page errors and failed local requests.
-  if (
-    method === "GET" &&
-    /^\/api\/v5\/users\/[^/]+\/connectors\/[^/]+\/avatars\/[^/]+$/.test(
-      parsedURL.pathname
-    )
-  ) {
-    return new Response(SIMULATOR_CONNECTOR_AVATAR, {
-      status: 200,
-      headers: {
-        "Cache-Control": "public, max-age=3600",
-        "Content-Type": "image/svg+xml",
-      },
-    })
   }
 
   // GitHub, connected with an app installation. github.ts reaches the network

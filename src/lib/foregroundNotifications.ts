@@ -20,7 +20,9 @@ export interface ForegroundNotificationPresentation {
 
 const presentedIDs = new Set<string>()
 const presentedOrder: string[] = []
-let nativeAppActive = false
+// A mounted native shell starts in the foreground. The controller narrows this
+// from Capacitor lifecycle state and explicitly re-arms it on every remount.
+let nativeAppActive = true
 
 const remember = (id: string): boolean => {
   if (!id || presentedIDs.has(id)) return false
@@ -91,5 +93,5 @@ export function presentForegroundNotification(
 export function resetForegroundNotificationsForTest(): void {
   presentedIDs.clear()
   presentedOrder.splice(0)
-  nativeAppActive = false
+  nativeAppActive = true
 }
