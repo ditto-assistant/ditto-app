@@ -565,7 +565,7 @@ export async function runAgentSettings(page: Page) {
       .getByRole("button", { name: `Open ${agentName} details`, exact: true })
       .click()
     await root(page)
-      .getByRole("button", { name: "Settings", exact: true })
+      .getByRole("button", { name: "Customize", exact: true })
       .click()
     await page
       .getByRole("heading", { name: "Edit Ditto", exact: true })
@@ -1605,7 +1605,7 @@ export async function runSpaceMainAgentChat(page: Page) {
       .getByRole("button", { name: `Open ${agentName} details`, exact: true })
       .click()
     await root(page)
-      .getByRole("button", { name: "Settings", exact: true })
+      .getByRole("button", { name: "Customize", exact: true })
       .click()
     await page
       .getByRole("heading", { name: "Edit Ditto", exact: true })

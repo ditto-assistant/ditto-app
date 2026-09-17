@@ -20,7 +20,7 @@ import {
   Link2,
   MessageCircle,
   Search,
-  Settings,
+  SlidersHorizontal,
   UserRound,
   X,
 } from "lucide-solid"
@@ -314,43 +314,9 @@ export default function V2ChatContactsSidebar(props: {
    * counts by. A Router row must not advertise "2 sessions" merely because two
    * of its threads happen to be in the loaded page.
    */
-  const routerTotals = createMemo(
-    () =>
-      new Map(
-        (sidebarCounts()?.routers ?? []).map((row) => [row.routerId, row.total])
-      )
-  )
-  /**
-   * A row's second line. Chat apps and Routers both prefer the server's total
-   * over whatever is loaded; during a search the loaded set IS the answer, so
-   * the derived subtitle stands.
-   */
-  const subtitleFor = (contact: V2ChatContact): string => {
-    if (contact.connectorLabel) return contact.connectorLabel
-    if (isSearching()) return contact.subtitle
-    // Main owns only its own chats now. Preserve #2777's no-partial-count
-    // invariant without describing Main as a catch-all for other agents.
-    if (contact.kind === "ditto") return ""
-    if (contact.kind === "app") {
-      const provider = (contact.provider ?? "")
-        .trim()
-        .toLowerCase()
-        .replace(/[ _-]/g, "")
-      return countLabel(
-        sidebarCounts()?.providers.find((row) => row.provider === provider)
-          ?.total ?? contact.conversations.length,
-        "chat"
-      )
-    }
-    if (contact.kind === "router") {
-      const total = routerTotals().get(contact.routerId ?? "")
-      if (total === undefined) return contact.subtitle
-      // The server counts the endpoint's own thread too; the row advertises
-      // sessions, which is that total without the endpoint thread.
-      return countLabel(Math.max(0, total - 1), "session")
-    }
-    return contact.kind === "agent" ? "" : contact.subtitle
-  }
+  const subtitleFor = (contact: V2ChatContact): string =>
+    contact.connectorLabel || formatActivity(contact.updatedAt)
+
   /**
    * The size a group's default expansion is judged on. The rail pages recent
    * rows, so an agent's loaded threads can be a fraction of what it owns; the
@@ -1154,8 +1120,8 @@ export default function V2ChatContactsSidebar(props: {
                   aria-busy={openingSettings()}
                   onClick={() => void openContactSettings(contact())}
                 >
-                  <Settings size={18} />
-                  <span>{openingSettings() ? "Opening…" : "Settings"}</span>
+                  <SlidersHorizontal size={18} />
+                  <span>{openingSettings() ? "Opening…" : "Customize"}</span>
                 </button>
               </div>
             </section>
