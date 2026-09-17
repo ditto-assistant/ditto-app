@@ -17,6 +17,7 @@ import {
   openMobileAppMenu,
   runAgentChatHierarchy,
   selectChatFilter,
+  selectMobileSettingsSection,
 } from "./simulator-agent-chats"
 
 type ScrollReading =
@@ -1405,7 +1406,7 @@ async function main() {
                 `Chats title is clipped at minimum sidebar width: ${JSON.stringify(layout)}`
               )
             }
-            const labels = ["Chats sidebar options", "Create", "New chat"]
+            const labels = ["Chats sidebar options"]
             if (
               layout.buttons.length !== labels.length ||
               layout.buttons.some(
@@ -3360,60 +3361,31 @@ async function main() {
               .getByRole("button", { name: "Settings", exact: true })
               .waitFor({ state: "visible" })
           } else {
-            // Opening Settings directly/reopening its drawer takes a separate
-            // branch from the inline Settings menu under Chats.
-            await page.evaluate(() =>
-              window.__dittoSimulator!.openSettingsTab("preferences")
-            )
-            await page
-              .locator(".v2-settings-panel-system")
-              .waitFor({ state: "visible" })
-            await page
-              .locator('button[aria-controls="v2-mobile-sidebar"]:visible')
-              .first()
-              .click()
-            const drawer = page.getByRole("dialog", {
-              name: "Settings navigation",
+            await openMobileAppMenu(page)
+            const menu = page.getByRole("dialog", {
+              name: "App menu",
+              exact: true,
             })
-            await drawer.waitFor({ state: "visible" })
-            const drawerNode = await drawer.elementHandle()
-            header = await readSettingsSidebarHeader(page)
-            await drawer.getByRole("button", { name: "Back to Chats" }).click()
-            await page
-              .getByRole("dialog", { name: "Chats sidebar" })
-              .waitFor({ state: "visible" })
-            await page.waitForFunction(
-              () =>
-                document.activeElement ===
-                document.querySelector(".v2-mobile-sidebar-settings-entry")
-            )
-            const state = await page.evaluate(
-              (node) => ({
-                sameDrawer:
-                  document.getElementById("v2-mobile-sidebar") === node,
-                open: document
-                  .querySelector(".v2-product-shell")
-                  ?.classList.contains("is-mobile-sidebar-open"),
-                settingsFocused:
-                  document.activeElement ===
-                  document.querySelector(".v2-mobile-sidebar-settings-entry"),
-              }),
-              drawerNode
-            )
-            sameDrawer = state.sameDrawer
-            settingsFocused = state.settingsFocused
-            if (!sameDrawer || !state.open || !settingsFocused) {
-              throw new Error(
-                `Settings Back did not retain its drawer: ${JSON.stringify(state)}`
-              )
-            }
-            await page
-              .getByRole("dialog", { name: "Chats sidebar" })
-              .getByRole("button", { name: "Close sidebar" })
+            await menu
+              .locator(".v2-mobile-app-menu__footer")
+              .getByRole("button", { name: "Settings", exact: true })
               .click()
+            await menu.waitFor({ state: "detached" })
+            await selectMobileSettingsSection(page, "Personalization")
+            await openAgentChatDirectory(page)
+            await selectChatFilter(
+              page,
+              page.getByRole("region", {
+                name: "Dittos and chats",
+                exact: true,
+              }),
+              "Recents"
+            )
             await page
-              .locator("#v2-mobile-sidebar")
-              .waitFor({ state: "detached" })
+              .getByRole("region", { name: "Dittos and chats", exact: true })
+              .locator('button[data-chat-thread-id="sim-history-long"]')
+              .click()
+            await menu.waitFor({ state: "detached" })
           }
 
           // The same thread must return, not a new chat or the Main Agent.
@@ -3439,49 +3411,32 @@ async function main() {
         },
       },
       {
-        id: "v2-mobile-inline-settings-back-controls",
+        id: "v2-mobile-settings-section-controls",
         run: async () => {
-          if (viewport.id === "desktop") {
-            return { skipped: "mobile/tablet inline Settings menu" }
-          }
-          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
-            return { skipped: "V2-only Settings header contract" }
-          }
-          await page.evaluate(() => window.__dittoSimulator!.openNewChat())
-          await page
-            .locator('button[aria-controls="v2-mobile-sidebar"]:visible')
-            .first()
-            .click()
-          const drawer = page.getByRole("dialog", { name: "Chats sidebar" })
-          await drawer.waitFor({ state: "visible" })
+          if (viewport.id === "desktop")
+            return { skipped: "mobile section picker" }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0)
+            return { skipped: "V2 settings" }
           const main = await page.locator("#main-content").elementHandle()
-          const settings = drawer.getByRole("button", {
-            name: "Settings",
+          await openMobileAppMenu(page)
+          const menu = page.getByRole("dialog", {
+            name: "App menu",
             exact: true,
           })
-          if (
-            (await settings.locator('[data-v2-icon="forward"]').count()) !== 0
-          ) {
-            throw new Error("Settings footer arrow returned")
-          }
-          await settings.click()
-          const header = await readSettingsSidebarHeader(page)
-          await drawer.getByRole("button", { name: "Back to Chats" }).click()
-          await page.waitForFunction(
-            () =>
-              document.activeElement ===
-              document.querySelector(".v2-mobile-sidebar-settings-entry")
-          )
+          await menu
+            .locator(".v2-mobile-app-menu__footer")
+            .getByRole("button", { name: "Settings", exact: true })
+            .click()
+          await menu.waitFor({ state: "detached" })
+          await selectMobileSettingsSection(page, "Models")
+          await selectMobileSettingsSection(page, "Personalization")
           const sameMain = await page.evaluate(
             (node) => document.getElementById("main-content") === node,
             main
           )
-          if (!sameMain || (await drawer.count()) !== 1) {
-            throw new Error(
-              "Inline Settings Back closed the drawer or replaced the shell"
-            )
-          }
-          return { sameMain, header, settingsFocused: true }
+          if (!sameMain)
+            throw new Error("Settings section navigation replaced the shell")
+          return { sameMain, sectionSelectionAndFocus: true }
         },
       },
       {
@@ -4373,7 +4328,7 @@ async function main() {
           await page.evaluate(() => window.__dittoSimulator!.openNewChat())
           const header = page.locator(".v2-shell-header")
           await page
-            .getByRole("button", { name: "Open profile menu" })
+            .getByRole("button", { name: /^(Back to chats|Open app menu)$/ })
             .waitFor({ state: "visible", timeout: 15_000 })
           const main = await page.locator("#main-content").elementHandle()
           const headerNode = await header.elementHandle()
@@ -4381,9 +4336,9 @@ async function main() {
             throw new Error("sidebar search shell is missing")
           try {
             await page
-              .getByRole("button", { name: "Open profile menu" })
+              .getByRole("button", { name: /^(Back to chats|Open app menu)$/ })
               .click()
-            const sidebar = page.getByRole("dialog", { name: "Chats sidebar" })
+            const sidebar = page.getByRole("dialog", { name: "App menu" })
             await sidebar.waitFor({ state: "visible", timeout: 15_000 })
             await sidebar
               .getByRole("button", { name: "Search everything", exact: true })
@@ -4839,39 +4794,37 @@ async function main() {
           const assertHeaderGeometry = () =>
             page.evaluate(() => {
               const header = document.querySelector<HTMLElement>(
-                "#v2-mobile-sidebar .v2-mobile-utility-header.is-root"
+                "#v2-mobile-sidebar .v2-mobile-app-menu__header"
               )
               const title = header?.querySelector<HTMLElement>(
-                ".v2-mobile-utility-title"
+                ".v2-mobile-app-menu__title"
               )
               if (!header || !title)
                 throw new Error("Sidebar header is missing")
               const headerBox = header.getBoundingClientRect()
               const titleBox = title.getBoundingClientRect()
-              const actions = [
-                "Search everything",
-                "Chats sidebar options",
-                "New chat",
-                "Close sidebar",
-              ].map((label) => {
-                const button = header.querySelector<HTMLButtonElement>(
-                  `button[aria-label="${label}"]`
-                )
-                if (!button) throw new Error(`Missing sidebar action: ${label}`)
-                const box = button.getBoundingClientRect()
-                const style = getComputedStyle(button)
-                if (style.display === "none" || style.visibility === "hidden")
-                  throw new Error(`Hidden sidebar action: ${label}`)
-                return {
-                  label,
-                  left: box.left,
-                  right: box.right,
-                  top: box.top,
-                  bottom: box.bottom,
-                  width: box.width,
-                  height: box.height,
+              const actions = ["Search everything", "Close app menu"].map(
+                (label) => {
+                  const button = header.querySelector<HTMLButtonElement>(
+                    `button[aria-label="${label}"]`
+                  )
+                  if (!button)
+                    throw new Error(`Missing sidebar action: ${label}`)
+                  const box = button.getBoundingClientRect()
+                  const style = getComputedStyle(button)
+                  if (style.display === "none" || style.visibility === "hidden")
+                    throw new Error(`Hidden sidebar action: ${label}`)
+                  return {
+                    label,
+                    left: box.left,
+                    right: box.right,
+                    top: box.top,
+                    bottom: box.bottom,
+                    width: box.width,
+                    height: box.height,
+                  }
                 }
-              })
+              )
               const metrics = {
                 viewportWidth: innerWidth,
                 headerLeft: headerBox.left,
