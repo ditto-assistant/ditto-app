@@ -11,7 +11,7 @@ import {
   clearPendingAgentThread,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
-import type { ChatAgent } from "@/api/chatAgents"
+import { AgentConnectionSchema, type ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
 import type { MobileChatNavigationRequest } from "./v2MobileChatNavigation"
@@ -45,6 +45,7 @@ const sessions: Session[] = [
 
 const mocks = vi.hoisted(() => ({
   desktop: true,
+  setContactContext: vi.fn(),
   activeThreadId: null as string | null,
   activeThread: undefined as (() => string | null) | undefined,
   sessionRows: undefined as (() => Session[]) | undefined,
@@ -94,6 +95,10 @@ const mocks = vi.hoisted(() => ({
   scopedAgentCalls: [] as string[],
   openNewChat: vi.fn(),
   scopedSearch: (() => "") as () => string,
+}))
+
+vi.mock("./V2ShellNavigationContext", () => ({
+  useV2ShellNavigation: () => ({ setContactContext: mocks.setContactContext }),
 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
@@ -329,6 +334,7 @@ vi.mock("@/hooks/useArtifactViewer", () => ({
 
 describe("V2ChatContactsSidebar", () => {
   beforeEach(() => {
+    mocks.setContactContext.mockReset()
     mocks.desktop = true
     clearPendingAgentThread()
     mocks.activeThreadId = null
@@ -1234,6 +1240,44 @@ describe("V2ChatContactsSidebar", () => {
     lastActivityAt: null,
     metadata: kind === "chat" ? {} : { source: "Claude Code" },
     connections: [],
+  })
+
+  it("retains a shared connection identity when opening its owning agent thread", async () => {
+    mocks.desktop = false
+    mocks.agents = [
+      {
+        ...settingsAgent(),
+        connections: [
+          AgentConnectionSchema.parse({
+            id: "shared-link",
+            agentId: "research",
+            kind: "mcp_key",
+            refId: "shared-key",
+            name: "Shared tools",
+            isWriteOwner: true,
+            createdAt: "2026-09-15T00:00:00Z",
+          }),
+        ],
+      },
+    ]
+    mocks.scopedSessions = [configuredMain()]
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: "Open Shared tools details",
+        exact: true,
+      })
+    )
+    await fireEvent.click(screen.getByRole("button", { name: /^Main chat/ }))
+    expect(mocks.openThread).toHaveBeenCalledWith("research-main")
+    expect(mocks.setContactContext).toHaveBeenLastCalledWith({
+      contactId: "connection:mcp_key:shared-key",
+      threadId: "research-main",
+    })
+    await fireEvent.click(
+      screen.getByRole("button", { name: "New chat", exact: true })
+    )
+    expect(mocks.setContactContext).toHaveBeenLastCalledWith(null)
   })
 
   const configuredMain = (): Session => ({
