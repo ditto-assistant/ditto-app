@@ -243,7 +243,7 @@ export default function V2ChatContactsSidebar(props: {
   const isContactUnread = (contact: V2ChatContact): boolean =>
     contact.conversations.some((conversation) => isRowUnread(conversation.id))
   /**
-   * Main Ditto stays first under priority/last-updated: it is the identity
+   * Main Ditto stays first among agents under priority/last-updated: it is the identity
    * anchor, not a chat that competes on recency. Manual order is the one mode
    * that may move it, because the user put it there on purpose.
    */
@@ -275,13 +275,13 @@ export default function V2ChatContactsSidebar(props: {
               contact.kind !== "ditto" ||
               contact.conversations.some((chat) => chat.id !== null)
           )
-          .sort((a, b) => Number(a.kind === "app") - Number(b.kind === "app")),
+          .sort((a, b) => Number(b.kind === "app") - Number(a.kind === "app")),
         { key: "id" }
       )
     )
   })
   const contacts = () => contactRows
-  const directorySections = ["agents", "messaging"] as const
+  const directorySections = ["messaging", "agents"] as const
   const contactsInSection = (section: "agents" | "messaging") =>
     contacts().filter(
       (contact) => (contact.kind === "app") === (section === "messaging")

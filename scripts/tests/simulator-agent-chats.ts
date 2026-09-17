@@ -727,8 +727,8 @@ export async function runAgentChatPagination(page: Page) {
     "Directory eagerly loaded every archive agent"
   )
   const beforePaging = (await requests(page)).length
-  // Paging is explicit: the directory puts its pager before Messaging apps
-  // so reaching those providers never eagerly enumerates the whole roster.
+  // Messaging apps come first and agent paging remains explicit, so browsing
+  // either section never eagerly enumerates the whole agent roster.
   // Scroll the real long list, prove it did not auto-page, then click its pager.
   const scroller = root(page).locator(".v2-chat-contacts__directory")
   await scroller.hover()
@@ -743,7 +743,7 @@ export async function runAgentChatPagination(page: Page) {
         const params = new URL(path, "http://simulator.local").searchParams
         return params.get("view") === "agents" && !!params.get("agentCursor")
       }),
-    "Scrolling to Messaging apps eagerly paged the agent directory"
+    "Scrolling the directory eagerly paged the agent roster"
   )
   await loadAgents.click()
   await root(page)

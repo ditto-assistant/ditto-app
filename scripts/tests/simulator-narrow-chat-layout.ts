@@ -93,10 +93,10 @@ function layoutIssues(
   check(
     JSON.stringify(layout.sections) ===
       JSON.stringify([
-        { label: "Agents", heading: "Agents" },
         { label: "Messaging apps", heading: "Messaging apps" },
+        { label: "Agents", heading: "Agents" },
       ]),
-    `missing explicit ordered Agents/Messaging apps sections: ${JSON.stringify(layout.sections)}`
+    `Messaging apps must precede Agents: ${JSON.stringify(layout.sections)}`
   )
   for (const name of ["Main Ditto", "Research agent", "Coding agent"])
     check(

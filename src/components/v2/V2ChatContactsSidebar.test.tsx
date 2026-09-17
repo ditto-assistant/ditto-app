@@ -371,9 +371,9 @@ describe("V2ChatContactsSidebar", () => {
     )
     expect(mocks.moveInManualOrder).toHaveBeenCalledWith(
       "root",
-      ["ditto:main", "agent:research", "app:telegram"],
+      ["app:telegram", "ditto:main", "agent:research"],
       "ditto:main",
-      1
+      2
     )
     mocks.moveInManualOrder.mockClear()
     await fireEvent.keyDown(
@@ -432,10 +432,29 @@ describe("V2ChatContactsSidebar", () => {
     ).toBeVisible()
     expect(screen.queryByText("Ditto agent")).toBeNull()
     expect(
-      agents.compareDocumentPosition(apps) & Node.DOCUMENT_POSITION_FOLLOWING
+      apps.compareDocumentPosition(agents) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
     expect(screen.getAllByRole("button", { name: "New agent" })).toHaveLength(1)
   })
+
+  it.each(["updated", "priority", "manual"] as const)(
+    "keeps messaging apps above agents in %s order",
+    (sort) => {
+      mocks.sort = sort
+      mocks.agents = [settingsAgent()]
+      mocks.manualOrders.root = ["agent:research", "app:telegram", "ditto:main"]
+      const { container } = render(() => <V2ChatContactsSidebar />)
+      expect(
+        Array.from(
+          container.querySelectorAll("[data-chat-directory-section]")
+        ).map((section) => section.getAttribute("data-chat-directory-section"))
+      ).toEqual(["messaging", "agents"])
+      const apps = screen.getByRole("region", { name: "Messaging apps" })
+      expect(
+        within(apps).getByRole("button", { name: "Open Telegram details" })
+      ).toBeVisible()
+    }
+  )
 
   it("loads an expanded agent's own cold chats without opening details or Recents", async () => {
     mocks.agents = [
