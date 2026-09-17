@@ -320,8 +320,17 @@
 .v2-chat-contact-detail {
   min-height: 0;
   height: 100%;
-  display: grid;
-  grid-template-rows: auto auto auto minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
+}
+
+.v2-chat-contact-detail > :not(.v2-chat-contact-panel) {
+  flex: none;
+}
+
+.v2-chat-contact-detail > .v2-chat-contact-panel {
+  flex: 1;
+  min-height: 0;
 }
 
 .v2-chat-contact-detail__back {
@@ -868,6 +877,12 @@
 .v2-chat-contact-profile__identity .v2-contact-connection-badges {
   justify-content: center;
   margin-top: 6px;
+}
+
+.v2-chat-contact-detail > .v2-chat-contact-linked-agents {
+  max-height: 35%;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .v2-chat-contact-linked-agents {

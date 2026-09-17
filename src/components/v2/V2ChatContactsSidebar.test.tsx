@@ -1267,6 +1267,11 @@ describe("V2ChatContactsSidebar", () => {
         name: "Open Shared tools details",
       })
     )
+    const links = within(screen.getByRole("region", { name: "Linked agents" }))
+    expect(links.getAllByRole("button")).toHaveLength(1)
+    expect(
+      links.getByRole("button", { name: "Research agent" })
+    ).toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: /^Main chat/ }))
     expect(mocks.openThread).toHaveBeenCalledWith("research-main")
     expect(mocks.setContactContext).toHaveBeenLastCalledWith({

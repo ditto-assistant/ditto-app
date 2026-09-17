@@ -1315,6 +1315,114 @@ async function main() {
         },
       },
       {
+        id: "v2-contact-detail-linked-agents-layout",
+        run: async () => {
+          await page.evaluate(() => {
+            const agents = ["sim-chat-agent", "sim-chat-agent-ops"].map(
+              (id, index) => ({
+                id,
+                name: `Layout agent ${index + 1}`,
+                kind: "chat",
+                mainThreadId: index
+                  ? "sim-agent-ops-main"
+                  : "sim-agent-research-main",
+                connections: [
+                  {
+                    id: `layout-link-${index}`,
+                    agentId: id,
+                    kind: "mcp_key",
+                    refId: "layout-shared-key",
+                    name: "Layout shared tools",
+                    isWriteOwner: index === 0,
+                    createdAt: "2026-09-15T00:00:00Z",
+                  },
+                ],
+              })
+            )
+            window.__dittoSimulator!.setEndpointOverride(
+              /\/chat-sidebar\?.*view=agents/,
+              {
+                method: "GET",
+                status: 200,
+                body: { agents },
+              }
+            )
+            window.__dittoSimulator!.openNewChat()
+          })
+          await openAgentChatDirectory(page)
+          await selectChatFilter(
+            page,
+            page.getByRole("region", { name: "Dittos and chats", exact: true }),
+            "Dittos"
+          )
+          await page.evaluate(() =>
+            window.__dittoSimulator!.refetchChatSidebar()
+          )
+          const measurements = []
+          for (const [name, expectedLinks] of [
+            ["Layout agent 1", 0],
+            ["Layout shared tools", 2],
+          ] as const) {
+            await page
+              .getByRole("button", {
+                name: `Open ${name} details`,
+                exact: true,
+              })
+              .click()
+            const detail = page.locator(".v2-chat-contact-detail")
+            await detail
+              .getByRole("tablist", { name: `${name} resources`, exact: true })
+              .waitFor()
+            const geometry = await detail.evaluate((element) => {
+              const tabs = element.querySelector<HTMLElement>(
+                ".v2-chat-contact-tabs"
+              )!
+              const panel = element.querySelector<HTMLElement>(
+                ".v2-chat-contact-panel"
+              )!
+              const r = element.getBoundingClientRect()
+              const t = tabs.getBoundingClientRect()
+              const p = panel.getBoundingClientRect()
+              return {
+                links: element.querySelectorAll(
+                  ".v2-chat-contact-linked-agents > button"
+                ).length,
+                tabsHeight: t.height,
+                panelHeight: p.height,
+                overlap: t.bottom - p.top,
+                bottomGap: r.bottom - p.bottom,
+                buttonHeights: [...tabs.querySelectorAll("button")].map(
+                  (button) => button.getBoundingClientRect().height
+                ),
+              }
+            })
+            if (
+              geometry.links !== expectedLinks ||
+              geometry.tabsHeight > 70 ||
+              geometry.panelHeight < 80 ||
+              Math.abs(geometry.overlap) > 1 ||
+              Math.abs(geometry.bottomGap) > 1 ||
+              geometry.buttonHeights.length !== 4 ||
+              geometry.buttonHeights.some(
+                (height) => height < 44 || height > 60
+              )
+            ) {
+              throw new Error(
+                `Contact detail layout failed for ${name}: ${JSON.stringify(geometry)}`
+              )
+            }
+            measurements.push({ name, ...geometry })
+            await page
+              .getByRole("button", {
+                name: "Back to chat contacts",
+                exact: true,
+              })
+              .click()
+          }
+          return { measurements }
+        },
+      },
+      {
         id: "v2-contact-scoped-query-keeps-search-focus",
         run: async () => {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
