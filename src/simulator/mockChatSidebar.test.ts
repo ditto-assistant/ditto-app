@@ -308,6 +308,138 @@ describe("mock chat sidebar handler", () => {
     expect(body.agentsTotal).toBe(0)
   })
 
+  it("lists agents independently of recent chat pages, including quiet agents", () => {
+    const first = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?view=agents&agentLimit=2`)?.body
+    )
+    expect(first.items).toEqual([])
+    expect(first.pinned.items).toEqual([])
+    expect(first.agents).toHaveLength(2)
+    expect(first.agentNextCursor).not.toBe("")
+    expect(first.agentsTotal).toBeGreaterThan(50)
+    const second = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(
+        `${base}?view=agents&agentLimit=2&agentCursor=${encodeURIComponent(first.agentNextCursor)}`
+      )?.body
+    )
+    expect(second.agents).toHaveLength(2)
+    expect(
+      second.agents.every(
+        (row) => !first.agents.some((prior) => prior.id === row.id)
+      )
+    ).toBe(true)
+    const quiet = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?view=agents&q=scratch&agentLimit=2`)?.body
+    )
+    expect(quiet.agents.map((row) => row.id)).toEqual(["sim-chat-agent-empty"])
+    expect(quiet.items).toEqual([])
+  })
+
+  it("isolates agent pages, pinned rows, search and cursors by exact owner", () => {
+    const first = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(
+        `${base}?agentId=sim-chat-agent-ops&limit=2&pinnedLimit=1`
+      )?.body
+    )
+    expect(first.items).toHaveLength(2)
+    expect(first.pinned.items).toHaveLength(1)
+    expect(
+      [...first.items, ...first.pinned.items].every(
+        (row) => row.agentId === "sim-chat-agent-ops"
+      )
+    ).toBe(true)
+    expect(first.agents.map((row) => row.id)).toEqual(["sim-chat-agent-ops"])
+    const second = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(
+        `${base}?agentId=sim-chat-agent-ops&limit=2&cursor=${encodeURIComponent(first.nextCursor)}`
+      )?.body
+    )
+    expect(
+      second.items.every(
+        (row) => !first.items.some((prior) => prior.id === row.id)
+      )
+    ).toBe(true)
+    expect(
+      handleMockChatSidebar(
+        `${base}?agentId=sim-chat-agent&cursor=${encodeURIComponent(first.nextCursor)}`
+      )?.status
+    ).toBe(400)
+    const unrelated = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?agentId=sim-chat-agent&q=Ops`)?.body
+    )
+    expect(unrelated.items).toEqual([])
+    expect(unrelated.agents).toEqual([])
+    const main = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?agentId=main&limit=100`)?.body
+    )
+    expect(main.items.length).toBeGreaterThan(1)
+    expect(main.items.every((row) => row.agentId === "main")).toBe(true)
+  })
+
+  it("provides one-chat agents, named connections, and an isolated space", () => {
+    const directory = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?view=agents&agentLimit=100`)?.body
+    )
+    expect(
+      directory.agents.find((row) => row.id === "sim-chat-agent-planning")
+        ?.threadCount
+    ).toBe(1)
+    expect(
+      directory.agents.find((row) => row.id === "sim-chat-agent")?.threadCount
+    ).toBe(4)
+    expect(directory.agents.find((row) => row.id === "main")?.kind).toBe("main")
+    expect(
+      directory.agents.find((row) => row.id === "external:inference-sim-ep")
+        ?.connections[0]?.name
+    ).toBe("Claude Code")
+    expect(
+      directory.agents.some((row) => row.id === "sim-space-research-agent")
+    ).toBe(false)
+    const scoped = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?kg=app_sim_research&view=agents`)?.body
+    )
+    expect(scoped.agents.map((row) => row.id)).toEqual([
+      "sim-space-research-agent",
+    ])
+    const wrongAgent = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(
+        `${base}?kg=app_sim_research&agentId=sim-chat-agent`
+      )?.body
+    )
+    expect(wrongAgent.items).toEqual([])
+    expect(wrongAgent.agents).toEqual([])
+  })
+
+  it.each([
+    "view=recent",
+    "view=agents&cursor=bad",
+    "view=agents&pinnedCursor=bad",
+    "view=agents&router=true",
+    "view=agents&agentLimit=0",
+    "view=agents&agentLimit=1.5",
+    "view=agents&agentLimit=NaN",
+    `agentId=${"a".repeat(513)}`,
+  ])("rejects invalid directory requests: %s", (query) => {
+    expect(handleMockChatSidebar(`${base}?${query}`)?.status).toBe(400)
+  })
+
+  it("rejects directory cursors reused in a different view, search or graph", () => {
+    const first = ChatSidebarListSchema.parse(
+      handleMockChatSidebar(`${base}?view=agents&agentLimit=2`)?.body
+    )
+    for (const query of [
+      "q=research",
+      "view=agents&q=research",
+      "view=agents&kg=app_sim_research",
+    ]) {
+      expect(
+        handleMockChatSidebar(
+          `${base}?${query}&agentCursor=${encodeURIComponent(first.agentNextCursor)}`
+        )?.status
+      ).toBe(400)
+    }
+  })
+
   it("caps generic pages at 100 and pinned pages at 50", () => {
     const generic = ChatSidebarListSchema.parse(
       handleMockChatSidebar(`${base}?limit=999`)?.body

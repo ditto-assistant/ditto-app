@@ -242,11 +242,6 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const normalizedAgentId = (agentId: string): string =>
     v2NormalizeAgentId(agentId)
 
-  const sessionTitles = createMemo(
-    () =>
-      new Map(sessions().map((session) => [session.id, session.title.trim()]))
-  )
-
   const baseAgentRoster = createMemo(() => {
     const complete = chatAgentsQuery.isSuccess
       ? (chatAgentsQuery.data?.agents ?? [])
@@ -289,6 +284,18 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       if (!byId.has(agent.id)) byId.set(agent.id, agent)
     }
     return [...byId.values()]
+  })
+
+  const sessionTitles = createMemo(() => {
+    const names = new Map(
+      sessions().map((session) => [session.id, session.title.trim()])
+    )
+    for (const agent of completeAgentRoster()) {
+      if (!agent.name.trim()) continue
+      names.set(agent.id, agent.name)
+      if (agent.mainThreadId) names.set(agent.mainThreadId, agent.name)
+    }
+    return names
   })
 
   const agentOptions = createMemo(() =>

@@ -147,6 +147,7 @@ import { V2Glyph } from "@/components/v2/V2Brand"
 import V2HomeSurface, {
   V2ThreadEmptyState,
 } from "@/components/v2/V2HomeSurface"
+import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import V2TemporaryChatSurface from "@/components/v2/V2TemporaryChatSurface"
 import { v2TemporaryChatScrollControl } from "@/components/v2/v2TemporaryChatComposer"
 import V2ConnectorChatSurface, {
@@ -155,7 +156,6 @@ import V2ConnectorChatSurface, {
 import { connectorThreadQualifiers } from "@/lib/connectorThreadTitles"
 import type { Session } from "@/api/sessions"
 import { useConnectorSurfaceDecision } from "@/hooks/useConnectorMessages"
-import V2MobileNavigation from "@/components/v2/V2MobileNavigation"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import { type V2AttentionCard } from "@/components/v2/v2AttentionCard"
 import { V2CardReceipts } from "@/components/v2/V2CardReceipts"
@@ -192,14 +192,11 @@ import {
   getV2OnboardingMemories,
   hasUnresolvedV2OnboardingCards,
   isV2OnboardingActive,
+  isV2OnboardingPersonalMain,
   shouldActivateV2Onboarding,
   v2OnboardingStateRevision,
 } from "@/components/v2/v2OnboardingState"
-import {
-  shouldShowV2Composer,
-  shouldShowV2Dock,
-  V2_DESKTOP_MEDIA_QUERY,
-} from "@/lib/v2Shell"
+import { shouldShowV2Composer, V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
 // ============================================================================
 // ChatFeed - Main Component
@@ -301,7 +298,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
 
   const showComposer = () =>
-    shouldShowV2Composer(mainSurface(), filesDirectory.view(), isDesktop()) &&
+    shouldShowV2Composer(
+      mainSurface(),
+      filesDirectory.view(),
+      isDesktop(),
+      !!pendingAgentThread()
+    ) &&
     // The native connector chat surface brings its own platform composer;
     // the Ditto composer would send to the Ditto agent, not the platform.
     !connectorChatSession() &&
@@ -982,7 +984,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
   const hasContent = () => feedReadyLatch() || hasContentRaw()
   const isPersonalMainConversation = () =>
-    !activeThreadId() && (!activeKgID() || activeKgID() === "main")
+    isV2OnboardingPersonalMain(
+      activeThreadId(),
+      activeKgID(),
+      !!pendingAgentThread()
+    )
 
   // Existing Main history is authoritative. The frontend activates its local
   // onboarding projection only after that history has definitively loaded
@@ -1614,12 +1620,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         </Switch>
       </div>
 
-      <Show when={showComposer() || shouldShowV2Dock(mainSurface())}>
-        {/* One stable command-region owner keeps the composer and primary dock
-            mounted together. The controls remain independent; the surrounding
-            surface is the single monolithic footer shown in the V2 reference. */}
+      <Show when={keepComposerMounted()}>
+        {/* Primary navigation lives in the mobile drawer. Keep the composer
+            mounted while returning to the directory so its draft survives. */}
         <footer
           class="v2-mobile-command-region"
+          classList={{ "is-composer-hidden": !showComposer() }}
+          aria-hidden={showComposer() ? undefined : "true"}
           aria-label={t(msg("Ditto commands"))}
         >
           <Show when={keepComposerMounted()}>
@@ -1637,7 +1644,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               </Suspense>
             </div>
           </Show>
-          <V2MobileNavigation />
         </footer>
       </Show>
       <Show when={showBrowser()}>

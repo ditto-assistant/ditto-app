@@ -81,13 +81,13 @@ describe("groupGraphSwitcherGraphs", () => {
       groups.map((group) => [group.label, group.items.map((g) => g.kgID)])
     ).toEqual([
       ["", [main.kgID]],
-      ["Your Dittos", ["personal"]],
+      ["Your Spaces", ["personal"]],
       ["Omni Aura", ["company-main", "transferred-owner-namespace"]],
       ["Subscribed", ["minos"]],
     ])
   })
 
-  it("orders nested company Dittos as a tree and exposes their depth", () => {
+  it("orders nested company Spaces as a tree and exposes their depth", () => {
     const companyGraph = (path: string): AccessibleKnowledgeGraph => ({
       ...main,
       alias: `omniaura/${path}`,

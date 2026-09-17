@@ -1,13 +1,12 @@
 import {
-  createResource,
   createEffect,
   createMemo,
   createSignal,
   createUniqueId,
   For,
-  onCleanup,
   type JSX,
   Match,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
@@ -648,7 +647,7 @@ export default function V2ThreadList(props: {
         <Show when={externalAgents().length > 0}>
           <section
             class="v2-external-agents"
-            aria-label={t(msg("External agents"))}
+            aria-label={t(msg("Connected agents"))}
           >
             <button
               type="button"
@@ -661,7 +660,7 @@ export default function V2ThreadList(props: {
                 <V2Icon name="plug" />
               </span>
               <span class="v2-external-agents-title">
-                <strong>{t(msg("External agents"))}</strong>
+                <strong>{t(msg("Connected agents"))}</strong>
                 {/* Collapsed, the header carries the section's news: which source
                   spoke last, and when. Expanded, every row says it already. */}
                 <Show when={!externalOpen() && latestExternalAgent()}>

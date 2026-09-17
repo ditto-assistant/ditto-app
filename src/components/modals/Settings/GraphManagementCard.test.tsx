@@ -25,6 +25,7 @@ function deferred<T>(): Deferred<T> {
 }
 
 const state = vi.hoisted(() => ({
+  createGraph: vi.fn(),
   companiesPending: undefined as Deferred<unknown> | undefined,
   toolsPending: undefined as Deferred<unknown> | undefined,
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
@@ -90,7 +91,10 @@ vi.mock("@/hooks/useAppStore", async (importOriginal) => {
   return {
     ...actual,
     useCancelGraphTransfer: mutation,
-    useCreateDedicatedGraph: mutation,
+    useCreateDedicatedGraph: () => ({
+      mutate: state.createGraph,
+      isPending: false,
+    }),
     useCreateGraphTransfer: mutation,
     useDeleteApp: mutation,
     useMintGraphKey: mutation,
@@ -143,6 +147,7 @@ function renderCard(client: QueryClient) {
           name="Incident workspace"
           kind="graph"
           canPromote
+          canCreateChildGraph
         />
       </Suspense>
     </QueryClientProvider>
@@ -174,6 +179,7 @@ async function waitForSuccess(
 }
 
 beforeEach(() => {
+  state.createGraph.mockReset()
   state.companiesPending = undefined
   state.toolsPending = undefined
   state.fetch.mockReset()
@@ -191,6 +197,25 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe("GraphManagementCard query resets", () => {
+  it("creates a nested Space without renaming the user's parent or child", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    renderCard(client)
+
+    fireEvent.click(await screen.findByRole("button", { name: "New Space" }))
+    expect(screen.getByText("New Space in Incident workspace")).toBeVisible()
+    fireEvent.input(screen.getByRole("textbox", { name: "New Space name" }), {
+      target: { value: "Ditto research" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Create" }))
+
+    expect(state.createGraph).toHaveBeenCalledWith(
+      { name: "Ditto research", parentGroupId: "graph-1" },
+      { onSuccess: expect.any(Function) }
+    )
+  })
+
   it("keeps the mounted picker, promotion selection, and focus through real delayed resets", async () => {
     const client = new QueryClient({
       defaultOptions: {

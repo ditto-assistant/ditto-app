@@ -57,6 +57,8 @@ const sharedArtifact = {
 } as AgentArtifact
 
 const mocks = vi.hoisted(() => ({
+  sessionsEmpty: false,
+  agentMetadata: [] as { id: string; mainThreadId: string; name: string }[],
   createArtifact: vi.fn(),
   openFiles: vi.fn(),
   storageStatus: {
@@ -97,17 +99,20 @@ vi.mock("@/hooks/useChatAgents", () => ({
 
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
-    sessions: () => [
-      {
-        id: "agent-9",
-        type: "chat",
-        title: "Research Agent",
-        status: "active",
-        createdAt: "2026-07-26T12:00:00Z",
-        updatedAt: "2026-07-26T12:00:00Z",
-      },
-    ],
-    sidebarAgents: () => mocks.sidebarAgents,
+    sidebarAgents: () => [...mocks.sidebarAgents, ...mocks.agentMetadata],
+    sessions: () =>
+      mocks.sessionsEmpty
+        ? []
+        : [
+            {
+              id: "agent-9",
+              type: "chat",
+              title: "Research Agent",
+              status: "active",
+              createdAt: "2026-07-26T12:00:00Z",
+              updatedAt: "2026-07-26T12:00:00Z",
+            },
+          ],
   }),
 }))
 
@@ -445,6 +450,8 @@ describe("V2FilesDirectory", () => {
   })
 
   afterEach(() => {
+    mocks.sessionsEmpty = false
+    mocks.agentMetadata = []
     mocks.storageStatus = {
       configured: false,
       enabled: false,
@@ -745,6 +752,32 @@ describe("V2FilesDirectory", () => {
     expect(mocks.feed.fetches).toBe(1)
     expect(screen.getByTestId("matches")).toHaveTextContent("")
   })
+  it.each([
+    { id: "agent-9", mainThreadId: "launch-main" },
+    { id: "launch-owner", mainThreadId: "agent-9" },
+  ])(
+    "names selected Files filters from cached identities without Recents (%j)",
+    async (identity) => {
+      mocks.sessionsEmpty = true
+      mocks.agentMetadata = [{ ...identity, name: "Launch" }]
+      // A valid chosen agent may have no files on the current keyset page.
+      mocks.feed.loaded = [{ items: [otherArtifact] }]
+      mocks.feed.bump()
+      render(() => (
+        <V2FilesDirectoryProvider>
+          <DirectoryHarness />
+        </V2FilesDirectoryProvider>
+      ))
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Research Agent" })
+      )
+      expect(screen.getByTestId("agent-filter-label")).toHaveTextContent(
+        "Launch"
+      )
+      expect(screen.getByTestId("agent-options")).toHaveTextContent("Launch")
+      expect(mocks.useArtifacts).toHaveBeenCalledOnce()
+    }
+  )
 
   it("sorts the shared directory by name, date, and size", async () => {
     render(() => (
@@ -790,6 +823,29 @@ describe("V2FilesDirectory", () => {
       document.querySelector(".v2-file-kind.has-type-icon small")
     ).toBeNull()
   })
+
+  it.each([true, false])(
+    "labels folder provenance without Recents (cached identity=%s)",
+    (known) => {
+      mocks.sessionsEmpty = true
+      mocks.agentMetadata = known
+        ? [{ id: "owner", mainThreadId: "agent-9", name: "Research agent" }]
+        : []
+      mocks.feed.loaded = [
+        { items: [{ ...artifact, path: "research/brief.md" }] },
+      ]
+      mocks.feed.bump()
+      render(() => (
+        <V2FilesDirectoryProvider>
+          <V2FileDirectoryList variant="main" />
+        </V2FilesDirectoryProvider>
+      ))
+      const folder = screen.getByText("research").closest("button")!
+      expect(folder).toHaveTextContent(known ? "Research agent" : "Agent")
+      expect(folder).not.toHaveTextContent("Main Agent")
+      expect(mocks.useArtifacts).toHaveBeenCalledOnce()
+    }
+  )
 
   it("keeps each file action as a labeled sibling button", () => {
     render(() => (

@@ -9,6 +9,31 @@ const revealStyles = styles.slice(
 )
 
 describe("V2 mobile sidebar reveal style contract", () => {
+  it("visually masks only a duplicate directory while keeping page context mounted", () => {
+    expect(styles).toMatch(
+      /\.v2-mobile-chat-directory:has\(\.v2-chat-contacts__directory\) \{[^}]*visibility: hidden;/
+    )
+    expect(revealStyles).not.toMatch(
+      /\.v2-shell-stage\s*\{[^}]*(?:visibility: hidden|display: none)/
+    )
+  })
+
+  it("keeps app-menu actions in one header row with 44px controls and a bounded body", () => {
+    expect(styles).toMatch(
+      /\.v2-mobile-app-menu__header \{[^}]*grid-template-columns: minmax\(0, 1fr\) 44px 44px;/
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-app-menu__icon \{[^}]*width: 44px;[^}]*height: 44px;/
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-app-menu__body \{[^}]*min-height: 0;[^}]*overflow: hidden;/
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-app-menu__chats \{[^}]*min-height: 0;[^}]*flex: 1;[^}]*overflow: hidden;/
+    )
+    expect(styles).toMatch(/\.v2-mobile-app-menu__row \{[^}]*min-height: 48px;/)
+  })
+
   it("scales and slides the mounted shell stage over a stationary sidebar", () => {
     expect(revealStyles).toContain(
       "--v2-mobile-sidebar-reveal-width: min(100vw, max(84vw, 320px), 720px)"
@@ -73,7 +98,7 @@ describe("V2 mobile sidebar reveal style contract", () => {
 
   it("gives chat contact details one bounded mobile scroll viewport", () => {
     expect(revealStyles).toMatch(
-      /\.v2-mobile-utility-directory\.is-chats-directory \{[^}]*display: grid;[^}]*grid-template-rows: auto minmax\(0, 1fr\);[^}]*overflow: hidden;/
+      /\.v2-mobile-utility-directory\.is-chats-directory \{[^}]*display: grid;[^}]*grid-template-rows: minmax\(0, 1fr\);[^}]*overflow: hidden;/
     )
     expect(revealStyles).toMatch(
       /\.v2-mobile-utility-directory\.is-chats-directory > \.v2-sidebar-context \{[^}]*height: auto;[^}]*grid-template-rows: minmax\(0, 1fr\);/

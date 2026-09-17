@@ -55,8 +55,9 @@ describe("buildV2ChatContacts", () => {
       "ditto:main",
       "app:telegram",
     ])
+    expect(contacts[0]).toMatchObject({ name: "Main Ditto", subtitle: "Ditto" })
     expect(contacts[0].conversations.map((chat) => chat.title)).toEqual([
-      "Start a new chat",
+      "Main chat",
       "Roadmap",
     ])
     expect(contacts[1]).toMatchObject({
@@ -145,7 +146,7 @@ describe("buildV2ChatContacts", () => {
     )
   })
 
-  it("folds every external agent into one contact, sectioned by agent", () => {
+  it("shows each connected agent with its own chats and connector name", () => {
     const contacts = buildV2ChatContacts([
       session("agent-chat-one", {
         type: "external",
@@ -172,32 +173,29 @@ describe("buildV2ChatContacts", () => {
     ])
 
     expect(contacts.slice(1).map((contact) => contact.id)).toEqual([
-      "agents:external",
+      "agent:grok",
+      "agent:claimed-agent",
+      "agent:Cursor",
     ])
     expect(contacts[1]).toMatchObject({
-      kind: "agents",
-      name: "External agents",
-      subtitle: "3 agents",
+      kind: "agent",
+      name: "grok",
+      connectorLabel: "grok",
+      subtitle: "1 chat",
     })
-    // Several agents own artifacts: no single resource scope to show.
-    expect(contacts[1].resourceAgentId).toBeUndefined()
-    // Single-thread agents are one unlabeled row each, named after the agent;
-    // an agent with several threads gets its own section.
-    expect(
-      contacts[1].sections?.map((section) => [
-        section.label,
-        section.conversations.map((chat) => chat.title),
-      ])
-    ).toEqual([
-      ["", ["grok", "Cursor"]],
-      ["Claude Code", ["Second run", "First run"]],
-    ])
-    expect(contacts[1].conversations.map((chat) => chat.title)).toEqual([
-      "grok",
+    expect(contacts[2]).toMatchObject({
+      kind: "agent",
+      name: "Claude Code",
+      connectorLabel: "Claude Code",
+      agentId: "claimed-agent",
+    })
+    expect(contacts[2].conversations.map((chat) => chat.title)).toEqual([
       "Second run",
-      "Cursor",
       "First run",
     ])
+    expect(contacts.some((contact) => contact.name.includes("External"))).toBe(
+      false
+    )
   })
 
   it("keeps a lone external agent's resource scope", () => {
@@ -209,8 +207,8 @@ describe("buildV2ChatContacts", () => {
       }),
     ])
     expect(contacts[1]).toMatchObject({
-      id: "agents:external",
-      subtitle: "1 agent",
+      id: "agent:claude-agent",
+      subtitle: "1 chat",
       resourceAgentId: "claude-agent",
     })
   })
@@ -400,6 +398,102 @@ const agent = (id: string, options: Partial<ChatAgent> = {}): ChatAgent => ({
 })
 
 describe("buildV2ChatContacts agent grouping", () => {
+  it("represents canonical Space Main once with its actual chat and child targets", () => {
+    const kgID = "app_design_owner"
+    const id = `main:${kgID}`
+    const main = session(id, {
+      agentId: id,
+      kgID,
+      threadKind: "main",
+      title: "Design assistant",
+    })
+    const child = session("space-child", {
+      agentId: id,
+      threadKind: "normal",
+      title: "Space work",
+    })
+    const contacts = buildV2ChatContacts(
+      [main, child],
+      [],
+      undefined,
+      [agent(id, { mainThreadId: id, kgId: kgID, name: "Design assistant" })],
+      kgID
+    )
+    expect(contacts).toHaveLength(1)
+    expect(contacts[0]).toMatchObject({
+      id: "ditto:main",
+      agentId: id,
+      resourceAgentId: id,
+      name: "Design assistant",
+    })
+    expect(contacts[0].conversations.map((row) => row.id)).toEqual([
+      id,
+      child.id,
+    ])
+    expect(contacts[0].conversations[0]).toMatchObject({
+      title: "Main chat",
+      session: main,
+    })
+  })
+
+  it("uses a verified virtual Space Main without duplicating it as an ordinary chat", () => {
+    const kgID = "app_design_owner"
+    const id = `main:${kgID}`
+    const main = session(id, {
+      agentId: id,
+      kgID,
+      threadKind: "main",
+      createdAt: "0001-01-01T00:00:00Z",
+    })
+    const [contact] = buildV2ChatContacts([main], [], undefined, [], kgID)
+    expect(contact.agentId).toBe(id)
+    expect(contact.conversations).toHaveLength(1)
+    expect(contact.conversations[0].id).toBe(id)
+  })
+
+  it.each([
+    ["Personal assistant", "Personal assistant"],
+    ["  Planning partner  ", "Planning partner"],
+    ["Main Ditto", "Main Ditto"],
+    ["Main Agent", "Main Ditto"],
+    ["New Chat", "Main Ditto"],
+    ["", "Main Ditto"],
+    ["   ", "Main Ditto"],
+  ])("uses the Main agent name %j as %j", (name, expected) => {
+    const [main] = buildV2ChatContacts(
+      [
+        session("main-child", {
+          title: "Unrelated child title",
+          agentId: "main",
+          threadKind: "normal",
+        }),
+      ],
+      [],
+      undefined,
+      [agent("main", { kind: "main", mainThreadId: "main", name })]
+    )
+    expect(main).toMatchObject({
+      id: "ditto:main",
+      name: expected,
+      agentId: "main",
+      resourceAgentId: "main",
+    })
+    expect(main.conversations.map((chat) => chat.title)).toEqual([
+      "Main chat",
+      "Unrelated child title",
+    ])
+  })
+
+  it("keeps Main Ditto when its agent is absent, regardless of other names", () => {
+    const [main] = buildV2ChatContacts(
+      [session("main", { title: "Legacy chat title" })],
+      [],
+      undefined,
+      [agent("research", { name: "Research assistant" })]
+    )
+    expect(main.name).toBe("Main Ditto")
+  })
+
   it("gives every API-known chat agent its own root row holding its threads", () => {
     const contacts = buildV2ChatContacts(
       [
@@ -430,10 +524,13 @@ describe("buildV2ChatContacts agent grouping", () => {
       "agent:subnet",
     ])
     // Main Ditto keeps ONLY its own threads.
-    expect(contacts[0].threads?.map((chat) => chat.id)).toEqual(["main-thread"])
+    expect(contacts[0].threads?.map((chat) => chat.id)).toEqual([
+      null,
+      "main-thread",
+    ])
     expect(contacts[0].conversations[0]).toMatchObject({
       id: null,
-      title: "Start a new chat",
+      title: "Main chat",
     })
 
     const subnet = contacts[1]
@@ -452,7 +549,10 @@ describe("buildV2ChatContacts agent grouping", () => {
       "subnet-two",
     ])
     // The chevron layer excludes the main thread; the row itself IS that.
-    expect(subnet.threads?.map((chat) => chat.id)).toEqual(["subnet-two"])
+    expect(subnet.threads?.map((chat) => chat.id)).toEqual([
+      "subnet-main",
+      "subnet-two",
+    ])
   })
 
   it("folds a thread whose agent the API never returned back under Main Ditto", () => {
@@ -474,6 +574,7 @@ describe("buildV2ChatContacts agent grouping", () => {
       "agent:known",
     ])
     expect(contacts[0].threads?.map((chat) => chat.title)).toEqual([
+      "Main chat",
       "Roadmap",
       "Groceries",
     ])
@@ -493,10 +594,10 @@ describe("buildV2ChatContacts agent grouping", () => {
     )
     expect(
       buildV2ChatContacts(sessions)[0].conversations.map((chat) => chat.title)
-    ).toEqual(["Start a new chat", "Groceries", "Roadmap"])
+    ).toEqual(["Main chat", "Groceries", "Roadmap"])
   })
 
-  it("never groups connector or endpoint agents as chat rows", () => {
+  it("shows endpoint agents as ordinary agents while preserving connector grouping", () => {
     const contacts = buildV2ChatContacts(
       [session("telegram-main", { agentId: "tg", threadKind: "main" })],
       [],
@@ -507,13 +608,17 @@ describe("buildV2ChatContacts agent grouping", () => {
       ]
     )
 
-    expect(contacts.map((contact) => contact.id)).toEqual(["ditto:main"])
+    expect(contacts.map((contact) => contact.id)).toEqual([
+      "ditto:main",
+      "agent:ep",
+    ])
     expect(contacts[0].threads?.map((chat) => chat.id)).toEqual([
+      null,
       "telegram-main",
     ])
   })
 
-  it("shows an agent with no loaded threads as a chevron-less row", () => {
+  it("keeps the default chat reachable for an agent with no loaded threads", () => {
     const contacts = buildV2ChatContacts([], [], undefined, [
       agent("scratch", { name: "Scratch agent" }),
     ])
@@ -522,7 +627,9 @@ describe("buildV2ChatContacts agent grouping", () => {
       "ditto:main",
       "agent:scratch",
     ])
-    expect(contacts[1].threads).toEqual([])
+    expect(contacts[1].threads?.map((chat) => chat.id)).toEqual([
+      "scratch-main",
+    ])
     expect(contacts[1].subtitle).toBe("1 chat")
   })
 

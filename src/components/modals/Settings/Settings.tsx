@@ -11,8 +11,10 @@ import {
   on,
   onCleanup,
   Show,
+  Suspense,
   Switch,
   untrack,
+  useContext,
 } from "solid-js"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
@@ -45,6 +47,7 @@ import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
 import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
 // Settings Components
 import ModelPreferencesModal from "@/components/model-preferences/ModelPreferencesModal"
+import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
 import {
   V2SettingsGroup,
@@ -57,6 +60,8 @@ import {
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
@@ -67,6 +72,10 @@ import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/useFeatures"
 import { visibleSettingsNavItems } from "./settingsNav"
+import {
+  MobileSettingsSectionOwnerContext,
+  SettingsSectionSelector,
+} from "./MobileSettingsSections"
 import "./V2SettingsMobileCraft.css"
 
 const SETTINGS_SURFACE_PANEL_ID = "settings-surface-panel"
@@ -265,6 +274,8 @@ export function SettingsSurfaceContent(props: {
   showDesktopSidebar?: boolean
 }) {
   const t = useT()
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const hasSectionOwner = useContext(MobileSettingsSectionOwnerContext)
   const activeTab = (): SettingsSurfaceTab =>
     props.activeTab?.() ?? settingsSurfaceTab()
   const selectTab = (tabId: SettingsSurfaceTab): void => {
@@ -429,6 +440,19 @@ export function SettingsSurfaceContent(props: {
         </nav>
       </ShowDesktopSettingsSidebar>
       <div class="settings-surface-panel flex min-w-0 flex-1 flex-col overflow-hidden">
+        <Show
+          when={
+            !hasSectionOwner &&
+            props.showDesktopSidebar === false &&
+            !isDesktop()
+          }
+        >
+          <SettingsSectionSelector
+            items={visibleNavItems()}
+            activeTab={activeTab()}
+            onSelect={selectTab}
+          />
+        </Show>
         <div
           id={SETTINGS_SURFACE_PANEL_ID}
           ref={(element) => {
@@ -444,116 +468,118 @@ export function SettingsSurfaceContent(props: {
           class="settings-surface-scroll native-bottom-reachability-scroll min-h-0 flex-1 overflow-auto"
         >
           <div class="v2-settings-route">
-            <Show
-              when={activeTabIsVisible()}
-              fallback={
-                <div class="v2-settings-state" role="status">
-                  <T>Loading settings…</T>
-                </div>
-              }
-            >
-              <Switch
+            <Suspense fallback={<SettingsSkeleton />}>
+              <Show
+                when={activeTabIsVisible()}
                 fallback={
                   <div class="v2-settings-state" role="status">
-                    <T>This settings page is not available.</T>
+                    <T>Loading settings…</T>
                   </div>
                 }
               >
-                <Match when={activeTab() === "general"}>
-                  {content.tabContent("general")}
-                </Match>
-                <Match when={activeTab() === "preferences"}>
-                  {content.tabContent("preferences")}
-                </Match>
-                <Match when={activeTab() === "keyboard"}>
-                  {content.tabContent("keyboard")}
-                </Match>
-                {/* Without this explicit Match the tab falls through to the
+                <Switch
+                  fallback={
+                    <div class="v2-settings-state" role="status">
+                      <T>This settings page is not available.</T>
+                    </div>
+                  }
+                >
+                  <Match when={activeTab() === "general"}>
+                    {content.tabContent("general")}
+                  </Match>
+                  <Match when={activeTab() === "preferences"}>
+                    {content.tabContent("preferences")}
+                  </Match>
+                  <Match when={activeTab() === "keyboard"}>
+                    {content.tabContent("keyboard")}
+                  </Match>
+                  {/* Without this explicit Match the tab falls through to the
                   `fallback={content.tabContent("general")}` and silently
                   renders Account — the documented easy-to-miss step. */}
-                <Match when={activeTab() === "notifications"}>
-                  {content.tabContent("notifications")}
-                </Match>
-                <Match when={activeTab() === "friends"}>
-                  {content.tabContent("friends")}
-                </Match>
-                <Match when={activeTab() === "groups"}>
-                  {content.tabContent("groups")}
-                </Match>
-                <Match when={activeTab() === "usage"}>
-                  {content.tabContent("usage")}
-                </Match>
-                <Match when={activeTab() === "feedback"}>
-                  {content.tabContent("feedback")}
-                </Match>
-                <Match when={activeTab() === "apps"}>
-                  {content.tabContent("apps")}
-                </Match>
-                <Match when={activeTab() === "agents"}>
-                  {content.tabContent("agents")}
-                </Match>
-                <Match when={activeTab() === "workflows"}>
-                  {content.tabContent("workflows")}
-                </Match>
-                <Match when={activeTab() === "code-mode"}>
-                  {content.tabContent("code-mode")}
-                </Match>
-                <Match when={activeTab() === "archived"}>
-                  {content.tabContent("archived")}
-                </Match>
-                <Match when={activeTab() === "ditto-code"}>
-                  {content.tabContent("ditto-code")}
-                </Match>
-                <Match when={activeTab() === "models"}>
-                  {content.tabContent("models")}
-                </Match>
-                <Match when={activeTab() === "voice"}>
-                  {content.tabContent("voice")}
-                </Match>
-                <Match when={activeTab() === "storage"}>
-                  {content.tabContent("storage")}
-                </Match>
-                <Match when={activeTab() === "teleport"}>
-                  {content.tabContent("teleport")}
-                </Match>
-                <Match when={activeTab() === "mcp"}>
-                  {content.tabContent("mcp")}
-                </Match>
-                <Match when={activeTab() === "secrets"}>
-                  {content.tabContent("secrets")}
-                </Match>
-                {/* settingsNav registers this tab as "Router" and tabContent()
+                  <Match when={activeTab() === "notifications"}>
+                    {content.tabContent("notifications")}
+                  </Match>
+                  <Match when={activeTab() === "friends"}>
+                    {content.tabContent("friends")}
+                  </Match>
+                  <Match when={activeTab() === "groups"}>
+                    {content.tabContent("groups")}
+                  </Match>
+                  <Match when={activeTab() === "usage"}>
+                    {content.tabContent("usage")}
+                  </Match>
+                  <Match when={activeTab() === "feedback"}>
+                    {content.tabContent("feedback")}
+                  </Match>
+                  <Match when={activeTab() === "apps"}>
+                    {content.tabContent("apps")}
+                  </Match>
+                  <Match when={activeTab() === "agents"}>
+                    {content.tabContent("agents")}
+                  </Match>
+                  <Match when={activeTab() === "workflows"}>
+                    {content.tabContent("workflows")}
+                  </Match>
+                  <Match when={activeTab() === "code-mode"}>
+                    {content.tabContent("code-mode")}
+                  </Match>
+                  <Match when={activeTab() === "archived"}>
+                    {content.tabContent("archived")}
+                  </Match>
+                  <Match when={activeTab() === "ditto-code"}>
+                    {content.tabContent("ditto-code")}
+                  </Match>
+                  <Match when={activeTab() === "models"}>
+                    {content.tabContent("models")}
+                  </Match>
+                  <Match when={activeTab() === "voice"}>
+                    {content.tabContent("voice")}
+                  </Match>
+                  <Match when={activeTab() === "storage"}>
+                    {content.tabContent("storage")}
+                  </Match>
+                  <Match when={activeTab() === "teleport"}>
+                    {content.tabContent("teleport")}
+                  </Match>
+                  <Match when={activeTab() === "mcp"}>
+                    {content.tabContent("mcp")}
+                  </Match>
+                  <Match when={activeTab() === "secrets"}>
+                    {content.tabContent("secrets")}
+                  </Match>
+                  {/* settingsNav registers this tab as "Router" and tabContent()
                     renders InferenceEndpointsSection for it, but without an arm
                     here the Switch fell through to its "not available" state —
                     a nav entry a user can reach that renders nothing. */}
-                <Match when={activeTab() === "endpoints"}>
-                  {content.tabContent("endpoints")}
-                </Match>
-                <Match when={activeTab() === "developer"}>
-                  {content.tabContent("developer")}
-                </Match>
-                <Match when={activeTab() === "companies"}>
-                  {content.tabContent("companies")}
-                </Match>
-                <Match when={activeTab() === "import"}>
-                  {content.tabContent("import")}
-                </Match>
-                <Match when={activeTab() === "passport"}>
-                  {content.tabContent("passport")}
-                </Match>
-                <Match
-                  when={activeTab() === "dev" && isDevSettingsTabVisible()}
-                >
-                  {content.tabContent("dev")}
-                </Match>
-                <Match when={activeTab() === "about"}>
-                  {content.tabContent("about")}
-                </Match>
-                <Match when={activeTab() === "danger"}>
-                  {content.tabContent("danger")}
-                </Match>
-              </Switch>
-            </Show>
+                  <Match when={activeTab() === "endpoints"}>
+                    {content.tabContent("endpoints")}
+                  </Match>
+                  <Match when={activeTab() === "developer"}>
+                    {content.tabContent("developer")}
+                  </Match>
+                  <Match when={activeTab() === "companies"}>
+                    {content.tabContent("companies")}
+                  </Match>
+                  <Match when={activeTab() === "import"}>
+                    {content.tabContent("import")}
+                  </Match>
+                  <Match when={activeTab() === "passport"}>
+                    {content.tabContent("passport")}
+                  </Match>
+                  <Match
+                    when={activeTab() === "dev" && isDevSettingsTabVisible()}
+                  >
+                    {content.tabContent("dev")}
+                  </Match>
+                  <Match when={activeTab() === "about"}>
+                    {content.tabContent("about")}
+                  </Match>
+                  <Match when={activeTab() === "danger"}>
+                    {content.tabContent("danger")}
+                  </Match>
+                </Switch>
+              </Show>
+            </Suspense>
           </div>
         </div>
       </div>
