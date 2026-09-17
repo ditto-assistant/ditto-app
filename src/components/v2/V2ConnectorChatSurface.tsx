@@ -209,7 +209,7 @@ function noteGesture(entry: string): void {
 }
 
 /**
- * How long a quick reaction ignores clicks on its own row.
+ * How long a quick reaction ignores its touch's compatibility click.
  *
  * A touch produces a COMPATIBILITY click tens of milliseconds after the
  * pointer events, and a double tap renders its reaction pill directly under
@@ -218,9 +218,9 @@ function noteGesture(entry: string): void {
  * off. Measured in the simulator: one double tap served `["👍", ""]`, an add
  * immediately undone, leaving no pill at all.
  *
- * Wider than the usual compatibility-click delay so the legacy ~300ms variant
- * is covered too; short enough that a deliberate second tap on the pill still
- * works.
+ * Removing a pill can also scroll a neighbouring photo under the finger, so
+ * the shield must capture on the transcript, not just the reacting row.
+ * The legacy ~300ms delay is covered; any fresh input disarms it immediately.
  */
 const QUICK_REACTION_CLICK_SHIELD_MS = 500
 
@@ -1280,45 +1280,58 @@ const PlatformMessageRow: Component<{
   const [quickReacted, setQuickReacted] = createSignal(false)
   let row: HTMLDivElement | undefined = undefined
   let quickReactedTimer: number | undefined
-  /** Until when this row ignores the touch's own compatibility click. */
-  let swallowClicksUntil = 0
-  /** Where that touch landed, so an unrelated click is not swallowed too. */
+  /** Latest touch release, including the second tap of a quick reaction. */
   let swallowClicksNear: { x: number; y: number } | null = null
+  let clearClickShield: (() => void) | undefined
 
   /**
    * Swallows the compatibility click a touch emits after a quick reaction.
    *
-   * A double tap renders its pill directly under the finger, and the click
-   * that the same touch generates tens of milliseconds later then lands on
-   * that pill and toggles the reaction straight back off. Measured in the
-   * simulator before this existed: one double tap served `["👍", ""]` and left
-   * no pill at all.
-   *
-   * Correlated by POSITION as well as time: where a browser suppresses the
-   * compatibility click itself, a time-only shield stays armed and eats the
-   * next deliberate tap in this row instead — a link, the reply quote, the new
-   * pill — with no visible cause.
+   * Capture on the stable transcript: pill removal can move a DIFFERENT row's
+   * image under the release coordinates before the browser hit-tests click.
+   * Arm only for this release, and abandon on new input even at the same spot
+   * (some browsers omit the compatibility click). Never intercept keyboard or
+   * assistive activation, or anything outside this transcript.
    */
-  const swallowCompatibilityClick = (event: Event): void => {
-    if (Date.now() > swallowClicksUntil) return
+  const armClickShield = (): void => {
+    clearClickShield?.()
+    const transcript = row?.closest(".v2-connector-chat-scroll")
     const near = swallowClicksNear
-    const pointer = event as Partial<MouseEvent>
-    if (
-      near &&
-      typeof pointer.clientX === "number" &&
-      typeof pointer.clientY === "number" &&
-      Math.hypot(pointer.clientX - near.x, pointer.clientY - near.y) >
-        CLICK_SHIELD_RADIUS_PX
-    ) {
-      return
+    if (!transcript || !near) return
+    const ownerDocument = transcript.ownerDocument
+    const until = Date.now() + QUICK_REACTION_CLICK_SHIELD_MS
+    const clear = (): void => {
+      window.clearTimeout(timer)
+      transcript.removeEventListener("click", swallowCompatibilityClick, true)
+      ownerDocument.removeEventListener("pointerdown", clear, true)
+      ownerDocument.removeEventListener("keydown", clear, true)
+      clearClickShield = undefined
     }
-    swallowClicksUntil = 0
-    swallowClicksNear = null
-    noteGesture(
-      `click-swallowed target=${(event.target as Element)?.className ?? "?"}`
-    )
-    event.preventDefault()
-    event.stopPropagation()
+    const swallowCompatibilityClick = (event: Event): void => {
+      if (Date.now() > until) {
+        clear()
+        return
+      }
+      if (
+        !(event instanceof MouseEvent) ||
+        event.detail === 0 ||
+        Math.hypot(event.clientX - near.x, event.clientY - near.y) >
+          CLICK_SHIELD_RADIUS_PX
+      ) {
+        return
+      }
+      clear()
+      noteGesture(
+        `click-swallowed target=${(event.target as Element)?.className ?? "?"}`
+      )
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    const timer = window.setTimeout(clear, QUICK_REACTION_CLICK_SHIELD_MS)
+    transcript.addEventListener("click", swallowCompatibilityClick, true)
+    ownerDocument.addEventListener("pointerdown", clear, true)
+    ownerDocument.addEventListener("keydown", clear, true)
+    clearClickShield = clear
   }
 
   /** Whether this message can be acted on at all (an in-flight send cannot). */
@@ -1399,7 +1412,7 @@ const PlatformMessageRow: Component<{
     // link in the bubble navigates. That is the same mechanism this shield
     // was added for in the add direction; arming it only there left the
     // remove direction wide open.
-    swallowClicksUntil = Date.now() + QUICK_REACTION_CLICK_SHIELD_MS
+    armClickShield()
     const mine =
       connectorVisibleReactions(message.reactions).find(
         (reaction) => reaction.byMe
@@ -1506,6 +1519,8 @@ const PlatformMessageRow: Component<{
     },
     up: (point: ConnectorTapPoint) => {
       const pendingBefore = recognizer.isPending()
+      // The recognizer may synchronously react and move the layout below.
+      swallowClicksNear = { x: point.x, y: point.y }
       recognizer.up(point)
       const pendingAfter = recognizer.isPending()
       noteGesture(
@@ -1518,7 +1533,6 @@ const PlatformMessageRow: Component<{
         }
         activePendingTapAbort = abortTaps
         pendingAnchorTop = row?.getBoundingClientRect().top ?? null
-        swallowClicksNear = { x: point.x, y: point.y }
       } else {
         releasePendingClaim()
       }
@@ -1544,7 +1558,7 @@ const PlatformMessageRow: Component<{
   onCleanup(() => {
     taps.abort()
     window.clearTimeout(quickReactedTimer)
-    row?.removeEventListener("click", swallowCompatibilityClick, true)
+    clearClickShield?.()
     // A disposed row must not keep the transcript-wide claims, or the next
     // tap anywhere would be arbitrated against a component that is gone.
     if (activeMenuDismiss === closeContext) activeMenuDismiss = null
@@ -1561,10 +1575,6 @@ const PlatformMessageRow: Component<{
       }}
       ref={(element) => {
         row = element
-        // Attached here rather than as JSX: this Solid version has no
-        // `oncapture:*` attribute in its JSX types, and the shield is only
-        // useful ahead of the reaction pill's own click handler.
-        element.addEventListener("click", swallowCompatibilityClick, true)
       }}
       tabIndex={0}
       onContextMenu={openContext}

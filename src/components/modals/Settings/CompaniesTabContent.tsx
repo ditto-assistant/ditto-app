@@ -335,7 +335,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   const provisionCompanyMainGraph = async () => {
     try {
       await provisionGraph.mutateAsync(companyId())
-      toast.success(t(msg("Company workspace created")))
+      toast.success(t(msg("Company Space created")))
     } catch (err) {
       toast.error(getErrorMessage(err))
     }
@@ -751,7 +751,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
           fallback={
             <p class="mt-1 text-xs text-muted-foreground">
               <T>
-                No subscribers yet. Publish your company workspace and share its
+                No subscribers yet. Publish your company Space and share its
                 handle to start growing.
               </T>
             </p>
@@ -912,7 +912,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                     <Var>{props.company.name}</Var> is a personal company for
                     just you. Upgrade it to a team company to invite members,
                     allow email domains, and share invite links. Your handle,
-                    workspace, and memories stay exactly as they are.
+                    Space, and memories stay exactly as they are.
                   </T>
                 </p>
                 <Show
@@ -1204,12 +1204,12 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
       {/* Company groups */}
       <div class="space-y-2">
         <h4 class="text-sm font-medium">
-          <T>Dittos</T>
+          <T>Company Spaces</T>
         </h4>
         <p class="text-xs text-muted-foreground">
           <T>
-            Private knowledge groups owned by this company. Members only see the
-            groups explicitly shared with them or with one of their groups.
+            Spaces owned by this company. Members only see the Spaces explicitly
+            shared with them or with a Space they belong to.
           </T>
         </p>
         {/* Provision the company's default graph if it has none yet. */}
@@ -1222,7 +1222,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
           >
             <Plus size={14} class="mr-1" />
             <T>
-              Create company group (@<Var>{props.company.slug}</Var>)
+              Create company Space (@<Var>{props.company.slug}</Var>)
             </T>
           </Button>
         </Show>
@@ -1231,7 +1231,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             blow away a rendered list. */}
         <Show when={companyGraphs.isError && graphList.length === 0}>
           <p class="text-xs text-destructive">
-            <T>Couldn't load this company's groups.</T>{" "}
+            <T>Couldn't load this company's Spaces.</T>{" "}
             <button
               type="button"
               class="underline"
@@ -1303,7 +1303,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
           <div class="flex items-end gap-2">
             <div class="flex-1 space-y-1">
               <Label for={`new-graph-${companyId()}`}>
-                <T>New group</T>
+                <T>New Space</T>
               </Label>
               <Input
                 id={`new-graph-${companyId()}`}
@@ -1595,9 +1595,9 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                 </h4>
                 <p class="mt-1 text-xs text-muted-foreground">
                   <T>
-                    Move this company's workspaces, apps, keys, members,
-                    domains, and access grants into another company you own.
-                    This company is removed after the move succeeds.
+                    Move this company's Spaces, apps, keys, members, domains,
+                    and access grants into another company you own. This company
+                    is removed after the move succeeds.
                   </T>
                 </p>
               </div>
@@ -1659,7 +1659,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
               <DialogDescription>
                 <T>
                   Choose the company that should keep these resources. The
-                  destination's name, handle, and Main workspace stay unchanged.
+                  destination's name, handle, and Main Space stay unchanged.
                 </T>
               </DialogDescription>
             </DialogHeader>
@@ -1703,7 +1703,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                   {(summary) => (
                     <p class="mt-1 text-xs text-muted-foreground">
                       <T>
-                        <Var>{summary().graphs}</Var> workspaces ·{" "}
+                        <Var>{summary().graphs}</Var> Spaces ·{" "}
                         <Var>{summary().apps}</Var> apps ·{" "}
                         <Var>{summary().keys}</Var> API keys ·{" "}
                         <Var>{summary().members}</Var> members ·{" "}
@@ -1767,7 +1767,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
               </DialogTitle>
               <DialogDescription>
                 <T>
-                  This cannot be undone. Company-owned workspaces and their
+                  This cannot be undone. Company-owned Spaces and their
                   contents, apps, API keys, memberships, domains, and
                   invitations will be permanently removed.
                 </T>
@@ -1792,7 +1792,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                     {(summary) => (
                       <p class="mt-1 text-xs text-muted-foreground">
                         <T>
-                          <Var>{summary().graphs}</Var> workspaces ·{" "}
+                          <Var>{summary().graphs}</Var> Spaces ·{" "}
                           <Var>{summary().apps}</Var> apps ·{" "}
                           <Var>{summary().keys}</Var> API keys ·{" "}
                           <Var>{summary().members}</Var> members ·{" "}
@@ -2054,7 +2054,7 @@ export default function CompaniesTabContent() {
         title={<T>Company access</T>}
         description={
           <T>
-            Bring people into a company to co-manage shared Dittos and share
+            Bring people into a company to co-manage shared Spaces and share
             with your whole team at once.
           </T>
         }
@@ -2067,9 +2067,8 @@ export default function CompaniesTabContent() {
           <span class="font-medium">@{supersededHandle()}</span>{" "}
           <T>
             is also your company handle, which takes priority. A published
-            company workspace at this handle supersedes your personal one.
-            Change your personal handle in Account settings if you want them to
-            differ.
+            company Space at this handle supersedes your personal one. Change
+            your personal handle in Account settings if you want them to differ.
           </T>
         </p>
       </Show>

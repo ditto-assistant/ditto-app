@@ -1,0 +1,2 @@
+# Dependency diffs retain upstream indentation and blank context lines.
+patches/*.patch -whitespace

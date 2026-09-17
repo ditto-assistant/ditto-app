@@ -26,7 +26,7 @@ const TRIGGER_CLASS =
   "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
 
 /**
- * Compact "…" menu with the agent lifecycle actions: move to another Ditto,
+ * Compact "…" menu with the agent lifecycle actions: move to another Space,
  * merge into another agent, transfer to another account. Hidden for the Main
  * Agent. Without an agent (an inference endpoint whose agent cannot be
  * resolved yet) it renders a disabled trigger explaining why, when a reason is
@@ -56,7 +56,7 @@ export const AgentActionsMenu: Component<{
     const current = agent()
     return current ? mergeCandidates(props.agents, current.id) : []
   })
-  const label = () => t(msg("Agent actions"))
+  const label = () => t(msg("Ditto actions"))
   const close = (open: boolean) => {
     if (!open) setDialog(null)
   }
@@ -95,17 +95,17 @@ export const AgentActionsMenu: Component<{
               {/* Accessible name via <T>, not t(): this trigger renders in the
                   always-mounted sidebar for every agent. */}
               <span class="sr-only">
-                <T>Agent actions</T>
+                <T>Ditto actions</T>
               </span>
             </DropdownMenuTrigger>
             <DropdownMenuContent class="min-w-[14rem]">
               <DropdownMenuItem onSelect={() => setDialog("move")}>
                 <ArrowRightLeft />
-                <T>Move to another Ditto…</T>
+                <T>Move to another Space…</T>
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setDialog("merge")}>
                 <GitMerge />
-                <T>Merge into another agent…</T>
+                <T>Merge into another Ditto…</T>
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setDialog("transfer")}>
                 <Send />

@@ -98,19 +98,19 @@ describe("useV2ChatsSidebarPrefs", () => {
     return () => prefs
   }
 
-  it("defaults to one list sorted by last activity", () => {
+  it("defaults to agents sorted by last activity", () => {
     const prefs = renderPrefs()
 
-    expect(prefs().organize()).toBe("one-list")
+    expect(prefs().organize()).toBe("by-agent")
     expect(prefs().sort()).toBe("updated")
     expect(prefs().deviceOnly()).toBe(false)
   })
 
-  it("adopts the account preference and mirrors it for the next cold start", async () => {
+  it("ignores historical one-list defaults while preserving account sort", async () => {
     mocks.userQuery.data = makeUser({ organize: "one-list", sort: "priority" })
     const prefs = renderPrefs()
 
-    await waitFor(() => expect(prefs().organize()).toBe("one-list"))
+    await waitFor(() => expect(prefs().organize()).toBe("by-agent"))
     expect(prefs().sort()).toBe("priority")
     expect(
       JSON.parse(localStorage.getItem("ditto.v2.chatsSidebar.synced")!)
@@ -133,16 +133,33 @@ describe("useV2ChatsSidebarPrefs", () => {
     mocks.updateUserPreferences.mockRejectedValue(new Error("unknown field"))
     const prefs = renderPrefs()
 
-    prefs().setOrganize("one-list")
+    prefs().setSort("manual")
     await waitFor(() => expect(mocks.updateUserPreferences).toHaveBeenCalled())
 
     // Cosmetic preference: reverting the list a second after the click would
     // read as the menu being broken.
-    expect(prefs().organize()).toBe("one-list")
+    expect(prefs().sort()).toBe("manual")
     // And it stops asking, rather than 400ing on every later change.
     mocks.updateUserPreferences.mockClear()
     prefs().setSort("priority")
     await waitFor(() => expect(prefs().sort()).toBe("priority"))
+    expect(mocks.updateUserPreferences).not.toHaveBeenCalled()
+  })
+
+  it("shows Recents only after an explicit selection, even with a cached one-list default", () => {
+    localStorage.setItem(
+      "ditto.v2.chatsSidebar.synced",
+      JSON.stringify({ organize: "one-list", sort: "updated" })
+    )
+    localStorage.setItem(
+      "ditto.v2.chatsSidebar.device",
+      JSON.stringify({ organize: "one-list" })
+    )
+    resetV2ChatsSidebarPrefsForTests()
+    const prefs = renderPrefs()
+    expect(prefs().organize()).toBe("by-agent")
+    prefs().setOrganize("one-list")
+    expect(prefs().organize()).toBe("one-list")
     expect(mocks.updateUserPreferences).not.toHaveBeenCalled()
   })
 
