@@ -4496,10 +4496,7 @@ async function main() {
             (await page.locator('[data-app-shell="v2"]').count()) > 0
           if (isV2Shell) {
             await page.locator(".v2-header-back").click()
-            await page
-              .getByRole("button", { name: "Folders", exact: true })
-              .last()
-              .click()
+            await navigateMobilePrimary(page, "Folders")
           } else {
             await page.locator('button[aria-label="Open menu"]').last().click()
             await page.getByRole("button", { name: "Memories" }).click()
@@ -4510,10 +4507,7 @@ async function main() {
             { timeout: 45_000 }
           )
           if (isV2Shell) {
-            await page
-              .getByRole("button", { name: "Chats", exact: true })
-              .last()
-              .click()
+            await navigateMobilePrimary(page, "Chats")
             await page
               .locator(".messages-scroll-view")
               .waitFor({ state: "attached", timeout: 45_000 })
