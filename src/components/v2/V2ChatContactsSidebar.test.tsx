@@ -910,7 +910,7 @@ describe("V2ChatContactsSidebar", () => {
     // only the pages loaded so far (8 on the reported Android account, then 23
     // after paging to the end), not the user's actual personal-chat total.
     expect(mainDitto).toHaveTextContent("Main Ditto")
-    expect(mainDitto.querySelector("small")).toBeNull()
+    expect(mainDitto.querySelector("small")).toHaveTextContent("Active")
     expect(mainDitto).not.toHaveTextContent(/\d+ chats?/)
     expect(
       screen.getByRole("button", { name: "Open Telegram details" })
@@ -1151,7 +1151,8 @@ describe("V2ChatContactsSidebar", () => {
         name: "Open Slack details",
       })
       expect(slackRows).toHaveLength(1)
-      expect(slackRows[0]).toHaveTextContent("2 chats")
+      expect(slackRows[0]).toHaveTextContent("Active")
+      expect(slackRows[0]).not.toHaveTextContent(/\d+ chats?/)
 
       await fireEvent.click(slackRows[0])
 
@@ -2029,7 +2030,8 @@ describe("V2ChatContactsSidebar", () => {
         screen.queryByRole("button", { name: /Inference endpoints/ })
       ).not.toBeInTheDocument()
       const work = screen.getByRole("button", { name: "Open work details" })
-      expect(work).toHaveTextContent("1 session")
+      expect(work).toHaveTextContent("Active")
+      expect(work).not.toHaveTextContent(/\d+ sessions?/)
       expect(
         screen.getByRole("button", { name: "Open lab details" })
       ).toBeInTheDocument()
