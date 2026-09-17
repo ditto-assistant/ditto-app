@@ -42,6 +42,10 @@ const queryClientMocks = vi.hoisted(() => ({
   invalidateQueries: vi.fn(async () => {}),
 }))
 
+const notificationMocks = vi.hoisted(() => ({
+  unregisterDevice: vi.fn(() => Promise.resolve()),
+}))
+
 vi.mock("@capacitor/core", () => ({
   Capacitor: {
     isNativePlatform: () => capacitorMocks.isNativePlatform,
@@ -52,6 +56,14 @@ vi.mock("@capacitor-firebase/authentication", () => ({
   FirebaseAuthentication: {
     signOut: capacitorMocks.nativeSignOut,
   },
+}))
+
+vi.mock("@/api/nativeNotifications", () => ({
+  unregisterNativeNotificationDevice: notificationMocks.unregisterDevice,
+}))
+
+vi.mock("@/lib/deviceId", () => ({
+  getDeviceID: () => "test-device-id",
 }))
 
 vi.mock("@/lib/firebase", () => ({
@@ -171,6 +183,7 @@ describe("AuthProvider signOut", () => {
       expect(capacitorMocks.nativeSignOut).toHaveBeenCalledTimes(1)
     })
     expect(revenueCatMocks.logOutRevenueCatPurchases).toHaveBeenCalledTimes(1)
+    expect(notificationMocks.unregisterDevice).not.toHaveBeenCalled()
     expect(firebaseMocks.beginAddAccountSession).toHaveBeenCalledTimes(1)
     expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
   })
@@ -190,6 +203,9 @@ describe("AuthProvider signOut", () => {
       expect(capacitorMocks.nativeSignOut).toHaveBeenCalledTimes(1)
     })
     expect(revenueCatMocks.logOutRevenueCatPurchases).toHaveBeenCalledTimes(1)
+    expect(notificationMocks.unregisterDevice).toHaveBeenCalledWith(
+      "test-device-id"
+    )
     expect(firebaseMocks.setActiveAccountSession).toHaveBeenCalledWith(
       "account-2"
     )

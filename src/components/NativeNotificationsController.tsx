@@ -1,31 +1,36 @@
 import { App as CapacitorApp } from "@capacitor/app"
-import { FirebaseMessaging } from "@capacitor-firebase/messaging"
+import {
+  FirebaseMessaging,
+  Importance,
+  Visibility,
+} from "@capacitor-firebase/messaging"
 import type { PluginListenerHandle } from "@capacitor/core"
 import { createEffect, createSignal, on, onCleanup, onMount } from "solid-js"
-import { toast } from "sonner-solid"
 import {
   type AgentJob,
   AgentJobListResponseSchema,
   type AgentJobStatus,
 } from "@/api/agentJobs"
+import { markNotificationRead } from "@/api/notifications"
 import {
   registerLiveActivityToken,
   registerNativeNotificationDevice,
 } from "@/api/nativeNotifications"
-import { NotificationSchema } from "@/api/notifications"
+import { type FileNotification, NotificationSchema } from "@/api/notifications"
+import {
+  ingestV2SocketNotification,
+  markV2NotificationSeen,
+} from "@/components/v2/v2Notifications"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
-import { requestFriends } from "@/hooks/useHomeScreen"
+import { requestFriends, requestThread } from "@/hooks/useHomeScreen"
+import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
 import {
   handleIncomingNotification,
   openFileNotification,
 } from "@/hooks/useNotifications"
-import {
-  enqueueActivityIslandNotification,
-  liquidActivityIslandAlertsEnabled,
-} from "@/lib/activityIslandNotifications"
 import { setActivityIslandDynamicIslandCapability } from "@/lib/activityIslandDevice"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import {
@@ -38,7 +43,17 @@ import {
   UNAVAILABLE_LIVE_ACTIVITY_CAPABILITIES,
   upsertDittoJobLiveActivity,
 } from "@/lib/dittoLiveActivity"
-import { isNativeIOSPlatform } from "@/lib/platform"
+import {
+  presentForegroundNotification,
+  setNativeNotificationAppActive,
+  suppressForegroundNotification,
+} from "@/lib/foregroundNotifications"
+import { resolveNativeNotificationHref } from "@/lib/nativeNotificationNavigation"
+import {
+  isNativeAndroidPlatform,
+  isNativeIOSPlatform,
+  isNativePlatform,
+} from "@/lib/platform"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export type NativeNotificationPermission =
@@ -68,7 +83,7 @@ function normalizePermission(permission: string): NativeNotificationPermission {
 }
 
 export async function refreshNativeNotificationPermission(): Promise<NativeNotificationPermission> {
-  if (!isNativeIOSPlatform()) {
+  if (!isNativePlatform()) {
     setNativeNotificationPermission("unavailable")
     return "unavailable"
   }
@@ -87,7 +102,7 @@ export async function refreshNativeNotificationPermission(): Promise<NativeNotif
 }
 
 export async function requestNativeNotificationPermission(): Promise<NativeNotificationPermission> {
-  if (!isNativeIOSPlatform()) return "unavailable"
+  if (!isNativePlatform()) return "unavailable"
   try {
     const permission = normalizePermission(
       (await FirebaseMessaging.requestPermissions()).receive
@@ -135,6 +150,10 @@ function parseNotification(
     actorName: dataString(data, "actorName", "actor_name") || title,
     title: dataString(data, "title", "artifactTitle", "artifact_title") || body,
     body: dataString(data, "body") || body,
+    kind: dataString(data, "kind"),
+    href: dataString(data, "href"),
+    severity: dataString(data, "severity") || "info",
+    resourceType: dataString(data, "resourceType", "resource_type"),
     resourceId: dataString(data, "resourceId", "resource_id"),
     artifactId: dataString(data, "artifactId", "artifact_id"),
     agentId: dataString(data, "agentId", "agent_id"),
@@ -169,10 +188,32 @@ const ACTIVE_JOB_STATUSES = new Set<AgentJobStatus>([
   "running",
 ])
 
+async function configureAndroidNotificationChannels(): Promise<void> {
+  if (!isNativeAndroidPlatform()) return
+  await Promise.all([
+    FirebaseMessaging.createChannel({
+      id: "ditto_updates",
+      name: "Ditto updates",
+      description: "Replies, completed work, shares, and account updates.",
+      importance: Importance.Default,
+      vibration: true,
+      visibility: Visibility.Private,
+    }),
+    FirebaseMessaging.createChannel({
+      id: "ditto_attention",
+      name: "Needs your attention",
+      description: "Approvals, failures, and other time-sensitive updates.",
+      importance: Importance.High,
+      vibration: true,
+      visibility: Visibility.Private,
+    }),
+  ])
+}
+
 export default function NativeNotificationsController() {
   // Platform identity cannot change during a running Capacitor session. Avoid
-  // creating a background jobs query or plugin listeners for web/Android.
-  if (!isNativeIOSPlatform()) return null
+  // creating native plugin listeners in the browser/PWA.
+  if (!isNativePlatform()) return null
 
   const auth = useAuth()
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
@@ -180,6 +221,7 @@ export default function NativeNotificationsController() {
     queryKey: "native-live-activity-jobs",
     url: (userID) => `/api/v2/users/${userID}/agent/jobs?limit=50`,
     schema: AgentJobListResponseSchema,
+    enabled: () => isNativeIOSPlatform(),
     refetchInterval: 15_000,
     staleTime: 10_000,
   })
@@ -212,7 +254,7 @@ export default function NativeNotificationsController() {
     try {
       await registerNativeNotificationDevice(getDeviceID(), {
         token,
-        platform: "ios",
+        platform: isNativeAndroidPlatform() ? "android" : "ios",
         appVersion: APP_VERSION,
       })
       if (registrationVersion !== version || auth.user()?.uid !== uid) return
@@ -240,7 +282,12 @@ export default function NativeNotificationsController() {
 
   const jobTargetFromData = (dataValue: unknown) => {
     const data = notificationData(dataValue)
-    const jobID = dataString(data, "jobId", "jobID", "job_id")
+    const resourceType = dataString(data, "resourceType", "resource_type")
+    const jobID =
+      dataString(data, "jobId", "jobID", "job_id") ||
+      (resourceType === "agent_job"
+        ? dataString(data, "resourceId", "resource_id")
+        : "")
     const userID = auth.user()?.uid ?? ""
     if (!jobID || !userID) return null
     return {
@@ -293,16 +340,70 @@ export default function NativeNotificationsController() {
     }
   }
 
+  const openNotificationFromData = (
+    dataValue: unknown,
+    parsed?: FileNotification
+  ): boolean => {
+    if (parsed?.type === "file_shared") {
+      openFileNotification(parsed)
+      return true
+    }
+    if (parsed?.type === "friend_request") {
+      requestFriends()
+      return true
+    }
+    if (openJobFromData(dataValue)) return true
+
+    const data = notificationData(dataValue)
+    const kind = dataString(data, "kind", "type", "notificationType")
+    const agentID = dataString(data, "agentId", "agent_id")
+    if (kind === "turn_completed" && agentID) {
+      requestThread({
+        graphId: dataString(data, "kgId", "kg_id"),
+        sessionId: agentID,
+      })
+      return true
+    }
+
+    const href = dataString(data, "href")
+    if (!href) return false
+    const target = resolveNativeNotificationHref(href, window.location)
+    if (!target) return false
+    if (openJobFromURL(target.url)) return true
+    window.location.assign(target.path)
+    return true
+  }
+
   onMount(() => {
+    // Cleanup intentionally silences both native and WebSocket presentation.
+    // On a remount, keep that conservative state until Capacitor reports the
+    // app's real lifecycle instead of briefly presenting into a backgrounded
+    // WebView. The module default still covers the first foreground startup.
     void (async () => {
+      const initialState = await CapacitorApp.getState().catch(() => ({
+        isActive: false,
+      }))
+      setNativeNotificationAppActive(initialState.isActive)
       await refreshNativeNotificationPermission()
-      await refreshDittoLiveActivityCapabilities()
+      await configureAndroidNotificationChannels().catch((error) => {
+        console.warn(
+          "[notifications] Unable to configure Android channels",
+          error
+        )
+      })
+      if (isNativeIOSPlatform()) {
+        await refreshDittoLiveActivityCapabilities()
+      }
 
       retainListener(
         await CapacitorApp.addListener("appStateChange", ({ isActive }) => {
+          setNativeNotificationAppActive(isActive)
           if (!isActive) return
           void refreshNativeNotificationPermission()
-          void refreshDittoLiveActivityCapabilities()
+          void refreshNotificationInbox()
+          if (isNativeIOSPlatform()) {
+            void refreshDittoLiveActivityCapabilities()
+          }
         })
       )
       retainListener(
@@ -326,15 +427,25 @@ export default function NativeNotificationsController() {
             event.notification.body,
             event.notification.data
           )
-          if (
-            parsed.success &&
-            (parsed.data.type === "file_shared" ||
-              parsed.data.type === "friend_request")
-          ) {
-            handleIncomingNotification(parsed.data)
-            return
-          }
           const data = notificationData(event.notification.data)
+          if (parsed.success) {
+            ingestV2SocketNotification(
+              {
+                type: "notification",
+                data: parsed.data,
+                createdAt: parsed.data.createdAt,
+              },
+              { userId: auth.user()?.uid ?? "" }
+            )
+            refreshNotificationInbox()
+            if (
+              parsed.data.type === "file_shared" ||
+              parsed.data.type === "friend_request"
+            ) {
+              handleIncomingNotification(parsed.data)
+              return
+            }
+          }
           const jobTarget = jobTargetFromData(event.notification.data)
           const id =
             dataString(data, "notificationId", "notification_id") ||
@@ -342,29 +453,31 @@ export default function NativeNotificationsController() {
             `${Date.now()}`
           const title = event.notification.title || "Ditto update"
           const body = event.notification.body || "Something changed."
-          if (liquidActivityIslandAlertsEnabled()) {
-            enqueueActivityIslandNotification({
-              id,
-              kind: dataString(data, "type") || "notification",
-              eyebrow: dataString(data, "eyebrow") || "Ditto",
-              title,
-              body,
-              actionLabel: jobTarget ? "Open task" : undefined,
-              onAction: jobTarget ? () => routeToJob(jobTarget) : undefined,
-            })
-          } else {
-            toast(title, {
-              id,
-              description: body,
-              action: jobTarget
-                ? {
-                    label: "Open task",
-                    onClick: () => routeToJob(jobTarget),
-                  }
-                : undefined,
-              duration: 10_000,
-            })
-          }
+          const canOpen =
+            Boolean(jobTarget) ||
+            Boolean(dataString(data, "href")) ||
+            (dataString(data, "kind", "type") === "turn_completed" &&
+              Boolean(dataString(data, "agentId", "agent_id")))
+          presentForegroundNotification({
+            id,
+            kind: dataString(data, "kind", "type") || "notification",
+            eyebrow: dataString(data, "eyebrow") || "Ditto",
+            title,
+            body,
+            severity: parsed.success ? parsed.data.severity : "info",
+            actionLabel: canOpen
+              ? jobTarget
+                ? "Open task"
+                : "Open"
+              : undefined,
+            onAction: canOpen
+              ? () =>
+                  openNotificationFromData(
+                    event.notification.data,
+                    parsed.success ? parsed.data : undefined
+                  )
+              : undefined,
+          })
         })
       )
       retainListener(
@@ -377,28 +490,48 @@ export default function NativeNotificationsController() {
               event.notification.body,
               event.notification.data
             )
-            if (parsed.success && parsed.data.type === "file_shared") {
-              openFileNotification(parsed.data)
-              return
+            const data = notificationData(event.notification.data)
+            const notificationID =
+              (parsed.success ? parsed.data.notificationId : "") ||
+              dataString(data, "notificationId", "notification_id") ||
+              event.notification.id ||
+              ""
+            if (parsed.success) {
+              ingestV2SocketNotification(
+                {
+                  type: "notification",
+                  data: parsed.data,
+                  createdAt: parsed.data.createdAt,
+                },
+                { userId: auth.user()?.uid ?? "" }
+              )
             }
-            if (parsed.success && parsed.data.type === "friend_request") {
-              requestFriends()
-              return
+            if (notificationID) {
+              suppressForegroundNotification(notificationID)
+              markV2NotificationSeen(`srv:${notificationID}`)
+              void markNotificationRead(notificationID).finally(() =>
+                refreshNotificationInbox()
+              )
             }
-            openJobFromData(event.notification.data)
+            openNotificationFromData(
+              event.notification.data,
+              parsed.success ? parsed.data : undefined
+            )
           }
         )
       )
 
-      const activityListener = await listenForDittoLiveActivityTokens(
-        (event) => {
-          void registerActivityToken(auth.user()?.uid ?? "", event)
+      if (isNativeIOSPlatform()) {
+        const activityListener = await listenForDittoLiveActivityTokens(
+          (event) => {
+            void registerActivityToken(auth.user()?.uid ?? "", event)
+          }
+        )
+        if (disposed) {
+          void activityListener?.remove()
+        } else {
+          liveActivityListener = activityListener
         }
-      )
-      if (disposed) {
-        void activityListener?.remove()
-      } else {
-        liveActivityListener = activityListener
       }
     })()
   })
@@ -415,7 +548,7 @@ export default function NativeNotificationsController() {
           registeredToken = ""
           setRegistrationState("idle")
           syncedJobStatuses.clear()
-          void endAllDittoLiveActivities()
+          if (isNativeIOSPlatform()) void endAllDittoLiveActivities()
 
           const resetToken = FirebaseMessaging.deleteToken().catch(
             () => undefined
@@ -441,7 +574,7 @@ export default function NativeNotificationsController() {
         if (!uid) {
           setRegistrationState("idle")
           void FirebaseMessaging.deleteToken().catch(() => undefined)
-          void endAllDittoLiveActivities()
+          if (isNativeIOSPlatform()) void endAllDittoLiveActivities()
           return
         }
         if (permission !== "granted") return
@@ -465,6 +598,7 @@ export default function NativeNotificationsController() {
   })
 
   createEffect(() => {
+    if (!isNativeIOSPlatform()) return
     const userID = auth.user()?.uid ?? ""
     const capabilities = dittoLiveActivityCapabilities()
     if (!userID || !capabilities.pushToStartToken) return
@@ -476,6 +610,7 @@ export default function NativeNotificationsController() {
   })
 
   createEffect(() => {
+    if (!isNativeIOSPlatform()) return
     if (!jobsQuery.isSuccess) return
     const userID = auth.user()?.uid ?? ""
     if (!userID) return
@@ -495,6 +630,7 @@ export default function NativeNotificationsController() {
 
   onCleanup(() => {
     disposed = true
+    setNativeNotificationAppActive(false)
     for (const handle of listenerHandles) void handle.remove()
     void liveActivityListener?.remove()
   })

@@ -24,6 +24,7 @@ import { jobDetailCard } from "@/a2ui/providers/jobDetail"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAgentJobsList } from "@/hooks/useAgentJobs"
 import { useAuth } from "@/hooks/useAuth"
+import { untrackedQueryData } from "@/lib/untrackedQueryData"
 
 /** "2m ago" / "3h ago" / "5d ago" — coarse on purpose. */
 function ago(iso: string | undefined): string {
@@ -47,7 +48,11 @@ export function useTaskCards() {
     // Guarded per the repo's Solid Query rule: reading `.data` while pending
     // suspends, and this sits on a chat-adjacent path.
     if (jobs.isPending || jobs.isLoading) return []
-    return (jobs.data?.jobs ?? []).map((job) => ({
+    // Track the graph key in the same scope as the untracked cache read so a
+    // workspace switch cannot retain another graph's jobs when timestamps
+    // happen to match.
+    void activeKgID()
+    return (untrackedQueryData(jobs)?.jobs ?? []).map((job) => ({
       id: job.id,
       title:
         job.title?.trim() ||
@@ -74,7 +79,10 @@ export function useTaskCards() {
   /** The job a message is asking about, matched on its title. */
   const findJob = (prompt: string) => {
     const text = prompt.toLowerCase()
-    const raw = jobs.isPending || jobs.isLoading ? [] : (jobs.data?.jobs ?? [])
+    const raw =
+      jobs.isPending || jobs.isLoading
+        ? []
+        : (untrackedQueryData(jobs)?.jobs ?? [])
     return raw.find((job) => {
       const title = (job.title?.trim() || job.prompt).toLowerCase()
       // Match on a distinctive chunk of the title rather than the whole
@@ -93,7 +101,9 @@ export function useTaskCards() {
     jobId: string
   ): Promise<GenUICardValue | null> => {
     const uid = user()?.uid
-    const job = (jobs.data?.jobs ?? []).find((j) => j.id === jobId)
+    const job = (untrackedQueryData(jobs)?.jobs ?? []).find(
+      (j) => j.id === jobId
+    )
     if (!uid || !job) return null
 
     const kgID = activeKgID() ?? ""

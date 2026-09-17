@@ -21,6 +21,7 @@ import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import "./ChatFeed.css"
 import { ChevronDown, Loader2 } from "@/components/v2/V2AppIcons"
 import type { Memory } from "@/api/memories"
+import { NotificationSchema } from "@/api/notifications"
 import {
   cancelChatMessageREST,
   CHAT_FAILED_TURN_RETRY_CAPABILITY,
@@ -124,6 +125,7 @@ import { useMediaQuery, useReducedMotion } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
+import { presentForegroundNotification } from "@/lib/foregroundNotifications"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
 import { Card, CardContent } from "@/components/ui/card"
 import CustomScrollToBottom, {
@@ -476,7 +478,23 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       // The frame already put the row in the store; this reconciles the
       // durable list so an in-flight refetch (started before the row was
       // written) can't resolve without it and wipe it back out.
-      if (event.type === "notification") refreshNotificationInbox()
+      if (event.type === "notification") {
+        refreshNotificationInbox()
+        const parsed = NotificationSchema.safeParse(event.data)
+        if (
+          parsed.success &&
+          parsed.data.type !== "file_shared" &&
+          parsed.data.type !== "friend_request"
+        ) {
+          presentForegroundNotification({
+            id: parsed.data.notificationId,
+            kind: parsed.data.kind || parsed.data.type,
+            title: parsed.data.title || "Ditto update",
+            body: parsed.data.body || "Something changed.",
+            severity: parsed.data.severity,
+          })
+        }
+      }
     })
     onCleanup(stop)
   })

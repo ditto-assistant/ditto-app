@@ -53,6 +53,11 @@ export const NOTIFICATION_KINDS = [
     hint: "When a message finishes while you're somewhere else.",
   },
   {
+    kind: "agent_job_awaiting_approval",
+    label: "Agent tasks awaiting approval",
+    hint: "A Ditto Code plan is ready for your review.",
+  },
+  {
     kind: "agent_job_completed",
     label: "Agent tasks finished",
     hint: "A Ditto Code task completed.",
@@ -101,6 +106,11 @@ export const NOTIFICATION_KINDS = [
     kind: "tool_approval_requested",
     label: "Tool approvals",
     hint: "A tool that changes or deletes things is waiting for you.",
+  },
+  {
+    kind: "agent_transfer_requested",
+    label: "Agent transfers",
+    hint: "Someone offered you ownership of an agent.",
   },
 ] as const
 

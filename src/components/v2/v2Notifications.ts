@@ -45,6 +45,7 @@ export type V2NotificationKind =
  */
 export function v2KindFromServerKind(kind: string): V2NotificationKind {
   switch (kind) {
+    case "agent_job_awaiting_approval":
     case "agent_job_completed":
     case "agent_job_failed":
     case "turn_completed":
@@ -59,6 +60,7 @@ export function v2KindFromServerKind(kind: string): V2NotificationKind {
       return "friend"
     case "file_shared":
     case "graph_transfer_requested":
+    case "agent_transfer_requested":
       return "share"
     case "folder_merge_suggested":
     case "memory_merge_pending":

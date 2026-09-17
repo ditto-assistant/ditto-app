@@ -36,7 +36,7 @@ import {
 import { SiGoogleColor } from "@/lib/brand-icons"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
-import { isNativeIOSPlatform } from "@/lib/platform"
+import { isNativePlatform } from "@/lib/platform"
 import {
   isV2OnboardingCardResolved,
   resolveV2OnboardingCard,
@@ -293,9 +293,7 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
     if (cardID === "connect-chats") return hasConnectedChat()
     if (cardID === "connect-agents") return hasConnectedAgent()
     if (cardID === "enable-notifications") {
-      return (
-        !isNativeIOSPlatform() || nativeNotificationPermission() === "granted"
-      )
+      return !isNativePlatform() || nativeNotificationPermission() === "granted"
     }
     if (cardID === "claim-handle") return Boolean(currentHandle())
     return false
@@ -422,8 +420,8 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
     }
     setNotificationStatus(
       permission === "denied"
-        ? "Notifications are blocked. You can enable them later in iOS Settings."
-        : "Notifications are available in the native iPhone app."
+        ? "Notifications are blocked. You can enable them later in your device settings."
+        : "Notifications are available in the native app."
     )
   }
 
@@ -1013,7 +1011,7 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
                           onClick={() => void enableNotifications()}
                         >
                           {nativeNotificationPermission() === "denied"
-                            ? "Open iOS Settings"
+                            ? "Open Settings"
                             : "Enable notifications"}
                         </button>
                       </div>
