@@ -217,7 +217,10 @@ export async function closeMobileAppMenu(page: Page) {
     exact: true,
   })
   if (await close.isVisible()) {
-    await close.click()
+    // A Settings action can already be closing the drawer. Its outgoing
+    // controls remain visible during the transition but cannot receive clicks.
+    if (await page.locator(".v2-product-shell.is-mobile-sidebar-open").count())
+      await close.click()
     await page
       .getByRole("dialog", { name: "App menu", exact: true })
       .waitFor({ state: "detached" })
@@ -1549,10 +1552,8 @@ export async function runSpaceMainAgentChat(page: Page) {
   const description = "Keep drafts concise and preserve the author's voice."
   const chooseSpace = async (label: string) => {
     const mobile = (page.viewportSize()?.width ?? 1440) < 1024
-    if (mobile) await openMobileAppMenu(page)
-    const scope = mobile
-      ? page.getByRole("dialog", { name: "App menu", exact: true })
-      : page
+    if (mobile) await closeMobileAppMenu(page)
+    const scope = mobile ? page.locator(".v2-shell-header") : page
     const trigger = scope.getByRole("button", {
       name: /^Space: .*Activate to switch Spaces\.$/,
     })
@@ -1561,15 +1562,11 @@ export async function runSpaceMainAgentChat(page: Page) {
     )
       return
     await trigger.click()
-    const choice = mobile
-      ? page.locator(".v2-workspace-menu[role=menu]").getByRole("menuitem", {
-          name: new RegExp(`^${label}`),
-        })
-      : page
-          .getByRole("menu", { name: "Choose Space", exact: true })
-          .getByRole("menuitemradio", {
-            name: new RegExp(`^${label}`),
-          })
+    const choice = page
+      .getByRole("menu", { name: "Choose Space", exact: true })
+      .getByRole("menuitemradio", {
+        name: new RegExp(`^${label}`),
+      })
     await choice.click()
     try {
       await scope
@@ -1578,6 +1575,11 @@ export async function runSpaceMainAgentChat(page: Page) {
           exact: true,
         })
         .waitFor({ timeout: 5000 })
+      await page.waitForURL((url) =>
+        label === "Main Memory"
+          ? !url.searchParams.has("graph")
+          : url.searchParams.get("graph") === "writing"
+      )
     } catch (error) {
       const state = await page.evaluate(() => ({
         url: location.href,

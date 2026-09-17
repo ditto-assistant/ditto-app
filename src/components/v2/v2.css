@@ -11130,6 +11130,7 @@ html.dark .v2-mobile-sidebar-wave {
 }
 
 .v2-mobile-app-menu__header,
+.v2-mobile-app-menu__navigation,
 .v2-mobile-app-menu__footer {
   background: color-mix(in srgb, var(--v2-canvas) 94%, transparent);
 }
@@ -11217,6 +11218,11 @@ html.dark .v2-mobile-sidebar-wave {
   overflow: hidden;
 }
 
+.v2-mobile-app-menu__navigation {
+  flex: none;
+  border-top: 1px solid var(--v2-line);
+}
+
 .v2-mobile-primary-navigation {
   display: grid;
   flex: none;
@@ -11228,7 +11234,7 @@ html.dark .v2-mobile-sidebar-wave {
 .v2-mobile-primary-navigation .v2-tab-button {
   display: flex;
   min-width: 0;
-  min-height: 48px;
+  min-height: 44px;
   height: auto;
   flex-direction: column;
   justify-content: center;
@@ -11258,30 +11264,6 @@ html.dark .v2-mobile-sidebar-wave {
   min-height: 0;
   flex: 1;
   overflow: hidden;
-}
-
-.v2-mobile-app-menu__spaces {
-  display: grid;
-  flex: none;
-  padding: 0 10px 4px;
-}
-
-.v2-mobile-app-menu__spaces h3 {
-  margin: 0;
-  padding-inline: 8px;
-  color: var(--v2-muted);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.v2-mobile-app-menu__spaces .v2-workspace-context {
-  margin: 0;
-  padding: 0;
-}
-
-.v2-mobile-app-menu__spaces .v2-workspace-trigger {
-  min-height: 44px;
-  width: 100%;
 }
 
 .v2-mobile-app-menu__row {
@@ -17605,6 +17587,15 @@ html:is(.dark, :not(.dark))
   pointer-events: auto;
   transform: translate3d(0, 0, 0) scale(1);
   transition-delay: 0s;
+}
+
+/* The global 1ms reduced-motion rule also transitions inherited visibility on
+   descendants. They must be visible when the selected Space receives focus. */
+@media (prefers-reduced-motion: reduce) {
+  .v2-header-memory-drawer,
+  .v2-header-memory-drawer * {
+    transition: none !important;
+  }
 }
 
 .v2-header-memory-drawer-body {

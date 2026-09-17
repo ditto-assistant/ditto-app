@@ -9,13 +9,11 @@ import {
 import {
   createMemo,
   createResource,
-  createSignal,
   onCleanup,
   onMount,
   Suspense,
 } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import V2MobileAppMenu from "./V2MobileAppMenu"
 
@@ -24,22 +22,11 @@ const mocks = vi.hoisted(() => ({
   quickSearch: vi.fn(),
   settings: vi.fn(),
   primary: vi.fn(),
-  activeWorkspace: vi.fn(),
-  error: vi.fn(),
-  isPending: vi.fn(),
-  selectWorkspace: vi.fn(),
-  sharedWorkspaces: vi.fn(),
-  workspaces: vi.fn(),
   accountPending: undefined as Promise<string> | undefined,
   coordinatorPending: undefined as Promise<string> | undefined,
+  chatsPending: undefined as Promise<string> | undefined,
 }))
 
-vi.mock("@/hooks/useWorkspaceDirectory", async () => ({
-  ...(await vi.importActual<typeof import("@/hooks/useWorkspaceDirectory")>(
-    "@/hooks/useWorkspaceDirectory"
-  )),
-  useWorkspaceDirectory: () => mocks,
-}))
 vi.mock("@/components/v2/V2ShellNavigationContext", () => ({
   useV2ShellNavigation: () => ({ openQuickSearch: mocks.quickSearch }),
 }))
@@ -59,42 +46,23 @@ vi.mock("@/components/v2/V2ProfileMenu", () => ({
     return { name, detail: () => "@rowan", initials: () => "RE" }
   },
 }))
-vi.mock("@/components/v2/V2CreateSheet", () => ({
-  default: () => <button>Create</button>,
-}))
 vi.mock("@/components/v2/V2ChatContactsSidebar", () => ({
-  default: (props: { onNavigate: () => void }) => (
-    <>
-      <div class="v2-chat-contacts__toolbar">
-        <button>Create</button>
-      </div>
-      <button onClick={props.onNavigate}>Owned chat</button>
-    </>
-  ),
+  default: (props: { onNavigate: () => void }) => {
+    if (mocks.chatsPending) {
+      const [chats] = createResource(() => mocks.chatsPending)
+      createMemo(() => chats())
+    }
+    return (
+      <>
+        <div class="v2-chat-contacts__toolbar">
+          <input type="search" aria-label="Search Dittos" />
+          <button>Create</button>
+        </div>
+        <button onClick={props.onNavigate}>Owned chat</button>
+      </>
+    )
+  },
 }))
-
-const personal: AccessibleKnowledgeGraph = {
-  alias: "main",
-  kgID: "",
-  isMain: true,
-  appID: "",
-  canRead: true,
-  canWrite: true,
-  name: "",
-  owned: true,
-  isCompanyMain: false,
-  graphSlug: "",
-  mode: "personal",
-  role: "owner",
-}
-const research: AccessibleKnowledgeGraph = {
-  ...personal,
-  alias: "research",
-  kgID: "app_research_user",
-  isMain: false,
-  appID: "research",
-  name: "Research Space",
-}
 
 function TrappedMenu() {
   let panel!: HTMLDivElement
@@ -118,31 +86,49 @@ function TrappedMenu() {
   )
 }
 
-async function openSpaces() {
-  const trigger = screen.getByRole("button", {
-    name: "Space: Main Memory. Activate to switch Spaces.",
-  })
-  await fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
-  await fireEvent.pointerUp(trigger, { button: 0, pointerType: "mouse" })
-  await fireEvent.click(trigger)
-  return screen.findByRole("menu")
-}
-
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.accountPending = undefined
   mocks.coordinatorPending = undefined
-  const [active, setActive] = createSignal(personal)
-  mocks.activeWorkspace.mockImplementation(active)
-  mocks.error.mockReturnValue(null)
-  mocks.isPending.mockReturnValue(false)
-  mocks.sharedWorkspaces.mockReturnValue([])
-  mocks.workspaces.mockReturnValue([personal, research])
-  mocks.selectWorkspace.mockImplementation(setActive)
+  mocks.chatsPending = undefined
 })
 afterEach(() => cleanup())
 
 describe("mobile unified navigation", () => {
+  it("puts pinned navigation after the chat directory and before account, without a Space selector", () => {
+    const { container } = render(() => (
+      <V2MobileAppMenu onClose={mocks.close} />
+    ))
+    expect(screen.queryByRole("region", { name: "Spaces" })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Space:/ })).toBeNull()
+    expect(container.querySelector(".v2-workspace-context")).toBeNull()
+    const body = container.querySelector(".v2-mobile-app-menu__body")!
+    const pinned = container.querySelector(".v2-mobile-app-menu__navigation")!
+    const footer = container.querySelector(".v2-mobile-app-menu__footer")!
+    expect(body.nextElementSibling).toBe(pinned)
+    expect(pinned.nextElementSibling).toBe(footer)
+    expect(body).toContainElement(screen.getByRole("region", { name: "Chats" }))
+    expect(pinned).toContainElement(
+      screen.getByRole("navigation", { name: "Primary navigation" })
+    )
+    expect(
+      [...container.querySelectorAll("button, input")].map(
+        (element) => element.getAttribute("aria-label") || element.textContent
+      )
+    ).toEqual([
+      "Search everything",
+      "Close app menu",
+      "Search Dittos",
+      "Create",
+      "Owned chat",
+      "Folders",
+      "Social",
+      "Temporary",
+      "Account settings",
+      "Settings",
+    ])
+  })
+
   it("keeps Create only in the directory toolbar, not the footer", () => {
     const { container } = render(() => (
       <V2MobileAppMenu onClose={mocks.close} />
@@ -177,11 +163,19 @@ describe("mobile unified navigation", () => {
     expect(main).toBeInTheDocument()
     expect(screen.queryByText("Outer loading")).toBeNull()
     expect(screen.getByRole("button", { name: "Close app menu" })).toBeVisible()
+    const search = screen.getByRole("searchbox", { name: "Search Dittos" })
+    search.focus()
+    const loading = screen.getByRole("status", { name: "Loading navigation…" })
+    expect(loading.closest(".v2-mobile-app-menu__navigation")).not.toBeNull()
     resolve("writing")
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Settings" })).toBeVisible()
     )
     expect(container.querySelector("#main-content")).toBe(main)
+    expect(screen.getByRole("searchbox", { name: "Search Dittos" })).toBe(
+      search
+    )
+    expect(search).toHaveFocus()
   })
   it("preserves the hierarchy and closes only on destination or chat selection", async () => {
     render(() => <V2MobileAppMenu onClose={mocks.close} />)
@@ -251,41 +245,39 @@ describe("mobile unified navigation", () => {
     expect(container.querySelector("#main-content")).toBe(main)
   })
 
-  it("allows the real portaled Space picker to finish without closing its drawer", async () => {
-    render(() => <TrappedMenu />)
-    const dialog = screen.getByRole("dialog", { name: "App menu" })
-    const menu = await openSpaces()
-    expect(menu.closest("[inert]")).toBeNull()
-    const choice = within(menu).getByRole("menuitem", {
-      name: /Research Space/,
+  it("keeps pinned navigation and the footer mounted while the chat directory loads", async () => {
+    let resolve!: (value: string) => void
+    mocks.chatsPending = new Promise((done) => {
+      resolve = done
     })
-    choice.focus()
-    expect(choice).toHaveFocus()
-    await fireEvent.pointerDown(choice, { button: 0, pointerType: "mouse" })
-    await fireEvent.pointerUp(choice, { button: 0, pointerType: "mouse" })
-    await fireEvent.click(choice)
-    expect(mocks.selectWorkspace).toHaveBeenCalledWith(research)
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
-    expect(mocks.close).not.toHaveBeenCalled()
-    expect(dialog.isConnected).toBe(true)
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: /^Space: Research Space/ })
-      ).toHaveFocus()
-    )
+    render(() => (
+      <Suspense fallback={<p>Outer loading</p>}>
+        <V2MobileAppMenu onClose={mocks.close} />
+      </Suspense>
+    ))
+    expect(screen.getByText("Loading chats…")).toBeVisible()
+    expect(screen.queryByText("Outer loading")).toBeNull()
+    const folders = screen.getByRole("button", { name: "Folders" })
+    const settings = screen.getByRole("button", { name: "Settings" })
+    folders.focus()
+    resolve("loaded")
+    await screen.findByRole("button", { name: "Owned chat" })
+    expect(screen.getByRole("button", { name: "Folders" })).toBe(folders)
+    expect(screen.getByRole("button", { name: "Settings" })).toBe(settings)
+    expect(folders).toHaveFocus()
   })
 
-  it("Escape dismisses the Space picker before the containing app menu", async () => {
+  it("traps focus across the reordered controls and lets Escape close the app menu", async () => {
     render(() => <TrappedMenu />)
-    const menu = await openSpaces()
-    menu.focus()
-    await fireEvent.keyDown(menu, { key: "Escape" })
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
-    expect(mocks.close).not.toHaveBeenCalled()
-    await fireEvent.keyDown(
-      screen.getByRole("button", { name: "Close app menu" }),
-      { key: "Escape" }
-    )
+    const search = screen.getByRole("button", { name: "Search everything" })
+    const settings = screen.getByRole("button", { name: "Settings" })
+    await waitFor(() => expect(search).toHaveFocus())
+    settings.focus()
+    await fireEvent.keyDown(settings, { key: "Tab" })
+    expect(search).toHaveFocus()
+    await fireEvent.keyDown(search, { key: "Tab", shiftKey: true })
+    expect(settings).toHaveFocus()
+    await fireEvent.keyDown(settings, { key: "Escape" })
     expect(mocks.close).toHaveBeenCalledOnce()
   })
 })

@@ -4,7 +4,6 @@ import V2ChatContactsSidebar from "@/components/v2/V2ChatContactsSidebar"
 import V2MobileNavigation from "@/components/v2/V2MobileNavigation"
 import { useV2ProfileIdentity } from "@/components/v2/V2ProfileMenu"
 import { useV2ShellNavigation } from "@/components/v2/V2ShellNavigationContext"
-import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, T, useT } from "@/i18n"
 import {
@@ -58,8 +57,24 @@ export default function V2MobileAppMenu(props: {
       </header>
 
       <div class="v2-mobile-app-menu__body">
+        <section aria-label={t(msg("Chats"))} class="v2-mobile-app-menu__chats">
+          <Suspense
+            fallback={
+              <div class="v2-sidebar-state" role="status">
+                <T>Loading chats…</T>
+              </div>
+            }
+          >
+            <V2ChatContactsSidebar
+              onNavigate={props.onClose}
+              navigationRequest={props.chatNavigationRequest}
+            />
+          </Suspense>
+        </section>
+      </div>
+      <div class="v2-mobile-app-menu__navigation">
         {/* Navigation hooks also read the active Space. Keep them under a
-            boundary, not just the obviously data-driven directory below. */}
+            local boundary in this pinned row, independent of the directory. */}
         <Suspense
           fallback={
             <div
@@ -80,39 +95,6 @@ export default function V2MobileAppMenu(props: {
         >
           <V2MobileNavigation onNavigate={props.onClose} />
         </Suspense>
-        <section
-          aria-label={t(msg("Spaces"))}
-          class="v2-mobile-app-menu__spaces"
-        >
-          <h3 class="sr-only">
-            <T>Spaces</T>
-          </h3>
-          {/* Each data reader is locally contained. Loading account/Space data
-              must never replace the close control or the mounted main stage. */}
-          <Suspense
-            fallback={
-              <div class="v2-workspace-skeleton" role="status">
-                <T>Loading Spaces…</T>
-              </div>
-            }
-          >
-            <V2WorkspaceStrip />
-          </Suspense>
-        </section>
-        <section aria-label={t(msg("Chats"))} class="v2-mobile-app-menu__chats">
-          <Suspense
-            fallback={
-              <div class="v2-sidebar-state" role="status">
-                <T>Loading chats…</T>
-              </div>
-            }
-          >
-            <V2ChatContactsSidebar
-              onNavigate={props.onClose}
-              navigationRequest={props.chatNavigationRequest}
-            />
-          </Suspense>
-        </section>
       </div>
       <div class="v2-mobile-app-menu__footer">
         <Suspense

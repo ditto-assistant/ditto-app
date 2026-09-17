@@ -83,6 +83,148 @@ async function waitForControlFocus(
   }
 }
 
+/** The long directory scrolls; its bottom navigation and account footer do not. */
+async function assertPinnedDrawerNavigation(page: Page, menu: Locator) {
+  const primary = menu.getByRole("navigation", {
+    name: "Primary navigation",
+    exact: true,
+  })
+  const directory = menu.locator(".v2-chat-contacts__directory")
+  const read = () =>
+    menu.evaluate((element) => {
+      const body = element.querySelector<HTMLElement>(
+        ".v2-mobile-app-menu__body"
+      )!
+      const pinned = element.querySelector<HTMLElement>(
+        ".v2-mobile-app-menu__navigation"
+      )!
+      const footer = element.querySelector<HTMLElement>(
+        ".v2-mobile-app-menu__footer"
+      )!
+      const nav = pinned?.querySelector<HTMLElement>(
+        '[aria-label="Primary navigation"]'
+      )
+      const directory = body.querySelector<HTMLElement>(
+        ".v2-chat-contacts__directory"
+      )!
+      const account = footer.querySelector<HTMLElement>(
+        '[aria-label="Account settings"]'
+      )!
+      const settings = footer.querySelector<HTMLElement>(
+        ".v2-mobile-app-menu__actions button"
+      )!
+      if (!pinned || !nav || !directory || !account || !settings)
+        throw new Error("Pinned drawer navigation is incomplete")
+      return {
+        siblingOrder:
+          body.nextElementSibling === pinned &&
+          pinned.nextElementSibling === footer,
+        primaryInBody: body.querySelectorAll(
+          '[aria-label="Primary navigation"]'
+        ).length,
+        body: body.getBoundingClientRect().toJSON(),
+        pinned: pinned.getBoundingClientRect().toJSON(),
+        footer: footer.getBoundingClientRect().toJSON(),
+        account: account.getBoundingClientRect().toJSON(),
+        settings: settings.getBoundingClientRect().toJSON(),
+        directory: directory.getBoundingClientRect().toJSON(),
+        directoryTop: directory.scrollTop,
+        directoryMax: directory.scrollHeight - directory.clientHeight,
+        outerScrollRange: body.scrollHeight - body.clientHeight,
+        controls: [...nav.querySelectorAll<HTMLButtonElement>("button")].map(
+          (button) => {
+            const rect = button.getBoundingClientRect()
+            const hit = document.elementFromPoint(
+              rect.x + rect.width / 2,
+              rect.y + rect.height / 2
+            )
+            return {
+              ...rect.toJSON(),
+              label: button.getAttribute("aria-label"),
+              reachable:
+                !button.disabled &&
+                button.tabIndex >= 0 &&
+                !!hit &&
+                button.contains(hit),
+            }
+          }
+        ),
+        viewport: { width: innerWidth, height: innerHeight },
+      }
+    })
+  const before = await read()
+  assert(
+    before.siblingOrder &&
+      before.primaryInBody === 0 &&
+      before.outerScrollRange <= 1 &&
+      before.body.bottom <= before.pinned.top + 1 &&
+      before.directory.bottom <= before.pinned.top + 1 &&
+      before.pinned.bottom <= before.footer.top + 1 &&
+      before.pinned.bottom <= before.account.top + 1 &&
+      before.account.bottom <= before.settings.top + 1 &&
+      before.footer.bottom <= before.viewport.height + 1,
+    "Primary navigation must be pinned between the non-scrolling body and account footer: " +
+      JSON.stringify(before)
+  )
+  assert(
+    JSON.stringify(before.controls.map((control) => control.label)) ===
+      JSON.stringify(["Folders", "Social", "Temporary"]) &&
+      before.controls.every(
+        (control, index, controls) =>
+          control.width >= 44 &&
+          control.height >= 44 &&
+          control.reachable &&
+          control.left >= 0 &&
+          control.right <= before.viewport.width + 1 &&
+          control.top >= before.pinned.top - 1 &&
+          control.bottom <= before.pinned.bottom + 1 &&
+          Math.abs(control.top - controls[0]!.top) <= 1 &&
+          (index === 0 || controls[index - 1]!.right <= control.left + 1)
+      ),
+    "Pinned navigation must be one reachable, non-overlapping row of 44px targets: " +
+      JSON.stringify(before.controls)
+  )
+  assert(
+    before.directoryMax > 20,
+    "Pinned-navigation regression needs a genuinely long directory"
+  )
+  const lastRow = directory.locator(".v2-chat-contact-row").last()
+  await lastRow.scrollIntoViewIfNeeded()
+  await lastRow.focus()
+  await waitForControlFocus(page, lastRow, "Last directory row")
+  const after = await read()
+  const last = await lastRow.boundingBox()
+  assert(
+    last &&
+      after.directoryTop > 20 &&
+      last.y >= after.directory.top - 1 &&
+      last.y + last.height <= after.directory.bottom + 1 &&
+      last.y + last.height <= after.pinned.top + 1 &&
+      Math.abs(after.pinned.top - before.pinned.top) <= 1 &&
+      Math.abs(after.footer.top - before.footer.top) <= 1 &&
+      after.controls.every((control) => control.reachable),
+    "Long-list scrolling hid a row or moved/covered the pinned navigation: " +
+      JSON.stringify({ before, after, last })
+  )
+  const buttons = primary.getByRole("button")
+  await buttons.nth(0).focus()
+  await waitForControlFocus(page, buttons.nth(0), "Pinned Folders")
+  for (const index of [1, 2]) {
+    await page.keyboard.press("Tab")
+    await waitForControlFocus(
+      page,
+      buttons.nth(index),
+      "Pinned primary Tab order"
+    )
+  }
+  return {
+    controls: after.controls,
+    directoryTop: after.directoryTop,
+    pinnedTop: after.pinned.top,
+    footerTop: after.footer.top,
+  }
+}
+
 export async function prepareNarrowChatLayout(
   page: Page,
   testCase: NarrowChatCase
@@ -397,10 +539,14 @@ export async function runNarrowChatLayout(
       (await menu.locator(".v2-mobile-settings-directory").count()) === 0,
       "App menu repeats a Settings subsection directory"
     )
-    const spaces = menu.getByRole("region", { name: "Spaces", exact: true })
-    await spaces
-      .getByRole("button", { name: /^Space: .*Activate to switch Spaces\.$/ })
-      .waitFor()
+    assert(
+      (await menu
+        .locator(
+          '.v2-mobile-app-menu__spaces, [aria-label="Spaces"], [aria-label^="Space:"]'
+        )
+        .count()) === 0,
+      "Mobile drawer must not duplicate the header Space switcher"
+    )
     const account = menu.getByRole("button", {
       name: "Account settings",
       exact: true,
@@ -447,6 +593,10 @@ export async function runNarrowChatLayout(
       }
     })
     chromeMetrics = chrome
+    chromeMetrics.pinnedNavigation = await assertPinnedDrawerNavigation(
+      page,
+      menu
+    )
     assert(
       JSON.stringify(chrome.buttons.map((button) => button.label)) ===
         JSON.stringify(["Search everything", "Close app menu"]),
@@ -596,9 +746,12 @@ export async function runNarrowChatLayout(
         "Normal motion preference did not animate the restored wave"
       )
     }
-    if (artifactDirectory && testCase.id === "phone-390-dark")
+    if (
+      artifactDirectory &&
+      ["phone-390-dark", "tablet-dark"].includes(testCase.id)
+    )
       await page.screenshot({
-        path: artifactDirectory + "/unified-nav-phone-390-dark-drawer.png",
+        path: artifactDirectory + `/unified-nav-${testCase.id}-drawer.png`,
       })
     await closeMobileAppMenu(page)
     await page.waitForTimeout(400)
@@ -840,46 +993,85 @@ export async function runNarrowChatLayout(
       )
     }
     for (const label of ["Writing", "Main Memory"]) {
-      await openMobileAppMenu(page)
-      const spaces = menu.getByRole("region", { name: "Spaces", exact: true })
-      await spaces
-        .getByRole("button", { name: /^Space: .*Activate to switch Spaces\.$/ })
-        .click()
-      const item = page.getByRole("menuitem", { name: new RegExp("^" + label) })
-      await item.waitFor()
-      // Kobalte defers autofocus until its collection has mounted. Wait for
-      // the portal to own focus, then navigate with real keys, not item.focus().
-      const portal = page.locator(".v2-workspace-menu[role=menu]")
-      const portalNode = await portal.elementHandle()
-      assert(portalNode, "Space picker portal is missing")
-      try {
-        await page.waitForFunction(
-          (node) => node.contains(document.activeElement),
-          portalNode,
-          { timeout: 3000 }
-        )
-      } finally {
-        await portalNode.dispose()
-      }
-      await page.keyboard.press("Home")
-      const choices = await portal.getByRole("menuitem").count()
+      await closeMobileAppMenu(page)
+      const header = page.locator(".v2-shell-header")
+      const trigger = header.getByRole("button", {
+        name: /^Space: .*Activate to switch Spaces\.$/,
+      })
+      await trigger.click({ trial: true })
+      const box = await trigger.boundingBox()
+      assert(
+        box &&
+          box.width >= 44 &&
+          box.height >= 44 &&
+          box.x >= 0 &&
+          box.x + box.width <= testCase.viewport.width + 1,
+        "Closed-drawer header Space control is clipped or below 44px"
+      )
+      await trigger.focus()
+      await trigger.press("Enter")
+      const picker = header.getByRole("menu", {
+        name: "Choose Space",
+        exact: true,
+      })
+      await picker.waitFor()
+      const selected = picker.locator(
+        '[role="menuitemradio"][aria-checked="true"]'
+      )
+      await waitForControlFocus(page, selected, "Header Space open")
+      const originalURL = page.url()
+      await page.keyboard.press("Escape")
+      await picker.waitFor({ state: "hidden" })
+      await waitForControlFocus(page, trigger, "Header Space Escape")
+      assert(
+        page.url() === originalURL && !(await menu.isVisible()),
+        "Space Escape changed scope or opened the app drawer"
+      )
+      await trigger.press("Enter")
+      await picker.waitFor()
+      await waitForControlFocus(page, selected, "Header Space reopen")
+      const item = picker.getByRole("menuitemradio", {
+        name: new RegExp("^" + label),
+      })
+      const direction = await item.evaluate((node) => {
+        const items = [
+          ...node
+            .closest('[role="menu"]')!
+            .querySelectorAll('[role="menuitemradio"]'),
+        ]
+        return items.indexOf(node) < items.indexOf(document.activeElement!)
+          ? "Shift+Tab"
+          : "Tab"
+      })
+      // The header picker uses native radio-item tab stops. Traverse those
+      // real controls rather than imperatively focusing the desired Space.
+      const choices = await picker.getByRole("menuitemradio").count()
       for (let index = 0; index < choices; index++) {
         if (await item.evaluate((node) => node === document.activeElement))
           break
-        await page.keyboard.press("ArrowDown")
+        await page.keyboard.press(direction)
       }
       assert(
         await item.evaluate((node) => node === document.activeElement),
-        "Space portal focus is trapped behind app menu"
+        "Header Space choice is not reachable by keyboard"
       )
       await page.keyboard.press("Enter")
-      await spaces
+      await picker.waitFor({ state: "hidden" })
+      await header
         .getByRole("button", {
           name: "Space: " + label + ". Activate to switch Spaces.",
           exact: true,
         })
         .waitFor()
-      await closeMobileAppMenu(page)
+      await page.waitForURL((url) =>
+        label === "Writing"
+          ? url.searchParams.get("graph") === "writing"
+          : !url.searchParams.has("graph")
+      )
+      assert(
+        !(await menu.isVisible()),
+        "Header Space selection opened the mobile directory"
+      )
     }
     await openMobileAppMenu(page)
     await menu
@@ -1088,7 +1280,8 @@ export async function runNarrowChatLayout(
     children,
     chrome: chromeMetrics,
     closed,
-    spacePortalKeyboard: true,
+    headerSpaceKeyboardAndEscape: true,
+    drawerSpacesAbsent: true,
     compactFilterKeyboardOutsideDismissalAndNestedEscape: true,
     filterSurvivesDrawerRemount: true,
     accountAndSettingsNavigation: true,

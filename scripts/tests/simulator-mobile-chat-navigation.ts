@@ -52,6 +52,22 @@ async function assertSingleDirectory(page: Page) {
   )
   for (const name of ["Folders", "Social", "Temporary"])
     await primary.getByRole("button", { name, exact: true }).waitFor()
+  assert(
+    (await menu(page)
+      .locator(
+        '.v2-mobile-app-menu__navigation [aria-label="Primary navigation"]'
+      )
+      .count()) === 1 &&
+      (await menu(page)
+        .locator('.v2-mobile-app-menu__body [aria-label="Primary navigation"]')
+        .count()) === 0 &&
+      (await menu(page)
+        .locator(
+          '.v2-mobile-app-menu__spaces, [aria-label="Spaces"], [aria-label^="Space:"]'
+        )
+        .count()) === 0,
+    "Drawer must pin primary navigation below its directory without a Space switcher"
+  )
 }
 
 /** Hold actual DOM references: reattaching a removed node is also a failure. */

@@ -1379,14 +1379,14 @@ async function main() {
               const pagerBox = pager?.getBoundingClientRect()
 
               const homeBox = home.getBoundingClientRect()
-              // The sole directory fills the drawer down to its fixed footer.
+              // The directory fills the drawer down to its pinned navigation.
               // No duplicate page directory or nested scroll owner is allowed.
               const directoryWrapper = document.querySelector(
                 "#v2-mobile-sidebar .v2-mobile-app-menu__chats"
               )!
               const directoryBox = directory.getBoundingClientRect()
               const availableBottom = document
-                .querySelector(".v2-mobile-app-menu__footer")!
+                .querySelector(".v2-mobile-app-menu__navigation")!
                 .getBoundingClientRect().top
               const finalRowBox = finalRow.getBoundingClientRect()
               return {
@@ -1460,7 +1460,7 @@ async function main() {
               )
             if (Math.abs(shellGap) > 1) {
               throw new Error(
-                `Chats directory stops ${shellGap.toFixed(1)}px above its drawer footer`
+                `Chats directory stops ${shellGap.toFixed(1)}px above its pinned navigation`
               )
             }
             if (Math.abs(metrics.availableBottom - metrics.homeBottom) > 1) {
@@ -2116,7 +2116,7 @@ async function main() {
                 }
 
                 const availableBottom = document
-                  .querySelector(".v2-mobile-app-menu__footer")!
+                  .querySelector(".v2-mobile-app-menu__navigation")!
                   .getBoundingClientRect().top
                 const directoryBox = directoryElement.getBoundingClientRect()
                 const rowBox = lastRowElement.getBoundingClientRect()
@@ -2573,6 +2573,9 @@ async function main() {
           const focusProbe = await page.evaluateHandle(() => {
             const started = performance.now()
             const events: Array<Record<string, unknown>> = []
+            let composer = document.querySelector<HTMLElement>(
+              '[data-testid="chat-composer-textarea"]'
+            )
             const describe = (target: EventTarget | null) => {
               if (!(target instanceof Element)) return String(target)
               return {
@@ -2586,7 +2589,8 @@ async function main() {
             const record = (
               type: string,
               target: EventTarget | null,
-              stack?: string
+              stack?: string,
+              detail?: Record<string, unknown>
             ) => {
               events.push({
                 type,
@@ -2597,21 +2601,92 @@ async function main() {
                   .querySelector('[data-modal-root="true"], [role="dialog"]')
                   ?.getAttribute("aria-label"),
                 stack,
+                ...detail,
               })
-              if (events.length > 60) events.shift()
+              if (events.length > 200) events.shift()
             }
             const originalFocus = HTMLElement.prototype.focus
+            const originalBlur = HTMLElement.prototype.blur
             function tracedFocus(this: HTMLElement, options?: FocusOptions) {
-              record(
-                "focus-call",
-                this,
-                new Error().stack?.split("\n").slice(2, 6).join("\n")
-              )
+              record("focus-call", this, new Error().stack)
               originalFocus.call(this, options)
             }
-            const onFocus = (event: FocusEvent) =>
-              record(event.type, event.target)
+            function tracedBlur(this: HTMLElement) {
+              record("blur-call", this, new Error().stack)
+              originalBlur.call(this)
+            }
+            const onFocus = (event: FocusEvent) => {
+              if (
+                event.target instanceof HTMLElement &&
+                event.target.matches('[data-testid="chat-composer-textarea"]')
+              )
+                composer = event.target
+              const ancestors = []
+              if (event.type === "focusout") {
+                for (let node = composer; node; node = node.parentElement) {
+                  const style = getComputedStyle(node)
+                  ancestors.push({
+                    ...(describe(node) as Record<string, unknown>),
+                    display: style.display,
+                    visibility: style.visibility,
+                    inert: node.inert,
+                    hidden: node.hidden,
+                    ariaHidden: node.getAttribute("aria-hidden"),
+                    disabled: node.hasAttribute("disabled"),
+                  })
+                }
+              }
+              record(event.type, event.target, new Error().stack, {
+                relatedTarget: describe(event.relatedTarget),
+                ancestors,
+              })
+            }
+            const observer = new MutationObserver((records) => {
+              for (const mutation of records) {
+                if (mutation.type === "attributes") {
+                  if (composer && mutation.target.contains(composer))
+                    record("ancestor-attribute", mutation.target, undefined, {
+                      attribute: mutation.attributeName,
+                      old: mutation.oldValue,
+                      value: (mutation.target as Element).getAttribute(
+                        mutation.attributeName!
+                      ),
+                    })
+                } else {
+                  for (const [type, nodes] of [
+                    ["removed", mutation.removedNodes],
+                    ["added", mutation.addedNodes],
+                  ] as const) {
+                    for (const node of nodes)
+                      if (
+                        composer &&
+                        (node === composer || node.contains(composer))
+                      )
+                        record("composer-ancestor-" + type, node, undefined, {
+                          parent: describe(mutation.target),
+                          composer: describe(composer),
+                        })
+                  }
+                }
+              }
+            })
+            observer.observe(document.body, {
+              childList: true,
+              subtree: true,
+              attributes: true,
+              attributeOldValue: true,
+              attributeFilter: [
+                "class",
+                "style",
+                "hidden",
+                "inert",
+                "aria-hidden",
+                "disabled",
+                "readonly",
+              ],
+            })
             HTMLElement.prototype.focus = tracedFocus
+            HTMLElement.prototype.blur = tracedBlur
             document.addEventListener("focusin", onFocus, true)
             document.addEventListener("focusout", onFocus, true)
             record("start", document.activeElement)
@@ -2620,6 +2695,9 @@ async function main() {
               dispose: () => {
                 if (HTMLElement.prototype.focus === tracedFocus)
                   HTMLElement.prototype.focus = originalFocus
+                if (HTMLElement.prototype.blur === tracedBlur)
+                  HTMLElement.prototype.blur = originalBlur
+                observer.disconnect()
                 document.removeEventListener("focusin", onFocus, true)
                 document.removeEventListener("focusout", onFocus, true)
               },
@@ -4139,7 +4217,7 @@ async function main() {
             }
             const panelRect = panel.getBoundingClientRect()
             const availableBottom = document
-              .querySelector(".v2-mobile-app-menu__footer")!
+              .querySelector(".v2-mobile-app-menu__navigation")!
               .getBoundingClientRect().top
             return {
               mainIdentity: document.querySelector("#main-content") === main,

@@ -962,6 +962,10 @@ describe("V2Shell desktop sidebar", () => {
       mocks.mainSurface = surface
       render(() => <V2Shell chatFeed={<div>Surface content</div>} />)
       const main = screen.getByRole("main")
+      const header = screen.getByRole("banner")
+      const memory = within(header).getByRole("button", {
+        name: "Compact memory selector",
+      })
       const opener = screen.getByRole("button", {
         name: surface === "chat" ? "Back to chats" : "Open app menu",
       })
@@ -970,7 +974,9 @@ describe("V2Shell desktop sidebar", () => {
       expect(
         within(menu).getByRole("heading", { name: "App menu" })
       ).toBeVisible()
-      expect(within(menu).getByRole("region", { name: "Spaces" })).toBeVisible()
+      expect(within(menu).queryByRole("region", { name: "Spaces" })).toBeNull()
+      expect(menu.querySelector(".v2-workspace-context")).toBeNull()
+      expect(header).toContainElement(memory)
       expect(
         within(menu).getByRole("button", { name: "Account settings" })
       ).toHaveTextContent("Alan")
@@ -999,6 +1005,13 @@ describe("V2Shell desktop sidebar", () => {
       )
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
       expect(document.getElementById("main-content")).toBe(main)
+      expect(
+        within(header).getByRole("button", { name: "Compact memory selector" })
+      ).toBe(memory)
+      await fireEvent.click(memory)
+      expect(
+        within(header).getByRole("menu", { name: "Choose memory" })
+      ).toBeVisible()
     }
   )
 
@@ -1012,7 +1025,7 @@ describe("V2Shell desktop sidebar", () => {
     const drawer = await screen.findByRole("dialog", {
       name: "App menu",
     })
-    expect(within(drawer).getByRole("region", { name: "Spaces" })).toBeVisible()
+    expect(within(drawer).queryByRole("region", { name: "Spaces" })).toBeNull()
     expect(
       within(drawer).queryByRole("button", { name: "New chat" })
     ).toBeNull()
@@ -1194,7 +1207,7 @@ describe("V2Shell desktop sidebar", () => {
       "aria-hidden",
       "true"
     )
-    expect(drawerQueries.getByRole("region", { name: "Spaces" })).toBeVisible()
+    expect(drawerQueries.queryByRole("region", { name: "Spaces" })).toBeNull()
     expect(
       drawerQueries.queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
@@ -1202,7 +1215,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       drawerQueries.getByRole("button", { name: "Settings" })
     ).toBeVisible()
-    expect(drawerQueries.getByText("Memory selector")).toBeVisible()
+    expect(drawer.querySelector(".v2-workspace-context")).toBeNull()
     expect(drawer).toHaveAttribute("data-sidebar-state", "app-menu")
     expect(drawer).toHaveAttribute("id", "v2-mobile-sidebar")
     expect(drawerQueries.getByRole("img", { name: "Ditto" })).toHaveAttribute(
@@ -1615,9 +1628,7 @@ describe("V2Shell desktop sidebar", () => {
       name: "App menu",
     })
     expect(drawer).toHaveAttribute("data-sidebar-state", "app-menu")
-    expect(
-      within(drawer).getByRole("region", { name: "Spaces" })
-    ).toBeInTheDocument()
+    expect(within(drawer).queryByRole("region", { name: "Spaces" })).toBeNull()
     expect(
       within(drawer).getByRole("navigation", { name: "Primary navigation" })
     ).toBeVisible()
@@ -1643,9 +1654,7 @@ describe("V2Shell desktop sidebar", () => {
     const drawerQueries = within(drawer)
 
     expect(drawer).toHaveAttribute("data-sidebar-state", "app-menu")
-    expect(
-      drawerQueries.getByRole("region", { name: "Spaces" })
-    ).toBeInTheDocument()
+    expect(drawerQueries.queryByRole("region", { name: "Spaces" })).toBeNull()
     expect(
       drawerQueries.getByRole("navigation", { name: "Primary navigation" })
     ).toBeVisible()
