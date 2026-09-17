@@ -14,6 +14,7 @@ import {
   Suspense,
   Switch,
   untrack,
+  useContext,
 } from "solid-js"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
@@ -71,7 +72,10 @@ import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/useFeatures"
 import { visibleSettingsNavItems } from "./settingsNav"
-import { SettingsSectionSelector } from "./MobileSettingsSections"
+import {
+  MobileSettingsSectionOwnerContext,
+  SettingsSectionSelector,
+} from "./MobileSettingsSections"
 import "./V2SettingsMobileCraft.css"
 
 const SETTINGS_SURFACE_PANEL_ID = "settings-surface-panel"
@@ -271,6 +275,7 @@ export function SettingsSurfaceContent(props: {
 }) {
   const t = useT()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const hasSectionOwner = useContext(MobileSettingsSectionOwnerContext)
   const activeTab = (): SettingsSurfaceTab =>
     props.activeTab?.() ?? settingsSurfaceTab()
   const selectTab = (tabId: SettingsSurfaceTab): void => {
@@ -435,7 +440,13 @@ export function SettingsSurfaceContent(props: {
         </nav>
       </ShowDesktopSettingsSidebar>
       <div class="settings-surface-panel flex min-w-0 flex-1 flex-col overflow-hidden">
-        <Show when={props.showDesktopSidebar === false && !isDesktop()}>
+        <Show
+          when={
+            !hasSectionOwner &&
+            props.showDesktopSidebar === false &&
+            !isDesktop()
+          }
+        >
           <SettingsSectionSelector
             items={visibleNavItems()}
             activeTab={activeTab()}

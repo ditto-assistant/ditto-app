@@ -148,8 +148,8 @@ describe("V2ThreadList", () => {
     render(() => <V2ThreadList />)
 
     expect(screen.getByText("Chats")).toBeInTheDocument()
-    expect(screen.queryByLabelText("New agent")).not.toBeInTheDocument()
-    expect(screen.queryByText("Agents")).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("New Ditto")).not.toBeInTheDocument()
+    expect(screen.queryByText("Dittos")).not.toBeInTheDocument()
     // The desktop sidebar owns New chat; generic creation stays out of its
     // directory and with the surface that owns the object being created.
     expect(screen.queryByRole("button", { name: "Create" })).toBeNull()

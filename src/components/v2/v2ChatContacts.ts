@@ -432,7 +432,7 @@ export function buildV2ChatContacts(
       id: "ditto:main",
       kind: "ditto",
       name: mainIdentity.name,
-      subtitle: "Ditto agent",
+      subtitle: "Ditto",
       resourceAgentId: mainIdentity.agentId,
       agentId: mainIdentity.agentId,
       virtualMain: mainIdentity.virtual,

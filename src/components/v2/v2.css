@@ -11220,7 +11220,7 @@ html.dark .v2-mobile-sidebar-wave {
 .v2-mobile-primary-navigation {
   display: grid;
   flex: none;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2px;
   padding: 4px 8px;
 }
@@ -19595,3 +19595,31 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
   }
 }
 /* End desktop navigation. */
+
+/* The drawer's primary Create action is deliberately a button, not an
+   unframed utility glyph. Keep this narrow exception after the icon reset. */
+@media (max-width: 1023px) {
+  .v2-mobile-app-menu .v2-chat-contacts__toolbar .v2-create-control.is-compact {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    border: 1px solid var(--v2-line) !important;
+    border-radius: 12px;
+    color: var(--v2-ink);
+    background: var(--v2-raised) !important;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.12) !important;
+  }
+
+  .v2-mobile-app-menu
+    .v2-chat-contacts__toolbar
+    .v2-create-control.is-compact:is(:hover, :active) {
+    background: var(--v2-control-hover) !important;
+  }
+
+  .v2-mobile-app-menu
+    .v2-chat-contacts__toolbar
+    .v2-create-control.is-compact:focus-visible {
+    box-shadow: var(--v2-focus-ring) !important;
+  }
+}

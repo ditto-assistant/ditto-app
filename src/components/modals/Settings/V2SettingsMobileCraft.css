@@ -12,7 +12,11 @@
   font-size: 12px;
 }
 
-.v2-settings-mobile-section select {
+.v2-settings-section-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   width: 100%;
   min-width: 0;
   min-height: 44px;
@@ -22,11 +26,50 @@
   background: var(--v2-raised);
   color: var(--v2-ink);
   font: inherit;
+  text-align: start;
 }
 
-.v2-settings-mobile-section select:focus-visible {
+.v2-settings-section-trigger > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.v2-settings-section-trigger > svg {
+  flex: none;
+  color: var(--v2-muted);
+}
+
+.v2-settings-section-trigger:focus-visible {
   outline: none;
   box-shadow: var(--v2-focus-ring);
+}
+
+.v2-settings-section-menu {
+  min-width: 0;
+  max-width: calc(100vw - 24px);
+  max-height: min(60dvh, var(--kb-popper-content-available-height, 60dvh));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+}
+
+.v2-settings-section-option {
+  min-height: 44px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.v2-settings-section-option[aria-checked="true"] {
+  background: var(--v2-raised);
+  font-weight: 600;
+}
+
+.v2-settings-section-option[data-highlighted],
+.v2-settings-section-option:focus-visible {
+  background: var(--v2-raised);
+  outline: 1px solid var(--v2-ink);
+  outline-offset: -2px;
 }
 
 /* Craft-inspired mobile Settings rhythm -----------------------------------

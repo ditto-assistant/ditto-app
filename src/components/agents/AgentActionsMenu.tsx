@@ -56,7 +56,7 @@ export const AgentActionsMenu: Component<{
     const current = agent()
     return current ? mergeCandidates(props.agents, current.id) : []
   })
-  const label = () => t(msg("Agent actions"))
+  const label = () => t(msg("Ditto actions"))
   const close = (open: boolean) => {
     if (!open) setDialog(null)
   }
@@ -95,7 +95,7 @@ export const AgentActionsMenu: Component<{
               {/* Accessible name via <T>, not t(): this trigger renders in the
                   always-mounted sidebar for every agent. */}
               <span class="sr-only">
-                <T>Agent actions</T>
+                <T>Ditto actions</T>
               </span>
             </DropdownMenuTrigger>
             <DropdownMenuContent class="min-w-[14rem]">
@@ -105,7 +105,7 @@ export const AgentActionsMenu: Component<{
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setDialog("merge")}>
                 <GitMerge />
-                <T>Merge into another agent…</T>
+                <T>Merge into another Ditto…</T>
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setDialog("transfer")}>
                 <Send />

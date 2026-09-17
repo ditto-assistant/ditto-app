@@ -102,7 +102,7 @@ describe("V2NewAgentSheet", () => {
 
   it("owns Escape dismissal through its real modal focus trap", async () => {
     render(() => <V2NewAgentSheet onClose={mocks.onClose} />)
-    await fireEvent.keyDown(screen.getByRole("dialog", { name: "New agent" }), {
+    await fireEvent.keyDown(screen.getByRole("dialog", { name: "New Ditto" }), {
       key: "Escape",
     })
     expect(mocks.onClose).toHaveBeenCalledOnce()
@@ -212,7 +212,7 @@ describe("V2NewAgentSheet", () => {
 
     await waitFor(() => expect(mocks.createAgent).toHaveBeenCalledOnce())
     expect(mocks.createAgent).toHaveBeenCalledWith({
-      name: "New agent",
+      name: "New Ditto",
       kg: "work-kg",
     })
   })

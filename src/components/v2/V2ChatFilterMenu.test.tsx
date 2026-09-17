@@ -6,11 +6,17 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { createSignal, onCleanup, onMount } from "solid-js"
+import { TranslationProvider } from "solid-translate"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import type { V2ChatsOrganize } from "./v2ChatsSidebarPrefs"
 import V2ChatFilterMenu from "./V2ChatFilterMenu"
+
+const dictionaries = import.meta.glob<Record<string, string>>(
+  "../../locales/*.json",
+  { eager: true, import: "default" }
+)
 
 const press = async (element: HTMLElement) => {
   await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
@@ -25,6 +31,73 @@ afterEach(() => {
 })
 
 describe("compact chat filter", () => {
+  it.each(Object.entries(dictionaries))(
+    "uses translated Ditto names and separate descriptions from %s",
+    async (path, dictionary) => {
+      const locale = path.split("/").at(-1)!.replace(".json", "")
+      for (const key of [
+        "Dittos",
+        "Dittos and chats",
+        "Dittos & chats",
+        "Search Dittos",
+        "Chats grouped by Ditto",
+        "New Ditto",
+        "Ditto name",
+        "Create Ditto",
+        "Close New Ditto sheet",
+        "Ditto created",
+        "Failed to create Ditto",
+        "Dittos could not be refreshed.",
+        "Retry Dittos",
+        "Could not open Ditto settings. Please try again.",
+        "Give your Ditto a focus. Its conversations stay together.",
+        "Optional. Give your Ditto subjects, memories, or notes it should already know.",
+        "Your first message starts a separate chat with this Ditto.",
+        "This chat does not expose a verified Ditto resource scope.",
+        "Try again after the Ditto connection is available.",
+        "An assistant with its own context and chats",
+        "Filter chats: {{filter}}",
+        "Filter chats",
+        "Recents",
+        "Recent chats in one list",
+        "Search chats",
+        "Messaging apps",
+      ])
+        expect(dictionary[key], `${locale}: ${key}`).toBeTruthy()
+      expect(dictionary["Filter chats: {{filter}}"]).toContain("{{filter}}")
+      const [value, setValue] = createSignal<V2ChatsOrganize>("by-agent")
+      render(() => (
+        <TranslationProvider
+          translations={{ [locale]: dictionary }}
+          locale={locale}
+          sourceLocale="en"
+        >
+          <V2ChatFilterMenu value={value()} onChange={setValue} />
+        </TranslationProvider>
+      ))
+      const label = (filter: string) =>
+        dictionary["Filter chats: {{filter}}"].replace(
+          "{{filter}}",
+          dictionary[filter]
+        )
+      const trigger = screen.getByRole("button", { name: label("Dittos") })
+      await press(trigger)
+      const dittos = await screen.findByRole("menuitemradio", {
+        name: dictionary.Dittos,
+      })
+      expect(dittos).toHaveAccessibleDescription(
+        dictionary["Chats grouped by Ditto"]
+      )
+      expect(dittos).toHaveAttribute("aria-checked", "true")
+      await press(
+        screen.getByRole("menuitemradio", { name: dictionary.Recents })
+      )
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+      expect(trigger).toHaveAccessibleName(label("Recents"))
+      expect(value()).toBe("one-list")
+    }
+  )
+
   it.each(["ArrowDown", "Enter", " "])(
     "opens with %j under a scroll lock without looping over a scrollable ancestor",
     async (key) => {
@@ -69,12 +142,12 @@ describe("compact chat filter", () => {
       }
       render(() => <Drawer />)
       const trigger = screen.getByRole("button", {
-        name: "Filter chats: Agents",
+        name: "Filter chats: Dittos",
       })
       await waitFor(() => expect(trigger).toHaveFocus())
       await fireEvent.keyDown(trigger, { key })
       const agents = await screen.findByRole("menuitemradio", {
-        name: "Agents",
+        name: "Dittos",
       })
       expect(trigger).toHaveAttribute("aria-expanded", "true")
       await waitFor(() => expect(agents).toHaveFocus())
@@ -89,19 +162,19 @@ describe("compact chat filter", () => {
     const [value, setValue] = createSignal<V2ChatsOrganize>("by-agent")
     const change = vi.fn((next: V2ChatsOrganize) => setValue(next))
     render(() => <V2ChatFilterMenu value={value()} onChange={change} />)
-    const trigger = screen.getByRole("button", { name: "Filter chats: Agents" })
-    expect(trigger).toHaveAttribute("title", "Filter chats: Agents")
+    const trigger = screen.getByRole("button", { name: "Filter chats: Dittos" })
+    expect(trigger).toHaveAttribute("title", "Filter chats: Dittos")
     expect(trigger.querySelector(".v2-chat-contacts__filter-dot")).toBeNull()
     expect(change).not.toHaveBeenCalled()
     await press(trigger)
     const agents = await screen.findByRole("menuitemradio", {
-      name: "Agents",
+      name: "Dittos",
     })
     const recents = screen.getByRole("menuitemradio", {
       name: "Recents",
     })
     expect(agents).toHaveAttribute("aria-checked", "true")
-    expect(agents).toHaveAccessibleDescription("Chats grouped by agent")
+    expect(agents).toHaveAccessibleDescription("Chats grouped by Ditto")
     expect(recents).toHaveAttribute("aria-checked", "false")
     expect(recents).toHaveAccessibleDescription("Recent chats in one list")
     await press(recents)
@@ -117,7 +190,7 @@ describe("compact chat filter", () => {
     expect(
       await screen.findByRole("menuitemradio", { name: "Recents" })
     ).toHaveAttribute("aria-checked", "true")
-    await press(screen.getByRole("menuitemradio", { name: "Agents" }))
+    await press(screen.getByRole("menuitemradio", { name: "Dittos" }))
     expect(change).toHaveBeenLastCalledWith("by-agent")
     expect(trigger.querySelector(".v2-chat-contacts__filter-dot")).toBeNull()
   })
@@ -147,7 +220,7 @@ describe("compact chat filter", () => {
       )
     }
     render(() => <Drawer />)
-    const trigger = screen.getByRole("button", { name: "Filter chats: Agents" })
+    const trigger = screen.getByRole("button", { name: "Filter chats: Dittos" })
     trigger.focus()
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     const menu = await screen.findByRole("menu", { name: "Filter chats" })

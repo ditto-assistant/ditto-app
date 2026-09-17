@@ -1,4 +1,5 @@
 import {
+  batch,
   createEffect,
   createMemo,
   createSignal,
@@ -34,6 +35,9 @@ import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
+import type { MobileChatNavigationRequest } from "./v2MobileChatNavigation"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@tanstack/solid-hotkeys"
@@ -146,6 +150,10 @@ export default function V2Shell(props: V2ShellProps) {
   const [sidebarDragging, setSidebarDragging] = createSignal(false)
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
   const { user } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+  const { activeThreadId } = useThreads()
+  const [chatNavigationRequest, setChatNavigationRequest] =
+    createSignal<MobileChatNavigationRequest>()
   const shellSurfaces = useSurfaceCoordinator()
   const shellModal = useModal()
   // The Spotlight-style palette V1 had: ⌘K anywhere, type a few letters, jump
@@ -172,6 +180,7 @@ export default function V2Shell(props: V2ShellProps) {
     sidebarCloseTimer = undefined
   }
   const openSidebar = (): void => {
+    setChatNavigationRequest(undefined)
     clearSidebarCloseTimer()
     sidebarTouchOpenGesture = null
     sidebarReturnFocus =
@@ -183,8 +192,21 @@ export default function V2Shell(props: V2ShellProps) {
     setSidebarClosing(false)
     setSidebarOpen(true)
   }
+  const openChatNavigation = (kind: "owner" | "search"): void => {
+    batch(() => {
+      if (!sidebarOpen()) openSidebar()
+      setChatNavigationRequest({
+        kind,
+        userId: user()?.uid,
+        kgID: activeKgID(),
+        threadId: activeThreadId(),
+        pendingAgentId: pendingAgentThread()?.agentId ?? null,
+      })
+    })
+  }
   const closeSidebar = (): void => {
     if (!sidebarOpen()) return
+    cancelPendingChatSearchFocus()
     clearSidebarCloseTimer()
     setSidebarDragging(false)
     setSidebarDragOffset(0)
@@ -351,7 +373,7 @@ export default function V2Shell(props: V2ShellProps) {
       document.querySelectorAll<HTMLInputElement>(
         isDesktop()
           ? "[data-v2-chat-search-input='true']"
-          : ".v2-mobile-chat-directory [data-v2-agent-search]"
+          : "#v2-mobile-sidebar [data-v2-agent-search]"
       )
     ).find(
       (input) =>
@@ -376,15 +398,14 @@ export default function V2Shell(props: V2ShellProps) {
 
   const openFocusedChatSearch = (): void => {
     cancelPendingChatSearchFocus()
-    if (focusChatSearchInput()) return
-
-    // Mobile conversations do not mount the chat directory, and the utility
-    // drawer keeps the stage inert throughout its close transition. Return to
-    // the directory explicitly and dismiss the drawer before retrying focus.
-    // The final retry runs after V2_MOBILE_SIDEBAR_TRANSITION_MS so focus lands
-    // on the live search input rather than the drawer's return-focus target.
-    if (sidebarOpen()) closeSidebar()
-    shellSurfaces.openChatDirectory()
+    if (!isDesktop()) {
+      // Search lives only in the drawer; leave the selected transcript and
+      // composer mounted underneath it, including unsent drafts.
+      openChatNavigation("search")
+    } else {
+      if (focusChatSearchInput()) return
+      shellSurfaces.openChatDirectory()
+    }
     const focusToken = chatSearchFocusToken
     for (const delay of [0, 60, 160, 320]) {
       const timer = window.setTimeout(() => {
@@ -702,7 +723,11 @@ export default function V2Shell(props: V2ShellProps) {
         </Show>
 
         <Show when={sidebarMounted()}>
-          <V2MobileSidebar open={sidebarOpen()} onClose={closeSidebar} />
+          <V2MobileSidebar
+            open={sidebarOpen()}
+            onClose={closeSidebar}
+            chatNavigationRequest={chatNavigationRequest()}
+          />
         </Show>
 
         <div
@@ -716,6 +741,7 @@ export default function V2Shell(props: V2ShellProps) {
           inert={sidebarMounted() ? true : undefined}
         >
           <V2ShellHeader
+            onBackToChats={() => openChatNavigation("owner")}
             isDesktop={isDesktop()}
             showSidebarTrigger={!isDesktop()}
             loadOlderMessagesControl={props.loadOlderMessagesControl}
@@ -820,7 +846,7 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
     if (settingsActive()) return t(msg("Account and workspace"))
     return t(
       {
-        chats: msg("Agents & chats"),
+        chats: msg("Dittos & chats"),
         files: msg("Browse by folder"),
         friends: msg("People and shared context"),
         temporary: msg("Temporary conversations"),
@@ -975,12 +1001,12 @@ function V2HeaderWorkspaceBoundary(props: {
 }
 
 function V2ShellHeader(props: {
+  onBackToChats: () => void
   isDesktop: boolean
   showSidebarTrigger: boolean
   loadOlderMessagesControl?: LoadOlderMessagesControl | null
 }) {
   const { activeThreadId, sessions } = useThreads()
-  const surfaces = useSurfaceCoordinator()
   const [memoryDrawerOpen, setMemoryDrawerOpen] = createSignal(false)
   const isThread = () => mainSurface() === "chat"
   const activeSession = createMemo(() => {
@@ -1039,7 +1065,7 @@ function V2ShellHeader(props: {
   }
 
   const backToChats = (): void => {
-    surfaces.openChatDirectory()
+    props.onBackToChats()
   }
   const historyControl = () =>
     props.loadOlderMessagesControl?.visible
@@ -1079,7 +1105,12 @@ function V2ShellHeader(props: {
           <Show when={props.showSidebarTrigger}>
             <V2ProfileMenu />
           </Show>
-          <Show when={isThread()}>
+          <Show
+            when={
+              isThread() ||
+              (mainSurface() === "new-chat" && !!pendingAgentThread())
+            }
+          >
             <button
               type="button"
               class="v2-header-back"
@@ -1172,7 +1203,11 @@ function V2ShellHeader(props: {
     </header>
   )
 }
-function V2MobileSidebar(props: { onClose: () => void; open: boolean }) {
+function V2MobileSidebar(props: {
+  onClose: () => void
+  open: boolean
+  chatNavigationRequest?: MobileChatNavigationRequest
+}) {
   const t = useT()
   let panelRef: HTMLDivElement | undefined
   onMount(() => {
@@ -1204,7 +1239,10 @@ function V2MobileSidebar(props: { onClose: () => void; open: boolean }) {
         tabindex="-1"
       >
         <V2MobileSidebarWave />
-        <V2MobileAppMenu onClose={props.onClose} />
+        <V2MobileAppMenu
+          onClose={props.onClose}
+          chatNavigationRequest={props.chatNavigationRequest}
+        />
       </div>
     </div>
   )

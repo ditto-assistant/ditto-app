@@ -11,14 +11,22 @@
 import { chromium, type Locator, type Page } from "playwright"
 import {
   agentChatScenarios,
+  closeMobileAppMenu,
   navigateMobilePrimary,
+  openAgentChatDirectory,
   openMobileAppMenu,
+  selectChatFilter,
+  selectMobileSettingsSection,
 } from "./simulator-agent-chats"
 import {
   narrowChatCases,
   prepareNarrowChatLayout,
   runNarrowChatLayout,
 } from "./simulator-narrow-chat-layout"
+import {
+  mobileChatNavigationCases,
+  runMobileChatNavigation,
+} from "./simulator-mobile-chat-navigation"
 
 type ScenarioResult = {
   id: string
@@ -275,9 +283,15 @@ async function clearPersistedQueryCache(page: Page) {
 // V2 scenarios assert the same #main-content invariant against the new chrome.
 type ShellVariant = "legacy" | "v2"
 
-async function waitForSimulator(page: Page, shell: ShellVariant = "v2") {
+async function waitForSimulator(
+  page: Page,
+  shell: ShellVariant = "v2",
+  initialPath?: string
+) {
   await prepareSimulatorContext(page)
-  await page.goto(simulatorUrlWithSearch({ shell }), {
+  const url = new URL(simulatorUrlWithSearch({ shell }))
+  if (initialPath) url.pathname = initialPath
+  await page.goto(url.href, {
     waitUntil: "commit",
     timeout: 20_000,
   })
@@ -3253,9 +3267,9 @@ async function runNewChatSettingsReturnFocusStability(
 
 /**
  * Search and an active Chat share one always-mounted composer element in V2,
- * but they do not share text state. Narrow Chats home intentionally hides that
- * composer so the directory can own the available height; reopening a thread
- * must reveal the same chat draft and DOM node. Drive the exact 390x844 dock
+ * but they do not share text state. The sole narrow directory lives in the
+ * drawer, preserving the underlying composer; reopening a thread must reveal
+ * the same chat draft and DOM node. Drive the exact 390x844 navigation
  * path from #2384 and keep the shell / DOM identity assertions beside the value
  * assertions so the fix cannot trade the leak for a focus- or scroll-destroying
  * remount.
@@ -3303,7 +3317,13 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
   }
 
   await textarea.fill("ux-leak-test")
-  await navigateMobilePrimary(page, "Chats")
+  await openAgentChatDirectory(page)
+  const contacts = page.getByRole("region", {
+    name: "Dittos and chats",
+    exact: true,
+  })
+  await selectChatFilter(page, contacts, "Recents")
+  await contacts.locator(`[data-chat-thread-id="${threadId}"]`).click()
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   const restoredChatDraft = await textarea.inputValue()
   if (restoredChatDraft !== "private chat draft") {
@@ -3313,12 +3333,18 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
   }
 
   await page.locator(".v2-header-back").click()
-  await page.locator(".v2-home-surface").waitFor({
+  await page.getByRole("dialog", { name: "App menu", exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
   })
-  await textarea.waitFor({ state: "hidden", timeout: 30_000 })
-  await page.evaluate((id) => window.__dittoSimulator!.openThread(id), threadId)
+  if (
+    (await textarea.inputValue()) !== "private chat draft" ||
+    (await page.evaluate(
+      () => window.__dittoSimulator!.activeChat().threadId
+    )) !== threadId
+  )
+    throw new Error("Back-to-owner changed the underlying chat or draft")
+  await closeMobileAppMenu(page)
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   const restoredAfterDirectory = await textarea.inputValue()
   if (restoredAfterDirectory !== "private chat draft") {
@@ -3434,9 +3460,8 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   })
   await page.waitForTimeout(700)
 
-  // Narrow Chats home is the scrollable directory and intentionally has no
-  // composer. Return to the main conversation before checking the composer
-  // stability invariant.
+  // Return to Main before checking the composer stability invariant. The
+  // directory now remains in the drawer rather than replacing this surface.
   await page.evaluate(() => window.__dittoSimulator!.openMainThread())
   await page.getByTestId("chat-composer-textarea").waitFor({
     state: "visible",
@@ -3480,13 +3505,7 @@ async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
   })
   // App-level Settings opens the real surface; sections belong to that
   // surface, never to a second Settings directory inside the app menu.
-  const sections = page.getByRole("combobox", {
-    name: "Settings section",
-    exact: true,
-  })
-  await sections.selectOption(tab.id)
-  if ((await sections.inputValue()) !== tab.id)
-    throw new Error("Settings section selection did not update " + tab.label)
+  await selectMobileSettingsSection(page, tab.label)
   await page
     .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)
     .waitFor({ state: "visible", timeout: 30_000 })
@@ -3852,17 +3871,13 @@ async function openSimulatorConnectorThread(page: Page) {
   await dismissBlockingOverlays(page)
   const composer = page.locator("[data-testid=v2-connector-composer] textarea")
   if (await composer.isVisible().catch(() => false)) return
-  // Ordinary launch now opens a pending Main draft. Narrow layouts only mount
-  // connector folders in the directory, so enter it explicitly before locating
-  // the fixture; the gestures below still drive the real connector UI.
+  // The sole narrow directory is in the drawer. Open it without changing the
+  // underlying surface; the gestures below drive the real connector UI.
   const narrow = await page.evaluate(
     () => !matchMedia("(min-width: 1024px)").matches
   )
   if (narrow) {
-    await page.evaluate(() => window.__dittoSimulator!.openNewChat())
-    await page
-      .locator(".v2-mobile-chat-directory")
-      .waitFor({ state: "visible" })
+    await openAgentChatDirectory(page)
   }
   const thread = page.getByText("Aurora Launch Crew", { exact: false }).first()
   if (!(await thread.isVisible().catch(() => false))) {
@@ -4377,6 +4392,10 @@ async function runV2ConnectorTouchGestures(page: Page) {
     const plainRow = page
       .locator(".connector-message")
       .filter({ hasNot: page.locator("[aria-pressed=true]") })
+      // A media tap intentionally opens its viewer, not the bubble menu.
+      // Choose text-only content for the reaction grammar under test; fixture
+      // timestamps can otherwise put the image row last before 11:03 local.
+      .filter({ hasNot: page.locator(".v2-connector-attachment") })
       .last()
     await plainRow.waitFor({ state: "visible", timeout: 10_000 })
     const messageID = await plainRow.getAttribute("data-message-id")
@@ -6954,12 +6973,16 @@ async function runScenario(
   page: Page,
   id: string,
   fn: () => Promise<Record<string, unknown> | void>,
-  options: { allowLocalNetworkFailures?: boolean; shell?: ShellVariant } = {}
+  options: {
+    allowLocalNetworkFailures?: boolean
+    shell?: ShellVariant
+    initialPath?: string
+  } = {}
 ): Promise<ScenarioResult> {
   const started = Date.now()
   resetPageIssues(page)
   try {
-    await waitForSimulator(page, options.shell)
+    await waitForSimulator(page, options.shell, options.initialPath)
     await installStabilityProbe(page)
     const metrics = (await fn()) ?? {}
     const issues = describePageIssues(page, options)
@@ -6988,6 +7011,15 @@ async function runScenario(
 
 async function main() {
   const browser = await chromium.launch({ headless: true })
+  const mobileNavigationPages = await Promise.all(
+    mobileChatNavigationCases.map(async (testCase) => ({
+      testCase,
+      page: await browser.newPage({
+        viewport: testCase.viewport,
+        hasTouch: true,
+      }),
+    }))
+  )
   // Theme and directory membership are cold-start contracts. Each narrow
   // case owns a context so edits/search/persisted queries cannot mask them.
   const narrowChatPages = await Promise.all(
@@ -7088,6 +7120,7 @@ async function main() {
     viewport: { width: 1275, height: 567 },
   })
   for (const target of [
+    ...mobileNavigationPages.map(({ page }) => page),
     ...narrowChatPages.map(({ page }) => page),
     page,
     accountPage,
@@ -7126,6 +7159,7 @@ async function main() {
   const scenarios: Array<{
     id: string
     page?: Page
+    initialPath?: string
     // Opt-out for intentionally-offline scenarios only: skips the failed
     // localhost-request assertion (page errors still fail the scenario).
     allowLocalNetworkFailures?: boolean
@@ -7157,6 +7191,12 @@ async function main() {
     //     field moved into ChatAppDialog (PhoneInput), reachable from Apps —
     //     so the port is a retarget, not a rewrite.
   }> = [
+    ...mobileNavigationPages.map(({ testCase, page }) => ({
+      id: `v2-mobile-chat-navigation-${testCase.id}`,
+      page,
+      initialPath: testCase.path,
+      run: () => runMobileChatNavigation(page),
+    })),
     ...narrowChatPages.map(({ testCase, page }) => ({
       id: `v2-narrow-chat-layout-${testCase.id}`,
       page,
@@ -7477,12 +7517,14 @@ async function main() {
       ...(await runScenario(scenario.page ?? page, scenario.id, scenario.run, {
         allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,
         shell: scenario.shell,
+        initialPath: scenario.initialPath,
       })),
       knownFailing: scenario.knownFailing,
     })
   }
 
   for (const { page } of narrowChatPages) await page.close()
+  for (const { page } of mobileNavigationPages) await page.close()
   await page.close().catch(() => undefined)
   await mobilePage.close().catch(() => undefined)
   await deepLinkDesktopPage.close().catch(() => undefined)

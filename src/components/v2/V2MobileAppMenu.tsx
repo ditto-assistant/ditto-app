@@ -13,9 +13,13 @@ import {
   shortcutAriaKeyShortcuts,
 } from "@/lib/keyboardShortcuts"
 import { getPlatformInfo } from "@/lib/platform"
+import type { MobileChatNavigationRequest } from "./v2MobileChatNavigation"
 
 /** One mobile navigation hierarchy; each data region owns its loading state. */
-export default function V2MobileAppMenu(props: { onClose: () => void }) {
+export default function V2MobileAppMenu(props: {
+  onClose: () => void
+  chatNavigationRequest?: MobileChatNavigationRequest
+}) {
   const t = useT()
   const navigation = useV2ShellNavigation()
   const { isMac } = getPlatformInfo()
@@ -64,7 +68,7 @@ export default function V2MobileAppMenu(props: { onClose: () => void }) {
               role="status"
               aria-label={t(msg("Loading navigation…"))}
             >
-              <For each={[0, 1, 2, 3]}>
+              <For each={[0, 1, 2]}>
                 {() => (
                   <span class="v2-tab-button animate-pulse" aria-hidden="true">
                     <span class="h-5 w-5 rounded bg-current opacity-10" />
@@ -104,7 +108,10 @@ export default function V2MobileAppMenu(props: { onClose: () => void }) {
               </div>
             }
           >
-            <V2ChatContactsSidebar onNavigate={props.onClose} />
+            <V2ChatContactsSidebar
+              onNavigate={props.onClose}
+              navigationRequest={props.chatNavigationRequest}
+            />
           </Suspense>
         </section>
       </div>

@@ -63,7 +63,9 @@ describe("V2 desktop sidebar style contract", () => {
   it("keeps the desktop rail and locally bounded mobile navigation without legacy rail states", () => {
     expect(shellSource).toContain("<V2DesktopSidebarBoundary")
     expect(shellSource).toContain("function V2DesktopSidebarBoundary(props:")
-    expect(shellSource).toContain("<V2MobileAppMenu onClose={props.onClose} />")
+    expect(shellSource).toMatch(
+      /<V2MobileAppMenu\s+onClose=\{props\.onClose\}\s+chatNavigationRequest=\{props\.chatNavigationRequest\}\s*\/>/
+    )
     expect(mobileMenuSource).toContain("<V2MobileNavigation")
     expect(mobileMenuSource).toContain("<V2ChatContactsSidebar")
     expect(mobileMenuSource).toContain("<Suspense")

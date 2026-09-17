@@ -19,7 +19,7 @@ export default function V2ChatFilterMenu(props: {
   const id = createUniqueId()
   const label = () =>
     t(msg("Filter chats: {{filter}}"), {
-      filter: t(props.value === "by-agent" ? msg("Agents") : msg("Recents")),
+      filter: t(props.value === "by-agent" ? msg("Dittos") : msg("Recents")),
     })
 
   return (
@@ -63,14 +63,14 @@ export default function V2ChatFilterMenu(props: {
             class="v2-chat-contacts__filter-option"
             aria-labelledby={`${id}-agents`}
             aria-describedby={`${id}-agents-description`}
-            textValue={t(msg("Agents"))}
+            textValue={t(msg("Dittos"))}
           >
             <span>
               <span id={`${id}-agents`}>
-                <T>Agents</T>
+                <T>Dittos</T>
               </span>
               <small id={`${id}-agents-description`}>
-                <T>Chats grouped by agent</T>
+                <T>Chats grouped by Ditto</T>
               </small>
             </span>
           </DropdownMenuRadioItem>

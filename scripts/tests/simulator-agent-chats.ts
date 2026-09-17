@@ -11,7 +11,7 @@ import { handleMockChatSidebar } from "../../src/simulator/mockChatSidebar"
 import { SIMULATOR_USER_ID } from "../../src/simulator/simulatorConfig"
 
 const root = (page: Page) =>
-  page.getByRole("region", { name: "Agents and chats", exact: true })
+  page.getByRole("region", { name: "Dittos and chats", exact: true })
 const rows = (page: Page) =>
   root(page).locator(
     ".v2-chat-contact-conversations button[data-chat-thread-id]"
@@ -38,23 +38,13 @@ async function waitForRows(page: Page, count: number) {
 
 async function directory(page: Page) {
   await page.locator("#main-content").waitFor()
-  // Selecting a chat replaces the mobile directory with its transcript. Return
-  // through the same Chats navigation users use; never select a hidden row.
-  if (!(await root(page).isVisible())) {
-    const backToDirectory = page.getByRole("button", {
-      name: "Back to chats",
-      exact: true,
-    })
-    if (await backToDirectory.isVisible()) await backToDirectory.click()
-    else {
-      await navigateMobilePrimary(page, "Chats")
-      if (await backToDirectory.isVisible()) await backToDirectory.click()
-    }
-  }
+  // The drawer is the sole narrow directory. Opening it must not reset the
+  // underlying conversation/draft; Back-to-owner is tested separately.
+  if ((page.viewportSize()?.width ?? 1440) < 1024) await openMobileAppMenu(page)
   const back = root(page).getByRole("button", { name: "Back to chat contacts" })
   if (await back.isVisible()) await back.click()
   await root(page)
-    .getByRole("button", { name: /^Filter chats: (Agents|Recents)$/ })
+    .getByRole("button", { name: /^Filter chats: (Dittos|Recents)$/ })
     .waitFor({ state: "visible" })
 }
 
@@ -64,10 +54,10 @@ export { directory as openAgentChatDirectory }
 export async function selectChatFilter(
   page: Page,
   contacts: Locator,
-  value: "Agents" | "Recents"
+  value: "Dittos" | "Recents"
 ) {
   await contacts
-    .getByRole("button", { name: /^Filter chats: (Agents|Recents)$/ })
+    .getByRole("button", { name: /^Filter chats: (Dittos|Recents)$/ })
     .click()
   const menu = page.getByRole("menu", { name: "Filter chats", exact: true })
   await menu.getByRole("menuitemradio", { name: value, exact: true }).click()
@@ -79,18 +69,26 @@ export async function selectChatFilter(
 
 /** Every narrow surface, including active chats, has a visible hamburger. */
 export async function openMobileAppMenu(page: Page) {
+  const menu = page.getByRole("dialog", { name: "App menu", exact: true })
+  // A closing drawer is briefly visible but no longer interactive. Wait for
+  // its real close before reopening, rather than clicking its outgoing rows.
+  if (await menu.isVisible()) {
+    if (await page.locator(".v2-product-shell.is-mobile-sidebar-open").count())
+      return
+    await menu.waitFor({ state: "detached" })
+  }
   const profile = page.getByRole("button", {
     name: "Open app menu",
     exact: true,
   })
   await profile.waitFor({ state: "visible" })
   await profile.click()
-  await page.getByRole("dialog", { name: "App menu", exact: true }).waitFor()
+  await menu.waitFor()
 }
 
 export async function navigateMobilePrimary(
   page: Page,
-  destination: "Chats" | "Folders" | "Social" | "Temporary"
+  destination: "Folders" | "Social" | "Temporary"
 ) {
   await openMobileAppMenu(page)
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
@@ -99,6 +97,114 @@ export async function navigateMobilePrimary(
     .getByRole("button", { name: destination, exact: true })
     .click()
   await menu.waitFor({ state: "detached" })
+}
+
+/** Desktop keeps its direct action; mobile exposes the complete Create sheet. */
+export async function openNewDittoSheet(page: Page) {
+  await directory(page)
+  if ((page.viewportSize()?.width ?? 1440) < 1024) {
+    await root(page)
+      .locator(".v2-chat-contacts__toolbar")
+      .getByRole("button", { name: "Create", exact: true })
+      .click()
+    await page
+      .getByRole("dialog", {
+        name: "What would you like to make?",
+        exact: true,
+      })
+      .getByRole("button", { name: /^New Ditto\b/ })
+      .click()
+  } else {
+    await root(page)
+      .getByRole("button", { name: "New Ditto", exact: true })
+      .click()
+  }
+  await page.getByRole("dialog", { name: "New Ditto", exact: true }).waitFor()
+}
+
+/** Themed section picker: selection, selected radio, dismissal and return focus. */
+export async function selectMobileSettingsSection(page: Page, label: string) {
+  const trigger = page.getByRole("button", {
+    name: "Settings section",
+    exact: true,
+  })
+  const menu = page.getByRole("menu", { name: "Settings section", exact: true })
+  const previousTrigger = await trigger.elementHandle()
+  assert(previousTrigger, "Settings section trigger is missing")
+  await trigger.click()
+  const choice = menu.getByRole("menuitemradio", { name: label, exact: true })
+  await menu.waitFor()
+  const openedFocus = await menu.evaluate((node) => ({
+    inside: node.contains(document.activeElement),
+    active: document.activeElement?.outerHTML.slice(0, 400),
+  }))
+  await choice.click()
+  await menu.waitFor({ state: "detached" })
+  const node = await trigger.elementHandle()
+  assert(node, "Settings section trigger disappeared")
+  try {
+    await page.waitForFunction(
+      (node) => document.activeElement === node,
+      node,
+      { timeout: 3000 }
+    )
+  } catch (error) {
+    const state = await node.evaluate((node) => ({
+      sameTrigger: document.querySelector("#settings-mobile-section") === node,
+      connected: node.isConnected,
+      active: document.activeElement?.outerHTML.slice(0, 600),
+      trigger: node.outerHTML.slice(0, 600),
+      path: location.pathname,
+    }))
+    const previous = await previousTrigger.evaluate((node) => ({
+      previousConnected: node.isConnected,
+      previousIsCurrent:
+        document.querySelector("#settings-mobile-section") === node,
+    }))
+    throw new Error(
+      `Settings ${label} selection lost trigger focus: ${JSON.stringify({ openedFocus, ...state, ...previous })}; ${String(error)}`
+    )
+  } finally {
+    await node.dispose()
+    await previousTrigger.dispose()
+  }
+  await trigger.press("ArrowDown")
+  await choice.waitFor()
+  assert(
+    (await choice.getAttribute("aria-checked")) === "true",
+    "Settings section selection did not update " + label
+  )
+  // Kobalte mounts the collection before its deferred keyboard autofocus.
+  // Escape while focus is still on the trigger reaches the app-level handler
+  // instead of the popup. Require the menu to own keyboard input first, as
+  // the Space picker contract does, without imperatively moving focus.
+  const menuNode = await menu.elementHandle()
+  assert(
+    menuNode,
+    "Settings section menu disappeared before keyboard dismissal"
+  )
+  try {
+    await page.waitForFunction(
+      (node) => node.contains(document.activeElement),
+      menuNode,
+      { timeout: 3000 }
+    )
+  } finally {
+    await menuNode.dispose()
+  }
+  await page.keyboard.press("Escape")
+  await menu.waitFor({ state: "detached" })
+  const returnTarget = await trigger.elementHandle()
+  assert(returnTarget, "Settings section trigger disappeared after Escape")
+  try {
+    await page.waitForFunction(
+      (node) => document.activeElement === node,
+      returnTarget,
+      { timeout: 3000 }
+    )
+  } finally {
+    await returnTarget.dispose()
+  }
 }
 
 export async function closeMobileAppMenu(page: Page) {
@@ -135,12 +241,12 @@ export async function runAgentChatHierarchy(page: Page) {
     .getByRole("button", { name: "Open Research agent details" })
     .waitFor({ state: "visible" })
   await root(page)
-    .getByRole("button", { name: "Filter chats: Agents", exact: true })
+    .getByRole("button", { name: "Filter chats: Dittos", exact: true })
     .click()
   const filter = page.getByRole("menu", { name: "Filter chats", exact: true })
   assert(
     (await filter
-      .getByRole("menuitemradio", { name: "Agents", exact: true })
+      .getByRole("menuitemradio", { name: "Dittos", exact: true })
       .getAttribute("aria-checked")) === "true",
     "Agents must be the default view"
   )
@@ -243,7 +349,7 @@ export async function runAgentChatHierarchy(page: Page) {
   )
   await rows(page).first().waitFor({ state: "visible" })
   const recentCount = await rows(page).count()
-  await selectChatFilter(page, root(page), "Agents")
+  await selectChatFilter(page, root(page), "Dittos")
   await root(page)
     .getByRole("button", { name: "Open Research agent details" })
     .waitFor({ state: "visible" })
@@ -358,7 +464,7 @@ export async function runAgentChatLifecycle(page: Page) {
   await page.getByRole("heading", { name: "Edit chat", exact: true }).waitFor()
   assert(
     (await page
-      .getByRole("textbox", { name: "Agent name", exact: true })
+      .getByRole("textbox", { name: "Ditto name", exact: true })
       .count()) === 0 &&
       (await page
         .getByPlaceholder("Search subjects or memories...")
@@ -442,7 +548,7 @@ export async function runAgentChatLifecycle(page: Page) {
 
 /** Configuration always belongs to the selected agent's canonical main chat. */
 export async function runAgentSettings(page: Page) {
-  const name = page.getByRole("textbox", { name: "Agent name", exact: true })
+  const name = page.getByRole("textbox", { name: "Ditto name", exact: true })
   const details = page.getByRole("textbox", { name: "Details", exact: true })
   const save = page.getByRole("button", { name: "Save Changes", exact: true })
   const openSettings = async (agentName: string) => {
@@ -454,7 +560,7 @@ export async function runAgentSettings(page: Page) {
       .getByRole("button", { name: "Settings", exact: true })
       .click()
     await page
-      .getByRole("heading", { name: "Edit Agent", exact: true })
+      .getByRole("heading", { name: "Edit Ditto", exact: true })
       .waitFor()
     await name.waitFor({ state: "visible" })
   }
@@ -751,7 +857,7 @@ export async function runAgentSettings(page: Page) {
 export async function runAgentChatPagination(page: Page) {
   await directory(page)
   const loadAgents = root(page).getByRole("button", {
-    name: "Load older agents",
+    name: "Load older Dittos",
   })
   await loadAgents.waitFor({ state: "visible" })
   const archiveAgents = root(page).getByRole("button", {
@@ -843,7 +949,7 @@ export async function runAgentChatShortPage(page: Page) {
     )
   }, firstPage)
   await root(page)
-    .getByRole("searchbox", { name: "Search agents" })
+    .getByRole("searchbox", { name: "Search Dittos" })
     .fill("archive")
   await page.waitForFunction(() =>
     window
@@ -883,7 +989,7 @@ export async function runAgentChatShortPage(page: Page) {
     geometry.scrollHeight <= geometry.height + 2,
     `Short page is unexpectedly scrollable: ${JSON.stringify(geometry)}`
   )
-  const more = root(page).getByRole("button", { name: "Load older agents" })
+  const more = root(page).getByRole("button", { name: "Load older Dittos" })
   await more.waitFor({ state: "visible" })
   await more.click()
   await root(page)
@@ -909,9 +1015,22 @@ export async function runNewUserAgentChatCreation(page: Page) {
     "This scenario requires an isolated, cold new-user context"
   )
   const openDirectory = async () => {
-    // Fresh mobile Main retains onboarding; Back to chats is the actual route
-    // into the directory. The app menu intentionally contains no agent rows.
+    // Fresh mobile Main retains onboarding underneath the sole drawer directory.
     await directory(page)
+  }
+  const openEmptyPersonalMain = async () => {
+    if ((page.viewportSize()?.width ?? 1440) < 1024) {
+      // Clearing a pending draft while the narrow home adapter is mounted
+      // correctly starts another fresh draft. Leave that surface first so
+      // this fixture control can explicitly open empty personal Main and its
+      // onboarding projection, rather than racing the fresh-home contract.
+      await navigateMobilePrimary(page, "Folders")
+      await page.locator('[data-main-surface="files"]').waitFor()
+    }
+    await page.evaluate(() => window.__dittoSimulator!.openMainThread())
+    await page
+      .getByRole("region", { name: "New account setup", exact: true })
+      .waitFor({ state: "visible" })
   }
   const createdChats = []
   for (const agent of [
@@ -930,16 +1049,13 @@ export async function runNewUserAgentChatCreation(page: Page) {
   ]) {
     // Explicitly activate empty personal Main first: the onboarding projection
     // must remain enabled here, and must disappear only for the scoped draft.
-    await page.evaluate(() => window.__dittoSimulator!.openMainThread())
-    await page
-      .getByRole("region", { name: "New account setup", exact: true })
-      .waitFor({ state: "visible" })
+    await openEmptyPersonalMain()
     if ((page.viewportSize()?.width ?? 1440) < 1280) {
       await page
         .getByRole("button", { name: "Back to chats", exact: true })
         .click()
       await root(page)
-        .getByRole("button", { name: "Filter chats: Agents", exact: true })
+        .getByRole("button", { name: "Back to chat contacts", exact: true })
         .waitFor({ state: "visible" })
       // Let the onboarding effect run: a transient directory paint is not a
       // pass if it immediately redirects this empty account back into Main.
@@ -952,7 +1068,7 @@ export async function runNewUserAgentChatCreation(page: Page) {
         !(await page
           .getByRole("region", { name: "New account setup", exact: true })
           .isVisible()),
-        "Empty Main onboarding consumed explicit directory navigation"
+        "Underlying onboarding remained accessible through the modal drawer"
       )
     }
     await openDirectory()
@@ -1033,10 +1149,8 @@ export async function runNewUserAgentChatCreation(page: Page) {
       ),
       "Created chat is absent from its owning agent's lane"
     )
-    await page.evaluate(() => window.__dittoSimulator!.openMainThread())
-    await page
-      .getByRole("region", { name: "New account setup", exact: true })
-      .waitFor({ state: "visible" })
+    await closeMobileAppMenu(page)
+    await openEmptyPersonalMain()
     assert(
       !(await page.locator(".messages-scroll-view").innerText()).includes(
         draft
@@ -1055,9 +1169,7 @@ export async function runNewUserAgentChatCreation(page: Page) {
 export async function runAgentChatCreation(page: Page) {
   await directory(page)
   const name = `Browser QA agent ${Date.now()}`
-  await root(page)
-    .getByRole("button", { name: "New agent", exact: true })
-    .click()
+  await openNewDittoSheet(page)
   await page.getByTestId("v2-new-agent-name").fill(name)
   await page.getByTestId("v2-new-agent-submit").click()
   await page.getByTestId("v2-new-agent-submit").waitFor({ state: "detached" })
@@ -1066,7 +1178,7 @@ export async function runAgentChatCreation(page: Page) {
   )
   assert(
     initial.threadId && initial.agentId?.startsWith("sim-created-agent-"),
-    `New agent did not open its own main chat: ${JSON.stringify(initial)}`
+    `New Ditto did not open its own main chat: ${JSON.stringify(initial)}`
   )
   await directory(page)
   const expand = root(page).getByRole("button", {
@@ -1125,7 +1237,7 @@ export async function runAgentChatCreation(page: Page) {
       await openMobileAppMenu(page)
       const menu = page.getByRole("dialog", { name: "App menu", exact: true })
       const contacts = menu.getByRole("region", {
-        name: "Agents and chats",
+        name: "Dittos and chats",
         exact: true,
       })
       await contacts
@@ -1280,7 +1392,7 @@ async function resetChatLane(page: Page, lane: "directory" | "agent") {
     )
   }
   const input = root(page).getByRole("searchbox", {
-    name: lane === "directory" ? "Search agents" : "Search Ops agent",
+    name: lane === "directory" ? "Search Dittos" : "Search Ops agent",
   })
   await input.fill(" ")
   await page.evaluate((lane) => {
@@ -1369,6 +1481,7 @@ export async function runAgentChatReset(page: Page) {
 }
 
 export async function runAgentChatDeepLink(page: Page) {
+  await closeMobileAppMenu(page)
   await page.evaluate(() =>
     window.__dittoSimulator!.openThread("sim-agent-ops-t37")
   )
@@ -1429,8 +1542,12 @@ export async function runSpaceMainAgentChat(page: Page) {
   const name = "Writing partner"
   const description = "Keep drafts concise and preserve the author's voice."
   const chooseSpace = async (label: string) => {
-    await closeMobileAppMenu(page)
-    const trigger = page.getByRole("button", {
+    const mobile = (page.viewportSize()?.width ?? 1440) < 1024
+    if (mobile) await openMobileAppMenu(page)
+    const scope = mobile
+      ? page.getByRole("dialog", { name: "App menu", exact: true })
+      : page
+    const trigger = scope.getByRole("button", {
       name: /^Space: .*Activate to switch Spaces\.$/,
     })
     if (
@@ -1438,16 +1555,40 @@ export async function runSpaceMainAgentChat(page: Page) {
     )
       return
     await trigger.click()
-    await page
-      .getByRole("menu", { name: "Choose Space", exact: true })
-      .getByRole("menuitemradio", { name: new RegExp(`^${label}`) })
-      .click()
-    await page
-      .getByRole("button", {
-        name: `Space: ${label}. Activate to switch Spaces.`,
-        exact: true,
-      })
-      .waitFor()
+    const choice = mobile
+      ? page.locator(".v2-workspace-menu[role=menu]").getByRole("menuitem", {
+          name: new RegExp(`^${label}`),
+        })
+      : page
+          .getByRole("menu", { name: "Choose Space", exact: true })
+          .getByRole("menuitemradio", {
+            name: new RegExp(`^${label}`),
+          })
+    await choice.click()
+    try {
+      await scope
+        .getByRole("button", {
+          name: `Space: ${label}. Activate to switch Spaces.`,
+          exact: true,
+        })
+        .waitFor({ timeout: 5000 })
+    } catch (error) {
+      const state = await page.evaluate(() => ({
+        url: location.href,
+        triggers: [...document.querySelectorAll('[aria-label^="Space:"]')].map(
+          (node) => ({
+            label: node.getAttribute("aria-label"),
+            visible: !!node.getClientRects().length,
+          })
+        ),
+        menu: [...document.querySelectorAll('[role="menu"]')].map(
+          (node) => node.textContent
+        ),
+      }))
+      throw new Error(
+        `Choosing Space ${label} failed: ${JSON.stringify(state)}; ${String(error)}`
+      )
+    }
   }
   const openSettings = async (agentName: string) => {
     await directory(page)
@@ -1458,16 +1599,16 @@ export async function runSpaceMainAgentChat(page: Page) {
       .getByRole("button", { name: "Settings", exact: true })
       .click()
     await page
-      .getByRole("heading", { name: "Edit Agent", exact: true })
+      .getByRole("heading", { name: "Edit Ditto", exact: true })
       .waitFor()
     await page
-      .getByRole("textbox", { name: "Agent name", exact: true })
+      .getByRole("textbox", { name: "Ditto name", exact: true })
       .waitFor()
   }
   await chooseSpace("Writing")
   await openSettings("Main Ditto")
   const agentName = page.getByRole("textbox", {
-    name: "Agent name",
+    name: "Ditto name",
     exact: true,
   })
   const details = page.getByRole("textbox", { name: "Details", exact: true })
@@ -1651,7 +1792,7 @@ export async function runAgentChatInlineExpansion(page: Page) {
   )
   assert(
     await root(page)
-      .getByRole("searchbox", { name: "Search agents", exact: true })
+      .getByRole("searchbox", { name: "Search Dittos", exact: true })
       .isVisible(),
     "Expanding an agent navigated away from the directory"
   )
@@ -1830,6 +1971,24 @@ if (import.meta.main) {
               !!window.__dittoSimulator &&
               !!document.querySelector("#main-content")
           )
+          if ((page.viewportSize()?.width ?? 1440) < 1024) {
+            // Fresh accounts can first show the handle prompt. Dismiss only
+            // that real overlay before measuring the narrow startup draft.
+            const heading = page.getByRole("heading", {
+              name: "New chat in Main Ditto",
+              exact: true,
+            })
+            const handlePrompt = page.getByRole("dialog", {
+              name: "Claim your free Ditto handle",
+              exact: true,
+            })
+            await heading.or(handlePrompt).first().waitFor()
+            if (await handlePrompt.isVisible()) {
+              await page.keyboard.press("Escape")
+              await handlePrompt.waitFor({ state: "detached" })
+            }
+            await heading.waitFor()
+          }
         } else {
           await directory(page)
           await root(page)

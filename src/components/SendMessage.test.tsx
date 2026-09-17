@@ -2643,6 +2643,111 @@ describe("SendMessage", () => {
       }
     })
 
+    it("recovers a focused launch draft replaced during cold startup", () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        const first = renderSendMessage()
+        vi.advanceTimersByTime(100)
+        expect(document.activeElement).toBe(
+          screen.getByTestId("chat-composer-textarea")
+        )
+        first.unmount()
+        renderSendMessage()
+        const replacement = screen.getByTestId("chat-composer-textarea")
+        vi.advanceTimersByTime(200)
+        expect(document.activeElement).toBe(replacement)
+      } finally {
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it("does not recover launch focus after the user interacts before a remount", () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        const first = renderSendMessage()
+        vi.advanceTimersByTime(100)
+        fireEvent.keyDown(screen.getByTestId("chat-composer-textarea"), {
+          key: "a",
+        })
+        first.unmount()
+        renderSendMessage()
+        const replacement = screen.getByTestId("chat-composer-textarea")
+        vi.advanceTimersByTime(200)
+        expect(document.activeElement).not.toBe(replacement)
+      } finally {
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it("recovers a launch textarea moved by the cold shell layout", async () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        renderSendMessage()
+        vi.advanceTimersByTime(100)
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        expect(document.activeElement).toBe(textarea)
+        const parent = textarea.parentElement!
+        textarea.blur()
+        textarea.remove()
+        parent.appendChild(textarea)
+        await vi.advanceTimersByTimeAsync(200)
+        expect(document.activeElement).toBe(textarea)
+      } finally {
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it("cancels startup recovery when the browser loses focus", () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        const first = renderSendMessage()
+        vi.advanceTimersByTime(100)
+        window.dispatchEvent(new Event("blur"))
+        first.unmount()
+        renderSendMessage()
+        const replacement = screen.getByTestId("chat-composer-textarea")
+        vi.advanceTimersByTime(200)
+        expect(document.activeElement).not.toBe(replacement)
+      } finally {
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it("expires launch focus recovery before a later remount", () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        const first = renderSendMessage()
+        vi.advanceTimersByTime(2000)
+        first.unmount()
+        renderSendMessage()
+        const replacement = screen.getByTestId("chat-composer-textarea")
+        vi.advanceTimersByTime(200)
+        expect(document.activeElement).not.toBe(replacement)
+      } finally {
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
     it.each(["ios", "android"])(
       "selects the fresh launch draft once in an ordinary %s mobile browser",
       (platform) => {

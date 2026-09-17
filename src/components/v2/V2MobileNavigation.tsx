@@ -17,7 +17,7 @@ export default function V2MobileNavigation(props: { onNavigate?: () => void }) {
       class="v2-mobile-primary-navigation"
       aria-label={t(msg("Primary navigation"))}
     >
-      <For each={V2_PRIMARY_DESTINATIONS}>
+      <For each={V2_PRIMARY_DESTINATIONS.filter((item) => item.id !== "chats")}>
         {(destination) => (
           <V2DestinationButton
             destination={destination.id}

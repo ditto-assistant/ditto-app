@@ -287,6 +287,8 @@ declare global {
       threadId: string | null
       kgID: string | undefined
       expiresAt: number | null
+      focusedTextarea?: HTMLTextAreaElement
+      detached?: boolean
     }
     __dittoComposerFocusLeaseUntil?: number
   }
@@ -1368,6 +1370,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const pendingFocusTimeouts = new Set<number>()
   let initialFocusFrame: number | null = null
+  let initialFocusObserver: MutationObserver | null = null
   let pendingMentionFocusFrame: number | null = null
   const [isTextareaFocused, setIsTextareaFocused] = createSignal(false)
 
@@ -5616,11 +5619,35 @@ export default function SendMessage(props: SendMessageProps) {
     // Keep the request across a startup remount, but never grant a fresh one
     // on later navigation. Pending-agent assignment is bootstrap state, not a
     // scope change; it can legitimately land after this composer mounts.
-    const request = (window.__dittoInitialComposerFocusRequest ??= {
-      surface: mainSurface(),
-      threadId: activeThreadId(),
-      kgID: activeGraph().kgID,
-      expiresAt: null,
+    const request: NonNullable<Window["__dittoInitialComposerFocusRequest"]> =
+      (window.__dittoInitialComposerFocusRequest ??= {
+        surface: mainSurface(),
+        threadId: activeThreadId(),
+        kgID: activeGraph().kgID,
+        expiresAt: null,
+      })
+    const finish = () => {
+      window.__dittoDesktopInitialComposerAutofocusDone = true
+      delete request.focusedTextarea
+      initialFocusObserver?.disconnect()
+      initialFocusObserver = null
+    }
+    // A cold shell can move the same DOM node or replace the composer after
+    // its first paint. Recover only that startup loss, not a deliberate blur.
+    initialFocusObserver = new MutationObserver((records) => {
+      const focused = request.focusedTextarea
+      if (!focused) return
+      for (const record of records) {
+        for (const removed of record.removedNodes) {
+          if (removed === focused || removed.contains(focused)) {
+            request.detached = true
+          }
+        }
+      }
+    })
+    initialFocusObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
     })
     const attempt = () => {
       initialFocusFrame = null
@@ -5630,13 +5657,13 @@ export default function SendMessage(props: SendMessageProps) {
         activeThreadId() !== request.threadId ||
         (request.kgID !== undefined && activeGraph().kgID !== request.kgID)
       ) {
-        window.__dittoDesktopInitialComposerAutofocusDone = true
+        finish()
         return
       }
       if (!isAuthLoading()) {
         request.expiresAt ??= Date.now() + 1500
         if (Date.now() >= request.expiresAt) {
-          window.__dittoDesktopInitialComposerAutofocusDone = true
+          finish()
           return
         }
         const textarea = textAreaRef
@@ -5649,15 +5676,25 @@ export default function SendMessage(props: SendMessageProps) {
           canFocusTextareaNode(textarea)
         ) {
           const active = document.activeElement
-          window.__dittoDesktopInitialComposerAutofocusDone = true
-          if (active !== textarea && !isInteractiveElement(active)) {
-            // DOM selection is useful on mobile too. iOS may still withhold
-            // its software keyboard without a tap; do not retry focus to
-            // force it open or claim that programmatic focus opens it.
+          if (
+            active !== textarea &&
+            (isInteractiveElement(active) ||
+              (request.focusedTextarea === textarea && !request.detached))
+          ) {
+            finish()
+            return
+          }
+          if (active !== textarea) {
+            // DOM selection does not guarantee an iOS software keyboard.
             textarea.focus({ preventScroll: true })
             if (!isIOS) requestAnimationFrame(scrollTextareaIntoView)
           }
-          return
+          if (!launchDraft) {
+            finish()
+            return
+          }
+          request.focusedTextarea = textarea
+          request.detached = false
         }
       }
       initialFocusFrame = requestAnimationFrame(attempt)
@@ -5671,16 +5708,23 @@ export default function SendMessage(props: SendMessageProps) {
     scheduleInitialTextareaFocus()
     const cancelInitialFocus = () => {
       window.__dittoDesktopInitialComposerAutofocusDone = true
+      delete window.__dittoInitialComposerFocusRequest?.focusedTextarea
+      initialFocusObserver?.disconnect()
+      initialFocusObserver = null
       if (initialFocusFrame !== null) cancelAnimationFrame(initialFocusFrame)
       initialFocusFrame = null
     }
     document.addEventListener("pointerdown", cancelInitialFocus, true)
     document.addEventListener("keydown", cancelInitialFocus, true)
+    window.addEventListener("blur", cancelInitialFocus)
     onCleanup(() => {
       document.removeEventListener("pointerdown", cancelInitialFocus, true)
       document.removeEventListener("keydown", cancelInitialFocus, true)
+      window.removeEventListener("blur", cancelInitialFocus)
       if (initialFocusFrame !== null) cancelAnimationFrame(initialFocusFrame)
       initialFocusFrame = null
+      initialFocusObserver?.disconnect()
+      initialFocusObserver = null
     })
   })
 

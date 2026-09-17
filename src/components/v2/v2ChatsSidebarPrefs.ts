@@ -217,7 +217,7 @@ export function compareV2Chats(
 /** Menu label for the current organize choice. */
 export const v2ChatsOrganizeLabel = (
   organize: V2ChatsOrganize
-): "Agents" | "Recents" => (organize === "by-agent" ? "Agents" : "Recents")
+): "Dittos" | "Recents" => (organize === "by-agent" ? "Dittos" : "Recents")
 
 /** Menu label for the current sort choice. */
 export const v2ChatsSortLabel = (

@@ -308,7 +308,9 @@ export function NewThreadModal() {
           const res = await fetchWithDittoHeaders(trainURL, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: title() || session.title || "Agent" }),
+            body: JSON.stringify({
+              name: title() || session.title || t(msg("Ditto")),
+            }),
           })
           if (!res.ok) throw new Error("Could not create agent context")
           const train = (await res.json()) as { id: number }
@@ -381,7 +383,7 @@ export function NewThreadModal() {
           action: "update",
           context: allItems().length > 0 ? "seeded" : "title_only",
         })
-        toast.success(t(msg("Agent updated")))
+        toast.success(t(msg("Ditto updated")))
       } else {
         const newSession = await createThread({
           title: title() || undefined,
@@ -394,7 +396,7 @@ export function NewThreadModal() {
           action: "create",
           context: allItems().length > 0 ? "seeded" : "empty",
         })
-        toast.success(t(msg("Agent created")))
+        toast.success(t(msg("Ditto created")))
       }
       handleClose()
       setTitle("")
@@ -412,8 +414,8 @@ export function NewThreadModal() {
         editingChat
           ? t(msg("Failed to update chat"))
           : editing
-            ? t(msg("Failed to update agent"))
-            : t(msg("Failed to create agent"))
+            ? t(msg("Failed to update Ditto"))
+            : t(msg("Failed to create Ditto"))
       )
     } finally {
       setIsSaving(false)
@@ -473,8 +475,8 @@ export function NewThreadModal() {
         isEditingChat()
           ? t(msg("Edit chat"))
           : isEditing()
-            ? t(msg("Edit Agent"))
-            : t(msg("New Agent"))
+            ? t(msg("Edit Ditto"))
+            : t(msg("New Ditto"))
       }
       initialSize={{ width: 620, height: isEditingChat() ? 240 : 740 }}
       fixedCentered={isWidescreen()}
@@ -486,7 +488,7 @@ export function NewThreadModal() {
         {/* Title */}
         <div class="space-y-1.5">
           <label for="thread-editor-name" class="text-sm font-medium">
-            {isEditingChat() ? <T>Chat name</T> : <T>Agent name</T>}
+            {isEditingChat() ? <T>Chat name</T> : <T>Ditto name</T>}
           </label>
           <input
             id="thread-editor-name"
@@ -511,7 +513,7 @@ export function NewThreadModal() {
               id="thread-editor-details"
               value={details()}
               onInput={(event) => setDetails(event.currentTarget.value)}
-              placeholder={t(msg("What is this agent for?"))}
+              placeholder={t(msg("What is this Ditto for?"))}
               rows={3}
               class="w-full resize-y px-3 py-2 rounded-md border border-input bg-background text-sm focus:outline-none focus:ring-1 focus:ring-ring"
             />
@@ -539,7 +541,7 @@ export function NewThreadModal() {
         <Show when={!isEditingChat() && hasSharedContext()}>
           <p role="status" class="text-sm text-muted-foreground">
             <T>
-              This agent uses context owned by another member. Its subjects,
+              This Ditto uses context owned by another member. Its subjects,
               memories, and notes are managed by that member. You can edit its
               name, details, and tool access here.
             </T>
@@ -549,7 +551,7 @@ export function NewThreadModal() {
         <Show when={!isEditingChat() && contextError()}>
           <div role="alert" class="space-y-2 text-sm text-destructive">
             <p>
-              <T>Agent context could not be loaded. Retry before saving.</T>
+              <T>Ditto context could not be loaded. Retry before saving.</T>
             </p>
             <Button
               variant="outline"
@@ -567,7 +569,7 @@ export function NewThreadModal() {
         <Show when={!isEditingChat() && isLoadingItems()}>
           <div class="flex items-center gap-2 text-xs text-muted-foreground py-2 px-1">
             <div class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
-            <T>Loading agent context...</T>
+            <T>Loading Ditto context...</T>
           </div>
         </Show>
 
@@ -592,7 +594,7 @@ export function NewThreadModal() {
             </div>
             <p class="text-xs text-muted-foreground -mt-1">
               <T>
-                Give this agent a head start with relevant subjects, memories,
+                Give this Ditto a head start with relevant subjects, memories,
                 or notes.
               </T>
             </p>
@@ -911,7 +913,7 @@ export function NewThreadModal() {
               <div class="h-px flex-1 bg-border" />
             </div>
             <p class="text-xs text-muted-foreground">
-              <T>Add free-form context or instructions for this agent.</T>
+              <T>Add free-form context or instructions for this Ditto.</T>
             </p>
             <div class="flex gap-2">
               <input
@@ -983,7 +985,7 @@ export function NewThreadModal() {
             ) : isEditing() ? (
               <T>Save Changes</T>
             ) : (
-              <T>Create Agent</T>
+              <T>Create Ditto</T>
             )}
           </Button>
         </div>

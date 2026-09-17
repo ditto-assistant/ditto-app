@@ -54,7 +54,7 @@ vi.mock("@/components/QuickSearch", () => ({
 }))
 
 vi.mock("@/components/v2/V2ChatContactsSidebar", () => ({
-  default: () => <section aria-label="Agents and chats">Chat contacts</section>,
+  default: () => <section aria-label="Dittos and chats">Chat contacts</section>,
 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
@@ -63,7 +63,13 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ displayName: "Alan", email: "alan@example.com" }),
+    user: () => ({
+      uid: "user-1",
+      displayName: "Alan",
+      email: "alan@example.com",
+      emailVerified: true,
+    }),
+    isLoading: () => false,
     signOut: vi.fn(),
   }),
 }))
@@ -205,6 +211,7 @@ vi.mock("@/hooks/useModal", () => ({
 
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
+    activeThreadId: () => null,
     friendsView: () => "contacts",
     selectedFriendshipId: () => null,
     searchQuery: () => mocks.searchQuery,
@@ -967,7 +974,8 @@ describe("V2 desktop content ownership", () => {
 
     expect(screen.queryByText("Workspace switcher")).not.toBeInTheDocument()
     expect(
-      screen.getByRole("region", { name: "Agents and chats" })
-    ).toBeInTheDocument()
+      screen.queryByRole("region", { name: "Dittos and chats" })
+    ).not.toBeInTheDocument()
+    expect(mocks.requestNewChat).toHaveBeenCalledOnce()
   })
 })

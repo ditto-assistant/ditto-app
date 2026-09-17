@@ -1,5 +1,13 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createMemo, For, Show } from "solid-js"
+import { ChevronDown } from "lucide-solid"
+import { createContext, createMemo, createUniqueId, For, Show } from "solid-js"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeatures } from "@/hooks/useFeatures"
 import {
@@ -8,10 +16,13 @@ import {
 } from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { T, useT } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { type SettingsNavItem, visibleSettingsNavItems } from "./settingsNav"
 import "./V2SettingsMobileCraft.css"
+
+/** A surrounding Account surface keeps the picker mounted across section routes. */
+export const MobileSettingsSectionOwnerContext = createContext(false)
 
 export function SettingsSectionSelector(props: {
   items: SettingsNavItem[]
@@ -19,25 +30,57 @@ export function SettingsSectionSelector(props: {
   onSelect: (tab: SettingsSurfaceTab) => void
 }) {
   const t = useT()
+  const currentLabelId = createUniqueId()
+  const currentItem = () =>
+    props.items.find((item) => item.id === props.activeTab)
   return (
     <div class="v2-settings-mobile-section">
       <label for="settings-mobile-section">
         <T>Settings section</T>
       </label>
-      <select
-        id="settings-mobile-section"
-        value={props.activeTab}
-        onChange={(event) => {
-          const item = props.items.find(
-            (item) => item.id === event.currentTarget.value
-          )
-          if (item) props.onSelect(item.id)
-        }}
+      <DropdownMenu
+        modal={false}
+        placement="bottom-start"
+        sameWidth
+        fitViewport
       >
-        <For each={props.items}>
-          {(item) => <option value={item.id}>{t(item.label)}</option>}
-        </For>
-      </select>
+        <DropdownMenuTrigger
+          id="settings-mobile-section"
+          class="v2-settings-section-trigger"
+          aria-label={t(msg("Settings section"))}
+          aria-describedby={currentLabelId}
+        >
+          <span id={currentLabelId}>
+            {t(currentItem()?.label ?? msg("Settings section"))}
+          </span>
+          <ChevronDown size={18} aria-hidden="true" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          class="v2-portal-scope v2-settings-section-menu"
+          aria-label={t(msg("Settings section"))}
+        >
+          <DropdownMenuRadioGroup
+            value={props.activeTab}
+            onChange={(value) => {
+              const item = props.items.find((item) => item.id === value)
+              if (item) props.onSelect(item.id)
+            }}
+          >
+            <For each={props.items}>
+              {(item) => (
+                <DropdownMenuRadioItem
+                  class="v2-settings-section-option"
+                  value={item.id}
+                  closeOnSelect
+                  textValue={t(item.label)}
+                >
+                  {t(item.label)}
+                </DropdownMenuRadioItem>
+              )}
+            </For>
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
     </div>
   )
 }

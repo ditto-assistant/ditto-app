@@ -20,7 +20,7 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { track } from "@/lib/analytics"
-import { msg, useT } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 
@@ -136,7 +136,7 @@ export default function V2NewAgentSheet(props: {
     const stillCurrent = () => mounted && kgID() === kg && user()?.uid === uid
     setIsSaving(true)
     try {
-      const name = title().trim() || "New agent"
+      const name = title().trim() || t(msg("New Ditto"))
       const session = hasSeeds()
         ? await createThread({ title: name, thoughtTrainItems: seedItems() })
         : await (async () => {
@@ -150,13 +150,13 @@ export default function V2NewAgentSheet(props: {
         action: "create",
         context: hasSeeds() ? "seeded" : "empty",
       })
-      toast.success("Agent created")
+      toast.success(t(msg("Ditto created")))
       // Land the user in the agent they just made, same as main.
       surfaces.openThread(session.id)
       props.onClose()
       props.onCreated?.()
     } catch {
-      toast.error("Failed to create agent")
+      toast.error(t(msg("Failed to create Ditto")))
     } finally {
       setIsSaving(false)
     }
@@ -175,7 +175,7 @@ export default function V2NewAgentSheet(props: {
           type="button"
           class="v2-create-scrim"
           onClick={props.onClose}
-          aria-label={t(msg("Close New agent sheet"))}
+          aria-label={t(msg("Close New Ditto sheet"))}
         />
         <div
           ref={panelRef}
@@ -190,8 +190,10 @@ export default function V2NewAgentSheet(props: {
         >
           <header>
             <div>
-              <h2 id="v2-new-agent-title">{t(msg("New agent"))}</h2>
-              <p>Give your agent a focus. Its conversations stay together.</p>
+              <h2 id="v2-new-agent-title">{t(msg("New Ditto"))}</h2>
+              <p>
+                <T>Give your Ditto a focus. Its conversations stay together.</T>
+              </p>
             </div>
             <button
               type="button"
@@ -204,7 +206,7 @@ export default function V2NewAgentSheet(props: {
 
           <div class="v2-agent-body">
             <label class="v2-agent-field">
-              <span>{t(msg("Agent name"))}</span>
+              <span>{t(msg("Ditto name"))}</span>
               <input
                 ref={nameRef}
                 type="text"
@@ -222,8 +224,10 @@ export default function V2NewAgentSheet(props: {
             >
               <p class="v2-agent-section-title">{t(msg("Context"))}</p>
               <p class="v2-agent-section-hint">
-                Optional. Seed the agent with subjects, memories, or notes it
-                should already know.
+                <T>
+                  Optional. Give your Ditto subjects, memories, or notes it
+                  should already know.
+                </T>
               </p>
 
               <Show when={hasSeeds()}>
@@ -441,7 +445,7 @@ export default function V2NewAgentSheet(props: {
               disabled={isSaving()}
               data-testid="v2-new-agent-submit"
             >
-              {isSaving() ? t(msg("Creating…")) : t(msg("Create agent"))}
+              {isSaving() ? t(msg("Creating…")) : t(msg("Create Ditto"))}
             </button>
           </footer>
         </div>

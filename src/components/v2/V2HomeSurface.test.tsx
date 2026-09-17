@@ -1,9 +1,11 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import V2HomeSurface, { V2ThreadEmptyState } from "./V2HomeSurface"
 import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 import {
   clearPendingAgentThread,
+  pendingAgentThread,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import {
@@ -14,10 +16,23 @@ import {
 const mocks = vi.hoisted(() => ({
   desktop: true,
   requestAgentTasksContextual: vi.fn(),
+  activeThreadId: null as string | null,
+  openNewChat: vi.fn(),
+  loading: (() => false) as () => boolean,
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({
+    activeThreadId: () => mocks.activeThreadId,
+    openNewChat: mocks.openNewChat,
+  }),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "empty-state-user" }) }),
+  useAuth: () => ({
+    user: () => ({ uid: "empty-state-user", emailVerified: true }),
+    isLoading: () => mocks.loading(),
+  }),
 }))
 
 vi.mock("@/hooks/useAgentJobs", () => ({
@@ -88,6 +103,12 @@ describe("V2HomeSurface task navigation", () => {
   beforeEach(() => {
     clearPendingAgentThread()
     mocks.desktop = true
+    mocks.activeThreadId = null
+    mocks.loading = () => false
+    mocks.openNewChat.mockReset()
+    mocks.openNewChat.mockImplementation(() =>
+      startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+    )
   })
   it.each([true, false])(
     "shows the intended agent before sending (desktop=%s)",
@@ -123,5 +144,39 @@ describe("V2HomeSurface task navigation", () => {
     await fireEvent.click(screen.getByRole("button", { name: /What’s next/ }))
 
     expect(mocks.requestAgentTasksContextual).toHaveBeenCalledOnce()
+  })
+
+  it("enters a pending Main draft once from narrow empty home, with no directory", () => {
+    mocks.desktop = false
+    const { container } = render(() => <V2HomeSurface />)
+    expect(mocks.openNewChat).toHaveBeenCalledOnce()
+    expect(pendingAgentThread()?.agentId).toBe("main")
+    expect(
+      screen.getByRole("heading", { name: "New chat in Main Ditto" })
+    ).toBeVisible()
+    expect(container.querySelector(".v2-mobile-chat-directory")).toBeNull()
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    expect(mocks.openNewChat).toHaveBeenCalledOnce()
+    expect(pendingAgentThread()?.agentId).toBe("research")
+  })
+
+  it("does not replace an existing selection during narrow home hydration", () => {
+    mocks.desktop = false
+    mocks.activeThreadId = "explicit-thread"
+    render(() => <V2HomeSurface />)
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
+  })
+
+  it("waits for auth hydration and does not re-enter after a refresh", () => {
+    mocks.desktop = false
+    const [loading, setLoading] = createSignal(true)
+    mocks.loading = loading
+    render(() => <V2HomeSurface />)
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
+    setLoading(false)
+    expect(mocks.openNewChat).toHaveBeenCalledOnce()
+    setLoading(true)
+    setLoading(false)
+    expect(mocks.openNewChat).toHaveBeenCalledOnce()
   })
 })

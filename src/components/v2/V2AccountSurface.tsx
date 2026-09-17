@@ -18,7 +18,9 @@ import {
 import { useRecentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
 import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
-import MobileSettingsSections from "@/components/modals/Settings/MobileSettingsSections"
+import MobileSettingsSections, {
+  MobileSettingsSectionOwnerContext,
+} from "@/components/modals/Settings/MobileSettingsSections"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
@@ -54,33 +56,35 @@ export default function V2AccountSurface(props: V2AccountSurfaceProps) {
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
 
   return (
-    <Show
-      when={settingsSurfaceTab() === "general"}
-      fallback={
-        <V2SettingsDetail
-          settingsSurface={props.settingsSurface}
-          onOpenSettingsNavigation={navigation.openSidebar}
-        />
-      }
-    >
+    <MobileSettingsSectionOwnerContext.Provider value={true}>
       <div class="v2-mobile-account-settings-owner">
         <Show when={!isDesktop()}>
           <MobileSettingsSections />
         </Show>
-        <Suspense fallback={<SettingsSkeleton />}>
-          <V2AccountLanding
-            onOpenSettingsNavigation={() => {
-              if (isDesktop()) navigation.openSidebar()
-              else document.getElementById("settings-mobile-section")?.focus()
-            }}
-            navigateToAccountLogin={
-              props.navigateToAccountLogin ??
-              ((path) => window.location.assign(path))
-            }
-          />
-        </Suspense>
+        <Show
+          when={settingsSurfaceTab() === "general"}
+          fallback={
+            <V2SettingsDetail
+              settingsSurface={props.settingsSurface}
+              onOpenSettingsNavigation={navigation.openSidebar}
+            />
+          }
+        >
+          <Suspense fallback={<SettingsSkeleton />}>
+            <V2AccountLanding
+              onOpenSettingsNavigation={() => {
+                if (isDesktop()) navigation.openSidebar()
+                else document.getElementById("settings-mobile-section")?.focus()
+              }}
+              navigateToAccountLogin={
+                props.navigateToAccountLogin ??
+                ((path) => window.location.assign(path))
+              }
+            />
+          </Suspense>
+        </Show>
       </div>
-    </Show>
+    </MobileSettingsSectionOwnerContext.Provider>
   )
 }
 

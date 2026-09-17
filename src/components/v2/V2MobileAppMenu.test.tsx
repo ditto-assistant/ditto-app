@@ -168,7 +168,10 @@ describe("mobile unified navigation", () => {
       within(navigation)
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label"))
-    ).toEqual(["Chats", "Folders", "Social", "Temporary"])
+    ).toEqual(["Folders", "Social", "Temporary"])
+    expect(
+      within(navigation).queryByRole("button", { name: "Chats" })
+    ).toBeNull()
     await fireEvent.click(
       within(navigation).getByRole("button", { name: "Folders" })
     )

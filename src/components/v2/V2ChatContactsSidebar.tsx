@@ -43,6 +43,9 @@ import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import V2NewAgentSheet from "@/components/v2/V2NewAgentSheet"
+import V2CreateControl from "@/components/v2/V2CreateSheet"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import V2ChatFilterMenu from "@/components/v2/V2ChatFilterMenu"
 import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
@@ -71,6 +74,12 @@ import {
 } from "@/lib/connectorFolders"
 import { isImageArtifact } from "@/lib/artifactTypes"
 import { isCanonicalSpaceMainSession } from "@/lib/mainAgentIdentity"
+import { msg, T, useT } from "@/i18n"
+import {
+  type MobileChatNavigationRequest,
+  mobileChatNavigationScope,
+  mobileChatOwner,
+} from "./v2MobileChatNavigation"
 import "./V2ChatContactsSidebar.css"
 
 type ContactTab = "chats" | "files" | "links" | "images"
@@ -128,9 +137,11 @@ const countLabel = (count: number, singular: string, plural = `${singular}s`) =>
 
 export default function V2ChatContactsSidebar(props: {
   onNavigate?: () => void
+  navigationRequest?: MobileChatNavigationRequest
 }) {
-  // The mobile directory and drawer can coexist. Labels and tabs must point
-  // into their own instance rather than another surface's hidden controls.
+  const t = useT()
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  // Desktop and drawer controls must label their own instance.
   const instanceId = createUniqueId()
   const searchInputId = `${instanceId}-agent-search`
   const {
@@ -503,10 +514,55 @@ export default function V2ChatContactsSidebar(props: {
   const [selectedContactId, setSelectedContactId] = createSignal<string | null>(
     null
   )
+  const scope = () => mobileChatNavigationScope(user()?.uid, activeKgID())
+  const [selectedContactScope, setSelectedContactScope] = createSignal(scope())
   const [selectedTab, setSelectedTab] = createSignal<ContactTab>("chats")
   const selectedContact = createMemo(() =>
-    contacts().find((contact) => contact.id === selectedContactId())
+    selectedContactScope() === scope()
+      ? contacts().find((contact) => contact.id === selectedContactId())
+      : undefined
   )
+  let initializedNavigationRequest: MobileChatNavigationRequest | undefined
+  let handledNavigationRequest: MobileChatNavigationRequest | undefined
+  createEffect(
+    on(
+      scope,
+      () => {
+        setSelectedContactId(null)
+        setSearchQuery("")
+        // A request from the previous account/Space must not revive on return.
+        handledNavigationRequest = props.navigationRequest
+      },
+      { defer: true }
+    )
+  )
+  createEffect(() => {
+    const request = props.navigationRequest
+    if (!request || handledNavigationRequest === request) return
+    if (
+      !request.userId ||
+      request.kgID === undefined ||
+      mobileChatNavigationScope(request.userId, request.kgID) !== scope()
+    ) {
+      handledNavigationRequest = request
+      return
+    }
+    if (initializedNavigationRequest !== request) {
+      initializedNavigationRequest = request
+      setSearchQuery("")
+      setSelectedContactId(null)
+      setSelectedTab("chats")
+    }
+    if (request.kind === "search") {
+      handledNavigationRequest = request
+      return
+    }
+    const owner = mobileChatOwner(request, contacts(), sessions())
+    if (!owner) return // Cold selected metadata can settle after drawer mount.
+    setSelectedContactScope(scope())
+    setSelectedContactId(owner.id)
+    handledNavigationRequest = request
+  })
   const [openingSettings, setOpeningSettings] = createSignal(false)
   let settingsRequest: AbortController | undefined
   const cancelSettingsRequest = () => {
@@ -544,7 +600,7 @@ export default function V2ChatContactsSidebar(props: {
             (row) => sessionAgentId(row) === agentId && isMainThread(row)
           )?.id
     if (!principal || kgID === undefined || !agentId || !mainThreadId) {
-      toast.error("Could not open agent settings. Please try again.")
+      toast.error(t(msg("Could not open Ditto settings. Please try again.")))
       return
     }
 
@@ -593,7 +649,7 @@ export default function V2ChatContactsSidebar(props: {
       props.onNavigate?.()
     } catch {
       if (isCurrent()) {
-        toast.error("Could not open agent settings. Please try again.")
+        toast.error(t(msg("Could not open Ditto settings. Please try again.")))
       }
     } finally {
       if (settingsRequest === request) {
@@ -605,11 +661,14 @@ export default function V2ChatContactsSidebar(props: {
   const rowRefs = new Map<string, HTMLButtonElement>()
 
   const openContact = (contact: V2ChatContact): void => {
+    handledNavigationRequest = props.navigationRequest
+    setSelectedContactScope(scope())
     setSelectedContactId(contact.id)
     setSelectedTab("chats")
   }
 
   const closeContact = (): void => {
+    handledNavigationRequest = props.navigationRequest
     const id = selectedContactId()
     setSelectedContactId(null)
     queueMicrotask(() => {
@@ -662,7 +721,7 @@ export default function V2ChatContactsSidebar(props: {
   }
 
   return (
-    <section class="v2-chat-contacts" aria-label="Agents and chats">
+    <section class="v2-chat-contacts" aria-label={t(msg("Dittos and chats"))}>
       <Show when={newAgentOpen()}>
         <V2NewAgentSheet onClose={closeNewAgent} onCreated={props.onNavigate} />
       </Show>
@@ -673,7 +732,7 @@ export default function V2ChatContactsSidebar(props: {
             <div class="v2-chat-contacts__tools">
               <div class="v2-chat-contacts__toolbar">
                 <label class="sr-only" for={searchInputId}>
-                  {grouped() ? "Search agents" : "Search chats"}
+                  {grouped() ? t(msg("Search Dittos")) : t(msg("Search chats"))}
                 </label>
                 <div class="v2-chat-contacts__search">
                   <Search size={16} aria-hidden="true" />
@@ -682,7 +741,11 @@ export default function V2ChatContactsSidebar(props: {
                     data-v2-agent-search
                     type="search"
                     value={searchQuery()}
-                    placeholder={grouped() ? "Search agents" : "Search chats"}
+                    placeholder={
+                      grouped()
+                        ? t(msg("Search Dittos"))
+                        : t(msg("Search chats"))
+                    }
                     onInput={(event) =>
                       setSearchQuery(event.currentTarget.value)
                     }
@@ -701,18 +764,30 @@ export default function V2ChatContactsSidebar(props: {
                   value={prefs.organize()}
                   onChange={prefs.setOrganize}
                 />
-                <button
-                  ref={(element) => {
-                    newAgentTrigger = element
-                  }}
-                  type="button"
-                  class="v2-chat-contacts__icon-button v2-chat-contacts__new-agent"
-                  title="New agent"
-                  onClick={() => setNewAgentOpen(true)}
+                <Show
+                  when={isDesktop()}
+                  fallback={
+                    <V2CreateControl
+                      variant="compact"
+                      onNavigate={props.onNavigate}
+                    />
+                  }
                 >
-                  <V2Icon name="plus" size={18} />
-                  <span class="sr-only">New agent</span>
-                </button>
+                  <button
+                    ref={(element) => {
+                      newAgentTrigger = element
+                    }}
+                    type="button"
+                    class="v2-chat-contacts__icon-button v2-chat-contacts__new-agent"
+                    title={t(msg("New Ditto"))}
+                    onClick={() => setNewAgentOpen(true)}
+                  >
+                    <V2Icon name="plus" size={18} />
+                    <span class="sr-only">
+                      <T>New Ditto</T>
+                    </span>
+                  </button>
+                </Show>
               </div>
             </div>
             <Show
@@ -722,7 +797,7 @@ export default function V2ChatContactsSidebar(props: {
               }
             >
               <div class="v2-chat-contacts__state" role="status">
-                Loading agents and chats…
+                Loading Dittos and chats…
               </div>
             </Show>
             <Show
@@ -738,13 +813,13 @@ export default function V2ChatContactsSidebar(props: {
             </Show>
             <Show when={grouped() && directory.isError()}>
               <div class="v2-chat-contacts__state" role="status">
-                Agents could not be refreshed.{" "}
+                <T>Dittos could not be refreshed.</T>{" "}
                 <button
                   type="button"
                   class="min-h-11 underline"
                   onClick={() => void directory.refetch()}
                 >
-                  Retry agents
+                  <T>Retry Dittos</T>
                 </button>
               </div>
             </Show>
@@ -781,11 +856,15 @@ export default function V2ChatContactsSidebar(props: {
                       class="v2-chat-contacts__section"
                       data-chat-directory-section={section}
                       aria-label={
-                        section === "agents" ? "Agents" : "Messaging apps"
+                        section === "agents"
+                          ? t(msg("Dittos"))
+                          : t(msg("Messaging apps"))
                       }
                     >
                       <h3 class="v2-chat-contacts__section-title">
-                        {section === "agents" ? "Agents" : "Messaging apps"}
+                        {section === "agents"
+                          ? t(msg("Dittos"))
+                          : t(msg("Messaging apps"))}
                       </h3>
                       <For each={contactsInSection(section)}>
                         {(contact) => {
@@ -973,7 +1052,7 @@ export default function V2ChatContactsSidebar(props: {
                           isFetching={directory.isFetching}
                           isError={directory.isError}
                           fetchNext={() => void directory.fetchNextPage()}
-                          label="agents"
+                          label={t(msg("Dittos"))}
                           maxAutoPages={0}
                         />
                       </Show>
@@ -1034,7 +1113,9 @@ export default function V2ChatContactsSidebar(props: {
                 onClick={closeContact}
               >
                 <V2Icon name="back" />
-                <span>Agents</span>
+                <span>
+                  <T>Dittos</T>
+                </span>
               </button>
             </header>
 
@@ -1049,7 +1130,7 @@ export default function V2ChatContactsSidebar(props: {
                   {contact().connectorLabel ||
                     (contact().kind === "app"
                       ? "Chat app"
-                      : "Ditto agent")}{" "}
+                      : t(msg("Ditto")))}{" "}
                   · {contact().subtitle}
                 </p>
               </div>
@@ -1205,7 +1286,11 @@ export default function V2ChatContactsSidebar(props: {
                       <ContactEmptyState
                         icon={<FileText size={20} />}
                         title="Files aren’t linked yet"
-                        detail="This chat does not expose a verified agent resource scope."
+                        detail={t(
+                          msg(
+                            "This chat does not expose a verified Ditto resource scope."
+                          )
+                        )}
                       />
                     }
                   >
@@ -1221,7 +1306,11 @@ export default function V2ChatContactsSidebar(props: {
                       <ContactEmptyState
                         icon={<ImageIcon size={20} />}
                         title="Images aren’t linked yet"
-                        detail="This chat does not expose a verified agent resource scope."
+                        detail={t(
+                          msg(
+                            "This chat does not expose a verified Ditto resource scope."
+                          )
+                        )}
                       />
                     }
                   >
@@ -1561,6 +1650,7 @@ function ContactArtifacts(props: {
   agentId: string
   mode: "files" | "images"
 }) {
+  const t = useT()
   const query = useAgentArtifactsInfinite(
     () => props.agentId,
     () => ({}),
@@ -1595,7 +1685,7 @@ function ContactArtifacts(props: {
             )
           }
           title={`${props.mode === "images" ? "Images" : "Files"} could not be loaded`}
-          detail="Try again after the agent connection is available."
+          detail={t(msg("Try again after the Ditto connection is available."))}
         />
       </Show>
       <Show

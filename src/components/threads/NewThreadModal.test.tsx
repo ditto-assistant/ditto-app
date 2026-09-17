@@ -412,7 +412,7 @@ describe("NewThreadModal", () => {
       ).toBeInTheDocument()
       const input = screen.getByRole("textbox", { name: "Chat name" })
       expect(input).toHaveValue("claude-code 0badf00d")
-      expect(screen.queryByText("Agent name")).not.toBeInTheDocument()
+      expect(screen.queryByText("Ditto name")).not.toBeInTheDocument()
       expect(
         screen.queryByRole("radio", { name: /Limited access/i })
       ).not.toBeInTheDocument()
@@ -450,9 +450,9 @@ describe("NewThreadModal", () => {
       render(() => <NewThreadModal />)
       expect(mockToolsEnabled).toHaveBeenCalledWith(true)
       expect(
-        screen.getByRole("heading", { name: "Edit Agent" })
+        screen.getByRole("heading", { name: "Edit Ditto" })
       ).toBeInTheDocument()
-      expect(screen.getByRole("textbox", { name: "Agent name" })).toHaveValue(
+      expect(screen.getByRole("textbox", { name: "Ditto name" })).toHaveValue(
         "Coding agent"
       )
       expect(
@@ -569,7 +569,7 @@ describe("NewThreadModal", () => {
     render(() => <NewThreadModal />)
     await vi.waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent(
-        "Agent context could not be loaded"
+        "Ditto context could not be loaded"
       )
     )
     expect(screen.getByRole("button", { name: "Save Changes" })).toBeDisabled()
@@ -665,7 +665,7 @@ describe("NewThreadModal", () => {
     )
     render(() => <NewThreadModal />)
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
-    expect(screen.getByRole("textbox", { name: "Agent name" })).toBeDisabled()
+    expect(screen.getByRole("textbox", { name: "Ditto name" })).toBeDisabled()
     expect(screen.getByRole("textbox", { name: "Details" })).toBeDisabled()
     expect(
       screen.getByPlaceholderText("Search subjects or memories...")
@@ -743,7 +743,7 @@ describe("NewThreadModal", () => {
 
     render(() => <NewThreadModal />)
 
-    fireEvent.click(screen.getByRole("button", { name: "Create Agent" }))
+    fireEvent.click(screen.getByRole("button", { name: "Create Ditto" }))
     await Promise.resolve()
 
     expect(mockCreateThread).toHaveBeenCalledOnce()
@@ -763,7 +763,7 @@ describe("NewThreadModal", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /Disable Get File Contents/i })
     )
-    fireEvent.click(screen.getByRole("button", { name: "Create Agent" }))
+    fireEvent.click(screen.getByRole("button", { name: "Create Ditto" }))
     await Promise.resolve()
 
     expect(mockCreateThread).toHaveBeenCalledWith(

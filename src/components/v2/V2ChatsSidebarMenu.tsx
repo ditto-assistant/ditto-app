@@ -72,7 +72,7 @@ export const V2ChatsSidebarMenu: Component<{
               onChange={(value) => prefs.setOrganize(value as V2ChatsOrganize)}
             >
               <DropdownMenuRadioItem value="by-agent">
-                <T>Agents</T>
+                <T>Dittos</T>
               </DropdownMenuRadioItem>
               <DropdownMenuRadioItem value="one-list">
                 <T>Recents</T>

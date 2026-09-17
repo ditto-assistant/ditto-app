@@ -1,6 +1,6 @@
-import { Show } from "solid-js"
+import { createEffect, Show, untrack } from "solid-js"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
-import V2ChatContactsSidebar from "@/components/v2/V2ChatContactsSidebar"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
   hasUnfinishedV2OnboardingWork,
   resumeV2Onboarding,
@@ -13,6 +13,8 @@ import { requestMainAgent } from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import { T } from "@/i18n"
 
 export default function V2HomeSurface() {
   const { count: runningJobCount } = useRunningJobCount()
@@ -28,18 +30,13 @@ export default function V2HomeSurface() {
               <V2Glyph />
             </span>
             <h2>New chat in {pendingAgentThread()?.agentName}</h2>
-            <p>Your first message starts a separate chat with this agent.</p>
+            <p>
+              <T>Your first message starts a separate chat with this Ditto.</T>
+            </p>
           </section>
         }
       >
-        <Show
-          when={isDesktop()}
-          fallback={
-            <div class="v2-mobile-chat-directory">
-              <V2ChatContactsSidebar />
-            </div>
-          }
-        >
+        <Show when={isDesktop()} fallback={<V2NarrowChatHome />}>
           <Show when={runningJobCount() > 0} fallback={<V2ThreadEmptyState />}>
             <button
               type="button"
@@ -60,6 +57,26 @@ export default function V2HomeSurface() {
       </Show>
     </section>
   )
+}
+
+function V2NarrowChatHome() {
+  const surfaces = useSurfaceCoordinator()
+  const auth = useAuth()
+  // Only an empty home entry mounts this adapter. Opening the drawer, changing
+  // filters, or refreshing auth cannot replace an existing chat/draft target.
+  let entered = false
+  createEffect(() => {
+    if (
+      entered ||
+      auth.isLoading() ||
+      !canAccessAuthenticatedRoutes(auth.user())
+    )
+      return
+    if (surfaces.activeThreadId() || pendingAgentThread()) return
+    entered = true
+    untrack(() => surfaces.openNewChat())
+  })
+  return <V2ThreadEmptyState />
 }
 
 export function V2ThreadEmptyState() {

@@ -10,6 +10,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { showV2Chat } from "./v2CardSurfaceState"
 import V2ProfileMenu from "./V2ProfileMenu"
 import V2Shell from "./V2Shell"
+import type { MobileChatNavigationRequest } from "./v2MobileChatNavigation"
+import {
+  clearPendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
 import {
   rightPaneTab,
   rightSidebarOpen,
@@ -274,13 +279,29 @@ vi.mock("@/components/v2/V2ThreadList", () => ({
 }))
 
 vi.mock("@/components/v2/V2ChatContactsSidebar", () => ({
-  default: (props: { onNavigate?: () => void }) => (
-    <section aria-label="Agents and chats">
+  default: (props: {
+    onNavigate?: () => void
+    navigationRequest?: MobileChatNavigationRequest
+  }) => (
+    <section aria-label="Dittos and chats">
+      <input
+        type="search"
+        aria-label="Search Dittos"
+        data-v2-agent-search
+        value="roadmap"
+      />
+      <output data-testid="chat-navigation-request">
+        {JSON.stringify(props.navigationRequest)}
+      </output>
       <button type="button" onClick={props.onNavigate}>
         Saved chat
       </button>
     </section>
   ),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -424,6 +445,7 @@ describe("V2Shell desktop sidebar", () => {
   }
 
   beforeEach(() => {
+    clearPendingAgentThread()
     window.localStorage.removeItem("ditto.v2.desktopSidebarCollapsed")
     setIsDesktop(true)
     mocks.mainSurface = "new-chat"
@@ -447,7 +469,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(sidebar).getByRole("region", { name: "Chats navigation" })
     ).toBeInTheDocument()
-    expect(within(sidebar).getByText("Agents & chats")).toBeInTheDocument()
+    expect(within(sidebar).getByText("Dittos & chats")).toBeInTheDocument()
     expect(
       within(sidebar).getByRole("region", { name: "Sidebar context" })
     ).toBeInTheDocument()
@@ -1023,7 +1045,6 @@ describe("V2Shell desktop sidebar", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
 
     const expectedDestinations = [
-      ["Chats", "chats", "chats-double-bubble"],
       ["Folders", "files", "files-folder-stack"],
       ["Social", "friends", "friends-sparkle"],
     ] as const
@@ -1036,6 +1057,8 @@ describe("V2Shell desktop sidebar", () => {
       expect(icon).toHaveAttribute("data-v2-provided-icon", providedIcon)
       expect(icon).not.toHaveAttribute("data-hugeicon-icon")
     }
+    expect(screen.queryByRole("button", { name: "Chats" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Temporary" })).toBeVisible()
   })
 
   it("reaches primary navigation from Files without a bottom dock", async () => {
@@ -1068,7 +1091,7 @@ describe("V2Shell desktop sidebar", () => {
       within(navigation).getByRole("button", { name: "Folders" })
     ).toHaveAttribute("aria-current", "page")
     await fireEvent.click(
-      within(navigation).getByRole("button", { name: "Chats" })
+      within(navigation).getByRole("button", { name: "Social" })
     )
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
@@ -1221,7 +1244,7 @@ describe("V2Shell desktop sidebar", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 
-  it("closes the mobile drawer before routing and focusing chat search", async () => {
+  it("focuses chat search inside the drawer without changing the selected chat", async () => {
     setIsDesktop(false)
     mocks.mainSurface = "chat"
     mocks.activeThreadID = "chat-1"
@@ -1230,13 +1253,6 @@ describe("V2Shell desktop sidebar", () => {
       <V2Shell chatFeed={<V2ProfileMenu label="Open conversation menu" />} />
     ))
     const main = screen.getByRole("main")
-    const input = document.createElement("input")
-    input.dataset.v2AgentSearch = ""
-    input.value = "roadmap"
-    const directory = document.createElement("div")
-    directory.className = "v2-mobile-chat-directory"
-    directory.append(input)
-    main.append(directory)
 
     await fireEvent.click(
       screen.getByRole("button", { name: "Open conversation menu" })
@@ -1244,19 +1260,88 @@ describe("V2Shell desktop sidebar", () => {
     const drawer = await screen.findByRole("dialog", {
       name: "App menu",
     })
+    const input = within(drawer).getByRole("searchbox", {
+      name: "Search Dittos",
+    }) as HTMLInputElement
 
     runChatSearchShortcut()
 
-    expect(mocks.openNewChat).toHaveBeenCalledOnce()
-    expect(document.activeElement).not.toBe(input)
-    expect(drawer.closest(".v2-sidebar-overlay")).toHaveClass("is-closing")
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
+    expect(mocks.activeThreadID).toBe("chat-1")
+    expect(drawer.closest(".v2-sidebar-overlay")).not.toHaveClass("is-closing")
     await waitFor(() => expect(document.activeElement).toBe(input))
     expect(input.selectionStart).toBe(0)
     expect(input.selectionEnd).toBe(input.value.length)
 
-    input.remove()
+    expect(screen.getByRole("main", { hidden: true })).toBe(main)
+    expect(
+      within(drawer).getByTestId("chat-navigation-request")
+    ).toHaveTextContent('"kind":"search"')
     unmount()
+  })
+
+  it.each(["named-child", "main-child", "external:slack-launch"])(
+    "opens scoped owner navigation for %s without replacing the underlying chat",
+    async (id) => {
+      setIsDesktop(false)
+      mocks.mainSurface = "chat"
+      mocks.activeThreadID = id
+      const { container } = render(() => (
+        <V2Shell chatFeed={<textarea aria-label="Draft" value="Keep me" />} />
+      ))
+      const main = container.querySelector("#main-content")
+      const draft = screen.getByRole("textbox", {
+        name: "Draft",
+      }) as HTMLTextAreaElement
+      await fireEvent.input(draft, { target: { value: "Keep me" } })
+      const back = screen.getByRole("button", { name: "Back to chats" })
+      // jsdom has no layout; the real restore guard requires a visible target.
+      vi.spyOn(back, "getBoundingClientRect").mockReturnValue({
+        x: 44,
+        y: 0,
+        top: 0,
+        left: 44,
+        right: 88,
+        bottom: 44,
+        width: 44,
+        height: 44,
+        toJSON: () => ({}),
+      })
+      back.focus()
+      await fireEvent.click(back)
+      const drawer = await screen.findByRole("dialog", { name: "App menu" })
+      expect(
+        JSON.parse(
+          within(drawer).getByTestId("chat-navigation-request").textContent!
+        )
+      ).toEqual({
+        kind: "owner",
+        userId: "user-1",
+        kgID: "",
+        threadId: id,
+        pendingAgentId: null,
+      })
+      expect(mocks.openNewChat).not.toHaveBeenCalled()
+      expect(mocks.activeThreadID).toBe(id)
+      expect(container.querySelector("#main-content")).toBe(main)
+      expect(container.querySelector("textarea")).toBe(draft)
+      expect(draft).toHaveValue("Keep me")
+      await fireEvent.keyDown(drawer, { key: "Escape" })
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      await waitFor(() => expect(document.activeElement).toBe(back))
+    }
+  )
+
+  it("returns a pending draft to its owner without clearing it", async () => {
+    setIsDesktop(false)
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    render(() => <V2Shell chatFeed={<div>Unsent draft</div>} />)
+    await fireEvent.click(screen.getByRole("button", { name: "Back to chats" }))
+    expect(screen.getByTestId("chat-navigation-request")).toHaveTextContent(
+      '"pendingAgentId":"research"'
+    )
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
+    clearPendingAgentThread()
   })
 
   it("opens account settings on the full surface and closes the app menu", async () => {

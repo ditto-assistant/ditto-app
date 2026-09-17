@@ -14,6 +14,7 @@ import {
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
+import type { MobileChatNavigationRequest } from "./v2MobileChatNavigation"
 
 const sessions: Session[] = [
   {
@@ -43,8 +44,10 @@ const sessions: Session[] = [
 ]
 
 const mocks = vi.hoisted(() => ({
+  desktop: true,
   activeThreadId: null as string | null,
   activeThread: undefined as (() => string | null) | undefined,
+  sessionRows: undefined as (() => Session[]) | undefined,
   fetchNextPage: vi.fn(),
   fetchNextPinnedPage: vi.fn(),
   fetchNextSearchPage: vi.fn(),
@@ -91,6 +94,16 @@ const mocks = vi.hoisted(() => ({
   scopedAgentCalls: [] as string[],
   openNewChat: vi.fn(),
   scopedSearch: (() => "") as () => string,
+}))
+
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => () => mocks.desktop,
+}))
+
+vi.mock("@/components/v2/V2CreateSheet", () => ({
+  default: (props: { variant?: string }) => (
+    <button data-variant={props.variant}>Create</button>
+  ),
 }))
 
 vi.mock("@/components/v2/V2ThreadRowMenu", () => ({
@@ -146,7 +159,7 @@ vi.mock("@/hooks/useThreads", () => ({
       agentsTotal: mocks.agents?.length ?? 0,
       providers: [],
     }),
-    sessions: () => sessions,
+    sessions: () => mocks.sessionRows?.() ?? sessions,
   }),
   useThreadSearch: (query: () => string) => ({
     sessions: () => (query().trim() ? mocks.searchSessions : []),
@@ -316,9 +329,11 @@ vi.mock("@/hooks/useArtifactViewer", () => ({
 
 describe("V2ChatContactsSidebar", () => {
   beforeEach(() => {
+    mocks.desktop = true
     clearPendingAgentThread()
     mocks.activeThreadId = null
     mocks.activeThread = undefined
+    mocks.sessionRows = undefined
     mocks.fetchNextPage.mockReset()
     mocks.fetchNextPinnedPage.mockReset()
     mocks.fetchNextSearchPage.mockReset()
@@ -364,6 +379,193 @@ describe("V2ChatContactsSidebar", () => {
 
   afterEach(clearPendingAgentThread)
 
+  it("resolves a cold deep-linked child outside the initial page from selected metadata", async () => {
+    const [rows, setRows] = createSignal<Session[]>(sessions)
+    mocks.sessionRows = rows
+    const [agents, setAgents] = createSignal<ChatAgent[]>([])
+    mocks.agentRows = agents
+    render(() => (
+      <V2ChatContactsSidebar
+        navigationRequest={{
+          kind: "owner",
+          userId: "user",
+          kgID: "",
+          threadId: "older-child",
+          pendingAgentId: null,
+        }}
+      />
+    ))
+    expect(
+      screen.queryByRole("region", { name: "Main Ditto details" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("region", { name: "Research details" })
+    ).toBeNull()
+    setAgents([
+      {
+        ...settingsAgent(),
+        id: "research",
+        mainThreadId: "research",
+        name: "Research",
+      },
+    ])
+    // An arbitrary directory refresh cannot guess which Ditto owns this id.
+    expect(
+      screen.queryByRole("region", { name: "Research details" })
+    ).toBeNull()
+    setRows([
+      ...sessions,
+      {
+        ...sessions[0],
+        id: "older-child",
+        agentId: "research",
+        threadKind: "normal",
+      },
+    ])
+    await waitFor(() =>
+      expect(
+        screen.getByRole("region", { name: "Research details" })
+      ).toBeVisible()
+    )
+    expect(mocks.scopedAgentId).toBe("research")
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [null, null, "Main Ditto"],
+    ["roadmap", null, "Main Ditto"],
+    ["telegram-mom", null, "Telegram"],
+    [null, "main", "Main Ditto"],
+  ])(
+    "opens the requested owner for thread %s / pending %s without navigation",
+    (threadId, pendingAgentId, name) => {
+      render(() => (
+        <V2ChatContactsSidebar
+          navigationRequest={{
+            kind: "owner",
+            userId: "user",
+            kgID: "",
+            threadId,
+            pendingAgentId,
+          }}
+        />
+      ))
+      expect(
+        screen.getByRole("region", { name: `${name} details` })
+      ).toBeVisible()
+      expect(screen.getByRole("tab", { name: "Chats" })).toHaveAttribute(
+        "aria-selected",
+        "true"
+      )
+      expect(mocks.openThread).not.toHaveBeenCalled()
+      expect(mocks.openMainAgent).not.toHaveBeenCalled()
+    }
+  )
+
+  it("waits for a cold named owner and does not reselect it after the user goes back", async () => {
+    const [agents, setAgents] = createSignal<ChatAgent[]>([])
+    mocks.agentRows = agents
+    render(() => (
+      <V2ChatContactsSidebar
+        navigationRequest={{
+          kind: "owner",
+          userId: "user",
+          kgID: "",
+          threadId: null,
+          pendingAgentId: "research",
+        }}
+      />
+    ))
+    expect(
+      screen.queryByRole("region", { name: "Main Ditto details" })
+    ).toBeNull()
+    setAgents([
+      {
+        ...settingsAgent(),
+        id: "research",
+        name: "Research",
+        mainThreadId: "research",
+      },
+    ])
+    await waitFor(() =>
+      expect(
+        screen.getByRole("region", { name: "Research details" })
+      ).toBeVisible()
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to chat contacts" })
+    )
+    setAgents(agents().map((agent) => ({ ...agent })))
+    expect(
+      screen.queryByRole("region", { name: "Research details" })
+    ).toBeNull()
+    expect(
+      screen.getByRole("searchbox", { name: "Search Dittos" })
+    ).toBeVisible()
+  })
+
+  it.each(["user", "graph"])(
+    "invalidates an owner request across %s changes without reviving it",
+    async (change) => {
+      const [scope, setScope] = createSignal(change === "user" ? "user" : "")
+      if (change === "user") mocks.uid = scope
+      else mocks.kgID = scope
+      render(() => (
+        <V2ChatContactsSidebar
+          navigationRequest={{
+            kind: "owner",
+            userId: "user",
+            kgID: "",
+            threadId: "roadmap",
+            pendingAgentId: null,
+          }}
+        />
+      ))
+      expect(
+        screen.getByRole("region", { name: "Main Ditto details" })
+      ).toBeVisible()
+      setScope("other")
+      expect(
+        screen.queryByRole("region", { name: "Main Ditto details" })
+      ).toBeNull()
+      setScope(change === "user" ? "user" : "")
+      expect(
+        screen.queryByRole("region", { name: "Main Ditto details" })
+      ).toBeNull()
+    }
+  )
+
+  it("switches from owner details to drawer search on an explicit search request", () => {
+    const [request, setRequest] = createSignal<MobileChatNavigationRequest>({
+      kind: "owner",
+      userId: "user",
+      kgID: "",
+      threadId: "telegram-mom",
+      pendingAgentId: null,
+    })
+    render(() => <V2ChatContactsSidebar navigationRequest={request()} />)
+    expect(
+      screen.getByRole("region", { name: "Telegram details" })
+    ).toBeVisible()
+    setRequest({ ...request(), kind: "search" })
+    expect(
+      screen.queryByRole("region", { name: "Telegram details" })
+    ).toBeNull()
+    expect(
+      screen.getByRole("searchbox", { name: "Search Dittos" })
+    ).toBeVisible()
+  })
+
+  it("uses the compact full Create control only in the narrow directory toolbar", () => {
+    mocks.desktop = false
+    render(() => <V2ChatContactsSidebar />)
+    expect(screen.getByRole("button", { name: "Create" })).toHaveAttribute(
+      "data-variant",
+      "compact"
+    )
+    expect(screen.queryByRole("button", { name: "New Ditto" })).toBeNull()
+  })
+
   it("switches the compact filter through existing preferences without replacing search", async () => {
     const [organize, setOrganize] = createSignal<"by-agent" | "one-list">(
       "by-agent"
@@ -371,16 +573,16 @@ describe("V2ChatContactsSidebar", () => {
     mocks.organizeValue = organize
     mocks.setOrganize.mockImplementation(setOrganize)
     const { container } = render(() => <V2ChatContactsSidebar />)
-    const search = screen.getByRole("searchbox", { name: "Search agents" })
-    const filter = screen.getByRole("button", { name: "Filter chats: Agents" })
-    const newAgent = screen.getByRole("button", { name: "New agent" })
+    const search = screen.getByRole("searchbox", { name: "Search Dittos" })
+    const filter = screen.getByRole("button", { name: "Filter chats: Dittos" })
+    const newAgent = screen.getByRole("button", { name: "New Ditto" })
     const toolbar = container.querySelector(".v2-chat-contacts__toolbar")!
     expect(toolbar).toContainElement(search)
     expect(toolbar).toContainElement(filter)
     expect(toolbar).toContainElement(newAgent)
-    expect(newAgent).toHaveAttribute("title", "New agent")
-    expect(newAgent.querySelector(".sr-only")).toHaveTextContent("New agent")
-    expect(screen.queryByRole("button", { name: "Agents" })).toBeNull()
+    expect(newAgent).toHaveAttribute("title", "New Ditto")
+    expect(newAgent.querySelector(".sr-only")).toHaveTextContent("New Ditto")
+    expect(screen.queryByRole("button", { name: "Dittos" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Recents" })).toBeNull()
     await fireEvent.input(search, { target: { value: "older" } })
     await fireEvent.pointerDown(filter, { pointerType: "mouse", button: 0 })
@@ -454,7 +656,7 @@ describe("V2ChatContactsSidebar", () => {
       },
     ]
     render(() => <V2ChatContactsSidebar />)
-    const agents = screen.getByRole("region", { name: "Agents" })
+    const agents = screen.getByRole("region", { name: "Dittos" })
     const apps = screen.getByRole("region", { name: "Messaging apps" })
     expect(
       within(agents).getByRole("button", {
@@ -475,7 +677,7 @@ describe("V2ChatContactsSidebar", () => {
     expect(
       apps.compareDocumentPosition(agents) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
-    expect(screen.getAllByRole("button", { name: "New agent" })).toHaveLength(1)
+    expect(screen.getAllByRole("button", { name: "New Ditto" })).toHaveLength(1)
   })
 
   it.each(["updated", "priority", "manual"] as const)(
@@ -535,7 +737,7 @@ describe("V2ChatContactsSidebar", () => {
     ).toBeVisible()
     expect(mocks.scopedAgentCalls).toContain("research")
     expect(
-      screen.getByRole("searchbox", { name: "Search agents" })
+      screen.getByRole("searchbox", { name: "Search Dittos" })
     ).toBeVisible()
     expect(
       screen.queryByRole("searchbox", { name: "Search Research agent" })
@@ -551,7 +753,7 @@ describe("V2ChatContactsSidebar", () => {
       </>
     ))
     const inputs = screen.getAllByRole("searchbox", {
-      name: "Search agents",
+      name: "Search Dittos",
     })
     expect(inputs).toHaveLength(2)
     expect(inputs[0].id).not.toBe(inputs[1].id)
@@ -1431,7 +1633,7 @@ describe("V2ChatContactsSidebar", () => {
     // The backend pages standalone agents for search only; the default rail
     // must not promise an agent lane it cannot serve.
     expect(
-      screen.queryByRole("button", { name: /Load more agents/ })
+      screen.queryByRole("button", { name: /Load more Dittos/ })
     ).not.toBeInTheDocument()
   })
 
@@ -1704,7 +1906,7 @@ describe("V2ChatContactsSidebar", () => {
       },
     ]
     render(() => <V2ChatContactsSidebar />)
-    fireEvent.input(screen.getByRole("searchbox", { name: "Search agents" }), {
+    fireEvent.input(screen.getByRole("searchbox", { name: "Search Dittos" }), {
       target: { value: "historian" },
     })
     await fireEvent.click(

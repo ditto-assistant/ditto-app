@@ -55,6 +55,7 @@ describe("buildV2ChatContacts", () => {
       "ditto:main",
       "app:telegram",
     ])
+    expect(contacts[0]).toMatchObject({ name: "Main Ditto", subtitle: "Ditto" })
     expect(contacts[0].conversations.map((chat) => chat.title)).toEqual([
       "Main chat",
       "Roadmap",

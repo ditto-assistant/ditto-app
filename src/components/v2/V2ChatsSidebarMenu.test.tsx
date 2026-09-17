@@ -79,7 +79,7 @@ describe("V2ChatsSidebarMenu", () => {
     await openSubmenu("Show")
 
     const byAgent = await screen.findByRole("menuitemradio", {
-      name: "Agents",
+      name: "Dittos",
     })
     const flat = screen.getByRole("menuitemradio", { name: "Recents" })
     expect(byAgent).toHaveAttribute("aria-checked", "true")

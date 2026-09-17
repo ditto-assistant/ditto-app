@@ -11,6 +11,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { SettingsSurfaceContent } from "./Settings"
 
+async function press(element: HTMLElement) {
+  await fireEvent.pointerDown(element, { pointerType: "mouse", button: 0 })
+  await fireEvent.pointerUp(element, { pointerType: "mouse", button: 0 })
+  await fireEvent.click(element)
+}
+
 const mocks = vi.hoisted(() => ({
   closeSettingsModal: vi.fn(),
   showConfirmationDialog: vi.fn(),
@@ -69,6 +75,8 @@ vi.mock("lucide-solid", () => {
     <svg {...props} />
   )
   return {
+    ChevronDown: Icon,
+    CircleIcon: Icon,
     Rocket: Icon,
     Archive: Icon,
     Bot: Icon,
@@ -314,39 +322,43 @@ describe("SettingsSurfaceContent", () => {
         onTabChange={setActiveTab}
       />
     ))
-    const selector = screen.getByRole("combobox", { name: "Settings section" })
-    expect(selector).toHaveValue("general")
+    const selector = screen.getByRole("button", { name: "Settings section" })
+    expect(selector).toHaveTextContent("Account")
     for (const [value, label, content] of [
       ["apps", "Apps", "Apps settings content"],
       ["companies", "Companies", "Companies settings content"],
       ["models", "Models", "Models settings content"],
       ["preferences", "Personalization", "Preferences settings content"],
     ]) {
-      expect(within(selector).getByRole("option", { name: label })).toHaveValue(
-        value
-      )
-      await fireEvent.change(selector, { target: { value } })
+      await press(selector)
+      await press(await screen.findByRole("menuitemradio", { name: label }))
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
       expect(activeTab()).toBe(value)
       expect(await screen.findByText(content, { exact: false })).toBeVisible()
-      expect(screen.getByRole("combobox", { name: "Settings section" })).toBe(
+      expect(screen.getByRole("button", { name: "Settings section" })).toBe(
         selector
       )
     }
     expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
   })
 
-  it("uses existing feature gates for mobile section options", () => {
+  it("uses existing feature gates for mobile section options", async () => {
     mocks.featureFlags = { chat_connectors: true }
     render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
-    const selector = within(
-      screen.getByRole("combobox", { name: "Settings section" })
-    )
-    expect(selector.getByRole("option", { name: "Apps" })).toBeInTheDocument()
-    expect(selector.queryByRole("option", { name: "Companies" })).toBeNull()
+    await press(screen.getByRole("button", { name: "Settings section" }))
+    const selector = within(await screen.findByRole("menu"))
     expect(
-      selector.queryByRole("option", { name: "App development" })
+      selector.getByRole("menuitemradio", { name: "Apps" })
+    ).toBeInTheDocument()
+    expect(
+      selector.queryByRole("menuitemradio", { name: "Companies" })
     ).toBeNull()
-    expect(selector.queryByRole("option", { name: "Notifications" })).toBeNull()
+    expect(
+      selector.queryByRole("menuitemradio", { name: "App development" })
+    ).toBeNull()
+    expect(
+      selector.queryByRole("menuitemradio", { name: "Notifications" })
+    ).toBeNull()
   })
 
   it("keeps the mobile selector focused and mounted while a cold section loads", async () => {
@@ -368,9 +380,11 @@ describe("SettingsSurfaceContent", () => {
       </Suspense>
     ))
     const main = container.querySelector("#main-content")!
-    const selector = screen.getByRole("combobox", { name: "Settings section" })
+    const selector = screen.getByRole("button", { name: "Settings section" })
     selector.focus()
-    await fireEvent.change(selector, { target: { value: "apps" } })
+    await press(selector)
+    await press(await screen.findByRole("menuitemradio", { name: "Apps" }))
+    await waitFor(() => expect(selector).toHaveFocus())
     expect(
       screen.getByRole("status", { name: "Loading settings" })
     ).toBeVisible()
@@ -382,7 +396,7 @@ describe("SettingsSurfaceContent", () => {
       expect(screen.getByText(/Apps settings content/)).toBeVisible()
     )
     expect(container.querySelector("#main-content")).toBe(main)
-    expect(screen.getByRole("combobox", { name: "Settings section" })).toBe(
+    expect(screen.getByRole("button", { name: "Settings section" })).toBe(
       selector
     )
     expect(selector).toHaveFocus()
@@ -391,13 +405,13 @@ describe("SettingsSurfaceContent", () => {
   it("does not add the mobile selector to desktop or legacy Settings", () => {
     const legacy = render(() => <SettingsSurfaceContent />)
     expect(
-      screen.queryByRole("combobox", { name: "Settings section" })
+      screen.queryByRole("button", { name: "Settings section" })
     ).toBeNull()
     legacy.unmount()
     mocks.isDesktop = true
     render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
     expect(
-      screen.queryByRole("combobox", { name: "Settings section" })
+      screen.queryByRole("button", { name: "Settings section" })
     ).toBeNull()
     expect(screen.getByText("Account settings content")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Account" })).toBeNull()
