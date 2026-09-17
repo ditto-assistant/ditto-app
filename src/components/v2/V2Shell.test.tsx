@@ -10,6 +10,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { showV2Chat } from "./v2CardSurfaceState"
 import V2ProfileMenu from "./V2ProfileMenu"
 import V2Shell from "./V2Shell"
+import { ChatAgentSchema, type ChatAgent } from "@/api/chatAgents"
+import { useV2ShellNavigation } from "./V2ShellNavigationContext"
 import type { MobileChatNavigationRequest } from "./v2MobileChatNavigation"
 import {
   clearPendingAgentThread,
@@ -29,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   mainSurface: "new-chat",
   activeThreadID: null as string | null,
   sessions: [] as Array<Record<string, unknown>>,
+  agents: [] as ChatAgent[],
   openMainAgent: vi.fn(),
   openNewChat: vi.fn(),
   openPrimary: vi.fn(),
@@ -384,7 +387,7 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => mocks.activeThreadID,
     sessions: () => mocks.sessions,
-    sidebarAgents: () => [],
+    sidebarAgents: () => mocks.agents,
     setActiveThreadId: vi.fn(),
   }),
 }))
@@ -492,6 +495,7 @@ describe("V2Shell desktop sidebar", () => {
     setIsDesktop(true)
     mocks.mainSurface = "new-chat"
     mocks.activeThreadID = null
+    mocks.agents = []
     mocks.sessions = []
     mocks.previewTarget = null
     mocks.isPWA = false
@@ -1470,6 +1474,55 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       screen.getByRole("dialog", { name: "Contact details" })
     ).toBeInTheDocument()
+  })
+
+  it("keeps shared-source details selected across the navigation into its owning chat", async () => {
+    setIsDesktop(false)
+    mocks.agents = [
+      ChatAgentSchema.parse({
+        id: "research",
+        name: "Research",
+        mainThreadId: "research-main",
+        connections: [
+          {
+            id: "shared-link",
+            agentId: "research",
+            kind: "mcp_key",
+            refId: "shared-key",
+            name: "Shared tools",
+            isWriteOwner: true,
+            createdAt: "2026-09-15T00:00:00Z",
+          },
+        ],
+      }),
+    ]
+    const FromSource = () => {
+      const navigation = useV2ShellNavigation()
+      return (
+        <button
+          onClick={() => {
+            navigation.setContactContext?.({
+              contactId: "connection:mcp_key:shared-key",
+              threadId: "research-main",
+            })
+            mocks.activeThreadID = "research-main"
+            setMainSurface("chat")
+          }}
+        >
+          Open source chat
+        </button>
+      )
+    }
+    render(() => <V2Shell chatFeed={<FromSource />} />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open source chat" })
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Shared tools details" })
+    )
+    expect(
+      screen.getByRole("dialog", { name: "Contact details" })
+    ).toHaveAttribute("data-contact-id", "connection:mcp_key:shared-key")
   })
 
   it("keeps mobile shell controls without redundant connector identity", () => {
