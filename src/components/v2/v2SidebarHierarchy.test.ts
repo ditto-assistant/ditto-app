@@ -356,6 +356,96 @@ describe("buildV2SidebarHierarchy", () => {
     )
   })
 
+  it("omits unrelated account connections from a Space but preserves personal sources", () => {
+    const connections = [
+      ConnectionSchema.parse({
+        id: "global-slack",
+        provider: "slack",
+        status: "active",
+        agentId: "personal-bot",
+      }),
+    ]
+    const writing = agent("main:writing", { kgId: "writing" })
+    expect(
+      buildV2SidebarHierarchy([], connections, undefined, [writing], "writing")
+        .connectionGroups
+    ).toEqual([])
+    expect(
+      buildV2SidebarHierarchy([], connections).connectionGroups.map(
+        (row) => row.provider
+      )
+    ).toEqual(["slack"])
+  })
+
+  it("keeps live Space-linked account connections without unrelated same-provider owners", () => {
+    const connections = [
+      ConnectionSchema.parse({
+        id: "shared-slack",
+        provider: "slack",
+        status: "active",
+        agentId: "linked-bot",
+      }),
+      ConnectionSchema.parse({
+        id: "other-slack",
+        provider: "slack",
+        status: "active",
+        agentId: "personal-bot",
+      }),
+      ConnectionSchema.parse({
+        id: "revoked-telegram",
+        provider: "telegram",
+        status: "active",
+        agentId: "old-bot",
+      }),
+    ]
+    const writing = agent("writer", {
+      kgId: "writing",
+      connections: [
+        link("writer", "connector", "shared-slack"),
+        link("writer", "connector", "revoked-telegram", { revokedAt: at }),
+      ],
+    })
+    const result = buildV2SidebarHierarchy(
+      [],
+      connections,
+      undefined,
+      [writing],
+      "writing"
+    )
+    expect(result.connectionGroups).toHaveLength(1)
+    expect(result.connectionGroups[0]).toMatchObject({
+      provider: "slack",
+      resourceAgentId: "linked-bot",
+      linkedAgentIds: ["writer"],
+    })
+  })
+
+  it("retains a Space session's provider without borrowing an unverified account resource owner", () => {
+    const result = buildV2SidebarHierarchy(
+      [
+        session("space-dm", {
+          type: "external",
+          kgID: "writing",
+          metadata: { provider: "telegram" },
+        }),
+      ],
+      [
+        ConnectionSchema.parse({
+          id: "personal-telegram",
+          provider: "telegram",
+          status: "active",
+          agentId: "personal-bot",
+        }),
+      ],
+      undefined,
+      [],
+      "writing"
+    )
+    expect(result.connectionGroups).toHaveLength(1)
+    expect(result.connectionGroups[0].provider).toBe("telegram")
+    expect(result.connectionGroups[0].resourceAgentId).not.toBe("personal-bot")
+  })
+
   it("shows connected providers with no loaded DMs and avoids a false account scope", () => {
     const result = buildV2SidebarHierarchy(
       [],
