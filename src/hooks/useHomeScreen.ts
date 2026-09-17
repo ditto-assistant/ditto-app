@@ -19,6 +19,14 @@ export interface RequestFilesOptions {
   workspaceId?: string | null
 }
 
+export interface FileSuggestionReviewRequest {
+  /** Authoritative backend graph id; empty string is Main Memory. */
+  kgID: string
+  workspaceName: string
+  canWrite: boolean
+  accessState: "pending" | "available" | "unavailable" | "unknown"
+}
+
 export type FilesMemoryView = "closed" | "list" | "graph"
 
 const [mainSurface, setMainSurfaceSignal] =
@@ -52,6 +60,8 @@ const [agentTasksReturnSurface, setAgentTasksReturnSurface] =
 const [requestedFilesWorkspaceId, setRequestedFilesWorkspaceId] = createSignal<
   string | null | undefined
 >(undefined)
+const [fileSuggestionReviewRequest, setFileSuggestionReviewRequest] =
+  createSignal<FileSuggestionReviewRequest | null>(null)
 const [filesMemoryView, setFilesMemoryView] =
   createSignal<FilesMemoryView>("closed")
 const isHomeVisible = () => mainSurface() === "new-chat"
@@ -86,6 +96,11 @@ const requestFiles = (options: RequestFilesOptions = {}) => {
   )
   setMainSurface("files")
 }
+const requestFileSuggestionReview = (request: FileSuggestionReviewRequest) => {
+  setFileSuggestionReviewRequest(request)
+}
+const clearFileSuggestionReviewRequest = () =>
+  setFileSuggestionReviewRequest(null)
 const requestSettings = () => {
   const currentSurface = mainSurface()
   if (currentSurface !== "settings") {
@@ -369,6 +384,7 @@ export {
   agentTasksReturnSurface,
   filesReturnSurface,
   filesMemoryView,
+  fileSuggestionReviewRequest,
   isHomeVisible,
   mainSurface,
   memoriesTab,
@@ -382,6 +398,8 @@ export {
   closeBrowser,
   rearmBrowserAutoOpen,
   requestFiles,
+  requestFileSuggestionReview,
+  clearFileSuggestionReviewRequest,
   requestFriends,
   requestHome,
   requestMainAgent,

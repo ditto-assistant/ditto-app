@@ -15,6 +15,7 @@ import { useFeature } from "@/hooks/useFeatures"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
 import {
+  fileSuggestionTargetFromNotification,
   removeV2Notification,
   replaceV2ServerNotifications,
   setV2NotificationReadSync,
@@ -153,6 +154,10 @@ function toStoreEntry(
       userId && row.resourceType === "agent_job" && row.resourceId
         ? { jobId: row.resourceId, userId, kgID: row.kgId }
         : undefined,
+    // The backend deliberately emits one notification for a graph-scoped
+    // batch, not one per proposal. The review destination therefore fetches
+    // the CURRENT pending batch for this exact graph when the row is opened.
+    fileSuggestionTarget: fileSuggestionTargetFromNotification(row),
     severity: row.severity,
     // An approval row is answerable in place, which is the whole reason it is
     // in the inbox: the person who can allow the call is usually not at the

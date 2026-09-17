@@ -32,6 +32,7 @@ import {
   V2ShellNavigationContext,
 } from "@/components/v2/V2ShellNavigationContext"
 import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
+import V2FileSuggestionsReviewDialog from "@/components/v2/V2FileSuggestionsReviewDialog"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
@@ -798,6 +799,7 @@ export default function V2Shell(props: V2ShellProps) {
           />
         </Show>
       </div>
+      <V2FileSuggestionsReviewDialog />
     </V2ShellNavigationContext.Provider>
   )
 }

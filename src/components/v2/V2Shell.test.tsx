@@ -338,6 +338,8 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
+  clearFileSuggestionReviewRequest: vi.fn(),
+  fileSuggestionReviewRequest: () => null,
   mainSurface: () => {
     mainSurfaceTick()
     return mocks.mainSurface
