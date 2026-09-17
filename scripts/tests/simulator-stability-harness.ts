@@ -3506,9 +3506,30 @@ async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
   // App-level Settings opens the real surface; sections belong to that
   // surface, never to a second Settings directory inside the app menu.
   await selectMobileSettingsSection(page, tab.label)
-  await page
-    .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)
-    .waitFor({ state: "visible", timeout: 30_000 })
+  try {
+    await page
+      .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)
+      .waitFor({ state: "visible", timeout: 30_000 })
+  } catch (error) {
+    const destination = await page.evaluate(() => ({
+      url: location.href,
+      surface: document
+        .querySelector("[data-main-surface]")
+        ?.getAttribute("data-main-surface"),
+      tabs: [...document.querySelectorAll("[data-settings-tab]")].map(
+        (node) => ({
+          tab: node.getAttribute("data-settings-tab"),
+          visible: !!node.getClientRects().length,
+        })
+      ),
+      picker: document.querySelector("#settings-mobile-section")?.textContent,
+      focus: document.activeElement?.outerHTML.slice(0, 600),
+      body: document.body.innerText.slice(0, 1500),
+    }))
+    throw new Error(
+      `Settings ${tab.id} destination missing: ${JSON.stringify(destination)}; ${String(error)}`
+    )
+  }
   await page.waitForTimeout(500)
 }
 
@@ -4316,13 +4337,13 @@ async function runV2ConnectorTypingIndicators(page: Page) {
  * pointer events under test are the browser's own — dispatching synthetic ones
  * would prove the handler runs, not that a finger can reach it.
  *
- * The three failures this is built to catch, all named in the report that
- * started this work and none of them visible to a unit test:
+ * The browser-level failures this is built to catch:
  *
  * 1. a double tap that leaves the first tap's menu on screen,
  * 2. a double tap that sends TWO reaction requests (one pill either way, so
  *    the DOM cannot tell you — the request count can),
- * 3. a tap gesture that fights scrolling.
+ * 3. a tap gesture that fights scrolling,
+ * 4. reaction layout changes retargeting a compatibility click to an image.
  */
 async function runV2ConnectorTouchGestures(page: Page) {
   await openSimulatorConnectorThread(page)
@@ -4351,6 +4372,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
   }
   page.on("request", countNetworkPosts)
 
+  let phase = "open menu"
   try {
     const menu = page.getByTestId("message-menu")
     const sessionID = "external:telegram-sim-1"
@@ -4393,8 +4415,8 @@ async function runV2ConnectorTouchGestures(page: Page) {
       .locator(".connector-message")
       .filter({ hasNot: page.locator("[aria-pressed=true]") })
       // A media tap intentionally opens its viewer, not the bubble menu.
-      // Choose text-only content for the reaction grammar under test; fixture
-      // timestamps can otherwise put the image row last before 11:03 local.
+      // Choose text-only content so any opened viewer is an unintended
+      // compatibility click, not an intentional tap on a media attachment.
       .filter({ hasNot: page.locator(".v2-connector-attachment") })
       .last()
     await plainRow.waitFor({ state: "visible", timeout: 10_000 })
@@ -4419,6 +4441,34 @@ async function runV2ConnectorTouchGestures(page: Page) {
         ups: [] as number[],
         scrolls: [] as number[],
         targets: [] as string[],
+        inputs: [] as Array<{
+          type: string
+          at: number
+          row: string | null
+          target: string
+          x: number
+          y: number
+        }>,
+      }
+      for (const type of ["pointerdown", "pointerup", "click"] as const) {
+        document.addEventListener(
+          type,
+          (event) => {
+            const target = event.target as Element | null
+            probe.inputs.push({
+              type,
+              at: Math.round(event.timeStamp),
+              row:
+                target
+                  ?.closest("[data-message-id]")
+                  ?.getAttribute("data-message-id") ?? null,
+              target: target?.className?.toString().slice(0, 100) ?? "unknown",
+              x: event.clientX,
+              y: event.clientY,
+            })
+          },
+          true
+        )
       }
       ;(window as unknown as { __tapProbe: typeof probe }).__tapProbe = probe
       document.addEventListener(
@@ -4466,6 +4516,9 @@ async function runV2ConnectorTouchGestures(page: Page) {
       )
 
     // --- 1. ONE tap opens the menu -----------------------------------------
+    if (await page.locator(".media-viewer-container").count()) {
+      throw new Error("gesture scenario started with an existing media viewer")
+    }
     await bubble.tap()
     await menu.waitFor({ state: "visible", timeout: 5_000 })
 
@@ -4511,6 +4564,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
     // Dismissed by a tap outside, the way every sheet on a phone is. The
     // composer is the safe outside target — the top edge of a phone viewport
     // belongs to the shell header, and tapping it would navigate.
+    phase = "dismiss menu via composer"
     await page.locator("[data-testid=v2-connector-composer] textarea").tap()
     await menu.waitFor({ state: "hidden", timeout: 5_000 })
 
@@ -4519,6 +4573,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
     // gesture that never fired: both end with no pill. The decision timeline,
     // the landing targets and the served call count separate them.
     const beforeAdd = await reactionCalls()
+    phase = "double tap add"
     await bubble.tap()
     await bubble.tap()
 
@@ -4577,6 +4632,9 @@ async function runV2ConnectorTouchGestures(page: Page) {
     if (await menu.isVisible().catch(() => false)) {
       throw new Error("a double tap left the first tap's menu on screen")
     }
+    if (await page.locator(".media-viewer-container").count()) {
+      throw new Error("adding a reaction clicked through into a media viewer")
+    }
     const addCalls = (await reactionCalls()) - beforeAdd
     if (addCalls !== 1) {
       throw new Error(`a double tap sent ${addCalls} reactions, want exactly 1`)
@@ -4584,6 +4642,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
 
     // --- 3. Double tapping again TAKES IT BACK -----------------------------
     const beforeRemove = await reactionCalls()
+    phase = "double tap remove"
     await bubble.tap()
     await bubble.tap()
     await mine.waitFor({ state: "hidden", timeout: 10_000 })
@@ -4597,6 +4656,12 @@ async function runV2ConnectorTouchGestures(page: Page) {
     if (await menu.isVisible().catch(() => false)) {
       throw new Error("taking a reaction back opened a menu")
     }
+    // Removing the pill can move a neighboring image under the finger before
+    // the browser dispatches its compatibility click. It must be swallowed
+    // even when that click targets a different message row.
+    if (await page.locator(".media-viewer-container").count()) {
+      throw new Error("removing a reaction clicked through into a media viewer")
+    }
 
     // --- 4. A scroll inside the pending window RE-ANCHORS, it does not eat
     // the gesture ------------------------------------------------------------
@@ -4607,6 +4672,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
     // makes this step falsifiable: a synthetic `scroll` event on a container
     // that never moved would pass against any implementation.
     const scroller = page.locator(".v2-connector-chat-scroll")
+    phase = "tap then scroll"
     const scrollBefore = await scroller.evaluate((el) => el.scrollTop)
     const rowTopBefore = (await row.boundingBox())?.y ?? 0
     // THIS tap's own anchor. The step-1 menu is a different tap at a different
@@ -4691,6 +4757,17 @@ async function runV2ConnectorTouchGestures(page: Page) {
       // whole reason the double tap survives to render a pill.
       gestureDecisions: await readDecisions(),
     }
+  } catch (error) {
+    const state = await page.evaluate(() => ({
+      probe: (window as unknown as { __tapProbe?: unknown }).__tapProbe,
+      decisions: (window as unknown as { __connectorGestureLog?: string[] })
+        .__connectorGestureLog,
+      viewer: !!document.querySelector(".media-viewer-container"),
+      focus: document.activeElement?.outerHTML.slice(0, 300),
+    }))
+    throw new Error(
+      `Connector gesture failed during ${phase}: ${JSON.stringify(state)}; ${String(error)}`
+    )
   } finally {
     page.off("request", countNetworkPosts)
   }

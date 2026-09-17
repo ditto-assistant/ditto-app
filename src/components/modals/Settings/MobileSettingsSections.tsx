@@ -1,6 +1,13 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { ChevronDown } from "lucide-solid"
-import { createContext, createMemo, createUniqueId, For, Show } from "solid-js"
+import {
+  createContext,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  Show,
+} from "solid-js"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -30,6 +37,7 @@ export function SettingsSectionSelector(props: {
   onSelect: (tab: SettingsSurfaceTab) => void
 }) {
   const t = useT()
+  const [open, setOpen] = createSignal(false)
   const currentLabelId = createUniqueId()
   const currentItem = () =>
     props.items.find((item) => item.id === props.activeTab)
@@ -40,6 +48,8 @@ export function SettingsSectionSelector(props: {
       </label>
       <DropdownMenu
         modal={false}
+        open={open()}
+        onOpenChange={setOpen}
         placement="bottom-start"
         sameWidth
         fitViewport
@@ -49,6 +59,14 @@ export function SettingsSectionSelector(props: {
           class="v2-settings-section-trigger"
           aria-label={t(msg("Settings section"))}
           aria-describedby={currentLabelId}
+          onKeyDown={(event) => {
+            // The menu may be visible before its deferred autofocus runs.
+            // Own Escape at the trigger before Settings' document hotkey.
+            if (event.key !== "Escape" || !open()) return
+            event.preventDefault()
+            event.stopPropagation()
+            setOpen(false)
+          }}
         >
           <span id={currentLabelId}>
             {t(currentItem()?.label ?? msg("Settings section"))}

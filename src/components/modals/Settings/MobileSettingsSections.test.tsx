@@ -5,7 +5,8 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
-import { createSignal } from "solid-js"
+import { createSignal, Show } from "solid-js"
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
@@ -33,6 +34,66 @@ function setup(initial: SettingsSurfaceTab = "general") {
 }
 
 describe("mobile Settings section picker", () => {
+  it.each(["ArrowDown", "pointer"])(
+    "owns immediate Escape before autofocus after %s, ahead of the Settings hotkey",
+    async (input) => {
+      const closeSettings = vi.fn()
+      const change = vi.fn()
+      function SettingsHost() {
+        const [visible, setVisible] = createSignal(true)
+        // Same real hotkey primitive, registration order and event policy as
+        // ChatFeed's SettingsSurface. No modal is open in this regression.
+        createHotkey(
+          "Escape",
+          (event) => {
+            if (event.defaultPrevented) return
+            event.preventDefault()
+            closeSettings()
+            setVisible(false)
+          },
+          { ignoreInputs: false, preventDefault: false, stopPropagation: false }
+        )
+        return (
+          <Show when={visible()}>
+            <section aria-label="Settings surface">
+              <SettingsSectionSelector
+                items={visibleSettingsNavItems(() => true)}
+                activeTab="apps"
+                onSelect={change}
+              />
+            </section>
+          </Show>
+        )
+      }
+      render(() => <SettingsHost />)
+      const trigger = screen.getByRole("button", { name: "Settings section" })
+      trigger.focus()
+      // Dispatch without awaiting autofocus: the expanded menu is already
+      // visible while Kobalte's deferred focus task has not run yet.
+      if (input === "pointer") {
+        fireEvent.pointerDown(trigger, { pointerType: "mouse", button: 0 })
+        fireEvent.pointerUp(trigger, { pointerType: "mouse", button: 0 })
+        fireEvent.click(trigger)
+      } else fireEvent.keyDown(trigger, { key: "ArrowDown" })
+      expect(
+        screen.getByRole("menu", { name: "Settings section" })
+      ).toBeVisible()
+      expect(trigger).toHaveAttribute("aria-expanded", "true")
+      expect(trigger).toHaveFocus()
+      fireEvent.keyDown(trigger, { key: "Escape" })
+      expect(closeSettings).not.toHaveBeenCalled()
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+      await waitFor(() => expect(trigger).toHaveFocus())
+      expect(
+        screen.getByRole("region", { name: "Settings surface" })
+      ).toBeVisible()
+      expect(change).not.toHaveBeenCalled()
+      // Once the picker is closed, a subsequent Escape still belongs to Settings.
+      fireEvent.keyDown(trigger, { key: "Escape" })
+      expect(closeSettings).toHaveBeenCalledOnce()
+    }
+  )
+
   it.each(["ArrowDown", "ArrowUp", "Enter", " "])(
     "opens with %j and restores focus on Escape without navigating",
     async (key) => {
