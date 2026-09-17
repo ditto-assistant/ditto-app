@@ -1674,6 +1674,12 @@ button.v2-connector-attachment-state {
     border-radius: 25px;
   }
 
+  .v2-connector-composer-fieldwrap:has(
+    .v2-connector-composer-field:focus-visible
+  ) {
+    border-color: color-mix(in srgb, var(--v2-ink) 42%, var(--v2-line));
+  }
+
   .v2-connector-mode-toggle {
     margin: 0;
     background: transparent;

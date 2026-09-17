@@ -7090,6 +7090,9 @@ async function main() {
                 wrapper: wrapper.getBoundingClientRect().height,
                 composer: composer.getBoundingClientRect().height,
                 shadow: getComputedStyle(wrapper).boxShadow,
+                focusBorder: getComputedStyle(
+                  window.innerWidth < 1024 ? wrapper : composer
+                ).borderTopColor,
                 transform: getComputedStyle(composer).transform,
               }
             })
@@ -7100,6 +7103,9 @@ async function main() {
           await field.focus()
           await page.waitForTimeout(250)
           const focusedGeometry = await composerGeometry()
+          if (focusedGeometry.focusBorder === restingGeometry.focusBorder) {
+            throw new Error("Composer must visibly indicate keyboard focus")
+          }
           await field.fill("Short draft")
           await page.waitForTimeout(250)
           const typingGeometry = await composerGeometry()
