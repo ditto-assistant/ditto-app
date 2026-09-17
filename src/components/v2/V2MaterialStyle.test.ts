@@ -151,7 +151,7 @@ describe("V2 material style contract", () => {
     )
     // Normal-motion opening/closing keeps its existing animated transition.
     expect(styles).toMatch(
-      /\.v2-header-memory-drawer \{[^}]*transition:\s*opacity var\(--v2-motion-state\) var\(--v2-ease-out-quart\),\s*transform var\(--v2-motion-surface\) var\(--v2-ease-out-expo\),\s*visibility 0s linear var\(--v2-motion-state\);/
+      /:is\(\.v2-header-memory-drawer, \.v2-header-notifications-drawer\) \{[^}]*transition:\s*opacity var\(--v2-motion-state\) var\(--v2-ease-out-quart\),\s*transform var\(--v2-motion-surface\) var\(--v2-ease-out-expo\),\s*visibility 0s linear var\(--v2-motion-state\);/
     )
   })
 
