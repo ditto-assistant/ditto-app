@@ -400,5 +400,17 @@ export async function fetchWithDittoHeadersForUser(
     })
   }
 
+  // Connector sender avatars reach the network through this raw authenticated
+  // helper, not fetchDittoAPI. The simulator has no cached peer photos, so use
+  // the product's initials fallback without contacting the absent backend.
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/users\/[^/]+\/connectors\/telegram\/avatars\/[^/?]+$/.test(
+      parsedURL.pathname
+    )
+  ) {
+    return simulatorRawResponse({ error: "not found" }, { status: 404 })
+  }
+
   return fetch(url, { ...options, headers })
 }

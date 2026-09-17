@@ -1,6 +1,6 @@
 import { createSignal } from "solid-js"
 import { z } from "zod"
-import { isNativeIOSPlatform } from "@/lib/platform"
+import { isNativePlatform } from "@/lib/platform"
 import type { Memory } from "@/types/memory"
 
 // v2 resets the stored deck: the card set, its order, and the resolution
@@ -145,7 +145,7 @@ export function v2OnboardingTaskCardIDs(): V2OnboardingCardID[] {
     .filter(
       (card) =>
         card.id !== "setup-complete" &&
-        (card.id !== "enable-notifications" || isNativeIOSPlatform())
+        (card.id !== "enable-notifications" || isNativePlatform())
     )
     .map((card) => card.id)
 }
@@ -310,7 +310,7 @@ export function hasUnresolvedV2OnboardingCards(uid: string): boolean {
     state.active &&
     SETUP.cards.some(
       (card) =>
-        (card.id !== "enable-notifications" || isNativeIOSPlatform()) &&
+        (card.id !== "enable-notifications" || isNativePlatform()) &&
         state.resolutions[card.id] === undefined
     )
   )
