@@ -498,7 +498,8 @@ export async function runAgentChatLifecycle(page: Page) {
   if ((page.viewportSize()?.width ?? 1440) >= 1280)
     await page.waitForFunction(
       () =>
-        document.querySelector(".v2-header-title")?.textContent === "QA chat",
+        document.querySelector(".v2-shell-header [data-header-page-title]")
+          ?.textContent === "QA chat",
       undefined,
       { timeout: 5000 }
     )
