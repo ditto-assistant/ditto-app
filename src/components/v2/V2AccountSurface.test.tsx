@@ -266,6 +266,29 @@ function renderAccountLanding() {
 }
 
 describe("V2AccountSurface", () => {
+  it.each([true, false])(
+    "opens the existing profile settings and returns to Account (desktop=%s)",
+    async (desktop) => {
+      mocks.isDesktop = desktop
+      renderAccountLanding()
+      expect(screen.queryByText("Account settings")).not.toBeInTheDocument()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Edit profile" })
+      )
+      expect(screen.getByText("Account settings")).toBeVisible()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Back to Account" })
+      )
+      expect(screen.queryByText("Account settings")).not.toBeInTheDocument()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Edit profile" })
+        ).toHaveFocus()
+      )
+      expect(screen.getByText("Connected services")).toBeVisible()
+    }
+  )
+
   beforeEach(() => {
     mocks.settingsTabRead = undefined
     mocks.preferencesPending = undefined
