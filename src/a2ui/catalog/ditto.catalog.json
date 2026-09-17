@@ -1857,7 +1857,7 @@
     },
     "BrandWave": {
       "type": "object",
-      "description": "The monochrome pixel-water grid: a dimensional field that flows left to right, reveals the Ditto wordmark, then FREEZES into a static composition rather than looping. Reserved for launch, hero, and brand-export surfaces. Never use it as decoration behind ordinary content, and never run it while real work is happening \u2014 that is what ThinkingIndicator and LoaderSweep are for. The renderer caps device pixel ratio, pauses the loop when offscreen, and renders a single static frame under reduced motion.",
+      "description": "The brand kit wavegrid in the selected theme and mode. It loops behind either the hybrid wordmark or sculptural-D app icon. Reserved for launch, hero, and brand-export surfaces. Use animated:false when authored content would compete with motion. The shared renderer pauses when offscreen or hidden and uses the matching kit still under reduced motion.",
       "x-reach": "library",
       "allOf": [
         {
@@ -1876,16 +1876,16 @@
               "type": "string",
               "enum": ["banner", "square"],
               "default": "banner",
-              "description": "banner: a wide wordmark reveal. square: a compact glyph asset."
+              "description": "banner: the hybrid wordmark. square: the sculptural-D app icon."
             },
             "animated": {
               "type": "boolean",
               "default": true,
-              "description": "false renders the settled frame directly \u2014 the correct choice for still exports and for any surface where motion would compete with a task."
+              "description": "false renders the matching kit still directly, for exports and any surface where motion would compete with a task."
             },
             "child": {
               "$ref": "#/$defs/NonCardChild",
-              "description": "Optional content laid over the settled field, e.g. the launch Composer. The field settles behind it rather than continuing to animate."
+              "description": "Optional content laid over the kit field, e.g. the launch Composer. Set animated:false when that content should have a still background."
             }
           },
           "required": ["component"]

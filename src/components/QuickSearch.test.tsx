@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mockOnClose = vi.fn()
@@ -228,6 +228,8 @@ describe("QuickSearch keyboard navigation", () => {
 
   afterEach(() => {
     cleanup()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     vi.useRealTimers()
   })
 
@@ -498,5 +500,188 @@ describe("QuickSearch keyboard navigation", () => {
     expect(mockThreadSearchState.queryAccessor?.()).toBe("")
     expect(mockThreadSearchState.sessions).toEqual([])
     expect(screen.getByText("Models")).toBeInTheDocument()
+  })
+
+  it("embeds header search without modal isolation or a backdrop", async () => {
+    render(() => (
+      <>
+        <button type="button">Page action</button>
+        <QuickSearch isOpen presentation="header" onClose={mockOnClose} />
+      </>
+    ))
+    await Promise.resolve()
+
+    const search = screen.getByRole("search", { name: "Search Ditto" })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(search).not.toHaveAttribute("aria-modal")
+    expect(search).not.toHaveAttribute("data-modal-root")
+    expect(search.querySelector(".v2-quick-search-backdrop")).toBeNull()
+    expect(
+      screen
+        .getByRole("button", { name: "Page action" })
+        .closest("[inert], [aria-hidden='true']")
+    ).toBeNull()
+  })
+
+  it("uses explicit dismissal for header Escape and close", async () => {
+    const dismiss = vi.fn()
+    render(() => (
+      <QuickSearch
+        isOpen
+        presentation="header"
+        onClose={mockOnClose}
+        onDismiss={dismiss}
+      />
+    ))
+    await Promise.resolve()
+
+    fireEvent.keyDown(searchInput(), { key: "Escape", isComposing: true })
+    expect(dismiss).not.toHaveBeenCalled()
+    fireEvent.keyDown(searchInput(), { key: "Escape" })
+    expect(dismiss).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByRole("button", { name: "Close search" }))
+    expect(dismiss).toHaveBeenCalledTimes(2)
+    expect(mockOnClose).not.toHaveBeenCalled()
+  })
+
+  it("resizes header results above the mobile keyboard without replacing the field or query", () => {
+    const viewport = Object.assign(new EventTarget(), {
+      height: 844,
+      offsetTop: 0,
+    })
+    vi.stubGlobal("visualViewport", viewport)
+    const removeViewportListener = vi.spyOn(viewport, "removeEventListener")
+    const disconnect = vi.fn()
+    let notifyResize = () => {}
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          notifyResize = () => callback([], this as unknown as ResizeObserver)
+        }
+        observe = vi.fn()
+        unobserve = vi.fn()
+        disconnect = disconnect
+      }
+    )
+    let headerBottom = 64
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(0, 0, 390, headerBottom)
+    )
+    const [open, setOpen] = createSignal(true)
+    render(() => (
+      <QuickSearch
+        isOpen={open()}
+        presentation="header"
+        onClose={() => setOpen(false)}
+      />
+    ))
+    const search = screen.getByRole("search", { name: "Search Ditto" })
+    const input = searchInput()
+    const results = search.querySelector(".v2-quick-search-results")
+    const availableHeight = () =>
+      search.style.getPropertyValue("--v2-search-available-height")
+    fireEvent.input(input, { target: { value: "ditto" } })
+    expect(availableHeight()).toBe("768px")
+
+    viewport.height = 420
+    viewport.dispatchEvent(new Event("resize"))
+    expect(availableHeight()).toBe("344px")
+
+    viewport.offsetTop = 30
+    viewport.dispatchEvent(new Event("scroll"))
+    expect(availableHeight()).toBe("374px")
+
+    headerBottom = 80
+    notifyResize()
+    expect(availableHeight()).toBe("358px")
+    expect(searchInput()).toBe(input)
+    expect(input).toHaveValue("ditto")
+    expect(search.querySelector(".v2-quick-search-results")).toBe(results)
+    expect(screen.getByText("Ditto Features")).toBeInTheDocument()
+
+    viewport.height = 20
+    viewport.offsetTop = 0
+    viewport.dispatchEvent(new Event("resize"))
+    expect(availableHeight()).toBe("0px")
+
+    setOpen(false)
+    expect(screen.queryByRole("search")).toBeNull()
+    expect(removeViewportListener).toHaveBeenCalledWith(
+      "resize",
+      expect.any(Function)
+    )
+    expect(removeViewportListener).toHaveBeenCalledWith(
+      "scroll",
+      expect.any(Function)
+    )
+    expect(disconnect).toHaveBeenCalledOnce()
+  })
+
+  it("updates available header search height on window resize without VisualViewport", () => {
+    vi.stubGlobal("visualViewport", undefined)
+    vi.stubGlobal("innerHeight", 800)
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 390, 64)
+    )
+    render(() => (
+      <QuickSearch isOpen presentation="header" onClose={mockOnClose} />
+    ))
+    const search = screen.getByRole("search", { name: "Search Ditto" })
+    expect(search.style.getPropertyValue("--v2-search-available-height")).toBe(
+      "724px"
+    )
+
+    vi.stubGlobal("innerHeight", 500)
+    window.dispatchEvent(new Event("resize"))
+    expect(search.style.getPropertyValue("--v2-search-available-height")).toBe(
+      "424px"
+    )
+  })
+
+  it("lets a header result own destination focus instead of restoring the trigger", async () => {
+    const dismiss = vi.fn()
+    render(() => (
+      <QuickSearch
+        isOpen
+        presentation="header"
+        onClose={mockOnClose}
+        onDismiss={dismiss}
+      />
+    ))
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "ditto" } })
+    fireEvent.keyDown(searchInput(), { key: "Enter" })
+    expect(mockOnClose).toHaveBeenCalledOnce()
+    expect(dismiss).not.toHaveBeenCalled()
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
+    expect(mockFocusMainInput).toHaveBeenCalledOnce()
+  })
+
+  it("closes header search on an outside interaction without blocking the page action", async () => {
+    const dismiss = vi.fn()
+    const pageAction = vi.fn()
+    render(() => (
+      <>
+        <button type="button" onClick={pageAction}>
+          Page action
+        </button>
+        <QuickSearch
+          isOpen
+          presentation="header"
+          onClose={mockOnClose}
+          onDismiss={dismiss}
+        />
+      </>
+    ))
+    await Promise.resolve()
+
+    const button = screen.getByRole("button", { name: "Page action" })
+    fireEvent.pointerDown(button)
+    fireEvent.click(button)
+    expect(mockOnClose).toHaveBeenCalledOnce()
+    expect(dismiss).not.toHaveBeenCalled()
+    expect(pageAction).toHaveBeenCalledOnce()
   })
 })

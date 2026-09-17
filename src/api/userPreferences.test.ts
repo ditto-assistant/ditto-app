@@ -266,3 +266,29 @@ describe("updateUserPreferences", () => {
     ).toEqual({ timezone: "America/Los_Angeles" })
   })
 })
+
+describe("brand-kit appearance round trip", () => {
+  for (const palette of [
+    "carbon",
+    "parchment",
+    "signal",
+    "vermilion",
+    "tide",
+  ]) {
+    for (const mode of ["light", "dark"]) {
+      const theme = `${palette}-${mode}`
+      it(`keeps ${theme} through both write and user response schemas`, () => {
+        const update = UserPreferencesUpdateSchema.parse({
+          appearance: { theme },
+        })
+        expect(update.appearance?.theme).toBe(theme)
+        const response = makeUserResponse()
+        const user = UserSchema.parse({
+          ...response,
+          preferences: { ...response.preferences, appearance: { theme } },
+        })
+        expect(user.preferences.appearance?.theme).toBe(theme)
+      })
+    }
+  }
+})

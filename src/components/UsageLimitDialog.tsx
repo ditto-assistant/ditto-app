@@ -1,7 +1,7 @@
 import { Coins, KeyRound, Sparkles } from "lucide-solid"
 import { Show } from "solid-js"
 
-import { V2Glyph } from "@/components/v2/V2Brand"
+import { V2AppMark } from "@/components/v2/V2Brand"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -41,7 +41,7 @@ export function UsageLimitDialog(props: UsageLimitDialogProps) {
             }}
             aria-hidden="true"
           >
-            <V2Glyph class="h-7 w-7" />
+            <V2AppMark class="h-7 w-7" />
           </div>
 
           <DialogHeader class="min-w-0 gap-1.5 text-left">
