@@ -1,3 +1,4 @@
+import { appendTurnCompaction } from "@/api/turnCompaction"
 import {
   InfiniteData,
   useInfiniteQuery,
@@ -221,6 +222,13 @@ interface ConversationContextType {
   addReasoningContent: (reasoningContent: string) => void
   setReasoningComplete: () => void
   setTokenUsage: (usage: TokenUsage) => void
+  addCompaction: (snapshot: unknown) => void
+  addRemoteCompaction: (
+    sessionId: string,
+    snapshot: unknown,
+    graphID?: string,
+    identity?: RemoteStreamIdentity
+  ) => void
   addSeedMemories: (seedMemories: {
     memories: Array<{
       pairID: string
@@ -2359,6 +2367,28 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
   }
 
+  const addRemoteCompaction = (
+    sessionId: string,
+    snapshot: unknown,
+    graphID = activeConversationGraphID(),
+    identity?: RemoteStreamIdentity
+  ) => {
+    mutateStream(
+      sessionId,
+      (state) => {
+        if (state.pendingMessageId) appendTurnCompaction(state.output, snapshot)
+      },
+      graphID,
+      identity
+    )
+  }
+
+  const addCompaction = (snapshot: unknown) => {
+    mutateActiveStream((state) => {
+      if (state.pendingMessageId) appendTurnCompaction(state.output, snapshot)
+    })
+  }
+
   const completeRemoteReasoning = (
     sessionId: string,
     graphID = activeConversationGraphID(),
@@ -3004,6 +3034,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    addCompaction,
+    addRemoteCompaction,
     setTokenUsage,
     cancelPrompt,
     isSessionStreaming,

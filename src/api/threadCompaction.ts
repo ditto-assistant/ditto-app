@@ -47,7 +47,8 @@ export type ThreadCompactions = z.infer<typeof ThreadCompactionsSchema>
  * `thread`: the between-turns pass that folds whole user/assistant pairs into
  * the durable compacted state (history rows, timeline markers).
  * `turn`: a mid-turn working-context pass — the running agent turn cleared or
- * folded its own older tool rounds to keep going. Event-only, nothing durable.
+ * folded its own older tool rounds to keep going. This status is transient;
+ * applied snapshots are separate chat.compaction frames and saved output parts.
  */
 export const COMPACTION_SCOPES = ["thread", "turn"] as const
 export type CompactionScope = (typeof COMPACTION_SCOPES)[number]
