@@ -156,7 +156,6 @@ import V2ConnectorChatSurface, {
 import { connectorThreadQualifiers } from "@/lib/connectorThreadTitles"
 import type { Session } from "@/api/sessions"
 import { useConnectorSurfaceDecision } from "@/hooks/useConnectorMessages"
-import V2MobileNavigation from "@/components/v2/V2MobileNavigation"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import { type V2AttentionCard } from "@/components/v2/v2AttentionCard"
 import { V2CardReceipts } from "@/components/v2/V2CardReceipts"
@@ -197,11 +196,7 @@ import {
   shouldActivateV2Onboarding,
   v2OnboardingStateRevision,
 } from "@/components/v2/v2OnboardingState"
-import {
-  shouldShowV2Composer,
-  shouldShowV2Dock,
-  V2_DESKTOP_MEDIA_QUERY,
-} from "@/lib/v2Shell"
+import { shouldShowV2Composer, V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
 // ============================================================================
 // ChatFeed - Main Component
@@ -1625,12 +1620,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         </Switch>
       </div>
 
-      <Show when={showComposer() || shouldShowV2Dock(mainSurface())}>
-        {/* One stable command-region owner keeps the composer and primary dock
-            mounted together. The controls remain independent; the surrounding
-            surface is the single monolithic footer shown in the V2 reference. */}
+      <Show when={keepComposerMounted()}>
+        {/* Primary navigation lives in the mobile drawer. Keep the composer
+            mounted while returning to the directory so its draft survives. */}
         <footer
           class="v2-mobile-command-region"
+          classList={{ "is-composer-hidden": !showComposer() }}
+          aria-hidden={showComposer() ? undefined : "true"}
           aria-label={t(msg("Ditto commands"))}
         >
           <Show when={keepComposerMounted()}>
@@ -1648,7 +1644,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               </Suspense>
             </div>
           </Show>
-          <V2MobileNavigation />
         </footer>
       </Show>
       <Show when={showBrowser()}>

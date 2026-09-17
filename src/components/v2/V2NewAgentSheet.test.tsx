@@ -74,11 +74,10 @@ vi.mock("sonner-solid", () => ({
   toast: { success: mocks.toastSuccess, error: mocks.toastError },
 }))
 
-vi.mock("@/lib/modal-accessibility", () => ({
-  activateModalFocusTrap: () => () => {},
-}))
-
-vi.mock("@/lib/interactive-overlay-root", () => ({
+vi.mock("@/lib/interactive-overlay-root", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/interactive-overlay-root")>(
+    "@/lib/interactive-overlay-root"
+  )),
   getInteractiveOverlayRoot: () => document.body,
 }))
 
@@ -101,8 +100,19 @@ describe("V2NewAgentSheet", () => {
     })
   })
 
-  it("creates a bare agent and opens it", async () => {
+  it("owns Escape dismissal through its real modal focus trap", async () => {
     render(() => <V2NewAgentSheet onClose={mocks.onClose} />)
+    await fireEvent.keyDown(screen.getByRole("dialog", { name: "New agent" }), {
+      key: "Escape",
+    })
+    expect(mocks.onClose).toHaveBeenCalledOnce()
+  })
+
+  it("creates a bare agent and opens it", async () => {
+    const onCreated = vi.fn()
+    render(() => (
+      <V2NewAgentSheet onClose={mocks.onClose} onCreated={onCreated} />
+    ))
 
     typeInto(screen.getByTestId("v2-new-agent-name"), "Launch war room")
     fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
@@ -121,6 +131,7 @@ describe("V2NewAgentSheet", () => {
       context: "empty",
     })
     expect(mocks.onClose).toHaveBeenCalledOnce()
+    expect(onCreated).toHaveBeenCalledOnce()
   })
 
   it("refuses unresolved Space creation", () => {
@@ -207,8 +218,11 @@ describe("V2NewAgentSheet", () => {
   })
 
   it("keeps the sheet open when creation fails", async () => {
+    const onCreated = vi.fn()
     mocks.createAgent.mockRejectedValue(new Error("nope"))
-    render(() => <V2NewAgentSheet onClose={mocks.onClose} />)
+    render(() => (
+      <V2NewAgentSheet onClose={mocks.onClose} onCreated={onCreated} />
+    ))
 
     typeInto(screen.getByTestId("v2-new-agent-name"), "Doomed")
     fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
@@ -216,6 +230,7 @@ describe("V2NewAgentSheet", () => {
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalled())
     expect(mocks.openThread).not.toHaveBeenCalled()
     expect(mocks.onClose).not.toHaveBeenCalled()
+    expect(onCreated).not.toHaveBeenCalled()
     // The submit button has to come back, or the user is stuck.
     expect(screen.getByTestId("v2-new-agent-submit")).not.toBeDisabled()
   })

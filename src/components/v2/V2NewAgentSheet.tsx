@@ -34,7 +34,10 @@ import { activateModalFocusTrap } from "@/lib/modal-accessibility"
  * V2 command-sheet language: monochrome, type distinguished by glyph rather
  * than by the amber/purple/blue coding main uses.
  */
-export default function V2NewAgentSheet(props: { onClose: () => void }) {
+export default function V2NewAgentSheet(props: {
+  onClose: () => void
+  onCreated?: () => void
+}) {
   const t = useT()
   const { createThread, registerThreadMetadata } = useThreads()
   const createAgent = useCreateChatAgent()
@@ -151,6 +154,7 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
       // Land the user in the agent they just made, same as main.
       surfaces.openThread(session.id)
       props.onClose()
+      props.onCreated?.()
     } catch {
       toast.error("Failed to create agent")
     } finally {
@@ -166,11 +170,7 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
 
   return (
     <Portal mount={getInteractiveOverlayRoot()}>
-      <div
-        class="v2-create-overlay v2-portal-scope"
-        data-modal-root="true"
-        data-modal-z-index="131"
-      >
+      <div class="v2-create-overlay v2-portal-scope">
         <button
           type="button"
           class="v2-create-scrim"
@@ -182,6 +182,8 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
           id="v2-new-agent-sheet"
           class="v2-agent-sheet"
           role="dialog"
+          data-modal-root="true"
+          data-modal-z-index="131"
           aria-modal="true"
           aria-labelledby="v2-new-agent-title"
           tabindex="-1"

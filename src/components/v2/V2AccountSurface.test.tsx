@@ -31,6 +31,11 @@ const mocks = vi.hoisted(() => ({
     subscriptionStatus?: string
   },
   isDesktop: true,
+  featureFlags: {
+    apps: true,
+    chat_connectors: true,
+    companies: true,
+  } as Record<string, boolean>,
   addAccount: vi.fn(),
   switchAccount: vi.fn(),
   accountSessions: [
@@ -58,6 +63,16 @@ const mocks = vi.hoisted(() => ({
     bucket: "private-files",
     credentialState: "ready",
   } as Record<string, unknown>,
+}))
+
+vi.mock("@tanstack/solid-query", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@tanstack/solid-query")>()),
+  useQueryClient: () => ({
+    getQueryData: () => ({ features: mocks.featureFlags }),
+  }),
+}))
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeatures: () => ({ dataUpdatedAt: 1, isPending: false }),
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
@@ -293,6 +308,60 @@ describe("V2AccountSurface", () => {
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("general")
     expect(mocks.requestSettings).toHaveBeenCalledOnce()
   })
+
+  it("makes all visible Settings sections reachable from mobile Account", async () => {
+    mocks.isDesktop = false
+    mocks.settingsTab = "general"
+    render(() => (
+      <V2AccountSurface settingsSurface={<div>Settings detail</div>} />
+    ))
+    const selector = screen.getByRole("combobox", { name: "Settings section" })
+    expect(selector).toHaveValue("general")
+    for (const [value, label] of [
+      ["apps", "Apps"],
+      ["companies", "Companies"],
+      ["models", "Models"],
+      ["preferences", "Personalization"],
+    ]) {
+      expect(screen.getByRole("option", { name: label })).toHaveValue(value)
+      await fireEvent.change(selector, { target: { value } })
+      expect(mocks.setSettingsSurfaceTab).toHaveBeenLastCalledWith(value)
+    }
+    expect(mocks.openSidebar).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])(
+    "routes Account's settings-navigation action to its local mobile picker or desktop sidebar (desktop=%s)",
+    async (desktop) => {
+      mocks.isDesktop = desktop
+      mocks.settingsTab = "general"
+      render(() => (
+        <V2ShellNavigationContext.Provider
+          value={{
+            openSidebar: mocks.openSidebar,
+            sidebarOpen: () => false,
+            openQuickSearch: vi.fn(),
+          }}
+        >
+          <V2AccountSurface settingsSurface={<div>Settings detail</div>} />
+        </V2ShellNavigationContext.Provider>
+      ))
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Open settings navigation" })
+      )
+      if (desktop) {
+        expect(mocks.openSidebar).toHaveBeenCalledOnce()
+        expect(
+          screen.queryByRole("combobox", { name: "Settings section" })
+        ).toBeNull()
+      } else {
+        expect(
+          screen.getByRole("combobox", { name: "Settings section" })
+        ).toHaveFocus()
+        expect(mocks.openSidebar).not.toHaveBeenCalled()
+      }
+    }
+  )
 
   it("shows only the settings page's own header on mobile", () => {
     mocks.isDesktop = false

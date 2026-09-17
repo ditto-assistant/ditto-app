@@ -62,6 +62,7 @@ export default function V2CreateControl(props: {
    * header, so Create is reachable without opening the sidebar at all.
    */
   variant?: "sidebar" | "compact"
+  onNavigate?: () => void
 }) {
   const [open, setOpen] = createSignal(false)
   const [newAgentOpen, setNewAgentOpen] = createSignal(false)
@@ -103,6 +104,9 @@ export default function V2CreateControl(props: {
         surfaces.openSettings("apps")
         break
     }
+    // Agent creation owns a second sheet. Keep its drawer owner mounted until
+    // success; other actions have already navigated to their destination.
+    if (action !== "agent") props.onNavigate?.()
   }
 
   return (
@@ -135,7 +139,7 @@ export default function V2CreateControl(props: {
       </Show>
 
       <Show when={newAgentOpen()}>
-        <V2NewAgentSheet onClose={closeNewAgent} />
+        <V2NewAgentSheet onClose={closeNewAgent} onCreated={props.onNavigate} />
       </Show>
     </>
   )
@@ -163,11 +167,7 @@ function V2CreateSheet(props: {
 
   return (
     <Portal mount={getInteractiveOverlayRoot()}>
-      <div
-        class="v2-create-overlay v2-portal-scope"
-        data-modal-root="true"
-        data-modal-z-index="130"
-      >
+      <div class="v2-create-overlay v2-portal-scope">
         <button
           type="button"
           class="v2-create-scrim"
@@ -183,6 +183,8 @@ function V2CreateSheet(props: {
             "is-mobile": !isDesktop(),
           }}
           role="dialog"
+          data-modal-root="true"
+          data-modal-z-index="130"
           aria-modal="true"
           aria-labelledby="v2-create-title"
           tabindex="-1"

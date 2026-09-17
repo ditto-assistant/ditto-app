@@ -48,6 +48,7 @@ import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useV2ChatsSidebarPrefs } from "@/hooks/useV2ChatsSidebarPrefs"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import {
   isMainThread,
   sessionAgentId,
@@ -180,6 +181,13 @@ export default function V2ChatContactsSidebar(props: {
   const isSearching = createMemo(() => normalizedSearchQuery().length > 0)
   const directory = useChatAgentDirectory(grouped, normalizedSearchQuery)
   const [newAgentOpen, setNewAgentOpen] = createSignal(false)
+  let newAgentTrigger: HTMLButtonElement | undefined
+  const closeNewAgent = (): void => {
+    setNewAgentOpen(false)
+    // A cold nested sheet can briefly suspend its directory owner. Retain the
+    // actual trigger rather than relying on the focus captured during mount.
+    restoreFocusAfterModalClose(newAgentTrigger)
+  }
   const serverThreadSearch = useThreadSearch(() =>
     grouped() ? "" : normalizedSearchQuery()
   )
@@ -655,7 +663,7 @@ export default function V2ChatContactsSidebar(props: {
   return (
     <section class="v2-chat-contacts" aria-label="Agents and chats">
       <Show when={newAgentOpen()}>
-        <V2NewAgentSheet onClose={() => setNewAgentOpen(false)} />
+        <V2NewAgentSheet onClose={closeNewAgent} onCreated={props.onNavigate} />
       </Show>
       <Show
         when={selectedContact()}
@@ -686,6 +694,9 @@ export default function V2ChatContactsSidebar(props: {
                   </button>
                 </div>
                 <button
+                  ref={(element) => {
+                    newAgentTrigger = element
+                  }}
                   type="button"
                   class="v2-chat-contacts__new-agent"
                   onClick={() => setNewAgentOpen(true)}

@@ -8,8 +8,13 @@
 import { mkdir } from "node:fs/promises"
 import { chromium, type Locator, type Page } from "playwright"
 import { version } from "../../package.json"
+import {
+  closeMobileAppMenu,
+  navigateMobilePrimary,
+  openMobileAppMenu,
+} from "./simulator-agent-chats"
 
-export const narrowChatCases = [
+const themedCases = [
   { name: "phone-320", viewport: { width: 320, height: 568 } },
   { name: "phone-390", viewport: { width: 390, height: 844 } },
   { name: "tablet", viewport: { width: 768, height: 1024 } },
@@ -17,20 +22,72 @@ export const narrowChatCases = [
   (["light", "dark"] as const).map((theme) => ({
     ...size,
     theme,
+    reducedMotion: false,
     id: `${size.name}-${theme}`,
   }))
 )
+export const narrowChatCases = [
+  ...themedCases,
+  {
+    name: "phone-390",
+    viewport: { width: 390, height: 844 },
+    theme: "dark" as const,
+    reducedMotion: true,
+    id: "phone-390-dark-reduced-motion",
+  },
+]
 export type NarrowChatCase = (typeof narrowChatCases)[number]
 
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message)
 }
 
+async function waitForControlFocus(
+  page: Page,
+  control: Locator,
+  action: string
+) {
+  const target = await control.elementHandle()
+  assert(target, "Modal return-focus target was removed")
+  try {
+    await page.waitForFunction(
+      (node) => document.activeElement === node,
+      target,
+      { timeout: 3000 }
+    )
+  } catch (error) {
+    const state = await target.evaluate((node) => ({
+      target: node.outerHTML.slice(0, 300),
+      connected: node.isConnected,
+      rect: node.getBoundingClientRect().toJSON(),
+      visibility: getComputedStyle(node).visibility,
+      display: getComputedStyle(node).display,
+      inertAncestor: node.closest("[inert]")?.outerHTML.slice(0, 180),
+      active: document.activeElement?.outerHTML.slice(0, 400),
+      dialogs: Array.from(document.querySelectorAll('[role="dialog"]')).map(
+        (dialog) => ({
+          label: dialog.getAttribute("aria-label"),
+          labelledBy: dialog.getAttribute("aria-labelledby"),
+          hidden: dialog.getAttribute("aria-hidden"),
+        })
+      ),
+    }))
+    throw new Error(
+      `${action} return focus failed: ${JSON.stringify(state)}; ${String(error)}`
+    )
+  } finally {
+    await target.dispose()
+  }
+}
+
 export async function prepareNarrowChatLayout(
   page: Page,
   testCase: NarrowChatCase
 ) {
-  await page.emulateMedia({ colorScheme: testCase.theme })
+  await page.emulateMedia({
+    colorScheme: testCase.theme,
+    reducedMotion: testCase.reducedMotion ? "reduce" : "no-preference",
+  })
   await page.addInitScript(
     ({ theme, dismissedVersion }) => {
       localStorage.setItem("ditto-appearance", JSON.stringify({ theme }))
@@ -153,53 +210,40 @@ export async function runNarrowChatLayout(
   testCase: NarrowChatCase,
   artifactDirectory?: string
 ) {
-  const stage = page.locator(".v2-shell-stage")
-  const home = stage.getByRole("region", {
-    name: "Agents and chats",
-    exact: true,
-  })
+  const home = page
+    .locator(".v2-shell-stage")
+    .getByRole("region", { name: "Agents and chats", exact: true })
   await home
-    .getByRole("button", { name: "Open Research agent details" })
+    .getByRole("button", { name: "Open Research agent details", exact: true })
     .waitFor()
   assert(
     await page
       .locator("html")
       .evaluate(
-        (element, theme) => element.classList.contains(theme),
+        (node, theme) => node.classList.contains(theme),
         testCase.theme
       ),
-    `requested ${testCase.theme} theme was not applied`
+    "Requested theme was not applied"
   )
-  // Decorative fixture ONLY behind the shell. Never style the drawer, its
-  // children, or the stage mask: the app must supply their actual opacity.
-  await page.locator(".v2-product-shell").evaluate((element) => {
-    ;(element as HTMLElement).style.backgroundImage =
-      'url("/assets/v2-waitlist/wave-grid.webp")'
-  })
-  const initial = await directoryLayout(home)
-  const issues = layoutIssues(initial, "home")
+  const layout = await directoryLayout(home)
+  const issues = layoutIssues(layout, "Chats")
+  assert(issues.length === 0, issues.join("; "))
   if (artifactDirectory && testCase.id === "phone-320-light")
     await page.screenshot({
-      path: `${artifactDirectory}/narrow-followup-${testCase.id}-directory.png`,
+      path: artifactDirectory + "/unified-nav-phone-320-light-chats.png",
     })
 
   const scroller = home.locator(".v2-chat-contacts__directory")
   const box = await scroller.boundingBox()
-  assert(box, "directory scroll container is missing")
+  assert(box, "Chats scroll container is missing")
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await page.mouse.wheel(0, 180)
   await page.waitForFunction(
     () =>
       (document.querySelector<HTMLElement>(
-        ".v2-shell-stage .v2-chat-contacts__directory"
+        ".v2-mobile-chat-directory .v2-chat-contacts__directory"
       )?.scrollTop ?? 0) > 20
   )
-  const opener = page.getByRole("button", {
-    name: "Open profile menu",
-    exact: true,
-  })
-  // Observe exact existing nodes; a replacement with identical markup is not
-  // stability. Drawer opening may add a second directory, never remove home.
   const probe = await page.evaluateHandle(() => {
     const main = document.querySelector("#main-content")!
     const stage = document.querySelector<HTMLElement>(".v2-shell-stage")!
@@ -207,17 +251,15 @@ export async function runNarrowChatLayout(
       ".v2-chat-contacts__directory"
     )!
     const row = directory.querySelector("[data-chat-row-id]")!
-    const opener = document.querySelector('[aria-label="Open profile menu"]')!
+    const opener = document.querySelector('[aria-label="Open app menu"]')!
     const targets = [main, stage, directory, row, opener]
     const beforeTop = directory.scrollTop
     let removals = 0
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations)
-        for (const removed of mutation.removedNodes)
+        for (const node of mutation.removedNodes)
           if (
-            targets.some(
-              (target) => removed === target || removed.contains(target)
-            )
+            targets.some((target) => node === target || node.contains(target))
           )
             removals++
     })
@@ -235,108 +277,119 @@ export async function runNarrowChatLayout(
       dispose: () => observer.disconnect(),
     }
   })
+  const menu = page.getByRole("dialog", { name: "App menu", exact: true })
   let closed
-  let drawerLayout
   let chromeMetrics: Record<string, unknown> = {}
   try {
-    await opener.click()
-    const drawer = page.getByRole("dialog", {
-      name: "Chats sidebar",
+    await openMobileAppMenu(page)
+    await page.waitForTimeout(400)
+    assert(
+      (await menu.getAttribute("data-sidebar-state")) === "app-menu",
+      "Wrong mobile menu state"
+    )
+    const primary = menu.getByRole("navigation", {
+      name: "Primary navigation",
       exact: true,
     })
-    await drawer.waitFor()
-    await page.waitForTimeout(400) // complete the real drawer transition
-    const directory = drawer.getByRole("region", {
-      name: "Agents and chats",
-      exact: true,
-    })
-    await directory
-      .getByRole("button", { name: "Open Research agent details" })
+    for (const label of ["Chats", "Folders", "Social", "Temporary"])
+      await primary.getByRole("button", { name: label, exact: true }).waitFor()
+    assert(
+      (await page
+        .getByRole("navigation", {
+          name: "Primary tabs",
+          exact: true,
+          includeHidden: true,
+        })
+        .count()) === 0 && (await page.locator(".v2-tab-bar").count()) === 0,
+      "Mobile primary navigation remains duplicated at the bottom"
+    )
+    const drawerContacts = menu
+      .getByRole("region", { name: "Chats", exact: true })
+      .getByRole("region", { name: "Agents and chats", exact: true })
+    await drawerContacts
+      .getByRole("button", { name: "Open Research agent details", exact: true })
       .waitFor()
-    drawerLayout = await directoryLayout(directory)
-    issues.push(...layoutIssues(drawerLayout, "drawer"))
-    const chrome = await drawer.evaluate((element) => {
-      const header = element.querySelector(".v2-mobile-utility-header")!
+    const drawerIssues = layoutIssues(
+      await directoryLayout(drawerContacts),
+      "Drawer Chats"
+    )
+    assert(drawerIssues.length === 0, drawerIssues.join("; "))
+    assert(
+      (await menu
+        .getByRole("button", { name: "New agent", exact: true })
+        .count()) === 1,
+      "Drawer duplicates creation controls outside the real contacts directory"
+    )
+    assert(
+      (await menu.locator(".v2-mobile-settings-directory").count()) === 0,
+      "App menu repeats a Settings subsection directory"
+    )
+    const spaces = menu.getByRole("region", { name: "Spaces", exact: true })
+    await spaces
+      .getByRole("button", { name: /^Space: .*Activate to switch Spaces\.$/ })
+      .waitFor()
+    const account = menu.getByRole("button", {
+      name: "Account settings",
+      exact: true,
+    })
+    assert(
+      (await account.locator("strong").innerText()).trim().length > 0 &&
+        (await account.locator("small").innerText()).trim().length > 0,
+      "App menu does not display real account identity"
+    )
+    await menu.getByRole("button", { name: "Settings", exact: true }).waitFor()
+    await menu.getByRole("button", { name: "Create", exact: true }).waitFor()
+    const chrome = await menu.evaluate((element) => {
+      const header = element.querySelector(".v2-mobile-app-menu__header")!
+      const title = header.querySelector(".v2-mobile-app-menu__title")!
       const buttons = Array.from(header.querySelectorAll("button")).map(
         (button) => ({
-          label:
-            button.getAttribute("aria-label") || button.textContent?.trim(),
+          label: button.getAttribute("aria-label"),
           ...button.getBoundingClientRect().toJSON(),
         })
       )
-      const title = header.querySelector(".v2-mobile-utility-title")!
-      const overlay = element.closest(".v2-sidebar-overlay")!
       const stage = document.querySelector<HTMLElement>(".v2-shell-stage")!
-      const home = stage.querySelector(".v2-mobile-chat-directory")!
-      const color = (value: string) => {
-        const canvas = document.createElement("canvas")
-        canvas.width = canvas.height = 1
-        const context = canvas.getContext("2d")!
-        context.fillStyle = value
-        context.fillRect(0, 0, 1, 1)
-        return Array.from(context.getImageData(0, 0, 1, 1).data)
-      }
-      const computed = getComputedStyle(element)
-      const themeColor = document.createElement("span")
-      themeColor.style.backgroundColor = "var(--v2-canvas)"
-      element.append(themeColor)
-      const expectedColor = color(getComputedStyle(themeColor).backgroundColor)
-      themeColor.remove()
       return {
         buttons,
         title: title.getBoundingClientRect().toJSON(),
         header: header.getBoundingClientRect().toJSON(),
-        drawer: element.getBoundingClientRect().toJSON(),
-        background: color(computed.backgroundColor),
-        expectedColor,
-        overlayBackground: color(getComputedStyle(overlay).backgroundColor),
-        waveCount: overlay.querySelectorAll(".v2-mobile-sidebar-wave").length,
-        beforeImage: getComputedStyle(overlay, "::before").backgroundImage,
-        homeVisibility: getComputedStyle(home).visibility,
-        homeOpacity: getComputedStyle(home).opacity,
-        stageHidden: stage.getAttribute("aria-hidden"),
-        stageInert: stage.inert,
-        focusedInDrawer: element.contains(document.activeElement),
+        box: element.getBoundingClientRect().toJSON(),
+        inert: stage.inert,
+        hidden: stage.getAttribute("aria-hidden"),
+        focusedInside: element.contains(document.activeElement),
+        directoryVisibility: getComputedStyle(
+          stage.querySelector(".v2-mobile-chat-directory")!
+        ).visibility,
         docWidth: document.documentElement.scrollWidth,
-        viewportWidth: innerWidth,
+        viewport: innerWidth,
       }
     })
     chromeMetrics = chrome
-    const check = (value: unknown, message: string) => {
-      if (!value) issues.push(message)
-    }
-    check(
+    assert(
       JSON.stringify(chrome.buttons.map((button) => button.label)) ===
-        JSON.stringify([
-          "Search everything",
-          "Chats sidebar options",
-          "Close sidebar",
-        ]),
-      `header has redundant controls: ${JSON.stringify(chrome.buttons)}`
+        JSON.stringify(["Search everything", "Close app menu"]),
+      "App menu header contains redundant controls"
     )
-    check(
+    const rects = [chrome.title, ...chrome.buttons]
+    assert(
       chrome.buttons.every(
-        (button) => button.width >= 44 && button.height >= 44
+        (button) =>
+          button.width >= 44 &&
+          button.height >= 44 &&
+          Math.abs(button.y - chrome.buttons[0]!.y) <= 1
       ),
-      "header control target below44px"
+      "Header controls wrap or fall below 44px"
     )
-    check(
-      chrome.buttons.every(
-        (button) => Math.abs(button.y - chrome.buttons[0]!.y) <= 1
-      ),
-      "header controls wrap onto multiple rows"
-    )
-    const headerRects = [chrome.title, ...chrome.buttons]
-    check(
-      headerRects.every(
+    assert(
+      rects.every(
         (rect) =>
           rect.x >= chrome.header.x - 1 && rect.right <= chrome.header.right + 1
       ),
-      "header content extends outside drawer"
+      "Header overflows"
     )
-    check(
-      headerRects.every((rect, index) =>
-        headerRects
+    assert(
+      rects.every((rect, index) =>
+        rects
           .slice(index + 1)
           .every(
             (other) =>
@@ -346,132 +399,166 @@ export async function runNarrowChatLayout(
                 Math.max(rect.y, other.y) + 1
           )
       ),
-      "header controls overlap title or each other"
+      "Header controls overlap"
     )
-    check(
-      chrome.background[3] === 255 &&
-        JSON.stringify(chrome.background) ===
-          JSON.stringify(chrome.expectedColor),
-      `drawer is not opaque themed canvas: ${JSON.stringify(chrome.background)}`
+    assert(
+      chrome.inert && chrome.hidden === "true" && chrome.focusedInside,
+      "App menu does not isolate stage focus/accessibility"
     )
-    check(chrome.overlayBackground[3] === 255, "drawer overlay is translucent")
-    check(
-      chrome.waveCount === 0 && chrome.beforeImage === "none",
-      "decorative wave remains inside navigation"
+    assert(
+      chrome.directoryVisibility === "hidden",
+      "Chats directory is readable twice behind the open drawer"
     )
-    check(
-      chrome.homeVisibility === "hidden" || chrome.homeOpacity === "0",
-      "shifted stage still shows a second readable directory"
-    )
-    check(
-      chrome.stageInert &&
-        chrome.stageHidden === "true" &&
-        chrome.focusedInDrawer,
-      "drawer does not isolate focus/accessibility from stage"
-    )
-    check(
-      chrome.docWidth <= chrome.viewportWidth + 1,
-      "drawer causes page horizontal overflow"
-    )
-    const footer = drawer.locator(".v2-mobile-utility-footer")
-    check(
-      (await footer
-        .getByRole("button", { name: "Create", exact: true })
-        .count()) === 1,
-      "generic Create missing from sidebar footer"
-    )
-    check(
-      (await footer
-        .getByRole("button", { name: "Settings", exact: true })
-        .count()) === 1,
-      "Settings missing from sidebar footer"
-    )
-    const footerTargets = await footer
-      .locator("button")
-      .evaluateAll((buttons) =>
-        buttons.map((button) => button.getBoundingClientRect().toJSON())
+    assert(chrome.docWidth <= chrome.viewport + 1, "App menu widens the page")
+    const appearance = await menu.evaluate((element) => {
+      // Resolve CSS Color 4 tokens through the browser, not a fragile rgb regex.
+      const canvas = document.createElement("canvas")
+      canvas.width = canvas.height = 1
+      const context = canvas.getContext("2d")!
+      const rgba = (value: string) => {
+        context.clearRect(0, 0, 1, 1)
+        context.fillStyle = value
+        context.fillRect(0, 0, 1, 1)
+        return Array.from(context.getImageData(0, 0, 1, 1).data)
+      }
+      const base = rgba(getComputedStyle(element).backgroundColor)
+      const layers = ["header", "body", "footer"].map((part) => {
+        const layer = element.querySelector(`.v2-mobile-app-menu__${part}`)!
+        return { part, rgba: rgba(getComputedStyle(layer).backgroundColor) }
+      })
+      const luminance = (color: number[]) => {
+        const linear = color.slice(0, 3).map((channel) => {
+          const s = channel / 255
+          return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+        })
+        return linear[0]! * 0.2126 + linear[1]! * 0.7152 + linear[2]! * 0.0722
+      }
+      const title = element.querySelector(".v2-mobile-app-menu__title h2")!
+      const foreground = rgba(getComputedStyle(title).color)
+      const header = layers[0]!.rgba
+      const background = base.map((channel, index) =>
+        index < 3
+          ? (header[index]! * header[3]!) / 255 +
+            channel * (1 - header[3]! / 255)
+          : 255
       )
-    check(
-      footerTargets.length === 2 &&
-        footerTargets.every(
-          (rect) =>
-            rect.width >= 44 &&
-            rect.height >= 44 &&
-            rect.x >= 0 &&
-            rect.right <= chrome.drawer.right + 1 &&
-            rect.bottom <= chrome.drawer.bottom + 1
-        ),
-      `footer controls are clipped or below 44px: ${JSON.stringify(footerTargets)}`
+      const a = luminance(foreground)
+      const b = luminance(background)
+      return {
+        base,
+        layers,
+        titleContrast: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05),
+      }
+    })
+    assert(
+      appearance.base[3] === 255,
+      "App menu base is transparent to the busy page behind it"
     )
+    assert(
+      appearance.layers.every(
+        ({ part, rgba }) => rgba[3]! >= (part === "body" ? 0.6 : 0.9) * 255
+      ),
+      "Restored decorative wave has no text contrast layer: " +
+        JSON.stringify(appearance)
+    )
+    assert(
+      appearance.titleContrast >= 4.5,
+      "App menu title lacks readable theme contrast: " +
+        JSON.stringify(appearance)
+    )
+    chromeMetrics.appearance = appearance
+    // Check app-level controls separately from the contact rows already
+    // measured above. A long roster must not obscure footer/global actions.
+    const controls = menu
+      .locator("button")
+      .filter({ hasNot: page.locator(".v2-chat-contact-mark") })
+    for (const control of await controls.all()) {
+      if (await control.evaluate((node) => !!node.closest(".v2-chat-contacts")))
+        continue
+      await control.scrollIntoViewIfNeeded()
+      const rect = await control.boundingBox()
+      assert(
+        rect &&
+          rect.width >= 44 &&
+          rect.height >= 44 &&
+          rect.x >= 0 &&
+          rect.x + rect.width <= chrome.box.right + 1,
+        "App-menu control is clipped or below 44px: " +
+          (await control.innerText())
+      )
+    }
+    const wave = page.locator(".v2-mobile-sidebar-wave")
+    if (testCase.reducedMotion) {
+      assert(
+        (await wave.count()) === 0,
+        "Reduced motion still renders the animated sidebar canvas"
+      )
+    } else {
+      await wave.waitFor({ state: "visible" })
+      assert(
+        (await wave.getAttribute("aria-hidden")) === "true" &&
+          (await wave.evaluate(
+            (node) => getComputedStyle(node).pointerEvents === "none"
+          )),
+        "Decorative wave is exposed to accessibility or intercepts input"
+      )
+      const animated = await wave
+        .locator("canvas")
+        .evaluate(async (node: HTMLCanvasElement) => {
+          const first = node.toDataURL()
+          await new Promise((resolve) => setTimeout(resolve, 150))
+          return first !== node.toDataURL()
+        })
+      assert(
+        animated,
+        "Normal motion preference did not animate the restored wave"
+      )
+    }
     if (artifactDirectory && testCase.id === "phone-390-dark")
       await page.screenshot({
-        path: `${artifactDirectory}/narrow-followup-${testCase.id}-drawer.png`,
+        path: artifactDirectory + "/unified-nav-phone-390-dark-drawer.png",
       })
-    // Reach providers in the same populated scroll container without fetching
-    // every agent page. This also makes the distinct Messaging apps group
-    // visible in the short simulator recording.
-    const telegram = directory.getByRole("button", {
-      name: "Open Telegram details",
-      exact: true,
-    })
-    await telegram.scrollIntoViewIfNeeded()
-    await telegram.waitFor({ state: "visible" })
-    check(
-      !(
-        await page.evaluate(() => window.__dittoSimulator!.sidebarRequests())
-      ).some(({ path }) =>
-        new URL(path, "http://simulator.local").searchParams.has("agentCursor")
-      ),
-      "Reaching Messaging apps automatically enumerated the agent roster"
-    )
-    await drawer
-      .getByRole("button", { name: "Close sidebar", exact: true })
-      .click()
-    await drawer.waitFor({ state: "detached" })
+    await closeMobileAppMenu(page)
     await page.waitForTimeout(400)
     closed = await probe.evaluate((state) => state.snapshot())
-    check(
-      closed.connected && closed.removals === 0,
-      `open/close removed the mounted home: ${JSON.stringify(closed)}`
+    assert(
+      closed.connected &&
+        closed.removals === 0 &&
+        closed.focused &&
+        !closed.inert &&
+        closed.hidden !== "true" &&
+        Math.abs(closed.top - closed.beforeTop) <= 2,
+      "App menu lost original Chats nodes/focus/scroll: " +
+        JSON.stringify(closed)
     )
-    check(
-      closed.focused && !closed.inert && closed.hidden !== "true",
-      `close did not restore accessible opener focus: ${JSON.stringify(closed)}`
+    assert(
+      await home.isVisible(),
+      "Closing the drawer left the Chats directory visually masked"
     )
-    check(
-      Math.abs(closed.top - closed.beforeTop) <= 2,
-      `drawer changed home directory scroll: ${JSON.stringify(closed)}`
-    )
-    check(await home.isVisible(), "directory stayed masked after closing")
-    assert(issues.length === 0, issues.join("; "))
   } finally {
     await probe.evaluate((state) => state.dispose())
     await probe.dispose()
   }
 
-  // Exercise the actual disclosure after layout checks. It must be reachable,
-  // distinct from the details row, and retain the correct bounded agent lane.
   const toggle = home.getByRole("button", {
     name: "Research agent chats",
     exact: true,
   })
   await toggle.click()
-  const group = home.locator(
-    `[id="${await toggle.getAttribute("aria-controls")}"]`
-  )
+  const groupId = await toggle.getAttribute("aria-controls")
   await page.waitForFunction(
     (id) =>
       document.getElementById(id!)?.querySelectorAll("[data-chat-thread-id]")
         .length === 4,
-    await toggle.getAttribute("aria-controls")
+    groupId
   )
-  const childIds = await group
-    .locator("[data-chat-thread-id]")
+  const children = await home
+    .locator('[id="' + groupId + '"] [data-chat-thread-id]')
     .evaluateAll((buttons) =>
       buttons.map((button) => button.getAttribute("data-chat-thread-id")).sort()
     )
   assert(
-    JSON.stringify(childIds) ===
+    JSON.stringify(children) ===
       JSON.stringify(
         [
           "sim-agent-research-main",
@@ -480,51 +567,345 @@ export async function runNarrowChatLayout(
           "sim-agent-research-t3",
         ].sort()
       ),
-    `disclosure did not show Research's exact owned chats: ${JSON.stringify(childIds)}`
+    "Research displayed another agent's chats"
   )
   await toggle.click()
-  await group.waitFor({ state: "detached" })
   assert(
-    await toggle.evaluate((element) => element === document.activeElement),
-    "collapsing lost disclosure focus"
+    await toggle.evaluate((node) => node === document.activeElement),
+    "Disclosure collapse lost focus"
   )
-  const requests = await page.evaluate(() =>
+  const journal = await page.evaluate(() =>
     window.__dittoSimulator!.sidebarRequests()
   )
   assert(
-    requests.some(({ path }) => {
-      const params = new URL(path, "http://simulator.local").searchParams
+    journal.some(({ path }) => {
+      const p = new URL(path, "http://simulator.local").searchParams
       return (
-        params.get("agentId") === "sim-chat-agent" &&
-        params.get("limit") === "30" &&
-        params.get("pinnedLimit") === "30"
+        p.get("agentId") === "sim-chat-agent" &&
+        p.get("limit") === "30" &&
+        p.get("pinnedLimit") === "30"
       )
     }),
-    "Research expansion did not request its bounded agent lane"
+    "Research did not use its bounded lane"
   )
   assert(
-    !requests.some(({ path }) => {
-      const url = new URL(path, "http://simulator.local")
+    !journal.some(({ path }) => {
+      const u = new URL(path, "http://simulator.local")
       return (
-        /\/chat-sidebar\/(counts|unread)/.test(url.pathname) ||
-        (url.pathname.endsWith("/chat-sidebar") &&
-          url.searchParams.get("view") !== "agents" &&
-          !url.searchParams.get("agentId") &&
-          !url.searchParams.get("provider"))
+        /\/chat-sidebar\/(counts|unread)/.test(u.pathname) ||
+        (u.pathname.endsWith("/chat-sidebar") &&
+          u.searchParams.get("view") !== "agents" &&
+          !u.searchParams.get("agentId") &&
+          !u.searchParams.get("provider"))
       )
     }),
-    "default directory/drawer enabled global Recents"
+    "Default Chats/menu enabled global Recents"
   )
+
+  // Navigation intentionally changes the surface content. Only #main-content
+  // is invariant across Space/account/Settings/search transitions.
+  const mainProbe = await page.evaluateHandle(() => {
+    const main = document.querySelector("#main-content")!
+    let removals = 0
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations)
+        for (const node of mutation.removedNodes)
+          if (node === main || node.contains(main)) removals++
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    return {
+      snapshot: () => ({
+        connected: main.isConnected,
+        same: document.querySelector("#main-content") === main,
+        removals,
+      }),
+      dispose: () => observer.disconnect(),
+    }
+  })
+  try {
+    // Choose an owned chat through the drawer itself, then exercise each
+    // primary destination through its real navigation (not simulator controls).
+    await openMobileAppMenu(page)
+    const contacts = menu.getByRole("region", {
+      name: "Agents and chats",
+      exact: true,
+    })
+    await contacts
+      .getByRole("button", { name: "Open Research agent details", exact: true })
+      .click()
+    await contacts
+      .locator('[data-chat-thread-id="sim-agent-research-t1"]')
+      .click()
+    await menu.waitFor({ state: "detached" })
+    await page
+      .getByRole("heading", { name: "Literature pass 1", exact: true })
+      .waitFor()
+    await page
+      .getByRole("button", { name: "Open app menu", exact: true })
+      .waitFor()
+    await openMobileAppMenu(page)
+    assert(
+      await page
+        .locator(".messages-scroll-view")
+        .evaluate((node) => getComputedStyle(node).visibility !== "hidden"),
+      "The directory-only peek mask also hid an active conversation"
+    )
+    await closeMobileAppMenu(page)
+    for (const destination of [
+      "Folders",
+      "Social",
+      "Temporary",
+      "Chats",
+    ] as const) {
+      await navigateMobilePrimary(page, destination)
+      await page
+        .getByRole("button", { name: "Open app menu", exact: true })
+        .waitFor()
+    }
+    for (const label of ["Writing", "Main Space"]) {
+      await openMobileAppMenu(page)
+      const spaces = menu.getByRole("region", { name: "Spaces", exact: true })
+      await spaces
+        .getByRole("button", { name: /^Space: .*Activate to switch Spaces\.$/ })
+        .click()
+      const item = page.getByRole("menuitem", { name: new RegExp("^" + label) })
+      await item.waitFor()
+      // Kobalte defers autofocus until its collection has mounted. Wait for
+      // the portal to own focus, then navigate with real keys, not item.focus().
+      const portal = page.locator(".v2-workspace-menu[role=menu]")
+      const portalNode = await portal.elementHandle()
+      assert(portalNode, "Space picker portal is missing")
+      try {
+        await page.waitForFunction(
+          (node) => node.contains(document.activeElement),
+          portalNode,
+          { timeout: 3000 }
+        )
+      } finally {
+        await portalNode.dispose()
+      }
+      await page.keyboard.press("Home")
+      const choices = await portal.getByRole("menuitem").count()
+      for (let index = 0; index < choices; index++) {
+        if (await item.evaluate((node) => node === document.activeElement))
+          break
+        await page.keyboard.press("ArrowDown")
+      }
+      assert(
+        await item.evaluate((node) => node === document.activeElement),
+        "Space portal focus is trapped behind app menu"
+      )
+      await page.keyboard.press("Enter")
+      await spaces
+        .getByRole("button", {
+          name: "Space: " + label + ". Activate to switch Spaces.",
+          exact: true,
+        })
+        .waitFor()
+      await closeMobileAppMenu(page)
+    }
+    await openMobileAppMenu(page)
+    await menu
+      .getByRole("button", { name: "Account settings", exact: true })
+      .click()
+    await menu.waitFor({ state: "detached" })
+    await page.locator('[data-main-surface="account"]').waitFor()
+    await openMobileAppMenu(page)
+    await menu.getByRole("button", { name: "Settings", exact: true }).click()
+    await menu.waitFor({ state: "detached" })
+    await page
+      .locator('[data-main-surface="account"], [data-main-surface="settings"]')
+      .first()
+      .waitFor()
+    const sections = page.getByRole("combobox", {
+      name: "Settings section",
+      exact: true,
+    })
+    await sections.selectOption("preferences")
+    await page
+      .locator('.settings-surface-scroll[data-settings-tab="preferences"]')
+      .waitFor()
+    assert(
+      (await sections.inputValue()) === "preferences",
+      "Actual Settings section navigation did not work"
+    )
+    await openMobileAppMenu(page)
+    await menu
+      .getByRole("button", { name: "Account settings", exact: true })
+      .click()
+    await menu.waitFor({ state: "detached" })
+    await page.locator('[data-main-surface="account"]').waitFor()
+    assert(
+      (await sections.inputValue()) === "general",
+      "Account did not leave the previous Settings tab"
+    )
+
+    await openMobileAppMenu(page)
+    await menu
+      .getByRole("button", { name: "Search everything", exact: true })
+      .click()
+    await menu.waitFor({ state: "detached" })
+    const search = page.getByRole("dialog", {
+      name: "Quick search",
+      exact: true,
+    })
+    const input = search.getByRole("textbox", {
+      name: "Search agents, settings, and features",
+      exact: true,
+    })
+    await input.fill("Models")
+    assert(
+      await input.evaluate((node) => node === document.activeElement),
+      "Search input lost focus after app menu closed"
+    )
+    await search
+      .locator('[data-quick-search-result="true"]')
+      .filter({ hasText: /^Models/ })
+      .first()
+      .click()
+    await search.waitFor({ state: "detached" })
+    await page
+      .locator('.settings-surface-scroll[data-settings-tab="models"]')
+      .waitFor()
+
+    // Global creation must dismiss its drawer only when it actually navigates.
+    await openMobileAppMenu(page)
+    await menu.getByRole("button", { name: "Create", exact: true }).click()
+    const createSheet = page.getByRole("dialog", {
+      name: "What would you like to make?",
+      exact: true,
+    })
+    await createSheet.waitFor({ state: "visible" })
+    await page.keyboard.press("Escape")
+    await createSheet.waitFor({ state: "detached", timeout: 5000 })
+    assert(
+      await menu.isVisible(),
+      "Escape from Create also dismissed its drawer"
+    )
+    const createTrigger = menu.getByRole("button", {
+      name: "Create",
+      exact: true,
+    })
+    await waitForControlFocus(page, createTrigger, "Create Escape")
+    await createTrigger.click()
+    await createSheet.getByRole("button", { name: /^New chat/ }).click()
+    await menu.waitFor({ state: "detached" })
+    await createSheet.waitFor({ state: "detached" })
+    const composer = page.getByTestId("chat-composer-textarea")
+    await composer.waitFor({ state: "visible" })
+    assert(
+      !(await page
+        .locator(".v2-shell-stage")
+        .evaluate((node) => (node as HTMLElement).inert)),
+      "Create → New chat left the destination inert behind the drawer"
+    )
+
+    await openMobileAppMenu(page)
+    const drawerContacts = menu.getByRole("region", {
+      name: "Agents and chats",
+      exact: true,
+    })
+    const back = drawerContacts.getByRole("button", {
+      name: "Back to chat contacts",
+      exact: true,
+    })
+    if (await back.isVisible()) await back.click()
+    const newAgent = drawerContacts.getByRole("button", {
+      name: "New agent",
+      exact: true,
+    })
+    await newAgent.click()
+    const agentSheet = page.getByRole("dialog", {
+      name: "New agent",
+      exact: true,
+    })
+    await agentSheet
+      .getByTestId("v2-new-agent-name")
+      .fill("Escaped drawer agent")
+    await page.keyboard.press("Escape")
+    await agentSheet.waitFor({ state: "detached", timeout: 5000 })
+    assert(
+      await menu.isVisible(),
+      "Escape from New agent also dismissed its drawer"
+    )
+    await waitForControlFocus(page, newAgent, "Direct New agent Escape")
+    await newAgent.click()
+    await agentSheet
+      .getByTestId("v2-new-agent-name")
+      .fill("Cancelled drawer agent")
+    await agentSheet
+      .getByRole("button", { name: "Cancel", exact: true })
+      .click()
+    await agentSheet.waitFor({ state: "detached" })
+    assert(
+      await menu.isVisible(),
+      "Cancelling New agent incorrectly closed the drawer"
+    )
+    // Modal teardown restores focus after releasing the nested isolation lock.
+    // Wait for that exact trigger, without steering focus or accepting a fallback.
+    await waitForControlFocus(page, newAgent, "Direct New agent Cancel")
+    await newAgent.click()
+    const createdName = `Drawer QA ${testCase.id}`
+    await agentSheet.getByTestId("v2-new-agent-name").fill(createdName)
+    await agentSheet.getByTestId("v2-new-agent-submit").click()
+    await agentSheet.waitFor({ state: "detached" })
+    await menu.waitFor({ state: "detached" })
+    await page
+      .getByRole("heading", { name: "Main chat", exact: true })
+      .waitFor()
+    const created = await page.evaluate(() =>
+      window.__dittoSimulator!.activeChat()
+    )
+    assert(
+      created.agentId?.startsWith("sim-created-agent-") && !!created.threadId,
+      "New agent did not open its own real main chat: " +
+        JSON.stringify(created)
+    )
+    assert(
+      !(await page
+        .locator(".v2-shell-stage")
+        .evaluate((node) => (node as HTMLElement).inert)) &&
+        (await composer.isVisible()),
+      "New agent success left its composer isolated behind the drawer"
+    )
+    await openMobileAppMenu(page)
+    await menu
+      .getByRole("button", { name: `Open ${createdName} details`, exact: true })
+      .click()
+    const ownedMain = menu.locator(
+      `[data-chat-thread-id="${created.threadId}"]`
+    )
+    await ownedMain.waitFor({ state: "visible" })
+    assert(
+      (await menu.locator("[data-chat-thread-id]").count()) === 1,
+      "New agent directory contains another agent's chats"
+    )
+    await closeMobileAppMenu(page)
+    const state = await mainProbe.evaluate((probe) => probe.snapshot())
+    assert(
+      state.connected && state.same && state.removals === 0,
+      "Menu navigation remounted main: " + JSON.stringify(state)
+    )
+  } finally {
+    await mainProbe.evaluate((probe) => probe.dispose())
+    await mainProbe.dispose()
+  }
   return {
     case: testCase.id,
-    homeRows: initial.rows.length,
-    drawerRows: drawerLayout.rows.length,
-    childIds,
+    chatsRows: layout.rows.length,
+    drawerContainsRealContacts: true,
+    children,
     chrome: chromeMetrics,
     closed,
+    spacePortalKeyboard: true,
+    accountAndSettingsNavigation: true,
+    searchNavigatedModels: true,
+    globalCreateDismissedDrawer: true,
+    createAndNewAgentEscapeRetainedDrawerAndFocus: true,
+    newAgentCancelRetainedDrawerAndFocus: true,
+    newAgentSuccessDismissedDrawer: true,
   }
 }
-
 if (import.meta.main) {
   const filter = process.env.NARROW_CHAT_CASES?.split(",")
   const cases = narrowChatCases.filter(
@@ -568,7 +949,7 @@ if (import.meta.main) {
           await page
             .video()!
             .saveAs(
-              `${artifacts}/narrow-followup-${testCase.id}-simulator.webm`
+              `${artifacts}/unified-nav-${testCase.id}-regression-simulator.webm`
             )
       }
     }

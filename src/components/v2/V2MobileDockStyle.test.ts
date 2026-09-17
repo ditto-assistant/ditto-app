@@ -44,9 +44,17 @@ describe("V2 mobile dock geometry", () => {
     }
   })
 
-  it("keeps the drawer's dock row on the token", () => {
+  it("reserves only the active composer row now that primary navigation lives in the drawer", () => {
+    const commandRegion = styles.match(
+      /\.v2-product-shell \.v2-mobile-command-region \{([^}]*)\}/
+    )?.[1]
+    expect(commandRegion).toContain("grid-template-rows: auto;")
+    expect(commandRegion).toContain("row-gap: 0;")
+    expect(commandRegion).not.toContain("--v2-mobile-dock-height")
+    const feed = readFileSync(resolve("src/components/ChatFeed.tsx"), "utf8")
+    expect(feed).not.toContain("V2MobileNavigation")
     expect(styles).toMatch(
-      /\.v2-product-shell \.v2-mobile-command-region \{[\s\S]*?grid-template-rows: auto var\(--v2-mobile-dock-height\);/
+      /\.v2-product-shell \.v2-mobile-command-region\.is-composer-hidden \{\s*display: none;/
     )
   })
 

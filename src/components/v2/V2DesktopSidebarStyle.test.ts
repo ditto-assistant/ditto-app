@@ -11,6 +11,10 @@ const sidebarContextSource = readFileSync(
   resolve("src/components/v2/V2SidebarContext.tsx"),
   "utf8"
 )
+const mobileMenuSource = readFileSync(
+  resolve("src/components/v2/V2MobileAppMenu.tsx"),
+  "utf8"
+)
 const finalDesktopStylesStart = styles.indexOf(
   "@media (min-width: 1024px) {\n  /* Desktop uses one quiet split-pane canvas. */"
 )
@@ -56,15 +60,13 @@ describe("V2 desktop sidebar style contract", () => {
     expect(finalDesktopStyles).not.toContain("radial-gradient(")
   })
 
-  it("uses the desktop rail and mobile unified sidebar without legacy rail states", () => {
+  it("keeps the desktop rail and locally bounded mobile navigation without legacy rail states", () => {
     expect(shellSource).toContain("<V2DesktopSidebarBoundary")
     expect(shellSource).toContain("function V2DesktopSidebarBoundary(props:")
-    expect(shellSource).toContain(
-      "<V2UnifiedSidebarBoundary onClose={props.onClose} />"
-    )
-    expect(shellSource).toContain(
-      "function V2UnifiedSidebarBoundary(props: { onClose?: () => void })"
-    )
+    expect(shellSource).toContain("<V2MobileAppMenu onClose={props.onClose} />")
+    expect(mobileMenuSource).toContain("<V2MobileNavigation")
+    expect(mobileMenuSource).toContain("<V2ChatContactsSidebar")
+    expect(mobileMenuSource).toContain("<Suspense")
     expect(shellSource).not.toContain("V2GlobalRail")
     expect(shellSource).not.toContain("has-desktop-global-rail")
     expect(shellSource).not.toContain("shouldShowV2MasterSidebar")

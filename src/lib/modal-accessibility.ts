@@ -288,6 +288,8 @@ export function activateModalFocusTrap({
   })
 
   const handleKeyDown = (event: KeyboardEvent) => {
+    // A portaled child menu owns the Escape/Tab event it already handled.
+    if (event.defaultPrevented) return
     if (isKeyboardEventOwnedByStackedModal(event, modalElement)) return
     if (!isTopmostModalElement(modalElement)) return
 

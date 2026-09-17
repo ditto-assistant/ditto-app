@@ -18,12 +18,15 @@ vi.mock("@/components/v2/V2Brand", () => ({
 }))
 
 vi.mock("@/components/v2/V2NewAgentSheet", () => ({
-  default: (props: { onClose: () => void }) => {
+  default: (props: { onClose: () => void; onCreated?: () => void }) => {
     mocks.newAgentSheet()
     return (
       <div data-testid="new-agent-sheet">
         <button type="button" onClick={props.onClose}>
           Close agent sheet
+        </button>
+        <button type="button" onClick={props.onCreated}>
+          Finish agent
         </button>
       </div>
     )
@@ -48,11 +51,10 @@ vi.mock("@/components/v2/V2FilesDirectory", () => ({
   }),
 }))
 
-vi.mock("@/lib/modal-accessibility", () => ({
-  activateModalFocusTrap: () => () => {},
-}))
-
-vi.mock("@/lib/interactive-overlay-root", () => ({
+vi.mock("@/lib/interactive-overlay-root", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/interactive-overlay-root")>(
+    "@/lib/interactive-overlay-root"
+  )),
   getInteractiveOverlayRoot: () => document.body,
 }))
 
@@ -63,6 +65,38 @@ const openCreateSheet = () => {
 describe("V2CreateControl", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  it("owns Escape dismissal through its real modal focus trap", async () => {
+    render(() => <V2CreateControl />)
+    openCreateSheet()
+    await fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it.each(["New chat", "New file", "Invite friend", "Connection"])(
+    "dismisses its enclosing drawer after choosing %s",
+    (label) => {
+      const onNavigate = vi.fn()
+      render(() => <V2CreateControl onNavigate={onNavigate} />)
+      openCreateSheet()
+      fireEvent.click(screen.getByText(label))
+      expect(onNavigate).toHaveBeenCalledOnce()
+    }
+  )
+
+  it("keeps the enclosing drawer until an agent is actually created", () => {
+    const onNavigate = vi.fn()
+    render(() => <V2CreateControl onNavigate={onNavigate} />)
+    openCreateSheet()
+    fireEvent.click(screen.getByText("New agent"))
+    expect(onNavigate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText("Close agent sheet"))
+    expect(onNavigate).not.toHaveBeenCalled()
+    openCreateSheet()
+    fireEvent.click(screen.getByText("New agent"))
+    fireEvent.click(screen.getByText("Finish agent"))
+    expect(onNavigate).toHaveBeenCalledOnce()
   })
 
   it("offers New agent directly under New chat", () => {

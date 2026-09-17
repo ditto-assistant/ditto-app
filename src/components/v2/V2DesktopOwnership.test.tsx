@@ -54,7 +54,7 @@ vi.mock("@/components/QuickSearch", () => ({
 }))
 
 vi.mock("@/components/v2/V2ChatContactsSidebar", () => ({
-  default: () => <section aria-label="Chats">Chat contacts</section>,
+  default: () => <section aria-label="Agents and chats">Chat contacts</section>,
 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
@@ -719,12 +719,12 @@ describe("V2 desktop content ownership", () => {
     await fireEvent.click(filterButton)
 
     const profileTrigger = screen.getByRole("button", {
-      name: "Open profile menu",
+      name: "Open app menu",
     })
     expect(profileTrigger).toHaveAttribute("aria-haspopup", "dialog")
     await fireEvent.click(profileTrigger)
 
-    const drawer = await screen.findByRole("dialog", { name: "Chats sidebar" })
+    const drawer = await screen.findByRole("dialog", { name: "App menu" })
     const drawerQueries = within(drawer)
     expect(
       drawerQueries.getByRole("region", { name: "Chats" })
@@ -732,7 +732,7 @@ describe("V2 desktop content ownership", () => {
     expect(
       drawerQueries.getByRole("button", { name: "Settings" })
     ).toBeInTheDocument()
-    expect(drawerQueries.queryByText("Workspace switcher")).toBeNull()
+    expect(drawerQueries.getByText("Workspace switcher")).toBeInTheDocument()
     expect(
       drawerQueries.queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
@@ -966,6 +966,8 @@ describe("V2 desktop content ownership", () => {
     render(() => <V2HomeSurface />)
 
     expect(screen.queryByText("Workspace switcher")).not.toBeInTheDocument()
-    expect(screen.getByRole("region", { name: "Chats" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("region", { name: "Agents and chats" })
+    ).toBeInTheDocument()
   })
 })

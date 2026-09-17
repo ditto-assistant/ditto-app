@@ -9,7 +9,11 @@
  *   SIMULATOR_URL=http://127.0.0.1:3001/ bun scripts/tests/simulator-stability-harness.ts
  */
 import { chromium, type Locator, type Page } from "playwright"
-import { agentChatScenarios } from "./simulator-agent-chats"
+import {
+  agentChatScenarios,
+  navigateMobilePrimary,
+  openMobileAppMenu,
+} from "./simulator-agent-chats"
 import {
   narrowChatCases,
   prepareNarrowChatLayout,
@@ -3275,7 +3279,7 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
     window.__dittoStabilityProbe!.resetMainContentRemovalCount()
   })
 
-  await page.locator(".v2-tab-bar button.is-detached-temporary").click()
+  await navigateMobilePrimary(page, "Temporary")
   await page.locator("[data-main-surface='temporary']").waitFor({
     state: "visible",
     timeout: 30_000,
@@ -3285,9 +3289,7 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
   }
 
   await textarea.fill("ux-leak-test")
-  await page
-    .locator(".v2-tab-bar button.v2-tab-button", { hasText: "Chats" })
-    .click()
+  await navigateMobilePrimary(page, "Chats")
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   const restoredChatDraft = await textarea.inputValue()
   if (restoredChatDraft !== "private chat draft") {
@@ -3311,7 +3313,7 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
     )
   }
 
-  await page.locator(".v2-tab-bar button.is-detached-temporary").click()
+  await navigateMobilePrimary(page, "Temporary")
   await page.locator("[data-main-surface='temporary']").waitFor({
     state: "visible",
     timeout: 30_000,
@@ -3357,7 +3359,7 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
 
 /**
  * The V2 counterpart to the legacy mobile-drawer scenario. V2 replaces the
- * hamburger + ThreadDrawer with a profile trigger and `.v2-mobile-sidebar`, but
+ * legacy ThreadDrawer with the mixed App menu and `.v2-mobile-sidebar`, but
  * the invariant is identical: opening the drawer and walking cold Settings tabs
  * must never remove `#main-content` (that remount is what loses scroll + focus
  * across every surface at once).
@@ -3403,17 +3405,15 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
     await page.waitForTimeout(700)
   }
 
-  // Navigate real primary destinations from the dock — the surface-navigation
+  // Navigate real primary destinations from the drawer — the surface-navigation
   // path that used to remount .main-layout under ?shell=v2.
-  await page
-    .locator(".v2-tab-bar button.v2-tab-button", { hasText: "Folders" })
-    .click()
+  await navigateMobilePrimary(page, "Folders")
   await page.locator("[data-main-surface='files']").waitFor({
     state: "visible",
     timeout: 30_000,
   })
   await page.waitForTimeout(700)
-  await page.locator(".v2-tab-bar button.is-detached-temporary").click()
+  await navigateMobilePrimary(page, "Temporary")
   await page.locator("[data-main-surface='temporary']").waitFor({
     state: "visible",
     timeout: 30_000,
@@ -3457,31 +3457,22 @@ const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
 ]
 
 async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
-  const profileTrigger = page.locator("button.v2-profile-menu-trigger")
-  await profileTrigger.waitFor({ state: "visible", timeout: 30_000 })
-  await profileTrigger.click()
-
-  const sidebar = page.locator(".v2-mobile-sidebar")
-  await sidebar.waitFor({ state: "visible", timeout: 30_000 })
-  const settingsEntry = sidebar.locator(
-    "button.v2-mobile-sidebar-settings-entry"
-  )
-  if (await settingsEntry.isVisible()) await settingsEntry.click()
-
-  const group = sidebar.locator(".v2-sidebar-settings-group", {
-    hasText: tab.section,
-  })
-  const trigger = group.locator("button.v2-sidebar-settings-group-trigger")
-  if ((await trigger.getAttribute("aria-expanded")) !== "true") {
-    await trigger.click()
-  }
-  await group
-    .locator("button.v2-sidebar-settings-link", { hasText: tab.label })
-    .click()
-  await page.locator(".v2-sidebar-overlay").waitFor({
+  await openMobileAppMenu(page)
+  const menu = page.getByRole("dialog", { name: "App menu", exact: true })
+  await menu.getByRole("button", { name: "Settings", exact: true }).click()
+  await menu.waitFor({
     state: "detached",
     timeout: 30_000,
   })
+  // App-level Settings opens the real surface; sections belong to that
+  // surface, never to a second Settings directory inside the app menu.
+  const sections = page.getByRole("combobox", {
+    name: "Settings section",
+    exact: true,
+  })
+  await sections.selectOption(tab.id)
+  if ((await sections.inputValue()) !== tab.id)
+    throw new Error("Settings section selection did not update " + tab.label)
   await page
     .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)
     .waitFor({ state: "visible", timeout: 30_000 })

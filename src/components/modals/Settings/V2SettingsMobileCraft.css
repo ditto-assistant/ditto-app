@@ -1,3 +1,34 @@
+.v2-settings-mobile-section {
+  display: grid;
+  flex: none;
+  min-width: 0;
+  gap: 6px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--v2-line);
+}
+
+.v2-settings-mobile-section label {
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+
+.v2-settings-mobile-section select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--v2-line);
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+  font: inherit;
+}
+
+.v2-settings-mobile-section select:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
 /* Craft-inspired mobile Settings rhythm -----------------------------------
    Settings is a directory of pushed screens, not a compressed desktop form.
    This layer gives every migrated and bridged Settings screen one calm mobile

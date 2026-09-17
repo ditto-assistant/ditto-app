@@ -12,6 +12,15 @@ const settings = readFileSync(
 )
 
 describe("Craft-inspired mobile Settings styles", () => {
+  it("keeps the section selector touch-sized and uses the shell desktop breakpoint", () => {
+    expect(styles).toMatch(
+      /\.v2-settings-mobile-section select \{[^}]*min-height: 44px;/
+    )
+    expect(settings).toContain("useMediaQuery(V2_DESKTOP_MEDIA_QUERY)")
+    expect(settings).toContain(
+      "props.showDesktopSidebar === false && !isDesktop()"
+    )
+  })
   it("loads one shared, mobile-only Settings layer", () => {
     expect(settings).toContain('import "./V2SettingsMobileCraft.css"')
     expect(styles).toMatch(/@media \(max-width: 559px\)/)

@@ -7,6 +7,7 @@ import {
   type JSX,
   on,
   Show,
+  Suspense,
   untrack,
 } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -17,6 +18,8 @@ import {
 import { useRecentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
 import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
+import MobileSettingsSections from "@/components/modals/Settings/MobileSettingsSections"
+import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import { useV2ShellNavigation } from "@/components/v2/V2ShellNavigationContext"
@@ -48,6 +51,7 @@ interface V2AccountSurfaceProps {
 
 export default function V2AccountSurface(props: V2AccountSurfaceProps) {
   const navigation = useV2ShellNavigation()
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
 
   return (
     <Show
@@ -59,13 +63,23 @@ export default function V2AccountSurface(props: V2AccountSurfaceProps) {
         />
       }
     >
-      <V2AccountLanding
-        onOpenSettingsNavigation={navigation.openSidebar}
-        navigateToAccountLogin={
-          props.navigateToAccountLogin ??
-          ((path) => window.location.assign(path))
-        }
-      />
+      <div class="v2-mobile-account-settings-owner">
+        <Show when={!isDesktop()}>
+          <MobileSettingsSections />
+        </Show>
+        <Suspense fallback={<SettingsSkeleton />}>
+          <V2AccountLanding
+            onOpenSettingsNavigation={() => {
+              if (isDesktop()) navigation.openSidebar()
+              else document.getElementById("settings-mobile-section")?.focus()
+            }}
+            navigateToAccountLogin={
+              props.navigateToAccountLogin ??
+              ((path) => window.location.assign(path))
+            }
+          />
+        </Suspense>
+      </div>
     </Show>
   )
 }

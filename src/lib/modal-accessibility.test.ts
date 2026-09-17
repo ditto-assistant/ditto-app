@@ -34,6 +34,35 @@ describe("modal-accessibility", () => {
     document.body.innerHTML = ""
   })
 
+  it("respects an Escape already handled by a child overlay", () => {
+    const modal = document.createElement("div")
+    modal.dataset.modalRoot = "true"
+    modal.tabIndex = -1
+    document.body.appendChild(modal)
+    const close = vi.fn()
+    const release = activateModalFocusTrap({
+      modalElement: modal,
+      onClose: close,
+    })
+    const consumed = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    consumed.preventDefault()
+    modal.dispatchEvent(consumed)
+    expect(close).not.toHaveBeenCalled()
+    modal.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      })
+    )
+    expect(close).toHaveBeenCalledOnce()
+    release()
+  })
+
   it("restores focus to the explicit return target after teardown", async () => {
     const appRoot = document.createElement("div")
     appRoot.id = "root"

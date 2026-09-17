@@ -2386,7 +2386,8 @@
 .v2-mobile-chat-directory {
   min-height: 0;
   flex: 1;
-  overflow-y: auto;
+  /* The contacts directory or selected detail panel owns the scroll viewport. */
+  overflow: hidden;
   border: 1px solid var(--v2-line);
   border-radius: 24px;
   padding: 8px;
@@ -11090,6 +11091,322 @@ button.v2-search-result {
   padding: 0;
 }
 
+.v2-mobile-app-menu {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+}
+
+/* The animated Ditto grid is decorative inside an opaque, themed drawer.
+   A canvas never becomes the text's primary contrast surface. */
+.v2-mobile-sidebar.is-app-menu {
+  isolation: isolate;
+}
+
+.v2-mobile-sidebar-wave {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0.12;
+}
+
+.v2-mobile-sidebar-wave-canvas {
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+
+.v2-mobile-sidebar-wave.is-ready .v2-mobile-sidebar-wave-canvas {
+  opacity: 1;
+}
+
+html.dark .v2-mobile-sidebar-wave {
+  opacity: 0.2;
+}
+
+.v2-mobile-app-menu__header,
+.v2-mobile-app-menu__footer {
+  background: color-mix(in srgb, var(--v2-canvas) 94%, transparent);
+}
+
+.v2-mobile-app-menu__body {
+  background: color-mix(in srgb, var(--v2-canvas) 65%, transparent);
+}
+
+.v2-mobile-account-settings-owner {
+  display: flex;
+  min-height: 0;
+  height: 100%;
+  flex-direction: column;
+}
+
+.v2-mobile-account-settings-owner > .v2-account-surface {
+  min-height: 0;
+  flex: 1;
+}
+
+@media (min-width: 1024px) {
+  .v2-mobile-account-settings-owner {
+    display: contents;
+  }
+}
+
+@media (max-width: 1023px) {
+  /* Keep the shifted page mounted/inert, without a second readable directory.
+     An active conversation or selected detail remains visible in the peek. */
+  .v2-product-shell.is-mobile-sidebar-open
+    .v2-shell-stage
+    .v2-mobile-chat-directory:has(.v2-chat-contacts__directory) {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-mobile-sidebar-wave {
+    display: none;
+  }
+}
+
+.v2-mobile-app-menu__header {
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr) 44px 44px;
+  align-items: center;
+  gap: 4px;
+  min-height: calc(64px + env(safe-area-inset-top));
+  padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
+  border-bottom: 1px solid var(--v2-line);
+}
+
+.v2-mobile-app-menu__title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.v2-mobile-app-menu__title h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.v2-mobile-app-menu__icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border: 0;
+  border-radius: var(--v2-radius-control);
+  background: transparent;
+  color: var(--v2-muted);
+}
+
+.v2-mobile-app-menu__body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 0;
+  overflow: hidden;
+}
+
+.v2-mobile-primary-navigation {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
+  padding: 4px 8px;
+}
+
+.v2-mobile-primary-navigation .v2-tab-button {
+  display: flex;
+  min-width: 0;
+  min-height: 48px;
+  height: auto;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--v2-muted);
+}
+
+.v2-mobile-primary-navigation .v2-tab-button strong {
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.v2-mobile-primary-navigation .v2-tab-button.is-selected {
+  background: var(--v2-selection);
+  color: var(--v2-ink);
+}
+
+.v2-mobile-primary-navigation .v2-tab-button:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-mobile-app-menu__chats {
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.v2-mobile-app-menu__spaces {
+  display: grid;
+  flex: none;
+  padding: 0 10px 4px;
+}
+
+.v2-mobile-app-menu__spaces h3 {
+  margin: 0;
+  padding-inline: 8px;
+  color: var(--v2-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.v2-mobile-app-menu__spaces .v2-workspace-context {
+  margin: 0;
+  padding: 0;
+}
+
+.v2-mobile-app-menu__spaces .v2-workspace-trigger {
+  min-height: 44px;
+  width: 100%;
+}
+
+.v2-mobile-app-menu__row {
+  display: grid;
+  width: 100%;
+  min-height: 48px;
+  flex: none;
+  grid-template-columns: 36px minmax(0, 1fr) 20px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border: 0;
+  border-radius: var(--v2-radius-control);
+  color: var(--v2-ink);
+  background: transparent;
+  text-align: left;
+  font-size: 14px;
+}
+
+.v2-mobile-app-menu__row > .v2-icon {
+  justify-self: center;
+}
+
+.v2-mobile-app-menu__avatar {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--v2-raised);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.v2-mobile-app-menu__identity {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.v2-mobile-app-menu__identity small {
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+
+.v2-mobile-app-menu__account-skeleton {
+  min-height: 68px;
+  padding: 8px;
+  color: var(--v2-muted);
+}
+
+.v2-mobile-app-menu__row:hover,
+.v2-mobile-app-menu__icon:hover {
+  background: var(--v2-control-hover);
+}
+
+.v2-mobile-app-menu__row:focus-visible,
+.v2-mobile-app-menu__icon:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-mobile-app-menu__footer {
+  flex: none;
+  padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--v2-line);
+}
+
+.v2-mobile-app-menu__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.v2-mobile-app-menu__actions .v2-mobile-app-menu__row {
+  min-height: 44px;
+  grid-template-columns: 20px minmax(0, 1fr);
+}
+
+.v2-product-shell .v2-mobile-command-region.is-composer-hidden {
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  .v2-shell-header:has(.v2-header-navigation) {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 4px;
+    padding-inline: 12px;
+  }
+
+  .v2-shell-header[data-mobile-thread-layout="connector"]:has(
+      .v2-header-navigation
+    ) {
+    grid-template-columns: auto minmax(0, 1fr) 44px auto;
+  }
+
+  .v2-header-navigation {
+    display: flex;
+    grid-column: 1;
+    grid-row: 1;
+    align-items: center;
+  }
+
+  .v2-header-navigation > button {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+}
+
+.v2-mobile-app-menu__footer .v2-create-control.is-labelled {
+  min-height: 44px;
+  flex-direction: row;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--v2-radius-control);
+}
+
+.v2-mobile-app-menu__footer .v2-create-control.is-labelled > .v2-icon {
+  width: 20px;
+  height: 20px;
+}
+
 .v2-mobile-utility-sidebar.is-detail {
   gap: 0;
 }
@@ -12455,15 +12772,6 @@ html.dark
 
   .v2-product-shell.is-mobile-sidebar-dragging .v2-shell-stage {
     transition: none;
-  }
-
-  /* Keep the directory's DOM, scroll and queries alive while the drawer is
-     open, but don't show the same directory twice. Conversation/detail peeks
-     remain visible; the existing stage dismiss target still owns gestures. */
-  .v2-product-shell.is-mobile-sidebar-open
-    .v2-shell-stage
-    .v2-mobile-chat-directory:has(.v2-chat-contacts__directory) {
-    visibility: hidden;
   }
 
   .v2-sidebar-overlay {
@@ -14244,9 +14552,8 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 }
 
-/* Monolithic mobile command region ---------------------------------------
-   The Figma shell has one outer bottom surface. The composer controls and
-   navigation pills are internal controls, not separately owned footer bands. */
+/* Mobile composer region -------------------------------------------------
+   Primary navigation lives in the drawer; only the composer owns this footer. */
 @media (max-width: 1023px) {
   .v2-product-shell .v2-mobile-command-region {
     position: relative;
@@ -14256,8 +14563,8 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     --v2-composer-plus-control: 44px;
     width: 100%;
     flex: 0 0 auto;
-    grid-template-rows: auto var(--v2-mobile-dock-height);
-    row-gap: 8px;
+    grid-template-rows: auto;
+    row-gap: 0;
     margin: 0;
     overflow: visible;
     border: 0;
