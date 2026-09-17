@@ -586,7 +586,7 @@ describe("V2Shell desktop sidebar", () => {
         const leadingActions = search.closest(".v2-header-leading-actions")
         expect(leadingActions).not.toBeNull()
         expect(leadingActions).toContainElement(
-          within(header).getByRole("button", { name: "Open profile menu" })
+          within(header).getByRole("button", { name: "Open app menu" })
         )
       }
       expect(screen.queryByTestId("quick-search-palette")).toBeNull()
@@ -708,12 +708,12 @@ describe("V2Shell desktop sidebar", () => {
         name: "Search everything",
       })
       const profile = within(header).getByRole("button", {
-        name: "Open profile menu",
+        name: "Open app menu",
       })
       profile.focus()
       await fireEvent.click(profile)
       const drawer = await screen.findByRole("dialog", {
-        name: "Chats sidebar",
+        name: "App menu",
       })
       await fireEvent.click(
         within(drawer).getByRole("button", { name: "Search everything" })
@@ -725,9 +725,7 @@ describe("V2Shell desktop sidebar", () => {
       expect(header.contains(palette)).toBe(true)
       expect(screen.getAllByTestId("quick-search-palette")).toHaveLength(1)
       await waitFor(() =>
-        expect(
-          screen.queryByRole("dialog", { name: "Chats sidebar" })
-        ).toBeNull()
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
       )
       const input = within(palette).getByRole("textbox")
       expect(input).toHaveFocus()
@@ -1449,10 +1447,9 @@ describe("V2Shell desktop sidebar", () => {
       name: "App menu",
     })
     const drawerQueries = within(drawer)
-    expect(screen.getByTestId("v2-mobile-sidebar-wave")).toHaveAttribute(
-      "aria-hidden",
-      "true"
-    )
+    expect(
+      within(drawer).getByTestId("v2-mobile-sidebar-wave")
+    ).toHaveAttribute("aria-hidden", "true")
     expect(drawerQueries.queryByRole("region", { name: "Spaces" })).toBeNull()
     expect(
       drawerQueries.queryByRole("region", { name: "Settings sections" })
