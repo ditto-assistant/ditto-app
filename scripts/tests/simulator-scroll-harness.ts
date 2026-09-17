@@ -7076,12 +7076,17 @@ async function main() {
                   fontMetrics.fontBoundingBoxAscent +
                   fontMetrics.fontBoundingBoxDescent,
                 textCenterOffset: textCenter - center,
-                bottomBorderVisible: document
-                  .elementsFromPoint(
-                    wrapperBox.left + wrapperBox.width / 2,
-                    wrapperBox.bottom - 0.5
-                  )
-                  .includes(wrapper),
+                // Chromium rounds half-pixel viewport-edge coordinates out
+                // of bounds (844 - .5 returned [] while 843 hit the border).
+                // Probe the last contained pixel and separately reject clipping.
+                bottomBorderVisible:
+                  wrapperBox.bottom <= window.innerHeight &&
+                  document
+                    .elementsFromPoint(
+                      wrapperBox.left + wrapperBox.width / 2,
+                      Math.ceil(wrapperBox.bottom) - 1
+                    )
+                    .includes(wrapper),
                 controlHeights: controls.map(
                   (control) => control.getBoundingClientRect().height
                 ),
