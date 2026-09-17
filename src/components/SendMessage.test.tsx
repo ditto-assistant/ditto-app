@@ -1970,6 +1970,48 @@ describe("SendMessage", () => {
       expect(dataReads).toBe(readsAfterOpen)
     })
 
+    it("does not subscribe the mention catalog to connection-status data resources", () => {
+      const [githubRevision, setGitHubRevision] = createSignal(0)
+      const [googleRevision, setGoogleRevision] = createSignal(0)
+      let githubDataReads = 0
+      let googleDataReads = 0
+      mockUseGitHubStatus.mockReturnValue({
+        get data() {
+          githubRevision()
+          githubDataReads += 1
+          return { connected: true }
+        },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+      mockUseGoogleStatus.mockReturnValue({
+        get data() {
+          googleRevision()
+          googleDataReads += 1
+          return { isConnected: true }
+        },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "Use @git" },
+      })
+
+      const githubReadsAfterOpen = githubDataReads
+      const googleReadsAfterOpen = googleDataReads
+      expect(githubReadsAfterOpen).toBeGreaterThan(0)
+      expect(googleReadsAfterOpen).toBeGreaterThan(0)
+
+      setGitHubRevision(1)
+      setGoogleRevision(1)
+      expect(githubDataReads).toBe(githubReadsAfterOpen)
+      expect(googleDataReads).toBe(googleReadsAfterOpen)
+    })
+
     it("clears the retained mention catalog after closing and changing threads", async () => {
       mockQueryClient.getQueryData.mockReturnValue({
         servers: [
