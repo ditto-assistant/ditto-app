@@ -180,7 +180,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
             <DropdownMenuTrigger
               ref={triggerRef}
               class="v2-workspace-trigger"
-              aria-label={`Space: ${activeLabel()}. Activate to switch memory.`}
+              aria-label={`Space: ${activeLabel()}. Activate to switch Spaces.`}
               title="Switch Space"
             >
               <span
@@ -252,7 +252,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
           ref={triggerRef}
           type="button"
           class="v2-workspace-trigger"
-          aria-label={`Space: ${activeLabel()}. Activate to switch memory.`}
+          aria-label={`Space: ${activeLabel()}. Activate to switch Spaces.`}
           aria-expanded={isDrawerOpen()}
           aria-controls="v2-header-memory-drawer"
           title="Switch Space"

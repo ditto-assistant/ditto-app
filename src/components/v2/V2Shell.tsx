@@ -1182,21 +1182,23 @@ function V2ShellHeader(props: {
           </>
         }
       >
-        <div class="v2-header-navigation v2-header-leading-actions">
-          <Show when={props.showSidebarTrigger && !showChatBack()}>
-            <V2ProfileMenu />
-          </Show>
-          <Show when={showChatBack()}>
-            <button
-              type="button"
-              class="v2-header-back"
-              aria-label="Back to chats"
-              onClick={(event) => props.onBackToChats(event.currentTarget)}
-            >
-              <V2Icon name="back" />
-              <span class="v2-header-back-label">Chats</span>
-            </button>
-          </Show>
+        <div class="v2-header-leading-actions">
+          <div class="v2-header-navigation">
+            <Show when={props.showSidebarTrigger && !showChatBack()}>
+              <V2ProfileMenu />
+            </Show>
+            <Show when={showChatBack()}>
+              <button
+                type="button"
+                class="v2-header-back"
+                aria-label="Back to chats"
+                onClick={(event) => props.onBackToChats(event.currentTarget)}
+              >
+                <V2Icon name="back" />
+                <span class="v2-header-back-label">Chats</span>
+              </button>
+            </Show>
+          </div>
           <button
             type="button"
             class="v2-icon-action v2-header-search-trigger"
