@@ -1042,7 +1042,7 @@ describe("V2Shell desktop sidebar", () => {
       ".v2-mobile-app-menu__footer"
     )!
     expect(within(footer).queryByRole("button", { name: "Create" })).toBeNull()
-    expect(within(footer).getAllByRole("button")).toHaveLength(2)
+    expect(within(footer).getAllByRole("button")).toHaveLength(5)
     expect(
       within(footer).getByRole("button", { name: "Account settings" })
     ).toBeVisible()

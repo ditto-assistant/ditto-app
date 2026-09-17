@@ -1379,14 +1379,14 @@ async function main() {
               const pagerBox = pager?.getBoundingClientRect()
 
               const homeBox = home.getBoundingClientRect()
-              // The directory fills the drawer down to its pinned navigation.
+              // The directory fills the drawer down to its compact footer.
               // No duplicate page directory or nested scroll owner is allowed.
               const directoryWrapper = document.querySelector(
                 "#v2-mobile-sidebar .v2-mobile-app-menu__chats"
               )!
               const directoryBox = directory.getBoundingClientRect()
               const availableBottom = document
-                .querySelector(".v2-mobile-app-menu__navigation")!
+                .querySelector(".v2-mobile-app-menu__footer")!
                 .getBoundingClientRect().top
               const finalRowBox = finalRow.getBoundingClientRect()
               return {
@@ -1460,7 +1460,7 @@ async function main() {
               )
             if (Math.abs(shellGap) > 1) {
               throw new Error(
-                `Chats directory stops ${shellGap.toFixed(1)}px above its pinned navigation`
+                `Chats directory stops ${shellGap.toFixed(1)}px above its footer`
               )
             }
             if (Math.abs(metrics.availableBottom - metrics.homeBottom) > 1) {
@@ -2116,7 +2116,7 @@ async function main() {
                 }
 
                 const availableBottom = document
-                  .querySelector(".v2-mobile-app-menu__navigation")!
+                  .querySelector(".v2-mobile-app-menu__footer")!
                   .getBoundingClientRect().top
                 const directoryBox = directoryElement.getBoundingClientRect()
                 const rowBox = lastRowElement.getBoundingClientRect()
@@ -4320,7 +4320,7 @@ async function main() {
             }
             const panelRect = panel.getBoundingClientRect()
             const availableBottom = document
-              .querySelector(".v2-mobile-app-menu__navigation")!
+              .querySelector(".v2-mobile-app-menu__footer")!
               .getBoundingClientRect().top
             return {
               mainIdentity: document.querySelector("#main-content") === main,

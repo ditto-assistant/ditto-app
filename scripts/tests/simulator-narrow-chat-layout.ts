@@ -111,14 +111,15 @@ async function assertPinnedDrawerNavigation(page: Page, menu: Locator) {
         '[aria-label="Account settings"]'
       )!
       const settings = footer.querySelector<HTMLElement>(
-        ".v2-mobile-app-menu__actions button"
+        '[aria-label="Settings"]'
       )!
       if (!pinned || !nav || !directory || !account || !settings)
         throw new Error("Pinned drawer navigation is incomplete")
       return {
         siblingOrder:
-          body.nextElementSibling === pinned &&
-          pinned.nextElementSibling === footer,
+          body.nextElementSibling === footer &&
+          account.nextElementSibling === pinned &&
+          footer.contains(pinned),
         primaryInBody: body.querySelectorAll(
           '[aria-label="Primary navigation"]'
         ).length,
@@ -157,18 +158,18 @@ async function assertPinnedDrawerNavigation(page: Page, menu: Locator) {
     before.siblingOrder &&
       before.primaryInBody === 0 &&
       before.outerScrollRange <= 1 &&
-      before.body.bottom <= before.pinned.top + 1 &&
-      before.directory.bottom <= before.pinned.top + 1 &&
-      before.pinned.bottom <= before.footer.top + 1 &&
-      before.pinned.bottom <= before.account.top + 1 &&
-      before.account.bottom <= before.settings.top + 1 &&
+      Math.abs(before.body.bottom - before.footer.top) <= 1 &&
+      Math.abs(before.directory.bottom - before.footer.top) <= 1 &&
+      before.account.bottom <= before.pinned.top + 1 &&
+      before.pinned.bottom <= before.footer.bottom + 1 &&
+      before.settings.top >= before.pinned.top - 1 &&
       before.footer.bottom <= before.viewport.height + 1,
-    "Primary navigation must be pinned between the non-scrolling body and account footer: " +
+    "All four destinations must share the bottom footer row below account, with the directory using all remaining space: " +
       JSON.stringify(before)
   )
   assert(
     JSON.stringify(before.controls.map((control) => control.label)) ===
-      JSON.stringify(["Folders", "Social", "Temporary"]) &&
+      JSON.stringify(["Folders", "Social", "Temporary", "Settings"]) &&
       before.controls.every(
         (control, index, controls) =>
           control.width >= 44 &&
@@ -199,7 +200,7 @@ async function assertPinnedDrawerNavigation(page: Page, menu: Locator) {
       after.directoryTop > 20 &&
       last.y >= after.directory.top - 1 &&
       last.y + last.height <= after.directory.bottom + 1 &&
-      last.y + last.height <= after.pinned.top + 1 &&
+      last.y + last.height <= after.footer.top + 1 &&
       Math.abs(after.pinned.top - before.pinned.top) <= 1 &&
       Math.abs(after.footer.top - before.footer.top) <= 1 &&
       after.controls.every((control) => control.reachable),
@@ -209,7 +210,7 @@ async function assertPinnedDrawerNavigation(page: Page, menu: Locator) {
   const buttons = primary.getByRole("button")
   await buttons.nth(0).focus()
   await waitForControlFocus(page, buttons.nth(0), "Pinned Folders")
-  for (const index of [1, 2]) {
+  for (const index of [1, 2, 3]) {
     await page.keyboard.press("Tab")
     await waitForControlFocus(
       page,
@@ -498,11 +499,14 @@ export async function runNarrowChatLayout(
       name: "Primary navigation",
       exact: true,
     })
-    for (const label of ["Folders", "Social", "Temporary"])
+    for (const label of ["Folders", "Social", "Temporary", "Settings"])
       await primary.getByRole("button", { name: label, exact: true }).waitFor()
     assert(
-      (await primary.getByRole("button").count()) === 3,
-      "Primary navigation must not retain a Chats tile"
+      (await primary.getByRole("button").count()) === 4 &&
+        (await primary
+          .getByRole("button", { name: "Chats", exact: true })
+          .count()) === 0,
+      "Primary navigation must contain four footer destinations without a Chats tile"
     )
     assert(
       (await page

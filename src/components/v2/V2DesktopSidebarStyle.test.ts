@@ -39,12 +39,10 @@ const responsiveSources = [
 ].map((path) => readFileSync(resolve(path), "utf8"))
 
 describe("V2 desktop sidebar style contract", () => {
-  it("pins compact three-column navigation above the single-column account footer", () => {
+  it("shares one compact four-column footer row with Settings", () => {
+    expect(styles).not.toContain(".v2-mobile-app-menu__actions")
     expect(styles).toMatch(
-      /\.v2-mobile-app-menu__actions \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\);/
-    )
-    expect(styles).toMatch(
-      /\.v2-mobile-primary-navigation \{[\s\S]*?grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/
+      /\.v2-mobile-primary-navigation \{[\s\S]*?grid-template-columns: repeat\(4, minmax\(0, 1fr\)\);/
     )
     expect(styles).not.toContain(
       ".v2-mobile-app-menu__footer .v2-create-control"
@@ -61,7 +59,7 @@ describe("V2 desktop sidebar style contract", () => {
       /\.v2-mobile-primary-navigation \.v2-tab-button \{[^}]*min-height: 44px;/
     )
     expect(styles).toMatch(
-      /\.v2-mobile-app-menu__header,\s*\.v2-mobile-app-menu__navigation,\s*\.v2-mobile-app-menu__footer \{[^}]*var\(--v2-canvas\)/
+      /\.v2-mobile-app-menu__header,\s*\.v2-mobile-app-menu__footer \{[^}]*var\(--v2-canvas\)/
     )
     expect(mobileMenuSource).not.toContain("V2WorkspaceStrip")
     expect(styles).not.toContain(".v2-mobile-app-menu__spaces")

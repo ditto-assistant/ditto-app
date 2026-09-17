@@ -72,30 +72,6 @@ export default function V2MobileAppMenu(props: {
           </Suspense>
         </section>
       </div>
-      <div class="v2-mobile-app-menu__navigation">
-        {/* Navigation hooks also read the active Space. Keep them under a
-            local boundary in this pinned row, independent of the directory. */}
-        <Suspense
-          fallback={
-            <div
-              class="v2-mobile-primary-navigation"
-              role="status"
-              aria-label={t(msg("Loading navigation…"))}
-            >
-              <For each={[0, 1, 2]}>
-                {() => (
-                  <span class="v2-tab-button animate-pulse" aria-hidden="true">
-                    <span class="h-5 w-5 rounded bg-current opacity-10" />
-                    <span class="h-2 w-10 rounded bg-current opacity-10" />
-                  </span>
-                )}
-              </For>
-            </div>
-          }
-        >
-          <V2MobileNavigation onNavigate={props.onClose} />
-        </Suspense>
-      </div>
       <div class="v2-mobile-app-menu__footer">
         <Suspense
           fallback={
@@ -106,38 +82,35 @@ export default function V2MobileAppMenu(props: {
         >
           <MobileAccountButton onClose={props.onClose} />
         </Suspense>
-        <div class="v2-mobile-app-menu__actions">
+        <div class="v2-mobile-app-menu__navigation">
+          {/* Navigation hooks read the active Space. Keep the shared footer
+              row locally bounded, independent of account and chat loading. */}
           <Suspense
             fallback={
-              <div class="v2-mobile-app-menu__row" role="status">
-                <T>Loading settings…</T>
+              <div
+                class="v2-mobile-primary-navigation"
+                role="status"
+                aria-label={t(msg("Loading navigation…"))}
+              >
+                <For each={[0, 1, 2, 3]}>
+                  {() => (
+                    <span
+                      class="v2-tab-button animate-pulse"
+                      aria-hidden="true"
+                    >
+                      <span class="h-5 w-5 rounded bg-current opacity-10" />
+                      <span class="h-2 w-10 rounded bg-current opacity-10" />
+                    </span>
+                  )}
+                </For>
               </div>
             }
           >
-            <MobileSettingsButton onClose={props.onClose} />
+            <V2MobileNavigation onNavigate={props.onClose} />
           </Suspense>
         </div>
       </div>
     </div>
-  )
-}
-
-function MobileSettingsButton(props: { onClose: () => void }) {
-  const surfaces = useSurfaceCoordinator()
-  return (
-    <button
-      type="button"
-      class="v2-mobile-app-menu__row"
-      onClick={() => {
-        props.onClose()
-        surfaces.openSettings()
-      }}
-    >
-      <V2Icon name="sliders" />
-      <span>
-        <T>Settings</T>
-      </span>
-    </button>
   )
 }
 

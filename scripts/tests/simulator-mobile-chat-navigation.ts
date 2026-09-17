@@ -47,10 +47,13 @@ async function assertSingleDirectory(page: Page) {
     exact: true,
   })
   assert(
-    (await primary.getByRole("button").count()) === 3,
-    "Primary navigation retained a Chats tile"
+    (await primary.getByRole("button").count()) === 4 &&
+      (await primary
+        .getByRole("button", { name: "Chats", exact: true })
+        .count()) === 0,
+    "Footer navigation must contain four destinations without a Chats tile"
   )
-  for (const name of ["Folders", "Social", "Temporary"])
+  for (const name of ["Folders", "Social", "Temporary", "Settings"])
     await primary.getByRole("button", { name, exact: true }).waitFor()
   assert(
     (await menu(page)

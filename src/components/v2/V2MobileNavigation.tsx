@@ -12,6 +12,7 @@ import {
 /** Mobile primary destinations live in the drawer, never below the composer. */
 export default function V2MobileNavigation(props: { onNavigate?: () => void }) {
   const t = useT()
+  const surfaces = useSurfaceCoordinator()
   return (
     <nav
       class="v2-mobile-primary-navigation"
@@ -27,6 +28,23 @@ export default function V2MobileNavigation(props: { onNavigate?: () => void }) {
           />
         )}
       </For>
+      <button
+        type="button"
+        class="v2-tab-button"
+        classList={{ "is-selected": mainSurface() === "settings" }}
+        aria-current={mainSurface() === "settings" ? "page" : undefined}
+        aria-label={t(msg("Settings"))}
+        title={t(msg("Settings"))}
+        onClick={() => {
+          props.onNavigate?.()
+          surfaces.openSettings()
+        }}
+      >
+        <V2Icon name="sliders" class="v2-navigation-icon" aria-hidden="true" />
+        <span>
+          <strong>{t(msg("Settings"))}</strong>
+        </span>
+      </button>
     </nav>
   )
 }
