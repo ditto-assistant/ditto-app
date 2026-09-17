@@ -1664,6 +1664,21 @@ describe("V2ChatContactsSidebar", () => {
     }
   )
 
+  it("does not borrow an account-global resource owner for a Space source", async () => {
+    mocks.kgID = () => "writing"
+    mocks.agents = []
+    mocks.sessionRows = () => [{ ...sessions[1], kgID: "writing" }]
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Telegram details" })
+    )
+    await fireEvent.click(screen.getByRole("tab", { name: "Files" }))
+    expect(screen.getByText("Files aren’t linked yet")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Open Shared brief" })
+    ).not.toBeInTheDocument()
+  })
+
   it("routes app settings and opens real scoped artifacts", async () => {
     render(() => <V2ChatContactsSidebar onNavigate={mocks.onNavigate} />)
     await fireEvent.click(

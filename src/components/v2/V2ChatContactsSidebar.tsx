@@ -263,6 +263,7 @@ export default function V2ChatContactsSidebar(props: {
           ? {
               ...contact,
               connections: projected.connections,
+              resourceAgentId: projected.resourceAgentId,
               linkedAgentIds: projected.linkedAgentIds,
               mainThreadId: projected.mainThreadId,
             }
