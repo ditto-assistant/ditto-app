@@ -4626,11 +4626,11 @@ async function main() {
                   ".v2-card-indicator-toggle"
                 )
                 const identity = header?.querySelector<HTMLElement>(
-                  ".v2-header-connector-identity"
+                  ".v2-header-contact-title"
                 )
-                const heading = identity?.querySelector<HTMLElement>("h1")
+                const heading = identity
                 const providerLabel = identity?.querySelector<HTMLElement>(
-                  ".v2-header-connector-provider"
+                  ".v2-header-contact-copy > span"
                 )
                 const innerHeader = document.querySelector<HTMLElement>(
                   ".v2-connector-chat-header"
@@ -4674,7 +4674,8 @@ async function main() {
                   const style = getComputedStyle(element)
                   const box = element.getBoundingClientRect()
                   return (
-                    element.textContent?.trim() === title &&
+                    (element.getAttribute("aria-label") ||
+                      element.textContent?.trim()) === title &&
                     style.display !== "none" &&
                     style.visibility !== "hidden" &&
                     box.width > 0 &&
@@ -4699,7 +4700,7 @@ async function main() {
                 )
                 return {
                   sameMain: document.querySelector("#main-content") === main,
-                  title: heading.textContent?.trim(),
+                  title: heading.getAttribute("aria-label"),
                   provider: providerLabel.textContent?.trim(),
                   visibleMatchingTitles,
                   innerHeaderDisplay: getComputedStyle(innerHeader).display,

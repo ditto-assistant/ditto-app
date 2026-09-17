@@ -14697,7 +14697,9 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-product-shell .v2-primary-compose-shell {
-    padding: 0 var(--v2-command-inset) var(--v2-command-inset);
+    /* The form owns the same horizontal inset as the header. Adding another
+       inset here narrows the composer when the sidebar leaves less room. */
+    padding: 0 0 var(--v2-command-inset);
   }
 
   .v2-desktop-sidebar {
