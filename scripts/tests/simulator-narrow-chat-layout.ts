@@ -1130,12 +1130,12 @@ export async function runNarrowChatLayout(
       .getByRole("button", { name: "Search everything", exact: true })
       .click()
     await menu.waitFor({ state: "detached" })
-    const search = page.getByRole("dialog", {
-      name: "Quick search",
+    const search = page.getByRole("search", {
+      name: "Search Ditto",
       exact: true,
     })
     const input = search.getByRole("textbox", {
-      name: "Search Ditto…",
+      name: "Search agents, settings, and features",
       exact: true,
     })
     await input.fill("Models")
