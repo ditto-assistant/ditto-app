@@ -532,8 +532,17 @@ async function closeOverlays(page) {
     '#v2-mobile-sidebar button[aria-label="Close sidebar"]',
     '#v2-mobile-sidebar button[aria-label="Close settings navigation"]',
   ]) {
-    const close = page.locator(selector)
-    if (await close.count()) await close.first().click()
+    const close = page.locator(selector).first()
+    if (await close.isVisible()) {
+      try {
+        await close.click({ timeout: 1500 })
+      } catch (error) {
+        // Create can already be dismissing its parent drawer. A detached
+        // close button means that cleanup succeeded; a visible one is a bug.
+        if (await close.isVisible()) throw error
+      }
+      await close.waitFor({ state: "hidden" })
+    }
   }
   await page.keyboard.press("Escape")
   await page.waitForTimeout(200)
@@ -553,6 +562,14 @@ async function auditTheme(viewport, theme) {
     { timeout: 45000 }
   )
   try {
+    // Vite initializes Pulse before the simulator preset. Keep its debug
+    // annotations out of product screenshots and contrast measurements.
+    await page.evaluate(() => {
+      const controller = window.__SOLID_PULSE__?.controller
+      if (controller)
+        for (const feature of Object.keys(controller.snapshotFeatures()))
+          controller.setFeature(feature, false)
+    })
     await closeOverlays(page)
     await page.emulateMedia({
       colorScheme:
@@ -731,12 +748,16 @@ async function auditTheme(viewport, theme) {
       await snapshot(page, viewport.id, theme, "create")
       await closeOverlays(page)
     }
-    await page.keyboard.press("Meta+k")
+    await closeOverlays(page)
+    await page
+      .locator(".v2-shell-header")
+      .getByRole("button", { name: "Search everything", exact: true })
+      .click()
     await page.waitForTimeout(200)
     await snapshot(page, viewport.id, theme, "quick-search")
     await page
       .getByRole("textbox", {
-        name: "Search agents, settings, features, and memories",
+        name: "Search agents, settings, and features",
         exact: true,
       })
       .fill("nonexistent-theme-audit-result")

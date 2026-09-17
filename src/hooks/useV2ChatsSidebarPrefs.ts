@@ -16,6 +16,7 @@ import {
   loadDeviceOverride,
   loadManualOrder,
   loadSyncedCache,
+  mergeVisibleManualOrder,
   moveManualId,
   persistDeviceOverride,
   persistManualOrder,
@@ -195,7 +196,13 @@ export function useV2ChatsSidebarPrefs(): V2ChatsSidebarPrefsController {
     moveInManualOrder: (list, ids, id, toIndex) => {
       const uid = user()?.uid
       const kgID = activeKgID()
-      const next = { ...manualOrders(), [list]: moveManualId(ids, id, toIndex) }
+      const next = {
+        ...manualOrders(),
+        [list]: mergeVisibleManualOrder(
+          manualOrders()[list] ?? [],
+          moveManualId(ids, id, toIndex)
+        ),
+      }
       setManualOrders(next)
       if (uid && kgID !== undefined) persistManualOrder(uid, kgID, next)
     },

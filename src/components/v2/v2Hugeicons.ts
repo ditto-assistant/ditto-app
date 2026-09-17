@@ -187,6 +187,7 @@ export type V2HugeiconSemanticName = Exclude<
   | "send"
   | "sidebar-create"
   | "subject"
+  | "temporary-chat"
   | "usage-settings"
   | "voice-settings"
   | "workflow"
