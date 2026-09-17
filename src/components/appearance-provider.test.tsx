@@ -190,7 +190,7 @@ describe("AppearanceProvider", () => {
     renderAppearanceProvider(makeUser({ theme: "dark" }))
 
     await waitFor(() => {
-      expect(mocks.syncNativeSystemBars).toHaveBeenCalledWith("dark", "#161618")
+      expect(mocks.syncNativeSystemBars).toHaveBeenCalledWith("dark", "#08090c")
     })
   })
 
@@ -205,7 +205,7 @@ describe("AppearanceProvider", () => {
       makeUser(
         {
           ...DEFAULT_APPEARANCE,
-          theme: "midnight",
+          theme: "tide-dark",
           fontFamily: "mono",
         },
         savedServerTime
@@ -213,12 +213,12 @@ describe("AppearanceProvider", () => {
     )
 
     provider.appearance().setAppearance({
-      theme: "midnight",
+      theme: "tide-dark",
       fontFamily: "mono",
     })
     provider.setUserData(makeUser({ theme: "light" }, oldServerTime))
 
-    expect(provider.appearance().appearance().theme).toBe("midnight")
+    expect(provider.appearance().appearance().theme).toBe("tide-dark")
     expect(
       JSON.parse(localStorage.getItem(APPEARANCE_META_STORAGE_KEY) || "{}")
         .pendingLocal
@@ -230,7 +230,7 @@ describe("AppearanceProvider", () => {
       expect(mocks.updateUserPreferences).toHaveBeenCalledTimes(1)
     })
     const patch = mocks.updateUserPreferences.mock.calls[0][0]
-    expect(patch.appearance.theme).toBe("midnight")
+    expect(patch.appearance.theme).toBe("tide-dark")
     expect(patch.appearance.fontFamily).toBe("system")
     expect(patch.appearance.userChat).toEqual(DEFAULT_APPEARANCE.userChat)
 

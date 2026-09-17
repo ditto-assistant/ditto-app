@@ -39,45 +39,45 @@ const STEP_STYLES: Record<
   { color: string; bg: string; border: string; label: string }
 > = {
   tool: {
-    color: "text-amber-400",
-    bg: "bg-amber-400/10",
-    border: "border-amber-400/20",
+    color: "text-[var(--v2-warning,var(--status-warning))]",
+    bg: "bg-[var(--v2-warning,var(--status-warning))]/10",
+    border: "border-[var(--v2-warning,var(--status-warning))]/20",
     label: msg("Tool"),
   },
   code: {
-    color: "text-cyan-400",
-    bg: "bg-cyan-400/10",
-    border: "border-cyan-400/20",
+    color: "text-foreground",
+    bg: "bg-muted",
+    border: "border-border",
     label: msg("Code"),
   },
   output: {
-    color: "text-green-400",
-    bg: "bg-green-400/10",
-    border: "border-green-400/20",
+    color: "text-[var(--v2-positive,var(--status-positive))]",
+    bg: "bg-[var(--v2-positive,var(--status-positive))]/10",
+    border: "border-[var(--v2-positive,var(--status-positive))]/20",
     label: msg("Output"),
   },
   status: {
-    color: "text-yellow-400",
-    bg: "bg-yellow-400/10",
-    border: "border-yellow-400/20",
+    color: "text-[var(--v2-warning,var(--status-warning))]",
+    bg: "bg-[var(--v2-warning,var(--status-warning))]/10",
+    border: "border-[var(--v2-warning,var(--status-warning))]/20",
     label: msg("Status"),
   },
   thinking: {
-    color: "text-violet-400",
-    bg: "bg-violet-400/10",
-    border: "border-violet-400/20",
+    color: "text-foreground",
+    bg: "bg-muted",
+    border: "border-border",
     label: msg("Thinking"),
   },
   iteration: {
-    color: "text-blue-400",
-    bg: "bg-blue-400/10",
-    border: "border-blue-400/20",
+    color: "text-foreground",
+    bg: "bg-muted",
+    border: "border-border",
     label: msg("Step"),
   },
   user: {
-    color: "text-primary",
-    bg: "bg-primary/10",
-    border: "border-primary/25",
+    color: "text-foreground",
+    bg: "bg-muted",
+    border: "border-border",
     label: msg("You"),
   },
 }
@@ -394,7 +394,7 @@ function EventCard(props: {
           <StepIcon kind={kind()} />
         </div>
         <Show when={!isLast()}>
-          <div class="w-px flex-1 bg-gradient-to-b from-white/[0.08] to-transparent mt-1 min-h-2" />
+          <div class="w-px flex-1 bg-linear-to-b from-border to-transparent mt-1 min-h-2" />
         </Show>
       </div>
       <div class="flex-1 min-w-0 pb-3">
@@ -404,21 +404,21 @@ function EventCard(props: {
           >
             {label()}
           </span>
-          <span class="text-[9px] text-white/20 tabular-nums">
+          <span class="text-[9px] text-muted-foreground tabular-nums">
             {formatTime(props.event.createdAt)}
           </span>
         </div>
         <div
-          class={`rounded-lg border ${style().border} bg-white/[0.02] overflow-hidden`}
+          class={`rounded-lg border ${style().border} bg-card overflow-hidden`}
         >
-          <pre class="px-3 py-2 text-[12px] text-white/70 leading-relaxed whitespace-pre-wrap break-words font-mono">
+          <pre class="px-3 py-2 text-[12px] text-foreground leading-relaxed whitespace-pre-wrap break-words font-mono">
             {displayText()}
           </pre>
           <Show when={isLong()}>
             <button
               type="button"
               onClick={() => setExpanded(!expanded())}
-              class={`w-full px-3 py-1.5 text-[10px] ${style().color} hover:bg-white/[0.03] transition-colors border-t ${style().border} flex items-center justify-center gap-1`}
+              class={`w-full px-3 py-1.5 text-[10px] ${style().color} hover:bg-muted transition-colors border-t ${style().border} flex items-center justify-center gap-1`}
             >
               <svg
                 aria-hidden="true"
@@ -568,7 +568,7 @@ function StartupProgress(props: StartupProgressProps) {
   const hint = createMemo(() => STARTUP_STEPS[reached()]?.hint)
 
   return (
-    <div class="relative w-full overflow-hidden rounded-xl border border-white/[0.06]">
+    <div class="relative w-full overflow-hidden rounded-xl border border-border">
       {/* Theme-driven aurora background */}
       <div class="aurora" aria-hidden="true">
         <div class="aurora-blob aurora-blob-1" />
@@ -578,16 +578,16 @@ function StartupProgress(props: StartupProgressProps) {
 
       <div class="relative z-10 flex flex-col gap-5 px-5 py-7">
         <div class="flex flex-col items-center gap-1.5 text-center">
-          <span class="text-[13px] font-medium text-foreground/90">
+          <span class="text-[13px] font-medium text-foreground">
             {t(headline())}…
           </span>
-          <span class="text-[10px] tabular-nums text-muted-foreground/60">
+          <span class="text-[10px] tabular-nums text-muted-foreground">
             <T>
               <Var>{Math.floor(elapsed())}</Var>s elapsed
             </T>
           </span>
           <Show when={hint()}>
-            <span class="mt-0.5 max-w-[18rem] text-[10px] leading-relaxed text-muted-foreground/50">
+            <span class="mt-0.5 max-w-[18rem] text-[10px] leading-relaxed text-muted-foreground">
               {t(hint() ?? "")}
             </span>
           </Show>
@@ -634,11 +634,9 @@ function StartupProgress(props: StartupProgressProps) {
                   </span>
                   <span
                     class={`text-[12px] ${
-                      state() === "todo"
-                        ? "text-muted-foreground/40"
-                        : state() === "active"
-                          ? "font-medium text-foreground/90"
-                          : "text-muted-foreground/70"
+                      state() === "active"
+                        ? "font-medium text-foreground"
+                        : "text-muted-foreground"
                     }`}
                   >
                     {t(step.label)}
@@ -771,15 +769,15 @@ export function AgentEventLog(props: AgentEventLogProps) {
   }
 
   return (
-    <div class="relative rounded-xl border border-border bg-[#0d1117]">
+    <div class="relative rounded-xl border border-border bg-card">
       <button
         type="button"
         onClick={() => setExpanded(!expanded())}
         aria-expanded={expanded()}
-        class="flex min-h-11 w-full items-center gap-2 border-b border-border px-4 py-2.5 text-left transition-colors hover:bg-white/[0.02]"
+        class="flex min-h-11 w-full items-center gap-2 border-b border-border px-4 py-2.5 text-left transition-colors hover:bg-muted"
       >
         <div
-          class={`h-2 w-2 rounded-full ${props.isRunning ? "bg-green-500 animate-pulse" : "bg-muted-foreground/40"}`}
+          class={`h-2 w-2 rounded-full ${props.isRunning ? "bg-[var(--v2-positive,var(--status-positive))] animate-pulse" : "bg-muted-foreground/40"}`}
         />
         <span class="text-[12px] font-medium text-muted-foreground">
           {props.executionKind === "docx" ? (
@@ -789,12 +787,12 @@ export function AgentEventLog(props: AgentEventLogProps) {
           )}
         </span>
         <Show when={props.isRunning}>
-          <span class="ml-auto text-[10px] text-green-400/70 font-medium animate-pulse">
+          <span class="ml-auto text-[10px] text-[var(--v2-positive,var(--status-positive))] font-medium">
             <T>LIVE</T>
           </span>
         </Show>
         <Show when={!props.isRunning && filteredEvents().length > 0}>
-          <span class="ml-auto text-[10px] text-muted-foreground/50">
+          <span class="ml-auto text-[10px] text-muted-foreground">
             <T>
               <Var>{filteredEvents().length}</Var> events
             </T>
@@ -837,7 +835,7 @@ export function AgentEventLog(props: AgentEventLogProps) {
                     when={props.jobCreatedAt}
                     fallback={
                       <div class="flex items-center gap-2">
-                        <div class="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse" />
+                        <div class="h-1.5 w-1.5 rounded-full bg-[var(--v2-positive,var(--status-positive))] animate-pulse" />
                         <span class="text-sm">
                           <T>Waiting for agent output...</T>
                         </span>
@@ -857,7 +855,7 @@ export function AgentEventLog(props: AgentEventLogProps) {
                         }
                       >
                         <div class="flex items-center gap-2">
-                          <div class="h-1.5 w-1.5 animate-pulse rounded-full bg-green-500" />
+                          <div class="h-1.5 w-1.5 animate-pulse rounded-full bg-[var(--v2-positive,var(--status-positive))]" />
                           <span class="text-sm">
                             <T>Preparing the document pipeline…</T>
                           </span>
@@ -887,7 +885,7 @@ export function AgentEventLog(props: AgentEventLogProps) {
         <button
           type="button"
           onClick={scrollToBottom}
-          class="absolute bottom-4 right-4 flex h-8 w-8 items-center justify-center rounded-full border border-border bg-[#161b22] text-muted-foreground shadow-lg transition-all hover:bg-[#1c2128] hover:text-foreground"
+          class="absolute bottom-4 right-4 flex h-8 w-8 items-center justify-center rounded-full border border-border bg-card text-muted-foreground shadow-lg transition-all hover:bg-muted hover:text-foreground"
         >
           <svg
             aria-hidden="true"

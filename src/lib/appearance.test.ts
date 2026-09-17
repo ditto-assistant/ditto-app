@@ -157,3 +157,85 @@ describe("manifest twin selection", () => {
     expect(swap).toBeGreaterThan(link)
   })
 })
+
+describe("brand-kit theme persistence", () => {
+  const themes: Theme[] = [
+    "carbon-light",
+    "carbon-dark",
+    "parchment-light",
+    "parchment-dark",
+    "signal-light",
+    "signal-dark",
+    "vermilion-light",
+    "vermilion-dark",
+    "tide-light",
+    "tide-dark",
+  ]
+
+  it.each(themes)("retains %s and applies its exact palette/mode", (theme) => {
+    expect(normalizeAppearance({ theme }).theme).toBe(theme)
+    const root = applyTheme(theme, !theme.endsWith("dark"))
+    const [palette, mode] = theme.split("-")
+    expect(root.getAttribute("data-ditto-theme")).toBe(palette)
+    expect(root.getAttribute("data-ditto-mode")).toBe(mode)
+    expect(root.style.colorScheme).toBe(mode)
+  })
+
+  it("uses Carbon as the fallback while system follows the device", () => {
+    const root = applyTheme("system", true)
+    expect(root.getAttribute("data-ditto-theme")).toBe("carbon")
+    expect(root.getAttribute("data-ditto-mode")).toBe("dark")
+  })
+
+  it("preserves distinct custom background/card aliases and clears them on palette switch", () => {
+    const root = document.createElement("html")
+    applyAppearance(
+      root,
+      {
+        ...DEFAULT_APPEARANCE,
+        theme: "custom",
+        customPalette: { "--background": "#102030", "--card": "#304050" },
+      },
+      false
+    )
+    expect(root.style.getPropertyValue("--appearance-custom-background")).toBe(
+      "#102030"
+    )
+    expect(root.style.getPropertyValue("--appearance-custom-card")).toBe(
+      "#304050"
+    )
+    applyAppearance(root, { ...DEFAULT_APPEARANCE, theme: "tide-dark" }, false)
+    expect(root.style.getPropertyValue("--appearance-custom-background")).toBe(
+      ""
+    )
+    expect(root.style.getPropertyValue("--appearance-custom-card")).toBe("")
+  })
+
+  it("previews saved custom colors without applying them to the selected theme", () => {
+    const root = document.createElement("html")
+    applyAppearance(
+      root,
+      {
+        ...DEFAULT_APPEARANCE,
+        theme: "tide-dark",
+        customPalette: { "--background": "#111111", "--primary": "#ffcc00" },
+      },
+      false
+    )
+    expect(
+      root.style.getPropertyValue("--appearance-preview-custom-background")
+    ).toBe("#111111")
+    expect(
+      root.style.getPropertyValue("--appearance-preview-custom-primary")
+    ).toBe("#ffcc00")
+    expect(root.style.getPropertyValue("--background")).toBe("")
+    expect(root.style.getPropertyValue("--primary")).toBe("")
+    applyAppearance(root, { ...DEFAULT_APPEARANCE, theme: "tide-dark" }, false)
+    expect(
+      root.style.getPropertyValue("--appearance-preview-custom-background")
+    ).toBe("")
+    expect(
+      root.style.getPropertyValue("--appearance-preview-custom-primary")
+    ).toBe("")
+  })
+})

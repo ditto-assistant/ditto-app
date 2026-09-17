@@ -236,13 +236,14 @@ describe("settingsNavItems", () => {
     expect(icon).not.toHaveAttribute("data-hugeicon-icon")
   })
 
-  it("uses the owned Ditto smile for the Spaces destination", () => {
+  it("uses the sculptural app mark for the Spaces destination", () => {
     const spacesItem = settingsNavItems().find((item) => item.id === "groups")
     const { container } = render(() => <>{spacesItem?.icon}</>)
 
     const smile = container.querySelector(
-      "svg.ditto-glyph.ditto-smiley.v2-settings-ditto-smile"
+      "svg.v2-app-mark.v2-settings-ditto-smile"
     )
+    expect(smile).toHaveAttribute("data-v2-app-mark", "sculptural-d")
     expect(smile).toHaveAttribute("width", "16")
     expect(smile).toHaveAttribute("height", "16")
     expect(smile).toHaveAttribute("aria-hidden", "true")

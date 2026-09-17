@@ -468,13 +468,14 @@ function CombinedListView(props: {
     <div class="flex flex-col gap-3 p-4">
       {/* New Task CTA — visible in every layout that mounts the list.
           This button starts a single-shot job or multi-agent workflow.
+          The explicit text size must win over V2's inherited button font.
           Hidden on read-only graphs (you can browse the owner's runs, not
           start new ones there). */}
       <Show when={isWritable()}>
         <button
           type="button"
           onClick={openNewAgent}
-          class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/20 max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
+          class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm! font-medium text-primary transition-colors hover:bg-primary/20"
         >
           <Plus class="h-4 w-4" />
           <T>New Task</T>

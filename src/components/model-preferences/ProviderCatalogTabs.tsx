@@ -55,7 +55,7 @@ export const ProviderCatalogTabs: Component<ProviderCatalogTabsProps> = (
             </span>
             <span>{catalog.label}</span>
             <Show when={catalog.count !== undefined}>
-              <span class="text-[11px] opacity-70">{catalog.count}</span>
+              <span class="text-[11px]">{catalog.count}</span>
             </Show>
             <Show when={catalog.id === props.defaultCatalog}>
               <span class="rounded-full border border-primary/25 bg-background/80 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-primary">

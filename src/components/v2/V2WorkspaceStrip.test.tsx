@@ -7,7 +7,9 @@ import V2WorkspaceStrip from "./V2WorkspaceStrip"
 const mocks = vi.hoisted(() => ({
   activeWorkspace: vi.fn(),
   error: vi.fn(),
+  isFetching: vi.fn(),
   isPending: vi.fn(),
+  refetch: vi.fn(),
   selectWorkspace: vi.fn(),
   sharedWorkspaces: vi.fn(),
   workspaces: vi.fn(),
@@ -91,7 +93,9 @@ describe("V2WorkspaceStrip", () => {
     const [active, setActive] = createSignal(personal)
     mocks.activeWorkspace.mockImplementation(active)
     mocks.error.mockReturnValue(null)
+    mocks.isFetching.mockReturnValue(false)
     mocks.isPending.mockReturnValue(false)
+    mocks.refetch.mockResolvedValue(undefined)
     mocks.sharedWorkspaces.mockReturnValue([company, nested, readOnly])
     mocks.workspaces.mockReturnValue([personal, company, nested, readOnly])
     mocks.selectWorkspace.mockImplementation(setActive)
@@ -103,7 +107,7 @@ describe("V2WorkspaceStrip", () => {
     document.body.innerHTML = ""
   })
 
-  it("names the active Space on the trigger with prod's vocabulary", () => {
+  it("names the active memory on the trigger with prod's vocabulary", () => {
     render(() => <V2WorkspaceStrip />)
 
     expect(
@@ -187,7 +191,7 @@ describe("V2WorkspaceStrip", () => {
     ).toHaveAttribute("data-v2-provided-icon", "memory-dropdown-brain-chip")
   })
 
-  it("still renders when Main Memory is the only graph", () => {
+  it("still renders when main memory is the only graph", () => {
     mocks.sharedWorkspaces.mockReturnValue([])
     mocks.workspaces.mockReturnValue([personal])
     render(() => <V2WorkspaceStrip />)
@@ -199,69 +203,126 @@ describe("V2WorkspaceStrip", () => {
     ).toBeVisible()
   })
 
-  it.each([false, true])(
-    "keeps a custom Main Space name distinct from Main Memory (company main=%s)",
-    (isCompanyMain) => {
-      const custom = graph({
-        alias: "custom-space",
-        kgID: "app_custom_owner",
-        isMain: false,
-        isCompanyMain,
-        mode: isCompanyMain ? "company" : "personal",
-        companyID: isCompanyMain ? "company-1" : undefined,
-        companyName: isCompanyMain ? "Acme" : undefined,
-        name: "Main Space",
-      })
-      mocks.activeWorkspace.mockReturnValue(custom)
-      mocks.workspaces.mockReturnValue([personal, custom])
-      mocks.sharedWorkspaces.mockReturnValue([custom])
-      render(() => <V2WorkspaceStrip />)
-
-      expect(
-        screen.getByRole("button", { name: /^Space: Main Space/ })
-      ).toBeVisible()
-      openMenu()
-      const menu = within(screen.getByRole("menu"))
-      expect(menu.getByText("Main Memory")).toBeVisible()
-      expect(menu.getByText("Main Space")).toBeVisible()
-    }
-  )
-
-  it("uses Main Memory as the settled default label without an active row", () => {
+  it("opens the dropdown with loading feedback while the directory loads", () => {
+    mocks.isPending.mockReturnValue(true)
     mocks.activeWorkspace.mockReturnValue(undefined)
     mocks.workspaces.mockReturnValue([])
     render(() => <V2WorkspaceStrip />)
 
     expect(
-      screen.getByRole("button", { name: /^Space: Main Memory/ })
+      screen.getByRole("button", { name: /^Space: Loading memory/ })
     ).toBeVisible()
+    openMenu()
+    expect(
+      within(screen.getByRole("menu")).getByRole("status")
+    ).toHaveTextContent("Loading memories")
   })
 
-  it("shows a skeleton instead of a wrong name while the directory loads", () => {
-    mocks.isPending.mockReturnValue(true)
+  it("keeps the open header and trigger mounted as pending memories arrive", () => {
+    const [pending, setPending] = createSignal(true)
+    const [rows, setRows] = createSignal<AccessibleKnowledgeGraph[]>([])
+    mocks.isPending.mockImplementation(pending)
     mocks.activeWorkspace.mockReturnValue(undefined)
-    mocks.workspaces.mockReturnValue([])
-    const { container } = render(() => <V2WorkspaceStrip />)
-
-    expect(container.querySelector(".v2-workspace-skeleton")).toBeTruthy()
-    expect(screen.queryByRole("button", { name: /^Space:/ })).toBeNull()
-  })
-
-  it("keeps the pending header selector within the compact header row", () => {
-    mocks.isPending.mockReturnValue(true)
-    mocks.activeWorkspace.mockReturnValue(undefined)
-    mocks.workspaces.mockReturnValue([])
-    const { container } = render(() => (
-      <V2WorkspaceStrip compact presentation="header-drawer" />
+    mocks.workspaces.mockImplementation(rows)
+    const [open, setOpen] = createSignal(false)
+    render(() => (
+      <V2WorkspaceStrip
+        compact
+        presentation="header-drawer"
+        drawerOpen={open()}
+        onDrawerOpenChange={setOpen}
+      />
     ))
 
+    const trigger = screen.getByRole("button", { name: /^Space:/ })
+    fireEvent.click(trigger)
+    const drawer = screen.getByRole("menu", { name: "Choose Space" })
+    expect(within(drawer).getByRole("status")).toHaveTextContent(
+      "Loading memories"
+    )
+    setRows([personal, company])
+    setPending(false)
+    expect(screen.getByRole("button", { name: /^Space:/ })).toBe(trigger)
+    expect(screen.getByRole("menu", { name: "Choose Space" })).toBe(drawer)
     expect(
-      container.querySelector(".v2-header-workspace-skeleton")
-    ).toBeTruthy()
-    expect(container.querySelector(".v2-workspace-skeleton")).toBeNull()
+      within(drawer).getByRole("menuitemradio", { name: /Acme Ops/ })
+    ).toBeVisible()
+    expect(within(drawer).queryByRole("status")).toBeNull()
   })
 
-  it("keeps the shared Space dropdown available in the compact rail", () => {
+  it("shows failed memories with a working retry and no invented choices", () => {
+    const [fetching, setFetching] = createSignal(false)
+    mocks.isFetching.mockImplementation(fetching)
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.workspaces.mockReturnValue([])
+    mocks.error.mockReturnValue(new Error("request failed"))
+    mocks.refetch.mockImplementation(() => setFetching(true))
+    render(() => <V2WorkspaceStrip presentation="header-drawer" drawerOpen />)
+    const drawer = within(screen.getByRole("menu", { name: "Choose Space" }))
+    expect(drawer.getByRole("status")).toHaveTextContent(
+      "Couldn’t load memories"
+    )
+    expect(drawer.queryAllByRole("menuitemradio")).toHaveLength(0)
+    fireEvent.click(drawer.getByRole("menuitem", { name: "Retry" }))
+    expect(mocks.refetch).toHaveBeenCalledTimes(1)
+    expect(drawer.getByRole("menuitem", { name: "Retrying…" })).toBeDisabled()
+  })
+
+  it("distinguishes a successful empty response from loading", () => {
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.workspaces.mockReturnValue([])
+    render(() => <V2WorkspaceStrip presentation="header-drawer" drawerOpen />)
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "No memories available"
+    )
+    expect(screen.queryByRole("menuitem", { name: "Retry" })).toBeNull()
+  })
+
+  it("retains available choices during a failed background refresh", () => {
+    mocks.error.mockReturnValue(new Error("refresh failed"))
+    mocks.isFetching.mockReturnValue(true)
+    render(() => <V2WorkspaceStrip presentation="header-drawer" drawerOpen />)
+    const drawer = within(screen.getByRole("menu", { name: "Choose Space" }))
+    expect(
+      drawer.getByRole("menuitemradio", { name: /Acme Ops/ })
+    ).toBeVisible()
+    expect(drawer.queryByRole("status")).toBeNull()
+  })
+
+  it("keeps a focused memory row mounted when fresh directory objects arrive", () => {
+    const [rows, setRows] = createSignal([personal, company])
+    mocks.workspaces.mockImplementation(rows)
+    render(() => <V2WorkspaceStrip presentation="header-drawer" drawerOpen />)
+    const row = screen.getByRole("menuitemradio", { name: /Acme Ops/ })
+    row.focus()
+    setRows([{ ...personal }, { ...company, name: "Acme Research" }])
+    expect(screen.getByRole("menuitemradio", { name: /Acme Research/ })).toBe(
+      row
+    )
+    expect(row).toHaveFocus()
+    fireEvent.click(row)
+    expect(mocks.selectWorkspace).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Acme Research" })
+    )
+  })
+
+  it("returns focus to the stable trigger before Retry replaces its button", () => {
+    const [pending, setPending] = createSignal(false)
+    mocks.workspaces.mockReturnValue([])
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.isPending.mockImplementation(pending)
+    mocks.error.mockReturnValue(new Error("request failed"))
+    mocks.refetch.mockImplementation(() => setPending(true))
+    render(() => <V2WorkspaceStrip presentation="header-drawer" drawerOpen />)
+    const trigger = screen.getByRole("button", { name: /^Space:/ })
+    const retry = screen.getByRole("menuitem", { name: "Retry" })
+    retry.focus()
+    fireEvent.click(retry)
+    expect(screen.queryByRole("menuitem", { name: "Retry" })).toBeNull()
+    expect(trigger).toHaveFocus()
+  })
+
+  it("keeps the shared memory dropdown available in the compact rail", () => {
     const { container } = render(() => <V2WorkspaceStrip compact />)
 
     expect(
@@ -277,7 +338,7 @@ describe("V2WorkspaceStrip", () => {
     ).toHaveAttribute("data-v2-provided-icon", "memory-dropdown-brain")
   })
 
-  it("keeps the full Space name on an icon-only header trigger", () => {
+  it("keeps the full memory name on an icon-only header trigger", () => {
     const { container } = render(() => (
       <V2WorkspaceStrip compact iconOnly presentation="header-drawer" />
     ))

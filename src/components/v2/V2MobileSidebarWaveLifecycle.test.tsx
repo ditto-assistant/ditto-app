@@ -9,16 +9,27 @@ afterEach(() => {
 })
 
 describe("mobile sidebar wave lifecycle", () => {
-  it("does not mount or animate for reduced motion", () => {
-    vi.stubGlobal("matchMedia", () => ({ matches: true }))
+  it("keeps a static poster without animating for reduced motion", () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
     const requestFrame = vi.spyOn(window, "requestAnimationFrame")
     render(() => <V2MobileSidebarWave />)
-    expect(screen.queryByTestId("v2-mobile-sidebar-wave")).toBeNull()
+    expect(screen.getByTestId("v2-mobile-sidebar-wave")).toHaveAttribute(
+      "aria-hidden",
+      "true"
+    )
     expect(requestFrame).not.toHaveBeenCalled()
   })
 
   it("pauses offscreen or hidden and releases observers and frames on close", async () => {
-    vi.stubGlobal("matchMedia", () => ({ matches: false }))
+    vi.stubGlobal("matchMedia", () => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
     const requestFrame = vi
       .spyOn(window, "requestAnimationFrame")
       .mockReturnValue(17)

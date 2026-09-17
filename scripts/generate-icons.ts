@@ -1,4 +1,9 @@
-import { createCanvas, type Image, loadImage } from "@napi-rs/canvas"
+import {
+  createCanvas,
+  GlobalFonts,
+  type Image,
+  loadImage,
+} from "@napi-rs/canvas"
 import { existsSync, mkdirSync, readFileSync } from "fs"
 import { dirname } from "path"
 import {
@@ -24,28 +29,23 @@ const iosSplashDir = "ios/App/App/Assets.xcassets/Splash.imageset"
 const dittoGlyphSource = `${brandDir}/ditto-glyph.svg`
 const dittoGlyphStatic = `${brandDir}/ditto-glyph-static.svg`
 const userAvatarSource = `${brandDir}/user-avatar.svg`
-const liveModeFaceSource = "src/assets/paperditto-live.svg"
+const kitDir = "public/assets/brand-kit"
+const appIconSource = `${kitDir}/svg/ditto-app-icon-dark.svg`
+const symbolSource = `${kitDir}/svg/ditto-symbol-ink.svg`
+const wordmarkSource = `${kitDir}/svg/DITTO.svg`
+const themeTokens = JSON.parse(
+  readFileSync(`${kitDir}/themes-hex.json`, "utf8")
+)
+const lightField: string = themeTokens.carbon.light["--ditto-canvas"].hex
+const darkField: string = themeTokens.carbon.dark["--ditto-canvas"].hex
+const lightInk: string = themeTokens.carbon.light["--ditto-ink"].hex
+const darkInk: string = themeTokens.carbon.dark["--ditto-ink"].hex
 
-// Field colours. These are the two `theme-color` values index.html paints
-// before hydration, so an icon or splash sitting on them is continuous with
-// the first frame of the app instead of a light square on a dark screen.
-const lightField = "#f7f7f8"
-const darkField = "#161618"
-
-// How much of a canvas the MARK ITSELF occupies, measured on its real
-// bounding box (see markBox below), not on the glyph's 96x96 viewBox — the
-// artwork is inset and off-centre inside that viewBox, so scaling the viewBox
-// leaves the mark visually high and to the right.
-//
-//  - `any` icons keep a margin so a launcher's own rounding never bites the
-//    outline. They used to be drawn full-bleed and the top folds were clipped.
-//  - Installed app icons use their own one-cell wave-grid composition below.
-//    Its face scale is reduced for Apple/maskable crops at each call site.
-//  - Favicons are 16px of screen. Padding there is spent on nothing, so they
-//    run nearly full-bleed.
-const anyScale = 0.82
-const faviconScale = 0.94
+// Keep the assistant's avatar separate from application identity. The kit D
+// composition is the only source for launcher icons, favicons and splashes.
+const avatarScale = 0.94
 const splashScale = 0.24
+const skipIndex = process.argv.includes("--skip-index")
 
 const iconsOnly = process.argv.includes("--icons-only")
 
@@ -59,7 +59,13 @@ for (const directory of [
   mkdirSync(directory, { recursive: true })
 }
 
-for (const source of [dittoGlyphSource, userAvatarSource, liveModeFaceSource]) {
+for (const source of [
+  dittoGlyphSource,
+  userAvatarSource,
+  appIconSource,
+  symbolSource,
+  wordmarkSource,
+]) {
   if (!existsSync(source)) {
     console.error(`Error: canonical V2 asset missing: ${source}`)
     process.exit(1)
@@ -102,52 +108,6 @@ const staticDittoGlyph = readFileSync(dittoGlyphSource, "utf8")
     '<path class="pd-smile pd-ink" style="fill:none;stroke:#111111;stroke-dasharray:none;stroke-dashoffset:0;animation:none"'
   )
 
-// The installed-app mark uses the expressive Live Mode face rather than the
-// simpler resting glyph. Freeze its reduced-motion state before rasterizing so
-// native asset pipelines never capture an entrance frame with missing brows,
-// eyes, or paper.
-const staticLiveModeFace = readFileSync(liveModeFaceSource, "utf8")
-  .replace(
-    '<path class="pd-body"',
-    '<path class="pd-body" style="fill:#f6f4ee;opacity:1;animation:none"'
-  )
-  .replace(
-    '<path class="pd-outline pd-ink"',
-    '<path class="pd-outline pd-ink" style="fill:none;stroke:#111111;stroke-dasharray:none;stroke-dashoffset:0;animation:none"'
-  )
-  .replaceAll(
-    '<path class="pd-brow',
-    '<path style="fill:none;stroke:#111111;stroke-dasharray:none;stroke-dashoffset:0;animation:none" class="pd-brow'
-  )
-  .replaceAll(
-    '<g class="pd-lid',
-    '<g style="clip-path:none;animation:none" class="pd-lid'
-  )
-  .replaceAll(
-    '<g class="pd-eyeset',
-    '<g style="opacity:1;transform:none;animation:none" class="pd-eyeset'
-  )
-  .replaceAll(
-    '<circle class="pd-eye"',
-    '<circle class="pd-eye" style="fill:#111111;opacity:1;animation:none"'
-  )
-  .replaceAll(
-    '<circle class="pd-glint"',
-    '<circle class="pd-glint" style="fill:#ffffff;transform:none;animation:none"'
-  )
-  .replace(
-    '<g class="pd-mouth-wide">',
-    '<g class="pd-mouth-wide" style="opacity:1;transform:none;animation:none">'
-  )
-  .replace(
-    '<path class="pd-mouth-o"',
-    '<path class="pd-mouth-o" style="opacity:0;animation:none"'
-  )
-  .replace(
-    '<path class="pd-mouth pd-ink"',
-    '<path class="pd-mouth pd-ink" style="fill:none;stroke:#111111;stroke-dasharray:none;stroke-dashoffset:0;animation:none"'
-  )
-
 // An SVG with no width/height rasterizes at its viewBox size — 96x96 — and
 // every icon was then a bitmap UPSCALE of that 96px tile: the 1024 maskable
 // was a 10.7x blow-up. Pin the intrinsic size to the exact pixel size the
@@ -170,23 +130,29 @@ const glyphAt = (px: number): Promise<Image> => {
   return pending
 }
 
-const liveFaceCache = new Map<number, Promise<Image>>()
-const liveFaceAt = (px: number): Promise<Image> => {
-  const size = Math.max(1, Math.round(px))
-  let pending = liveFaceCache.get(size)
-  if (!pending) {
-    pending = loadImage(
-      Buffer.from(
-        staticLiveModeFace.replace(
-          "<svg ",
-          `<svg width="${size}" height="${size}" `
-        )
+// Explicit output dimensions make each PNG a fresh vector rasterization.
+const svgAt = (svg: string, width: number, height = width): Promise<Image> =>
+  loadImage(
+    Buffer.from(
+      svg.replace(/<svg\b[^>]*>/, (tag) =>
+        tag
+          .replace(/\s(?:width|height)="[^"]*"/g, "")
+          .replace("<svg", `<svg width="${width}" height="${height}"`)
       )
     )
-    liveFaceCache.set(size, pending)
-  }
-  return pending
-}
+  )
+const appIconSvg = readFileSync(appIconSource, "utf8")
+const symbolSvg = readFileSync(symbolSource, "utf8")
+const iconBackground = appIconSvg.match(/<rect[^>]*fill="([^"]+)"/)?.[1]
+const iconInk = appIconSvg.match(/<path[^>]*fill="([^"]+)"/)?.[1]
+if (!iconBackground || !iconInk)
+  throw new Error("The kit app icon must have a solid background and mark.")
+const symbolViewBox = symbolSvg
+  .match(/viewBox="([^"]+)"/)?.[1]
+  .split(/\s+/)
+  .map(Number)
+if (!symbolViewBox) throw new Error("The kit symbol must have a viewBox.")
+const symbolAspect = symbolViewBox[2] / symbolViewBox[3]
 
 const userAvatar = await loadImage(userAvatarSource)
 
@@ -245,7 +211,7 @@ const writePng = async (
  * side measures `box` pixels. The glyph is rasterized at the size it is drawn,
  * never resampled.
  */
-const drawMark = async (
+const drawAvatar = async (
   context: Context,
   box: number,
   cx: number,
@@ -262,76 +228,32 @@ const drawMark = async (
   )
 }
 
-const roundedSquare = (
+const drawSymbol = async (
   context: Context,
-  x: number,
-  y: number,
-  size: number,
-  radius: number
-): void => {
-  context.beginPath()
-  context.moveTo(x + radius, y)
-  context.lineTo(x + size - radius, y)
-  context.quadraticCurveTo(x + size, y, x + size, y + radius)
-  context.lineTo(x + size, y + size - radius)
-  context.quadraticCurveTo(x + size, y + size, x + size - radius, y + size)
-  context.lineTo(x + radius, y + size)
-  context.quadraticCurveTo(x, y + size, x, y + size - radius)
-  context.lineTo(x, y + radius)
-  context.quadraticCurveTo(x, y, x + radius, y)
-  context.closePath()
+  height: number,
+  cx: number,
+  cy: number,
+  ink = lightInk
+): Promise<void> => {
+  const width = height * symbolAspect
+  // Recolour only the mark, never the white/black mask that cuts its counter.
+  const svg = symbolSvg.replace(/(<path\b[^>]*\bfill=")[^"]+/, `$1${ink}`)
+  context.drawImage(
+    await svgAt(svg, Math.ceil(width), Math.ceil(height)),
+    cx - width / 2,
+    cy - height / 2,
+    width,
+    height
+  )
 }
 
-/** Draw one enlarged, raised cell from the wave-grid material. */
-const drawWaveGridTile = (
-  context: Context,
-  size: number,
-  scale = 0.9
-): void => {
-  const tileSize = size * scale
-  const origin = (size - tileSize) / 2
-  const radius = tileSize * 0.16
-  const gradient = context.createLinearGradient(
-    origin,
-    origin,
-    origin + tileSize,
-    origin + tileSize
-  )
-  gradient.addColorStop(0, "#555557")
-  gradient.addColorStop(0.56, "#313133")
-  gradient.addColorStop(1, "#1c1c1f")
-
-  context.save()
-  context.shadowColor = "rgba(0, 0, 0, 0.48)"
-  context.shadowBlur = size * 0.05
-  context.shadowOffsetY = size * 0.025
-  roundedSquare(context, origin, origin, tileSize, radius)
-  context.fillStyle = gradient
-  context.fill()
-  context.restore()
-
-  roundedSquare(context, origin, origin, tileSize, radius)
-  context.strokeStyle = "rgba(255, 255, 255, 0.2)"
-  context.lineWidth = Math.max(1, size * 0.006)
-  context.stroke()
-
-  roundedSquare(
-    context,
-    origin + tileSize * 0.045,
-    origin + tileSize * 0.045,
-    tileSize * 0.91,
-    radius * 0.72
-  )
-  context.strokeStyle = "rgba(255, 255, 255, 0.08)"
-  context.lineWidth = Math.max(1, size * 0.004)
-  context.stroke()
+const drawAppIcon = async (context: Context, size: number): Promise<void> => {
+  context.drawImage(await svgAt(appIconSvg, size), 0, 0, size, size)
 }
 
 const appIcon = (
   size: number,
   output: string,
-  faceScale = 0.64,
-  tileScale = 0.9,
   circular = false
 ): Promise<void> =>
   writePng(size, size, output, async (context) => {
@@ -340,58 +262,32 @@ const appIcon = (
       context.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2)
       context.clip()
     }
-    context.fillStyle = darkField
-    context.fillRect(0, 0, size, size)
-    drawWaveGridTile(context, size, tileScale)
-    const faceSize = size * faceScale
-    const face = await liveFaceAt(faceSize)
-    context.drawImage(
-      face,
-      (size - faceSize) / 2,
-      (size - faceSize) / 2,
-      faceSize,
-      faceSize
-    )
+    await drawAppIcon(context, size)
   })
 
-const transparentIcon = (
-  size: number,
-  output: string,
-  scale = faviconScale
-): Promise<void> =>
+const adaptiveForeground = (size: number, output: string): Promise<void> =>
   writePng(size, size, output, (context) =>
-    drawMark(context, size * scale, size / 2, size / 2)
+    // Android crops a 108dp layer to 72dp; the mark stays in its 66dp safe zone.
+    drawSymbol(context, size * 0.4, size / 2, size / 2, iconInk)
   )
 
-/**
- * Installed PWA icon: the expressive V2 face on transparency, without the
- * appIcon wave-grid tile. Android will still apply its launcher treatment to
- * an `any` icon, but it no longer receives a second rounded-square backdrop
- * baked into Ditto's artwork.
- */
-const transparentPwaAvatar = (size: number, output: string): Promise<void> =>
-  writePng(size, size, output, async (context) => {
-    const faceSize = size * 0.9
-    const face = await liveFaceAt(faceSize)
-    context.drawImage(
-      face,
-      (size - faceSize) / 2,
-      (size - faceSize) / 2,
-      faceSize,
-      faceSize
-    )
-  })
+const transparentSymbol = (size: number, output: string): Promise<void> =>
+  writePng(size, size, output, (context) =>
+    drawSymbol(context, size * 0.9, size / 2, size / 2)
+  )
 
-const fieldIcon = (
-  size: number,
-  output: string,
-  scale = anyScale,
-  field = lightField
-): Promise<void> =>
+const avatarIcon = (size: number, output: string): Promise<void> =>
+  writePng(size, size, output, (context) =>
+    drawAvatar(context, size * avatarScale, size / 2, size / 2)
+  )
+
+// These are content placeholders, not application branding. Preserve their
+// existing assistant illustration and field while regenerating app identity.
+const fieldIcon = (size: number, output: string): Promise<void> =>
   writePng(size, size, output, async (context) => {
-    context.fillStyle = field
+    context.fillStyle = "#f7f7f8"
     context.fillRect(0, 0, size, size)
-    await drawMark(context, size * scale, size / 2, size / 2)
+    await drawAvatar(context, size * 0.62, size / 2, size / 2)
   })
 
 const userIcon = (size: number, output: string): Promise<void> =>
@@ -408,11 +304,12 @@ const splashScreen = (
   writePng(width, height, output, async (context) => {
     context.fillStyle = field
     context.fillRect(0, 0, width, height)
-    await drawMark(
+    await drawSymbol(
       context,
       Math.min(width, height) * splashScale,
       width / 2,
-      height / 2
+      height / 2,
+      field === darkField ? darkInk : lightInk
     )
   })
 
@@ -425,7 +322,7 @@ const writeIco = async (output: string, sizes: number[]): Promise<void> => {
     sizes.map(async (size) => {
       const canvas = createCanvas(size, size)
       const context = canvas.getContext("2d")
-      await drawMark(context, size * faviconScale, size / 2, size / 2)
+      await drawAppIcon(context, size)
       return { size, png: canvas.toBuffer("image/png") }
     })
   )
@@ -456,51 +353,91 @@ const writeIco = async (output: string, sizes: number[]): Promise<void> => {
   )
 }
 
+// Canvas equivalent of brand-kit recipes/social-card.html, with the app's
+// existing memory proposition. Fonts, colours, outlines and grid are vendored
+// together so regeneration never depends on a system font or network request.
 const openGraphImage = (output: string): Promise<void> =>
   writePng(1200, 630, output, async (context) => {
+    for (const face of ["Regular", "Medium", "Bold"]) {
+      if (
+        !GlobalFonts.registerFromPath(
+          `${kitDir}/fonts/print/DittoDisplay31-${face}.ttf`,
+          "Ditto Display 3.1"
+        )
+      )
+        throw new Error(`Could not register Ditto Display ${face}`)
+    }
     context.fillStyle = lightField
     context.fillRect(0, 0, 1200, 630)
-    await drawMark(context, 320, 600, 315)
+    const gridCanvas = createCanvas(1200, 400)
+    const grid = gridCanvas.getContext("2d")
+    const wave = await loadImage(
+      `${kitDir}/wavegrids/ditto-wavegrid-carbon-light.png`
+    )
+    const waveHeight = (wave.height * 1200) / wave.width
+    grid.drawImage(wave, 0, 400 - waveHeight, 1200, waveHeight)
+    grid.globalCompositeOperation = "destination-in"
+    const fade = grid.createLinearGradient(0, 0, 0, 400)
+    fade.addColorStop(0, "rgba(0, 0, 0, 0)")
+    fade.addColorStop(0.7, "rgba(0, 0, 0, 0.55)")
+    grid.fillStyle = fade
+    grid.fillRect(0, 0, 1200, 400)
+    context.drawImage(gridCanvas, 0, 230)
+    const wordmark = readFileSync(wordmarkSource, "utf8")
+      .replaceAll("currentColor", lightInk)
+      .replace(/(<g\b[^>]*\bfill=")[^"]+/, `$1${lightInk}`)
+    const wordmarkHeight = (300 * 732) / 3077
+    context.drawImage(
+      await svgAt(wordmark, 600, Math.round(wordmarkHeight * 2)),
+      96,
+      84,
+      300,
+      wordmarkHeight
+    )
+    context.fillStyle = lightInk
+    context.textBaseline = "top"
+    context.font = '800 72px "Ditto Display 3.1"'
+    context.letterSpacing = "-1.8px"
+    context.fillText("Your long-term memory.", 96, 360)
+    context.fillStyle = themeTokens.carbon.light["--ditto-muted"].hex
+    context.font = '400 28px "Ditto Display 3.1"'
+    context.letterSpacing = "0px"
+    context.fillText("Across every agent and app you use.", 96, 467)
   })
 
 console.log("Generating V2 web icons...")
 
-// The static twin of the animated mark, for every consumer that renders a
-// single frame: the SVG favicon, OpenGraph, and anything embedding the file
-// without a running stylesheet.
+// Preserve the resting assistant-avatar asset for avatar consumers. App
+// identity and OpenGraph no longer use this illustration.
 await Bun.write(
   dittoGlyphStatic,
   `<!-- GENERATED by scripts/generate-icons.ts from ditto-glyph.svg. Do not edit.\n     The resting state of the animated mark, for static rasterizers. -->\n${staticDittoGlyph}`
 )
 
 await Promise.all([
-  transparentIcon(16, `${roundIconsDir}/favicon-16x16.png`),
-  transparentIcon(32, `${roundIconsDir}/favicon-32x32.png`),
-  transparentIcon(64, `${roundIconsDir}/favicon-64x64.png`),
+  appIcon(16, `${roundIconsDir}/favicon-16x16.png`),
+  appIcon(32, `${roundIconsDir}/favicon-32x32.png`),
+  appIcon(64, `${roundIconsDir}/favicon-64x64.png`),
   writeIco(`${roundIconsDir}/favicon.ico`, [16, 32, 48]),
-  appIcon(192, `${roundIconsDir}/android-chrome-192x192.png`, 0.6),
+  appIcon(192, `${roundIconsDir}/android-chrome-192x192.png`),
   appIcon(512, `${roundIconsDir}/ditto-icon-512x512.png`),
-  transparentPwaAvatar(192, `${roundIconsDir}/ditto-pwa-avatar-192x192.png`),
-  transparentPwaAvatar(512, `${roundIconsDir}/ditto-pwa-avatar-512x512.png`),
-  transparentIcon(192, `${roundIconsDir}/ditto-avatar-192x192.png`),
+  // Legacy install URLs remain valid for clients with an older manifest.
+  appIcon(192, `${roundIconsDir}/ditto-pwa-avatar-192x192.png`),
+  appIcon(512, `${roundIconsDir}/ditto-pwa-avatar-512x512.png`),
+  avatarIcon(192, `${roundIconsDir}/ditto-avatar-192x192.png`),
   userIcon(192, `${roundIconsDir}/user-avatar-192x192.png`),
-  transparentIcon(192, `${clearIconsDir}/ditto-icon-192x192.png`),
-  appIcon(180, `${squareIconsDir}/apple-touch-icon.png`, 0.62),
-  appIcon(180, `${squareIconsDir}/apple-touch-icon-180x180.png`, 0.62),
-  appIcon(167, `${squareIconsDir}/apple-touch-icon-167x167.png`, 0.62),
-  appIcon(152, `${squareIconsDir}/apple-touch-icon-152x152.png`, 0.62),
+  transparentSymbol(192, `${clearIconsDir}/ditto-icon-192x192.png`),
+  appIcon(180, `${squareIconsDir}/apple-touch-icon.png`),
+  appIcon(180, `${squareIconsDir}/apple-touch-icon-180x180.png`),
+  appIcon(167, `${squareIconsDir}/apple-touch-icon-167x167.png`),
+  appIcon(152, `${squareIconsDir}/apple-touch-icon-152x152.png`),
   appIcon(512, `${squareIconsDir}/ditto-icon-512x512.png`),
   appIcon(1024, `${squareIconsDir}/ditto-icon-square.png`),
-  appIcon(512, `${squareIconsDir}/ditto-icon-maskable-512x512.png`, 0.5, 0.78),
-  appIcon(
-    1024,
-    `${squareIconsDir}/ditto-icon-maskable-1024x1024.png`,
-    0.5,
-    0.78
-  ),
+  appIcon(512, `${squareIconsDir}/ditto-icon-maskable-512x512.png`),
+  appIcon(1024, `${squareIconsDir}/ditto-icon-maskable-1024x1024.png`),
   openGraphImage(`${squareIconsDir}/ditto-og-1200x630.png`),
-  fieldIcon(192, `${placeholdersDir}/not-found-192.png`, 0.62),
-  fieldIcon(192, `${placeholdersDir}/image-loading-192.png`, 0.62),
+  fieldIcon(192, `${placeholdersDir}/not-found-192.png`),
+  fieldIcon(192, `${placeholdersDir}/image-loading-192.png`),
 ])
 
 // Real iOS launch images, in place of the blown-up home-screen icon iOS
@@ -531,25 +468,27 @@ await Promise.all(
 // Keep index.html's startup-image links in step with the files just written.
 // A hand-maintained block silently rots: a stale or missing href is not an
 // error, it just drops the device back to the synthesised splash.
-const indexHtmlPath = "index.html"
-const indexHtml = readFileSync(indexHtmlPath, "utf8")
-const blockStart = indexHtml.indexOf(APPLE_SPLASH_MARKER_START)
-const blockEnd = indexHtml.indexOf(APPLE_SPLASH_MARKER_END)
-if (blockStart === -1 || blockEnd === -1) {
-  console.error(
-    `Error: ${indexHtmlPath} is missing the APPLE-SPLASH markers; cannot write startup-image links.`
+if (!skipIndex) {
+  const indexHtmlPath = "index.html"
+  const indexHtml = readFileSync(indexHtmlPath, "utf8")
+  const blockStart = indexHtml.indexOf(APPLE_SPLASH_MARKER_START)
+  const blockEnd = indexHtml.indexOf(APPLE_SPLASH_MARKER_END)
+  if (blockStart === -1 || blockEnd === -1) {
+    console.error(
+      `Error: ${indexHtmlPath} is missing the APPLE-SPLASH markers; cannot write startup-image links.`
+    )
+    process.exit(1)
+  }
+  await Bun.write(
+    indexHtmlPath,
+    indexHtml.slice(0, blockStart) +
+      APPLE_SPLASH_MARKER_START +
+      "\n" +
+      renderAppleStartupImageLinks() +
+      "\n    " +
+      indexHtml.slice(blockEnd)
   )
-  process.exit(1)
 }
-await Bun.write(
-  indexHtmlPath,
-  indexHtml.slice(0, blockStart) +
-    APPLE_SPLASH_MARKER_START +
-    "\n" +
-    renderAppleStartupImageLinks() +
-    "\n    " +
-    indexHtml.slice(blockEnd)
-)
 
 console.log("Web icon generation completed.")
 
@@ -565,6 +504,11 @@ console.log("Generating V2 native icons...")
 const mobileJobs: Promise<void>[] = []
 
 if (hasAndroid) {
+  await Bun.write(
+    `${androidResDir}/values/ic_launcher_background.xml`,
+    `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">${iconBackground}</color>\n</resources>\n`
+  )
+
   const mipmapSizes = [
     { dir: "mipmap-mdpi", launcher: 48, foreground: 108 },
     { dir: "mipmap-hdpi", launcher: 72, foreground: 162 },
@@ -576,11 +520,11 @@ if (hasAndroid) {
   for (const { dir, launcher, foreground } of mipmapSizes) {
     const base = `${androidResDir}/${dir}`
     mobileJobs.push(
-      appIcon(launcher, `${base}/ic_launcher.png`, 0.62),
-      appIcon(launcher, `${base}/ic_launcher_round.png`, 0.56, 0.82, true),
+      appIcon(launcher, `${base}/ic_launcher.png`),
+      appIcon(launcher, `${base}/ic_launcher_round.png`, true),
       // An adaptive foreground is cropped to the inner 72/108 of the layer,
       // so the mark may only occupy that fraction of what is drawn.
-      appIcon(foreground, `${base}/ic_launcher_foreground.png`, 0.36, 0.58)
+      adaptiveForeground(foreground, `${base}/ic_launcher_foreground.png`)
     )
   }
 
@@ -608,7 +552,7 @@ if (hasAndroid) {
 }
 
 if (hasIos) {
-  mobileJobs.push(appIcon(1024, `${iosAppIconDir}/AppIcon-512@2x.png`, 0.62))
+  mobileJobs.push(appIcon(1024, `${iosAppIconDir}/AppIcon-512@2x.png`))
   if (!iconsOnly) {
     for (const filename of [
       "splash-2732x2732.png",

@@ -1,7 +1,6 @@
 import { For, type JSX, splitProps } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { DittoGlyph, type DittoIconProps, DittoLogo } from "@/components/brand"
-import { LiveModeFaceMark } from "@/components/brand/LiveFaceWordmarkMorph"
 import {
   V2_HUGEICON_SOURCE,
   v2HugeiconPrimitives,
@@ -215,29 +214,38 @@ export function V2Glyph(props: {
   )
 }
 
-/**
- * The V2 app mark: the Live Mode face sitting on one raised cell from Ditto's
- * wave grid. The face geometry stays canonical by reusing LiveModeFaceMark;
- * CSS supplies the single-cell material so the mark works at shell-icon size.
- */
+/** Sculptural D from the kit app icon. The circular counter stays transparent. */
 export function V2AppMark(props: {
   class?: string
   label?: string
   size?: number
 }): JSX.Element {
-  const size = props.size ?? 36
-
   return (
-    <span
+    <svg
       class={`v2-app-mark ${props.class ?? ""}`}
-      style={{ width: `${size}px`, height: `${size}px` }}
+      width={props.size ?? 36}
+      height={props.size ?? 36}
+      viewBox="0 0 1024 1024"
       role={props.label ? "img" : undefined}
       aria-label={props.label || undefined}
       aria-hidden={props.label ? undefined : true}
-      data-v2-app-mark="wave-grid-tile"
+      data-v2-app-mark="sculptural-d"
     >
-      <LiveModeFaceMark class="v2-app-mark__face" label="" />
-    </span>
+      <rect
+        width="1024"
+        height="1024"
+        rx="184"
+        fill="var(--ditto-paper, var(--v2-ink))"
+      />
+      <g transform="translate(203.24865460092354 184.32) scale(7.502535928286919) translate(-11.861496430176308 -6.8)">
+        <path
+          data-original-d="true"
+          fill="var(--ditto-paper-ink, var(--v2-canvas))"
+          fill-rule="evenodd"
+          d="M 12 26 C 10 10 30 4 50 8 C 80 14 96 30 94 54 C 92 78 70 96 46 94 C 24 92 14 80 14 62 Z M 78 52 A 22 22 0 1 0 34 52 A 22 22 0 1 0 78 52 Z"
+        />
+      </g>
+    </svg>
   )
 }
 

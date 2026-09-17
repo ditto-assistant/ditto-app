@@ -1,13 +1,13 @@
+import { Loader2 } from "lucide-solid"
 import {
   Bot,
   Hash,
-  Loader2,
   MessageSquare,
   Pin,
   Search,
   Sparkles,
   X,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import {
   Component,
   createEffect,
@@ -66,8 +66,10 @@ const ALL_SECTIONS: QuickSearchSection[] = [
 interface QuickSearchProps {
   isOpen: boolean
   onClose: () => void
+  /** Explicit dismissal may restore the trigger; result activation owns focus. */
+  onDismiss?: () => void
   /** Render as the primary Search surface instead of a modal dialog. */
-  presentation?: "dialog" | "surface"
+  presentation?: "dialog" | "surface" | "header"
   /** Anchor element for positioning (the search button) */
   anchorRef?: HTMLElement
   /** Which result sections to show. Defaults to all (the global ⌘K search). */
@@ -134,7 +136,7 @@ type AccentKey = "blue" | "gold" | "green" | "red" | "purple"
 const MONOCHROME_ACCENT = {
   header: "text-foreground",
   chip: "border-border bg-muted text-foreground",
-  rowSelected: "border-border bg-muted shadow-sm",
+  rowSelected: "is-highlighted border-border bg-muted",
   rowHover: "hover:border-border hover:bg-muted/50",
   titleSelected: "font-semibold text-foreground",
 }
@@ -148,15 +150,18 @@ const ACCENTS: Record<AccentKey, typeof MONOCHROME_ACCENT> = {
 }
 
 const SECTION_HEADER_BASE =
-  "text-[10px] font-semibold uppercase tracking-wide px-1 mb-2"
+  "v2-quick-search-section text-[10px] font-semibold uppercase tracking-wide px-1 mb-2"
 const ROW_BASE =
-  "w-full min-w-0 flex items-center gap-2.5 rounded-lg px-2.5 py-2 transition-all text-left cursor-pointer border border-transparent"
+  "v2-quick-search-result w-full min-w-0 flex items-center gap-2.5 rounded-lg px-2.5 py-2 transition-colors text-left cursor-pointer border border-transparent"
 const CHIP_BASE =
-  "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border [&_svg]:h-4 [&_svg]:w-4"
+  "v2-quick-search-result-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border [&_svg]:h-4 [&_svg]:w-4"
 
 const QuickSearch: Component<QuickSearchProps> = (props) => {
   const t = useT()
   const isSurface = () => props.presentation === "surface"
+  const isHeader = () => props.presentation === "header"
+  const isDialog = () => !isSurface() && !isHeader()
+  const dismiss = () => (props.onDismiss ?? props.onClose)()
   const unifiedSearch = useUnifiedMemorySearch()
   const { focusMainInput, message, setMessage } = useComposeContext()
   const {
@@ -360,7 +365,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       () => props.isOpen,
       (open) => {
         if (open) {
-          requestAnimationFrame(() => inputRef()?.focus())
+          requestAnimationFrame(() => {
+            if (props.isOpen) inputRef()?.focus({ preventScroll: true })
+          })
         } else {
           setInputValue("")
           setMemoryContentSearchEnabled(false)
@@ -372,7 +379,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   )
 
   createEffect(() => {
-    if (!props.isOpen || !panelRef || isSurface()) return
+    if (!props.isOpen || !panelRef || !isDialog()) return
 
     const activeElement = document.activeElement
     const returnFocusTo =
@@ -386,12 +393,69 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     const releaseFocusTrap = activateModalFocusTrap({
       initialFocusTarget: inputRef(),
       modalElement: panelRef,
-      onClose: props.onClose,
+      onClose: dismiss,
       returnFocusTo,
     })
 
     onCleanup(() => {
       releaseFocusTrap()
+    })
+  })
+
+  createEffect(() => {
+    if (!props.isOpen || !isHeader() || !panelRef) return
+    const panel = panelRef
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return
+      event.preventDefault()
+      event.stopPropagation()
+      dismiss()
+    }
+    const onOutsideInteraction = (event: Event) => {
+      if (event.target instanceof Node && !panel.contains(event.target)) {
+        props.onClose()
+      }
+    }
+    panel.addEventListener("keydown", onKeyDown)
+    document.addEventListener("pointerdown", onOutsideInteraction)
+    document.addEventListener("focusin", onOutsideInteraction)
+    onCleanup(() => {
+      panel.removeEventListener("keydown", onKeyDown)
+      document.removeEventListener("pointerdown", onOutsideInteraction)
+      document.removeEventListener("focusin", onOutsideInteraction)
+    })
+  })
+
+  // The on-screen keyboard can shrink the visual viewport without resizing
+  // the layout viewport. Keep attached results above it, with their own scroll
+  // area, while the header and the underlying page keep their geometry.
+  createEffect(() => {
+    if (!props.isOpen || !isHeader() || !inputRef() || !panelRef) return
+    const panel = panelRef
+    const viewport = window.visualViewport
+    const updateAvailableHeight = () => {
+      const bottom = viewport
+        ? viewport.offsetTop + viewport.height
+        : window.innerHeight
+      panel.style.setProperty(
+        "--v2-search-available-height",
+        `${Math.max(0, bottom - panel.getBoundingClientRect().bottom - 12)}px`
+      )
+    }
+    updateAvailableHeight()
+    const observer =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(updateAvailableHeight)
+    observer?.observe(panel)
+    viewport?.addEventListener("resize", updateAvailableHeight)
+    viewport?.addEventListener("scroll", updateAvailableHeight)
+    window.addEventListener("resize", updateAvailableHeight)
+    onCleanup(() => {
+      observer?.disconnect()
+      viewport?.removeEventListener("resize", updateAvailableHeight)
+      viewport?.removeEventListener("scroll", updateAvailableHeight)
+      window.removeEventListener("resize", updateAvailableHeight)
     })
   })
 
@@ -620,32 +684,39 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         ref={(dialog) => {
           panelRef = dialog
         }}
-        data-modal-root={isSurface() ? undefined : "true"}
-        data-modal-z-index={isSurface() ? undefined : "130"}
-        class={isSurface() ? "h-full min-h-0" : "fixed inset-0"}
-        style={isSurface() ? undefined : { "z-index": 130 }}
-        role={isSurface() ? "search" : "dialog"}
+        data-modal-root={isDialog() ? "true" : undefined}
+        data-modal-z-index={isDialog() ? "130" : undefined}
+        class={cn(
+          "v2-quick-search",
+          isSurface()
+            ? "is-surface h-full min-h-0"
+            : isHeader()
+              ? "is-header"
+              : "fixed inset-0"
+        )}
+        style={isDialog() ? { "z-index": 130 } : undefined}
+        role={isDialog() ? "dialog" : "search"}
         aria-label={
-          isSurface() ? t(msg("Search Ditto")) : t(msg("Quick search"))
+          isDialog() ? t(msg("Quick search")) : t(msg("Search Ditto"))
         }
-        aria-modal={isSurface() ? undefined : "true"}
+        aria-modal={isDialog() ? "true" : undefined}
       >
         {/* Backdrop */}
-        <Show when={!isSurface()}>
+        <Show when={isDialog()}>
           <div
-            class="absolute inset-0 bg-foreground/10 backdrop-blur-[1px]"
-            onClick={props.onClose}
+            class="v2-quick-search-backdrop absolute inset-0"
+            onClick={dismiss}
             aria-hidden="true"
           />
         </Show>
 
-        {/* Search panel — always centered */}
+        {/* Compact desktop panel; full-width drawer on mobile. */}
         <div
           class={cn(
-            "overflow-hidden bg-background",
+            "v2-quick-search-panel overflow-hidden",
             isSurface()
               ? "mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col px-4 pb-28 pt-6 sm:px-6 sm:pb-10 sm:pt-10"
-              : "absolute left-1/2 top-16 w-[min(480px,calc(100%-1.5rem))] -translate-x-1/2 rounded-2xl border border-border/60 bg-background/95 shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-top-2 duration-200 dark:border-border/40 dark:bg-background/95"
+              : "absolute"
           )}
         >
           <Show when={isSurface()}>
@@ -660,47 +731,40 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             </header>
           </Show>
           {/* Search input */}
-          <div
-            class={cn(
-              "flex items-center gap-3 border-border/50",
-              isSurface()
-                ? "min-h-12 rounded-full border bg-muted/50 px-4"
-                : "border-b px-4 py-3"
-            )}
-          >
-            <Search class="h-4 w-4 text-muted-foreground shrink-0" />
-            <input
-              ref={setInputRef}
-              type="text"
-              placeholder={
-                props.placeholder ??
-                t(msg("Search agents, settings, and features…"))
-              }
-              value={inputValue()}
-              onInput={(e) => handleInput(e.currentTarget.value)}
-              class={cn(
-                "flex-1 bg-transparent text-sm text-foreground",
-                "placeholder:text-muted-foreground/60",
-                "focus:outline-none"
-              )}
-              aria-label={
-                props.placeholder ??
-                t(msg("Search agents, settings, and features"))
-              }
-              aria-activedescendant={
-                navigationResults()[selectedResultIndex()]?.key
-              }
-            />
-            <Show when={unifiedSearch.isSearching}>
-              <Loader2 class="h-4 w-4 text-muted-foreground animate-spin" />
-            </Show>
+          <div class="v2-quick-search-header">
+            <label class="v2-search-field v2-quick-search-field">
+              <Search aria-hidden="true" />
+              <input
+                ref={setInputRef}
+                type="text"
+                placeholder={props.placeholder ?? t(msg("Search Ditto…"))}
+                value={inputValue()}
+                onInput={(e) => handleInput(e.currentTarget.value)}
+                class={cn(
+                  "flex-1 bg-transparent text-sm text-foreground",
+                  "placeholder:text-muted-foreground",
+                  "focus:outline-none"
+                )}
+                aria-label={
+                  props.placeholder ??
+                  t(msg("Search agents, settings, and features"))
+                }
+                aria-activedescendant={
+                  navigationResults()[selectedResultIndex()]?.key
+                }
+              />
+              <Show when={unifiedSearch.isSearching}>
+                <Loader2 class="h-4 w-4 text-muted-foreground animate-spin" />
+              </Show>
+            </label>
             <Show when={!isSurface()}>
               <button
-                onClick={props.onClose}
-                class="rounded-md p-1 transition-colors hover:bg-muted"
+                type="button"
+                onClick={dismiss}
+                class="v2-icon-action v2-quick-search-close"
                 aria-label={t(msg("Close search"))}
               >
-                <X class="h-4 w-4 text-muted-foreground" />
+                <X aria-hidden="true" />
               </button>
             </Show>
           </div>
@@ -708,12 +772,22 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
           {/* Results */}
           <div
             class={cn(
-              "overflow-y-auto overflow-x-hidden",
+              "v2-quick-search-results overflow-y-auto overflow-x-hidden",
               isSurface() ? "min-h-0 flex-1 pt-3" : "max-h-[60vh]"
             )}
+            classList={{
+              "has-content":
+                !!inputValue().trim() || !!props.showAgentsWhenEmpty,
+            }}
           >
             {/* Idle hint — skipped in picker mode, where agents render up front. */}
-            <Show when={!inputValue().trim() && !props.showAgentsWhenEmpty}>
+            <Show
+              when={
+                isSurface() &&
+                !inputValue().trim() &&
+                !props.showAgentsWhenEmpty
+              }
+            >
               <div class="px-4 py-8 text-center text-sm text-muted-foreground">
                 {props.placeholder ??
                   t(
@@ -742,7 +816,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                     <div class="text-sm text-foreground">
                       <T>Search memories</T>
                     </div>
-                    <div class="text-[10px] text-muted-foreground mt-0.5 truncate">
+                    <div class="v2-quick-search-result-detail text-[10px] text-muted-foreground mt-0.5 truncate">
                       <T>Search saved memory content for this query</T>
                     </div>
                   </div>
@@ -805,7 +879,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             {(label) => (
                               <div class="mx-1 my-2 flex items-center gap-2">
                                 <div class="h-px flex-1 bg-border" />
-                                <span class="text-[9px] font-medium uppercase tracking-wide text-muted-foreground/70">
+                                <span class="v2-quick-search-subsection text-[9px] font-medium uppercase tracking-wide text-muted-foreground/70">
                                   {label()}
                                 </span>
                                 <div class="h-px flex-1 bg-border" />
@@ -850,12 +924,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                               <Show
                                 when={thread.updatedAt}
                                 fallback={
-                                  <div class="text-[10px] text-muted-foreground mt-0.5">
+                                  <div class="v2-quick-search-result-detail text-[10px] text-muted-foreground mt-0.5">
                                     {thread.description}
                                   </div>
                                 }
                               >
-                                <div class="text-[10px] text-muted-foreground mt-0.5">
+                                <div class="v2-quick-search-result-detail text-[10px] text-muted-foreground mt-0.5">
                                   {formatTimestamp(thread.updatedAt)}
                                 </div>
                               </Show>
@@ -949,7 +1023,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             >
                               {t(setting.pageTitle ?? setting.label)}
                             </div>
-                            <div class="text-[10px] text-muted-foreground mt-0.5">
+                            <div class="v2-quick-search-result-detail text-[10px] text-muted-foreground mt-0.5">
                               <T>Settings</T>
                             </div>
                           </div>
@@ -1005,7 +1079,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             >
                               {feature.title}
                             </div>
-                            <div class="text-[10px] text-muted-foreground mt-0.5 line-clamp-1">
+                            <div class="v2-quick-search-result-detail text-[10px] text-muted-foreground mt-0.5 line-clamp-1">
                               {feature.summary}
                             </div>
                           </div>
@@ -1133,7 +1207,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             </div>
                             <div class="flex items-center gap-1.5 mt-0.5">
                               <Show when={memory.timestamp}>
-                                <span class="text-[10px] text-muted-foreground">
+                                <span class="v2-quick-search-result-detail text-[10px] text-muted-foreground">
                                   {formatTimestamp(
                                     memory.timestamp.toISOString()
                                   )}
@@ -1181,15 +1255,6 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               </div>
             </Show>
           </div>
-
-          {/* Footer hint */}
-          <Show when={hasResults()}>
-            <div class="px-4 py-2 border-t border-border/50 bg-muted/30">
-              <span class="text-[10px] text-muted-foreground">
-                <T>Click a result to explore</T>
-              </span>
-            </div>
-          </Show>
         </div>
       </div>
     </Show>
