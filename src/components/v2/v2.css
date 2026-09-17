@@ -3497,6 +3497,447 @@ button.v2-search-result {
   margin: 12px 0;
 }
 
+/* File-organization review stays focused without changing the active graph or
+   tearing down the surface beneath it. Nothing is applied until one explicit
+   decision button. */
+.v2-file-suggestions-dialog {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  width: min(100%, 980px);
+  height: min(88dvh, 820px);
+  min-height: 420px;
+  max-width: calc(100vw - clamp(24px, 6vw, 64px));
+  max-height: calc(100dvh - clamp(24px, 6vw, 64px));
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--v2-line);
+  border-radius: 20px;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+  box-shadow: 0 24px 70px color-mix(in srgb, var(--v2-ink) 20%, transparent);
+}
+
+.v2-file-suggestions-dialog[data-fallback="true"] {
+  display: block;
+  box-shadow:
+    0 24px 70px color-mix(in srgb, var(--v2-ink) 20%, transparent),
+    0 0 0 100vmax color-mix(in srgb, var(--v2-ink) 32%, transparent);
+}
+
+.v2-file-suggestions-dialog::backdrop {
+  background: color-mix(in srgb, var(--v2-ink) 32%, transparent);
+}
+
+.v2-file-suggestions-review {
+  display: flex;
+  width: min(100%, var(--v2-surface-rail-max));
+  min-height: 0;
+  height: 100%;
+  margin-inline: auto;
+  flex-direction: column;
+  background: var(--v2-surface);
+}
+
+.v2-file-suggestions-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px 24px;
+  border-bottom: 1px solid var(--v2-line);
+  padding: 24px clamp(16px, 4vw, 48px) 20px;
+}
+
+.v2-file-suggestions-header > .v2-surface-return-button {
+  grid-column: 1 / -1;
+  margin: -8px 0 -2px -9px;
+}
+
+.v2-file-suggestions-header > div {
+  min-width: 0;
+}
+
+.v2-file-suggestions-header h1,
+.v2-file-suggestions-header p,
+.v2-file-suggestion-card h2,
+.v2-file-suggestion-card p {
+  margin: 0;
+}
+
+.v2-file-suggestions-header h1 {
+  color: var(--v2-ink);
+  font-size: 28px;
+  font-weight: 730;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
+}
+
+.v2-file-suggestions-header p {
+  max-width: 64ch;
+  margin-top: 7px;
+  color: var(--v2-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.v2-file-suggestions-scope {
+  align-self: end;
+  overflow: hidden;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-pill);
+  padding: 8px 12px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-file-suggestions-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px clamp(16px, 4vw, 48px) max(32px, env(safe-area-inset-bottom));
+  scrollbar-width: thin;
+}
+
+.v2-file-suggestions-list {
+  display: grid;
+  gap: 16px;
+}
+
+.v2-file-suggestion-card {
+  display: grid;
+  gap: 18px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-panel);
+  padding: clamp(16px, 2.5vw, 24px);
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+}
+
+.v2-file-suggestion-card > header {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.v2-file-suggestion-card > header > div {
+  min-width: 0;
+}
+
+.v2-file-suggestion-mark {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--v2-line);
+  border-radius: 50%;
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.v2-file-suggestion-mark svg {
+  width: 20px;
+  height: 20px;
+}
+
+.v2-file-suggestion-card h2 {
+  overflow-wrap: anywhere;
+  font-size: 19px;
+  font-weight: 710;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.v2-file-suggestion-card > header p {
+  max-width: 70ch;
+  margin-top: 5px;
+  color: var(--v2-muted);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.v2-file-suggestion-plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px minmax(190px, 0.72fr);
+  align-items: center;
+  gap: 14px;
+}
+
+.v2-file-suggestion-plan ul {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.v2-file-suggestion-plan li,
+.v2-file-suggestion-destination {
+  display: grid;
+  min-width: 0;
+  min-height: 52px;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  border-radius: var(--v2-radius-control);
+  padding: 8px 12px;
+  background: var(--v2-raised);
+}
+
+.v2-file-suggestion-plan li > svg,
+.v2-file-suggestion-destination > svg,
+.v2-file-suggestion-arrow {
+  width: 18px;
+  height: 18px;
+  color: var(--v2-muted);
+}
+
+.v2-file-suggestion-plan li > span,
+.v2-file-suggestion-destination > span {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.v2-file-suggestion-plan strong,
+.v2-file-suggestion-plan small {
+  overflow-wrap: anywhere;
+}
+
+.v2-file-suggestion-plan strong {
+  font-size: 13px;
+  font-weight: 680;
+  line-height: 1.25;
+}
+
+.v2-file-suggestion-plan small {
+  color: var(--v2-muted);
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.v2-file-suggestion-arrow {
+  justify-self: center;
+}
+
+.v2-file-suggestion-destination {
+  border: 1px solid var(--v2-line);
+  background: transparent;
+}
+
+.v2-file-suggestion-rationale {
+  max-width: 72ch;
+  color: var(--v2-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.v2-file-suggestion-error,
+.v2-file-suggestions-background-error {
+  border-radius: var(--v2-radius-control);
+  padding: 10px 12px;
+  background: color-mix(in oklch, var(--v2-danger) 12%, transparent);
+  color: var(--v2-ink);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.v2-file-suggestion-card > footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.v2-file-suggestion-card > footer button,
+.v2-file-suggestions-state button {
+  display: inline-flex;
+  min-height: var(--v2-target-min);
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-control);
+  padding: 0 15px;
+  background: transparent;
+  color: var(--v2-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 680;
+}
+
+.v2-file-suggestion-card > footer button.is-primary {
+  border-color: var(--v2-action);
+  background: var(--v2-action);
+  color: var(--v2-action-ink);
+}
+
+.v2-file-suggestion-card > footer button > svg {
+  width: 17px;
+  height: 17px;
+}
+
+.v2-file-suggestion-card > footer button:not(:disabled):is(:hover, :active),
+.v2-file-suggestions-state button:is(:hover, :active) {
+  background: var(--v2-raised);
+}
+
+.v2-file-suggestion-card
+  > footer
+  button.is-primary:not(:disabled):is(:hover, :active) {
+  opacity: 0.88;
+  background: var(--v2-action);
+}
+
+.v2-file-suggestion-card > footer button:focus-visible,
+.v2-file-suggestions-state button:focus-visible,
+.v2-file-suggestions-header .v2-surface-return-button:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-file-suggestion-card > footer button:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.v2-file-suggestions-permission {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 16px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-control);
+  padding: 12px;
+  color: var(--v2-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.v2-file-suggestions-permission svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.v2-file-suggestions-background-error {
+  margin-bottom: 16px;
+}
+
+.v2-file-suggestions-state {
+  display: grid;
+  min-height: 300px;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  padding: 32px 16px;
+  color: var(--v2-muted);
+  text-align: center;
+}
+
+.v2-file-suggestions-state > span {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 4px;
+  place-items: center;
+  border: 1px solid var(--v2-line);
+  border-radius: 50%;
+  background: var(--v2-raised);
+}
+
+.v2-file-suggestions-state svg {
+  width: 21px;
+  height: 21px;
+}
+
+.v2-file-suggestions-state h2,
+.v2-file-suggestions-state p {
+  margin: 0;
+}
+
+.v2-file-suggestions-state h2 {
+  color: var(--v2-ink);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.v2-file-suggestions-state p {
+  max-width: 46ch;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.v2-file-suggestions-state button {
+  margin-top: 8px;
+}
+
+.v2-file-suggestions-review .is-spinning {
+  animation: spin 800ms linear infinite;
+}
+
+@media (max-width: 640px) {
+  .v2-file-suggestions-dialog {
+    width: 100%;
+    height: 100dvh;
+    min-height: 0;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .v2-file-suggestions-header {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 16px;
+  }
+
+  .v2-file-suggestions-header h1 {
+    font-size: 24px;
+  }
+
+  .v2-file-suggestions-scope {
+    width: fit-content;
+    max-width: 100%;
+    justify-self: start;
+  }
+
+  .v2-file-suggestions-scroll {
+    padding-top: 16px;
+  }
+
+  .v2-file-suggestion-plan {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .v2-file-suggestion-arrow {
+    transform: rotate(90deg);
+  }
+
+  .v2-file-suggestion-card > footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .v2-file-suggestion-card > footer button {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-file-suggestions-review .is-spinning {
+    animation-duration: 1.4s;
+  }
+}
+
 .v2-storage-navigation {
   display: flex;
   align-items: center;

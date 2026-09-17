@@ -112,7 +112,7 @@ export const simulatorNotificationSeed = (): SimulatorNotification[] => {
       id: "sim-notif-4",
       type: "folder_merge_suggested",
       title: "File organization suggestions ready",
-      body: "Ditto found 3 ways to tidy your files.",
+      body: "Ditto found 2 ways to tidy your files.",
       resourceType: "",
       resourceId: "",
       agentId: "",
