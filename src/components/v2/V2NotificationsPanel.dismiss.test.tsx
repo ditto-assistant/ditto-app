@@ -19,6 +19,7 @@ vi.mock("@/hooks/useAgentTaskNavigation", () => ({
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestAgentTasks: mocks.requestAgentTasks,
+  requestFileSuggestionReview: vi.fn(),
   requestThread: mocks.requestThread,
 }))
 

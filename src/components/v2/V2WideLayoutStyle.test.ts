@@ -61,9 +61,11 @@ describe("V2 wide-window reading rails", () => {
 
   it("sizes the full-width surfaces from the surface rail", () => {
     expect(styles).not.toContain("width: min(100%, 1080px)")
+    // Four primary surfaces plus the focused file-organization review share
+    // the same readable maximum width.
     expect([
       ...styles.matchAll(/width: min\(100%, var\(--v2-surface-rail-max\)\)/g),
-    ]).toHaveLength(4)
+    ]).toHaveLength(5)
   })
 
   // An assistant turn fills the message rail. The rail is the reading measure;

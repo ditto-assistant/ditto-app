@@ -18,6 +18,7 @@ import {
 } from "@/api/nativeNotifications"
 import { type FileNotification, NotificationSchema } from "@/api/notifications"
 import {
+  fileSuggestionTargetFromNotification,
   ingestV2SocketNotification,
   markV2NotificationSeen,
 } from "@/components/v2/v2Notifications"
@@ -25,7 +26,11 @@ import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGrap
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
-import { requestFriends, requestThread } from "@/hooks/useHomeScreen"
+import {
+  requestFileSuggestionReview,
+  requestFriends,
+  requestThread,
+} from "@/hooks/useHomeScreen"
 import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
 import {
   handleIncomingNotification,
@@ -236,6 +241,8 @@ export default function NativeNotificationsController() {
     jobId: string
     kgID: string
   } | null>(null)
+  const [pendingFileSuggestionTarget, setPendingFileSuggestionTarget] =
+    createSignal<{ kgID: string } | null>(null)
 
   const retainListener = (handle: PluginListenerHandle): void => {
     if (disposed) {
@@ -340,6 +347,33 @@ export default function NativeNotificationsController() {
     }
   }
 
+  const routeToFileSuggestions = (target: { kgID: string }): void => {
+    if (!auth.user()?.uid || accessibleGraphs.isPending) {
+      setPendingFileSuggestionTarget(target)
+      return
+    }
+    const graph = accessibleGraphs.isSuccess
+      ? accessibleGraphs.data?.knowledgeGraphs.find((item) =>
+          target.kgID === "" ? item.isMain : item.kgID === target.kgID
+        )
+      : undefined
+    setPendingFileSuggestionTarget(null)
+    requestFileSuggestionReview({
+      ...target,
+      workspaceName: graph
+        ? graph.isMain
+          ? "Main Memory"
+          : graph.name?.trim() || graph.alias
+        : "this memory",
+      canWrite: graph?.canWrite ?? false,
+      accessState: graph
+        ? "available"
+        : accessibleGraphs.isError
+          ? "unknown"
+          : "unavailable",
+    })
+  }
+
   const openNotificationFromData = (
     dataValue: unknown,
     parsed?: FileNotification
@@ -350,6 +384,13 @@ export default function NativeNotificationsController() {
     }
     if (parsed?.type === "friend_request") {
       requestFriends()
+      return true
+    }
+    const fileSuggestionTarget = parsed
+      ? fileSuggestionTargetFromNotification(parsed)
+      : undefined
+    if (fileSuggestionTarget) {
+      routeToFileSuggestions(fileSuggestionTarget)
       return true
     }
     if (openJobFromData(dataValue)) return true
@@ -456,6 +497,8 @@ export default function NativeNotificationsController() {
           const canOpen =
             Boolean(jobTarget) ||
             Boolean(dataString(data, "href")) ||
+            dataString(data, "kind", "type", "notificationType") ===
+              "folder_merge_suggested" ||
             (dataString(data, "kind", "type") === "turn_completed" &&
               Boolean(dataString(data, "agentId", "agent_id")))
           presentForegroundNotification({
@@ -534,6 +577,12 @@ export default function NativeNotificationsController() {
         }
       }
     })()
+  })
+
+  createEffect(() => {
+    const target = pendingFileSuggestionTarget()
+    if (!target || !auth.user()?.uid || accessibleGraphs.isPending) return
+    routeToFileSuggestions(target)
   })
 
   createEffect(

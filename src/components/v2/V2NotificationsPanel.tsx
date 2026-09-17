@@ -34,8 +34,15 @@ import {
 import { applyUpdate } from "@/lib/updateService"
 import { dismissV2Notification } from "@/hooks/useNotificationInbox"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
-import { requestAgentTasks, requestThread } from "@/hooks/useHomeScreen"
-import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
+import {
+  requestAgentTasks,
+  requestFileSuggestionReview,
+  requestThread,
+} from "@/hooks/useHomeScreen"
+import {
+  useWorkspaceDirectory,
+  workspaceLabel,
+} from "@/hooks/useWorkspaceDirectory"
 import { reviveV2GenUICard } from "@/components/v2/genUIDeckIndex"
 import {
   showV2Cards,
@@ -91,7 +98,7 @@ export const V2NotificationList: Component<{
   onDismiss?: (entry: V2Notification) => void
 }> = (props) => {
   const workspaceDirectory = useWorkspaceDirectory()
-  const [pendingTaskEntry, setPendingTaskEntry] =
+  const [pendingWorkspaceEntry, setPendingWorkspaceEntry] =
     createSignal<V2Notification | null>(null)
   // Which approval this pane is currently deciding. Held locally so the two
   // buttons on THAT row disable while it is in flight without freezing every
@@ -113,19 +120,22 @@ export const V2NotificationList: Component<{
     void decision(approvalId).finally(() => setDecidingId(null))
   }
 
-  const workspaceMatchesTaskScope = (
+  const workspaceMatchesGraphScope = (
     workspace: ReturnType<typeof workspaceDirectory.activeWorkspace>,
     kgID: string
   ): boolean =>
     !!workspace && (kgID === "" ? workspace.isMain : workspace.kgID === kgID)
 
   const activate = (entry: V2Notification): void => {
-    if (entry.taskTarget && workspaceDirectory.isPending()) {
+    if (
+      (entry.taskTarget || entry.fileSuggestionTarget) &&
+      workspaceDirectory.isPending()
+    ) {
       // The graph list is still loading, so an empty workspaces() result does
       // not mean access was revoked. Keep the row mounted and retry as soon as
       // its reactive pending accessor settles instead of opening the wrong
       // generic task list.
-      setPendingTaskEntry(entry)
+      setPendingWorkspaceEntry(entry)
       return
     }
     toggleV2NotificationsPopover(false)
@@ -150,9 +160,9 @@ export const V2NotificationList: Component<{
       const targetWorkspace = workspaceDirectory
         .workspaces()
         .find((workspace) =>
-          workspaceMatchesTaskScope(workspace, entry.taskTarget?.kgID ?? "")
+          workspaceMatchesGraphScope(workspace, entry.taskTarget?.kgID ?? "")
         )
-      if (!workspaceMatchesTaskScope(activeWorkspace, entry.taskTarget.kgID)) {
+      if (!workspaceMatchesGraphScope(activeWorkspace, entry.taskTarget.kgID)) {
         if (!targetWorkspace) {
           // The notification names a graph the current directory cannot
           // resolve (for example, access was revoked). The task list is the
@@ -166,6 +176,30 @@ export const V2NotificationList: Component<{
       // The request survives the graph transition. AgentJobsList consumes it
       // once its active user + kg scope matches this exact target.
       requestAgentTask(entry.taskTarget)
+      return
+    }
+    if (entry.fileSuggestionTarget) {
+      const target = entry.fileSuggestionTarget
+      const targetWorkspace = workspaceDirectory
+        .workspaces()
+        .find((workspace) => workspaceMatchesGraphScope(workspace, target.kgID))
+      // The review request carries the backend kg id end-to-end, so it does
+      // not need to rewrite the app's active graph just to inspect a batch.
+      // Keeping the current graph stable also avoids resetting every shell
+      // query. This runs in the click/effect handler, not during render, so
+      // reading the directory's retained data cannot suspend the shell.
+      requestFileSuggestionReview({
+        ...target,
+        workspaceName: targetWorkspace
+          ? workspaceLabel(targetWorkspace)
+          : "this memory",
+        canWrite: targetWorkspace?.canWrite ?? false,
+        accessState: targetWorkspace
+          ? "available"
+          : workspaceDirectory.error()
+            ? "unknown"
+            : "unavailable",
+      })
       return
     }
     // A conversation is opened by STATE, not by URL — v2 selects threads from
@@ -189,9 +223,9 @@ export const V2NotificationList: Component<{
   }
 
   createEffect(() => {
-    const entry = pendingTaskEntry()
+    const entry = pendingWorkspaceEntry()
     if (!entry || workspaceDirectory.isPending()) return
-    setPendingTaskEntry(null)
+    setPendingWorkspaceEntry(null)
     activate(entry)
   })
 

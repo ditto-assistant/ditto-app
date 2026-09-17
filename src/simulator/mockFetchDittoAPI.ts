@@ -699,6 +699,55 @@ const simulatorV2Waitlist = {
  */
 const simulatorToolApprovals: unknown[] = []
 
+type SimulatorFolderSuggestion = {
+  id: string
+  kgId: string
+  kind: "folder_merge" | "file_group"
+  suggestedName: string
+  rationale: string
+  confidence: number
+  members: Array<{
+    folderPath?: string
+    filePath?: string
+    agentId: string
+    fileCount: number
+  }>
+  status: string
+  createdAt: string
+}
+
+let simulatorFolderSuggestions: SimulatorFolderSuggestion[] = [
+  {
+    id: "sim-folder-suggestion-1",
+    kgId: "",
+    kind: "folder_merge",
+    suggestedName: "Launch research",
+    rationale:
+      "Both folders contain research and decisions for the same product launch.",
+    confidence: 0.94,
+    members: [
+      { folderPath: "Research/Launch", agentId: "main", fileCount: 3 },
+      { folderPath: "Launch notes", agentId: "sim-agent-1", fileCount: 2 },
+    ],
+    status: "pending",
+    createdAt: simulatorTimestamp,
+  },
+  {
+    id: "sim-folder-suggestion-2",
+    kgId: "",
+    kind: "file_group",
+    suggestedName: "Receipts",
+    rationale: "These loose files are all purchase receipts.",
+    confidence: 0.88,
+    members: [
+      { filePath: "laptop-receipt.pdf", agentId: "main", fileCount: 1 },
+      { filePath: "conference-hotel.pdf", agentId: "main", fileCount: 1 },
+    ],
+    status: "pending",
+    createdAt: simulatorTimestamp,
+  },
+]
+
 const resolvedSimulatorFeatures = () =>
   Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true]))
 
@@ -2256,11 +2305,57 @@ const handleSimulatorRequest = (
       }
     }
   }
-  if (
-    method === "GET" &&
-    /\/api\/v5\/artifact-folder-suggestions(?:\?|$)/.test(path)
-  ) {
-    return { handled: true, status: 200, body: { suggestions: [] } }
+  if (/\/api\/v5\/artifact-folder-suggestions(?:\/|\?|$)/.test(path)) {
+    const url = new URL(path, "http://simulator.local")
+    const kgID = url.searchParams.get("kg") ?? ""
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          suggestions: simulatorFolderSuggestions.filter(
+            (suggestion) =>
+              suggestion.kgId === kgID && suggestion.status === "pending"
+          ),
+        },
+      }
+    }
+    const actionMatch = url.pathname.match(
+      /^\/api\/v5\/artifact-folder-suggestions\/([^/]+)\/(accept|dismiss)$/
+    )
+    if (method === "POST" && actionMatch) {
+      const id = decodeURIComponent(actionMatch[1])
+      const suggestion = simulatorFolderSuggestions.find(
+        (item) =>
+          item.id === id && item.kgId === kgID && item.status === "pending"
+      )
+      if (!suggestion) {
+        return {
+          handled: true,
+          status: 404,
+          body: { error: "folder merge suggestion not found" },
+        }
+      }
+      const status = actionMatch[2] === "accept" ? "accepted" : "dismissed"
+      simulatorFolderSuggestions = simulatorFolderSuggestions.map((item) =>
+        item.id === id ? { ...item, status } : item
+      )
+      const settled = { ...suggestion, status }
+      return {
+        handled: true,
+        status: 200,
+        body:
+          actionMatch[2] === "accept"
+            ? {
+                suggestion: settled,
+                renamedFiles: suggestion.members.reduce(
+                  (count, member) => count + (member.fileCount || 0),
+                  0
+                ),
+              }
+            : settled,
+      }
+    }
   }
   if (
     method === "GET" &&

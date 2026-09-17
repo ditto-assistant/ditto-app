@@ -93,6 +93,8 @@ export type V2Notification = {
   action?: "apply_update"
   /** Exact task destination for completed/failed agent-job notifications. */
   taskTarget?: AgentTaskTarget
+  /** Graph-scoped batch of pending file-organization proposals to review. */
+  fileSuggestionTarget?: { kgID: string }
   /** True once the underlying thing no longer needs the user. */
   done?: boolean
   /**
@@ -126,6 +128,17 @@ export type V2Notification = {
   approvalId?: string
   /** The tool being asked about, for the row's buttons and confirmation copy. */
   approvalTool?: string
+}
+
+export function fileSuggestionTargetFromNotification(data: {
+  kind?: string
+  type?: string
+  kgId?: string
+}): { kgID: string } | undefined {
+  const kind = data.kind || data.type
+  return kind === "folder_merge_suggested"
+    ? { kgID: typeof data.kgId === "string" ? data.kgId : "" }
+    : undefined
 }
 
 const [entries, setEntries] = createSignal<ReadonlyMap<string, V2Notification>>(
@@ -464,6 +477,7 @@ export function ingestV2SocketNotification(
               kgID: data.kgId,
             }
           : undefined,
+      fileSuggestionTarget: fileSuggestionTargetFromNotification(data),
       severity:
         data.severity === "warning" || data.severity === "critical"
           ? data.severity
