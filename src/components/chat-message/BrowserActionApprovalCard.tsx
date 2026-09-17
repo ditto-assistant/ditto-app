@@ -3,6 +3,7 @@ import { Component, createSignal, Show } from "solid-js"
 import { z } from "zod"
 import { confirmBrowserAction } from "@/api/browserSessions"
 import { Button } from "@/components/ui/button"
+import { getErrorStatus } from "@/types/errors"
 import { T } from "@/i18n"
 
 const BrowserTargetSchema = z.object({
@@ -41,9 +42,10 @@ export const BrowserActionApprovalCard: Component<{
   proposal: BrowserActionProposal
 }> = (props) => {
   const [state, setState] = createSignal<
-    "pending" | "running" | "completed" | "cancelled" | "error"
+    "pending" | "running" | "completed" | "cancelled" | "failed"
   >("pending")
   const [error, setError] = createSignal("")
+  const [failureStatus, setFailureStatus] = createSignal<number>()
 
   const targetLabel = () => {
     const target = props.proposal.dry_run.target
@@ -53,14 +55,22 @@ export const BrowserActionApprovalCard: Component<{
   const confirm = async () => {
     setState("running")
     setError("")
+    setFailureStatus()
     try {
       await confirmBrowserAction(props.proposal.confirmationToken)
       setState("completed")
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Browser action failed")
-      setState("error")
+      setFailureStatus(getErrorStatus(cause))
+      setState("failed")
     }
   }
+
+  // The confirmation endpoint returns 502 only after it has accepted a
+  // one-time proposal and attempted execution. Other failures leave the
+  // outcome uncertain, so their copy must not claim that the token was used.
+  const executionFailedAfterApproval = () => failureStatus() === 502
+  const proposalUnavailable = () => failureStatus() === 410
 
   return (
     <div class="my-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-4">
@@ -78,23 +88,65 @@ export const BrowserActionApprovalCard: Component<{
             Nothing happens until you confirm. CAPTCHA, MFA, and site security
             are never bypassed.
           </p>
-          <Show when={error()}>
-            <p class="mt-2 text-xs text-destructive" role="alert">
-              {error()}
-            </p>
+          <Show when={state() === "failed"}>
+            <div
+              class="mt-3 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm"
+              role="alert"
+            >
+              <p class="font-medium text-destructive">
+                <T>Browser action could not be completed</T>
+              </p>
+              <p class="mt-1 text-muted-foreground">
+                <Show
+                  when={executionFailedAfterApproval()}
+                  fallback={
+                    <Show
+                      when={proposalUnavailable()}
+                      fallback={
+                        <T>
+                          Ditto could not confirm whether this action ran. To
+                          avoid repeating a consequential action, this proposal
+                          will not be retried.
+                        </T>
+                      }
+                    >
+                      <T>
+                        This browser-action proposal has expired or was already
+                        used, so it cannot be retried.
+                      </T>
+                    </Show>
+                  }
+                >
+                  <T>
+                    Your approval was received, but the browser action failed.
+                    This one-time approval cannot be used again.
+                  </T>
+                </Show>
+              </p>
+              <p class="mt-1 text-muted-foreground">
+                <T>
+                  Check the remote browser before asking Ditto to inspect and
+                  create a fresh proposal.
+                </T>
+              </p>
+              <details class="mt-2 text-xs text-muted-foreground">
+                <summary class="cursor-pointer font-medium">
+                  <T>Error details</T>
+                </summary>
+                <p class="mt-1 break-words font-mono">{error()}</p>
+              </details>
+            </div>
           </Show>
           <div class="mt-3 flex items-center gap-2" aria-live="polite">
             <Show
-              when={
-                state() === "pending" ||
-                state() === "running" ||
-                state() === "error"
-              }
+              when={state() === "pending" || state() === "running"}
               fallback={
                 <span class="flex items-center gap-1 text-sm text-muted-foreground">
                   <Check size={14} />
                   {state() === "completed" ? (
                     <T>Action completed</T>
+                  ) : state() === "failed" ? (
+                    <T>Action was not retried</T>
                   ) : (
                     <T>Cancelled — nothing changed</T>
                   )}
