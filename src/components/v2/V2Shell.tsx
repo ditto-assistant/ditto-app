@@ -26,6 +26,7 @@ import V2MobileSidebarWave from "@/components/v2/V2MobileSidebarWave"
 import { V2ChatsSidebarMenu } from "@/components/v2/V2ChatsSidebarMenu"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ContactSheet from "@/components/v2/V2ContactSheet"
+import { buildV2SidebarHierarchy } from "@/components/v2/v2SidebarHierarchy"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import V2ProfileMenu, {
   useV2ProfileIdentity,
@@ -1107,11 +1108,19 @@ function V2ShellHeader(props: {
       sidebarAgents(),
       activeKgID()
     )
-    return [
+    const contacts = [
       hierarchy.main,
       ...hierarchy.agentGroups,
       ...hierarchy.connectionGroups,
-    ].find(
+    ]
+    const context = shellNavigation.contactContext?.()
+    if (context?.threadId === id) {
+      const selected = contacts.find(
+        (contact) => contact.id === context.contactId
+      )
+      if (selected) return selected
+    }
+    return contacts.find(
       (contact) =>
         contact.mainThreadId === id ||
         contact.conversations.some((thread) => (thread.id ?? "main") === id)
@@ -1171,12 +1180,6 @@ function V2ShellHeader(props: {
     }
     return session.title || "Chat"
   })
-  const connectorProviderLabel = (): string => {
-    const session = mobileConnectorSession()
-    return (
-      session?.metadata?.connector || session?.metadata?.provider || "Connected"
-    )
-  }
 
   const historyControl = () =>
     props.loadOlderMessagesControl?.visible
@@ -1300,6 +1303,22 @@ function V2ShellHeader(props: {
           >
             <V2Icon name="search" />
           </button>
+          <Show when={activeContact()}>
+            {(contact) => (
+              <button
+                type="button"
+                class="v2-icon-action v2-header-contact"
+                aria-label={`Open ${contact().name} details`}
+                title={`${contact().name} details`}
+                aria-haspopup="dialog"
+                onClick={() =>
+                  shellNavigation.openContactDetails?.(contact().id)
+                }
+              >
+                <V2Icon name="info" />
+              </button>
+            )}
+          </Show>
         </div>
 
         <h1 class="v2-header-title">{headerTitle()}</h1>

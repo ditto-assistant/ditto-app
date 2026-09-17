@@ -389,6 +389,16 @@ vi.mock("@/hooks/useThreads", () => ({
   }),
 }))
 
+vi.mock("@/components/v2/V2ContactSheet", () => ({
+  default: (props: { contactId: string }) => (
+    <div
+      role="dialog"
+      aria-label="Contact details"
+      data-contact-id={props.contactId}
+    />
+  ),
+}))
+
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openMainAgent: mocks.openMainAgent,
@@ -1430,7 +1440,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(screen.queryByText("@ditto")).toBeNull()
   })
 
-  it("opens the memory selector from the mobile chat header, not contact details", async () => {
+  it("keeps memory selection and contact details independently reachable", async () => {
     setIsDesktop(false)
     mocks.mainSurface = "chat"
 
@@ -1442,8 +1452,8 @@ describe("V2Shell desktop sidebar", () => {
     })
     expect(memory).toHaveTextContent("Compact memory selector")
     expect(
-      within(header).queryByRole("button", { name: "Open Main Ditto details" })
-    ).not.toBeInTheDocument()
+      within(header).getByRole("button", { name: "Open Main Ditto details" })
+    ).toBeInTheDocument()
 
     fireEvent.click(memory)
     expect(memory).toHaveAttribute("aria-expanded", "true")
@@ -1454,6 +1464,12 @@ describe("V2Shell desktop sidebar", () => {
 
     fireEvent.click(memory)
     expect(memory).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(
+      within(header).getByRole("button", { name: "Open Main Ditto details" })
+    )
+    expect(
+      screen.getByRole("dialog", { name: "Contact details" })
+    ).toBeInTheDocument()
   })
 
   it("keeps mobile shell controls without redundant connector identity", () => {

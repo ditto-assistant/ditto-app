@@ -20624,3 +20624,38 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
     backdrop-filter: none;
   }
 }
+
+/* Contact details remain reachable beside search without duplicating the
+   connection identity or turning the Memory selector into a different action. */
+@media (max-width: 1023px) {
+  .v2-shell-header[data-device="mobile"]:has(.v2-header-contact) {
+    grid-template-columns: minmax(132px, 1fr) minmax(0, 180px) minmax(68px, 1fr);
+    column-gap: 4px;
+    padding-inline: 8px;
+  }
+  .v2-shell-header:has(.v2-header-contact) > .v2-card-indicator-anchor {
+    width: 68px;
+    justify-self: end;
+  }
+  .v2-shell-header > .v2-header-leading-actions:has(.v2-header-contact) {
+    width: 132px;
+    min-width: 132px;
+  }
+  .v2-header-leading-actions > .v2-header-contact {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: var(--v2-ink);
+    background: transparent;
+  }
+  .v2-header-leading-actions > .v2-header-contact:focus-visible {
+    outline: 0;
+    box-shadow: var(--v2-focus-ring);
+  }
+}

@@ -51,7 +51,7 @@ describe("V2 mobile surface header rhythm", () => {
     )?.[0]
 
     expect(connectorHeaderContract).toContain(
-      "grid-template-columns: 44px minmax(0, 1fr) 44px auto"
+      "grid-template-columns: 44px minmax(0, 1fr) minmax(144px, 180px) auto"
     )
     expect(connectorHeaderContract).toContain("> .v2-workspace-context")
     expect(connectorHeaderContract).toContain("> .v2-card-indicator-anchor")
