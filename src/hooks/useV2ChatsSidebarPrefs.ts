@@ -37,6 +37,11 @@ const [syncedCache, setSyncedCache] = createSignal(loadSyncedCache())
 const [serverPrefs, setServerPrefs] = createSignal<
   Partial<V2ChatsSidebarPrefs> | undefined
 >(undefined)
+// The old one-list preference was the default, not consent to mixed Recents.
+// A new view always starts at Agents; only this explicit selection exposes it.
+const [explicitView, setExplicitView] =
+  createSignal<V2ChatsOrganize>("by-agent")
+export const v2ChatsExplicitView = explicitView
 /**
  * A backend that has never heard of this preference rejects the PATCH. The
  * choice still applies locally, so stop asking rather than 400 on every click.
@@ -118,6 +123,7 @@ export function useV2ChatsSidebarPrefs(): V2ChatsSidebarPrefsController {
     if (!uid || kgID === undefined) return
     const scope = `${uid}:${kgID}`
     if (scope === untrack(manualScope)) return
+    setExplicitView("by-agent")
     setManualScope(scope)
     setManualOrders(loadManualOrder(uid, kgID))
   })
@@ -158,10 +164,10 @@ export function useV2ChatsSidebarPrefs(): V2ChatsSidebarPrefsController {
   }
 
   return {
-    organize: () => effective().organize,
+    organize: explicitView,
     sort: () => effective().sort,
     deviceOnly: () => deviceOverride() !== null,
-    setOrganize: (organize) => write({ organize }),
+    setOrganize: (organize) => setExplicitView(organize),
     setSort: (sort) => write({ sort }),
     setDeviceOnly: (on) => {
       if (on) {
@@ -198,6 +204,7 @@ export function useV2ChatsSidebarPrefs(): V2ChatsSidebarPrefsController {
 
 /** Test seam: clears the module state between cases. */
 export function resetV2ChatsSidebarPrefsForTests(): void {
+  setExplicitView("by-agent")
   setDeviceOverride(null)
   setSyncedCache({})
   setServerPrefs(undefined)

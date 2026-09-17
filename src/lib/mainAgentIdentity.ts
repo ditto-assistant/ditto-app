@@ -1,0 +1,68 @@
+import type { ChatAgent } from "@/api/chatAgents"
+import type { Session } from "@/api/sessions"
+
+export interface MainAgentIdentity {
+  agentId: string
+  mainThreadId: string
+  name: string
+  /** No persisted main is known; create a child explicitly before sending. */
+  virtual: boolean
+}
+
+export function mainAgentDisplayName(name?: string): string {
+  const value = name?.trim()
+  return value && !["Main Agent", "New Chat"].includes(value)
+    ? value
+    : "Main Ditto"
+}
+
+/** Only this exact returned identity can resolve the Main alias in a Space. */
+export function isCanonicalSpaceMainSession(
+  session: Session,
+  kgID: string | undefined
+): boolean {
+  return (
+    !!kgID &&
+    session.id === `main:${kgID}` &&
+    session.agentId === session.id &&
+    session.threadKind === "main" &&
+    session.kgID === kgID
+  )
+}
+
+/** Resolve from bounded, already-loaded metadata. Never invent a Space ID. */
+export function resolveMainAgentIdentity(
+  kgID: string | undefined,
+  agents: readonly ChatAgent[],
+  sessions: readonly Session[] = []
+): MainAgentIdentity {
+  const canonical = kgID
+    ? agents.find(
+        (agent) =>
+          agent.id === `main:${kgID}` &&
+          agent.mainThreadId === agent.id &&
+          agent.kgId === kgID
+      )
+    : undefined
+  const mainSession = kgID
+    ? sessions.find((session) => isCanonicalSpaceMainSession(session, kgID))
+    : undefined
+  if (canonical || mainSession) {
+    const id = canonical?.id ?? mainSession!.id
+    return {
+      agentId: id,
+      mainThreadId: id,
+      name: mainAgentDisplayName(canonical?.name ?? mainSession?.title),
+      virtual: !canonical && new Date(mainSession!.createdAt).getTime() <= 0,
+    }
+  }
+  const legacy = agents.find(
+    (agent) => agent.id === "main" && (!kgID || agent.kgId === kgID)
+  )
+  return {
+    agentId: "main",
+    mainThreadId: legacy?.mainThreadId || "main",
+    name: mainAgentDisplayName(legacy?.name),
+    virtual: !!kgID && !legacy,
+  }
+}

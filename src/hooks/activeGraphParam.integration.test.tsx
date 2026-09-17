@@ -19,7 +19,12 @@ import {
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => null,
+    user: () => ({
+      uid: "routing-test-user",
+      emailVerified: true,
+      providerData: [],
+    }),
+    isLoading: () => false,
     accountScopedStateVersion: () => 0,
   }),
 }))
@@ -40,6 +45,7 @@ describe("graph switch routing", () => {
   let queryClient: QueryClient
 
   beforeEach(() => {
+    delete window.__dittoInitialViewHydrated
     window.history.replaceState(
       {},
       "",

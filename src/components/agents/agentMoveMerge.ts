@@ -28,9 +28,9 @@ export function isCurrentGraph(
 }
 
 /**
- * Destination picker for "Move to another Ditto": every graph the caller can
+ * Destination picker for "Move to another Space": every graph the caller can
  * write to except the one the agent is already in, grouped the way the graph
- * switcher groups them (Main memory / Your Dittos / one group per company).
+ * switcher groups them (Main Memory / Your Spaces / one group per company).
  */
 export function moveDestinationGroups(
   graphs: readonly AccessibleKnowledgeGraph[],

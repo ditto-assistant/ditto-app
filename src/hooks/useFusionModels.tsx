@@ -7,15 +7,15 @@ import {
 } from "@/api/fusion"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { createQueryProjection } from "@/lib/createQueryProjection"
 
 const EMPTY_SELECTION: FusionSelection = { models: [], enabled: false }
 
 /**
  * Fusion mode selection + mutation.
  *
- * Exposes guarded derived accessors so consumers never suspend: every read of
- * the query `.data` is gated behind `isLoading`/`isPending` (see CLAUDE.md
- * "Guard at the source"). Mutations optimistically update the
+ * Projects data outside render tracking so consumers never register an ancestor
+ * Suspense, including on cached mounts and background refreshes. Mutations update the
  * `["fusion-models", userId]` cache, mirroring `useModelPreferences`.
  */
 export function useFusionModels() {
@@ -29,12 +29,12 @@ export function useFusionModels() {
     fallback: EMPTY_SELECTION,
   })
 
-  // Guarded derived accessors — return the empty-state value while pending so a
-  // consumer reading these during render never triggers Suspense.
-  const selection = (): FusionSelection =>
-    query.isLoading || query.isPending
-      ? EMPTY_SELECTION
-      : (query.data ?? EMPTY_SELECTION)
+  const selection = createQueryProjection(
+    (): FusionSelection =>
+      query.isLoading || query.isPending
+        ? EMPTY_SELECTION
+        : (query.data ?? EMPTY_SELECTION)
+  )
 
   const models = (): string[] => selection().models
   const enabled = (): boolean => selection().enabled

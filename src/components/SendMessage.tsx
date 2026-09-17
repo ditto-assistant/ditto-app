@@ -240,6 +240,7 @@ import {
 import { getModelIcon } from "@/lib/vendor-utils"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
+import { createQueryProjection } from "@/lib/createQueryProjection"
 import {
   type MentionOption,
   RepoMentionPopover,
@@ -282,6 +283,14 @@ import type { ReasoningEffort } from "@/api/userPreferences"
 declare global {
   interface Window {
     __dittoDesktopInitialComposerAutofocusDone?: boolean
+    __dittoInitialComposerFocusRequest?: {
+      surface: ReturnType<typeof mainSurface>
+      threadId: string | null
+      kgID: string | undefined
+      expiresAt: number | null
+      focusedTextarea?: HTMLTextAreaElement
+      detached?: boolean
+    }
     __dittoComposerFocusLeaseUntil?: number
   }
 }
@@ -642,7 +651,7 @@ export default function SendMessage(props: SendMessageProps) {
     readMemoryRecallPreference()
   )
   const connections = useConnectorConnections()
-  const chatApps = createMemo(() => {
+  const chatApps = createQueryProjection(() => {
     const seen = new Set<string>()
     return (connections.data ?? [])
       .filter(
@@ -712,7 +721,7 @@ export default function SendMessage(props: SendMessageProps) {
       <DropdownMenuSeparator />
       <DropdownMenuGroup>
         <DropdownMenuLabel>
-          <T>Chats in other Dittos</T>
+          <T>Chats in other Spaces</T>
         </DropdownMenuLabel>
         <DropdownMenuItem
           class="min-h-11"
@@ -911,7 +920,7 @@ export default function SendMessage(props: SendMessageProps) {
     () => currentModelName() as Model | undefined
   )
   const isCurrentModelLoading = createMemo(() => currentModelQuery.isPending)
-  const currentModelDetails = createMemo(() => {
+  const currentModelDetails = createQueryProjection(() => {
     if (currentModelQuery.isPending || currentModelQuery.isError)
       return undefined
     return currentModelQuery.data
@@ -1129,7 +1138,8 @@ export default function SendMessage(props: SendMessageProps) {
     clearRemoteStream,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
-  const { activeThreadId, setActiveThreadId } = useThreads()
+  const { activeThreadId, setActiveThreadId, registerThreadMetadata } =
+    useThreads()
   // True on the Temporary Chats surface, where the composer's Temporary button
   // reads as toggled on: it is no longer an action you still have to take.
   const isTemporaryContext = createMemo(() => temporaryComposerActive())
@@ -1310,7 +1320,7 @@ export default function SendMessage(props: SendMessageProps) {
   }))
   // Highest available paid tier. Defaults to Infinity while loading/unknown so
   // the upgrade CTA shows by default rather than being hidden prematurely.
-  const maxPlanTier = createMemo(() => {
+  const maxPlanTier = createQueryProjection(() => {
     // `enabled: showSalesPitch()` keeps this query in status:"pending" /
     // fetchStatus:"idle" whenever the sales pitch is hidden (isLoading is FALSE
     // but .data is undefined). This memo is eager, so it runs during the
@@ -1360,6 +1370,8 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const pendingFocusTimeouts = new Set<number>()
+  let initialFocusFrame: number | null = null
+  let initialFocusObserver: MutationObserver | null = null
   let pendingMentionFocusFrame: number | null = null
   const [isTextareaFocused, setIsTextareaFocused] = createSignal(false)
 
@@ -1935,22 +1947,27 @@ export default function SendMessage(props: SendMessageProps) {
     refetchOnWindowFocus: false,
     retry: false,
   }))
-  const activeQueueState = createMemo<ChatQueueState | undefined>(() => {
+  const [activeQueueState, setActiveQueueState] = createSignal<ChatQueueState>()
+  // A cached .data read can subscribe a memo to Solid Query's resource before
+  // its first microtask settles. Later queue refetches then briefly replace
+  // the entire composer with its Suspense fallback, detaching the textarea.
+  // Effects track queue/key updates without registering a Suspense owner.
+  createEffect(() => {
     if (
       chatQueueQuery.isLoading ||
       chatQueueQuery.isPending ||
       chatQueueQuery.status !== "success"
     ) {
-      return undefined
+      setActiveQueueState(undefined)
+      return
     }
     const state = chatQueueQuery.data
-    if (!state) return undefined
-
     // Solid Query can briefly expose a previous successful queue snapshot while
     // the active thread key changes. Never let another agent's queue drive this
     // visible composer's Queue/Send decision.
-    if (state.agentID && state.agentID !== activeAgentId()) return undefined
-    return state
+    setActiveQueueState(
+      state?.agentID && state.agentID !== activeAgentId() ? undefined : state
+    )
   })
   const queueRowIDs = (row: ChatSocketEvent): string[] =>
     [row.id, row.messageID, row.clientMessageID].filter(
@@ -4094,14 +4111,29 @@ export default function SendMessage(props: SendMessageProps) {
       // the first message, so abandoned composers never leave empty threads.
       const pendingAgent = pendingAgentThread()
       if (pendingAgent && !targetThreadId) {
-        const created = await createChatAgentThread(pendingAgent.agentId, {})
+        const created = await createChatAgentThread(
+          pendingAgent.agentId,
+          {},
+          target.kgID
+        )
         if (created.err || !created.ok) {
           toast.error(
             created.err?.message || t(msg("Couldn't start a new thread."))
           )
           return { status: "blocked", reason: "Couldn't start a new thread." }
         }
+        if (
+          authUser()?.uid !== userID ||
+          !activeGraphTargetMatches(target, activeGraph()) ||
+          pendingAgentThread() !== pendingAgent
+        ) {
+          return {
+            status: "blocked",
+            reason: "The chat target changed before the message was sent.",
+          }
+        }
         targetThreadId = created.ok.id
+        registerThreadMetadata(created.ok)
         clearPendingAgentThread()
         queryClient.invalidateQueries({ queryKey: ["sessions"] })
         queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
@@ -5455,6 +5487,8 @@ export default function SendMessage(props: SendMessageProps) {
     textarea: HTMLTextAreaElement | undefined
   ): textarea is HTMLTextAreaElement => {
     if (!textarea || !textarea.isConnected || textarea.disabled) return false
+    if (textarea.closest("[inert], [hidden], [aria-hidden='true']"))
+      return false
     if (document.visibilityState === "hidden") return false
     if (hasActiveModalRoot()) return false
     return true
@@ -5586,19 +5620,122 @@ export default function SendMessage(props: SendMessageProps) {
     )
   )
 
-  const scheduleInitialDesktopTextareaFocus = () => {
-    if (!shouldAutoFocusTextarea() || shouldUseMobileAutofocus()) return
+  const scheduleInitialTextareaFocus = () => {
     if (window.__dittoDesktopInitialComposerAutofocusDone) return
-
-    window.__dittoDesktopInitialComposerAutofocusDone = true
-    scheduleTextareaFocusBurst()
+    // Keep the request across a startup remount, but never grant a fresh one
+    // on later navigation. Pending-agent assignment is bootstrap state, not a
+    // scope change; it can legitimately land after this composer mounts.
+    const request: NonNullable<Window["__dittoInitialComposerFocusRequest"]> =
+      (window.__dittoInitialComposerFocusRequest ??= {
+        surface: mainSurface(),
+        threadId: activeThreadId(),
+        kgID: activeGraph().kgID,
+        expiresAt: null,
+      })
+    const finish = () => {
+      window.__dittoDesktopInitialComposerAutofocusDone = true
+      delete request.focusedTextarea
+      initialFocusObserver?.disconnect()
+      initialFocusObserver = null
+    }
+    // A cold shell can move the same DOM node or replace the composer after
+    // its first paint. Recover only that startup loss, not a deliberate blur.
+    initialFocusObserver = new MutationObserver((records) => {
+      const focused = request.focusedTextarea
+      if (!focused) return
+      for (const record of records) {
+        for (const removed of record.removedNodes) {
+          if (removed === focused || removed.contains(focused)) {
+            request.detached = true
+          }
+        }
+      }
+    })
+    initialFocusObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+    })
+    const attempt = () => {
+      initialFocusFrame = null
+      if (window.__dittoDesktopInitialComposerAutofocusDone) return
+      if (
+        mainSurface() !== request.surface ||
+        activeThreadId() !== request.threadId ||
+        (request.kgID !== undefined && activeGraph().kgID !== request.kgID)
+      ) {
+        finish()
+        return
+      }
+      if (!isAuthLoading()) {
+        request.expiresAt ??= Date.now() + 1500
+        if (Date.now() >= request.expiresAt) {
+          finish()
+          return
+        }
+        const textarea = textAreaRef
+        const launchDraft =
+          mainSurface() === "new-chat" && !!pendingAgentThread()
+        if (
+          (shouldAutoFocusTextarea() || launchDraft) &&
+          !isUploading() &&
+          !showSalesPitch() &&
+          canFocusTextareaNode(textarea)
+        ) {
+          const active = document.activeElement
+          if (
+            active !== textarea &&
+            (isInteractiveElement(active) ||
+              (request.focusedTextarea === textarea && !request.detached))
+          ) {
+            finish()
+            return
+          }
+          if (active !== textarea) {
+            // DOM selection does not guarantee an iOS software keyboard.
+            textarea.focus({ preventScroll: true })
+            if (!isIOS) requestAnimationFrame(scrollTextareaIntoView)
+          }
+          if (!launchDraft) {
+            finish()
+            return
+          }
+          request.focusedTextarea = textarea
+          request.detached = false
+        }
+      }
+      initialFocusFrame = requestAnimationFrame(attempt)
+    }
+    initialFocusFrame = requestAnimationFrame(attempt)
   }
 
-  // Desktop gets one page-load autofocus so a fresh New Chat is ready for
-  // typing, but not recurring lifecycle refocus. Settings -> New Chat can
-  // remount the composer after the first stable-looking frame, so repeated
-  // desktop return focus produces a visible focus -> blur flicker.
-  // Installed mobile PWAs still use return focus to restore the soft keyboard.
+  // Initial selection is distinct from the recurring mobile keyboard policy.
+  // A pointer/key action wins even if its drawer/filter is gone by next frame.
+  onMount(() => {
+    scheduleInitialTextareaFocus()
+    const cancelInitialFocus = () => {
+      window.__dittoDesktopInitialComposerAutofocusDone = true
+      delete window.__dittoInitialComposerFocusRequest?.focusedTextarea
+      initialFocusObserver?.disconnect()
+      initialFocusObserver = null
+      if (initialFocusFrame !== null) cancelAnimationFrame(initialFocusFrame)
+      initialFocusFrame = null
+    }
+    document.addEventListener("pointerdown", cancelInitialFocus, true)
+    document.addEventListener("keydown", cancelInitialFocus, true)
+    window.addEventListener("blur", cancelInitialFocus)
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", cancelInitialFocus, true)
+      document.removeEventListener("keydown", cancelInitialFocus, true)
+      window.removeEventListener("blur", cancelInitialFocus)
+      if (initialFocusFrame !== null) cancelAnimationFrame(initialFocusFrame)
+      initialFocusFrame = null
+      initialFocusObserver?.disconnect()
+      initialFocusObserver = null
+    })
+  })
+
+  // Explicit return-focus requests and installed Android lifecycle restoration
+  // keep their existing policy, independently of the once-only launch request.
   onMount(() => {
     if (!shouldAutoFocusTextarea() || !textAreaRef) return
 
@@ -5627,8 +5764,6 @@ export default function SendMessage(props: SendMessageProps) {
       clearComposerFocusLease()
     }
 
-    scheduleInitialDesktopTextareaFocus()
-    scheduleMobileTextareaFocusAfterSurfaceReturn()
     if (hasComposerFocusLease()) {
       scheduleTextareaFocusBurst()
     }

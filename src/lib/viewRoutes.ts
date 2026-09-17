@@ -42,6 +42,23 @@ export interface ParsedView {
   memoriesTab: MemoriesTab | null
 }
 
+/** Only an ordinary app entry asks for a fresh personal Main child draft.
+ * Graph, onboarding, notification, legacy modal and unknown query parameters
+ * are intentional destinations. Presentation-only simulator flags are safe.
+ * This is a launch policy, not the meaning of navigating back to the directory.
+ */
+export function isDefaultChatLaunch(location: {
+  pathname: string
+  search: string
+  hash: string
+}): boolean {
+  if (!/^\/(?:chat\/?)?$/.test(location.pathname) || location.hash) return false
+  const params = new URLSearchParams(location.search)
+  return [...params.keys()].every((key) =>
+    ["shell", "snapshotTheme"].includes(key)
+  )
+}
+
 /** Map a browser pathname to the view it represents. Unknown paths fall home. */
 export function parsePathToView(pathname: string): ParsedView {
   const segments = pathname.replace(/^\/+|\/+$/g, "").split("/")

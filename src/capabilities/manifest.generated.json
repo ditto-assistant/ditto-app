@@ -182,7 +182,7 @@
       "howTo": [
         "Ditto acts as a shared memory layer other tools (Cursor, Codex, Claude) can plug into",
         "Apps connect with an API key you create and can revoke",
-        "Each key is scoped — which workspaces it sees and which actions it can take",
+        "Each key is scoped — which Spaces it sees and which actions it can take",
         "Access is deny-by-default: an app only gets what you explicitly grant"
       ],
       "keywords": [
@@ -413,24 +413,26 @@
     },
     {
       "id": "about.sharing",
-      "title": "How sharing and multiple Dittos work",
-      "summary": "You can keep more than one Ditto and share specific ones with friends or apps. Each Ditto is separate, so others see only what you've shared.",
+      "title": "How sharing and multiple Spaces work",
+      "summary": "A Space organizes agents, their chats, files, and memories with its own access controls. Create separate Spaces for different projects or teams and share specific ones with friends or apps. Ditto is your assistant; a Space is where your agents work.",
       "category": "about",
       "kind": "concept",
       "exampleQueries": [
         "how does sharing work",
-        "can I have more than one workspace",
+        "can I have more than one Space",
         "can I have more than one memory graph",
         "how do friends see my memories"
       ],
       "howTo": [
-        "Your Main Ditto is private to you by default",
-        "Create additional Dittos for different contexts or to share",
-        "Grant a friend or app access to a specific Ditto — they don't see your others",
+        "Your Main Memory is private to you by default",
+        "Create additional Spaces for different contexts or to share",
+        "Grant a friend or app access to a specific Space — they don't see your others",
         "You can change or revoke that access at any time"
       ],
       "keywords": [
         "sharing",
+        "spaces",
+        "dittos",
         "workspaces",
         "graphs",
         "friends",
@@ -2165,7 +2167,7 @@
     {
       "id": "settings.friends",
       "title": "Friends",
-      "summary": "Add friends and manage who you share memory and Ditto access with.",
+      "summary": "Add friends and manage who you share memory and Space access with.",
       "category": "account",
       "kind": "settings-tab",
       "deepLink": "/settings/friends",
@@ -2226,24 +2228,25 @@
     },
     {
       "id": "settings.groups",
-      "title": "Dittos",
-      "summary": "Create and manage Dittos, their access keys, and transfers between accounts.",
+      "title": "Spaces",
+      "summary": "Create and manage Spaces for agents, chats, and memories, with separate access controls, keys, and transfers between accounts.",
       "category": "memory",
       "kind": "settings-tab",
       "deepLink": "/settings/dittos",
       "exampleQueries": [
-        "how do I make a second group",
+        "how do I make a second Space",
         "how do I make a second knowledge graph",
-        "manage my group keys",
+        "manage my Space keys",
         "manage my graph keys"
       ],
       "howTo": [
-        "Open Settings → Dittos",
-        "Create or manage Dittos"
+        "Open Settings → Spaces",
+        "Create or manage Spaces"
       ],
       "keywords": [
-        "dittos",
+        "spaces",
         "groups",
+        "dittos",
         "graphs",
         "knowledge graphs",
         "workspace"
