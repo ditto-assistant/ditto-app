@@ -47,7 +47,7 @@ import {
 } from "@/hooks/useAutomations"
 import { planWorkflowSave } from "@/components/workflows/workflowSavePlan"
 import type { AutomationWriteSpec } from "@/api/automations"
-import { msg, Plural, T, useT } from "@/i18n"
+import { msg, Plural, T, useT, Var } from "@/i18n"
 
 /**
  * RecipeApprovalProposalSchema mirrors the backend recipeProposal emitted by the
@@ -325,6 +325,19 @@ export const RecipeApprovalCard: Component<{
     return [...names].sort()
   })
   const [preauthorize, setPreauthorize] = createSignal(true)
+  // Declining is a real choice for an agentic step, which pauses and waits. A
+  // SCRIPT step has no such path — it cannot pause mid-execution, so without the
+  // permission it fails on every run and the backend refuses to save it. The
+  // card must say that rather than offer an option that only ends in an error.
+  const scriptStepsNeedingIt = createMemo(() =>
+    steps()
+      .filter(
+        (st) => st.kind === "script" && (st.autoApproveTools ?? []).length > 0
+      )
+      .map((st) => st.name)
+  )
+  const declinedWhatScriptsNeed = () =>
+    !preauthorize() && scriptStepsNeedingIt().length > 0
   // A scheduled workflow that pre-authorizes nothing will pause on its first
   // gated call and stay paused between runs. Say so rather than let them find
   // out from a run that reports "completed" having done nothing.
@@ -688,7 +701,21 @@ export const RecipeApprovalCard: Component<{
               </div>
             </Show>
 
-            <Show when={willPauseUnattended()}>
+            <Show when={declinedWhatScriptsNeed()}>
+              <p
+                class="mt-2 rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive"
+                role="alert"
+              >
+                <T>
+                  <Var>{scriptStepsNeedingIt().join(", ")}</Var> is a script
+                  step. A script can't pause to ask for approval, so it needs
+                  this permission to run at all — check the box to create this
+                  workflow, or ask Ditto to make that step agentic instead.
+                </T>
+              </p>
+            </Show>
+
+            <Show when={willPauseUnattended() && !declinedWhatScriptsNeed()}>
               <div class="mt-3 flex items-start gap-1.5 rounded-md border border-border bg-muted/40 p-2.5 text-xs text-muted-foreground">
                 <AlertTriangle size={14} class="mt-0.5 shrink-0" />
                 <span>
@@ -746,7 +773,7 @@ export const RecipeApprovalCard: Component<{
                 <Button
                   size="sm"
                   onClick={() => void onApply()}
-                  disabled={state() === "applying"}
+                  disabled={state() === "applying" || declinedWhatScriptsNeed()}
                 >
                   <Show
                     when={state() === "applying"}

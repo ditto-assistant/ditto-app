@@ -181,3 +181,59 @@ describe("RecipeApprovalCard pre-authorization consent", () => {
     expect(screen.queryByText(/each run will pause/i)).toBeNull()
   })
 })
+
+// A script step cannot pause for approval, so "approve each one by hand" is not
+// an option it has: without the permission it fails every run and the backend
+// refuses the save. Offering that choice only to end in an error is a trap.
+describe("RecipeApprovalCard consent for script steps", () => {
+  beforeEach(() => mocks.mutateAsync.mockReset())
+
+  const scriptProposal = () => {
+    const p = gatedProposal(cronSchedule)
+    p.spec.steps[0] = {
+      ...p.spec.steps[0],
+      name: "Fetch daily pick",
+      kind: "script" as unknown as "agentic",
+    }
+    return p
+  }
+
+  it("blocks Apply and says why when the permission a script needs is declined", async () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={scriptProposal()} idempotencyKey="c1" />
+      ))
+    )
+    const apply = () =>
+      screen.getByRole("button", { name: /create and schedule/i })
+    expect((apply() as HTMLButtonElement).disabled).toBe(false)
+
+    fireEvent.click(screen.getByRole("checkbox"))
+    await waitFor(() =>
+      expect((apply() as HTMLButtonElement).disabled).toBe(true)
+    )
+    expect(screen.getByRole("alert").textContent).toContain("Fetch daily pick")
+    expect(mocks.mutateAsync).not.toHaveBeenCalled()
+  })
+
+  it("still lets an agentic step decline and wait for approval", async () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={gatedProposal(cronSchedule)}
+          idempotencyKey="c1"
+        />
+      ))
+    )
+    fireEvent.click(screen.getByRole("checkbox"))
+    await waitFor(() =>
+      expect(
+        (
+          screen.getByRole("button", {
+            name: /create and schedule/i,
+          }) as HTMLButtonElement
+        ).disabled
+      ).toBe(false)
+    )
+  })
+})

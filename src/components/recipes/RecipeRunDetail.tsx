@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, X } from "lucide-solid"
+import { ArrowLeft, Check, CheckCheck, X } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import type {
   RecipeProposedAction,
@@ -107,13 +107,17 @@ export const RecipeRunDetail: Component<{
     actions().filter((a) => a.status !== "pending")
   )
 
-  const act = (a: RecipeProposedAction, apply: boolean) => {
+  const act = (a: RecipeProposedAction, apply: boolean, always = false) => {
     setResolvingId(a.id)
     resolve.mutate(
-      { actionId: a.id, apply, runId: props.runId },
+      { actionId: a.id, apply, always, runId: props.runId },
       { onSettled: () => setResolvingId(null) }
     )
   }
+  // How many pending calls share this one's tool: "Always allow" answers them
+  // all, which is the difference between one click and twelve.
+  const sameTool = (a: RecipeProposedAction) =>
+    pending().filter((p) => p.toolName === a.toolName).length
 
   return (
     <div class="flex flex-col gap-4">
@@ -201,8 +205,9 @@ export const RecipeRunDetail: Component<{
             </h4>
             <p class="mb-1.5 text-xs text-muted-foreground">
               <T>
-                This recipe is paused. Applying runs the action and resumes the
-                run; rejecting skips it.
+                This workflow is paused. Applying runs the action and resumes
+                the run; rejecting skips it. Always allow also lets this step
+                use that tool without asking again.
               </T>
             </p>
             <div class="flex flex-col gap-2">
@@ -222,6 +227,32 @@ export const RecipeRunDetail: Component<{
                         disabled={resolvingId() === a.id}
                       >
                         <Check size={14} /> <T>Apply</T>
+                      </Button>
+                      {/* Approve, and stop asking: pre-authorizes this tool on
+                          the step and clears its other parked calls. Every
+                          approval being one-off is why a scheduled workflow
+                          asked again on every run and nobody kept answering. */}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => act(a, true, true)}
+                        disabled={resolvingId() === a.id}
+                        title={t(
+                          msg(
+                            "Approve this, and let this step use {{tool}} without asking from now on"
+                          ),
+                          { tool: a.toolName }
+                        )}
+                      >
+                        <CheckCheck size={14} />{" "}
+                        <Show
+                          when={sameTool(a) > 1}
+                          fallback={<T>Always allow</T>}
+                        >
+                          <T>
+                            Always allow (<Var>{String(sameTool(a))}</Var>)
+                          </T>
+                        </Show>
                       </Button>
                       <Button
                         size="sm"
