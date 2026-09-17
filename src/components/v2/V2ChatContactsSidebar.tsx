@@ -519,8 +519,10 @@ export default function V2ChatContactsSidebar(props: {
   const [selectedContactScope, setSelectedContactScope] = createSignal(scope())
   const [selectedTab, setSelectedTab] = createSignal<ContactTab>("chats")
   const linkedContacts = (contact: V2ChatContact) =>
-    contacts().filter((candidate) =>
-      contact.linkedAgentIds?.includes(candidate.agentId ?? "")
+    contacts().filter(
+      (candidate) =>
+        (candidate.kind === "ditto" || candidate.kind === "agent") &&
+        contact.linkedAgentIds?.includes(candidate.agentId ?? "")
     )
   // The directory is filtered and paginated. A row disappearing from those
   // results does not revoke the identity already opened in the detail panel.
