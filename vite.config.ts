@@ -14,7 +14,7 @@ import i18nConfig from "./solid-translate.config.json"
 const isSimulator = process.env.VITE_SIMULATOR === "true"
 
 /** Status-bar / splash color of the dark palette (THEMES.dark in src/lib/appearance.ts). */
-const DARK_MANIFEST_COLOR = "#161618"
+const DARK_MANIFEST_COLOR = "#08090c"
 export const DARK_MANIFEST_FILENAME = "manifest-dark.webmanifest"
 
 const pwaManifest = {
@@ -30,38 +30,44 @@ const pwaManifest = {
   // Matches the pre-hydration `theme-color` in index.html and the
   // field the icons are drawn on, so the install splash is one
   // continuous surface instead of a light mark on a dark screen.
-  theme_color: "#f7f7f8",
-  background_color: "#f7f7f8",
+  theme_color: "#f1f2f4",
+  background_color: "#f1f2f4",
   icons: [
     {
-      src: "icons/round/favicon-16x16.png?v=wavegrid-1",
+      src: "icons/round/favicon-16x16.png?v=brand-kit-a22d0d4",
       sizes: "16x16",
       type: "image/png",
       purpose: "any",
     },
     {
-      src: "icons/round/favicon-32x32.png?v=wavegrid-1",
+      src: "icons/round/favicon-32x32.png?v=brand-kit-a22d0d4",
       sizes: "32x32",
       type: "image/png",
       purpose: "any",
     },
     {
-      src: "icons/round/favicon-64x64.png?v=wavegrid-1",
+      src: "icons/round/favicon-64x64.png?v=brand-kit-a22d0d4",
       sizes: "64x64",
       type: "image/png",
       purpose: "any",
     },
     {
-      src: "icons/round/ditto-pwa-avatar-192x192.png?v=avatar-1",
+      src: "icons/round/android-chrome-192x192.png?v=brand-kit-a22d0d4",
       sizes: "192x192",
       type: "image/png",
       purpose: "any",
     },
     {
-      src: "icons/round/ditto-pwa-avatar-512x512.png?v=avatar-1",
+      src: "icons/round/ditto-icon-512x512.png?v=brand-kit-a22d0d4",
       sizes: "512x512",
       type: "image/png",
       purpose: "any",
+    },
+    {
+      src: "icons/square/ditto-icon-maskable-512x512.png?v=brand-kit-a22d0d4",
+      sizes: "512x512",
+      type: "image/png",
+      purpose: "maskable",
     },
   ],
 }

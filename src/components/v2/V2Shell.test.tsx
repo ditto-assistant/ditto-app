@@ -78,11 +78,37 @@ vi.mock("@/lib/platform", async (importOriginal) => ({
 }))
 
 vi.mock("@/components/QuickSearch", () => ({
-  default: (props: { isOpen: boolean }) => (
-    <div hidden={!props.isOpen} data-testid="quick-search-palette">
-      Quick search palette
-    </div>
-  ),
+  default: (props: {
+    isOpen: boolean
+    presentation?: "dialog" | "surface" | "header"
+    onClose: () => void
+    onDismiss?: () => void
+  }) => {
+    return (
+      <Show when={props.isOpen}>
+        <div
+          class="v2-quick-search"
+          classList={{ "is-header": props.presentation === "header" }}
+          data-modal-root={props.presentation === "header" ? undefined : "true"}
+          data-testid="quick-search-palette"
+          data-presentation={props.presentation ?? "dialog"}
+          role={props.presentation === "header" ? "search" : "dialog"}
+          aria-label="Quick search"
+        >
+          <input aria-label="Search Ditto" />
+          <button
+            type="button"
+            onClick={() => (props.onDismiss ?? props.onClose)()}
+          >
+            Close search
+          </button>
+          <button type="button" onClick={props.onClose}>
+            Complete search selection
+          </button>
+        </div>
+      </Show>
+    )
+  },
 }))
 
 vi.mock("@/components/v2/V2ActivityIsland", () => ({
@@ -460,6 +486,7 @@ describe("V2Shell desktop sidebar", () => {
     setRightSidebarOpen(false)
     showV2Chat()
     vi.clearAllMocks()
+    mocks.openPrimary.mockReset()
   })
 
   it("pairs one persistent global rail with Chats context", () => {
@@ -508,31 +535,242 @@ describe("V2Shell desktop sidebar", () => {
     expectDesktopPrimaryNavigation()
   })
 
-  // The Spotlight-style palette V1 had: ⌘K toggles it from anywhere, and the
-  // sidebar carries a visible way in for people who never learn the key.
-  it("toggles the quick search palette with ⌘K and from the sidebar", () => {
-    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
-    const palette = () => screen.getByTestId("quick-search-palette")
-    expect(palette()).not.toBeVisible()
+  it("focuses the mobile search field during the tap before any animation frame", () => {
+    setIsDesktop(false)
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1)
+    const { unmount } = render(() => (
+      <V2Shell chatFeed={<div>Chat canvas</div>} />
+    ))
+    try {
+      const header = document.querySelector<HTMLElement>(".v2-shell-header")!
+      fireEvent.click(
+        within(header).getByRole("button", { name: "Search everything" })
+      )
 
-    const quickSearchHotkey = mocks.createHotkey.mock.calls.find(
-      ([binding]) => {
-        const shortcut = (
-          binding as () => { key: string; mod?: boolean; shift?: boolean }
-        )()
-        return shortcut.key === "K" && shortcut.mod && !shortcut.shift
-      }
-    )
-    expect(quickSearchHotkey).toBeDefined()
-    const toggle = quickSearchHotkey?.[1] as () => void
-    toggle()
-    expect(palette()).toBeVisible()
-    toggle()
-    expect(palette()).not.toBeVisible()
-
-    fireEvent.click(screen.getByRole("button", { name: "Search everything" }))
-    expect(palette()).toBeVisible()
+      const input = within(header).getByRole("textbox", {
+        name: "Search Ditto",
+      })
+      expect(input.isConnected).toBe(true)
+      expect(input).toHaveFocus()
+    } finally {
+      unmount()
+      frame.mockRestore()
+    }
   })
+
+  it.each([true, false])(
+    "opens search in the existing header and restores its trigger on desktop=%s",
+    async (desktop) => {
+      setIsDesktop(desktop)
+      render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+      const header = document.querySelector<HTMLElement>(".v2-shell-header")!
+      const main = screen.getByRole("main")
+      const search = within(header).getByRole("button", {
+        name: "Search everything",
+      })
+      const memory = within(header).getByRole("button", {
+        name: "Compact memory selector",
+      })
+      const cards = within(header).getByTestId("card-indicator")
+      if (desktop) {
+        const sidebar = screen.getByRole("complementary", {
+          name: "Ditto navigation",
+        })
+        expect(
+          within(sidebar).queryByRole("button", { name: "Search everything" })
+        ).toBeNull()
+        for (const heading of header.querySelectorAll("h1")) {
+          expect(heading).toHaveClass("sr-only")
+        }
+      } else {
+        const leadingActions = search.closest(".v2-header-leading-actions")
+        expect(leadingActions).not.toBeNull()
+        expect(leadingActions).toContainElement(
+          within(header).getByRole("button", { name: "Open app menu" })
+        )
+      }
+      expect(screen.queryByTestId("quick-search-palette")).toBeNull()
+
+      await fireEvent.click(search)
+
+      const palette = within(header).getByTestId("quick-search-palette")
+      expect(palette).toHaveAttribute("data-presentation", "header")
+      expect(screen.getAllByTestId("quick-search-palette")).toHaveLength(1)
+      expect(document.querySelector(".v2-shell-header")).toBe(header)
+      expect(screen.getByRole("main")).toBe(main)
+      for (const control of [search, memory, cards]) {
+        expect(control.isConnected).toBe(true)
+        const hiddenChrome = control.closest<HTMLElement>(
+          '[aria-hidden="true"]'
+        )
+        expect(hiddenChrome).not.toBeNull()
+        expect(hiddenChrome?.hasAttribute("inert") || hiddenChrome?.inert).toBe(
+          true
+        )
+      }
+
+      within(palette).getByRole("textbox").focus()
+      await fireEvent.click(
+        within(palette).getByRole("button", { name: "Close search" })
+      )
+
+      await waitFor(() => expect(search).toHaveFocus())
+      expect(screen.queryByTestId("quick-search-palette")).toBeNull()
+      expect(
+        within(header).getByRole("button", { name: "Compact memory selector" })
+      ).toBe(memory)
+      expect(within(header).getByTestId("card-indicator")).toBe(cards)
+      expect(screen.getByRole("main")).toBe(main)
+    }
+  )
+
+  it.each([true, false])(
+    "toggles one quick-search owner with the global shortcut on desktop=%s",
+    async (desktop) => {
+      setIsDesktop(desktop)
+      render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+      const header = document.querySelector<HTMLElement>(".v2-shell-header")!
+      expect(screen.queryByTestId("quick-search-palette")).toBeNull()
+
+      const quickSearchHotkey = mocks.createHotkey.mock.calls.find(
+        ([binding]) => {
+          const shortcut = (
+            binding as () => { key: string; mod?: boolean; shift?: boolean }
+          )()
+          return shortcut.key === "K" && shortcut.mod && !shortcut.shift
+        }
+      )
+      expect(quickSearchHotkey).toBeDefined()
+      const toggle = quickSearchHotkey?.[1] as () => void
+      toggle()
+      const palette = screen.getByTestId("quick-search-palette")
+      expect(palette).toBeVisible()
+      expect(screen.getAllByTestId("quick-search-palette")).toHaveLength(1)
+      expect(palette).toHaveAttribute("data-presentation", "header")
+      expect(header.contains(palette)).toBe(true)
+      toggle()
+      expect(screen.queryByTestId("quick-search-palette")).toBeNull()
+      await waitFor(() =>
+        expect(
+          within(header).getByRole("button", { name: "Search everything" })
+        ).toHaveFocus()
+      )
+    }
+  )
+
+  it("preserves the same search field and query when resizing between desktop and mobile", async () => {
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    const header = document.querySelector<HTMLElement>(".v2-shell-header")!
+    const main = screen.getByRole("main")
+    await fireEvent.click(
+      within(header).getByRole("button", { name: "Search everything" })
+    )
+    const palette = screen.getByTestId("quick-search-palette")
+    const input = within(palette).getByRole("textbox")
+    await fireEvent.input(input, { target: { value: "mobile parity" } })
+    input.focus()
+
+    setIsDesktop(false)
+
+    expect(screen.getByTestId("quick-search-palette")).toBe(palette)
+    expect(palette).toHaveAttribute("data-presentation", "header")
+    expect(header.contains(palette)).toBe(true)
+    expect(within(palette).getByRole("textbox")).toBe(input)
+    expect(input).toHaveValue("mobile parity")
+    expect(input).toHaveFocus()
+    expect(screen.getAllByTestId("quick-search-palette")).toHaveLength(1)
+    expect(screen.getByRole("main")).toBe(main)
+
+    setIsDesktop(true)
+
+    expect(screen.getByTestId("quick-search-palette")).toBe(palette)
+    expect(palette).toHaveAttribute("data-presentation", "header")
+    expect(header.contains(palette)).toBe(true)
+    expect(screen.getAllByTestId("quick-search-palette")).toHaveLength(1)
+    expect(within(palette).getByRole("textbox")).toBe(input)
+    expect(input).toHaveValue("mobile parity")
+    expect(input).toHaveFocus()
+    expect(screen.getByRole("main")).toBe(main)
+  })
+
+  it("hands mobile sidebar search to the header without stealing input focus", async () => {
+    setIsDesktop(false)
+    // The real portal host must remain unused for header search.
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.append(modalRoot)
+    const { unmount } = render(() => (
+      <V2Shell chatFeed={<div>Chat canvas</div>} />
+    ))
+    try {
+      const header = document.querySelector<HTMLElement>(".v2-shell-header")!
+      const search = within(header).getByRole("button", {
+        name: "Search everything",
+      })
+      const profile = within(header).getByRole("button", {
+        name: "Open app menu",
+      })
+      profile.focus()
+      await fireEvent.click(profile)
+      const drawer = await screen.findByRole("dialog", {
+        name: "App menu",
+      })
+      await fireEvent.click(
+        within(drawer).getByRole("button", { name: "Search everything" })
+      )
+
+      const palette = screen.getByTestId("quick-search-palette")
+      expect(modalRoot.contains(palette)).toBe(false)
+      expect(palette).toHaveAttribute("data-presentation", "header")
+      expect(header.contains(palette)).toBe(true)
+      expect(screen.getAllByTestId("quick-search-palette")).toHaveLength(1)
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+      const input = within(palette).getByRole("textbox")
+      expect(input).toHaveFocus()
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      )
+      expect(input).toHaveFocus()
+      await fireEvent.click(
+        within(palette).getByRole("button", { name: "Close search" })
+      )
+      expect(screen.queryByTestId("quick-search-palette")).toBeNull()
+      await waitFor(() => expect(search).toHaveFocus())
+    } finally {
+      unmount()
+      modalRoot.remove()
+    }
+  })
+
+  it.each([true, false])(
+    "does not steal destination focus when a result closes search on desktop=%s",
+    async (desktop) => {
+      setIsDesktop(desktop)
+      render(() => <V2Shell chatFeed={<input aria-label="Chat composer" />} />)
+      const header = document.querySelector<HTMLElement>(".v2-shell-header")!
+      const main = screen.getByRole("main")
+      await fireEvent.click(
+        within(header).getByRole("button", { name: "Search everything" })
+      )
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Complete search selection" })
+      )
+      // QuickSearch's real result handler closes before it navigates and focuses
+      // the composer. A deferred trigger-focus restore must not override that.
+      setMainSurface("chat")
+      const composer = screen.getByRole("textbox", { name: "Chat composer" })
+      composer.focus()
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      )
+
+      expect(composer).toHaveFocus()
+      expect(screen.queryByTestId("quick-search-palette")).toBeNull()
+      expect(screen.getByRole("main")).toBe(main)
+    }
+  )
 
   it("opens and focuses chat search with its dedicated shortcut", () => {
     const { unmount } = render(() => (
@@ -760,9 +998,8 @@ describe("V2Shell desktop sidebar", () => {
         name: "Compact memory selector",
       })
     ).toBeInTheDocument()
-    expect(
-      within(header!).getByRole("heading", { name: "Chats" })
-    ).toBeVisible()
+    const title = within(header!).queryByRole("heading", { name: "Chats" })
+    if (title) expect(title).toHaveClass("sr-only")
 
     const loadOlder = within(header!).getByRole("button", {
       name: "Load older messages",
@@ -1189,11 +1426,16 @@ describe("V2Shell desktop sidebar", () => {
     const profileTrigger = screen.getByRole("button", {
       name: "Open app menu",
     })
+    const shellWave = document.querySelector(".v2-shell-brand-wave")
+    expect(shellWave).toHaveAttribute("aria-hidden", "true")
+    expect(shellWave?.querySelector(".v2-mobile-sidebar-wave")).toBeTruthy()
     expect(profileTrigger).toHaveAttribute("aria-haspopup", "dialog")
     expect(profileTrigger).toHaveAttribute("aria-expanded", "false")
     expect(profileTrigger).toHaveAttribute("aria-controls", "v2-mobile-sidebar")
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(screen.queryByTestId("v2-mobile-sidebar-wave")).toBeNull()
+    expect(
+      document.querySelector(".v2-sidebar-overlay .v2-mobile-sidebar-wave")
+    ).toBeNull()
 
     const main = screen.getByRole("main")
     const stage = main.closest(".v2-shell-stage")
@@ -1205,10 +1447,9 @@ describe("V2Shell desktop sidebar", () => {
       name: "App menu",
     })
     const drawerQueries = within(drawer)
-    expect(screen.getByTestId("v2-mobile-sidebar-wave")).toHaveAttribute(
-      "aria-hidden",
-      "true"
-    )
+    expect(
+      within(drawer).getByTestId("v2-mobile-sidebar-wave")
+    ).toHaveAttribute("aria-hidden", "true")
     expect(drawerQueries.queryByRole("region", { name: "Spaces" })).toBeNull()
     expect(
       drawerQueries.queryByRole("region", { name: "Settings sections" })
@@ -1222,7 +1463,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(drawer).toHaveAttribute("id", "v2-mobile-sidebar")
     expect(drawerQueries.getByRole("img", { name: "Ditto" })).toHaveAttribute(
       "data-v2-app-mark",
-      "wave-grid-tile"
+      "sculptural-d"
     )
     expect(profileTrigger).toHaveAttribute("aria-expanded", "true")
     expect(shell).toHaveClass("is-mobile-sidebar-open")
@@ -1242,7 +1483,9 @@ describe("V2Shell desktop sidebar", () => {
     expect(drawer.closest(".v2-sidebar-overlay")).toHaveClass("is-closing")
     expect(screen.getByRole("main", { hidden: true })).toBe(main)
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-    expect(screen.queryByTestId("v2-mobile-sidebar-wave")).toBeNull()
+    expect(
+      document.querySelector(".v2-sidebar-overlay .v2-mobile-sidebar-wave")
+    ).toBeNull()
     expect(screen.getByRole("main")).toBe(main)
     expect(profileTrigger).toHaveAttribute("aria-expanded", "false")
   })
