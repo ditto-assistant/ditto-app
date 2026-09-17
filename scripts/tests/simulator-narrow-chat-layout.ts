@@ -1135,7 +1135,7 @@ export async function runNarrowChatLayout(
       exact: true,
     })
     const input = search.getByRole("textbox", {
-      name: "Search agents, settings, and features",
+      name: "Search Ditto…",
       exact: true,
     })
     await input.fill("Models")
