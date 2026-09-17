@@ -910,3 +910,16 @@
   outline: 2px solid var(--v2-accent);
   outline-offset: 2px;
 }
+
+/* Keep fetched unread markers alongside the title without adding a grid row. */
+.v2-chat-contact-conversations
+  .v2-chat-conversation-row
+  > button:has(> .v2-chat-contact-row__unread) {
+  grid-template-columns: 24px minmax(0, 1fr) 8px;
+}
+
+.v2-chat-contact-group__list
+  .v2-chat-conversation-row
+  > button:has(> .v2-chat-contact-row__unread) {
+  grid-template-columns: 20px minmax(0, 1fr) 8px;
+}
