@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   resetV2NotificationsForTest,
@@ -10,6 +10,8 @@ import { V2NotificationList } from "./V2NotificationsPanel"
 const mocks = vi.hoisted(() => ({
   requestAgentTask: vi.fn(),
   requestAgentTasks: vi.fn(),
+  requestFileSuggestionReview: vi.fn(),
+  requestThread: vi.fn(),
   selectWorkspace: vi.fn(),
   activeWorkspace: vi.fn(),
   workspaces: vi.fn(),
@@ -22,9 +24,13 @@ vi.mock("@/hooks/useAgentTaskNavigation", () => ({
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestAgentTasks: mocks.requestAgentTasks,
+  requestFileSuggestionReview: mocks.requestFileSuggestionReview,
+  requestThread: mocks.requestThread,
 }))
 
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
+  workspaceLabel: (workspace: { name?: string; alias: string }) =>
+    workspace.name ?? workspace.alias,
   useWorkspaceDirectory: () => ({
     activeWorkspace: mocks.activeWorkspace,
     isPending: () => mocks.workspacePending,
@@ -45,6 +51,8 @@ const sharedWorkspace = {
   alias: "shared",
   kgID: "graph-b",
   isMain: false,
+  name: "Project memory",
+  canWrite: true,
 }
 
 describe("V2 notification navigation", () => {
@@ -135,6 +143,40 @@ describe("V2 notification navigation", () => {
     expect(mocks.requestAgentTasks).not.toHaveBeenCalled()
     expect(mocks.requestAgentTask).not.toHaveBeenCalled()
     expect(mocks.selectWorkspace).not.toHaveBeenCalled()
+  })
+
+  it("opens file suggestions in their graph without applying them", async () => {
+    const target = { kgID: "graph-b" }
+    upsertV2Notification({
+      id: "srv:file-suggestions",
+      kind: "memory",
+      serverKind: "folder_merge_suggested",
+      title: "File organization suggestions ready",
+      body: "Ditto found a way to tidy your files.",
+      timestamp: Date.now(),
+      fileSuggestionTarget: target,
+      href: "/files",
+    })
+    mocks.activeWorkspace.mockReturnValue(mainWorkspace)
+    mocks.workspaces.mockReturnValue([mainWorkspace, sharedWorkspace])
+    render(() => <V2NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: /File organization suggestions ready/,
+      })
+    )
+
+    expect(mocks.selectWorkspace).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(mocks.requestFileSuggestionReview).toHaveBeenCalledWith({
+        ...target,
+        workspaceName: "Project memory",
+        canWrite: true,
+        available: true,
+      })
+    )
+    expect(mocks.requestAgentTask).not.toHaveBeenCalled()
   })
 
   it("opens the task list when a live event has no authoritative graph", async () => {

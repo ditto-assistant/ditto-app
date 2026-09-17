@@ -93,6 +93,8 @@ export type V2Notification = {
   action?: "apply_update"
   /** Exact task destination for completed/failed agent-job notifications. */
   taskTarget?: AgentTaskTarget
+  /** Graph-scoped batch of pending file-organization proposals to review. */
+  fileSuggestionTarget?: { kgID: string }
   /** True once the underlying thing no longer needs the user. */
   done?: boolean
   /**

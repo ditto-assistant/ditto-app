@@ -183,6 +183,8 @@ vi.mock("@/hooks/useHomeScreen", async () => {
   mocks.filesMemoryView = filesMemoryView
   mocks.setFilesMemoryView = setFilesMemoryView
   return {
+    clearFileSuggestionReviewRequest: vi.fn(),
+    fileSuggestionReviewRequest: () => null,
     filesMemoryView,
     filesReturnSurface: () => mocks.filesReturnSurface,
     mainSurface: () => mocks.mainSurface,
