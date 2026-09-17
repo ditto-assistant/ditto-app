@@ -4860,6 +4860,62 @@ async function main() {
             results[connector.provider] = metrics
           }
 
+          if (viewport.id === "mobile") {
+            try {
+              await page.setViewportSize({ width: 320, height: 568 })
+              await page.waitForTimeout(200)
+              results.narrowHeader = await page
+                .locator(".v2-shell-header")
+                .evaluate((header) => {
+                  const selectors = [
+                    ".v2-header-back",
+                    ".v2-header-search-trigger",
+                    ".v2-header-contact",
+                    ".v2-workspace-trigger",
+                    ".v2-card-indicator-toggle",
+                  ]
+                  const bounds = selectors.map((selector) => {
+                    const control = header.querySelector<HTMLElement>(selector)
+                    if (!control)
+                      throw new Error(
+                        `Missing narrow header control: ${selector}`
+                      )
+                    return control.getBoundingClientRect()
+                  })
+                  const label = header.querySelector<HTMLElement>(
+                    ".v2-workspace-trigger-label"
+                  )
+                  if (
+                    !label ||
+                    label.clientWidth === 0 ||
+                    label.scrollWidth > label.clientWidth + 1 ||
+                    bounds.some(
+                      (box, index) =>
+                        box.width < 44 ||
+                        box.height < 44 ||
+                        box.left < 0 ||
+                        box.right > innerWidth ||
+                        (index > 0 && box.left < bounds[index - 1].right - 1)
+                    )
+                  ) {
+                    throw new Error(
+                      "320px header clips a control or the default Memory label"
+                    )
+                  }
+                  return {
+                    controls: bounds.length,
+                    labelWidth: label.clientWidth,
+                    labelScrollWidth: label.scrollWidth,
+                  }
+                })
+            } finally {
+              await page.setViewportSize({
+                width: viewport.width,
+                height: viewport.height,
+              })
+            }
+          }
+
           await page.locator(".v2-header-back").click()
           await page
             .getByRole("region", { name: "Dittos and chats", exact: true })

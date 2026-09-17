@@ -20659,3 +20659,16 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
     box-shadow: var(--v2-focus-ring);
   }
 }
+
+@media (max-width: 359px) {
+  .v2-shell-header[data-device="mobile"]:has(.v2-header-contact) {
+    padding-inline: 4px;
+  }
+  .v2-shell-header:has(.v2-header-contact) .v2-workspace-trigger-icon {
+    display: none;
+  }
+  .v2-shell-header:has(.v2-header-contact) .v2-workspace-trigger {
+    gap: 4px;
+    padding-inline: 0;
+  }
+}
