@@ -106,9 +106,9 @@ describe("visibleSettingsNavItems", () => {
 describe("settingsNavItems", () => {
   it("uses the seven-section information architecture without dropping a tab", () => {
     const expected: Record<SettingsSection, string[]> = {
-      Account: ["general", "friends", "usage", "companies"],
+      Account: ["general", "friends", "groups", "usage", "companies"],
       Preferences: ["preferences", "keyboard", "notifications", "voice"],
-      "Agents & AI": ["groups", "agents", "workflows", "models", "endpoints"],
+      "Agents & AI": ["agents", "workflows", "models", "endpoints"],
       Connections: [
         "apps",
         "ditto-code",

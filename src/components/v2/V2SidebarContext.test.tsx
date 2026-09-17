@@ -515,9 +515,9 @@ describe("V2SidebarContext", () => {
     expect(
       sectionTriggers.map((trigger) => trigger.textContent?.trim())
     ).toEqual([
-      "Account4",
+      "Account5",
       "Preferences4",
-      "Agents & AI5",
+      "Agents & AI4",
       "Connections6",
       "Data & Privacy4",
       "Developer tools3",
@@ -552,9 +552,9 @@ describe("V2SidebarContext", () => {
     expect(
       sectionTriggers.map((trigger) => trigger.textContent?.trim())
     ).toEqual([
-      "Account4",
+      "Account5",
       "Preferences4",
-      "Agents & AI5",
+      "Agents & AI4",
       "Connections6",
       "Data & Privacy4",
       "Developer tools3",
