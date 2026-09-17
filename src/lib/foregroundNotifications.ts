@@ -20,8 +20,8 @@ export interface ForegroundNotificationPresentation {
 
 const presentedIDs = new Set<string>()
 const presentedOrder: string[] = []
-// A mounted native shell starts in the foreground. The controller narrows this
-// from Capacitor lifecycle state and explicitly re-arms it on every remount.
+// The first native shell mount starts in the foreground. After cleanup, a
+// remount waits for the controller's authoritative Capacitor lifecycle read.
 let nativeAppActive = true
 
 const remember = (id: string): boolean => {
@@ -37,9 +37,10 @@ const remember = (id: string): boolean => {
 
 /**
  * Native lifecycle truth shared by the FCM and WebSocket paths. A socket frame
- * can still arrive while a Capacitor app is backgrounded; remembering it but
- * refusing to render it prevents a stale in-app toast from appearing beside
- * the OS notification when the user returns.
+ * can still arrive while a Capacitor app is backgrounded; leave its id
+ * unconsumed so a foreground redelivery can render when no OS push existed.
+ * Call suppressForegroundNotification explicitly when native delivery is
+ * known to have shown the notification.
  */
 export function setNativeNotificationAppActive(isActive: boolean): void {
   nativeAppActive = isActive
@@ -52,8 +53,8 @@ export function suppressForegroundNotification(id: string): void {
 export function presentForegroundNotification(
   notification: ForegroundNotificationPresentation
 ): boolean {
-  if (!remember(notification.id)) return false
   if (isNativePlatform() && !nativeAppActive) return false
+  if (!remember(notification.id)) return false
 
   if (
     notification.preferLiquid !== false &&

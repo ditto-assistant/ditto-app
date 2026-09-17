@@ -30,6 +30,7 @@ import {
   presentForegroundNotification,
   resetForegroundNotificationsForTest,
   setNativeNotificationAppActive,
+  suppressForegroundNotification,
 } from "./foregroundNotifications"
 
 describe("foreground native notification policy", () => {
@@ -52,7 +53,7 @@ describe("foreground native notification policy", () => {
     expect(mocks.toast).toHaveBeenCalledTimes(1)
   })
 
-  it("does not render an in-app alert while the native app is backgrounded", () => {
+  it("keeps a backgrounded socket alert eligible for foreground redelivery", () => {
     setNativeNotificationAppActive(false)
     expect(
       presentForegroundNotification({
@@ -71,6 +72,22 @@ describe("foreground native notification policy", () => {
         kind: "agent_job_completed",
         title: "Task finished",
         body: "Ready when you are.",
+      })
+    ).toBe(true)
+    expect(mocks.toast).toHaveBeenCalledTimes(1)
+  })
+
+  it("deduplicates a background alert when native delivery already showed it", () => {
+    setNativeNotificationAppActive(false)
+    suppressForegroundNotification("n-native-background")
+    setNativeNotificationAppActive(true)
+
+    expect(
+      presentForegroundNotification({
+        id: "n-native-background",
+        kind: "agent_job_failed",
+        title: "Task failed",
+        body: "Open Ditto for details.",
       })
     ).toBe(false)
     expect(mocks.toast).not.toHaveBeenCalled()

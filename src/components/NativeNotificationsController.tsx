@@ -376,9 +376,9 @@ export default function NativeNotificationsController() {
 
   onMount(() => {
     // Cleanup intentionally silences both native and WebSocket presentation.
-    // Re-arm synchronously on every mount so a foreground notification cannot
-    // be lost while the async Capacitor lifecycle read is still pending.
-    setNativeNotificationAppActive(true)
+    // On a remount, keep that conservative state until Capacitor reports the
+    // app's real lifecycle instead of briefly presenting into a backgrounded
+    // WebView. The module default still covers the first foreground startup.
     void (async () => {
       const initialState = await CapacitorApp.getState().catch(() => ({
         isActive: false,
