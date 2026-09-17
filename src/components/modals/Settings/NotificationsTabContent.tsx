@@ -29,29 +29,39 @@ import {
   setLiquidActivityIslandAlertsEnabled,
 } from "@/lib/activityIslandNotifications"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
-import { isNativeIOSPlatform } from "@/lib/platform"
+import {
+  isNativeAndroidPlatform,
+  isNativeIOSPlatform,
+  isNativePlatform,
+} from "@/lib/platform"
+
+function nativeDeviceName(): string {
+  if (isNativeIOSPlatform()) return "iPhone"
+  if (isNativeAndroidPlatform()) return "Android device"
+  return "device"
+}
 
 function statusLabel(): string {
   switch (nativeNotificationPermission()) {
     case "granted":
       return "Allowed"
     case "denied":
-      return "Blocked in iOS Settings"
+      return `Blocked in ${nativeDeviceName()} settings`
     case "prompt":
       return "Not requested"
     case "unavailable":
-      return "Available in the native iPhone app"
+      return "Available in the native iPhone and Android apps"
   }
 }
 
 function registrationLabel(): string {
   switch (nativeNotificationRegistrationState()) {
     case "registered":
-      return "This iPhone is connected"
+      return `This ${nativeDeviceName()} is connected`
     case "registering":
-      return "Connecting this iPhone"
+      return `Connecting this ${nativeDeviceName()}`
     case "error":
-      return "Ditto could not register this iPhone yet"
+      return `Ditto could not register this ${nativeDeviceName()} yet`
     case "idle":
       return "Waiting for notification access"
   }
@@ -68,10 +78,11 @@ const NotificationsTabContent: Component = () => {
   const enabled = useFeature(FLAG_NOTIFICATIONS)
   const { query, isEnabled, update } = useNotificationPreferences()
   const nativeIOS = isNativeIOSPlatform()
+  const nativeApp = isNativePlatform()
 
   onMount(() => {
     void refreshNativeNotificationPermission()
-    void refreshDittoLiveActivityCapabilities()
+    if (nativeIOS) void refreshDittoLiveActivityCapabilities()
   })
 
   const toggle = (kind: string, next: boolean): void => {
@@ -112,7 +123,7 @@ const NotificationsTabContent: Component = () => {
       >
         <V2SettingsGroup
           title="Native delivery"
-          description="Control alerts delivered by the native iPhone app."
+          description="Control alerts delivered by the native iPhone and Android apps."
           action={
             <Show when={nativeIOS && liquidActivityIslandAlertsEnabled()}>
               <Button size="sm" variant="outline" onClick={previewLiquidAlert}>
@@ -123,10 +134,10 @@ const NotificationsTabContent: Component = () => {
         >
           <V2SettingsRow
             icon={<Bell aria-hidden="true" />}
-            title="iPhone notifications"
+            title="Device notifications"
             description={statusLabel()}
             action={
-              <Show when={nativeIOS}>
+              <Show when={nativeApp}>
                 <Button
                   size="sm"
                   variant="outline"
@@ -152,47 +163,47 @@ const NotificationsTabContent: Component = () => {
             title="Device connection"
             description={registrationLabel()}
           />
-          <V2SettingsRow
-            icon={<Settings2 aria-hidden="true" />}
-            title="Live Activities"
-            description={
-              dittoLiveActivityCapabilities().supported
-                ? dittoLiveActivityCapabilities().enabled
-                  ? "Ongoing tasks can appear in the Dynamic Island and on the Lock Screen."
-                  : "Live Activities are disabled in iOS Settings."
-                : "Requires an ActivityKit-capable iPhone."
-            }
-            action={
-              <Show
-                when={
-                  nativeIOS &&
-                  dittoLiveActivityCapabilities().supported &&
-                  !dittoLiveActivityCapabilities().enabled
-                }
-              >
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void openNativeAppSettings()}
+          <Show when={nativeIOS}>
+            <V2SettingsRow
+              icon={<Settings2 aria-hidden="true" />}
+              title="Live Activities"
+              description={
+                dittoLiveActivityCapabilities().supported
+                  ? dittoLiveActivityCapabilities().enabled
+                    ? "Ongoing tasks can appear in the Dynamic Island and on the Lock Screen."
+                    : "Live Activities are disabled in iOS Settings."
+                  : "Requires an ActivityKit-capable iPhone."
+              }
+              action={
+                <Show
+                  when={
+                    dittoLiveActivityCapabilities().supported &&
+                    !dittoLiveActivityCapabilities().enabled
+                  }
                 >
-                  Open Settings
-                </Button>
-              </Show>
-            }
-          />
-          <V2SettingsRow
-            icon={<Info aria-hidden="true" />}
-            title="Liquid in-app alerts"
-            description="Grow alerts below the physical Dynamic Island or Ditto's software island while the app is open."
-            action={
-              <SettingsSwitch
-                checked={liquidActivityIslandAlertsEnabled()}
-                aria-label="Liquid in-app alerts"
-                disabled={!nativeIOS}
-                onChange={setLiquidActivityIslandAlertsEnabled}
-              />
-            }
-          />
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void openNativeAppSettings()}
+                  >
+                    Open Settings
+                  </Button>
+                </Show>
+              }
+            />
+            <V2SettingsRow
+              icon={<Info aria-hidden="true" />}
+              title="Liquid in-app alerts"
+              description="Grow alerts below the physical Dynamic Island or Ditto's software island while the app is open."
+              action={
+                <SettingsSwitch
+                  checked={liquidActivityIslandAlertsEnabled()}
+                  aria-label="Liquid in-app alerts"
+                  onChange={setLiquidActivityIslandAlertsEnabled}
+                />
+              }
+            />
+          </Show>
         </V2SettingsGroup>
 
         <V2SettingsGroup title="What to notify me about">
