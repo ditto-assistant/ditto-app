@@ -138,6 +138,23 @@ export function buildV2SidebarHierarchy(
       connections: [],
     })
   }
+  // Connection inventory is account-wide, while agents and sessions belong to
+  // the selected Space. Only verified identities or live links may bring an
+  // account connection (and its resource owner) into that Space.
+  const scopedConnectionRefs = new Set(
+    [...agents.values()].flatMap((agent) =>
+      agent.connections
+        .filter((link) => link.kind === "connector" && liveLink(link, now))
+        .map((link) => link.refId || link.id)
+    )
+  )
+  const scopedConnections = kgID
+    ? connections.filter(
+        (connection) =>
+          agents.has(connection.agentId || "") ||
+          scopedConnectionRefs.has(connection.id)
+      )
+    : connections
   const rowsByAgent = new Map<string, Session[]>()
   for (const row of visible) {
     if (connectorIDs.has(row.id)) continue
@@ -213,7 +230,7 @@ export function buildV2SidebarHierarchy(
   // consolidated external contact is deliberately not part of this projection.
   const connectionGroups = buildV2ChatContacts(
     visible,
-    connections,
+    scopedConnections,
     activityAt
   ).filter((contact) => contact.kind === "app" || contact.kind === "router")
   for (const contact of connectionGroups) {
@@ -302,7 +319,7 @@ export function buildV2SidebarHierarchy(
     }
     return group
   }
-  for (const connection of connections) {
+  for (const connection of scopedConnections) {
     if (!["active", "error"].includes(connection.status)) continue
     const provider = connection.provider.trim().toLowerCase()
     if (!provider) continue
@@ -319,7 +336,9 @@ export function buildV2SidebarHierarchy(
       const ref = link.refId || link.id
       let group: V2ChatContact | undefined
       if (link.kind === "connector") {
-        const backing = connections.find((connection) => connection.id === ref)
+        const backing = scopedConnections.find(
+          (connection) => connection.id === ref
+        )
         const provider = text(
           link.metadata?.provider ||
             backing?.provider ||
@@ -381,7 +400,7 @@ export function buildV2SidebarHierarchy(
   for (const group of connectionGroups) {
     if (group.kind === "app") {
       const providerAgentIDs = new Set(
-        connections
+        scopedConnections
           .filter(
             (connection) =>
               connection.provider.trim().toLowerCase() === group.provider
