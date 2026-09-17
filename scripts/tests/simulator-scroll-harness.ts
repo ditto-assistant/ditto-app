@@ -5053,14 +5053,14 @@ async function main() {
                 await page.setViewportSize({ width, height: viewport.height })
                 await trigger.click()
                 await page
-                  .getByRole("dialog", { name: "Chats sidebar" })
+                  .getByRole("dialog", { name: "App menu" })
                   .waitFor({ state: "visible" })
                 headerMatrix.push(await assertHeaderGeometry())
                 await page
-                  .getByRole("button", { name: "Close sidebar" })
+                  .getByRole("button", { name: "Close app menu" })
                   .click()
                 await page
-                  .getByRole("dialog", { name: "Chats sidebar" })
+                  .getByRole("dialog", { name: "App menu" })
                   .waitFor({ state: "detached" })
               }
             } finally {
