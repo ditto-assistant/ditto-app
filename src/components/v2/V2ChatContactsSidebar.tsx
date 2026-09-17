@@ -24,6 +24,7 @@ import {
   UserRound,
   X,
 } from "lucide-solid"
+import { useV2ShellNavigation } from "./V2ShellNavigationContext"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { fetchConnectorAvatar } from "@/api/connectors"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
@@ -122,6 +123,7 @@ const settingsTabForContact = (
     case "app":
       return "apps"
     case "router":
+    case "connection":
     case "agent":
     case "agents":
       return "agents"
@@ -140,6 +142,7 @@ export default function V2ChatContactsSidebar(props: {
   onCloseDetails?: () => void
 }) {
   const t = useT()
+  const shellNavigation = useV2ShellNavigation()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   // Desktop and drawer controls must label their own instance.
   const instanceId = createUniqueId()
@@ -267,8 +270,11 @@ export default function V2ChatContactsSidebar(props: {
       }),
       ...hierarchy.connectionGroups.filter(
         (contact) =>
-          contact.kind === "connection" &&
-          !original.some((row) => row.id === contact.id)
+          !original.some((row) => row.id === contact.id) &&
+          (!isSearching() ||
+            contact.name
+              .toLowerCase()
+              .includes(normalizedSearchQuery().toLowerCase()))
       ),
     ]
   })
@@ -693,13 +699,25 @@ export default function V2ChatContactsSidebar(props: {
    * agent already owns — enforced where agent scope is enforced, not here.
    */
   const startScopedChat = (contact: V2ChatContact): void => {
+    shellNavigation.setContactContext?.(null)
     const agentId = contact.resourceAgentId
     if (!agentId) return
     surfaces.openNewChat({ agentId, agentName: contact.name })
     props.onNavigate?.()
   }
 
-  const openConversation = (id: string | null): void => {
+  const openConversation = (
+    id: string | null,
+    contact = selectedContact()
+  ): void => {
+    shellNavigation.setContactContext?.(
+      contact
+        ? {
+            contactId: contact.id,
+            threadId: id ?? contact.mainThreadId ?? "main",
+          }
+        : null
+    )
     const virtualMain = contacts().find(
       (contact) => contact.virtualMain && contact.conversations[0]?.id === id
     )
@@ -725,7 +743,10 @@ export default function V2ChatContactsSidebar(props: {
     const active = contact.conversations.find(
       (conversation) => conversation.id === activeThreadId()
     )
-    openConversation(active?.id ?? contact.conversations[0]?.id ?? null)
+    openConversation(
+      active?.id ?? contact.conversations[0]?.id ?? null,
+      contact
+    )
   }
 
   return (
@@ -1026,7 +1047,9 @@ export default function V2ChatContactsSidebar(props: {
                                           conversations={threads()}
                                           activeThreadId={activeThreadId()}
                                           isStreaming={isConversationStreaming}
-                                          onOpen={openConversation}
+                                          onOpen={(id) =>
+                                            openConversation(id, contact)
+                                          }
                                         />
                                       }
                                     >
@@ -1035,7 +1058,9 @@ export default function V2ChatContactsSidebar(props: {
                                         contact={contact}
                                         activeThreadId={activeThreadId()}
                                         isStreaming={isConversationStreaming}
-                                        onOpen={openConversation}
+                                        onOpen={(id) =>
+                                          openConversation(id, contact)
+                                        }
                                         onNewScopedChat={startScopedChat}
                                       />
                                     </Show>
@@ -1143,7 +1168,10 @@ export default function V2ChatContactsSidebar(props: {
                 </p>
               </div>
               <Show when={contact().connections?.length}>
-                <div aria-label="Connected through">
+                <div
+                  class="v2-contact-connection-badges"
+                  aria-label="Connected through"
+                >
                   <For each={contact().connections}>
                     {(link) => <span>{link.name || link.kind}</span>}
                   </For>

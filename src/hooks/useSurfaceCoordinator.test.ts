@@ -4,9 +4,9 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { ChatAgentSchema } from "@/api/chatAgents"
 import { SessionSchema } from "@/api/sessions"
 import {
-  startNewAgentThread,
   clearPendingAgentThread,
   pendingAgentThread,
+  startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import {
   setV2CardSurfaceScope,

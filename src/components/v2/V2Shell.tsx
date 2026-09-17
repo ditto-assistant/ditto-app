@@ -169,8 +169,12 @@ export default function V2Shell(props: V2ShellProps) {
   createEffect(
     on([() => user()?.uid, activeKgID, isDesktop, mainSurface], () => {
       setContactSheetId(null)
-      setContactContext(null)
     })
+  )
+  createEffect(
+    on([() => user()?.uid, activeKgID, isDesktop], () =>
+      setContactContext(null)
+    )
   )
   const shellSurfaces = useSurfaceCoordinator()
   const shellModal = useModal()

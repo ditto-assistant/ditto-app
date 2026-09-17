@@ -47,6 +47,25 @@ beforeEach(() => vi.spyOn(Date, "now").mockReturnValue(Date.parse(at)))
 afterEach(() => vi.restoreAllMocks())
 
 describe("buildV2SidebarHierarchy", () => {
+  it("keeps a Space main identity in Main rather than inventing a personal main", () => {
+    const kgID = "app_design_owner"
+    const id = `main:${kgID}`
+    const main = agent(id, { name: "Design", mainThreadId: id, kgId: kgID })
+    const child = session("design-child", { agentId: id, kgID })
+    const result = buildV2SidebarHierarchy([child], [], undefined, [main], kgID)
+    expect(result.main).toMatchObject({
+      id: "ditto:main",
+      agentId: id,
+      mainThreadId: id,
+      name: "Design",
+    })
+    expect(result.main.conversations.map((row) => row.id)).toEqual([
+      id,
+      "design-child",
+    ])
+    expect(result.agentGroups).toEqual([])
+  })
+
   it.each([false, true])(
     "reconciles legacy Router history with its unique verified endpoint (canonical history loaded: %s)",
     (canonicalLoaded) => {
