@@ -10,6 +10,7 @@ import { createHotkey } from "@tanstack/solid-hotkeys"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { msg } from "@/i18n"
 import { SettingsSectionSelector } from "./MobileSettingsSections"
 import { visibleSettingsNavItems } from "./settingsNav"
 
@@ -18,10 +19,10 @@ afterEach(cleanup)
 function setup(initial: SettingsSurfaceTab = "general") {
   const [active, setActive] = createSignal(initial)
   const change = vi.fn((tab: SettingsSurfaceTab) => setActive(tab))
-  const items = visibleSettingsNavItems(() => true)
+  const [items, setItems] = createSignal(visibleSettingsNavItems(() => true))
   render(() => (
     <SettingsSectionSelector
-      items={items}
+      items={items()}
       activeTab={active()}
       onSelect={change}
     />
@@ -30,10 +31,83 @@ function setup(initial: SettingsSurfaceTab = "general") {
     trigger: screen.getByRole("button", { name: "Settings section" }),
     change,
     setActive,
+    setItems,
   }
 }
 
 describe("mobile Settings section picker", () => {
+  it("retains open menu rows, focus and scroll across fresh same-ID items", async () => {
+    const { trigger, change, setItems } = setup("preferences")
+    trigger.focus()
+    await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    const menu = await screen.findByRole("menu", { name: "Settings section" })
+    await waitFor(() =>
+      expect(document.activeElement?.getAttribute("role")).toBe("menuitemradio")
+    )
+    const models = screen.getByRole("menuitemradio", { name: "Models" })
+    models.focus()
+    menu.scrollTop = 176
+    const removed: Node[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.removedNodes) {
+          if (node === models || node.contains(models)) removed.push(node)
+        }
+      }
+    })
+    observer.observe(menu, { childList: true, subtree: true })
+    try {
+      // visibleSettingsNavItems builds new objects when unchanged feature flags
+      // refresh. Keep the same live option a pending scroll/click targets.
+      setItems(visibleSettingsNavItems(() => true))
+      await Promise.resolve()
+      expect(screen.getByRole("menu", { name: "Settings section" })).toBe(menu)
+      expect(screen.getByRole("menuitemradio", { name: "Models" })).toBe(models)
+      expect(removed).toHaveLength(0)
+      expect(models).toHaveFocus()
+      expect(menu.scrollTop).toBe(176)
+      expect(trigger).toHaveAttribute("aria-expanded", "true")
+      expect(change).not.toHaveBeenCalled()
+    } finally {
+      observer.disconnect()
+    }
+  })
+
+  it("updates retained option labels and typeahead while removing gated options", async () => {
+    const { trigger, change, setItems, setActive } = setup("models")
+    trigger.focus()
+    await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    await screen.findByRole("menu")
+    const account = screen.getByRole("menuitemradio", { name: "Account" })
+    await waitFor(() => expect(account).toHaveFocus())
+    const models = screen.getByRole("menuitemradio", { name: "Models" })
+    expect(
+      screen.getByRole("menuitemradio", { name: "Companies" })
+    ).toBeVisible()
+    setItems(
+      visibleSettingsNavItems(() => false).map((item) =>
+        item.id === "models" ? { ...item, label: msg("Zebra models") } : item
+      )
+    )
+    expect(
+      screen.queryByRole("menuitemradio", { name: "Companies" })
+    ).toBeNull()
+    expect(screen.getByRole("menuitemradio", { name: "Zebra models" })).toBe(
+      models
+    )
+    expect(models).toHaveAttribute("aria-checked", "true")
+    expect(trigger).toHaveAccessibleDescription("Zebra models")
+    expect(account).toHaveFocus()
+    // Selecting the already-checked radio correctly emits no change; first
+    // move the external selection, then exercise the refreshed typeahead item.
+    setActive("general")
+    await fireEvent.keyDown(account, { key: "z" })
+    await waitFor(() => expect(models).toHaveFocus())
+    await fireEvent.keyDown(models, { key: "Enter" })
+    expect(change).toHaveBeenCalledExactlyOnceWith("models")
+    await waitFor(() => expect(trigger).toHaveFocus())
+  })
+
   it.each(["ArrowDown", "pointer"])(
     "owns immediate Escape before autofocus after %s, ahead of the Settings hotkey",
     async (input) => {

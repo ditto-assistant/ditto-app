@@ -84,17 +84,22 @@ export function SettingsSectionSelector(props: {
               if (item) props.onSelect(item.id)
             }}
           >
-            <For each={props.items}>
-              {(item) => (
-                <DropdownMenuRadioItem
-                  class="v2-settings-section-option"
-                  value={item.id}
-                  closeOnSelect
-                  textValue={t(item.label)}
-                >
-                  {t(item.label)}
-                </DropdownMenuRadioItem>
-              )}
+            {/* Flag refreshes rebuild item objects. Key by tab ID so the open
+                menu retains focused/scroll-target rows, but read labels live. */}
+            <For each={props.items.map((item) => item.id)}>
+              {(id) => {
+                const item = () => props.items.find((item) => item.id === id)
+                return (
+                  <DropdownMenuRadioItem
+                    class="v2-settings-section-option"
+                    value={id}
+                    closeOnSelect
+                    textValue={t(item()?.label ?? "")}
+                  >
+                    {t(item()?.label ?? "")}
+                  </DropdownMenuRadioItem>
+                )
+              }}
             </For>
           </DropdownMenuRadioGroup>
         </DropdownMenuContent>
