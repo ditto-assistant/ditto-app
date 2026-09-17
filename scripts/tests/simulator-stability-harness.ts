@@ -1175,37 +1175,20 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
 
 async function runSettingsAccountQueryStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("general"))
-  const panel = page.locator(".settings-surface-scroll")
-  try {
-    await panel.waitFor({ state: "visible", timeout: 8_000 })
-  } catch (error) {
-    const diag = await page.evaluate(() => ({
-      url: location.href,
-      surface:
-        document
-          .querySelector("[data-main-surface]")
-          ?.getAttribute("data-main-surface") ?? null,
-      hasMain: !!document.querySelector("#main-content"),
-      scrollEls: document.querySelectorAll(".settings-surface-scroll").length,
-      scrollHidden: [
-        ...document.querySelectorAll(".settings-surface-scroll"),
-      ].map((el) => ({
-        h: Math.round((el as HTMLElement).getBoundingClientRect().height),
-        w: Math.round((el as HTMLElement).getBoundingClientRect().width),
-        display: getComputedStyle(el as HTMLElement).display,
-        visibility: getComputedStyle(el as HTMLElement).visibility,
-      })),
-      settingsPanel: !!document.querySelector("#settings-surface-panel"),
-      bodyClasses: document.body.className.slice(0, 80),
-    }))
-    throw new Error(
-      `settings panel never became visible: ${JSON.stringify(diag)} :: ${String(error).slice(0, 80)}`
-    )
-  }
-  const accountCard = panel.locator("[data-slot='card']").first()
-  await accountCard.getByText("Account", { exact: true }).waitFor({
-    state: "visible",
-    timeout: 30_000,
+  const account = page.locator(
+    '.v2-account-surface[data-main-surface="account"]'
+  )
+  await account.waitFor({ state: "visible", timeout: 30_000 })
+  await account
+    .getByRole("button", { name: "Edit profile", exact: true })
+    .click()
+  const panel = page.locator(
+    '.settings-surface-scroll[data-settings-tab="general"]'
+  )
+  await panel.waitFor({ state: "visible", timeout: 30_000 })
+  const accountCard = panel.getByRole("region", {
+    name: "Public profile",
+    exact: true,
   })
   await accountCard.getByRole("button", { name: "Edit profile" }).click()
   const firstName = accountCard.getByRole("textbox", { name: "First name" })
@@ -1213,11 +1196,12 @@ async function runSettingsAccountQueryStability(page: Page) {
   await firstName.focus()
 
   const before = await panel.evaluate((element) => {
-    const card = element.querySelector("[data-slot='card']")
-    const input = card?.querySelector<HTMLInputElement>(
+    const input = element.querySelector<HTMLInputElement>(
       "input[name='firstName']"
     )
-    if (!card || !input)
+    const card = input?.closest(".v2-settings-group")
+    const main = document.querySelector("#main-content")
+    if (!card || !input || !main)
       throw new Error("Account probe targets are not mounted")
     element.scrollTop = Math.max(
       80,
@@ -1225,7 +1209,7 @@ async function runSettingsAccountQueryStability(page: Page) {
     )
     element.dispatchEvent(new Event("scroll", { bubbles: true }))
     const scrollEvents = [element.scrollTop]
-    const removals = { panel: 0, card: 0, input: 0 }
+    const removals = { main: 0, panel: 0, card: 0, input: 0 }
     const removedTarget = (node: Node, target: Element) =>
       node === target ||
       (node.nodeType === Node.ELEMENT_NODE &&
@@ -1233,6 +1217,7 @@ async function runSettingsAccountQueryStability(page: Page) {
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
         for (const node of mutation.removedNodes) {
+          if (removedTarget(node, main)) removals.main += 1
           if (removedTarget(node, element)) removals.panel += 1
           if (removedTarget(node, card)) removals.card += 1
           if (removedTarget(node, input)) removals.input += 1
@@ -1248,6 +1233,7 @@ async function runSettingsAccountQueryStability(page: Page) {
           observer: MutationObserver
           scrollEvents: number[]
           removals: Record<string, number>
+          main: Element
           panel: Element
           card: Element
           input: Element
@@ -1258,6 +1244,7 @@ async function runSettingsAccountQueryStability(page: Page) {
       observer,
       scrollEvents,
       removals,
+      main,
       panel: element,
       card,
       input,
@@ -1294,6 +1281,7 @@ async function runSettingsAccountQueryStability(page: Page) {
       const probe = (
         window as Window & {
           __dittoAccountProbe?: {
+            main: Element
             panel: Element
             card: Element
             input: Element
@@ -1304,6 +1292,9 @@ async function runSettingsAccountQueryStability(page: Page) {
       ).__dittoAccountProbe!
       return {
         top: element.scrollTop,
+        sameMain:
+          document.querySelector("#main-content") === probe.main &&
+          probe.main.isConnected,
         samePanel: probe.panel === element && probe.panel.isConnected,
         sameCard: probe.card.isConnected,
         sameInput: probe.input.isConnected,
@@ -1319,6 +1310,7 @@ async function runSettingsAccountQueryStability(page: Page) {
   ) => {
     if (
       Math.abs(state.top - before.top) > 2 ||
+      !state.sameMain ||
       !state.samePanel ||
       !state.sameCard ||
       !state.sameInput ||
@@ -1346,6 +1338,25 @@ async function runSettingsAccountQueryStability(page: Page) {
     await page.waitForTimeout(120)
     const pending = await snapshot()
     assertStable(pending, `while ${source} was pending`)
+    const pendingQuery = await page.evaluate(
+      (source) =>
+        window
+          .__dittoSimulator!.queryStates()
+          .find(
+            (state) =>
+              state.queryKey[0] ===
+              (source === "user" ? "user" : "aiDataConsent")
+          ),
+      source
+    )
+    if (
+      pendingQuery?.status !== "pending" ||
+      pendingQuery.fetchStatus !== "fetching"
+    ) {
+      throw new Error(
+        `Account ${source} did not enter delayed pending fetch: ${JSON.stringify(pendingQuery)}`
+      )
+    }
     await page.waitForFunction(
       (source) => {
         const prefix = source === "user" ? "user" : "aiDataConsent"
@@ -1363,7 +1374,7 @@ async function runSettingsAccountQueryStability(page: Page) {
     )
     const settled = await snapshot()
     assertStable(settled, `after ${source} settled`)
-    subcases.push({ source, pending, settled })
+    subcases.push({ source, pendingQuery, pending, settled })
   }
 
   await firstName.evaluate((element) => element.focus({ preventScroll: true }))
@@ -3249,6 +3260,8 @@ async function runRepoMentionFocusStability(page: Page) {
 
   const textarea = page.getByPlaceholder("Message Ditto")
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
+  // A persisted draft from another scenario must not alter this mention.
+  await textarea.fill("")
   await textarea.focus()
   await page.evaluate(() => {
     window.__dittoStabilityProbe!.resetFocusCount()
@@ -3262,6 +3275,17 @@ async function runRepoMentionFocusStability(page: Page) {
   await page.getByText("ditto-app", { exact: true }).waitFor({
     state: "visible",
     timeout: 5_000,
+  })
+  // Task cards mount with the composer even while the repo picker is open.
+  // Refresh their already-read jobs query twice so a warm resource cannot
+  // quietly register the local composer Suspense boundary and detach it later.
+  await page.evaluate(async () => {
+    for (let refresh = 0; refresh < 2; refresh += 1) {
+      await window.__dittoSimulator!.refetchAgentTasks()
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      )
+    }
   })
   // Reproduce the delayed focusout that the old one-frame workaround missed:
   // the picker/query has finished opening before the browser drops focus.
@@ -7468,25 +7492,9 @@ async function main() {
     {
       id: "settings-account-reset-refetch-preserves-panel-scroll-focus-draft",
       page: accountPage,
-      // Drives the legacy Settings modal, which is gone. Under the V2 shell
-      // this page lands on data-main-surface="account", where
-      // .settings-surface-scroll does not exist at all (0 elements) — along
-      // with the [data-slot='card'] / "Edit profile" / "First name" affordances
-      // the rest of the routine needs. So it is not a stale selector that can
-      // be retargeted; the UI it asserts against was deleted.
-      //
-      // Marked rather than repaired because the invariant it protected —
-      // a settings panel preserving scroll, focus and an unsaved draft across
-      // a query reset — is covered on V2 by eighteen sibling scenarios
-      // (settings-ditto-code-reset-*, settings-storage-reset-*,
-      // settings-endpoints-*, settings-companies-reset-*, and so on). Widening
-      // this one's selectors until it went quiet would have made it assert
-      // something it was never written to assert.
-      //
-      // A real V2 port needs a surface that actually has an editable profile
-      // draft; the profile field moved out of this surface entirely.
-      knownFailing:
-        "drives the deleted legacy Settings modal; needs a V2 port against a surface with an editable profile draft",
+      shell: "v2" as const,
+      // Enter the real V2 Account profile editor and preserve its local draft,
+      // focus, scroll owner and shell while both Account queries reset/refetch.
       run: () => runSettingsAccountQueryStability(accountPage),
     },
     {
