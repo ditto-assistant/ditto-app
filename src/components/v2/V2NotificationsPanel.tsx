@@ -370,7 +370,9 @@ export const V2NotificationsPopover: Component = () => {
   return (
     <Show when={v2NotificationsPopoverOpen()}>
       <section
-        ref={panelRef}
+        ref={(element) => {
+          panelRef = element
+        }}
         id="v2-header-notifications-drawer"
         class="v2-notifications-popover v2-header-notifications-drawer"
         data-active="true"
