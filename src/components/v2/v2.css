@@ -3501,6 +3501,9 @@ button.v2-search-result {
    tearing down the surface beneath it. Nothing is applied until one explicit
    decision button. */
 .v2-file-suggestions-dialog {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
   width: min(100%, 980px);
   height: min(88dvh, 820px);
   min-height: 420px;
@@ -3514,6 +3517,13 @@ button.v2-search-result {
   background: var(--v2-surface);
   color: var(--v2-ink);
   box-shadow: 0 24px 70px color-mix(in srgb, var(--v2-ink) 20%, transparent);
+}
+
+.v2-file-suggestions-dialog[data-fallback="true"] {
+  display: block;
+  box-shadow:
+    0 24px 70px color-mix(in srgb, var(--v2-ink) 20%, transparent),
+    0 0 0 100vmax color-mix(in srgb, var(--v2-ink) 32%, transparent);
 }
 
 .v2-file-suggestions-dialog::backdrop {

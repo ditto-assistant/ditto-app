@@ -24,7 +24,7 @@ export interface FileSuggestionReviewRequest {
   kgID: string
   workspaceName: string
   canWrite: boolean
-  available: boolean
+  accessState: "pending" | "available" | "unavailable" | "unknown"
 }
 
 export type FilesMemoryView = "closed" | "list" | "graph"

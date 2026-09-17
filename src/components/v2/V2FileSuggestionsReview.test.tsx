@@ -42,14 +42,17 @@ const suggestion: FolderMergeSuggestion = {
 }
 
 function renderReview(
-  options: { canWrite?: boolean; available?: boolean } = {}
+  options: {
+    canWrite?: boolean
+    accessState?: "pending" | "available" | "unavailable" | "unknown"
+  } = {}
 ) {
   return render(() => (
     <V2FileSuggestionsReview
       kgID="graph-b"
       workspaceName="Project memory"
       canWrite={options.canWrite ?? true}
-      available={options.available ?? true}
+      accessState={options.accessState ?? "available"}
       onDone={vi.fn()}
     />
   ))
@@ -78,8 +81,9 @@ describe("V2 file organization review", () => {
     )
     expect(mocks.dismiss).not.toHaveBeenCalled()
     expect(
-      await screen.findByText("Nothing is waiting for review")
+      await screen.findByText("All suggestions reviewed")
     ).toBeInTheDocument()
+    expect(screen.getByText(/Approved changes are saved/i)).toBeInTheDocument()
   })
 
   it("dismisses without applying the proposed merge", async () => {
@@ -146,7 +150,7 @@ describe("V2 file organization review", () => {
   })
 
   it("explains revoked graph access without fetching or mutating", () => {
-    renderReview({ available: false })
+    renderReview({ accessState: "unavailable" })
 
     expect(
       screen.getByText("This memory is no longer available")
@@ -154,5 +158,23 @@ describe("V2 file organization review", () => {
     expect(mocks.list).not.toHaveBeenCalled()
     expect(mocks.accept).not.toHaveBeenCalled()
     expect(mocks.dismiss).not.toHaveBeenCalled()
+  })
+
+  it("waits for the directory before deciding access", () => {
+    renderReview({ accessState: "pending" })
+
+    expect(screen.getByText("Checking memory access…")).toBeInTheDocument()
+    expect(mocks.list).not.toHaveBeenCalled()
+  })
+
+  it("loads suggestions when directory access is temporarily unknown", async () => {
+    mocks.list.mockResolvedValue([suggestion])
+
+    renderReview({ accessState: "unknown", canWrite: false })
+
+    expect(await screen.findByText("Research/Launch")).toBeInTheDocument()
+    expect(
+      screen.getByText(/couldn’t confirm your edit access/i)
+    ).toBeInTheDocument()
   })
 })

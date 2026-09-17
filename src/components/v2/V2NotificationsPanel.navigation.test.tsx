@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   activeWorkspace: vi.fn(),
   workspaces: vi.fn(),
   workspacePending: false,
+  workspaceError: null as Error | null,
 }))
 
 vi.mock("@/hooks/useAgentTaskNavigation", () => ({
@@ -33,6 +34,7 @@ vi.mock("@/hooks/useWorkspaceDirectory", () => ({
     workspace.name ?? workspace.alias,
   useWorkspaceDirectory: () => ({
     activeWorkspace: mocks.activeWorkspace,
+    error: () => mocks.workspaceError,
     isPending: () => mocks.workspacePending,
     workspaces: mocks.workspaces,
     selectWorkspace: mocks.selectWorkspace,
@@ -59,6 +61,7 @@ describe("V2 notification navigation", () => {
   afterEach(() => {
     resetV2NotificationsForTest()
     mocks.workspacePending = false
+    mocks.workspaceError = null
     vi.clearAllMocks()
   })
 
@@ -173,10 +176,66 @@ describe("V2 notification navigation", () => {
         ...target,
         workspaceName: "Project memory",
         canWrite: true,
-        available: true,
+        accessState: "available",
       })
     )
     expect(mocks.requestAgentTask).not.toHaveBeenCalled()
+  })
+
+  it("waits to classify file access while the workspace directory resolves", async () => {
+    const target = { kgID: "graph-b" }
+    upsertV2Notification({
+      id: "srv:file-suggestions-pending-directory",
+      kind: "memory",
+      serverKind: "folder_merge_suggested",
+      title: "Review files without a directory snapshot",
+      body: "Ditto found a way to tidy your files.",
+      timestamp: Date.now(),
+      fileSuggestionTarget: target,
+    })
+    mocks.workspacePending = true
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.workspaces.mockReturnValue([])
+    render(() => <V2NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: /Review files without a directory snapshot/,
+      })
+    )
+
+    expect(mocks.requestFileSuggestionReview).not.toHaveBeenCalled()
+    expect(mocks.requestAgentTasks).not.toHaveBeenCalled()
+  })
+
+  it("opens review in a recoverable state when the directory request fails", async () => {
+    const target = { kgID: "graph-b" }
+    upsertV2Notification({
+      id: "srv:file-suggestions-directory-error",
+      kind: "memory",
+      serverKind: "folder_merge_suggested",
+      title: "Review files after a directory error",
+      body: "Ditto found a way to tidy your files.",
+      timestamp: Date.now(),
+      fileSuggestionTarget: target,
+    })
+    mocks.workspaceError = new Error("offline")
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.workspaces.mockReturnValue([])
+    render(() => <V2NotificationList />)
+
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: /Review files after a directory error/,
+      })
+    )
+
+    expect(mocks.requestFileSuggestionReview).toHaveBeenCalledWith({
+      ...target,
+      workspaceName: "this memory",
+      canWrite: false,
+      accessState: "unknown",
+    })
   })
 
   it("opens the task list when a live event has no authoritative graph", async () => {

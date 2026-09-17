@@ -186,15 +186,19 @@ export const V2NotificationList: Component<{
       // The review request carries the backend kg id end-to-end, so it does
       // not need to rewrite the app's active graph just to inspect a batch.
       // Keeping the current graph stable also avoids resetting every shell
-      // query; the review surface verifies access and writes against this
-      // exact target, or explains that access was revoked.
+      // query. This runs in the click/effect handler, not during render, so
+      // reading the directory's retained data cannot suspend the shell.
       requestFileSuggestionReview({
         ...target,
         workspaceName: targetWorkspace
           ? workspaceLabel(targetWorkspace)
           : "this memory",
         canWrite: targetWorkspace?.canWrite ?? false,
-        available: !!targetWorkspace,
+        accessState: targetWorkspace
+          ? "available"
+          : workspaceDirectory.error()
+            ? "unknown"
+            : "unavailable",
       })
       return
     }

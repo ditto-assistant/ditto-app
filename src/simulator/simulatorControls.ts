@@ -51,6 +51,7 @@ type SimulatorQueryState = {
   fetchStatus: string
   hasData: boolean
   observerCount: number
+  dataUpdatedAt: number
 }
 
 type ExpandedEndpointQuery =
@@ -1408,6 +1409,7 @@ export function installSimulatorControls(
           fetchStatus: query.state.fetchStatus,
           hasData: query.state.data !== undefined,
           observerCount: query.getObserversCount(),
+          dataUpdatedAt: query.state.dataUpdatedAt,
         })),
   }
 }

@@ -130,6 +130,17 @@ export type V2Notification = {
   approvalTool?: string
 }
 
+export function fileSuggestionTargetFromNotification(data: {
+  kind?: string
+  type?: string
+  kgId?: string
+}): { kgID: string } | undefined {
+  const kind = data.kind || data.type
+  return kind === "folder_merge_suggested"
+    ? { kgID: typeof data.kgId === "string" ? data.kgId : "" }
+    : undefined
+}
+
 const [entries, setEntries] = createSignal<ReadonlyMap<string, V2Notification>>(
   new Map()
 )
@@ -466,6 +477,7 @@ export function ingestV2SocketNotification(
               kgID: data.kgId,
             }
           : undefined,
+      fileSuggestionTarget: fileSuggestionTargetFromNotification(data),
       severity:
         data.severity === "warning" || data.severity === "critical"
           ? data.severity

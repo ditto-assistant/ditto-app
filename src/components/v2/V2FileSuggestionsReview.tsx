@@ -11,11 +11,11 @@ import {
 } from "lucide-solid"
 import {
   type Component,
+  createEffect,
   createMemo,
   createSignal,
   For,
   Match,
-  onMount,
   Show,
   Switch,
 } from "solid-js"
@@ -217,7 +217,7 @@ export const V2FileSuggestionsReview: Component<{
   kgID: string
   workspaceName: string
   canWrite: boolean
-  available: boolean
+  accessState: "pending" | "available" | "unavailable" | "unknown"
   onDone: () => void
 }> = (props) => {
   const [busyId, setBusyId] = createSignal<string | null>(null)
@@ -228,6 +228,7 @@ export const V2FileSuggestionsReview: Component<{
     "loading" | "success" | "error"
   >("loading")
   const [backgroundError, setBackgroundError] = createSignal(false)
+  const [approvedAny, setApprovedAny] = createSignal(false)
   const [resolvedIds, setResolvedIds] = createSignal<ReadonlySet<string>>(
     new Set()
   )
@@ -243,7 +244,6 @@ export const V2FileSuggestionsReview: Component<{
   })
 
   const loadSuggestions = async (): Promise<void> => {
-    if (!props.available) return
     const keepCurrent = loadedSuggestions().length > 0
     if (!keepCurrent) setLoadState("loading")
     setBackgroundError(false)
@@ -260,7 +260,17 @@ export const V2FileSuggestionsReview: Component<{
     }
   }
 
-  onMount(() => void loadSuggestions())
+  let loadStarted = false
+  createEffect(() => {
+    if (
+      loadStarted ||
+      props.accessState === "pending" ||
+      props.accessState === "unavailable"
+    )
+      return
+    loadStarted = true
+    void loadSuggestions()
+  })
 
   const resolveSuggestion = (id: string): void => {
     setResolvedIds((current) => new Set([...current, id]))
@@ -294,13 +304,12 @@ export const V2FileSuggestionsReview: Component<{
         toast.success(
           `Organized ${result.renamedFiles} ${result.renamedFiles === 1 ? "file" : "files"} in “${suggestion.suggestedName}”.`
         )
-        // Mark file listings stale without refetching every mounted artifact
-        // observer mid-decision. An eager fan-out here can suspend always-on
-        // shell readers and remount #main-content; the next files view fetches
-        // the authoritative organization naturally.
+        setApprovedAny(true)
+        // Active Files views retain their settled rows while this background
+        // refresh lands, so paths update behind the dialog without replacing
+        // the shell or waiting for a later window-focus refetch.
         void queryClient.invalidateQueries({
           queryKey: ["agent-artifacts"],
-          refetchType: "none",
         })
       } else {
         await dismissFolderMergeSuggestion(suggestion.id, props.kgID)
@@ -343,14 +352,21 @@ export const V2FileSuggestionsReview: Component<{
             and destination before deciding.
           </p>
         </div>
-        <Show when={props.available}>
+        <Show when={props.accessState !== "unavailable"}>
           <span class="v2-file-suggestions-scope">{props.workspaceName}</span>
         </Show>
       </header>
 
       <div class="v2-file-suggestions-scroll">
         <Switch>
-          <Match when={!props.available}>
+          <Match when={props.accessState === "pending"}>
+            <ReviewState
+              icon="loading"
+              title="Checking memory access…"
+              body="Confirming which file-organization actions are available."
+            />
+          </Match>
+          <Match when={props.accessState === "unavailable"}>
             <ReviewState
               icon="unavailable"
               title="This memory is no longer available"
@@ -375,12 +391,29 @@ export const V2FileSuggestionsReview: Component<{
           <Match when={suggestions().length === 0}>
             <ReviewState
               icon="empty"
-              title="Nothing is waiting for review"
-              body="These suggestions were already approved, dismissed, or became stale. Your current files are unchanged."
+              title={
+                approvedAny()
+                  ? "All suggestions reviewed"
+                  : "Nothing is waiting for review"
+              }
+              body={
+                approvedAny()
+                  ? "Approved changes are saved. Dismissed suggestions left those files unchanged."
+                  : "These suggestions were already approved, dismissed, or became stale. No new changes were made."
+              }
             />
           </Match>
           <Match when={suggestions().length > 0}>
-            <Show when={!props.canWrite}>
+            <Show when={props.accessState === "unknown"}>
+              <div class="v2-file-suggestions-permission" role="note">
+                <LockKeyhole aria-hidden="true" />
+                <span>
+                  Ditto couldn’t confirm your edit access yet. You can review
+                  these suggestions while the memory directory reconnects.
+                </span>
+              </div>
+            </Show>
+            <Show when={props.accessState !== "unknown" && !props.canWrite}>
               <div class="v2-file-suggestions-permission" role="note">
                 <LockKeyhole aria-hidden="true" />
                 <span>
