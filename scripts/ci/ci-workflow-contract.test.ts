@@ -14,6 +14,10 @@ const stabilityRunner = readFileSync(
   new URL("../tests/run-simulator-stability-ci.sh", import.meta.url),
   "utf8"
 )
+const friendSearchRunner = readFileSync(
+  new URL("../tests/run-simulator-friend-search-layout-ci.sh", import.meta.url),
+  "utf8"
+)
 
 test("every required job uses exact source and cannot honor optimizer skips", () => {
   const config = Bun.YAML.parse(workflow) as {
@@ -38,6 +42,7 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
     "typecheck",
     "capabilities",
     "test",
+    "friend-search-layout",
     "simulator-scroll",
     "simulator-stability",
     "ui-stability-contracts",
@@ -79,6 +84,8 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
 })
 
 test("CI runners reject focused harness filters and retain full evidence", () => {
+  assert.match(friendSearchRunner, /bun run build:simulator/)
+  assert.match(friendSearchRunner, /bun run test:friend-search-layout/)
   assert.match(scrollRunner, /Simulator scroll filters are local-only/)
   assert.match(scrollRunner, /simulator-scroll-report\.txt/)
   assert.match(stabilityRunner, /STABILITY_HARNESS_SCENARIOS is local-only/)

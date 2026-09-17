@@ -17,6 +17,14 @@ try {
   ]) {
     const page = await browser.newPage({ viewport, hasTouch: true })
     try {
+      // This layout check should not depend on which base-branch connector
+      // avatar mock lands. Keep unrelated avatar fetch failures from invoking
+      // the simulator's lazy-load recovery while the Friends surface is open.
+      await page.route(
+        /\/api\/v5\/users\/[^/]+\/connectors\/[^/]+\/avatars\/[^/]+/,
+        (route) =>
+          route.fulfill({ status: 404, contentType: "application/json" })
+      )
       await page.goto(process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001")
       await page.waitForFunction(() => !!window.__dittoSimulator)
       await page.evaluate(() =>
