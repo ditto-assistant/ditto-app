@@ -109,7 +109,7 @@ function destinationIcon(destination: V2PrimaryDestination): V2IconName {
     case "friends":
       return "people"
     case "temporary":
-      return "clock"
+      return "temporary-chat"
   }
 }
 

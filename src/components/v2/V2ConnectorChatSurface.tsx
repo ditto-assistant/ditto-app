@@ -45,7 +45,6 @@ import type { Session } from "@/api/sessions"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
 import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
 import {
-  ArrowUp,
   AudioLines,
   Check,
   Copy,
@@ -140,6 +139,7 @@ import {
 import { msg, useT } from "@/i18n"
 import { toast } from "sonner-solid"
 import "@/components/chat-message/ConnectorTranscript.css"
+import { DropdownMenuItem } from "@/components/ui/dropdown-menu"
 import "./V2ConnectorChat.css"
 
 const PLATFORM_LABEL: Record<string, string> = {
@@ -332,20 +332,20 @@ export const V2ConnectorChatSkeleton: Component = () => (
       <div class="is-bar is-own" />
     </div>
     <div class="v2-connector-composer">
-      <div class="v2-connector-composer-meta">
-        <div class="v2-connector-mode-toggle">
-          <span class="v2-connector-mode-option" aria-pressed="true">
-            <span>Thread</span>
-          </span>
-          <span class="v2-connector-mode-option">
-            <span>Ditto</span>
-          </span>
-        </div>
-      </div>
       <div class="v2-connector-composer-row">
+        <span class="v2-connector-composer-attach" />
         <div class="v2-connector-composer-fieldwrap">
+          <div class="v2-connector-mode-toggle">
+            <span class="v2-connector-mode-option" aria-pressed="true">
+              <V2Icon name="chat" />
+            </span>
+            <span class="v2-connector-mode-option">
+              <V2Glyph size={24} />
+            </span>
+          </div>
           <div class="v2-connector-composer-field" />
         </div>
+        <span class="v2-connector-composer-send" />
       </div>
     </div>
   </div>
@@ -2748,7 +2748,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     })
   )
 
-  const chooseMode = (next: ConnectorComposerMode): void => {
+  const chooseMode = (next: ConnectorComposerMode, focusField = true): void => {
     if (next === "thread") {
       if (!composer().enabled) return
       // The toggle is the way back from Ditto mode; a lingering @ditto prefix
@@ -2757,7 +2757,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     }
     composerModeChoices.set(props.session.id, next)
     setChosenMode(next)
-    fieldRef?.focus()
+    if (focusField) fieldRef?.focus()
   }
 
   /**
@@ -3033,6 +3033,49 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     el.style.height = `${Math.min(el.scrollHeight, 132)}px`
   }
 
+  const DestinationToggle = () => (
+    <div
+      class="v2-connector-mode-toggle"
+      role="group"
+      aria-label={t(msg("Send to"))}
+    >
+      <button
+        type="button"
+        class="v2-connector-mode-option"
+        aria-pressed={mode() === "thread"}
+        disabled={!composer().enabled}
+        title={composer().enabled ? t(msg("Thread")) : composer().hint}
+        aria-label={t(msg("Thread"))}
+        onClick={(event) => {
+          if (mode() === "thread") event.currentTarget.focus()
+          else chooseMode("thread", false)
+        }}
+        data-testid="composer-mode-thread"
+      >
+        <ConnectorLogo
+          logoKey={props.session.metadata?.logoKey}
+          provider={props.session.metadata?.provider}
+          size={18}
+          aria-hidden="true"
+        />
+      </button>
+      <button
+        type="button"
+        class="v2-connector-mode-option"
+        aria-pressed={mode() === "ditto"}
+        onClick={(event) => {
+          if (mode() === "ditto") event.currentTarget.focus()
+          else chooseMode("ditto", false)
+        }}
+        data-testid="composer-mode-ditto"
+        aria-label={t(msg("Ask Ditto privately"))}
+        title={t(msg("Ask Ditto privately"))}
+      >
+        <V2Glyph size={24} />
+      </button>
+    </div>
+  )
+
   return (
     <section
       class="v2-connector-chat"
@@ -3177,39 +3220,6 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         classList={{ "is-dropping": dragging() }}
       >
         <div class="v2-connector-composer-meta">
-          <div
-            class="v2-connector-mode-toggle"
-            role="group"
-            aria-label={t(msg("Send to"))}
-          >
-            <button
-              type="button"
-              class="v2-connector-mode-option"
-              aria-pressed={mode() === "thread"}
-              disabled={!composer().enabled}
-              title={composer().enabled ? undefined : composer().hint}
-              onClick={() => chooseMode("thread")}
-              data-testid="composer-mode-thread"
-            >
-              <ConnectorLogo
-                logoKey={props.session.metadata?.logoKey}
-                provider={props.session.metadata?.provider}
-                size={14}
-                aria-hidden="true"
-              />
-              <span>{t(msg("Thread"))}</span>
-            </button>
-            <button
-              type="button"
-              class="v2-connector-mode-option"
-              aria-pressed={mode() === "ditto"}
-              onClick={() => chooseMode("ditto")}
-              data-testid="composer-mode-ditto"
-            >
-              <V2Glyph size={14} />
-              <span>Ditto</span>
-            </button>
-          </div>
           <Show
             when={mode() === "ditto"}
             fallback={
@@ -3456,22 +3466,25 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         <Show
           when={!recording()}
           fallback={
-            <InlineVoiceRecorder
-              onAttachAudio={(file) => {
-                setRecording(false)
-                attachFiles([file])
-              }}
-              onTranscribe={(text) => {
-                setRecording(false)
-                // Transcription joins the draft rather than replacing it: the
-                // user may have typed half the question already.
-                setDraft((current) =>
-                  current.trim() ? `${current.trimEnd()} ${text}` : text
-                )
-                fieldRef?.focus()
-              }}
-              onCancel={() => setRecording(false)}
-            />
+            <>
+              <DestinationToggle />
+              <InlineVoiceRecorder
+                onAttachAudio={(file) => {
+                  setRecording(false)
+                  attachFiles([file])
+                }}
+                onTranscribe={(text) => {
+                  setRecording(false)
+                  // Transcription joins the draft rather than replacing it: the
+                  // user may have typed half the question already.
+                  setDraft((current) =>
+                    current.trim() ? `${current.trimEnd()} ${text}` : text
+                  )
+                  fieldRef?.focus()
+                }}
+                onCancel={() => setRecording(false)}
+              />
+            </>
           }
         >
           <div class="v2-connector-composer-row">
@@ -3479,39 +3492,31 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               library (handhelds), files — in the thread AND in the private
               Ditto rail. */}
             <ComposerAttachMenu
-              trigger="paperclip"
+              trigger="plus"
               triggerClass="v2-connector-composer-attach"
-              triggerAriaLabel={t(msg("Attach files"))}
+              triggerAriaLabel={t(msg("Add context or action"))}
               galleryVideo={mode() === "thread"}
               disabled={attachDisabledReason() !== ""}
               disabledReason={attachDisabledReason()}
               onCamera={camera.open}
               onFiles={(picked) => attachFiles(picked)}
-            />
-            {camera.surface()}
-            {/* Voice: dictate the message, or attach the recording itself. The
-              private Ditto rail needs this as much as the thread does. */}
-            <Show when={hasAudioInput()}>
-              <button
-                type="button"
-                class="v2-connector-composer-attach"
-                disabled={attachDisabledReason() !== ""}
-                onClick={() => setRecording(true)}
-                aria-label={t(msg("Record a voice message"))}
-                title={
-                  attachDisabledReason() || t(msg("Record a voice message"))
-                }
-                data-testid="composer-record"
-              >
-                <V2Icon name="mic" size={18} />
-              </button>
-            </Show>
-            <div class="v2-connector-composer-fieldwrap">
-              <Show when={mode() === "ditto"}>
-                <span class="v2-connector-field-glyph" aria-hidden="true">
-                  <V2Glyph size={16} />
-                </span>
+            >
+              <Show when={hasAudioInput()}>
+                <DropdownMenuItem
+                  class="v2-composer-menu-item"
+                  disabled={attachDisabledReason() !== ""}
+                  onClick={() => setRecording(true)}
+                  title={attachDisabledReason() || undefined}
+                  data-testid="composer-record"
+                >
+                  <V2Icon name="mic" />
+                  <span>{t(msg("Record a voice message"))}</span>
+                </DropdownMenuItem>
               </Show>
+            </ComposerAttachMenu>
+            {camera.surface()}
+            <div class="v2-connector-composer-fieldwrap">
+              <DestinationToggle />
               <textarea
                 ref={setFieldRef}
                 class="v2-connector-composer-field"
@@ -3616,17 +3621,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 }
                 fallback={
                   <Show
-                    when={mode() === "ditto"}
-                    fallback={
-                      <Show
-                        when={editing()}
-                        fallback={<ArrowUp size={18} aria-hidden="true" />}
-                      >
-                        <Check size={18} aria-hidden="true" />
-                      </Show>
-                    }
+                    when={mode() === "thread" && editing()}
+                    fallback={<V2Icon name="send" />}
                   >
-                    <V2Glyph size={18} />
+                    <Check size={18} aria-hidden="true" />
                   </Show>
                 }
               >

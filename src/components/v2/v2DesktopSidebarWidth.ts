@@ -7,10 +7,10 @@
 export const V2_DESKTOP_SIDEBAR_WIDTH_STORAGE_KEY =
   "ditto.v2.desktopSidebarWidth"
 
-/** Narrowest useful panel: the 64px rail plus a 200px context column, which is
-    where the pane header and the chat rows stop ellipsing their labels. */
+/** Keep the compact width available to users who choose it. The responsive
+    default is wider so headers and chat context have room without resizing. */
 export const V2_DESKTOP_SIDEBAR_MIN_WIDTH = 264
-export const V2_DESKTOP_SIDEBAR_MAX_WIDTH = 560
+export const V2_DESKTOP_SIDEBAR_MAX_WIDTH = 800
 export const V2_DESKTOP_SIDEBAR_KEYBOARD_STEP = 16
 export const V2_DESKTOP_SIDEBAR_KEYBOARD_COARSE_STEP = 64
 

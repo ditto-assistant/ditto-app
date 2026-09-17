@@ -1315,8 +1315,447 @@ async function main() {
         },
       },
       {
-        // Agents own their chats by default; this drives the same hierarchy,
-        // selection and connector identity contract covered on mobile below.
+        id: "v2-contact-detail-linked-agents-layout",
+        run: async () => {
+          await page.evaluate(() => {
+            const agents = ["sim-chat-agent", "sim-chat-agent-ops"].map(
+              (id, index) => ({
+                id,
+                name: `Layout agent ${index + 1}`,
+                kind: "chat",
+                mainThreadId: index
+                  ? "sim-agent-ops-main"
+                  : "sim-agent-research-main",
+                connections: [
+                  {
+                    id: `layout-link-${index}`,
+                    agentId: id,
+                    kind: "mcp_key",
+                    refId: "layout-shared-key",
+                    name: "Layout shared tools",
+                    isWriteOwner: index === 0,
+                    createdAt: "2026-09-15T00:00:00Z",
+                  },
+                ],
+              })
+            )
+            window.__dittoSimulator!.setEndpointOverride(
+              /\/chat-sidebar\?.*view=agents/,
+              {
+                method: "GET",
+                status: 200,
+                body: { agents },
+              }
+            )
+            window.__dittoSimulator!.openNewChat()
+          })
+          await openAgentChatDirectory(page)
+          await selectChatFilter(
+            page,
+            page.getByRole("region", { name: "Dittos and chats", exact: true }),
+            "Dittos"
+          )
+          await page.evaluate(() =>
+            window.__dittoSimulator!.refetchChatSidebar()
+          )
+          const measurements = []
+          for (const [name, expectedLinks] of [
+            ["Layout agent 1", 0],
+            ["Layout shared tools", 2],
+          ] as const) {
+            await page
+              .getByRole("button", {
+                name: `Open ${name} details`,
+                exact: true,
+              })
+              .click()
+            const detail = page.locator(".v2-chat-contact-detail")
+            await detail
+              .getByRole("tablist", { name: `${name} resources`, exact: true })
+              .waitFor()
+            const geometry = await detail.evaluate((element) => {
+              const tabs = element.querySelector<HTMLElement>(
+                ".v2-chat-contact-tabs"
+              )!
+              const panel = element.querySelector<HTMLElement>(
+                ".v2-chat-contact-panel"
+              )!
+              const r = element.getBoundingClientRect()
+              const t = tabs.getBoundingClientRect()
+              const p = panel.getBoundingClientRect()
+              return {
+                links: element.querySelectorAll(
+                  ".v2-chat-contact-linked-agents > button"
+                ).length,
+                tabsHeight: t.height,
+                panelHeight: p.height,
+                overlap: t.bottom - p.top,
+                bottomGap: r.bottom - p.bottom,
+                buttonHeights: [...tabs.querySelectorAll("button")].map(
+                  (button) => button.getBoundingClientRect().height
+                ),
+              }
+            })
+            if (
+              geometry.links !== expectedLinks ||
+              geometry.tabsHeight > 70 ||
+              geometry.panelHeight < 80 ||
+              Math.abs(geometry.overlap) > 1 ||
+              Math.abs(geometry.bottomGap) > 1 ||
+              geometry.buttonHeights.length !== 4 ||
+              geometry.buttonHeights.some(
+                (height) => height < 44 || height > 60
+              )
+            ) {
+              throw new Error(
+                `Contact detail layout failed for ${name}: ${JSON.stringify(geometry)}`
+              )
+            }
+            measurements.push({ name, ...geometry })
+            await page
+              .getByRole("button", {
+                name: "Back to chat contacts",
+                exact: true,
+              })
+              .click()
+          }
+          return { measurements }
+        },
+      },
+      {
+        id: "v2-contact-scoped-query-keeps-search-focus",
+        run: async () => {
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only contact detail contract" }
+          }
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openNewChat()
+            window.__dittoSimulator!.setEndpointOverride(
+              /\/chat-sidebar\?.*agentId=sim-chat-agent(?:&|$)/,
+              {
+                method: "GET",
+                status: 200,
+                delayMs: 600,
+                body: {
+                  items: [
+                    {
+                      id: "sim-scoped-focus-old-thread",
+                      title: "Historical scope focus result",
+                      type: "chat",
+                      status: "active",
+                      pinned: false,
+                      agentId: "sim-chat-agent",
+                      threadKind: "normal",
+                      unread: true,
+                      unreadMessages: 1,
+                      metadata: null,
+                      createdAt: "2000-01-01T12:00:00.000Z",
+                      updatedAt: "2000-01-01T12:00:00.000Z",
+                    },
+                    {
+                      id: "sim-scoped-focus-read-thread",
+                      title: "Historical scope focus result read",
+                      type: "chat",
+                      status: "active",
+                      pinned: false,
+                      agentId: "sim-chat-agent",
+                      threadKind: "normal",
+                      unread: false,
+                      unreadMessages: 0,
+                      metadata: null,
+                      createdAt: "2000-01-01T12:00:00.000Z",
+                      updatedAt: "2000-01-01T12:00:00.000Z",
+                    },
+                  ],
+                },
+              }
+            )
+          })
+          await openAgentChatDirectory(page)
+          await selectChatFilter(
+            page,
+            page.getByRole("region", { name: "Dittos and chats", exact: true }),
+            "Dittos"
+          )
+          await page
+            .getByRole("searchbox", { name: "Search Dittos", exact: true })
+            .fill("Research agent")
+          await page
+            .getByRole("button", {
+              name: "Open Research agent details",
+              exact: true,
+            })
+            .click()
+          const input = page.getByRole("searchbox", {
+            name: "Search Research agent",
+            exact: true,
+          })
+          const identity = await input.evaluateHandle((input) => {
+            const main = document.querySelector("#main-content")
+            const ancestorsRemoved: string[] = []
+            let mainRemoved = 0
+            const observer = new MutationObserver((records) => {
+              for (const record of records) {
+                for (const node of record.removedNodes) {
+                  if (!(node instanceof Element)) continue
+                  if (node === input || node.contains(input)) {
+                    ancestorsRemoved.push(node.className || node.tagName)
+                  }
+                  if (main && (node === main || node.contains(main)))
+                    mainRemoved++
+                }
+              }
+            })
+            observer.observe(document.querySelector("#root")!, {
+              childList: true,
+              subtree: true,
+            })
+            return {
+              input,
+              main,
+              ancestorsRemoved,
+              observer,
+              get mainRemoved() {
+                return mainRemoved
+              },
+            }
+          })
+          try {
+            await input.fill("Historical scope focus result")
+            await page
+              .locator('[data-chat-thread-id="sim-scoped-focus-old-thread"]')
+              .waitFor({ state: "visible" })
+            const metrics = await page.evaluate(
+              (identity) => ({
+                inputSame:
+                  identity.input ===
+                  document.querySelector(
+                    'input[aria-label="Search Research agent"]'
+                  ),
+                inputFocused: identity.input === document.activeElement,
+                value: (identity.input as HTMLInputElement).value,
+                ancestorsRemoved: identity.ancestorsRemoved,
+                mainSame:
+                  identity.main === document.querySelector("#main-content"),
+                mainRemoved: identity.mainRemoved,
+                fetchedUnread: !!document.querySelector(
+                  ".v2-chat-contact-conversations .v2-chat-conversation-button .v2-chat-contact-row__unread"
+                ),
+                unreadGeometry: (() => {
+                  const dot = document.querySelector<HTMLElement>(
+                    ".v2-chat-contact-conversations .v2-chat-conversation-button .v2-chat-contact-row__unread"
+                  )
+                  const row = dot?.closest("button")
+                  const copy = row?.querySelector("strong")?.parentElement
+                  if (!dot || !row || !copy)
+                    throw new Error("Missing scoped unread row")
+                  const d = dot.getBoundingClientRect()
+                  const c = copy.getBoundingClientRect()
+                  const r = row.getBoundingClientRect()
+                  const readRow = document.querySelector<HTMLElement>(
+                    '.v2-chat-contact-conversations [data-chat-thread-id="sim-scoped-focus-read-thread"]'
+                  )
+                  if (
+                    !readRow ||
+                    readRow.querySelector(".v2-chat-contact-row__unread")
+                  )
+                    throw new Error("Missing unmarked read-row control")
+                  return {
+                    rowsMeasured: 2,
+                    readHeight: readRow.getBoundingClientRect().height,
+                    unreadHeight: r.height,
+                    width: d.width,
+                    height: d.height,
+                    centerOffset: d.top + d.height / 2 - (c.top + c.height / 2),
+                    textGap: d.left - c.right,
+                    rightInset: r.right - d.right,
+                  }
+                })(),
+              }),
+              identity
+            )
+            if (
+              !metrics.inputSame ||
+              !metrics.inputFocused ||
+              metrics.ancestorsRemoved.length ||
+              !metrics.mainSame ||
+              metrics.mainRemoved ||
+              !metrics.fetchedUnread
+            ) {
+              throw new Error(
+                `scoped query detached sidebar focus: ${JSON.stringify(metrics)}`
+              )
+            }
+            if (
+              metrics.unreadGeometry.readHeight <= 0 ||
+              Math.abs(
+                metrics.unreadGeometry.readHeight -
+                  metrics.unreadGeometry.unreadHeight
+              ) > 1 ||
+              metrics.unreadGeometry.width !== 8 ||
+              metrics.unreadGeometry.height !== 8 ||
+              Math.abs(metrics.unreadGeometry.centerOffset) > 1 ||
+              metrics.unreadGeometry.textGap < 0 ||
+              metrics.unreadGeometry.rightInset < 0
+            )
+              throw new Error(
+                `Scoped unread marker wraps or overlaps: ${JSON.stringify(metrics.unreadGeometry)}`
+              )
+            return metrics
+          } finally {
+            await identity.evaluate((probe) => probe.observer.disconnect())
+            await identity.dispose()
+          }
+        },
+      },
+      {
+        id: "v2-desktop-sidebar-resize-preserves-reader",
+        run: async () => {
+          if (viewport.id !== "desktop") return { skipped: "desktop resize" }
+          const sidebar = page.locator(".v2-desktop-sidebar")
+          const handle = page.getByRole("separator", { name: "Resize sidebar" })
+          await handle.waitFor({ state: "visible" })
+          const dragTo = async (width: number) => {
+            const panel = await sidebar.boundingBox()
+            const edge = await handle.boundingBox()
+            if (!panel || !edge)
+              throw new Error("sidebar resize bounds missing")
+            const x = edge.x + edge.width / 2
+            const y = edge.y + edge.height / 2
+            await page.mouse.move(x, y)
+            await page.mouse.down()
+            await page.mouse.move(x + width - panel.width, y, { steps: 12 })
+            await page.mouse.up()
+            await page.waitForTimeout(250)
+            const actual = (await sidebar.boundingBox())?.width
+            if (actual === undefined || Math.abs(actual - width) > 2)
+              throw new Error(
+                `sidebar drag requested ${width}px, got ${actual}`
+              )
+          }
+          const identity = await page.evaluateHandle(() => {
+            const main = document.querySelector("#main-content")
+            const composer = document.querySelector(
+              '[data-testid="chat-composer-textarea"]'
+            )
+            if (!main || !composer)
+              throw new Error("shell identity nodes missing")
+            const ancestors = new Set<Node>()
+            for (const element of [main, composer])
+              for (
+                let node: Node | null = element;
+                node;
+                node = node.parentNode
+              )
+                ancestors.add(node)
+            let removals = 0
+            const observer = new MutationObserver((records) => {
+              for (const record of records)
+                for (const node of record.removedNodes)
+                  if (
+                    ancestors.has(node) ||
+                    node.contains(main) ||
+                    node.contains(composer)
+                  )
+                    removals += 1
+            })
+            observer.observe(document.body, { childList: true, subtree: true })
+            return { main, composer, removals: () => removals, observer }
+          })
+          let midBefore: GoodScrollReading
+          let midAfter: GoodScrollReading
+          let bottomAfter: GoodScrollReading
+          try {
+            await dragTo(360)
+            await setScrollFraction(page, 0.45)
+            await page.waitForTimeout(150)
+            midBefore = await readScroll(page)
+            if (
+              !midBefore.anchor ||
+              midBefore.wasAtBottom ||
+              midBefore.wasAtTop
+            )
+              throw new Error(
+                "resize fixture did not establish a mid-history reader"
+              )
+            await dragTo(800)
+            midAfter = await readScroll(page)
+            if (midAfter.anchor?.messageId !== midBefore.anchor.messageId)
+              throw new Error(
+                `resize changed reading anchor: ${JSON.stringify({ midBefore, midAfter })}`
+              )
+            assertAnchorPreserved(midBefore, midAfter, 3)
+
+            await dragTo(360)
+            await setScrollFraction(page, 1)
+            await page.waitForTimeout(150)
+            const bottomBefore = await readScroll(page)
+            if (bottomBefore.distanceFromBottom > 3)
+              throw new Error(
+                "resize fixture did not establish a bottom-pinned reader"
+              )
+            await dragTo(800)
+            bottomAfter = await readScroll(page)
+            if (bottomAfter.distanceFromBottom > 3)
+              throw new Error(
+                `resize stranded bottom reader ${bottomAfter.distanceFromBottom}px above bottom`
+              )
+            const stable = await identity.evaluate((probe) => ({
+              main: document.querySelector("#main-content") === probe.main,
+              composer:
+                document.querySelector(
+                  '[data-testid="chat-composer-textarea"]'
+                ) === probe.composer,
+              removals: probe.removals(),
+            }))
+            if (!stable.main || !stable.composer || stable.removals !== 0)
+              throw new Error(
+                `resize detached shell: ${JSON.stringify(stable)}`
+              )
+          } finally {
+            await identity.evaluate((probe) => probe.observer.disconnect())
+            await identity.dispose()
+          }
+
+          try {
+            const storedWidth = await page.evaluate(() =>
+              localStorage.getItem("ditto.v2.desktopSidebarWidth")
+            )
+            if (storedWidth !== "800")
+              throw new Error(`resize saved ${storedWidth}`)
+            // Reload is deliberate and outside the drag identity invariant.
+            await page.reload()
+            await waitForSimulator(page)
+            await openLongThread(page)
+            await handle.waitFor({ state: "visible" })
+            const reloadedWidth = (await sidebar.boundingBox())?.width
+            if (
+              reloadedWidth === undefined ||
+              Math.abs(reloadedWidth - 800) > 2
+            )
+              throw new Error(
+                `saved sidebar width not restored: ${reloadedWidth}`
+              )
+            return {
+              anchor: midBefore.anchor,
+              anchorOffsetDelta:
+                midAfter.anchor!.offsetTop - midBefore.anchor!.offsetTop,
+              bottomDistance: bottomAfter.distanceFromBottom,
+              storedWidth,
+              reloadedWidth,
+            }
+          } finally {
+            await page.evaluate(() =>
+              localStorage.removeItem("ditto.v2.desktopSidebarWidth")
+            )
+          }
+        },
+      },
+      {
+        // Grouped mode is the Stage 2 default. Select it explicitly so the
+        // hierarchy is covered independently of saved preferences: a row opens its main and detail, and
+        // the chevron beside it expands that agent's threads in place. A busy
+        // agent stays collapsed so it cannot bury the rest of the rail.
         id: "v2-desktop-chats-agent-hierarchy",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }
@@ -3475,7 +3914,7 @@ async function main() {
           )
           await account.waitFor({ state: "visible", timeout: 45_000 })
           const privacyAndData = page.locator(
-            'button.v2-sidebar-settings-group-trigger[aria-label="Privacy & Data"]'
+            'button.v2-sidebar-settings-group-trigger[aria-label="Data & Privacy"]'
           )
 
           await account.click()
@@ -3505,7 +3944,7 @@ async function main() {
             throw new Error("Settings drawers do not stay independently open")
           }
 
-          // One row from each independently-open drawer. Privacy & Data lost
+          // One row from each independently-open drawer. Data & Privacy lost
           // its Memory tab when Memory settings were removed (#2573), so this
           // reads Import — the point is that both drawers stay open, not which
           // row is in them.
@@ -3676,6 +4115,82 @@ async function main() {
         },
       },
       {
+        id: "desktop-tasks-folder-navigation",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: "desktop folder directory navigation" }
+          }
+          await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
+          await page
+            .locator('[data-main-surface="files"]')
+            .waitFor({ state: "visible" })
+          const main = await page.locator("#main-content").elementHandle()
+          const folders = page.getByRole("navigation", { name: "File folders" })
+          const destinations = ["Docs", "Images", "Memories", "Projects"]
+          for (const destination of destinations) {
+            await folders
+              .getByRole("button", { name: "Open Tasks folder" })
+              .click()
+            await page
+              .locator('[data-main-surface="agent-tasks"]')
+              .waitFor({ state: "visible" })
+            await folders
+              .getByRole("button", { name: `Open ${destination} folder` })
+              .click()
+            await page
+              .locator('[data-main-surface="files"]')
+              .waitFor({ state: "visible" })
+            if (
+              await page
+                .getByRole("button", { name: "Back to tasks", exact: true })
+                .count()
+            ) {
+              throw new Error(
+                `Tasks became the parent of ordinary ${destination} navigation`
+              )
+            }
+            if (
+              (await folders
+                .getByRole("button", { name: `Open ${destination} folder` })
+                .getAttribute("aria-current")) !== "page"
+            ) {
+              throw new Error(
+                `${destination} was not selected after leaving Tasks`
+              )
+            }
+          }
+          await folders
+            .getByRole("button", { name: "Open Tasks folder" })
+            .click()
+          await page
+            .locator('[data-main-surface="agent-tasks"]')
+            .waitFor({ state: "visible" })
+          await page
+            .getByRole("complementary", { name: "Ditto navigation" })
+            .getByRole("button", { name: "Folders", exact: true })
+            .click()
+          await page
+            .locator('[data-main-surface="files"]')
+            .waitFor({ state: "visible" })
+          if (
+            await page
+              .getByRole("button", { name: "Back to tasks", exact: true })
+              .count()
+          ) {
+            throw new Error(
+              "Primary Folders navigation retained the task return link"
+            )
+          }
+          const sameMain = await page.evaluate(
+            (original) => original === document.getElementById("main-content"),
+            main
+          )
+          if (!sameMain)
+            throw new Error("Tasks/folder navigation replaced #main-content")
+          return { destinations, primaryFolders: true, sameMain }
+        },
+      },
+      {
         id: "desktop-task-context-pane-preserves-chat-continuity",
         run: async () => {
           if (viewport.id !== "desktop") {
@@ -3690,6 +4205,7 @@ async function main() {
           const textarea = page.getByTestId("chat-composer-textarea")
           await textarea.fill("Task context draft")
           await textarea.focus()
+          await traceScrollState(page, "task-pane: before open", { before })
           await page.evaluate(() => {
             const main = document.getElementById("main-content")
             if (!main) throw new Error("#main-content is missing")
@@ -3731,9 +4247,21 @@ async function main() {
           }
           await page.waitForTimeout(500)
           const after = await readScroll(page)
+          await traceScrollState(page, "task-pane: after open", {
+            before,
+            after,
+          })
           assertNotTopReset(before, after)
-          assertScrollTopStable(before, after, 120)
-          assertAnchorPreserved(before, after, 140)
+          // Opening the pane narrows the transcript, so wrapping legitimately
+          // changes absolute scrollTop. Preserve what the reader sees instead.
+          if (
+            !before.anchor ||
+            after.anchor?.messageId !== before.anchor.messageId
+          )
+            throw new Error(
+              `task pane changed reading anchor: ${JSON.stringify({ before, after })}`
+            )
+          assertAnchorPreserved(before, after, 3)
 
           await pane.getByRole("button", { name: "Close context pane" }).click()
           await pane.waitFor({ state: "detached", timeout: 15_000 })
@@ -3758,7 +4286,9 @@ async function main() {
           return {
             beforeTop: before.scrollTop,
             afterTop: after.scrollTop,
-            anchor: before.anchor?.messageId,
+            anchor: before.anchor.messageId,
+            beforeAnchorOffset: before.anchor.offsetTop,
+            afterAnchorOffset: after.anchor!.offsetTop,
             selectedJob: "sim-job-001",
             draft: closeContinuity.draft,
           }
@@ -3933,6 +4463,77 @@ async function main() {
         },
       },
       {
+        id: "v2-attached-header-notifications-drawer",
+        run: async () => {
+          const header = page.locator(".v2-shell-header")
+          const bell = header.locator(".v2-card-indicator-toggle")
+          const memory = header.locator(".v2-workspace-trigger")
+          const drawer = header.locator(".v2-header-notifications-drawer")
+          await page.evaluate(() => window.__dittoSetChatScrollTop?.(24))
+          const before = await readScroll(page)
+          const main = await page.locator("#main-content").elementHandle()
+          await memory.click()
+          await bell.click()
+          await drawer.waitFor({ state: "visible" })
+          const metrics = await drawer.evaluate((element) => {
+            const header = element.closest(".v2-shell-header")!
+            const a = header.getBoundingClientRect()
+            const b = element.getBoundingClientRect()
+            return {
+              leftDelta: Math.abs(a.left - b.left),
+              rightDelta: Math.abs(a.right - b.right),
+              seam: a.bottom - b.top,
+              sameBackground:
+                getComputedStyle(header).backgroundColor ===
+                getComputedStyle(element).backgroundColor,
+              layout: header.getAttribute("data-header-drawer-layout"),
+              memoryOpen: header
+                .querySelector(".v2-workspace-trigger")
+                ?.getAttribute("aria-expanded"),
+            }
+          })
+          if (
+            metrics.leftDelta > 1 ||
+            metrics.rightDelta > 1 ||
+            Math.abs(metrics.seam - 6) > 1 ||
+            !metrics.sameBackground ||
+            metrics.layout !== "notifications" ||
+            metrics.memoryOpen !== "false"
+          ) {
+            throw new Error(
+              `Notifications are not attached to the header: ${JSON.stringify(metrics)}`
+            )
+          }
+          assertScrollTopStable(before, await readScroll(page), 2)
+          await page.keyboard.press("Escape")
+          await drawer.waitFor({ state: "detached" })
+          if (
+            !(await bell.evaluate(
+              (element) => document.activeElement === element
+            ))
+          )
+            throw new Error("Escape did not return focus to the bell")
+          await bell.click()
+          await memory.click()
+          await drawer.waitFor({ state: "detached" })
+          if ((await memory.getAttribute("aria-expanded")) !== "true")
+            throw new Error("Memory did not replace notifications")
+          await bell.click()
+          await header.locator(".v2-header-search-trigger").click()
+          await drawer.waitFor({ state: "detached" })
+          await page.keyboard.press("Escape")
+          if (
+            !(await page.evaluate(
+              (node) => document.querySelector("#main-content") === node,
+              main
+            ))
+          )
+            throw new Error("Notifications remounted the main surface")
+          assertScrollTopStable(before, await readScroll(page), 2)
+          return metrics
+        },
+      },
+      {
         id: "v2-mobile-attached-header-memory-drawer",
         run: async () => {
           if (viewport.id === "desktop") {
@@ -4036,7 +4637,7 @@ async function main() {
       {
         id: "v2-mobile-connector-header-keeps-context-and-controls",
         run: async () => {
-          if (viewport.id !== "mobile") {
+          if (viewport.id === "desktop") {
             return { skipped: "mobile connector header composition" }
           }
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
@@ -4095,13 +4696,17 @@ async function main() {
                 const notifications = header?.querySelector<HTMLElement>(
                   ".v2-card-indicator-toggle"
                 )
+                const memoryLabel = memory?.querySelector<HTMLElement>(
+                  ".v2-workspace-trigger-label"
+                )
+                const memoryCaret = memory?.querySelector<SVGElement>(
+                  ".v2-workspace-trigger-caret"
+                )
                 const identity = header?.querySelector<HTMLElement>(
                   ".v2-header-connector-identity"
                 )
-                const heading = identity?.querySelector<HTMLElement>("h1")
-                const providerLabel = identity?.querySelector<HTMLElement>(
-                  ".v2-header-connector-provider"
-                )
+                const heading =
+                  header?.querySelector<HTMLElement>(".v2-header-title")
                 const innerHeader = document.querySelector<HTMLElement>(
                   ".v2-connector-chat-header"
                 )
@@ -4115,10 +4720,10 @@ async function main() {
                   !header ||
                   !back ||
                   !memory ||
+                  !memoryLabel ||
+                  !memoryCaret ||
                   !notifications ||
-                  !identity ||
                   !heading ||
-                  !providerLabel ||
                   !innerHeader ||
                   !scroll ||
                   !composer
@@ -4147,6 +4752,7 @@ async function main() {
                     element.textContent?.trim() === title &&
                     style.display !== "none" &&
                     style.visibility !== "hidden" &&
+                    style.clip !== "rect(0px, 0px, 0px, 0px)" &&
                     box.width > 0 &&
                     box.height > 0
                   )
@@ -4170,7 +4776,19 @@ async function main() {
                 return {
                   sameMain: document.querySelector("#main-content") === main,
                   title: heading.textContent?.trim(),
-                  provider: providerLabel.textContent?.trim(),
+                  hasConnectorIdentity: !!identity,
+                  memoryLabelVisible:
+                    memoryLabel.getBoundingClientRect().width > 0 &&
+                    memoryLabel.scrollWidth <= memoryLabel.clientWidth + 1,
+                  memoryCaretVisible:
+                    memoryCaret.getBoundingClientRect().width > 0,
+                  memoryCenterOffset: Math.abs(
+                    memory.getBoundingClientRect().left +
+                      memory.getBoundingClientRect().width / 2 -
+                      (header.getBoundingClientRect().left +
+                        header.getBoundingClientRect().width / 2)
+                  ),
+                  memoryShouldBeCentered: window.innerWidth >= 640,
                   visibleMatchingTitles,
                   innerHeaderDisplay: getComputedStyle(innerHeader).display,
                   controlsInsideViewport: controlRects.every(
@@ -4195,14 +4813,14 @@ async function main() {
             }
             if (
               metrics.title !== connector.title ||
-              metrics.provider !== connector.provider
+              metrics.hasConnectorIdentity
             ) {
               throw new Error(
-                `${connector.provider} identity is incomplete: ${JSON.stringify(metrics)}`
+                `${connector.provider} accessible title or simplified header is incorrect: ${JSON.stringify(metrics)}`
               )
             }
             if (
-              metrics.visibleMatchingTitles !== 1 ||
+              metrics.visibleMatchingTitles !== 0 ||
               metrics.innerHeaderDisplay !== "none"
             ) {
               throw new Error(
@@ -4212,6 +4830,10 @@ async function main() {
             if (
               !metrics.controlsInsideViewport ||
               !metrics.controlsMeetTouchTarget ||
+              !metrics.memoryLabelVisible ||
+              !metrics.memoryCaretVisible ||
+              (metrics.memoryShouldBeCentered &&
+                metrics.memoryCenterOffset > 1) ||
               !metrics.composerFocused
             ) {
               throw new Error(
@@ -4236,6 +4858,62 @@ async function main() {
             }
             await page.keyboard.press("Escape")
             results[connector.provider] = metrics
+          }
+
+          if (viewport.id === "mobile") {
+            try {
+              await page.setViewportSize({ width: 320, height: 568 })
+              await page.waitForTimeout(200)
+              results.narrowHeader = await page
+                .locator(".v2-shell-header")
+                .evaluate((header) => {
+                  const selectors = [
+                    ".v2-header-back",
+                    ".v2-header-search-trigger",
+                    ".v2-header-contact",
+                    ".v2-workspace-trigger",
+                    ".v2-card-indicator-toggle",
+                  ]
+                  const bounds = selectors.map((selector) => {
+                    const control = header.querySelector<HTMLElement>(selector)
+                    if (!control)
+                      throw new Error(
+                        `Missing narrow header control: ${selector}`
+                      )
+                    return control.getBoundingClientRect()
+                  })
+                  const label = header.querySelector<HTMLElement>(
+                    ".v2-workspace-trigger-label"
+                  )
+                  if (
+                    !label ||
+                    label.clientWidth === 0 ||
+                    label.scrollWidth > label.clientWidth + 1 ||
+                    bounds.some(
+                      (box, index) =>
+                        box.width < 44 ||
+                        box.height < 44 ||
+                        box.left < 0 ||
+                        box.right > innerWidth ||
+                        (index > 0 && box.left < bounds[index - 1].right - 1)
+                    )
+                  ) {
+                    throw new Error(
+                      "320px header clips a control or the default Memory label"
+                    )
+                  }
+                  return {
+                    controls: bounds.length,
+                    labelWidth: label.clientWidth,
+                    labelScrollWidth: label.scrollWidth,
+                  }
+                })
+            } finally {
+              await page.setViewportSize({
+                width: viewport.width,
+                height: viewport.height,
+              })
+            }
           }
 
           await page.locator(".v2-header-back").click()
@@ -6363,10 +7041,157 @@ async function main() {
           const A = CONNECTOR_TELEGRAM_A
           await openConnectorThread(page, A)
           const field = page.locator(CONNECTOR_FIELD)
+          const toggle = page.locator(".v2-connector-mode-toggle")
+          const visibleChoices = toggle.locator("button:visible")
+          const composerGeometry = () =>
+            field.evaluate((element) => {
+              const wrapper = element.parentElement!
+              const composer = element.closest(".v2-connector-composer")!
+              const wrapperBox = wrapper.getBoundingClientRect()
+              const center = wrapperBox.top + wrapperBox.height / 2
+              const fieldStyle = getComputedStyle(element)
+              const canvas = document.createElement("canvas")
+              const context = canvas.getContext("2d")!
+              context.font = `${fieldStyle.fontSize} ${fieldStyle.fontFamily}`
+              const fontMetrics = context.measureText("Message")
+              const textCenter =
+                element.getBoundingClientRect().top +
+                parseFloat(fieldStyle.paddingTop) +
+                parseFloat(fieldStyle.lineHeight) / 2
+              const toggle = wrapper.querySelector(".v2-connector-mode-toggle")!
+              const controls = [
+                toggle,
+                composer.querySelector(".v2-connector-composer-attach")!,
+                composer.querySelector(".v2-connector-composer-send")!,
+              ].filter((control) => control.getBoundingClientRect().height > 0)
+              const controlOffsets = controls
+                .filter((control) => control.getBoundingClientRect().height > 0)
+                .map((control) => {
+                  const box = control.getBoundingClientRect()
+                  return box.top + box.height / 2 - center
+                })
+              return {
+                controlOffsets,
+                caretFontHeight:
+                  fontMetrics.fontBoundingBoxAscent +
+                  fontMetrics.fontBoundingBoxDescent,
+                textCenterOffset: textCenter - center,
+                // Chromium rounds half-pixel viewport-edge coordinates out
+                // of bounds (844 - .5 returned [] while 843 hit the border).
+                // Probe the last contained pixel and separately reject clipping.
+                bottomBorderVisible:
+                  wrapperBox.bottom <= window.innerHeight &&
+                  document
+                    .elementsFromPoint(
+                      wrapperBox.left + wrapperBox.width / 2,
+                      Math.ceil(wrapperBox.bottom) - 1
+                    )
+                    .includes(wrapper),
+                controlHeights: controls.map(
+                  (control) => control.getBoundingClientRect().height
+                ),
+                expectedControlHeight: window.innerWidth < 1024 ? 48 : 44,
+                field: element.getBoundingClientRect().height,
+                wrapper: wrapper.getBoundingClientRect().height,
+                composer: composer.getBoundingClientRect().height,
+                shadow: getComputedStyle(wrapper).boxShadow,
+                focusBorder: getComputedStyle(
+                  window.innerWidth < 1024 ? wrapper : composer
+                ).borderTopColor,
+                transform: getComputedStyle(composer).transform,
+              }
+            })
+          await field.focus()
+          await field.press("Tab")
+          await page.waitForTimeout(250)
+          const restingGeometry = await composerGeometry()
+          await field.focus()
+          await page.waitForTimeout(250)
+          const focusedGeometry = await composerGeometry()
+          if (focusedGeometry.focusBorder === restingGeometry.focusBorder) {
+            throw new Error("Composer must visibly indicate keyboard focus")
+          }
+          await field.fill("Short draft")
+          await page.waitForTimeout(250)
+          const typingGeometry = await composerGeometry()
+          for (const geometry of [focusedGeometry, typingGeometry]) {
+            if (
+              Math.abs(geometry.composer - restingGeometry.composer) > 1 ||
+              Math.abs(geometry.wrapper - restingGeometry.wrapper) > 1 ||
+              geometry.shadow !== "none" ||
+              geometry.caretFontHeight > 17 ||
+              Math.abs(geometry.textCenterOffset) > 0.5 ||
+              !geometry.bottomBorderVisible ||
+              geometry.transform !== "none" ||
+              geometry.controlOffsets.some((offset) => Math.abs(offset) > 0.5)
+            ) {
+              throw new Error(
+                `Focus or short typing changed composer geometry or added glow: ${JSON.stringify({ restingGeometry, focusedGeometry, typingGeometry })}`
+              )
+            }
+          }
+          if (
+            Math.abs(restingGeometry.textCenterOffset) > 0.5 ||
+            !restingGeometry.bottomBorderVisible ||
+            restingGeometry.controlOffsets.some(
+              (offset) => Math.abs(offset) > 0.5
+            ) ||
+            restingGeometry.controlHeights.some(
+              (height) => height !== restingGeometry.expectedControlHeight
+            )
+          ) {
+            throw new Error(
+              `Resting composer pill is not centered around its toggle: ${JSON.stringify(restingGeometry)}`
+            )
+          }
+          await field.fill("First line\nSecond line\nThird line")
+          await page.waitForTimeout(250)
+          const multilineGeometry = await composerGeometry()
+          if (multilineGeometry.field <= typingGeometry.field) {
+            throw new Error("Composer must still grow for multiline drafts")
+          }
+          await field.fill("")
+          // Exercise both selected-icon orders, including touch-style focus
+          // expansion, before the existing draft/refetch stability checks.
+          for (const next of ["ditto", "thread"]) {
+            await field.focus()
+            await field.press("Tab")
+            await page.mouse.move(0, 0)
+            if ((await visibleChoices.count()) !== 1) {
+              throw new Error("Inactive destination toggle must show one icon")
+            }
+            await visibleChoices.click()
+            if ((await visibleChoices.count()) !== 2) {
+              throw new Error(
+                "Interacting with destination toggle must reveal both icons"
+              )
+            }
+            await page.getByTestId(`composer-mode-${next}`).click()
+            if (
+              (await page
+                .getByTestId("v2-connector-composer")
+                .getAttribute("data-mode")) !== next ||
+              !(await toggle.isVisible()) ||
+              (await field.evaluate(
+                (element) => element === document.activeElement
+              ))
+            ) {
+              throw new Error(
+                "Destination selection must keep the toggle available without activating the composer"
+              )
+            }
+          }
           await field.click()
           await field.pressSequentially("kept through every refetch", {
             delay: 5,
           })
+          const destinationToggle = page.locator(".v2-connector-mode-toggle")
+          const selectedDestination = await page
+            .locator('.v2-connector-mode-option[aria-pressed="true"]')
+            .getAttribute("data-testid")
+          if (await destinationToggle.isVisible()) {
+            throw new Error("Destination toggle must hide while typing")
+          }
           await parkConnectorReader(page, 0.5)
           await field.click()
           await page.waitForTimeout(300)
@@ -6429,8 +7254,32 @@ async function main() {
               `reader moved off ${before.first} to ${after.first} across the refetches`
             )
           }
+          await field.press("Tab")
+          if (!(await destinationToggle.isVisible())) {
+            throw new Error(
+              "Destination toggle did not return after leaving the field"
+            )
+          }
+          if (
+            (await page
+              .locator('.v2-connector-mode-option[aria-pressed="true"]')
+              .getAttribute("data-testid")) !== selectedDestination ||
+            (await field.inputValue()) !== "kept through every refetch"
+          ) {
+            throw new Error(
+              "Hiding the destination toggle changed its mode or draft"
+            )
+          }
           await connectorResetBetweenScenarios(page)
-          return { before, after, perTrigger }
+          return {
+            before,
+            after,
+            perTrigger,
+            restingGeometry,
+            focusedGeometry,
+            typingGeometry,
+            multilineGeometry,
+          }
         },
       },
       {

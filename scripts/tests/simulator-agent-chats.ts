@@ -1698,6 +1698,10 @@ export async function runSpaceMainAgentChat(page: Page) {
   )
   await page.getByRole("button", { name: "Cancel", exact: true }).click()
   await agentName.waitFor({ state: "detached" })
+  await directory(page)
+  await root(page)
+    .getByRole("button", { name: `Open ${name} details`, exact: true })
+    .click()
   await waitForRows(page, 2)
   const ids = await rows(page).evaluateAll((elements) =>
     elements.map((element) => element.getAttribute("data-chat-thread-id"))

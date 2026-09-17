@@ -40,7 +40,6 @@ import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
-import { setFilesSurfaceWorkspaceId } from "@/hooks/useFilesSurfaceSelection"
 import { findDocxJobArtifact } from "@/lib/taskArtifacts"
 import { queryClient } from "@/lib/queryClient"
 import { StatusBadge } from "./StatusBadge"
@@ -456,11 +455,10 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           type="button"
           onClick={() => {
             queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
-            setFilesSurfaceWorkspaceId(props.job.agentId || "main")
-            // The two branches that used to precede this spoke to a right-hand
-            // pane that no longer exists, so requesting Files was already the
-            // only one that ran.
-            requestFiles({ workspaceId: props.job.agentId || "main" })
+            requestFiles({
+              workspaceId: props.job.agentId || "main",
+              view: "projects",
+            })
           }}
           class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary/20"
         >

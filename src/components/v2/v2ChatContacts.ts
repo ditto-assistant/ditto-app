@@ -1,4 +1,4 @@
-import type { ChatAgent } from "@/api/chatAgents"
+import type { AgentConnection, ChatAgent } from "@/api/chatAgents"
 import type { Connection } from "@/api/connectors"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import {
@@ -26,7 +26,13 @@ import {
  * user; a Router is an endpoint harnesses call. They are separate kinds so the
  * directory can list, count and scope them independently.
  */
-export type V2ChatContactKind = "ditto" | "agent" | "app" | "router" | "agents"
+export type V2ChatContactKind =
+  | "ditto"
+  | "agent"
+  | "app"
+  | "router"
+  | "connection"
+  | "agents"
 
 export interface V2ChatContactConversation {
   /** Preserve the real session for rename, pin, and archive actions. */
@@ -41,6 +47,9 @@ export interface V2ChatContactConversation {
   threadId?: string
   /** Leads the row's second line ("Claude Code · Active Sep 5"). */
   detail?: string
+  /** Context to reopen when a flat recent thread is selected. */
+  sourceContactId?: string
+  pinned?: boolean
   status: string
   updatedAt: string
 }
@@ -98,6 +107,13 @@ export interface V2ChatContact {
   threads?: V2ChatContactConversation[]
   /** Pin state of the agent's main thread; false for every other kind. */
   pinned?: boolean
+  /** Server total, never a visible chat-count badge. */
+  threadCount?: number
+  mainThreadId?: string
+  connections?: AgentConnection[]
+  linkedAgentIds?: string[]
+  connectionKind?: string
+  connectionRefId?: string
 }
 
 const timestamp = (value: string): number => Date.parse(value) || 0

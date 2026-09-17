@@ -20,6 +20,16 @@ const [requestedTask, setRequestedTask] = createSignal<AgentTaskTarget | null>(
 const storageKey = (userId: string, kgID: string) =>
   `tasks:selected:${encodeURIComponent(userId)}:${encodeURIComponent(kgID || "main")}`
 
+type AgentTaskSelection = { jobId?: string; workflowId?: string }
+const selectionKeys = (selection: AgentTaskSelection): string[] => [
+  ...(selection.jobId ? [`job:${selection.jobId}`] : []),
+  ...(selection.workflowId ? [`workflow:${selection.workflowId}`] : []),
+]
+// A surface remount must not undo Back. Keep explicit dismissals for this
+// app session, scoped like selection, without making a dismissal itself
+// trigger the background auto-selection effects.
+const dismissedTasks = new Map<string, Set<string>>()
+
 export const requestedAgentTask = requestedTask
 
 const shouldUseContextPane = (): boolean => {
@@ -80,15 +90,45 @@ export function selectedAgentTaskForScope(
 }
 
 export function hasExplicitAgentTaskForScope(userId: string, kgID: string) {
-  return !!selectedAgentTaskForScope(userId, kgID)
+  const request = requestedTask()
+  return (
+    !!(
+      request?.workflowId &&
+      request.userId === userId &&
+      request.kgID === kgID
+    ) || !!selectedAgentTaskForScope(userId, kgID)
+  )
 }
 
 export function shouldAutoSelectAgentTask(
   userId: string,
   kgID: string,
-  graphReady: boolean
+  graphReady: boolean,
+  selection?: AgentTaskSelection
 ) {
-  return graphReady && !hasExplicitAgentTaskForScope(userId, kgID)
+  return (
+    graphReady &&
+    !hasExplicitAgentTaskForScope(userId, kgID) &&
+    (!selection ||
+      !selectionKeys(selection).some((id) =>
+        dismissedTasks.get(storageKey(userId, kgID))?.has(id)
+      ))
+  )
+}
+
+export function dismissAgentTaskSelection(
+  userId: string,
+  kgID: string,
+  selection: AgentTaskSelection
+) {
+  if (!userId) return
+  const key = storageKey(userId, kgID)
+  const dismissed = dismissedTasks.get(key) ?? new Set<string>()
+  for (const id of selectionKeys(selection)) dismissed.add(id)
+  dismissedTasks.set(key, dismissed)
+  // This also clears an explicit workflow request; otherwise the restore
+  // effect selects it again after a scope refresh or a Tasks remount.
+  rememberSelectedAgentTask(userId, kgID)
 }
 
 export function rememberSelectedAgentTask(

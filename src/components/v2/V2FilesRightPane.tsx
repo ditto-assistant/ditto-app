@@ -18,6 +18,7 @@ export default function V2FilesRightPane() {
 }
 
 export function V2FilesRightPaneContent() {
+  const t = useT()
   const directory = useV2FilesDirectory()
 
   return (
@@ -47,6 +48,7 @@ export function V2FilesRightPaneContent() {
             <V2FilePreview
               target={target()}
               onBack={directory.showList}
+              backLabel={t(msg("Close file preview"))}
               onArtifactResolved={directory.noteOpenedArtifact}
             />
           )}

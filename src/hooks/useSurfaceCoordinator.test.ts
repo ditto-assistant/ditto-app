@@ -6,6 +6,7 @@ import { SessionSchema } from "@/api/sessions"
 import {
   clearPendingAgentThread,
   pendingAgentThread,
+  startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import {
   setV2CardSurfaceScope,
@@ -289,7 +290,11 @@ describe("useSurfaceCoordinator", () => {
       const surfaces = useSurfaceCoordinator()
       surfaces.openPrimary("files")
 
-      expect(mocks.requestFiles).toHaveBeenCalledWith({ workspaceId: null })
+      expect(mocks.requestFiles).toHaveBeenCalledWith({
+        workspaceId: null,
+        view: "list",
+        navigation: "browse",
+      })
       dispose()
     })
   })
@@ -300,6 +305,22 @@ describe("useSurfaceCoordinator", () => {
       surfaces.openPrimary("temporary")
 
       expect(mocks.requestTemporaryChats).toHaveBeenCalledOnce()
+      dispose()
+    })
+  })
+  it.each([
+    "openMainAgent",
+    "openFiles",
+    "openFriends",
+    "openSettings",
+    "openMemories",
+    "openAgentTasks",
+    "openTemporaryChats",
+  ] as const)("%s abandons an unsent agent destination", (command) => {
+    createRoot((dispose) => {
+      startNewAgentThread({ agentId: "research", agentName: "Research" })
+      useSurfaceCoordinator()[command]()
+      expect(pendingAgentThread()).toBeNull()
       dispose()
     })
   })

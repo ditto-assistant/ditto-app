@@ -699,6 +699,22 @@ describe("V2ConnectorChatSurface mode toggle is always visible", () => {
 })
 
 describe("V2ConnectorChatSurface silent Ditto mode", () => {
+  it("keeps the send icon and does not focus typing when switching destinations", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    for (const destination of ["ditto", "thread"]) {
+      const button = screen.getByTestId(`composer-mode-${destination}`)
+      button.focus()
+      fireEvent.click(button)
+      expect(composer()).toHaveAttribute("data-mode", destination)
+      expect(field()).not.toHaveFocus()
+      expect(
+        composer().querySelector(
+          '.v2-connector-composer-send [data-v2-icon="send"]'
+        )
+      ).toBeInTheDocument()
+    }
+  })
+
   it("defaults to Thread mode and routes sends ONLY to the platform", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     expect(composer().getAttribute("data-mode")).toBe("thread")
@@ -1034,9 +1050,8 @@ describe("V2ConnectorChatSurface thread attachments", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     fireEvent.click(screen.getByTestId("composer-mode-ditto"))
 
-    // The attach control and the recorder are both present in Ditto mode.
+    // Private Ditto mode keeps the shared Add menu available.
     expect(screen.getByTestId("composer-attach")).toBeInTheDocument()
-    expect(screen.getByTestId("composer-record")).toBeInTheDocument()
 
     pasteFiles([png("screenshot.png")])
     expect(screen.getByTestId("composer-attachments").textContent).toContain(

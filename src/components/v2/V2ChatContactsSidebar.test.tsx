@@ -11,7 +11,7 @@ import {
   clearPendingAgentThread,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
-import type { ChatAgent } from "@/api/chatAgents"
+import { AgentConnectionSchema, type ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
 import type { MobileChatNavigationRequest } from "./v2MobileChatNavigation"
@@ -45,6 +45,7 @@ const sessions: Session[] = [
 
 const mocks = vi.hoisted(() => ({
   desktop: true,
+  setContactContext: vi.fn(),
   activeThreadId: null as string | null,
   activeThread: undefined as (() => string | null) | undefined,
   sessionRows: undefined as (() => Session[]) | undefined,
@@ -94,6 +95,10 @@ const mocks = vi.hoisted(() => ({
   scopedAgentCalls: [] as string[],
   openNewChat: vi.fn(),
   scopedSearch: (() => "") as () => string,
+}))
+
+vi.mock("./V2ShellNavigationContext", () => ({
+  useV2ShellNavigation: () => ({ setContactContext: mocks.setContactContext }),
 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
@@ -329,6 +334,7 @@ vi.mock("@/hooks/useArtifactViewer", () => ({
 
 describe("V2ChatContactsSidebar", () => {
   beforeEach(() => {
+    mocks.setContactContext.mockReset()
     mocks.desktop = true
     clearPendingAgentThread()
     mocks.activeThreadId = null
@@ -1236,6 +1242,98 @@ describe("V2ChatContactsSidebar", () => {
     connections: [],
   })
 
+  it("retains a shared connection identity when opening its owning agent thread", async () => {
+    mocks.desktop = false
+    mocks.agents = [
+      {
+        ...settingsAgent(),
+        connections: [
+          AgentConnectionSchema.parse({
+            id: "shared-link",
+            agentId: "research",
+            kind: "mcp_key",
+            refId: "shared-key",
+            name: "Shared tools",
+            isWriteOwner: true,
+            createdAt: "2026-09-15T00:00:00Z",
+          }),
+        ],
+      },
+    ]
+    mocks.scopedSessions = [configuredMain()]
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: "Open Shared tools details",
+      })
+    )
+    const links = within(screen.getByRole("region", { name: "Linked agents" }))
+    expect(links.getAllByRole("button")).toHaveLength(1)
+    expect(
+      links.getByRole("button", { name: "Research agent" })
+    ).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: /^Main chat/ }))
+    expect(mocks.openThread).toHaveBeenCalledWith("research-main")
+    expect(mocks.setContactContext).toHaveBeenLastCalledWith({
+      contactId: "connection:mcp_key:shared-key",
+      threadId: "research-main",
+    })
+    await fireEvent.click(screen.getByRole("button", { name: /^New chat$/ }))
+    expect(mocks.setContactContext).toHaveBeenLastCalledWith(null)
+  })
+
+  it("keeps the selected detail and focused search through filtered directory gaps, but clears on Space changes", async () => {
+    const [agents, setAgents] = createSignal([settingsAgent()])
+    const [kgID, setKgID] = createSignal("")
+    mocks.agentRows = agents
+    mocks.kgID = kgID
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Research agent details" })
+    )
+    const input = screen.getByRole("searchbox", {
+      name: "Search Research agent",
+    }) as HTMLInputElement
+    input.focus()
+    await fireEvent.input(input, { target: { value: "Older chat" } })
+    setAgents([])
+    await Promise.resolve()
+    expect(
+      screen.getByRole("searchbox", { name: "Search Research agent" })
+    ).toBe(input)
+    expect(document.activeElement).toBe(input)
+    expect(input.value).toBe("Older chat")
+    setAgents([{ ...settingsAgent(), threadCount: 3 }])
+    await Promise.resolve()
+    expect(
+      screen.getByRole("searchbox", { name: "Search Research agent" })
+    ).toBe(input)
+    expect(document.activeElement).toBe(input)
+    setKgID("another-space")
+    await waitFor(() => expect(input.isConnected).toBe(false))
+  })
+
+  it("marks unread chats fetched only through the selected scoped lane", async () => {
+    mocks.agents = [settingsAgent()]
+    mocks.scopedSessions = [
+      {
+        ...configuredMain(),
+        id: "historical-unread",
+        title: "Older unread chat",
+        threadKind: "normal",
+      },
+    ]
+    mocks.unreadSessionIDs = ["historical-unread"]
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Research agent details" })
+    )
+    const row = document.querySelector<HTMLElement>(
+      '.v2-chat-contact-conversations [data-chat-thread-id="historical-unread"]'
+    )!
+    expect(within(row).getByLabelText("Unread")).toBeInTheDocument()
+  })
+
   const configuredMain = (): Session => ({
     id: "research-main",
     type: "chat",
@@ -1565,6 +1663,21 @@ describe("V2ChatContactsSidebar", () => {
       expect(mocks.onNavigate).not.toHaveBeenCalled()
     }
   )
+
+  it("does not borrow an account-global resource owner for a Space source", async () => {
+    mocks.kgID = () => "writing"
+    mocks.agents = []
+    mocks.sessionRows = () => [{ ...sessions[1], kgID: "writing" }]
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Telegram details" })
+    )
+    await fireEvent.click(screen.getByRole("tab", { name: "Files" }))
+    expect(screen.getByText("Files aren’t linked yet")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Open Shared brief" })
+    ).not.toBeInTheDocument()
+  })
 
   it("routes app settings and opens real scoped artifacts", async () => {
     render(() => <V2ChatContactsSidebar onNavigate={mocks.onNavigate} />)

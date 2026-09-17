@@ -5,8 +5,22 @@
    Slack bordered-card, and per-speaker AAA accent system apply unchanged.
    This file adds only what the 1:1 surface owns: the header chrome, day
    separators, run-boundary timestamps, the load-older affordance, the
-   platform-styled composer, and the Discord message variant. Everything
+   shared Ditto composer styling, and the Discord message variant. Everything
    derives from the app theme tokens, so light/dark follow automatically. */
+
+/* Keep the brand outlines at 16px, but give the native insertion caret a
+   text-sized box instead of the display font's unusually tall ascent/descent. */
+@font-face {
+  font-family: "Ditto Brand Composer";
+  src: url("/assets/brand-kit/fonts/DittoBrandLocal-Regular.woff2")
+    format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  ascent-override: 80%;
+  descent-override: 20%;
+  line-gap-override: 0%;
+}
 
 .v2-connector-chat {
   display: flex;
@@ -904,9 +918,10 @@ button.v2-connector-attachment-state {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px 16px calc(12px + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid var(--border);
-  background: var(--background);
+  padding: 8px 14px 4px;
+  border: 0;
+  background: var(--v2-surface);
+  color: var(--v2-ink);
 }
 
 .v2-connector-composer-row {
@@ -925,42 +940,58 @@ button.v2-connector-attachment-state {
   min-width: 0;
 }
 
+.v2-connector-composer-meta:empty {
+  display: none;
+}
+
 .v2-connector-mode-toggle {
   display: inline-flex;
   flex: none;
-  padding: 3px;
-  gap: 2px;
-  border: 1px solid var(--border);
+  align-self: flex-end;
+  margin: 0 2px;
+  padding: 0;
+  gap: 0;
+  border: 0;
   border-radius: 999px;
-  background: var(--muted);
+  background: var(--v2-raised);
 }
 
 .v2-connector-mode-option {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   min-height: 44px;
+  width: 44px;
   min-width: 44px;
-  padding: 0 14px;
+  padding: 0;
   border: none;
   border-radius: 999px;
   background: transparent;
-  color: var(--muted-foreground);
+  color: var(--v2-muted);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .v2-connector-mode-option[aria-pressed="true"] {
-  background: var(--card);
-  color: var(--foreground);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+  /* Keep the selected icon under the pointer as the other choice appears. */
+  order: -1;
+  background: var(--v2-control-selected);
+  color: var(--v2-control-selected-ink);
+  box-shadow: none;
 }
 
-.v2-connector-composer[data-mode="ditto"]
-  .v2-connector-mode-option[aria-pressed="true"] {
-  background: color-mix(in srgb, var(--primary) 16%, var(--card));
-  color: color-mix(in srgb, var(--primary) 65%, var(--foreground));
+.v2-connector-mode-toggle:not(:focus-within)
+  > .v2-connector-mode-option[aria-pressed="false"] {
+  display: none;
+}
+
+@media (hover: hover) {
+  .v2-connector-mode-toggle:hover
+    > .v2-connector-mode-option[aria-pressed="false"] {
+    display: inline-flex;
+  }
 }
 
 .v2-connector-mode-option:disabled {
@@ -969,8 +1000,15 @@ button.v2-connector-attachment-state {
 }
 
 .v2-connector-mode-option:focus-visible {
-  outline: 2px solid var(--ring);
+  outline: 2px solid var(--v2-ink);
   outline-offset: 2px;
+}
+
+/* Give typing the full input width without remounting the field or changing
+   its destination. The toggle returns as soon as focus leaves the textarea. */
+.v2-connector-composer-fieldwrap:has(.v2-connector-composer-field:focus)
+  > .v2-connector-mode-toggle {
+  display: none;
 }
 
 /* The unmistakable privacy line while in Ditto mode. */
@@ -978,7 +1016,7 @@ button.v2-connector-attachment-state {
   min-width: 0;
   font-size: 12px;
   line-height: 1.35;
-  color: color-mix(in srgb, var(--primary) 60%, var(--foreground));
+  color: var(--v2-muted);
 }
 
 /* Thread-mode composer status when platform sending is unavailable (the
@@ -1058,6 +1096,10 @@ button.v2-connector-attachment-state {
   flex: 1;
   min-width: 0;
   display: flex;
+  align-items: flex-end;
+  min-height: var(--v2-composer-control);
+  border: 1px solid var(--v2-line);
+  border-radius: calc(var(--v2-composer-control) / 2);
 }
 
 .v2-connector-field-glyph {
@@ -1068,48 +1110,39 @@ button.v2-connector-attachment-state {
   display: grid;
   place-items: center;
   pointer-events: none;
-  color: var(--primary);
+  color: var(--v2-ink);
 }
 
 .v2-connector-composer[data-mode="ditto"] .v2-connector-composer-field {
-  padding-left: 36px;
-  border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
-  background: color-mix(in srgb, var(--primary) 6%, var(--card));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent);
-}
-
-.v2-connector-composer[data-mode="ditto"] .v2-connector-composer-send {
-  background: var(--primary);
+  padding-left: 10px;
 }
 
 .v2-connector-composer-field {
   flex: 1;
   min-width: 0;
-  min-height: 44px;
-  max-height: 132px;
+  width: 100%;
+  min-height: calc(var(--v2-composer-control) - 2px);
+  max-height: 200px;
   resize: none;
-  padding: 11px 14px;
-  border-radius: 14px;
-  border: 1px solid var(--border);
-  background: var(--card);
-  color: var(--foreground);
-  font-size: var(--font-size-default, 14px);
-  line-height: 1.4;
-  font-family: inherit;
+  padding: 12px 15px 10px 10px;
+  border-radius: 0;
+  border: 0;
+  background: transparent;
+  color: var(--v2-ink);
 }
 
-.v2-connector-composer-field:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
+/* Outrank the shell's inherited form font, as the Ditto textarea does. */
+.v2-product-shell .v2-connector-composer-field {
+  font-size: 16px;
+  line-height: 20px;
+  font-family: "Ditto Brand Composer", var(--font-brand);
+  caret-color: var(--primary, var(--v2-ink));
 }
 
-.v2-connector-composer[data-platform="telegram"] .v2-connector-composer-field {
-  border-radius: 22px;
-}
-
-.v2-connector-composer[data-platform="slack"] .v2-connector-composer-field,
-.v2-connector-composer[data-platform="discord"] .v2-connector-composer-field {
-  border-radius: 10px;
+.v2-connector-composer-field:is(:focus, :focus-visible) {
+  /* Match Ditto's plain typing field; desktop focus uses the card border. */
+  outline: 0 !important;
+  box-shadow: none !important;
 }
 
 /* Files staged for the next send. Sits above the field so the composer grows
@@ -1185,61 +1218,106 @@ button.v2-connector-attachment-state {
   outline-offset: 1px;
 }
 
-.v2-connector-composer-attach {
+.v2-connector-composer-attach,
+.v2-connector-composer-send {
   flex: 0 0 auto;
-  width: 44px;
-  height: 44px;
+  width: var(--v2-composer-control);
+  height: var(--v2-composer-control);
+  min-height: 44px;
   display: grid;
   place-items: center;
-  border-radius: 9999px;
-  border: 1px solid var(--border);
-  background: var(--card);
-  color: var(--muted-foreground);
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--v2-line);
+  background: var(--v2-raised);
+  color: var(--v2-ink);
   cursor: pointer;
 }
 
-.v2-connector-composer-attach:hover:not(:disabled) {
-  color: var(--foreground);
+.v2-connector-composer-attach > svg {
+  width: 24px;
+  height: 24px;
 }
 
-.v2-connector-composer-attach:disabled {
-  opacity: 0.5;
+.v2-connector-composer-send > svg {
+  width: 28px;
+  height: 28px;
+}
+
+.v2-connector-composer-attach:hover:not(:disabled),
+.v2-connector-composer-send:hover:not(:disabled) {
+  background: var(--v2-control-hover);
+}
+
+.v2-connector-composer-attach:disabled,
+.v2-product-shell .v2-connector-composer-send:disabled {
+  color: var(--v2-ink);
+  opacity: 1;
   cursor: default;
 }
 
-.v2-connector-composer-attach:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+.v2-connector-composer-attach:focus-visible,
+.v2-connector-composer-send:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring);
 }
 
 /* Drop target feedback while dragging files over the composer. */
 .v2-connector-composer.is-dropping {
-  background: color-mix(in srgb, var(--primary) 8%, var(--background));
-  box-shadow: inset 0 0 0 2px
-    color-mix(in srgb, var(--primary) 45%, transparent);
+  background: var(--v2-raised);
+  box-shadow: inset 0 0 0 2px var(--v2-ink);
 }
 
-.v2-connector-composer-send {
-  flex: 0 0 auto;
-  width: 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  border-radius: 9999px;
-  border: none;
-  background: var(--primary);
-  color: var(--primary-foreground);
-  cursor: pointer;
-}
+/* The same command-rail card as Ditto on desktop, with destination controls
+   above the input. Mobile retains the split pill and round action controls. */
+@media (min-width: 1024px) {
+  .v2-connector-composer {
+    width: min(calc(100% - 24px), var(--v2-command-rail-max));
+    margin: 8px auto var(--v2-command-inset);
+    padding: 5px 7px;
+    border: 1px solid var(--v2-line);
+    border-radius: 28px;
+  }
 
-.v2-connector-composer-send:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
+  .v2-connector-composer-meta {
+    padding: 0 6px 4px;
+  }
 
-.v2-connector-composer-send:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+  .v2-connector-composer-row {
+    gap: 4px;
+  }
+
+  .v2-connector-composer-field {
+    min-height: var(--v2-composer-control);
+    border: 0;
+    border-radius: 0;
+    padding: 11px 4px;
+    background: transparent;
+  }
+
+  .v2-product-shell .v2-connector-composer-field {
+    line-height: 22px;
+  }
+
+  .v2-connector-composer-fieldwrap {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .v2-connector-composer-field:focus-visible {
+    box-shadow: none;
+  }
+
+  .v2-connector-composer:has(.v2-connector-composer-field:focus) {
+    border-color: color-mix(in srgb, var(--v2-ink) 42%, var(--v2-line));
+  }
+
+  .v2-connector-composer-attach,
+  .v2-connector-composer-send {
+    border-color: transparent;
+    background: transparent;
+  }
 }
 
 /* --------------------------------------------------------------- skeleton */
@@ -1308,21 +1386,17 @@ button.v2-connector-attachment-state {
   .v2-connector-composer {
     padding-inline: 12px;
   }
-  /* Attach and voice sit beside the field, and on a phone the field is the
-     scarce thing: give the two round controls a little less room so the
-     placeholder still fits on one line. */
+  /* Keep full touch targets; tighten only the gap on narrow phones. */
   .v2-connector-composer-row {
     gap: 6px;
-  }
-  .v2-connector-composer-attach {
-    width: 38px;
-    height: 38px;
   }
 }
 
 /* A one-row composer cannot show a wrapped placeholder — it clips it. Keep the
    hint on one line and let it end in an ellipsis instead. */
 .v2-connector-composer-field::placeholder {
+  color: var(--v2-muted);
+  opacity: 1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1562,4 +1636,97 @@ button.v2-connector-attachment-state {
    panning and pinch-zoom, and does not affect text selection. */
 .connector-message {
   touch-action: manipulation;
+}
+
+/* Connectors use the same Add / message / Send arrangement as Ditto. */
+.v2-connector-composer-attach > .v2-composer-plus-label {
+  display: none;
+}
+
+.v2-connector-composer-attach > svg {
+  width: 28px;
+  height: 28px;
+}
+
+@media (max-width: 1023px) {
+  .v2-connector-composer {
+    --v2-composer-control: 48px;
+    padding: 6px 14px 0;
+    border-top: 1px solid var(--v2-line);
+    border-radius: 20px 20px 0 0;
+    background: var(--v2-surface);
+    gap: 6px;
+  }
+
+  .v2-connector-composer-attach {
+    width: 48px;
+    height: 48px;
+  }
+
+  .v2-connector-composer-attach,
+  .v2-connector-composer-send {
+    margin-bottom: 1px;
+  }
+
+  .v2-connector-composer-fieldwrap {
+    min-height: 50px;
+    border: 1px solid var(--v2-line);
+    border-radius: 25px;
+  }
+
+  .v2-connector-composer-fieldwrap:has(
+    .v2-connector-composer-field:focus-visible
+  ) {
+    border-color: color-mix(in srgb, var(--v2-ink) 42%, var(--v2-line));
+  }
+
+  .v2-connector-mode-toggle {
+    margin: 0;
+    background: transparent;
+  }
+
+  .v2-connector-mode-option {
+    width: 48px;
+    min-width: 48px;
+    min-height: 48px;
+  }
+
+  .v2-connector-mode-option[aria-pressed="true"] {
+    background-color: var(--v2-raised);
+    color: var(--v2-ink);
+  }
+
+  .v2-connector-mode-toggle:focus-within {
+    background: var(--v2-raised);
+    box-shadow: inset 0 0 0 1px var(--v2-line);
+  }
+
+  .v2-connector-mode-toggle:focus-within
+    > .v2-connector-mode-option[aria-pressed="true"] {
+    background-color: var(--v2-surface);
+    box-shadow: inset 0 0 0 1px var(--v2-line);
+  }
+
+  .v2-connector-composer-field {
+    min-height: 48px;
+    padding: 14px 16px 14px 10px;
+    background: transparent;
+  }
+
+  .v2-connector-composer-row {
+    gap: 8px;
+  }
+}
+
+@media (max-width: 1023px) and (hover: hover) {
+  .v2-connector-mode-toggle:hover {
+    background: var(--v2-raised);
+    box-shadow: inset 0 0 0 1px var(--v2-line);
+  }
+
+  .v2-connector-mode-toggle:hover
+    > .v2-connector-mode-option[aria-pressed="true"] {
+    background-color: var(--v2-surface);
+    box-shadow: inset 0 0 0 1px var(--v2-line);
+  }
 }

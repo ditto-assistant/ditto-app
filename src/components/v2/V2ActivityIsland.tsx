@@ -99,6 +99,7 @@ export default function V2ActivityIsland() {
         "is-software": presentationMode() === "software",
         "is-resolving": presentationMode() === "resolving",
         "has-notification-control": visible(),
+        "has-notification-drawer": visible() && v2NotificationsPopoverOpen(),
         "has-liquid-notification": hasLiquidNotification(),
         "has-foreground-activity": hasPhysicalActivity(),
       }}
@@ -117,6 +118,7 @@ export default function V2ActivityIsland() {
           }}
           aria-expanded={v2NotificationsPopoverOpen()}
           aria-haspopup="dialog"
+          aria-controls="v2-header-notifications-drawer"
           aria-label={
             unread() > 0 ? `Notifications, ${unread()} unread` : "Notifications"
           }

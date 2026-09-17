@@ -3598,9 +3598,9 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
     {
       id: "preferences",
       label: "Personalization",
-      section: "Personalization",
+      section: "Preferences",
     },
-    { id: "models", label: "Models", section: "Personalization" },
+    { id: "models", label: "Models", section: "Agents & AI" },
   ] as const) {
     await openMobileSettingsLayoutTab(page, tab)
     await page.waitForTimeout(700)
@@ -3647,12 +3647,12 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
 type MobileSettingsTab = {
   id: "apps" | "companies" | "models" | "preferences"
   label: "Apps" | "Companies" | "Models" | "Personalization"
-  section: "Account" | "Connections" | "Personalization"
+  section: "Account" | "Connections" | "Preferences" | "Agents & AI"
 }
 
 const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
   { id: "companies", label: "Companies", section: "Account" },
-  { id: "models", label: "Models", section: "Personalization" },
+  { id: "models", label: "Models", section: "Agents & AI" },
   { id: "apps", label: "Apps", section: "Connections" },
 ]
 
@@ -4089,9 +4089,16 @@ async function runV2ConnectorMessageParity(page: Page) {
   // --- reactions: the fixture thread ships one, and it must toggle.
   const pills = page.getByTestId("message-reactions").first()
   await pills.waitFor({ state: "visible", timeout: 10_000 })
-  const messageRow = pills
-    .locator("xpath=ancestor::*[contains(@class, 'connector-message')]")
-    .first()
+  // A reaction container can disappear when its last pill is removed.
+  // Follow the same message throughout remove/add/replace, not whichever
+  // message happens to have the first remaining reaction container.
+  const messageId = await pills.evaluate((element) =>
+    element.closest(".connector-message")?.getAttribute("data-message-id")
+  )
+  if (!messageId) throw new Error("reaction fixture has no message identity")
+  const messageRow = page.locator(
+    `.connector-message[data-message-id=${JSON.stringify(messageId)}]`
+  )
   const mine = pills.locator("button[aria-pressed=true]").first()
   const mineBefore = await mine.textContent()
   const startReactionTimeline = async () => {

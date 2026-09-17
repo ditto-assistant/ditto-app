@@ -126,16 +126,16 @@ describe("V2 material style contract", () => {
 
   it("attaches memory options to the full header card on mobile and desktop", () => {
     expect(styles).toMatch(
-      /\.v2-shell-header\[data-header-drawer-layout="memory"\] \{[\s\S]*?overflow: visible;[\s\S]*?border-radius: 0;[\s\S]*?background: var\(--v2-surface\);/
+      /\.v2-shell-header:is\(\s*\[data-header-drawer-layout="memory"\],\s*\[data-header-drawer-layout="notifications"\]\s*\) \{[\s\S]*?overflow: visible;[\s\S]*?border-radius: 0;[\s\S]*?background: var\(--v2-surface\);/
     )
     expect(styles).toMatch(
-      /\.v2-header-memory-drawer \{[\s\S]*?top: calc\(100% - 6px\);[\s\S]*?right: 0;[\s\S]*?left: 0;[\s\S]*?border-top: 0;[\s\S]*?border-radius: 0 0 20px 20px;/
+      /:is\(\.v2-header-memory-drawer, \.v2-header-notifications-drawer\) \{[\s\S]*?top: calc\(100% - 6px\);[\s\S]*?right: 0;[\s\S]*?left: 0;[\s\S]*?border-top: 0;[\s\S]*?border-radius: 0 0 20px 20px;/
     )
     expect(styles).toMatch(
-      /\.v2-header-memory-drawer\[data-active="true"\] \{[\s\S]*?visibility: visible;[\s\S]*?pointer-events: auto;[\s\S]*?transform: translate3d\(0, 0, 0\) scale\(1\);/
+      /:is\(\s*\.v2-header-memory-drawer,\s*\.v2-header-notifications-drawer\s*\)\[data-active="true"\] \{[\s\S]*?visibility: visible;[\s\S]*?pointer-events: auto;[\s\S]*?transform: translate3d\(0, 0, 0\) scale\(1\);/
     )
     expect(styles).toMatch(
-      /@media \(min-width: 1024px\) \{[\s\S]*?\.v2-shell-header\[data-header-drawer-layout="memory"\] \{[\s\S]*?border-radius: 28px 28px 0 0;[\s\S]*?\.v2-header-memory-drawer \{[\s\S]*?right: -1px;[\s\S]*?left: -1px;[\s\S]*?border-radius: 0 0 28px 28px;/
+      /@media \(min-width: 1024px\) \{[\s\S]*?\.v2-shell-header:is\(\s*\[data-header-drawer-layout="memory"\],\s*\[data-header-drawer-layout="notifications"\]\s*\) \{[\s\S]*?border-radius: 28px 28px 0 0;[\s\S]*?:is\(\.v2-header-memory-drawer, \.v2-header-notifications-drawer\) \{[\s\S]*?right: -1px;[\s\S]*?left: -1px;[\s\S]*?border-radius: 0 0 28px 28px;/
     )
   })
 
@@ -151,7 +151,7 @@ describe("V2 material style contract", () => {
     )
     // Normal-motion opening/closing keeps its existing animated transition.
     expect(styles).toMatch(
-      /\.v2-header-memory-drawer \{[^}]*transition:\s*opacity var\(--v2-motion-state\) var\(--v2-ease-out-quart\),\s*transform var\(--v2-motion-surface\) var\(--v2-ease-out-expo\),\s*visibility 0s linear var\(--v2-motion-state\);/
+      /:is\(\.v2-header-memory-drawer, \.v2-header-notifications-drawer\) \{[^}]*transition:\s*opacity var\(--v2-motion-state\) var\(--v2-ease-out-quart\),\s*transform var\(--v2-motion-surface\) var\(--v2-ease-out-expo\),\s*visibility 0s linear var\(--v2-motion-state\);/
     )
   })
 

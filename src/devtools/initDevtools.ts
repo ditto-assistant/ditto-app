@@ -91,6 +91,7 @@ export function installDevtools(): Pulse | null {
   // The in-page simulator patches fetch/WebSocket; install it BEFORE pulse so
   // pulse wraps it and still sees the app's calls (they cooperate either way).
   if (import.meta.env.VITE_SIMULATOR) installDittoScenarioSim()
+  if (import.meta.env.VITE_PULSE_ENABLED === "false") return null
   const pulse =
     getPulse() ??
     initPulse({

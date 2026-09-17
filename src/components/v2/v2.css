@@ -557,7 +557,7 @@
 
 @media (max-width: 1023px) {
   .v2-shell-header[data-mobile-thread-layout="connector"] {
-    grid-template-columns: 44px minmax(0, 1fr) 44px auto;
+    grid-template-columns: 44px minmax(0, 1fr) minmax(144px, 180px) auto;
     gap: 4px;
     padding-inline: 12px;
   }
@@ -571,11 +571,18 @@
     gap: 8px;
   }
 
-  .v2-header-connector-copy {
-    min-width: 0;
+  .v2-header-connector-app {
+    position: relative;
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
   }
 
   .v2-header-title.is-mobile-connector {
+    min-width: 0;
     position: static;
     display: block;
     width: auto;
@@ -591,6 +598,11 @@
   }
 
   .v2-header-connector-provider {
+    position: absolute;
+    top: calc(100% + 1px);
+    left: 50%;
+    transform: translateX(-50%);
+    text-align: center;
     display: block;
     overflow: hidden;
     color: var(--v2-muted);
@@ -604,18 +616,12 @@
   .v2-shell-header[data-mobile-thread-layout="connector"]
     > .v2-workspace-context {
     grid-column: 3;
-    width: 44px;
+    width: 100%;
   }
 
   .v2-shell-header[data-mobile-thread-layout="connector"]
     .v2-workspace-trigger {
-    width: 44px;
-    padding: 0;
-  }
-
-  .v2-shell-header[data-mobile-thread-layout="connector"]
-    .v2-workspace-trigger-icon {
-    margin: auto;
+    width: 100%;
   }
 
   .v2-shell-header[data-mobile-thread-layout="connector"]
@@ -1464,7 +1470,7 @@
 
 /* The drawer stays inert until the later header-card rules establish its
    attached geometry. Sidebar selectors still use their compact dropdown. */
-.v2-header-memory-drawer {
+:is(.v2-header-memory-drawer, .v2-header-notifications-drawer) {
   display: none;
 }
 
@@ -3945,22 +3951,9 @@ button.v2-search-result {
   min-height: 100%;
   margin-inline: auto;
   flex-direction: column;
-  gap: 26px;
+  gap: 12px;
   overflow-y: auto;
-  padding: clamp(28px, 4vw, 48px);
-}
-
-.v2-storage-overview-header {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 24px;
-}
-
-.v2-storage-overview-header > div:first-child {
-  display: grid;
-  max-width: 560px;
-  gap: 7px;
+  padding: 24px;
 }
 
 .v2-surface-return-button {
@@ -3997,33 +3990,6 @@ button.v2-search-result {
   align-items: center;
   padding: 4px 8px;
   border-bottom: 1px solid var(--v2-line);
-}
-
-.v2-storage-overview-header p,
-.v2-storage-overview-header h1,
-.v2-storage-overview-header span {
-  margin: 0;
-}
-
-.v2-storage-overview-header p {
-  color: var(--v2-muted);
-  font-size: 11px;
-  font-weight: 760;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.v2-storage-overview-header h1 {
-  font-size: 30px;
-  font-weight: 730;
-  letter-spacing: -0.04em;
-  line-height: 1.06;
-}
-
-.v2-storage-overview-header > div:first-child > span {
-  color: var(--v2-muted);
-  font-size: 14px;
-  line-height: 1.5;
 }
 
 .v2-storage-overview-actions {
@@ -4469,6 +4435,11 @@ button.v2-search-result {
 @media (min-width: 1024px) {
   .v2-files-surface:has(.v2-storage-overview) {
     width: 100%;
+  }
+
+  .v2-storage-overview {
+    gap: 16px;
+    padding: 16px 32px 24px;
   }
 
   .v2-storage-folders-desktop-hint {
@@ -5242,62 +5213,14 @@ button.v2-search-result {
   }
 }
 
-/* ============================== Notifications ==============================
-   Flush-top popover from the bell, and the full-screen surface behind
-   "View all" (the slot the swipe deck used to own). */
-.v2-notifications-popover-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-}
-
+/* Notifications share the header's attached drawer treatment. */
 .v2-notifications-popover {
-  position: fixed;
-  /* Below the shell header, not over it: overlapping the header card read
-     as a rendering glitch (the pill poked out beneath the panel and the
-     header bell collided with the empty state's). */
-  top: calc(env(safe-area-inset-top, 0px) + 60px);
-  right: 14px;
-  z-index: 61;
-  width: min(400px, calc(100vw - 28px));
-  max-height: min(70dvh, 560px);
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--v2-control-border);
-  border-radius: 18px;
-  /* --v2-surface is the opaque theme surface; translucent panels read as a
-     glitch with page chrome bleeding through. */
-  background: var(--v2-surface);
-  box-shadow: 0 18px 48px rgb(0 0 0 / 0.3);
-  overflow: hidden;
-  animation: v2-notifications-pop-in 140ms ease-out;
-  transform-origin: top right;
 }
 
-@keyframes v2-notifications-pop-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .v2-notifications-popover {
-    animation: none;
-  }
-}
-
-@media (max-width: 640px) {
-  .v2-notifications-popover {
-    right: 8px;
-    left: 8px;
-    width: auto;
-    border-radius: 16px;
-  }
+.v2-shell-header .v2-island-anchor.has-notification-drawer {
+  position: static;
 }
 
 .v2-notifications-header {
@@ -7580,6 +7503,7 @@ button.v2-search-result {
 .v2-storage-file-heading {
   display: flex;
   min-height: 54px;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
@@ -7610,6 +7534,111 @@ button.v2-search-result {
   align-items: center;
   justify-content: flex-end;
   gap: 6px;
+}
+
+.v2-storage-file-heading.is-desktop {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 0 0 16px;
+}
+
+.v2-storage-file-heading.is-desktop > div:first-child {
+  align-items: center;
+}
+
+.v2-storage-file-heading h1 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 26px;
+  font-weight: 730;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+}
+
+.v2-files-directory-tools {
+  display: flex;
+  min-width: 0;
+  flex: 1 0 100%;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+}
+
+.v2-files-search {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-control);
+  padding-inline: 12px 4px;
+  background: var(--v2-surface);
+  color: var(--v2-muted);
+}
+
+.v2-files-search:focus-within {
+  border-color: var(--v2-ink);
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-files-search .v2-icon {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.v2-files-search input {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  border: 0;
+  padding: 0;
+  outline: none;
+  background: transparent;
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.v2-files-search input::placeholder {
+  color: var(--v2-muted);
+}
+
+.v2-files-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.v2-files-search button {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: var(--v2-radius-control);
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+}
+
+.v2-files-search button:is(:hover, :focus-visible) {
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.v2-files-search button:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: -2px;
+}
+
+@media (max-width: 1023px) {
+  .v2-files-search button {
+    width: 44px;
+    height: 44px;
+  }
 }
 
 .v2-file-list,
@@ -8547,6 +8576,28 @@ button.v2-search-result {
 .v2-preview-action .v2-icon {
   width: 20px;
   height: 20px;
+}
+
+.v2-preview-back.has-label {
+  display: flex;
+  width: auto;
+  max-width: 140px;
+  align-items: center;
+  gap: 6px;
+  border-radius: var(--v2-radius-pill);
+  padding-inline: 10px;
+  font: inherit;
+  font-size: 13px;
+}
+
+.v2-preview-back.has-label .v2-icon {
+  flex: none;
+}
+
+.v2-preview-back.has-label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .v2-preview-back:is(:hover, :focus-visible),
@@ -12004,16 +12055,6 @@ html.dark .v2-mobile-sidebar-wave {
   gap: 8px;
 }
 
-.v2-files-sidebar-eyebrow {
-  padding-inline: 10px;
-  color: var(--v2-muted);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  line-height: 20px;
-  text-transform: uppercase;
-}
-
 .v2-files-sidebar-list {
   display: grid;
   gap: 3px;
@@ -14614,7 +14655,9 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-product-shell .v2-primary-compose-shell {
-    padding: 0 var(--v2-command-inset) var(--v2-command-inset);
+    /* The form owns the same horizontal inset as the header. Adding another
+       inset here narrows the composer when the sidebar leaves less room. */
+    padding: 0 0 var(--v2-command-inset);
   }
 
   .v2-desktop-sidebar {
@@ -17886,7 +17929,10 @@ html:is(.dark, :not(.dark))
    the full header width; desktop only changes the card radius and rail inset.
    Keeping the choices in this positioned child avoids a floating portal and
    makes the trigger plus choices read as one opening surface. */
-.v2-shell-header[data-header-drawer-layout="memory"] {
+.v2-shell-header:is(
+  [data-header-drawer-layout="memory"],
+  [data-header-drawer-layout="notifications"]
+) {
   overflow: visible;
   border-bottom-color: transparent;
   border-radius: 0;
@@ -17910,7 +17956,7 @@ html:is(.dark, :not(.dark))
   transform: rotate(180deg);
 }
 
-.v2-header-memory-drawer {
+:is(.v2-header-memory-drawer, .v2-header-notifications-drawer) {
   position: absolute;
   z-index: 2;
   top: calc(100% - 6px);
@@ -17936,7 +17982,10 @@ html:is(.dark, :not(.dark))
     visibility 0s linear var(--v2-motion-state);
 }
 
-.v2-header-memory-drawer[data-active="true"] {
+:is(
+  .v2-header-memory-drawer,
+  .v2-header-notifications-drawer
+)[data-active="true"] {
   visibility: visible;
   opacity: 1;
   pointer-events: auto;
@@ -18070,11 +18119,14 @@ html:is(.dark, :not(.dark))
   /* Memory and history share the header card's lower edge. The drawer overlaps
      that edge by 6px, matching the composer's upper shelf construction, so it
      reads as the card opening instead of a second floating surface. */
-  .v2-shell-header[data-header-drawer-layout="memory"] {
+  .v2-shell-header:is(
+    [data-header-drawer-layout="memory"],
+    [data-header-drawer-layout="notifications"]
+  ) {
     border-radius: 28px 28px 0 0;
   }
 
-  .v2-header-memory-drawer {
+  :is(.v2-header-memory-drawer, .v2-header-notifications-drawer) {
     right: -1px;
     left: -1px;
     max-height: min(48vh, 380px);
@@ -18097,7 +18149,11 @@ html.dark .v2-shell-header {
   background: color-mix(in srgb, var(--v2-surface) 78%, transparent);
 }
 
-html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
+html.dark
+  .v2-shell-header:is(
+    [data-header-drawer-layout="memory"],
+    [data-header-drawer-layout="notifications"]
+  ) {
   background: var(--v2-surface);
 }
 
@@ -19611,7 +19667,7 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
 @media (min-width: 1024px) {
   .v2-product-shell {
     grid-template-columns:
-      var(--v2-desktop-sidebar-width, clamp(292px, 22vw, 316px))
+      var(--v2-desktop-sidebar-width, clamp(360px, 32vw, 480px))
       minmax(0, 1fr);
   }
 
@@ -19637,9 +19693,22 @@ html.dark .v2-shell-header[data-header-drawer-layout="memory"] {
     top: 0;
     right: 0;
     bottom: 0;
-    width: 11px;
+    width: 16px;
     cursor: col-resize;
     touch-action: none;
+  }
+
+  /* A quiet grip makes the resize affordance discoverable before hover. */
+  .v2-desktop-sidebar-resizer::before {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 3px;
+    height: 40px;
+    border-radius: 999px;
+    background: var(--v2-muted);
+    content: "";
+    transform: translate(-50%, -50%);
   }
 
   .v2-desktop-sidebar-resizer::after {
@@ -20411,7 +20480,7 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   }
 
   .v2-shell-header[data-device="mobile"][data-mobile-thread-layout="connector"] {
-    grid-template-columns: 88px minmax(0, 1fr) 44px auto;
+    grid-template-columns: 88px minmax(0, 1fr) minmax(144px, 180px) auto;
   }
 
   .v2-shell-header > .v2-header-leading-actions {
@@ -20479,5 +20548,127 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
       .v2-quick-search-results.has-content
     ) {
     border-radius: 0;
+  }
+}
+
+/* Connected chats use the same uncluttered controls as the main chat bar.
+   Center Memory when possible, allowing the leading actions extra room. */
+@media (max-width: 1023px) {
+  .v2-shell-header[data-device="mobile"][data-mobile-thread-layout="connector"] {
+    grid-template-columns: minmax(88px, 1fr) minmax(0, 180px) minmax(44px, 1fr);
+    grid-template-rows: 52px 0;
+    padding-inline: 8px;
+  }
+  .v2-shell-header[data-device="mobile"][data-mobile-thread-layout="connector"][data-history-layout="history"] {
+    grid-template-rows: 52px 60px;
+  }
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    > .v2-workspace-context {
+    grid-column: 2;
+  }
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    > .v2-card-indicator-anchor {
+    grid-column: 3;
+  }
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    > .v2-header-history-deck {
+    grid-row: 2;
+  }
+}
+
+@media (max-width: 599px) {
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-workspace-trigger {
+    gap: 4px;
+    padding-inline: 0;
+  }
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-workspace-trigger-icon {
+    width: 28px;
+    height: 28px;
+  }
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-workspace-trigger-icon
+    .v2-icon {
+    width: 28px !important;
+    height: 28px !important;
+  }
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-workspace-trigger-label {
+    max-width: none;
+    min-width: 0;
+  }
+}
+
+.v2-header-notifications-drawer {
+  display: flex;
+  overflow: hidden;
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-header-notifications-drawer {
+    transition: none;
+  }
+}
+
+/* The connector owns its draft inside the transcript surface, while the dock
+   stays mounted in ChatFeed. Their adjoining edges form one command region. */
+@media (max-width: 1023px) {
+  html:is(.dark, :not(.dark))
+    .v2-product-shell:has(.v2-connector-composer)
+    .v2-mobile-command-region {
+    border-top: 0;
+    border-radius: 0;
+    background: var(--v2-surface);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Contact details remain reachable beside search without duplicating the
+   connection identity or turning the Memory selector into a different action. */
+@media (max-width: 1023px) {
+  .v2-shell-header[data-device="mobile"]:has(.v2-header-contact) {
+    grid-template-columns: minmax(132px, 1fr) minmax(0, 180px) minmax(68px, 1fr);
+    column-gap: 4px;
+    padding-inline: 8px;
+  }
+  .v2-shell-header:has(.v2-header-contact) > .v2-card-indicator-anchor {
+    width: 68px;
+    justify-self: end;
+  }
+  .v2-shell-header > .v2-header-leading-actions:has(.v2-header-contact) {
+    width: 132px;
+    min-width: 132px;
+  }
+  .v2-header-leading-actions > .v2-header-contact {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: var(--v2-ink);
+    background: transparent;
+  }
+  .v2-header-leading-actions > .v2-header-contact:focus-visible {
+    outline: 0;
+    box-shadow: var(--v2-focus-ring);
+  }
+}
+
+@media (max-width: 359px) {
+  .v2-shell-header[data-device="mobile"]:has(.v2-header-contact) {
+    padding-inline: 4px;
+  }
+  .v2-shell-header:has(.v2-header-contact) .v2-workspace-trigger-icon {
+    display: none;
+  }
+  .v2-shell-header:has(.v2-header-contact) .v2-workspace-trigger {
+    gap: 4px;
+    padding-inline: 0;
   }
 }
