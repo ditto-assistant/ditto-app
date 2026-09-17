@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import brandThemes from "@/lib/brand-kit-themes.json"
 import {
   getWaveGridTheme,
@@ -24,6 +24,29 @@ const drawFrame = (time: number): Array<unknown> => {
 }
 
 describe("brand-kit wavegrid", () => {
+  it("resolves palettes without Object.hasOwn", () => {
+    let palette = "tide"
+    const root = {
+      getAttribute: (key: string) =>
+        key === "data-ditto-theme" ? palette : "light",
+      hasAttribute: () => true,
+    } as unknown as HTMLElement
+    let known: ReturnType<typeof getWaveGridTheme>
+    let inherited: ReturnType<typeof getWaveGridTheme>
+    const unavailable = vi.spyOn(Object, "hasOwn").mockImplementation(() => {
+      throw new Error("Object.hasOwn unavailable")
+    })
+    try {
+      known = getWaveGridTheme(root)
+      palette = "toString"
+      inherited = getWaveGridTheme(root)
+    } finally {
+      unavailable.mockRestore()
+    }
+    expect(known!).toEqual({ palette: "tide", mode: "light" })
+    expect(inherited!).toEqual({ palette: "carbon", mode: "light" })
+  })
+
   it("uses every palette and its explicit light/dark mode", () => {
     for (const palette of Object.keys(brandThemes.themes)) {
       for (const mode of ["light", "dark"]) {

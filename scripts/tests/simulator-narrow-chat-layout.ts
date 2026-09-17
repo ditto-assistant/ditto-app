@@ -723,12 +723,21 @@ export async function runNarrowChatLayout(
           (await control.innerText())
       )
     }
-    const wave = page.locator(".v2-mobile-sidebar-wave")
+    const wave = menu.locator(".v2-mobile-sidebar-wave")
     if (testCase.reducedMotion) {
       assert(
-        (await wave.count()) === 0,
-        "Reduced motion still renders the animated sidebar canvas"
+        (await wave.count()) === 1 &&
+          Number(await wave.getAttribute("data-frame")) > 0,
+        "Reduced motion must render a static sidebar poster"
       )
+      const frame = await wave
+        .locator("canvas")
+        .evaluate(async (node: HTMLCanvasElement) => {
+          const before = node.toDataURL()
+          await new Promise((resolve) => setTimeout(resolve, 150))
+          return before === node.toDataURL()
+        })
+      assert(frame, "Reduced-motion sidebar poster animated")
     } else {
       await wave.waitFor({ state: "visible" })
       assert(

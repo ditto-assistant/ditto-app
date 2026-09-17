@@ -17,7 +17,7 @@ type WaveTheme = { palette: Palette; mode: "light" | "dark" }
 export function getWaveGridTheme(root: HTMLElement): WaveTheme {
   const palette = root.getAttribute("data-ditto-theme") ?? "carbon"
   return {
-    palette: Object.hasOwn(brandThemes.themes, palette)
+    palette: Object.prototype.hasOwnProperty.call(brandThemes.themes, palette)
       ? (palette as Palette)
       : "carbon",
     mode:
