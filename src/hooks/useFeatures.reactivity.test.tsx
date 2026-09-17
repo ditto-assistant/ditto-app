@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal } from "solid-js"
+import { createMemo, createSignal, For } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { featuresQueryKey, useFeature } from "@/hooks/useFeatures"
 
@@ -22,6 +22,9 @@ const OLD_UID = "user-old"
 const NEW_UID = "user-new"
 
 const [uid, setUID] = createSignal<string | undefined>(NEW_UID)
+const { fetchFlags } = vi.hoisted(() => ({
+  fetchFlags: vi.fn(async () => ({ features: { apps: true } })),
+}))
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -30,7 +33,7 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({
-  fetchDittoAPIOrThrow: vi.fn(async () => ({ features: { apps: true } })),
+  fetchDittoAPIOrThrow: fetchFlags,
 }))
 
 const Probe = () => {
@@ -57,6 +60,106 @@ afterEach(() => {
 })
 
 describe("useFeature reactivity", () => {
+  it("fails closed during a reset and restores the flag after refetch", async () => {
+    const client = mount()
+    await waitFor(() =>
+      expect(screen.getByTestId("flag").textContent).toBe("true")
+    )
+    let release!: () => void
+    const pending = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    fetchFlags.mockImplementationOnce(async () => {
+      await pending
+      return { features: { apps: true } }
+    })
+    const reset = client.resetQueries({ queryKey: featuresQueryKey(NEW_UID) })
+    try {
+      await waitFor(() =>
+        expect(screen.getByTestId("flag").textContent).toBe("false")
+      )
+    } finally {
+      release()
+      await reset
+    }
+    await waitFor(() =>
+      expect(screen.getByTestId("flag").textContent).toBe("true")
+    )
+  })
+
+  it("does not remount feature-consuming cards when observers or unchanged flags update", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const key = featuresQueryKey(NEW_UID)
+    client.setQueryData(key, { features: { apps: true, multi_harness: false } })
+    let mounts = 0
+    let listBuilds = 0
+    let fuseTrips = 0
+    const cache = client.getQueryCache()
+    const notify = cache.notify.bind(cache)
+    // Keep the unfixed test bounded: its observer events otherwise continually
+    // recreate the card until the test process exhausts memory.
+    const notifySpy = vi.spyOn(cache, "notify").mockImplementation((event) => {
+      if (mounts >= 40 && event.type.startsWith("observer")) {
+        fuseTrips++
+        return
+      }
+      notify(event)
+    })
+    const Card = () => {
+      mounts++
+      const multiHarness = useFeature("multi_harness")
+      return <div data-testid="card-flag">{String(multiHarness())}</div>
+    }
+    const Feed = () => {
+      const apps = useFeature("apps")
+      // MessagePartsRenderer likewise builds fresh list-item objects from a
+      // flag accessor, then mounts cards that have their own feature hooks.
+      const items = createMemo(() => {
+        listBuilds++
+        return apps() ? [{ id: "job-card" }] : []
+      })
+      return <For each={items()}>{() => <Card />}</For>
+    }
+    const view = render(() => (
+      <QueryClientProvider client={client}>
+        <Feed />
+      </QueryClientProvider>
+    ))
+    try {
+      await waitFor(() =>
+        expect(screen.getByTestId("card-flag").textContent).toBe("false")
+      )
+      expect({ mounts, listBuilds, fuseTrips }).toEqual({
+        mounts: 1,
+        listBuilds: 1,
+        fuseTrips: 0,
+      })
+
+      // A real write must update the card's flag without invalidating the
+      // parent's unchanged flag and remounting the card.
+      client.setQueryData(key, {
+        features: { apps: true, multi_harness: true },
+      })
+      await waitFor(() =>
+        expect(screen.getByTestId("card-flag").textContent).toBe("true")
+      )
+      expect({ mounts, listBuilds, fuseTrips }).toEqual({
+        mounts: 1,
+        listBuilds: 1,
+        fuseTrips: 0,
+      })
+
+      client.setQueryData(key, { features: { apps: false } })
+      await waitFor(() => expect(screen.queryByTestId("card-flag")).toBeNull())
+    } finally {
+      view.unmount()
+      notifySpy.mockRestore()
+      client.clear()
+    }
+  })
+
   it("re-runs when successive writes carry the SAME dataUpdatedAt", async () => {
     const client = mount()
     await waitFor(() =>
