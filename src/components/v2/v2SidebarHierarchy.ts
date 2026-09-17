@@ -5,10 +5,7 @@ import {
   isSearchCardSession,
   type Session,
 } from "@/api/sessions"
-import {
-  MAIN_AGENT_ID,
-  sessionAgentId,
-} from "@/components/threads/agentFolders"
+import { sessionAgentId } from "@/components/threads/agentFolders"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
 import {
