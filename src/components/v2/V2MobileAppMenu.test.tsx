@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   quickSearch: vi.fn(),
   settings: vi.fn(),
   primary: vi.fn(),
+  mainSurface: "chat",
   accountPending: undefined as Promise<string> | undefined,
   coordinatorPending: undefined as Promise<string> | undefined,
   chatsPending: undefined as Promise<string> | undefined,
@@ -39,7 +40,9 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     return { openSettings: mocks.settings, openPrimary: mocks.primary }
   },
 }))
-vi.mock("@/hooks/useHomeScreen", () => ({ mainSurface: () => "chat" }))
+vi.mock("@/hooks/useHomeScreen", () => ({
+  mainSurface: () => mocks.mainSurface,
+}))
 vi.mock("@/components/v2/V2ProfileMenu", () => ({
   useV2ProfileIdentity: () => {
     const [name] = createResource(() => mocks.accountPending ?? "Rowan Ellis")
@@ -88,6 +91,7 @@ function TrappedMenu() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.mainSurface = "chat"
   mocks.accountPending = undefined
   mocks.coordinatorPending = undefined
   mocks.chatsPending = undefined
@@ -95,7 +99,24 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe("mobile unified navigation", () => {
-  it("puts pinned navigation after the chat directory and before account, without a Space selector", () => {
+  it.each([
+    ["files", "Folders"],
+    ["friends", "Social"],
+    ["temporary", "Temporary"],
+    ["settings", "Settings"],
+  ])("marks only %s as the current footer destination", (surface, label) => {
+    mocks.mainSurface = surface
+    render(() => <V2MobileAppMenu onClose={mocks.close} />)
+    const navigation = screen.getByRole("navigation", {
+      name: "Primary navigation",
+    })
+    expect(navigation.querySelectorAll('[aria-current="page"]')).toHaveLength(1)
+    expect(
+      within(navigation).getByRole("button", { name: label })
+    ).toHaveAttribute("aria-current", "page")
+  })
+
+  it("puts all four destinations in one footer row below account, without a Space selector", () => {
     const { container } = render(() => (
       <V2MobileAppMenu onClose={mocks.close} />
     ))
@@ -103,14 +124,22 @@ describe("mobile unified navigation", () => {
     expect(screen.queryByRole("button", { name: /^Space:/ })).toBeNull()
     expect(container.querySelector(".v2-workspace-context")).toBeNull()
     const body = container.querySelector(".v2-mobile-app-menu__body")!
-    const pinned = container.querySelector(".v2-mobile-app-menu__navigation")!
+    const pinned = container.querySelector<HTMLElement>(
+      ".v2-mobile-app-menu__navigation"
+    )!
     const footer = container.querySelector(".v2-mobile-app-menu__footer")!
-    expect(body.nextElementSibling).toBe(pinned)
-    expect(pinned.nextElementSibling).toBe(footer)
+    expect(body.nextElementSibling).toBe(footer)
+    expect(footer).toContainElement(pinned)
+    const account = screen.getByRole("button", { name: "Account settings" })
+    expect(account.nextElementSibling).toBe(pinned)
     expect(body).toContainElement(screen.getByRole("region", { name: "Chats" }))
     expect(pinned).toContainElement(
       screen.getByRole("navigation", { name: "Primary navigation" })
     )
+    expect(pinned).toContainElement(
+      screen.getByRole("button", { name: "Settings" })
+    )
+    expect(container.querySelector(".v2-mobile-app-menu__actions")).toBeNull()
     expect(
       [...container.querySelectorAll("button, input")].map(
         (element) => element.getAttribute("aria-label") || element.textContent
@@ -121,10 +150,10 @@ describe("mobile unified navigation", () => {
       "Search Dittos",
       "Create",
       "Owned chat",
+      "Account settings",
       "Folders",
       "Social",
       "Temporary",
-      "Account settings",
       "Settings",
     ])
   })
@@ -145,7 +174,13 @@ describe("mobile unified navigation", () => {
         .map(
           (button) => button.getAttribute("aria-label") || button.textContent
         )
-    ).toEqual(["Account settings", "Settings"])
+    ).toEqual([
+      "Account settings",
+      "Folders",
+      "Social",
+      "Temporary",
+      "Settings",
+    ])
   })
 
   it("contains navigation hook suspension without hiding the main stage or close control", async () => {
@@ -186,7 +221,7 @@ describe("mobile unified navigation", () => {
       within(navigation)
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label"))
-    ).toEqual(["Folders", "Social", "Temporary"])
+    ).toEqual(["Folders", "Social", "Temporary", "Settings"])
     expect(
       within(navigation).queryByRole("button", { name: "Chats" })
     ).toBeNull()
