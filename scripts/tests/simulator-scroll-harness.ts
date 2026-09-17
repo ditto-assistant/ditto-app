@@ -2576,11 +2576,29 @@ async function main() {
             let composer = document.querySelector<HTMLElement>(
               '[data-testid="chat-composer-textarea"]'
             )
+            let guardedComposer: HTMLElement | null = null
+            let guardedMain: Element | null = null
+            let frame = 0
+            const continuity = {
+              focusouts: 0,
+              composerRemovals: 0,
+              mainRemovals: 0,
+              unfocusedFrames: 0,
+              disconnectedFrames: 0,
+            }
+            let firstRemoval: Record<string, unknown> | undefined
+            let firstFocusOut: Record<string, unknown> | undefined
+            let pendingAtFocusLoss: unknown[] | undefined
+            const nodeIDs = new WeakMap<Element, number>()
+            let nextNodeID = 1
             const describe = (target: EventTarget | null) => {
               if (!(target instanceof Element)) return String(target)
+              if (!nodeIDs.has(target)) nodeIDs.set(target, nextNodeID++)
               return {
+                nodeID: nodeIDs.get(target),
                 tag: target.tagName,
                 id: target.id,
+                class: target.getAttribute("class"),
                 label: target.getAttribute("aria-label"),
                 testid: target.getAttribute("data-testid"),
                 connected: target.isConnected,
@@ -2604,6 +2622,7 @@ async function main() {
                 ...detail,
               })
               if (events.length > 200) events.shift()
+              return events[events.length - 1]!
             }
             const originalFocus = HTMLElement.prototype.focus
             const originalBlur = HTMLElement.prototype.blur
@@ -2636,10 +2655,37 @@ async function main() {
                   })
                 }
               }
-              record(event.type, event.target, new Error().stack, {
-                relatedTarget: describe(event.relatedTarget),
-                ancestors,
-              })
+              const entry = record(
+                event.type,
+                event.target,
+                new Error().stack,
+                {
+                  relatedTarget: describe(event.relatedTarget),
+                  ancestors,
+                }
+              )
+              if (
+                guardedComposer &&
+                event.type === "focusout" &&
+                event.target === guardedComposer
+              ) {
+                continuity.focusouts++
+                firstFocusOut ??= entry
+                pendingAtFocusLoss ??= (
+                  window.__dittoSimulator?.queryStates() ?? []
+                )
+                  .filter(
+                    (query) =>
+                      query.status === "pending" ||
+                      query.fetchStatus === "fetching"
+                  )
+                  .map(({ queryKey, status, fetchStatus, hasData }) => ({
+                    queryKey,
+                    status,
+                    fetchStatus,
+                    hasData,
+                  }))
+              }
             }
             const observer = new MutationObserver((records) => {
               for (const mutation of records) {
@@ -2659,13 +2705,35 @@ async function main() {
                   ] as const) {
                     for (const node of nodes)
                       if (
-                        composer &&
-                        (node === composer || node.contains(composer))
-                      )
-                        record("composer-ancestor-" + type, node, undefined, {
-                          parent: describe(mutation.target),
-                          composer: describe(composer),
-                        })
+                        (guardedComposer ?? composer) &&
+                        node.contains(guardedComposer ?? composer)
+                      ) {
+                        const entry = record(
+                          "composer-ancestor-" + type,
+                          node,
+                          undefined,
+                          {
+                            parent: describe(mutation.target),
+                            composer: describe(composer),
+                            addedNodes: [...mutation.addedNodes].map(describe),
+                            removedNodes: [...mutation.removedNodes].map(
+                              describe
+                            ),
+                          }
+                        )
+                        if (
+                          type === "removed" &&
+                          guardedComposer &&
+                          node.contains(guardedComposer)
+                        ) {
+                          continuity.composerRemovals++
+                          firstRemoval ??= entry
+                        }
+                      }
+                    if (type === "removed" && guardedMain)
+                      for (const node of nodes)
+                        if (node.contains(guardedMain))
+                          continuity.mainRemovals++
                   }
                 }
               }
@@ -2691,8 +2759,34 @@ async function main() {
             document.addEventListener("focusout", onFocus, true)
             record("start", document.activeElement)
             return {
-              snapshot: () => events,
+              arm: () => {
+                const target = document.querySelector<HTMLElement>(
+                  '[data-testid="chat-composer-textarea"]'
+                )
+                if (!target || document.activeElement !== target)
+                  throw new Error(
+                    "Composer must own focus before continuity observation"
+                  )
+                guardedComposer = target
+                guardedMain = document.querySelector("#main-content")
+                record("continuity-start", target)
+                const sample = () => {
+                  if (document.activeElement !== target)
+                    continuity.unfocusedFrames++
+                  if (!target.isConnected) continuity.disconnectedFrames++
+                  frame = requestAnimationFrame(sample)
+                }
+                frame = requestAnimationFrame(sample)
+              },
+              snapshot: () => ({
+                continuity,
+                firstRemoval,
+                pendingAtFocusLoss,
+                firstFocusOut,
+                events,
+              }),
               dispose: () => {
+                cancelAnimationFrame(frame)
                 if (HTMLElement.prototype.focus === tracedFocus)
                   HTMLElement.prototype.focus = originalFocus
                 if (HTMLElement.prototype.blur === tracedBlur)
@@ -2729,6 +2823,7 @@ async function main() {
 
             await sendMessage(page, `surface-finalize ${viewport.id}`)
             await page.getByTestId("chat-composer-textarea").focus()
+            await focusProbe.evaluate((probe) => probe.arm())
             await page
               .getByText(/Simulator streamed response paragraph 1/)
               .waitFor({ state: "visible", timeout: 45_000 })
@@ -2753,7 +2848,15 @@ async function main() {
             if (!identity.focused) {
               throw new Error("composer lost focus during stream finalization")
             }
-            return identity
+            const { continuity } = await focusProbe.evaluate((probe) =>
+              probe.snapshot()
+            )
+            if (Object.values(continuity).some((count) => count !== 0)) {
+              throw new Error(
+                `composer lost continuous focus/connectivity during stream finalization: ${JSON.stringify(continuity)}`
+              )
+            }
+            return { ...identity, continuity }
           } catch (error) {
             const focusTrace = await focusProbe.evaluate((probe) =>
               probe.snapshot()

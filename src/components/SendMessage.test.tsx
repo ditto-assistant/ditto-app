@@ -26,7 +26,7 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { createSignal, type JSX } from "solid-js"
+import { createSignal, type JSX, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GitHubRepo } from "@/api/github"
 import type { MentionOption } from "@/components/RepoMentionPopover"
@@ -433,6 +433,7 @@ type CapturedQueryOptions = () => {
   queryKey: unknown[]
   enabled?: boolean
 }
+let realChatQueueQuery: ((options: CapturedQueryOptions) => unknown) | undefined
 const capturedUseQueryOptions: CapturedQueryOptions[] = []
 function findStreamStatusQueryOptions() {
   for (const optionsFn of capturedUseQueryOptions) {
@@ -1014,6 +1015,7 @@ vi.mock("@tanstack/solid-query", () => ({
     capturedUseQueryOptions.push(options)
     const key = options().queryKey
     if (Array.isArray(key) && key[0] === "chatQueue") {
+      if (realChatQueueQuery) return realChatQueueQuery(options)
       return {
         data: mockChatQueueState,
         isLoading: false,
@@ -1488,6 +1490,7 @@ beforeEach(() => {
   mockAppStateChangeListener = undefined
   socketEventListeners.clear()
   capturedUseQueryOptions.length = 0
+  realChatQueueQuery = undefined
   mockChatQueueState = undefined
   mockQueryClient.setQueryData.mockImplementation(
     (key: unknown, updater: unknown) => {
@@ -1674,6 +1677,72 @@ describe("SendMessage", () => {
   // Rendering & Initial State
   // --------------------------------------------------------------------------
   describe("rendering", () => {
+    it("keeps the focused composer attached through a cached queue refetch", async () => {
+      const { QueryClient, useQuery } = await vi.importActual<
+        typeof import("@tanstack/solid-query")
+      >("@tanstack/solid-query")
+      const client = new QueryClient({
+        defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+      })
+      const key = ["chatQueue", "", "main"]
+      const queue = { agentID: "main", items: [] }
+      client.setQueryData(key, queue)
+      realChatQueueQuery = (options) =>
+        useQuery(
+          () => ({
+            queryKey: options().queryKey,
+            queryFn: async () => queue,
+          }),
+          () => client
+        )
+      // This is the actual ChatFeed/HomeScreen ownership seam: the component's
+      // eager query memos belong to the outer composer Suspense, not the inner
+      // chrome boundaries. Keep the real Solid Query resource in this test.
+      const view = render(() => (
+        <main>
+          <Suspense fallback={<div data-testid="composer-fallback" />}>
+            <div>
+              <SendMessage
+                onCameraOpen={vi.fn()}
+                onImageCapture={vi.fn()}
+                onTemporaryChatOpen={vi.fn()}
+              />
+            </div>
+          </Suspense>
+        </main>
+      ))
+      try {
+        await waitFor(() =>
+          expect(screen.getByTestId("chat-composer-textarea")).toBeVisible()
+        )
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        textarea.focus()
+        const removals: Node[] = []
+        const observer = new MutationObserver((records) => {
+          for (const record of records) {
+            for (const node of record.removedNodes) {
+              if (node === textarea || node.contains(textarea)) {
+                removals.push(node)
+              }
+            }
+          }
+        })
+        observer.observe(view.container, { childList: true, subtree: true })
+        try {
+          await client.refetchQueries({ queryKey: key, exact: true })
+          await Promise.resolve()
+          expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
+          expect(removals).toHaveLength(0)
+          expect(document.activeElement).toBe(textarea)
+        } finally {
+          observer.disconnect()
+        }
+      } finally {
+        view.unmount()
+        client.clear()
+      }
+    })
+
     it("renders the textarea with correct placeholder", () => {
       renderSendMessage()
       const textarea = screen.getByTestId("chat-composer-textarea")

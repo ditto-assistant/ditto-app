@@ -1946,22 +1946,27 @@ export default function SendMessage(props: SendMessageProps) {
     refetchOnWindowFocus: false,
     retry: false,
   }))
-  const activeQueueState = createMemo<ChatQueueState | undefined>(() => {
+  const [activeQueueState, setActiveQueueState] = createSignal<ChatQueueState>()
+  // A cached .data read can subscribe a memo to Solid Query's resource before
+  // its first microtask settles. Later queue refetches then briefly replace
+  // the entire composer with its Suspense fallback, detaching the textarea.
+  // Effects track queue/key updates without registering a Suspense owner.
+  createEffect(() => {
     if (
       chatQueueQuery.isLoading ||
       chatQueueQuery.isPending ||
       chatQueueQuery.status !== "success"
     ) {
-      return undefined
+      setActiveQueueState(undefined)
+      return
     }
     const state = chatQueueQuery.data
-    if (!state) return undefined
-
     // Solid Query can briefly expose a previous successful queue snapshot while
     // the active thread key changes. Never let another agent's queue drive this
     // visible composer's Queue/Send decision.
-    if (state.agentID && state.agentID !== activeAgentId()) return undefined
-    return state
+    setActiveQueueState(
+      state?.agentID && state.agentID !== activeAgentId() ? undefined : state
+    )
   })
   const queueRowIDs = (row: ChatSocketEvent): string[] =>
     [row.id, row.messageID, row.clientMessageID].filter(
