@@ -1442,7 +1442,7 @@ async function main() {
               .getByRole("button", { name: "Chats sidebar options" })
               .click()
             await page
-              .getByRole("menuitem", { name: /Organize sidebar/ })
+              .getByRole("menuitem", { name: /^Show/ })
               .waitFor({ state: "visible" })
             metrics = { ...layout, menuOpened: true }
           } finally {
@@ -4835,10 +4835,15 @@ async function main() {
               }
               if (
                 Math.abs(headerBox.left) > 1 ||
-                Math.abs(headerBox.width - innerWidth) > 1
+                Math.abs(
+                  headerBox.width -
+                    document
+                      .querySelector("#v2-mobile-sidebar")!
+                      .getBoundingClientRect().width
+                ) > 1
               )
                 throw new Error(
-                  `Sidebar header does not fill viewport: ${JSON.stringify(metrics)}`
+                  `Sidebar header does not fill app menu: ${JSON.stringify(metrics)}`
                 )
               if (
                 titleBox.left < headerBox.left - 1 ||
