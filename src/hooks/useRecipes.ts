@@ -338,7 +338,7 @@ export function useResolveRecipeAction() {
         !vars.apply
           ? t(msg("Action rejected"))
           : vars.always
-            ? t(msg("Approved — this step won't ask again"))
+            ? t(msg("Approved. This step won't ask again"))
             : t(msg("Action applied"))
       )
     },

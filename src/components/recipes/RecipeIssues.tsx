@@ -49,9 +49,9 @@ export const RecipeIssues: Component<{
                     <Var>
                       <span class="font-mono">{issue.tools.join(", ")}</span>
                     </Var>
-                    , which needs your approval — and a script can't pause to
-                    ask, so this step fails every time it runs. Allow it to use
-                    that without asking, or change the step in the editor.
+                    , which needs your approval. A script can't pause to ask, so
+                    this step fails every time it runs. Allow it to use that
+                    without asking, or change the step in the editor.
                   </T>
                 </p>
               </Show>

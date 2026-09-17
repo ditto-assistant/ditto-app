@@ -709,7 +709,7 @@ export const RecipeApprovalCard: Component<{
                 <T>
                   <Var>{scriptStepsNeedingIt().join(", ")}</Var> is a script
                   step. A script can't pause to ask for approval, so it needs
-                  this permission to run at all — check the box to create this
+                  this permission to run at all. Check the box to create this
                   workflow, or ask Ditto to make that step agentic instead.
                 </T>
               </p>
