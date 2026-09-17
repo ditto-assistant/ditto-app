@@ -26,10 +26,7 @@ import V2ProfileMenu, {
   useV2ProfileIdentity,
 } from "@/components/v2/V2ProfileMenu"
 import V2SidebarContext from "@/components/v2/V2SidebarContext"
-import {
-  useV2ShellNavigation,
-  V2ShellNavigationContext,
-} from "@/components/v2/V2ShellNavigationContext"
+import { V2ShellNavigationContext } from "@/components/v2/V2ShellNavigationContext"
 import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
 import V2FileSuggestionsReviewDialog from "@/components/v2/V2FileSuggestionsReviewDialog"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
