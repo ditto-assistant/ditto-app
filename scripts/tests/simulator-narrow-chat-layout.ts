@@ -263,13 +263,23 @@ export async function runNarrowChatLayout(
   await composer.waitFor({ state: "visible" })
   const underlyingDraft = `Retained narrow draft ${testCase.id}`
   await composer.fill(underlyingDraft)
+  const navigation = page.locator(".v2-header-navigation")
+  assert(
+    (await navigation.getByRole("button").count()) === 1 &&
+      (await navigation
+        .getByRole("button", { name: "Back to chats", exact: true })
+        .count()) === 1,
+    "Pending Main draft must expose only contextual Back"
+  )
   const probe = await page.evaluateHandle(() => {
     const main = document.querySelector("#main-content")!
     const stage = document.querySelector<HTMLElement>(".v2-shell-stage")!
     const composer = document.querySelector<HTMLTextAreaElement>(
       '[data-testid="chat-composer-textarea"]'
     )!
-    const opener = document.querySelector('[aria-label="Open app menu"]')!
+    const opener = document.querySelector(
+      '.v2-header-navigation [aria-label="Back to chats"]'
+    )!
     const targets = [main, stage, composer, opener]
     const beforeTop = main.scrollTop
     let removals = 0
@@ -376,8 +386,12 @@ export async function runNarrowChatLayout(
     assert(
       (await menu
         .getByRole("button", { name: "Create", exact: true })
-        .count()) === 2,
-      "Drawer must have exactly the toolbar and footer Create controls"
+        .count()) === 1 &&
+        (await menu
+          .locator(".v2-mobile-app-menu__footer")
+          .getByRole("button", { name: "Create", exact: true })
+          .count()) === 0,
+      "Drawer must expose only its toolbar Create control, never footer Create"
     )
     assert(
       (await menu.locator(".v2-mobile-settings-directory").count()) === 0,
@@ -396,9 +410,12 @@ export async function runNarrowChatLayout(
         (await account.locator("small").innerText()).trim().length > 0,
       "App menu does not display real account identity"
     )
-    await menu.getByRole("button", { name: "Settings", exact: true }).waitFor()
     await menu
       .locator(".v2-mobile-app-menu__footer")
+      .getByRole("button", { name: "Settings", exact: true })
+      .waitFor()
+    await menu
+      .locator(".v2-chat-contacts__toolbar")
       .getByRole("button", { name: "Create", exact: true })
       .waitFor()
     const chrome = await menu.evaluate((element) => {
@@ -692,7 +709,7 @@ export async function runNarrowChatLayout(
   try {
     // After the default-lane assertions above, explicitly select Recents in
     // the drawer and verify the same preference survives a drawer remount.
-    await openMobileAppMenu(page)
+    await openAgentChatDirectory(page)
     const drawer = menu.getByRole("region", {
       name: "Dittos and chats",
       exact: true,
@@ -764,7 +781,7 @@ export async function runNarrowChatLayout(
     )
     await page.keyboard.press("Escape")
     await menu.waitFor({ state: "detached" })
-    await openMobileAppMenu(page)
+    await openAgentChatDirectory(page)
     await home
       .getByRole("button", { name: "Filter chats: Recents", exact: true })
       .waitFor()
@@ -795,8 +812,12 @@ export async function runNarrowChatLayout(
       .getByRole("heading", { name: "Literature pass 1", exact: true })
       .waitFor()
     await page
-      .getByRole("button", { name: "Open app menu", exact: true })
+      .getByRole("button", { name: "Back to chats", exact: true })
       .waitFor()
+    assert(
+      (await navigation.getByRole("button").count()) === 1,
+      "Owned chat retained a second header navigation control"
+    )
     await openMobileAppMenu(page)
     assert(
       await page
@@ -810,6 +831,13 @@ export async function runNarrowChatLayout(
       await page
         .getByRole("button", { name: "Open app menu", exact: true })
         .waitFor()
+      assert(
+        (await navigation.getByRole("button").count()) === 1 &&
+          (await navigation
+            .getByRole("button", { name: "Back to chats", exact: true })
+            .count()) === 0,
+        `${destination} must retain only Open app menu navigation`
+      )
     }
     for (const label of ["Writing", "Main Memory"]) {
       await openMobileAppMenu(page)
@@ -860,7 +888,10 @@ export async function runNarrowChatLayout(
     await menu.waitFor({ state: "detached" })
     await page.locator('[data-main-surface="account"]').waitFor()
     await openMobileAppMenu(page)
-    await menu.getByRole("button", { name: "Settings", exact: true }).click()
+    await menu
+      .locator(".v2-mobile-app-menu__footer")
+      .getByRole("button", { name: "Settings", exact: true })
+      .click()
     await menu.waitFor({ state: "detached" })
     await page
       .locator('[data-main-surface="account"], [data-main-surface="settings"]')
@@ -918,9 +949,9 @@ export async function runNarrowChatLayout(
       .waitFor()
 
     // Global creation must dismiss its drawer only when it actually navigates.
-    await openMobileAppMenu(page)
+    await openAgentChatDirectory(page)
     await menu
-      .locator(".v2-mobile-app-menu__footer")
+      .locator(".v2-chat-contacts__toolbar")
       .getByRole("button", { name: "Create", exact: true })
       .click()
     const createSheet = page.getByRole("dialog", {
@@ -935,7 +966,7 @@ export async function runNarrowChatLayout(
       "Escape from Create also dismissed its drawer"
     )
     const createTrigger = menu
-      .locator(".v2-mobile-app-menu__footer")
+      .locator(".v2-chat-contacts__toolbar")
       .getByRole("button", {
         name: "Create",
         exact: true,
@@ -1029,8 +1060,9 @@ export async function runNarrowChatLayout(
     )
     await openMobileAppMenu(page)
     await menu
-      .getByRole("button", { name: `Open ${createdName} details`, exact: true })
-      .click()
+      .getByRole("region", { name: `${createdName} details`, exact: true })
+      .getByRole("heading", { name: createdName, exact: true })
+      .waitFor()
     const ownedMain = menu.locator(
       `[data-chat-thread-id="${created.threadId}"]`
     )

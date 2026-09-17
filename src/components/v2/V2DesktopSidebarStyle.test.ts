@@ -39,6 +39,18 @@ const responsiveSources = [
 ].map((path) => readFileSync(resolve(path), "utf8"))
 
 describe("V2 desktop sidebar style contract", () => {
+  it("keeps the mobile footer single-column without moving its three primary destinations", () => {
+    expect(styles).toMatch(
+      /\.v2-mobile-app-menu__actions \{\s*display: grid;\s*grid-template-columns: minmax\(0, 1fr\);/
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-primary-navigation \{[\s\S]*?grid-template-columns: repeat\(3, minmax\(0, 1fr\)\);/
+    )
+    expect(styles).not.toContain(
+      ".v2-mobile-app-menu__footer .v2-create-control"
+    )
+  })
+
   it("uses one 1024px desktop boundary across the V2 shell", () => {
     expect(styles).toContain("@media (min-width: 1024px)")
     expect(styles).toContain("@media (max-width: 1023px)")

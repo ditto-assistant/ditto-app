@@ -1,6 +1,5 @@
 import { For, Suspense } from "solid-js"
 import { V2AppMark, V2Icon } from "@/components/v2/V2Brand"
-import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ChatContactsSidebar from "@/components/v2/V2ChatContactsSidebar"
 import V2MobileNavigation from "@/components/v2/V2MobileNavigation"
 import { useV2ProfileIdentity } from "@/components/v2/V2ProfileMenu"
@@ -134,15 +133,6 @@ export default function V2MobileAppMenu(props: {
             }
           >
             <MobileSettingsButton onClose={props.onClose} />
-          </Suspense>
-          <Suspense
-            fallback={
-              <div class="v2-sidebar-state" role="status">
-                <T>Loading actions…</T>
-              </div>
-            }
-          >
-            <V2CreateControl variant="sidebar" onNavigate={props.onClose} />
           </Suspense>
         </div>
       </div>

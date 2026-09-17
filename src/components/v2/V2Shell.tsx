@@ -192,9 +192,14 @@ export default function V2Shell(props: V2ShellProps) {
     setSidebarClosing(false)
     setSidebarOpen(true)
   }
-  const openChatNavigation = (kind: "owner" | "search"): void => {
+  const openChatNavigation = (
+    kind: "owner" | "search",
+    returnFocusTo?: HTMLElement
+  ): void => {
     batch(() => {
       if (!sidebarOpen()) openSidebar()
+      // A touch click need not focus its button before the drawer opens.
+      if (returnFocusTo) sidebarReturnFocus = returnFocusTo
       setChatNavigationRequest({
         kind,
         userId: user()?.uid,
@@ -741,7 +746,7 @@ export default function V2Shell(props: V2ShellProps) {
           inert={sidebarMounted() ? true : undefined}
         >
           <V2ShellHeader
-            onBackToChats={() => openChatNavigation("owner")}
+            onBackToChats={(trigger) => openChatNavigation("owner", trigger)}
             isDesktop={isDesktop()}
             showSidebarTrigger={!isDesktop()}
             loadOlderMessagesControl={props.loadOlderMessagesControl}
@@ -1001,7 +1006,7 @@ function V2HeaderWorkspaceBoundary(props: {
 }
 
 function V2ShellHeader(props: {
-  onBackToChats: () => void
+  onBackToChats: (trigger: HTMLButtonElement) => void
   isDesktop: boolean
   showSidebarTrigger: boolean
   loadOlderMessagesControl?: LoadOlderMessagesControl | null
@@ -1009,6 +1014,8 @@ function V2ShellHeader(props: {
   const { activeThreadId, sessions } = useThreads()
   const [memoryDrawerOpen, setMemoryDrawerOpen] = createSignal(false)
   const isThread = () => mainSurface() === "chat"
+  const showChatBack = () =>
+    isThread() || (mainSurface() === "new-chat" && !!pendingAgentThread())
   const activeSession = createMemo(() => {
     if (!isThread()) return null
     const id = activeThreadId()
@@ -1064,9 +1071,6 @@ function V2ShellHeader(props: {
     )
   }
 
-  const backToChats = (): void => {
-    props.onBackToChats()
-  }
   const historyControl = () =>
     props.loadOlderMessagesControl?.visible
       ? props.loadOlderMessagesControl
@@ -1102,20 +1106,15 @@ function V2ShellHeader(props: {
         fallback={<h1 class="v2-header-title is-desktop">{headerTitle()}</h1>}
       >
         <div class="v2-header-navigation">
-          <Show when={props.showSidebarTrigger}>
+          <Show when={props.showSidebarTrigger && !showChatBack()}>
             <V2ProfileMenu />
           </Show>
-          <Show
-            when={
-              isThread() ||
-              (mainSurface() === "new-chat" && !!pendingAgentThread())
-            }
-          >
+          <Show when={showChatBack()}>
             <button
               type="button"
               class="v2-header-back"
               aria-label="Back to chats"
-              onClick={backToChats}
+              onClick={(event) => props.onBackToChats(event.currentTarget)}
             >
               <V2Icon name="back" />
               <span class="v2-header-back-label">Chats</span>

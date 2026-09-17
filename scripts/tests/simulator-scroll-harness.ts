@@ -392,7 +392,10 @@ async function navigateChatSurfaceRoundTrip(
     if (direction === "away") {
       await openMobileAppMenu(page)
       const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-      await menu.getByRole("button", { name: "Settings", exact: true }).click()
+      await menu
+        .locator(".v2-mobile-app-menu__footer")
+        .getByRole("button", { name: "Settings", exact: true })
+        .click()
       await menu.waitFor({ state: "detached" })
     } else {
       await page
@@ -2210,8 +2213,8 @@ async function main() {
                 ".v2-desktop-sidebar"
               )
               const mobileDock = document.querySelector(".v2-tab-bar")
-              const hamburger = document.querySelector(
-                'button[aria-label="Open app menu"]'
+              const navigation = document.querySelectorAll(
+                '.v2-header-navigation button[aria-label="Open app menu"], .v2-header-navigation button[aria-label="Back to chats"]'
               )
               return {
                 width: window.innerWidth,
@@ -2221,8 +2224,10 @@ async function main() {
                 mobileDockVisible:
                   mobileDock !== null &&
                   getComputedStyle(mobileDock).display !== "none",
-                hamburgerVisible:
-                  !!hamburger && hamburger.getBoundingClientRect().width > 0,
+                navigationCount: navigation.length,
+                navigationVisible:
+                  navigation.length === 1 &&
+                  navigation[0]!.getBoundingClientRect().width >= 44,
               }
             })
 
@@ -2232,7 +2237,8 @@ async function main() {
           if (
             tablet.desktopSidebarVisible ||
             tablet.mobileDockVisible ||
-            !tablet.hamburgerVisible
+            !tablet.navigationVisible ||
+            tablet.navigationCount !== 1
           ) {
             throw new Error(
               `1023px should keep the mobile shell: ${JSON.stringify(tablet)}`
@@ -2248,7 +2254,7 @@ async function main() {
           if (
             !desktop.desktopSidebarVisible ||
             desktop.mobileDockVisible ||
-            desktop.hamburgerVisible
+            desktop.navigationCount !== 0
           ) {
             throw new Error(
               `1024px should enter the desktop shell: ${JSON.stringify(desktop)}`
@@ -2562,54 +2568,125 @@ async function main() {
             return { skipped: "V2-only shell invariant" }
           }
 
-          await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
-          await page.waitForFunction(
-            () => !document.querySelector(".messages-scroll-view")
-          )
-          await page.evaluate(() =>
-            window.__dittoSimulator!.openThread("sim-history-long")
-          )
-          await page
-            .locator('[data-message-id="sim-long-40"]')
-            .waitFor({ state: "attached", timeout: 45_000 })
-
-          const mainContent = await page
-            .locator("#main-content")
-            .elementHandle()
-          const textarea = await page
-            .getByTestId("chat-composer-textarea")
-            .elementHandle()
-          if (!mainContent || !textarea) {
-            throw new Error("shell identity nodes are missing")
-          }
-
-          await sendMessage(page, `surface-finalize ${viewport.id}`)
-          await page.getByTestId("chat-composer-textarea").focus()
-          await page
-            .getByText(/Simulator streamed response paragraph 1/)
-            .waitFor({ state: "visible", timeout: 45_000 })
-          await page.waitForTimeout(1200)
-
-          const identity = await page.evaluate(
-            ({ main, composer }) => ({
-              sameMain: document.querySelector("#main-content") === main,
-              sameComposer:
-                document.querySelector(
-                  '[data-testid="chat-composer-textarea"]'
-                ) === composer,
-              focused: document.activeElement === composer,
-            }),
-            { main: mainContent, composer: textarea }
-          )
-          if (!identity.sameMain || !identity.sameComposer) {
-            throw new Error(
-              `shell identity changed: ${JSON.stringify(identity)}`
+          // Record who moved focus without changing the input sequence or
+          // waiting out a possible close-autofocus race before the assertion.
+          const focusProbe = await page.evaluateHandle(() => {
+            const started = performance.now()
+            const events: Array<Record<string, unknown>> = []
+            const describe = (target: EventTarget | null) => {
+              if (!(target instanceof Element)) return String(target)
+              return {
+                tag: target.tagName,
+                id: target.id,
+                label: target.getAttribute("aria-label"),
+                testid: target.getAttribute("data-testid"),
+                connected: target.isConnected,
+              }
+            }
+            const record = (
+              type: string,
+              target: EventTarget | null,
+              stack?: string
+            ) => {
+              events.push({
+                type,
+                elapsed: Math.round(performance.now() - started),
+                target: describe(target),
+                active: describe(document.activeElement),
+                modal: document
+                  .querySelector('[data-modal-root="true"], [role="dialog"]')
+                  ?.getAttribute("aria-label"),
+                stack,
+              })
+              if (events.length > 60) events.shift()
+            }
+            const originalFocus = HTMLElement.prototype.focus
+            function tracedFocus(this: HTMLElement, options?: FocusOptions) {
+              record(
+                "focus-call",
+                this,
+                new Error().stack?.split("\n").slice(2, 6).join("\n")
+              )
+              originalFocus.call(this, options)
+            }
+            const onFocus = (event: FocusEvent) =>
+              record(event.type, event.target)
+            HTMLElement.prototype.focus = tracedFocus
+            document.addEventListener("focusin", onFocus, true)
+            document.addEventListener("focusout", onFocus, true)
+            record("start", document.activeElement)
+            return {
+              snapshot: () => events,
+              dispose: () => {
+                if (HTMLElement.prototype.focus === tracedFocus)
+                  HTMLElement.prototype.focus = originalFocus
+                document.removeEventListener("focusin", onFocus, true)
+                document.removeEventListener("focusout", onFocus, true)
+              },
+            }
+          })
+          try {
+            await page.evaluate(() =>
+              window.__dittoSimulator!.openFilesSurface()
             )
+            await page.waitForFunction(
+              () => !document.querySelector(".messages-scroll-view")
+            )
+            await page.evaluate(() =>
+              window.__dittoSimulator!.openThread("sim-history-long")
+            )
+            await page
+              .locator('[data-message-id="sim-long-40"]')
+              .waitFor({ state: "attached", timeout: 45_000 })
+
+            const mainContent = await page
+              .locator("#main-content")
+              .elementHandle()
+            const textarea = await page
+              .getByTestId("chat-composer-textarea")
+              .elementHandle()
+            if (!mainContent || !textarea) {
+              throw new Error("shell identity nodes are missing")
+            }
+
+            await sendMessage(page, `surface-finalize ${viewport.id}`)
+            await page.getByTestId("chat-composer-textarea").focus()
+            await page
+              .getByText(/Simulator streamed response paragraph 1/)
+              .waitFor({ state: "visible", timeout: 45_000 })
+            await page.waitForTimeout(1200)
+
+            const identity = await page.evaluate(
+              ({ main, composer }) => ({
+                sameMain: document.querySelector("#main-content") === main,
+                sameComposer:
+                  document.querySelector(
+                    '[data-testid="chat-composer-textarea"]'
+                  ) === composer,
+                focused: document.activeElement === composer,
+              }),
+              { main: mainContent, composer: textarea }
+            )
+            if (!identity.sameMain || !identity.sameComposer) {
+              throw new Error(
+                `shell identity changed: ${JSON.stringify(identity)}`
+              )
+            }
+            if (!identity.focused) {
+              throw new Error("composer lost focus during stream finalization")
+            }
+            return identity
+          } catch (error) {
+            const focusTrace = await focusProbe.evaluate((probe) =>
+              probe.snapshot()
+            )
+            throw new Error(
+              `${String(error)}; focusTrace=${JSON.stringify(focusTrace)}`
+            )
+          } finally {
+            await focusProbe.evaluate((probe) => probe.dispose())
+            await focusProbe.dispose()
           }
-          if (!identity.focused) {
-            throw new Error("composer lost focus during stream finalization")
-          }
-          return identity
         },
       },
       {
@@ -3796,7 +3873,7 @@ async function main() {
 
           await page.evaluate(() => window.__dittoSimulator!.openNewChat())
           await page
-            .getByRole("button", { name: "Open app menu" })
+            .getByRole("button", { name: "Back to chats", exact: true })
             .waitFor({ state: "visible", timeout: 45_000 })
 
           const mainContent = await page
@@ -3815,8 +3892,19 @@ async function main() {
           }
 
           const trigger = page.getByRole("button", {
-            name: "Open app menu",
+            name: "Back to chats",
+            exact: true,
           })
+          if (
+            (await page
+              .locator(".v2-header-navigation")
+              .getByRole("button")
+              .count()) !== 1
+          ) {
+            throw new Error(
+              "Pending Main draft retained duplicate header navigation"
+            )
+          }
           await trigger.click()
           await page
             .getByRole("dialog", {
@@ -3959,7 +4047,7 @@ async function main() {
               `sidebar close did not restore the same stage: ${JSON.stringify(closedState)}`
             )
           }
-          if (closedState.focusedLabel !== "Open app menu") {
+          if (closedState.focusedLabel !== "Back to chats") {
             throw new Error(
               `sidebar close did not restore trigger focus: ${JSON.stringify(closedState)}`
             )

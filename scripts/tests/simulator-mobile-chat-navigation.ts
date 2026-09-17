@@ -103,6 +103,17 @@ async function retainUnderlyingChat(page: Page) {
 }
 
 async function backToOwner(page: Page, owner: string, threadId: string | null) {
+  const navigation = page.locator(".v2-header-navigation")
+  assert(
+    (await navigation.getByRole("button").count()) === 1 &&
+      (await navigation
+        .getByRole("button", { name: "Back to chats", exact: true })
+        .count()) === 1 &&
+      (await navigation
+        .getByRole("button", { name: "Open app menu", exact: true })
+        .count()) === 0,
+    `${owner} chat must expose only contextual Back in its header`
+  )
   if (threadId) {
     // Measure retained reading position only after the opened transcript and
     // the just-filled composer finish their initial layout/bottom pinning.
@@ -315,89 +326,99 @@ export async function runMobileChatNavigation(page: Page) {
     "Connection",
   ]
   try {
-    for (const scope of [
-      ".v2-chat-contacts__toolbar",
-      ".v2-mobile-app-menu__footer",
-    ]) {
-      const trigger = menu(page)
-        .locator(scope)
+    assert(
+      (await menu(page)
         .getByRole("button", { name: "Create", exact: true })
-      await trigger.scrollIntoViewIfNeeded()
-      const beforeTop = await directoryScroll.evaluate((node) => node.scrollTop)
-      const directoryNode = await directoryScroll.elementHandle()
-      assert(directoryNode, "Create lost its owning directory")
-      try {
-        const box = await trigger.boundingBox()
-        assert(
-          box && box.width >= 44 && box.height >= 44,
-          "Create touch target is below 44px"
+        .count()) === 1 &&
+        (await menu(page)
+          .locator(".v2-mobile-app-menu__footer")
+          .getByRole("button", { name: "Create", exact: true })
+          .count()) === 0,
+      "Drawer must have one top Create control and no footer Create"
+    )
+    const trigger = menu(page)
+      .locator(".v2-chat-contacts__toolbar")
+      .getByRole("button", { name: "Create", exact: true })
+    assert(
+      (await trigger.count()) === 1,
+      "Directory toolbar must own the only Create control"
+    )
+    await trigger.scrollIntoViewIfNeeded()
+    const beforeTop = await directoryScroll.evaluate((node) => node.scrollTop)
+    const directoryNode = await directoryScroll.elementHandle()
+    assert(directoryNode, "Create lost its owning directory")
+    try {
+      const box = await trigger.boundingBox()
+      assert(
+        box && box.width >= 44 && box.height >= 44,
+        "Create touch target is below 44px"
+      )
+      assert(
+        (await trigger
+          .locator('[data-v2-icon="sidebar-create"][aria-hidden="true"]')
+          .count()) === 1,
+        "Create does not reuse the decorative canonical icon"
+      )
+      assert(
+        (await trigger.getAttribute("aria-haspopup")) === "dialog",
+        "Create is not announced as opening a dialog"
+      )
+      await trigger.focus()
+      await trigger.press("Enter")
+      const sheet = page.getByRole("dialog", {
+        name: "What would you like to make?",
+        exact: true,
+      })
+      await sheet.waitFor()
+      assert(
+        (await trigger.getAttribute("aria-expanded")) === "true",
+        "Create trigger did not announce its open state"
+      )
+      assert(
+        (await sheet.locator(".v2-create-actions button").count()) ===
+          createActions.length,
+        "Create sheet action set changed"
+      )
+      for (const name of createActions)
+        await sheet
+          .getByRole("button", { name: new RegExp(`^${name}\\b`) })
+          .waitFor()
+      await sheet.evaluate((node) => {
+        if (
+          !node.contains(document.activeElement) ||
+          node.closest('[inert], [aria-hidden="true"]')
         )
-        assert(
-          (await trigger
-            .locator('[data-v2-icon="sidebar-create"][aria-hidden="true"]')
-            .count()) === 1,
-          "Create does not reuse the decorative canonical icon"
-        )
-        assert(
-          (await trigger.getAttribute("aria-haspopup")) === "dialog",
-          "Create is not announced as opening a dialog"
-        )
-        await trigger.focus()
-        await trigger.press("Enter")
-        const sheet = page.getByRole("dialog", {
-          name: "What would you like to make?",
-          exact: true,
-        })
-        await sheet.waitFor()
-        assert(
-          (await trigger.getAttribute("aria-expanded")) === "true",
-          "Create trigger did not announce its open state"
-        )
-        assert(
-          (await sheet.locator(".v2-create-actions button").count()) ===
-            createActions.length,
-          "Create sheet action set changed"
-        )
-        for (const name of createActions)
-          await sheet
-            .getByRole("button", { name: new RegExp(`^${name}\\b`) })
-            .waitFor()
-        await sheet.evaluate((node) => {
-          if (
-            !node.contains(document.activeElement) ||
-            node.closest('[inert], [aria-hidden="true"]')
-          )
-            throw new Error("Create sheet did not own accessible focus")
-        })
-        await page.keyboard.press("Escape")
-        await sheet.waitFor({ state: "detached" })
-        await focused(page, trigger)
-        assert(
-          await menu(page).isVisible(),
-          "Create Escape also dismissed the directory"
-        )
-        assert(
-          (await trigger.getAttribute("aria-expanded")) === "false",
-          "Create trigger remained expanded"
-        )
-        assert(
-          await directoryNode.evaluate(
-            (node, top) =>
-              node.isConnected && Math.abs(node.scrollTop - top) <= 2,
-            beforeTop
-          ),
-          "Create rebuilt or scrolled its directory"
-        )
-      } finally {
-        await directoryNode.dispose()
-      }
+          throw new Error("Create sheet did not own accessible focus")
+      })
+      await page.keyboard.press("Escape")
+      await sheet.waitFor({ state: "detached" })
+      await focused(page, trigger)
+      assert(
+        await menu(page).isVisible(),
+        "Create Escape also dismissed the directory"
+      )
+      assert(
+        (await trigger.getAttribute("aria-expanded")) === "false",
+        "Create trigger remained expanded"
+      )
+      assert(
+        await directoryNode.evaluate(
+          (node, top) =>
+            node.isConnected && Math.abs(node.scrollTop - top) <= 2,
+          beforeTop
+        ),
+        "Create rebuilt or scrolled its directory"
+      )
+    } finally {
+      await directoryNode.dispose()
     }
     const state = await createProbe.evaluate((probe) => probe.snapshot())
     assert(
       state.connected &&
         state.removals === 0 &&
         state.draft === state.before.draft &&
-        state.active === state.before.active,
+        state.active === state.before.active &&
+        state.url === state.before.url,
       `Create dismissal reset underlying draft: ${JSON.stringify(state)}`
     )
   } finally {
@@ -449,6 +470,9 @@ export async function runMobileChatNavigation(page: Page) {
     ownedChat,
     connectorChat,
     singleDirectory: true,
+    singleHeaderNavigation: true,
+    topCreateControls: 1,
+    footerCreateControls: 0,
     fullCreateActions: createActions,
     noEmptyRows: true,
   }

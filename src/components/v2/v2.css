@@ -11353,7 +11353,7 @@ html.dark .v2-mobile-sidebar-wave {
 
 .v2-mobile-app-menu__actions {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
 
@@ -11392,19 +11392,6 @@ html.dark .v2-mobile-sidebar-wave {
     height: 44px;
     min-height: 44px;
   }
-}
-
-.v2-mobile-app-menu__footer .v2-create-control.is-labelled {
-  min-height: 44px;
-  flex-direction: row;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: var(--v2-radius-control);
-}
-
-.v2-mobile-app-menu__footer .v2-create-control.is-labelled > .v2-icon {
-  width: 20px;
-  height: 20px;
 }
 
 .v2-mobile-utility-sidebar.is-detail {

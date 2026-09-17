@@ -64,7 +64,12 @@ vi.mock("@/components/v2/V2CreateSheet", () => ({
 }))
 vi.mock("@/components/v2/V2ChatContactsSidebar", () => ({
   default: (props: { onNavigate: () => void }) => (
-    <button onClick={props.onNavigate}>Owned chat</button>
+    <>
+      <div class="v2-chat-contacts__toolbar">
+        <button>Create</button>
+      </div>
+      <button onClick={props.onNavigate}>Owned chat</button>
+    </>
   ),
 }))
 
@@ -138,6 +143,25 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe("mobile unified navigation", () => {
+  it("keeps Create only in the directory toolbar, not the footer", () => {
+    const { container } = render(() => (
+      <V2MobileAppMenu onClose={mocks.close} />
+    ))
+    const create = screen.getAllByRole("button", { name: "Create" })
+    expect(create).toHaveLength(1)
+    expect(create[0].closest(".v2-chat-contacts__toolbar")).not.toBeNull()
+    const footer = container.querySelector<HTMLElement>(
+      ".v2-mobile-app-menu__footer"
+    )!
+    expect(
+      within(footer)
+        .getAllByRole("button")
+        .map(
+          (button) => button.getAttribute("aria-label") || button.textContent
+        )
+    ).toEqual(["Account settings", "Settings"])
+  })
+
   it("contains navigation hook suspension without hiding the main stage or close control", async () => {
     let resolve!: (value: string) => void
     mocks.coordinatorPending = new Promise((done) => {

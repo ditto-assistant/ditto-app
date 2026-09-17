@@ -13,6 +13,7 @@ import V2Shell from "./V2Shell"
 import type { MobileChatNavigationRequest } from "./v2MobileChatNavigation"
 import {
   clearPendingAgentThread,
+  pendingAgentThread,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import {
@@ -961,7 +962,9 @@ describe("V2Shell desktop sidebar", () => {
       mocks.mainSurface = surface
       render(() => <V2Shell chatFeed={<div>Surface content</div>} />)
       const main = screen.getByRole("main")
-      const opener = screen.getByRole("button", { name: "Open app menu" })
+      const opener = screen.getByRole("button", {
+        name: surface === "chat" ? "Back to chats" : "Open app menu",
+      })
       await fireEvent.click(opener)
       const menu = await screen.findByRole("dialog", { name: "App menu" })
       expect(
@@ -999,9 +1002,7 @@ describe("V2Shell desktop sidebar", () => {
     }
   )
 
-  it("keeps Create reachable in the mobile utility drawer", async () => {
-    // Desktop sidebars now use contextual actions, while the utility drawer
-    // remains the mobile entry point for creation that has no owning surface.
+  it("keeps account and Settings without a duplicate footer Create", async () => {
     setIsDesktop(false)
     mocks.mainSurface = "new-chat"
 
@@ -1015,9 +1016,6 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(drawer).queryByRole("button", { name: "New chat" })
     ).toBeNull()
-    expect(
-      within(drawer).getByRole("button", { name: "Create" })
-    ).toBeInTheDocument()
     const header = drawer.querySelector(".v2-mobile-app-menu__header")!
     expect(
       within(header as HTMLElement)
@@ -1027,11 +1025,17 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(header as HTMLElement).queryByRole("button", { name: "Create" })
     ).toBeNull()
+    const footer = drawer.querySelector<HTMLElement>(
+      ".v2-mobile-app-menu__footer"
+    )!
+    expect(within(footer).queryByRole("button", { name: "Create" })).toBeNull()
+    expect(within(footer).getAllByRole("button")).toHaveLength(2)
     expect(
-      within(drawer)
-        .getByRole("button", { name: "Create" })
-        .closest(".v2-mobile-app-menu__footer")
-    ).not.toBeNull()
+      within(footer).getByRole("button", { name: "Account settings" })
+    ).toBeVisible()
+    expect(
+      within(footer).getByRole("button", { name: "Settings" })
+    ).toBeVisible()
   })
 
   it("uses the primary navigation names and icons inside the drawer", async () => {
@@ -1295,6 +1299,8 @@ describe("V2Shell desktop sidebar", () => {
       }) as HTMLTextAreaElement
       await fireEvent.input(draft, { target: { value: "Keep me" } })
       const back = screen.getByRole("button", { name: "Back to chats" })
+      expect(screen.queryByRole("button", { name: "Open app menu" })).toBeNull()
+      const url = window.location.href
       // jsdom has no layout; the real restore guard requires a visible target.
       vi.spyOn(back, "getBoundingClientRect").mockReturnValue({
         x: 44,
@@ -1326,23 +1332,122 @@ describe("V2Shell desktop sidebar", () => {
       expect(container.querySelector("#main-content")).toBe(main)
       expect(container.querySelector("textarea")).toBe(draft)
       expect(draft).toHaveValue("Keep me")
+      expect(window.location.href).toBe(url)
       await fireEvent.keyDown(drawer, { key: "Escape" })
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
       await waitFor(() => expect(document.activeElement).toBe(back))
     }
   )
 
-  it("returns a pending draft to its owner without clearing it", async () => {
+  it.each([
+    { agentId: "main", agentName: "Main Ditto" },
+    { agentId: "research", agentName: "Research" },
+  ])(
+    "uses only Back for a pending $agentName draft without clearing it",
+    async (target) => {
+      setIsDesktop(false)
+      startNewAgentThread(target)
+      const { container } = render(() => (
+        <V2Shell
+          chatFeed={<textarea aria-label="Draft" value="Unsent draft" />}
+        />
+      ))
+      const main = screen.getByRole("main")
+      const draft = screen.getByRole("textbox", { name: "Draft" })
+      await fireEvent.input(draft, { target: { value: "Unsent draft" } })
+      const pending = pendingAgentThread()
+      const url = window.location.href
+      expect(screen.queryByRole("button", { name: "Open app menu" })).toBeNull()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Back to chats" })
+      )
+      expect(screen.getByTestId("chat-navigation-request")).toHaveTextContent(
+        `"pendingAgentId":"${target.agentId}"`
+      )
+      expect(mocks.openNewChat).not.toHaveBeenCalled()
+      expect(pendingAgentThread()).toBe(pending)
+      expect(container.querySelector("#main-content")).toBe(main)
+      expect(container.querySelector("textarea")).toBe(draft)
+      expect(draft).toHaveValue("Unsent draft")
+      expect(window.location.href).toBe(url)
+      clearPendingAgentThread()
+    }
+  )
+
+  it("reactively swaps the single narrow navigation control without replacing the draft", async () => {
     setIsDesktop(false)
-    startNewAgentThread({ agentId: "research", agentName: "Research" })
-    render(() => <V2Shell chatFeed={<div>Unsent draft</div>} />)
-    await fireEvent.click(screen.getByRole("button", { name: "Back to chats" }))
-    expect(screen.getByTestId("chat-navigation-request")).toHaveTextContent(
-      '"pendingAgentId":"research"'
-    )
-    expect(mocks.openNewChat).not.toHaveBeenCalled()
-    clearPendingAgentThread()
+    const { container } = render(() => (
+      <V2Shell chatFeed={<textarea aria-label="Draft" value="Keep me" />} />
+    ))
+    const main = screen.getByRole("main")
+    const draft = screen.getByRole("textbox", { name: "Draft" })
+    await fireEvent.input(draft, { target: { value: "Keep me" } })
+    const expectNavigation = (label: string) => {
+      const navigation = container.querySelector<HTMLElement>(
+        ".v2-header-navigation"
+      )!
+      expect(within(navigation).getAllByRole("button")).toHaveLength(1)
+      expect(
+        within(navigation).getByRole("button", { name: label })
+      ).toBeVisible()
+      expect(container.querySelector("#main-content")).toBe(main)
+      expect(container.querySelector("textarea")).toBe(draft)
+      expect(draft).toHaveValue("Keep me")
+    }
+    expectNavigation("Open app menu")
+    startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+    expectNavigation("Back to chats")
+    setMainSurface("settings")
+    expectNavigation("Open app menu")
+    setMainSurface("chat")
+    expectNavigation("Back to chats")
+    setIsDesktop(true)
+    expect(container.querySelector(".v2-header-navigation")).toBeNull()
+    expect(
+      screen.getByRole("complementary", { name: "Ditto navigation" })
+    ).toBeVisible()
+    expect(container.querySelector("#main-content")).toBe(main)
   })
+
+  it.each(["Escape", "Close app menu"])(
+    "returns focus to pending Main Back after %s even when touch did not focus the trigger",
+    async (close) => {
+      setIsDesktop(false)
+      startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+      render(() => <V2Shell chatFeed={<textarea aria-label="Draft" />} />)
+      const draft = screen.getByRole("textbox", { name: "Draft" })
+      const back = screen.getByRole("button", { name: "Back to chats" })
+      for (const element of [draft, back]) {
+        vi.spyOn(element, "getBoundingClientRect").mockReturnValue({
+          x: 0,
+          y: 0,
+          top: 0,
+          left: 0,
+          right: 44,
+          bottom: 44,
+          width: 44,
+          height: 44,
+          toJSON: () => ({}),
+        })
+      }
+      await fireEvent.input(draft, { target: { value: "Keep this draft" } })
+      draft.focus()
+      expect(draft).toHaveFocus()
+      // Mobile Safari can deliver click without moving focus onto the button.
+      await fireEvent.click(back)
+      const drawer = await screen.findByRole("dialog", { name: "App menu" })
+      if (close === "Escape") await fireEvent.keyDown(drawer, { key: "Escape" })
+      else
+        await fireEvent.click(
+          within(drawer).getByRole("button", { name: close })
+        )
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      await waitFor(() => expect(back).toHaveFocus())
+      expect(screen.queryByRole("button", { name: "Open app menu" })).toBeNull()
+      expect(screen.getByRole("textbox", { name: "Draft" })).toBe(draft)
+      expect(draft).toHaveValue("Keep this draft")
+    }
+  )
 
   it("opens account settings on the full surface and closes the app menu", async () => {
     setIsDesktop(false)
@@ -1655,6 +1760,11 @@ describe("V2Shell desktop sidebar", () => {
           name: surface === "chat" ? "Back to chats" : "Open app menu",
         })
       ).toBeInTheDocument()
+      expect(
+        within(header).queryByRole("button", {
+          name: surface === "chat" ? "Open app menu" : "Back to chats",
+        })
+      ).toBeNull()
 
       unmount()
     }

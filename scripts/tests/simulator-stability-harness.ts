@@ -3498,7 +3498,10 @@ const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
 async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
   await openMobileAppMenu(page)
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-  await menu.getByRole("button", { name: "Settings", exact: true }).click()
+  await menu
+    .locator(".v2-mobile-app-menu__footer")
+    .getByRole("button", { name: "Settings", exact: true })
+    .click()
   await menu.waitFor({
     state: "detached",
     timeout: 30_000,

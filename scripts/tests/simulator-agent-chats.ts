@@ -67,7 +67,7 @@ export async function selectChatFilter(
     .waitFor()
 }
 
-/** Every narrow surface, including active chats, has a visible hamburger. */
+/** Chats use their contextual Back; other narrow surfaces keep the hamburger. */
 export async function openMobileAppMenu(page: Page) {
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
   // A closing drawer is briefly visible but no longer interactive. Wait for
@@ -77,12 +77,16 @@ export async function openMobileAppMenu(page: Page) {
       return
     await menu.waitFor({ state: "detached" })
   }
-  const profile = page.getByRole("button", {
-    name: "Open app menu",
-    exact: true,
+  const navigation = page.locator(".v2-header-navigation")
+  const trigger = navigation.getByRole("button", {
+    name: /^(Back to chats|Open app menu)$/,
   })
-  await profile.waitFor({ state: "visible" })
-  await profile.click()
+  await trigger.waitFor({ state: "visible" })
+  assert(
+    (await navigation.getByRole("button").count()) === 1,
+    "Narrow header must expose exactly one navigation control"
+  )
+  await trigger.click()
   await menu.waitFor()
 }
 
@@ -1234,7 +1238,9 @@ export async function runAgentChatCreation(page: Page) {
       }
     })
     try {
-      await openMobileAppMenu(page)
+      // Header Back first opens the owner; this check intentionally inspects
+      // the mixed directory, reached through its own Back to Dittos action.
+      await directory(page)
       const menu = page.getByRole("dialog", { name: "App menu", exact: true })
       const contacts = menu.getByRole("region", {
         name: "Dittos and chats",
@@ -1270,9 +1276,9 @@ export async function runAgentChatCreation(page: Page) {
       await closeMobileAppMenu(page)
       assert(
         await page
-          .getByRole("button", { name: "Open app menu", exact: true })
+          .getByRole("button", { name: "Back to chats", exact: true })
           .evaluate((node) => node === document.activeElement),
-        "Closing pending-draft drawer lost hamburger focus"
+        "Closing pending-draft drawer lost contextual Back focus"
       )
       const closed = await probe.evaluate((state) => state.snapshot())
       assert(
