@@ -1344,6 +1344,20 @@ async function main() {
                       createdAt: "2000-01-01T12:00:00.000Z",
                       updatedAt: "2000-01-01T12:00:00.000Z",
                     },
+                    {
+                      id: "sim-scoped-focus-read-thread",
+                      title: "Historical scope focus result read",
+                      type: "chat",
+                      status: "active",
+                      pinned: false,
+                      agentId: "sim-chat-agent",
+                      threadKind: "normal",
+                      unread: false,
+                      unreadMessages: 0,
+                      metadata: null,
+                      createdAt: "2000-01-01T12:00:00.000Z",
+                      updatedAt: "2000-01-01T12:00:00.000Z",
+                    },
                   ],
                 },
               }
@@ -1401,7 +1415,7 @@ async function main() {
           try {
             await input.fill("Historical scope focus result")
             await page
-              .getByRole("button", { name: /^Historical scope focus result/ })
+              .locator('[data-chat-thread-id="sim-scoped-focus-old-thread"]')
               .waitFor({ state: "visible" })
             const metrics = await page.evaluate(
               (identity) => ({
@@ -1419,6 +1433,36 @@ async function main() {
                 fetchedUnread: !!document.querySelector(
                   ".v2-chat-contact-conversations .v2-chat-conversation-button .v2-chat-contact-row__unread"
                 ),
+                unreadGeometry: (() => {
+                  const dot = document.querySelector<HTMLElement>(
+                    ".v2-chat-contact-conversations .v2-chat-conversation-button .v2-chat-contact-row__unread"
+                  )
+                  const row = dot?.closest("button")
+                  const copy = row?.querySelector("strong")?.parentElement
+                  if (!dot || !row || !copy)
+                    throw new Error("Missing scoped unread row")
+                  const d = dot.getBoundingClientRect()
+                  const c = copy.getBoundingClientRect()
+                  const r = row.getBoundingClientRect()
+                  const readRow = document.querySelector<HTMLElement>(
+                    '.v2-chat-contact-conversations [data-chat-thread-id="sim-scoped-focus-read-thread"]'
+                  )
+                  if (
+                    !readRow ||
+                    readRow.querySelector(".v2-chat-contact-row__unread")
+                  )
+                    throw new Error("Missing unmarked read-row control")
+                  return {
+                    rowsMeasured: 2,
+                    readHeight: readRow.getBoundingClientRect().height,
+                    unreadHeight: r.height,
+                    width: d.width,
+                    height: d.height,
+                    centerOffset: d.top + d.height / 2 - (c.top + c.height / 2),
+                    textGap: d.left - c.right,
+                    rightInset: r.right - d.right,
+                  }
+                })(),
               }),
               identity
             )
@@ -1434,6 +1478,21 @@ async function main() {
                 `scoped query detached sidebar focus: ${JSON.stringify(metrics)}`
               )
             }
+            if (
+              metrics.unreadGeometry.readHeight <= 0 ||
+              Math.abs(
+                metrics.unreadGeometry.readHeight -
+                  metrics.unreadGeometry.unreadHeight
+              ) > 1 ||
+              metrics.unreadGeometry.width !== 8 ||
+              metrics.unreadGeometry.height !== 8 ||
+              Math.abs(metrics.unreadGeometry.centerOffset) > 1 ||
+              metrics.unreadGeometry.textGap < 0 ||
+              metrics.unreadGeometry.rightInset < 0
+            )
+              throw new Error(
+                `Scoped unread marker wraps or overlaps: ${JSON.stringify(metrics.unreadGeometry)}`
+              )
             return metrics
           } finally {
             await identity.evaluate((probe) => probe.observer.disconnect())
