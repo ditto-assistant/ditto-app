@@ -1625,7 +1625,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "how do friends see my memories",
     ],
     howTo: [
-      "Your Main Space is private to you by default",
+      "Your Main Memory is private to you by default",
       "Create additional Spaces for different contexts or to share",
       "Grant a friend or app access to a specific Space — they don't see your others",
       "You can change or revoke that access at any time",

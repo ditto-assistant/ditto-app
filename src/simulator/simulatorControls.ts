@@ -20,6 +20,7 @@ import {
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
+import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import { requestV2FilePreview } from "@/lib/v2FilePreview"
@@ -409,14 +410,17 @@ export function installSimulatorControls(
 
   window.__dittoSimulator = {
     openThread: (threadId) => {
+      clearPendingAgentThread()
       requestMainAgent()
       threads.setActiveThreadId(threadId === "main" ? null : threadId)
     },
     openMainThread: () => {
+      clearPendingAgentThread()
       requestMainAgent()
       threads.setActiveThreadId(null)
     },
     openNewChat: () => {
+      clearPendingAgentThread()
       requestNewChat()
       threads.setActiveThreadId(null, { invalidateConversations: false })
     },

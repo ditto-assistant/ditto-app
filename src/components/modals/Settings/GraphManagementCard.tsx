@@ -155,7 +155,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
           <span class="font-mono">{props.appID}</span>
           <T>
             , including all of its memories and content plus its CI/agent keys.
-            This can't be undone. Your other Spaces (including your Main Space)
+            This can't be undone. Your other Spaces (including your Main Memory)
             are unaffected.
           </T>
         </span>

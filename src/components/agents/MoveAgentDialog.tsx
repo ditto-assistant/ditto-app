@@ -70,7 +70,7 @@ export const MoveAgentDialog: Component<{
   const groupLabel = (group: GraphSwitcherGroup): string => {
     switch (group.kind) {
       case "main":
-        return t(msg("Main Space"))
+        return t(msg("Main Memory"))
       case "personal":
         return t(msg("Your Spaces"))
       case "shared":
@@ -82,7 +82,7 @@ export const MoveAgentDialog: Component<{
     }
   }
   const graphLabel = (g: AccessibleKnowledgeGraph): string =>
-    g.isMain ? t(msg("Main Space")) : g.name?.trim() || g.alias
+    g.isMain ? t(msg("Main Memory")) : g.name?.trim() || g.alias
   const graphSubtitle = (g: AccessibleKnowledgeGraph): string => {
     if (g.isMain)
       return t(msg("Your personal Space for agents, chats, and memories"))

@@ -61,7 +61,7 @@ describe("useActiveGraphState", () => {
       alias: "main",
       kgID: "",
       status: "main",
-      label: "Main Space",
+      label: "Main Memory",
       canWrite: true,
       ready: true,
     })
@@ -80,6 +80,33 @@ describe("useActiveGraphState", () => {
       ready: false,
     })
   })
+
+  it.each([false, true])(
+    "preserves a custom Main Space name (company main=%s)",
+    (isCompanyMain) => {
+      mocks.alias = "custom-space"
+      mocks.query.data = {
+        knowledgeGraphs: [
+          {
+            alias: "custom-space",
+            kgID: "app_custom_owner",
+            isMain: false,
+            isCompanyMain,
+            name: "Main Space",
+            canWrite: true,
+          },
+        ],
+      }
+      const { result } = renderHook(useActiveGraphState)
+
+      expect(result()).toMatchObject({
+        alias: "custom-space",
+        kgID: "app_custom_owner",
+        status: "resolved",
+        label: "Main Space",
+      })
+    }
+  )
 
   it("exposes no readable KG while a non-main alias is loading", () => {
     mocks.alias = "team-space"

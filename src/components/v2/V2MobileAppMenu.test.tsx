@@ -115,7 +115,7 @@ function TrappedMenu() {
 
 async function openSpaces() {
   const trigger = screen.getByRole("button", {
-    name: "Space: Main Space. Activate to switch Spaces.",
+    name: "Space: Main Memory. Activate to switch Spaces.",
   })
   await fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
   await fireEvent.pointerUp(trigger, { button: 0, pointerType: "mouse" })

@@ -24,6 +24,9 @@ export default function V2HomeSurface() {
         when={!pendingAgentThread()}
         fallback={
           <section class="v2-thread-zero" aria-label="New chat">
+            <span class="v2-thread-zero-avatar" aria-hidden="true">
+              <V2Glyph />
+            </span>
             <h2>New chat in {pendingAgentThread()?.agentName}</h2>
             <p>Your first message starts a separate chat with this agent.</p>
           </section>

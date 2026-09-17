@@ -227,8 +227,8 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   const applyView = (view: ParsedView): void => {
     switch (view.surface) {
       case "new-chat":
-        // The root URL is the agent directory, not an implicit Main draft.
-        // Only an explicit New chat action chooses a pending agent.
+        // Navigating home returns to the directory. ViewUrlSync handles the
+        // one-time ordinary app launch separately through openNewChat().
         openChatDirectory()
         break
       case "chat":

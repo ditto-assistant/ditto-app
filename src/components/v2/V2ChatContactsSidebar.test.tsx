@@ -72,6 +72,8 @@ const mocks = vi.hoisted(() => ({
   agents: undefined as ChatAgent[] | undefined,
   agentRows: undefined as (() => ChatAgent[]) | undefined,
   organize: "by-agent" as "by-agent" | "one-list",
+  organizeValue: undefined as (() => "by-agent" | "one-list") | undefined,
+  setOrganize: vi.fn(),
   sort: "updated" as "priority" | "updated" | "manual",
   manualOrders: {} as Record<string, string[]>,
   moveInManualOrder: vi.fn(),
@@ -172,10 +174,10 @@ vi.mock("@/hooks/useChatAgentDirectory", () => ({
 
 vi.mock("@/hooks/useV2ChatsSidebarPrefs", () => ({
   useV2ChatsSidebarPrefs: () => ({
-    organize: () => mocks.organize,
+    organize: () => mocks.organizeValue?.() ?? mocks.organize,
     sort: () => mocks.sort,
     deviceOnly: () => false,
-    setOrganize: vi.fn(),
+    setOrganize: mocks.setOrganize,
     setSort: vi.fn(),
     setDeviceOnly: vi.fn(),
     manualOrder: (list: string) => mocks.manualOrders[list] ?? [],
@@ -344,6 +346,8 @@ describe("V2ChatContactsSidebar", () => {
     mocks.agents = undefined
     mocks.agentRows = undefined
     mocks.organize = "by-agent"
+    mocks.organizeValue = undefined
+    mocks.setOrganize.mockReset()
     mocks.sort = "updated"
     mocks.manualOrders = {}
     mocks.moveInManualOrder.mockReset()
@@ -359,6 +363,43 @@ describe("V2ChatContactsSidebar", () => {
   })
 
   afterEach(clearPendingAgentThread)
+
+  it("switches the compact filter through existing preferences without replacing search", async () => {
+    const [organize, setOrganize] = createSignal<"by-agent" | "one-list">(
+      "by-agent"
+    )
+    mocks.organizeValue = organize
+    mocks.setOrganize.mockImplementation(setOrganize)
+    const { container } = render(() => <V2ChatContactsSidebar />)
+    const search = screen.getByRole("searchbox", { name: "Search agents" })
+    const filter = screen.getByRole("button", { name: "Filter chats: Agents" })
+    const newAgent = screen.getByRole("button", { name: "New agent" })
+    const toolbar = container.querySelector(".v2-chat-contacts__toolbar")!
+    expect(toolbar).toContainElement(search)
+    expect(toolbar).toContainElement(filter)
+    expect(toolbar).toContainElement(newAgent)
+    expect(newAgent).toHaveAttribute("title", "New agent")
+    expect(newAgent.querySelector(".sr-only")).toHaveTextContent("New agent")
+    expect(screen.queryByRole("button", { name: "Agents" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Recents" })).toBeNull()
+    await fireEvent.input(search, { target: { value: "older" } })
+    await fireEvent.pointerDown(filter, { pointerType: "mouse", button: 0 })
+    await fireEvent.pointerUp(filter, { pointerType: "mouse", button: 0 })
+    await fireEvent.click(filter)
+    const recents = await screen.findByRole("menuitemradio", {
+      name: "Recents",
+    })
+    await fireEvent.pointerDown(recents, { pointerType: "mouse", button: 0 })
+    await fireEvent.pointerUp(recents, { pointerType: "mouse", button: 0 })
+    await fireEvent.click(recents)
+    expect(mocks.setOrganize).toHaveBeenCalledWith("one-list")
+    expect(screen.getByRole("searchbox", { name: "Search chats" })).toBe(search)
+    expect(search).toHaveValue("older")
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+    expect(screen.getByRole("button", { name: "Filter chats: Recents" })).toBe(
+      filter
+    )
+  })
 
   it("keeps manual reordering within the visible agent section", async () => {
     mocks.agents = [settingsAgent()]

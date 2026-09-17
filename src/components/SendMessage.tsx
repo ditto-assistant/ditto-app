@@ -282,6 +282,12 @@ import type { ReasoningEffort } from "@/api/userPreferences"
 declare global {
   interface Window {
     __dittoDesktopInitialComposerAutofocusDone?: boolean
+    __dittoInitialComposerFocusRequest?: {
+      surface: ReturnType<typeof mainSurface>
+      threadId: string | null
+      kgID: string | undefined
+      expiresAt: number | null
+    }
     __dittoComposerFocusLeaseUntil?: number
   }
 }
@@ -1361,6 +1367,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const pendingFocusTimeouts = new Set<number>()
+  let initialFocusFrame: number | null = null
   let pendingMentionFocusFrame: number | null = null
   const [isTextareaFocused, setIsTextareaFocused] = createSignal(false)
 
@@ -5471,6 +5478,8 @@ export default function SendMessage(props: SendMessageProps) {
     textarea: HTMLTextAreaElement | undefined
   ): textarea is HTMLTextAreaElement => {
     if (!textarea || !textarea.isConnected || textarea.disabled) return false
+    if (textarea.closest("[inert], [hidden], [aria-hidden='true']"))
+      return false
     if (document.visibilityState === "hidden") return false
     if (hasActiveModalRoot()) return false
     return true
@@ -5602,19 +5611,81 @@ export default function SendMessage(props: SendMessageProps) {
     )
   )
 
-  const scheduleInitialDesktopTextareaFocus = () => {
-    if (!shouldAutoFocusTextarea() || shouldUseMobileAutofocus()) return
+  const scheduleInitialTextareaFocus = () => {
     if (window.__dittoDesktopInitialComposerAutofocusDone) return
-
-    window.__dittoDesktopInitialComposerAutofocusDone = true
-    scheduleTextareaFocusBurst()
+    // Keep the request across a startup remount, but never grant a fresh one
+    // on later navigation. Pending-agent assignment is bootstrap state, not a
+    // scope change; it can legitimately land after this composer mounts.
+    const request = (window.__dittoInitialComposerFocusRequest ??= {
+      surface: mainSurface(),
+      threadId: activeThreadId(),
+      kgID: activeGraph().kgID,
+      expiresAt: null,
+    })
+    const attempt = () => {
+      initialFocusFrame = null
+      if (window.__dittoDesktopInitialComposerAutofocusDone) return
+      if (
+        mainSurface() !== request.surface ||
+        activeThreadId() !== request.threadId ||
+        (request.kgID !== undefined && activeGraph().kgID !== request.kgID)
+      ) {
+        window.__dittoDesktopInitialComposerAutofocusDone = true
+        return
+      }
+      if (!isAuthLoading()) {
+        request.expiresAt ??= Date.now() + 1500
+        if (Date.now() >= request.expiresAt) {
+          window.__dittoDesktopInitialComposerAutofocusDone = true
+          return
+        }
+        const textarea = textAreaRef
+        const launchDraft =
+          mainSurface() === "new-chat" && !!pendingAgentThread()
+        if (
+          (shouldAutoFocusTextarea() || launchDraft) &&
+          !isUploading() &&
+          !showSalesPitch() &&
+          canFocusTextareaNode(textarea)
+        ) {
+          const active = document.activeElement
+          window.__dittoDesktopInitialComposerAutofocusDone = true
+          if (active !== textarea && !isInteractiveElement(active)) {
+            // DOM selection is useful on mobile too. iOS may still withhold
+            // its software keyboard without a tap; do not retry focus to
+            // force it open or claim that programmatic focus opens it.
+            textarea.focus({ preventScroll: true })
+            if (!isIOS) requestAnimationFrame(scrollTextareaIntoView)
+          }
+          return
+        }
+      }
+      initialFocusFrame = requestAnimationFrame(attempt)
+    }
+    initialFocusFrame = requestAnimationFrame(attempt)
   }
 
-  // Desktop gets one page-load autofocus so a fresh New Chat is ready for
-  // typing, but not recurring lifecycle refocus. Settings -> New Chat can
-  // remount the composer after the first stable-looking frame, so repeated
-  // desktop return focus produces a visible focus -> blur flicker.
-  // Installed mobile PWAs still use return focus to restore the soft keyboard.
+  // Initial selection is distinct from the recurring mobile keyboard policy.
+  // A pointer/key action wins even if its drawer/filter is gone by next frame.
+  onMount(() => {
+    scheduleInitialTextareaFocus()
+    const cancelInitialFocus = () => {
+      window.__dittoDesktopInitialComposerAutofocusDone = true
+      if (initialFocusFrame !== null) cancelAnimationFrame(initialFocusFrame)
+      initialFocusFrame = null
+    }
+    document.addEventListener("pointerdown", cancelInitialFocus, true)
+    document.addEventListener("keydown", cancelInitialFocus, true)
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", cancelInitialFocus, true)
+      document.removeEventListener("keydown", cancelInitialFocus, true)
+      if (initialFocusFrame !== null) cancelAnimationFrame(initialFocusFrame)
+      initialFocusFrame = null
+    })
+  })
+
+  // Explicit return-focus requests and installed Android lifecycle restoration
+  // keep their existing policy, independently of the once-only launch request.
   onMount(() => {
     if (!shouldAutoFocusTextarea() || !textAreaRef) return
 
@@ -5643,8 +5714,6 @@ export default function SendMessage(props: SendMessageProps) {
       clearComposerFocusLease()
     }
 
-    scheduleInitialDesktopTextareaFocus()
-    scheduleMobileTextareaFocusAfterSurfaceReturn()
     if (hasComposerFocusLease()) {
       scheduleTextareaFocusBurst()
     }

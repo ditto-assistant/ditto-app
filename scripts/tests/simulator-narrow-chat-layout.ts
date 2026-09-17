@@ -11,7 +11,9 @@ import { version } from "../../package.json"
 import {
   closeMobileAppMenu,
   navigateMobilePrimary,
+  openAgentChatDirectory,
   openMobileAppMenu,
+  selectChatFilter,
 } from "./simulator-agent-chats"
 
 const themedCases = [
@@ -122,7 +124,35 @@ async function directoryLayout(directory: Locator) {
         subtitle: copy.querySelector("small")?.textContent ?? "",
       }
     })
+    const toolbar = element.querySelector<HTMLElement>(
+      ".v2-chat-contacts__toolbar"
+    )!
+    const search = toolbar.querySelector<HTMLElement>(
+      ".v2-chat-contacts__search"
+    )!
+    const filter = toolbar.querySelector<HTMLElement>(
+      '[aria-label^="Filter chats:"]'
+    )!
+    const create = toolbar.querySelector<HTMLElement>(
+      ".v2-chat-contacts__new-agent"
+    )!
+    const rect = (node: HTMLElement) => {
+      const box = node.getBoundingClientRect()
+      return {
+        x: box.x,
+        y: box.y,
+        right: box.right,
+        width: box.width,
+        height: box.height,
+      }
+    }
     return {
+      toolbar: {
+        ...rect(toolbar),
+        search: rect(search),
+        filter: rect(filter),
+        create: rect(create),
+      },
       sections: Array.from(
         element.querySelectorAll("section[data-chat-directory-section]")
       ).map((section) => ({
@@ -194,6 +224,21 @@ function layoutIssues(
     layout.newAgents === 1,
     `expected one New agent, got ${layout.newAgents}`
   )
+  const { toolbar } = layout
+  check(
+    toolbar.height <= 48 &&
+      [toolbar.search, toolbar.filter, toolbar.create].every(
+        (control) =>
+          Math.abs(control.y - toolbar.y) <= 2 && control.height >= 44
+      ) &&
+      toolbar.search.width > 0 &&
+      toolbar.search.right <= toolbar.filter.x &&
+      toolbar.filter.right <= toolbar.create.x &&
+      toolbar.create.right <= toolbar.right + 1 &&
+      toolbar.filter.width === 44 &&
+      toolbar.create.width === 44,
+    `search/filter/new-agent must occupy one row with 44px actions: ${JSON.stringify(toolbar)}`
+  )
   check(
     layout.scrollWidth <= layout.width + 1,
     "directory overflows horizontally"
@@ -210,6 +255,7 @@ export async function runNarrowChatLayout(
   testCase: NarrowChatCase,
   artifactDirectory?: string
 ) {
+  await openAgentChatDirectory(page)
   const home = page
     .locator(".v2-shell-stage")
     .getByRole("region", { name: "Agents and chats", exact: true })
@@ -623,6 +669,89 @@ export async function runNarrowChatLayout(
     }
   })
   try {
+    // After the default-lane assertions above, explicitly select Recents in
+    // the drawer and verify the same preference reaches the retained main UI.
+    await openMobileAppMenu(page)
+    const drawer = menu.getByRole("region", {
+      name: "Agents and chats",
+      exact: true,
+    })
+    const filterTrigger = drawer.getByRole("button", {
+      name: "Filter chats: Agents",
+      exact: true,
+    })
+    const filterMenu = page.getByRole("menu", {
+      name: "Filter chats",
+      exact: true,
+    })
+    await filterTrigger.focus()
+    await filterTrigger.press("ArrowDown")
+    await filterMenu.waitFor()
+    const agents = filterMenu.getByRole("menuitemradio", {
+      name: "Agents",
+      exact: true,
+    })
+    await waitForControlFocus(page, agents, "Filter keyboard open")
+    assert(
+      (await agents.getAttribute("aria-checked")) === "true",
+      "Default Agents radio is not selected"
+    )
+    const overlay = await filterMenu.evaluate((node) => ({
+      shared: !!node.closest('[data-modal-interactive-overlay-root="true"]'),
+      inert: !!node.closest("[inert]"),
+      hidden: !!node.closest('[aria-hidden="true"]'),
+    }))
+    assert(
+      overlay.shared && !overlay.inert && !overlay.hidden,
+      `Filter portal is unavailable above drawer: ${JSON.stringify(overlay)}`
+    )
+    await page.keyboard.press("Escape")
+    await filterMenu.waitFor({ state: "detached" })
+    assert(await menu.isVisible(), "Filter Escape also dismissed the drawer")
+    await waitForControlFocus(page, filterTrigger, "Filter Escape")
+    await filterTrigger.click()
+    await filterMenu.waitFor()
+    const directorySearch = drawer.getByRole("searchbox", {
+      name: "Search agents",
+      exact: true,
+    })
+    await directorySearch.click()
+    await filterMenu.waitFor({ state: "detached" })
+    assert(await menu.isVisible(), "Outside filter dismissal closed the drawer")
+    await waitForControlFocus(page, directorySearch, "Filter outside dismissal")
+    await filterTrigger.focus()
+    await filterTrigger.press("ArrowDown")
+    await waitForControlFocus(page, agents, "Filter reopen")
+    await page.keyboard.press("ArrowDown")
+    const recents = filterMenu.getByRole("menuitemradio", {
+      name: "Recents",
+      exact: true,
+    })
+    await waitForControlFocus(page, recents, "Filter keyboard next")
+    await page.keyboard.press("Enter")
+    await filterMenu.waitFor({ state: "detached" })
+    assert(await menu.isVisible(), "Filter selection dismissed the drawer")
+    const recentTrigger = drawer.getByRole("button", {
+      name: "Filter chats: Recents",
+      exact: true,
+    })
+    await waitForControlFocus(page, recentTrigger, "Filter selection")
+    assert(
+      (await recentTrigger.locator(".v2-chat-contacts__filter-dot").count()) ===
+        1,
+      "Explicit Recents has no visible indicator"
+    )
+    await page.keyboard.press("Escape")
+    await menu.waitFor({ state: "detached" })
+    await home
+      .getByRole("button", { name: "Filter chats: Recents", exact: true })
+      .waitFor()
+    await selectChatFilter(page, home, "Agents")
+    assert(
+      (await home.locator(".v2-chat-contacts__filter-dot").count()) === 0,
+      "Default Agents retains the nondefault indicator"
+    )
+
     // Choose an owned chat through the drawer itself, then exercise each
     // primary destination through its real navigation (not simulator controls).
     await openMobileAppMenu(page)
@@ -630,6 +759,9 @@ export async function runNarrowChatLayout(
       name: "Agents and chats",
       exact: true,
     })
+    await contacts
+      .getByRole("button", { name: "Filter chats: Agents", exact: true })
+      .waitFor()
     await contacts
       .getByRole("button", { name: "Open Research agent details", exact: true })
       .click()
@@ -662,7 +794,7 @@ export async function runNarrowChatLayout(
         .getByRole("button", { name: "Open app menu", exact: true })
         .waitFor()
     }
-    for (const label of ["Writing", "Main Space"]) {
+    for (const label of ["Writing", "Main Memory"]) {
       await openMobileAppMenu(page)
       const spaces = menu.getByRole("region", { name: "Spaces", exact: true })
       await spaces
@@ -898,6 +1030,8 @@ export async function runNarrowChatLayout(
     chrome: chromeMetrics,
     closed,
     spacePortalKeyboard: true,
+    compactFilterKeyboardOutsideDismissalAndNestedEscape: true,
+    filterSharedAcrossDrawerAndMain: true,
     accountAndSettingsNavigation: true,
     searchNavigatedModels: true,
     globalCreateDismissedDrawer: true,

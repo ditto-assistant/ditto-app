@@ -76,7 +76,7 @@ function graphLabel(
   g: AccessibleKnowledgeGraph,
   t: ReturnType<typeof useT>
 ): string {
-  if (g.isMain) return t(msg("Main Space"))
+  if (g.isMain) return t(msg("Main Memory"))
   return g.name || g.alias
 }
 
@@ -261,7 +261,7 @@ export default function GraphSwitcher(props: {
     const g = activeGraph()
     if (g) return graphLabel(g, t)
     const alias = activeGraphAlias()
-    if (!alias || alias === "main") return t(msg("Main Space"))
+    if (!alias || alias === "main") return t(msg("Main Memory"))
     return accessible.isLoading || accessible.isPending
       ? t(msg("Loading Space…"))
       : t(msg("Unavailable Space"))

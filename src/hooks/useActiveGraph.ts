@@ -126,7 +126,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
         alias: "main",
         kgID: "",
         status: "main",
-        label: "Main Space",
+        label: "Main Memory",
         canWrite: true,
         ready: true,
       }

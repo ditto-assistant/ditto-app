@@ -39,6 +39,7 @@ import {
   clearPendingAgentThread,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
+import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 
 const agentThreads = vi.hoisted(() => ({ create: vi.fn() }))
 vi.mock("@/api/chatAgents", () => ({
@@ -1448,6 +1449,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "false")
   delete window.__dittoDesktopInitialComposerAutofocusDone
+  delete window.__dittoInitialComposerFocusRequest
   delete window.__dittoComposerFocusLeaseUntil
   localStorage.removeItem("ditto-memory-recall")
   localStorage.removeItem("ditto-memory-chat-apps")
@@ -2580,6 +2582,133 @@ describe("SendMessage", () => {
         expect(focusSpy).not.toHaveBeenCalled()
       } finally {
         focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it("focuses the launch draft when bootstrap chooses Main after the composer mounts", () => {
+      vi.useFakeTimers()
+      try {
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const focusSpy = vi.spyOn(textarea, "focus")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        vi.advanceTimersByTime(1000)
+        expect(document.activeElement).toBe(textarea)
+        expect(focusSpy).toHaveBeenCalledOnce()
+        focusSpy.mockRestore()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("waits for launch auth and a temporarily detached composer to settle", () => {
+      vi.useFakeTimers()
+      try {
+        mockIsAuthLoading[1](true)
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const parent = textarea.parentElement!
+        const focusSpy = vi.spyOn(textarea, "focus")
+        textarea.remove()
+        vi.advanceTimersByTime(100)
+        expect(focusSpy).not.toHaveBeenCalled()
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        parent.appendChild(textarea)
+        mockIsAuthLoading[1](false)
+        vi.advanceTimersByTime(1000)
+        expect(document.activeElement).toBe(textarea)
+        expect(focusSpy).toHaveBeenCalledOnce()
+        focusSpy.mockRestore()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("keeps the unconsumed launch focus request across an initial remount", () => {
+      vi.useFakeTimers()
+      try {
+        const first = renderSendMessage()
+        first.unmount()
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const focusSpy = vi.spyOn(textarea, "focus")
+        vi.advanceTimersByTime(1000)
+        expect(document.activeElement === textarea).toBe(true)
+        expect(focusSpy).toHaveBeenCalledOnce()
+        focusSpy.mockRestore()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it.each(["ios", "android"])(
+      "selects the fresh launch draft once in an ordinary %s mobile browser",
+      (platform) => {
+        vi.useFakeTimers()
+        const previousSurface = mainSurface()
+        try {
+          Object.assign(mockPlatformInfo, {
+            isMobile: true,
+            isTablet: false,
+            isPWA: false,
+            isIOS: platform === "ios",
+            isAndroid: platform === "android",
+          })
+          setMainSurface("new-chat")
+          renderSendMessage()
+          const textarea = screen.getByTestId("chat-composer-textarea")
+          const focusSpy = vi.spyOn(textarea, "focus")
+          startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+          vi.advanceTimersByTime(1000)
+          expect(document.activeElement === textarea).toBe(true)
+          expect(focusSpy).toHaveBeenCalledOnce()
+          expect(textarea).not.toHaveAttribute("autofocus")
+          textarea.blur()
+          window.dispatchEvent(new Event("focus"))
+          window.dispatchEvent(new Event("pageshow"))
+          document.dispatchEvent(new Event("visibilitychange"))
+          vi.advanceTimersByTime(1000)
+          expect(focusSpy).toHaveBeenCalledOnce()
+          focusSpy.mockRestore()
+        } finally {
+          setMainSurface(previousSurface)
+          vi.useRealTimers()
+        }
+      }
+    )
+
+    it("cancels launch focus when a drawer/filter pointer action happens first", () => {
+      vi.useFakeTimers()
+      const button = document.createElement("button")
+      document.body.appendChild(button)
+      try {
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const focusSpy = vi.spyOn(textarea, "focus")
+        fireEvent.pointerDown(button)
+        button.remove()
+        vi.advanceTimersByTime(1000)
+        expect(focusSpy).not.toHaveBeenCalled()
+        focusSpy.mockRestore()
+      } finally {
+        button.remove()
+        vi.useRealTimers()
+      }
+    })
+
+    it("cancels launch focus after thread navigation", () => {
+      vi.useFakeTimers()
+      try {
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const focusSpy = vi.spyOn(textarea, "focus")
+        mockActiveThreadId[1]("elsewhere")
+        vi.advanceTimersByTime(1000)
+        expect(focusSpy).not.toHaveBeenCalled()
+        focusSpy.mockRestore()
+      } finally {
         vi.useRealTimers()
       }
     })
@@ -8321,6 +8450,27 @@ describe("Temporary Chats composer text lifecycle", () => {
 })
 
 describe("local card submission", () => {
+  it("keeps a saved launch draft local until the first send creates its Main child", async () => {
+    startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+    mockMessage[1]("saved Main draft")
+    renderSendMessage()
+    expect(screen.getByTestId("chat-composer-textarea")).toHaveValue(
+      "saved Main draft"
+    )
+    expect(agentThreads.create).not.toHaveBeenCalled()
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() =>
+      expect(agentThreads.create).toHaveBeenCalledExactlyOnceWith(
+        "main",
+        {},
+        ""
+      )
+    )
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+  })
+
   it("creates a chat under the deliberately selected agent before sending", async () => {
     startNewAgentThread({ agentId: "research", agentName: "Research" })
     renderSendMessage()

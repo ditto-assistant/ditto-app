@@ -43,34 +43,86 @@
 .v2-chat-contacts__toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 4px;
   min-width: 0;
 }
 
-.v2-chat-contacts__views {
-  display: flex;
-  gap: 2px;
-}
-
-.v2-chat-contacts__toolbar button {
+.v2-chat-contacts__toolbar > .v2-chat-contacts__search {
+  flex: 1 1 0%;
+  min-width: 0;
   min-height: 44px;
-  padding: 0 6px;
-  border-radius: 8px;
-  font-size: 12px;
-  white-space: nowrap;
+  grid-template-columns: 16px minmax(0, 1fr);
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--v2-line);
 }
 
-.v2-chat-contacts__toolbar button:focus-visible {
+.v2-chat-contacts__toolbar > .v2-chat-contacts__search:has(button) {
+  grid-template-columns: 16px minmax(0, 1fr) 44px;
+  padding-right: 0;
+}
+
+.v2-chat-contacts__toolbar .v2-chat-contacts__search button {
+  width: 44px;
+  height: 44px;
+}
+
+.v2-chat-contacts__icon-button {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  color: var(--v2-muted);
+  background: transparent;
+}
+
+.v2-chat-contacts__icon-button:hover,
+.v2-chat-contacts__icon-button:active,
+.v2-chat-contacts__icon-button[data-expanded] {
+  color: var(--v2-ink);
+  background: var(--v2-control-hover);
+}
+
+.v2-chat-contacts__toolbar button:focus-visible,
+.v2-chat-contacts__toolbar > .v2-chat-contacts__search:focus-within {
   outline: none;
   box-shadow: var(--v2-focus-ring);
 }
 
-.v2-chat-contacts__new-agent {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
+.v2-chat-contacts__filter-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--v2-ink);
+}
+
+.v2-chat-contacts__filter-menu {
+  width: 240px;
+  max-width: calc(100vw - 24px);
+}
+
+.v2-chat-contacts__filter-menu .v2-chat-contacts__filter-option {
+  min-height: 52px;
+  color: var(--v2-ink);
+}
+
+.v2-chat-contacts__filter-option[data-checked],
+.v2-chat-contacts__filter-option[data-highlighted] {
+  background: var(--v2-control-hover);
+}
+
+.v2-chat-contacts__filter-option small {
+  display: block;
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-weight: 400;
 }
 
 .v2-chat-contacts__section {

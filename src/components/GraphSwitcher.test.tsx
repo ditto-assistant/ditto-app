@@ -138,7 +138,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
   it("mounts as a modal dialog, closes on Escape, and restores trigger focus", async () => {
     render(() => <GraphSwitcher />)
     const trigger = screen.getByRole("button", {
-      name: /Space: Main Space/i,
+      name: /Space: Main Memory/i,
     })
     trigger.focus()
     fireEvent.click(trigger)
@@ -154,7 +154,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
   it("offers a discoverable Close button and restores trigger focus", async () => {
     render(() => <GraphSwitcher />)
     const trigger = screen.getByRole("button", {
-      name: /Space: Main Space/i,
+      name: /Space: Main Memory/i,
     })
     fireEvent.click(trigger)
     const close = screen.getByRole("button", {
@@ -169,7 +169,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
 
   it("renders nested company Spaces with parent-first indentation and context", () => {
     render(() => <GraphSwitcher />)
-    fireEvent.click(screen.getByRole("button", { name: /Space: Main Space/i }))
+    fireEvent.click(screen.getByRole("button", { name: /Space: Main Memory/i }))
 
     const companyHeading = screen.getByText("Omni Aura")
     const ditto = screen.getByRole("button", { name: "ditto" })
@@ -188,6 +188,53 @@ describe("GraphSwitcher backdrop dismissal", () => {
     expect(within(subnet).getByText("Inside ditto")).toBeVisible()
   })
 
+  it.each([false, true])(
+    "keeps a custom Main Space name distinct from Main Memory (company main=%s)",
+    (isCompanyMain) => {
+      const main = {
+        alias: "main",
+        kgID: "",
+        isMain: true,
+        appID: "",
+        canRead: true,
+        canWrite: true,
+        name: "",
+        owned: true,
+      }
+      accessibleQueryOverride = () => ({
+        isLoading: false,
+        isPending: false,
+        data: {
+          knowledgeGraphs: [
+            main,
+            {
+              ...main,
+              alias: "custom-space",
+              kgID: "app_custom_owner",
+              appID: "custom-space",
+              isMain: false,
+              isCompanyMain,
+              mode: isCompanyMain ? "company" : "personal",
+              companyID: isCompanyMain ? "company-1" : undefined,
+              companyName: isCompanyMain ? "Acme" : undefined,
+              name: "Main Space",
+            },
+          ],
+        },
+      })
+      render(() => <GraphSwitcher />)
+      fireEvent.click(
+        screen.getByRole("button", { name: /Space: Main Memory/i })
+      )
+
+      const dialog = within(
+        screen.getByRole("dialog", { name: "Switch Space" })
+      )
+      expect(dialog.getByRole("button", { name: /^Main Memory/ })).toBeVisible()
+      expect(dialog.getByRole("button", { name: "Main Space" })).toBeVisible()
+    }
+  )
+
   it("closes a transient parent modal before opening and restores safe focus", async () => {
     // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
     let parent: HTMLDivElement | undefined
@@ -205,7 +252,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
     ))
 
     const trigger = screen.getByRole("button", {
-      name: /Space: Main Space/i,
+      name: /Space: Main Memory/i,
     })
     fireEvent.click(trigger)
 
@@ -228,7 +275,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
         <GraphSwitcher />
       </>
     ))
-    fireEvent.click(screen.getByRole("button", { name: /Space: Main Space/i }))
+    fireEvent.click(screen.getByRole("button", { name: /Space: Main Memory/i }))
     const backdrop = screen.getByTestId("graph-switcher-backdrop")
     fireEvent.pointerDown(backdrop)
 
@@ -283,7 +330,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
     authUserAccessor = authUser
 
     render(() => <GraphSwitcher />)
-    fireEvent.click(screen.getByRole("button", { name: /Space: Main Space/i }))
+    fireEvent.click(screen.getByRole("button", { name: /Space: Main Memory/i }))
 
     const dialog = screen.getByRole("dialog", { name: "Switch Space" })
     await waitFor(() =>
@@ -338,7 +385,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
     // A signed-in identity change must fail closed before the next list arrives.
     setAuthUser({ uid: "user-b" })
     await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Main Space" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Main Memory" })).toBeNull()
     )
   })
 })

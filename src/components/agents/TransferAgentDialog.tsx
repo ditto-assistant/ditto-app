@@ -165,7 +165,7 @@ export const TransferAgentDialog: Component<{
             <T>
               The recipient approves the transfer in their Ditto account;
               nothing changes until they do. On approval the agent, its threads,
-              memories, sessions and connections move into their Main Space and
+              memories, sessions and connections move into their Main Memory and
               you lose access to it.
             </T>
           </DialogDescription>

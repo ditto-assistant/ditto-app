@@ -1588,7 +1588,7 @@ export default function KnowledgeGraphsTabContent() {
         title={<T>Active Space</T>}
         description={
           <T>
-            Manage the address and sharing for your Main Space or another Space
+            Manage the address and sharing for your Main Memory or another Space
             you manage.
           </T>
         }
@@ -1626,7 +1626,7 @@ export default function KnowledgeGraphsTabContent() {
         fallback={
           <p class="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
             <T>
-              You don't manage this Space. Switch to your Main Space or a Space
+              You don't manage this Space. Switch to your Main Memory or a Space
               you manage to change its settings.
             </T>
           </p>

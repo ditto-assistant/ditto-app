@@ -5,7 +5,7 @@
  * AGENT_CHAT_SCENARIOS=hierarchy,pagination,short-page,creation,reset,deep-link,error,lifecycle,new-user-creation,settings,space-main,inline-expansion
  * AGENT_CHAT_VIEWPORTS=desktop,mobile,narrow-mobile
  */
-import { chromium, type Page } from "playwright"
+import { chromium, type Locator, type Page } from "playwright"
 import { version } from "../../package.json"
 import { handleMockChatSidebar } from "../../src/simulator/mockChatSidebar"
 import { SIMULATOR_USER_ID } from "../../src/simulator/simulatorConfig"
@@ -37,6 +37,7 @@ async function waitForRows(page: Page, count: number) {
 }
 
 async function directory(page: Page) {
+  await page.locator("#main-content").waitFor()
   // Selecting a chat replaces the mobile directory with its transcript. Return
   // through the same Chats navigation users use; never select a hidden row.
   if (!(await root(page).isVisible())) {
@@ -53,8 +54,27 @@ async function directory(page: Page) {
   const back = root(page).getByRole("button", { name: "Back to chat contacts" })
   if (await back.isVisible()) await back.click()
   await root(page)
-    .getByRole("button", { name: "Agents", exact: true })
+    .getByRole("button", { name: /^Filter chats: (Agents|Recents)$/ })
     .waitFor({ state: "visible" })
+}
+
+export { directory as openAgentChatDirectory }
+
+/** Exercise the visible compact filter, including its portaled radio choices. */
+export async function selectChatFilter(
+  page: Page,
+  contacts: Locator,
+  value: "Agents" | "Recents"
+) {
+  await contacts
+    .getByRole("button", { name: /^Filter chats: (Agents|Recents)$/ })
+    .click()
+  const menu = page.getByRole("menu", { name: "Filter chats", exact: true })
+  await menu.getByRole("menuitemradio", { name: value, exact: true }).click()
+  await menu.waitFor({ state: "detached" })
+  await contacts
+    .getByRole("button", { name: `Filter chats: ${value}`, exact: true })
+    .waitFor()
 }
 
 /** Every narrow surface, including active chats, has a visible hamburger. */
@@ -110,21 +130,28 @@ const globalChatRequest = (path: string) => {
 }
 
 export async function runAgentChatHierarchy(page: Page) {
+  await directory(page)
   await root(page)
     .getByRole("button", { name: "Open Research agent details" })
     .waitFor({ state: "visible" })
+  await root(page)
+    .getByRole("button", { name: "Filter chats: Agents", exact: true })
+    .click()
+  const filter = page.getByRole("menu", { name: "Filter chats", exact: true })
   assert(
-    (await root(page)
-      .getByRole("button", { name: "Agents", exact: true })
-      .getAttribute("aria-pressed")) === "true",
+    (await filter
+      .getByRole("menuitemradio", { name: "Agents", exact: true })
+      .getAttribute("aria-checked")) === "true",
     "Agents must be the default view"
   )
   assert(
-    (await root(page)
-      .getByRole("button", { name: "Recents", exact: true })
-      .getAttribute("aria-pressed")) === "false",
+    (await filter
+      .getByRole("menuitemradio", { name: "Recents", exact: true })
+      .getAttribute("aria-checked")) === "false",
     "Recents must require an explicit selection"
   )
+  await page.keyboard.press("Escape")
+  await filter.waitFor({ state: "detached" })
   const initial = await requests(page)
   assert(
     initial.some((request) => request.path.includes("view=agents")),
@@ -203,7 +230,7 @@ export async function runAgentChatHierarchy(page: Page) {
     !(await requests(page)).some((request) => globalChatRequest(request.path)),
     "Selecting an agent enabled global Recents"
   )
-  await root(page).getByRole("button", { name: "Recents", exact: true }).click()
+  await selectChatFilter(page, root(page), "Recents")
   await page.waitForFunction(() =>
     window.__dittoSimulator!.sidebarRequests().some(({ path }) => {
       const url = new URL(path, location.origin)
@@ -216,7 +243,7 @@ export async function runAgentChatHierarchy(page: Page) {
   )
   await rows(page).first().waitFor({ state: "visible" })
   const recentCount = await rows(page).count()
-  await root(page).getByRole("button", { name: "Agents", exact: true }).click()
+  await selectChatFilter(page, root(page), "Agents")
   await root(page)
     .getByRole("button", { name: "Open Research agent details" })
     .waitFor({ state: "visible" })
@@ -912,7 +939,7 @@ export async function runNewUserAgentChatCreation(page: Page) {
         .getByRole("button", { name: "Back to chats", exact: true })
         .click()
       await root(page)
-        .getByRole("button", { name: "Agents", exact: true })
+        .getByRole("button", { name: "Filter chats: Agents", exact: true })
         .waitFor({ state: "visible" })
       // Let the onboarding effect run: a transient directory paint is not a
       // pass if it immediately redirects this empty account back into Main.
@@ -1531,7 +1558,7 @@ export async function runSpaceMainAgentChat(page: Page) {
   )
   // Return the shared stability-harness page to its original graph. This also
   // proves the saved Space name and child never overwrite personal Main.
-  await chooseSpace("Main Space")
+  await chooseSpace("Main Memory")
   await directory(page)
   await root(page)
     .getByRole("button", { name: "Open Main Ditto details", exact: true })
@@ -1804,6 +1831,7 @@ if (import.meta.main) {
               !!document.querySelector("#main-content")
           )
         } else {
+          await directory(page)
           await root(page)
             .getByRole("button", { name: "Open Research agent details" })
             .waitFor({ state: "visible", timeout: 30_000 })

@@ -71,7 +71,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
   const activeLabel = createMemo(() => {
     const active = directory.activeWorkspace()
     if (active) return workspaceLabel(active)
-    return directory.isPending() ? "Loading Space…" : "Main Space"
+    return directory.isPending() ? "Loading Space…" : "Main Memory"
   })
 
   const activeIsReadOnly = createMemo(() => {

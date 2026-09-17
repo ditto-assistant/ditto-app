@@ -3261,8 +3261,22 @@ async function runNewChatSettingsReturnFocusStability(
  * remount.
  */
 async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
-  const threadId = "sim-long"
+  const threadId = "sim-history-long"
   await page.evaluate((id) => window.__dittoSimulator!.openThread(id), threadId)
+  // Launch already has a visible composer. Wait for this real fixture's scope
+  // and transcript, not the previous pending draft, before starting the probe.
+  await page.waitForFunction(
+    (id) => {
+      const active = window.__dittoSimulator!.activeChat()
+      return active.threadId === id && active.agentId === id
+    },
+    threadId,
+    { timeout: 30_000 }
+  )
+  await page.locator('[data-message-id="sim-long-40"]').waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
   const textarea = page.getByTestId("chat-composer-textarea")
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   await textarea.fill("private chat draft")
@@ -3838,6 +3852,18 @@ async function openSimulatorConnectorThread(page: Page) {
   await dismissBlockingOverlays(page)
   const composer = page.locator("[data-testid=v2-connector-composer] textarea")
   if (await composer.isVisible().catch(() => false)) return
+  // Ordinary launch now opens a pending Main draft. Narrow layouts only mount
+  // connector folders in the directory, so enter it explicitly before locating
+  // the fixture; the gestures below still drive the real connector UI.
+  const narrow = await page.evaluate(
+    () => !matchMedia("(min-width: 1024px)").matches
+  )
+  if (narrow) {
+    await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+    await page
+      .locator(".v2-mobile-chat-directory")
+      .waitFor({ state: "visible" })
+  }
   const thread = page.getByText("Aurora Launch Crew", { exact: false }).first()
   if (!(await thread.isVisible().catch(() => false))) {
     await page.getByText("Telegram", { exact: false }).first().click()

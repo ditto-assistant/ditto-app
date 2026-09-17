@@ -43,6 +43,7 @@ import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { useAppScopedThreads } from "@/hooks/useAppScopedThreads"
 import { useChatAgentDirectory } from "@/hooks/useChatAgentDirectory"
 import V2NewAgentSheet from "@/components/v2/V2NewAgentSheet"
+import V2ChatFilterMenu from "@/components/v2/V2ChatFilterMenu"
 import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useV2ChatsSidebarPrefs } from "@/hooks/useV2ChatsSidebarPrefs"
@@ -671,62 +672,47 @@ export default function V2ChatContactsSidebar(props: {
           <nav class="v2-chat-contacts__directory" aria-label="Chat contacts">
             <div class="v2-chat-contacts__tools">
               <div class="v2-chat-contacts__toolbar">
-                <div
-                  class="v2-chat-contacts__views"
-                  role="group"
-                  aria-label="Chat view"
-                >
-                  <button
-                    type="button"
-                    classList={{ "bg-muted": grouped() }}
-                    aria-pressed={grouped()}
-                    onClick={() => prefs.setOrganize("by-agent")}
-                  >
-                    Agents
-                  </button>
-                  <button
-                    type="button"
-                    classList={{ "bg-muted": !grouped() }}
-                    aria-pressed={!grouped()}
-                    onClick={() => prefs.setOrganize("one-list")}
-                  >
-                    Recents
-                  </button>
+                <label class="sr-only" for={searchInputId}>
+                  {grouped() ? "Search agents" : "Search chats"}
+                </label>
+                <div class="v2-chat-contacts__search">
+                  <Search size={16} aria-hidden="true" />
+                  <input
+                    id={searchInputId}
+                    data-v2-agent-search
+                    type="search"
+                    value={searchQuery()}
+                    placeholder={grouped() ? "Search agents" : "Search chats"}
+                    onInput={(event) =>
+                      setSearchQuery(event.currentTarget.value)
+                    }
+                  />
+                  <Show when={searchQuery().trim()}>
+                    <button
+                      type="button"
+                      aria-label="Clear chat search"
+                      onClick={() => setSearchQuery("")}
+                    >
+                      <X size={15} aria-hidden="true" />
+                    </button>
+                  </Show>
                 </div>
+                <V2ChatFilterMenu
+                  value={prefs.organize()}
+                  onChange={prefs.setOrganize}
+                />
                 <button
                   ref={(element) => {
                     newAgentTrigger = element
                   }}
                   type="button"
-                  class="v2-chat-contacts__new-agent"
+                  class="v2-chat-contacts__icon-button v2-chat-contacts__new-agent"
+                  title="New agent"
                   onClick={() => setNewAgentOpen(true)}
                 >
-                  <V2Icon name="plus" size={16} />
-                  New agent
+                  <V2Icon name="plus" size={18} />
+                  <span class="sr-only">New agent</span>
                 </button>
-              </div>
-              <label class="sr-only" for={searchInputId}>
-                {grouped() ? "Search agents" : "Search chats"}
-              </label>
-              <div class="v2-chat-contacts__search">
-                <Search size={16} aria-hidden="true" />
-                <input
-                  id={searchInputId}
-                  data-v2-agent-search
-                  type="search"
-                  value={searchQuery()}
-                  placeholder={grouped() ? "Search agents" : "Search chats"}
-                  onInput={(event) => setSearchQuery(event.currentTarget.value)}
-                />
-                <Show when={searchQuery().trim()}>
-                  <button
-                    type="button"
-                    aria-label="Clear chat search"
-                    onClick={() => setSearchQuery("")}
-                  >
-                    <X size={15} />
-                  </button>
-                </Show>
               </div>
             </div>
             <Show

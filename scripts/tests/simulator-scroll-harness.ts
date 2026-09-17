@@ -13,7 +13,9 @@
 import { chromium, type Page } from "playwright"
 import {
   navigateMobilePrimary,
+  openAgentChatDirectory,
   runAgentChatHierarchy,
+  selectChatFilter,
 } from "./simulator-agent-chats"
 
 type ScrollReading =
@@ -1036,9 +1038,12 @@ async function main() {
             exact: true,
           })
           if (
-            (await contacts
-              .getByRole("button", { name: "Recents", exact: true })
-              .getAttribute("aria-pressed")) !== "false"
+            !(await contacts
+              .getByRole("button", {
+                name: "Filter chats: Agents",
+                exact: true,
+              })
+              .isVisible())
           )
             throw new Error(
               "Reload enabled Recents without an explicit selection"
@@ -1053,16 +1058,12 @@ async function main() {
             throw new Error("The selected sort did not survive reload")
           await page.keyboard.press("Escape")
           await page.keyboard.press("Escape")
-          await contacts
-            .getByRole("button", { name: "Recents", exact: true })
-            .click()
+          await selectChatFilter(page, contacts, "Recents")
           await contacts
             .locator("button[data-chat-thread-id]")
             .first()
             .waitFor({ state: "visible" })
-          await contacts
-            .getByRole("button", { name: "Agents", exact: true })
-            .click()
+          await selectChatFilter(page, contacts, "Agents")
           return {
             flatRows,
             sortPersisted: true,
@@ -4508,6 +4509,7 @@ async function main() {
           )
           if (isV2Shell) {
             await navigateMobilePrimary(page, "Chats")
+            await openAgentChatDirectory(page)
             await page
               .locator(".messages-scroll-view")
               .waitFor({ state: "attached", timeout: 45_000 })
@@ -4518,9 +4520,7 @@ async function main() {
               name: "Agents and chats",
               exact: true,
             })
-            await contacts
-              .getByRole("button", { name: "Recents", exact: true })
-              .click()
+            await selectChatFilter(page, contacts, "Recents")
           } else {
             await page.locator('button[aria-label="Open menu"]').last().click()
           }

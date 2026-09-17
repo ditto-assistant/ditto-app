@@ -95,8 +95,14 @@ describe("V2HomeSurface task navigation", () => {
       mocks.desktop = desktop
       startNewAgentThread({ agentId: "research", agentName: "Research agent" })
       render(() => <V2HomeSurface />)
+      const heading = screen.getByRole("heading", {
+        name: "New chat in Research agent",
+      })
+      const avatar = heading.previousElementSibling
+      expect(avatar).toHaveClass("v2-thread-zero-avatar")
+      expect(avatar).toHaveAttribute("aria-hidden", "true")
       expect(
-        screen.getByRole("heading", { name: "New chat in Research agent" })
+        avatar?.querySelector('.v2-glyph[data-ditto-mark="paperditto"]')
       ).toBeInTheDocument()
       expect(
         screen.queryByRole("button", { name: /What’s next/ })
@@ -105,6 +111,10 @@ describe("V2HomeSurface task navigation", () => {
       expect(
         screen.getByRole("heading", { name: "New chat in Main Ditto" })
       ).toBeInTheDocument()
+      expect(
+        screen.getByRole("heading", { name: "New chat in Main Ditto" })
+          .previousElementSibling
+      ).toBe(avatar)
     }
   )
   it("opens running Tasks contextually from the desktop chat home", async () => {

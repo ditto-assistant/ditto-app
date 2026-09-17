@@ -1,12 +1,55 @@
-import { describe, expect, it } from "vitest"
+import { QueryClient } from "@tanstack/solid-query"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
+import {
+  clearPendingAgentThread,
+  pendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
 import { chatSidebarCountsUrl, chatSidebarListUrl } from "@/api/chatSidebar"
 import {
+  installSimulatorControls,
   isPickerSearchQueryKey,
   isRecentSidebarQueryKey,
   pickerSearchFirstPageMatcher,
   RECENT_CHAT_SIDEBAR_FIRST_PAGE,
 } from "./simulatorControls"
 import { SIMULATOR_USER_ID } from "./simulatorConfig"
+
+describe("explicit simulator navigation after ordinary launch", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    clearPendingAgentThread()
+    delete window.__dittoSimulator
+  })
+
+  it.each(["main", "thread", "directory"])(
+    "clears the pending launch target when opening %s",
+    (destination) => {
+      vi.stubEnv("VITE_SIMULATOR", "true")
+      startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+      setMainSurface("new-chat")
+      const setActiveThreadId = vi.fn()
+      const queryClient = new QueryClient()
+      installSimulatorControls(
+        { setActiveThreadId } as unknown as Parameters<
+          typeof installSimulatorControls
+        >[0],
+        queryClient
+      )
+      if (destination === "main") window.__dittoSimulator!.openMainThread()
+      else if (destination === "thread")
+        window.__dittoSimulator!.openThread("main")
+      else window.__dittoSimulator!.openNewChat()
+      expect(pendingAgentThread()).toBeNull()
+      expect(mainSurface()).toBe(
+        destination === "directory" ? "new-chat" : "chat"
+      )
+      expect(setActiveThreadId.mock.calls[0]?.[0]).toBeNull()
+      queryClient.clear()
+    }
+  )
+})
 
 describe("sessions reset targeting", () => {
   it("targets the picker search first page without capturing other scopes, lanes or pages", () => {
