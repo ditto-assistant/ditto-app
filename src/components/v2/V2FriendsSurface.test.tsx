@@ -436,7 +436,7 @@ describe("V2FriendsSurface", () => {
 
   it("styles the Sent state with a positive semantic color", () => {
     expect(styles).toMatch(
-      /\.v2-profile-connect-action\.is-sent\s*\{[^}]*color: var\(--status-positive\)/s
+      /\.v2-profile-connect-action\.is-sent\s*\{[^}]*color: var\(--v2-positive\)/s
     )
   })
 })

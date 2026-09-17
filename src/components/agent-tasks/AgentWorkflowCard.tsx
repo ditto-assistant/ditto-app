@@ -24,39 +24,39 @@ const WORKFLOW_STATUS_STYLES: Record<
     label: msg("Planning"),
   },
   awaiting_approval: {
-    dot: "bg-blue-400",
-    text: "text-blue-400",
-    bg: "bg-blue-400/10",
+    dot: "bg-foreground",
+    text: "text-foreground",
+    bg: "bg-muted",
     label: msg("Awaiting approval"),
   },
   fanning_out: {
-    dot: "bg-amber-400 animate-pulse",
-    text: "text-amber-400",
-    bg: "bg-amber-400/10",
+    dot: "bg-[var(--v2-warning,var(--status-warning))] animate-pulse",
+    text: "text-[var(--v2-warning,var(--status-warning))]",
+    bg: "bg-[color-mix(in_oklch,var(--v2-warning,var(--status-warning))_10%,var(--card))]",
     label: msg("Starting workers"),
   },
   running: {
-    dot: "bg-amber-400 animate-pulse",
-    text: "text-amber-400",
-    bg: "bg-amber-400/10",
+    dot: "bg-[var(--v2-warning,var(--status-warning))] animate-pulse",
+    text: "text-[var(--v2-warning,var(--status-warning))]",
+    bg: "bg-[color-mix(in_oklch,var(--v2-warning,var(--status-warning))_10%,var(--card))]",
     label: msg("Running"),
   },
   synthesizing: {
-    dot: "bg-purple-400 animate-pulse",
-    text: "text-purple-400",
-    bg: "bg-purple-400/10",
+    dot: "bg-foreground animate-pulse",
+    text: "text-foreground",
+    bg: "bg-muted",
     label: msg("Synthesizing"),
   },
   completed: {
-    dot: "bg-emerald-400",
-    text: "text-emerald-400",
-    bg: "bg-emerald-400/10",
+    dot: "bg-[var(--v2-positive,var(--status-positive))]",
+    text: "text-[var(--v2-positive,var(--status-positive))]",
+    bg: "bg-[color-mix(in_oklch,var(--v2-positive,var(--status-positive))_10%,var(--card))]",
     label: msg("Completed"),
   },
   failed: {
-    dot: "bg-red-400",
-    text: "text-red-400",
-    bg: "bg-red-400/10",
+    dot: "bg-[var(--v2-danger,var(--status-danger))]",
+    text: "text-[var(--v2-danger,var(--status-danger))]",
+    bg: "bg-[color-mix(in_oklch,var(--v2-danger,var(--status-danger))_10%,var(--card))]",
     label: msg("Failed"),
   },
   cancelled: {
@@ -134,21 +134,26 @@ export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
       <button
         type="button"
         onClick={props.onClick}
-        class="w-full rounded-xl p-4 pr-16 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        class="w-full rounded-xl p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       >
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
-            <Layers class="h-3.5 w-3.5 text-primary" />
+        <div
+          class={cn(
+            "flex flex-wrap items-center justify-between gap-x-2 gap-y-1",
+            isRunning() && props.canMutate && "min-h-9 pr-12"
+          )}
+        >
+          <div class="flex min-w-0 items-center gap-2">
+            <Layers class="h-3.5 w-3.5 shrink-0 text-primary" />
             <WorkflowStatusBadge status={props.workflow.status} />
           </div>
-          <span class="text-[11px] text-muted-foreground">
+          <span class="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground">
             {relativeTime(props.workflow.createdAt, t)}
           </span>
         </div>
         <p class="mt-2 text-[13px] leading-snug text-foreground/85">
           {truncate(props.workflow.goal)}
         </p>
-        <div class="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+        <div class="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
           <span class="rounded-md bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
             <T>Workflow</T>
           </span>
@@ -180,7 +185,7 @@ export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
           type="button"
           onClick={handleCancel}
           disabled={acting()}
-          class="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-lg text-amber-500 opacity-70 transition-colors hover:bg-amber-500/15 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
+          class="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-lg text-[var(--v2-warning,var(--status-warning))]! transition-colors hover:bg-[var(--v2-warning,var(--status-warning))]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
           aria-label={t(msg("Cancel workflow"))}
         >
           <StopCircle class="h-4 w-4" />
