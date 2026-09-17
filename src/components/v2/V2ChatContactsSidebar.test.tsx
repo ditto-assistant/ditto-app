@@ -1265,7 +1265,6 @@ describe("V2ChatContactsSidebar", () => {
     await fireEvent.click(
       screen.getByRole("button", {
         name: "Open Shared tools details",
-        exact: true,
       })
     )
     await fireEvent.click(screen.getByRole("button", { name: /^Main chat/ }))
@@ -1274,10 +1273,60 @@ describe("V2ChatContactsSidebar", () => {
       contactId: "connection:mcp_key:shared-key",
       threadId: "research-main",
     })
-    await fireEvent.click(
-      screen.getByRole("button", { name: "New chat", exact: true })
-    )
+    await fireEvent.click(screen.getByRole("button", { name: /^New chat$/ }))
     expect(mocks.setContactContext).toHaveBeenLastCalledWith(null)
+  })
+
+  it("keeps the selected detail and focused search through filtered directory gaps, but clears on Space changes", async () => {
+    const [agents, setAgents] = createSignal([settingsAgent()])
+    const [kgID, setKgID] = createSignal("")
+    mocks.agentRows = agents
+    mocks.kgID = kgID
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Research agent details" })
+    )
+    const input = screen.getByRole("searchbox", {
+      name: "Search Research agent",
+    }) as HTMLInputElement
+    input.focus()
+    await fireEvent.input(input, { target: { value: "Older chat" } })
+    setAgents([])
+    await Promise.resolve()
+    expect(
+      screen.getByRole("searchbox", { name: "Search Research agent" })
+    ).toBe(input)
+    expect(document.activeElement).toBe(input)
+    expect(input.value).toBe("Older chat")
+    setAgents([{ ...settingsAgent(), threadCount: 3 }])
+    await Promise.resolve()
+    expect(
+      screen.getByRole("searchbox", { name: "Search Research agent" })
+    ).toBe(input)
+    expect(document.activeElement).toBe(input)
+    setKgID("another-space")
+    await waitFor(() => expect(input.isConnected).toBe(false))
+  })
+
+  it("marks unread chats fetched only through the selected scoped lane", async () => {
+    mocks.agents = [settingsAgent()]
+    mocks.scopedSessions = [
+      {
+        ...configuredMain(),
+        id: "historical-unread",
+        title: "Older unread chat",
+        threadKind: "normal",
+      },
+    ]
+    mocks.unreadSessionIDs = ["historical-unread"]
+    render(() => <V2ChatContactsSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Research agent details" })
+    )
+    const row = document.querySelector<HTMLElement>(
+      '.v2-chat-contact-conversations [data-chat-thread-id="historical-unread"]'
+    )!
+    expect(within(row).getByLabelText("Unread")).toBeInTheDocument()
   })
 
   const configuredMain = (): Session => ({

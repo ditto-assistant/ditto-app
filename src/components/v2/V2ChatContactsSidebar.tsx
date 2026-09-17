@@ -522,11 +522,18 @@ export default function V2ChatContactsSidebar(props: {
     contacts().filter((candidate) =>
       contact.linkedAgentIds?.includes(candidate.agentId ?? "")
     )
-  const selectedContact = createMemo(() =>
-    selectedContactScope() === scope()
-      ? contacts().find((contact) => contact.id === selectedContactId())
-      : undefined
-  )
+  // The directory is filtered and paginated. A row disappearing from those
+  // results does not revoke the identity already opened in the detail panel.
+  // Keep it through debounce/refetch gaps, refreshing whenever the row returns;
+  // explicit Back and account/Space changes clear selectedContactId instead.
+  const selectedContact = createMemo<V2ChatContact | undefined>((previous) => {
+    if (selectedContactScope() !== scope() || !selectedContactId())
+      return undefined
+    return (
+      contacts().find((contact) => contact.id === selectedContactId()) ??
+      (previous?.id === selectedContactId() ? previous : undefined)
+    )
+  })
   createEffect(() => {
     if (!props.detailContactId) return
     setSelectedContactScope(scope())
@@ -1605,6 +1612,7 @@ function ConversationList(props: {
    */
   containerClass?: string
 }) {
+  const { isThreadUnread } = useThreads()
   return (
     <div class={props.containerClass ?? "v2-chat-contact-conversations"}>
       <For each={props.conversations}>
@@ -1613,6 +1621,7 @@ function ConversationList(props: {
             <button
               type="button"
               data-chat-thread-id={conversation.id ?? "main"}
+              class="v2-chat-conversation-button"
               classList={{
                 "is-active":
                   !pendingAgentThread() &&
@@ -1634,6 +1643,13 @@ function ConversationList(props: {
                   text={conversationSubtitle(conversation)}
                 />
               </span>
+              <Show
+                when={
+                  conversation.session && isThreadUnread(conversation.session)
+                }
+              >
+                <span class="v2-chat-contact-row__unread" aria-label="Unread" />
+              </Show>
             </button>
             <Show when={conversation.session}>
               {(session) => <V2ThreadRowMenu session={session()} />}
