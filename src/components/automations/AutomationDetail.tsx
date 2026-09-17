@@ -135,7 +135,7 @@ export const AutomationDetail: Component<{
             // fn_automation_failure_pauses): "off" was never true of it.
             t(
               msg(
-                "automatic — after 5 failed runs over 6+ hours (current streak {{streak}})"
+                "automatic, after 5 failed runs over 6+ hours (current streak {{streak}})"
               ),
               { streak: x.consecutiveFailures }
             ),
