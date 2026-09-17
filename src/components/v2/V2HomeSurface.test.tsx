@@ -123,7 +123,7 @@ describe("V2HomeSurface task navigation", () => {
       expect(avatar).toHaveClass("v2-thread-zero-avatar")
       expect(avatar).toHaveAttribute("aria-hidden", "true")
       expect(
-        avatar?.querySelector('.v2-glyph[data-ditto-mark="paperditto"]')
+        avatar?.querySelector('.v2-glyph[data-ditto-mark="live-mode-avatar"]')
       ).toBeInTheDocument()
       expect(
         screen.queryByRole("button", { name: /What’s next/ })
