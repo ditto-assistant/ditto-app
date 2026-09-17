@@ -1323,7 +1323,7 @@ async function main() {
           await page.evaluate(() => {
             window.__dittoSimulator!.openNewChat()
             window.__dittoSimulator!.setEndpointOverride(
-              "/api/v5/chat-agents/sim-chat-agent/threads",
+              /\/chat-sidebar\?.*agentId=sim-chat-agent(?:&|$)/,
               {
                 method: "GET",
                 status: 200,
@@ -1349,37 +1349,21 @@ async function main() {
               }
             )
           })
-          if (viewport.id !== "desktop") {
-            await page
-              .getByRole("button", { name: "Open profile menu", exact: true })
-              .click()
-          }
-          // Root search reaches the named agent under either stored layout.
-          // This avoids changing the user's one-list/by-agent preference.
-          const rootSearch = page
-            .locator("#v2-chat-contacts-search:visible")
-            .first()
-          await rootSearch.fill("Research agent")
+          await openAgentChatDirectory(page)
+          await selectChatFilter(
+            page,
+            page.getByRole("region", { name: "Dittos and chats", exact: true }),
+            "Dittos"
+          )
+          await page
+            .getByRole("searchbox", { name: "Search Dittos", exact: true })
+            .fill("Research agent")
           await page
             .getByRole("button", {
-              name: "Open Research agent",
+              name: "Open Research agent details",
               exact: true,
             })
             .click()
-          if (viewport.id !== "desktop") {
-            await page
-              .getByRole("dialog", { name: "Chats sidebar" })
-              .waitFor({ state: "detached" })
-            await page
-              .getByRole("button", {
-                name: "Open Research agent details",
-                exact: true,
-              })
-              .click()
-            await page
-              .getByRole("dialog", { name: "Contact details", exact: true })
-              .waitFor({ state: "visible" })
-          }
           const input = page.getByRole("searchbox", {
             name: "Search Research agent",
             exact: true,
