@@ -132,9 +132,6 @@ const settingsTabForContact = (
 const isBookmarkArtifact = (artifact: AgentArtifact): boolean =>
   artifact.artifactType === "bookmark"
 
-const countLabel = (count: number, singular: string, plural = `${singular}s`) =>
-  `${count} ${count === 1 ? singular : plural}`
-
 export default function V2ChatContactsSidebar(props: {
   onNavigate?: () => void
   navigationRequest?: MobileChatNavigationRequest
@@ -158,7 +155,6 @@ export default function V2ChatContactsSidebar(props: {
     registerThreadMetadata,
     setEditingSession,
     sidebarAgents,
-    sidebarCounts,
     sessions,
     threadActivityAt,
   } = useThreads()

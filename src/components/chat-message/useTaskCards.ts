@@ -10,7 +10,7 @@
  * to "what's running?" when nothing is.
  */
 
-import { createMemo, onCleanup } from "solid-js"
+import { createEffect, createSignal, onCleanup } from "solid-js"
 import type { GenUICardValue } from "@/components/chat-message/genUIProtocol"
 import {
   attentionCard,
@@ -24,7 +24,6 @@ import { jobDetailCard } from "@/a2ui/providers/jobDetail"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAgentJobsList } from "@/hooks/useAgentJobs"
 import { useAuth } from "@/hooks/useAuth"
-import { untrackedQueryData } from "@/lib/untrackedQueryData"
 
 /** "2m ago" / "3h ago" / "5d ago" — coarse on purpose. */
 function ago(iso: string | undefined): string {
@@ -44,32 +43,33 @@ export function useTaskCards() {
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
 
-  const tasks = createMemo<TaskView[]>(() => {
-    // Guarded per the repo's Solid Query rule: reading `.data` while pending
-    // suspends, and this sits on a chat-adjacent path.
-    if (jobs.isPending || jobs.isLoading) return []
-    // Track the graph key in the same scope as the untracked cache read so a
-    // workspace switch cannot retain another graph's jobs when timestamps
-    // happen to match.
-    void activeKgID()
-    return (untrackedQueryData(jobs)?.jobs ?? []).map((job) => ({
-      id: job.id,
-      title:
-        job.title?.trim() ||
-        job.prompt.split("\n")[0].trim().slice(0, 60) ||
-        "Task",
-      status: job.status,
-      age: ago(job.createdAt),
-      usage:
-        job.modelCalls > 0 || job.totalTokens > 0
-          ? {
-              modelCalls: job.modelCalls,
-              totalTokens: job.totalTokens,
-              runtimeSeconds: job.runtimeSeconds,
-              costMillicents: job.estimatedCostMillicents,
-            }
-          : undefined,
-    }))
+  const [tasks, setTasks] = createSignal<TaskView[]>([])
+  // An eager memo can register the composer's Suspense boundary even when
+  // cached jobs are already successful. A later poll then detaches the focused
+  // textarea. Effect reads keep the same reactive query/account/graph behavior
+  // without owning a render boundary, including same-timestamp cache writes.
+  createEffect(() => {
+    const rows = jobs.isPending || jobs.isLoading ? [] : (jobs.data?.jobs ?? [])
+    setTasks(
+      rows.map((job) => ({
+        id: job.id,
+        title:
+          job.title?.trim() ||
+          job.prompt.split("\n")[0].trim().slice(0, 60) ||
+          "Task",
+        status: job.status,
+        age: ago(job.createdAt),
+        usage:
+          job.modelCalls > 0 || job.totalTokens > 0
+            ? {
+                modelCalls: job.modelCalls,
+                totalTokens: job.totalTokens,
+                runtimeSeconds: job.runtimeSeconds,
+                costMillicents: job.estimatedCostMillicents,
+              }
+            : undefined,
+      }))
+    )
   })
 
   const statusCard = (): GenUICardValue | null => tasksCard(tasks())
@@ -79,10 +79,7 @@ export function useTaskCards() {
   /** The job a message is asking about, matched on its title. */
   const findJob = (prompt: string) => {
     const text = prompt.toLowerCase()
-    const raw =
-      jobs.isPending || jobs.isLoading
-        ? []
-        : (untrackedQueryData(jobs)?.jobs ?? [])
+    const raw = jobs.isPending || jobs.isLoading ? [] : (jobs.data?.jobs ?? [])
     return raw.find((job) => {
       const title = (job.title?.trim() || job.prompt).toLowerCase()
       // Match on a distinctive chunk of the title rather than the whole
@@ -101,9 +98,7 @@ export function useTaskCards() {
     jobId: string
   ): Promise<GenUICardValue | null> => {
     const uid = user()?.uid
-    const job = (untrackedQueryData(jobs)?.jobs ?? []).find(
-      (j) => j.id === jobId
-    )
+    const job = (jobs.data?.jobs ?? []).find((j) => j.id === jobId)
     if (!uid || !job) return null
 
     const kgID = activeKgID() ?? ""
