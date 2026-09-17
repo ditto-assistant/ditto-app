@@ -40,4 +40,23 @@ describe("simulator account-pinned fetch", () => {
     expect(response.status).toBe(401)
     expect(fetchMock).not.toHaveBeenCalled()
   })
+
+  it("serves connector avatars without falling through to the backend", async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal("fetch", fetchMock)
+
+    const response = await fetchWithDittoHeadersForUser(
+      {
+        uid: "sim-user-001",
+        email: "simulator@example.com",
+        getIdToken: async () => "simulator-token",
+      },
+      "/api/v5/users/sim-user-001/connectors/telegram/avatars/user:8057484319"
+    )
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get("Content-Type")).toBe("image/svg+xml")
+    expect(await response.text()).toContain("<svg")
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
 })
