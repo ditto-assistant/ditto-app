@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { showV2Chat } from "./v2CardSurfaceState"
 import V2ProfileMenu from "./V2ProfileMenu"
 import V2Shell from "./V2Shell"
-import { ChatAgentSchema, type ChatAgent } from "@/api/chatAgents"
+import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
 import { useV2ShellNavigation } from "./V2ShellNavigationContext"
 import type { MobileChatNavigationRequest } from "./v2MobileChatNavigation"
 import {
