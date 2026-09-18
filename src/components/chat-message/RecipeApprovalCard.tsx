@@ -438,6 +438,18 @@ export const RecipeApprovalCard: Component<{
     void recordDecision(props.idempotencyKey, { status: "dismissed" })
   }
 
+  // cronSummary prefers formatCron, because cards already in chat history carry
+  // the older, rawer backend summary. formatCron only reads numeric weekday
+  // lists and a few @ descriptors, so for "0 8 * * 1-5", "0 9 * * MON" or
+  // "@yearly" it hands back the raw expression; the backend's summary reads
+  // those, so it wins there. Undefined when there is no cron to format.
+  const cronSummary = (s: NonNullable<ReturnType<typeof schedule>>) => {
+    const cron = s.runMode === "cron" ? s.cronExpr?.trim() : undefined
+    if (!cron) return undefined
+    const formatted = formatCron(cron, s.timezone || "UTC")
+    return formatted.startsWith(cron) ? (s.summary ?? formatted) : formatted
+  }
+
   // scheduleLine states when the workflow will run AFTER this card is applied —
   // including when an edit leaves the schedule untouched, which the user should
   // still see rather than having to remember.
@@ -447,10 +459,7 @@ export const RecipeApprovalCard: Component<{
       return t(msg("Will run only when you start it"))
     }
     if (!s) return t(msg("Runs when you start it"))
-    const summary =
-      s.runMode === "cron" && s.cronExpr
-        ? formatCron(s.cronExpr, s.timezone || "UTC")
-        : (s.summary ?? t(msg("Runs on a schedule")))
+    const summary = cronSummary(s) ?? s.summary ?? t(msg("Runs on a schedule"))
     return isUpdate() && (props.proposal.scheduleAction ?? "") === ""
       ? t(msg("{{summary}} (unchanged)"), { summary })
       : summary

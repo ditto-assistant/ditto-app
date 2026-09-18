@@ -114,6 +114,35 @@ describe("RecipeApprovalCard scheduling", () => {
     ).toBeInTheDocument()
   })
 
+  // formatCron cannot read ranges, day names or @yearly and would show the raw
+  // cron; the backend's summary can, so the card falls back to it.
+  it.each([
+    ["0 8 * * 1-5", "Weekly on weekdays at 8:00 AM (UTC)"],
+    ["0 9 * * MON", "Weekly on Mon at 9:00 AM (UTC)"],
+    ["@yearly", "Yearly on Jan 1 at 12:00 AM (UTC)"],
+    ["@weekly", "Weekly on Sun at 12:00 AM (UTC)"],
+  ])("renders %s as plain text, never the raw cron", (cronExpr, summary) => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...scheduled,
+            schedule: {
+              runMode: "cron" as const,
+              cronExpr,
+              timezone: "UTC",
+              summary,
+            },
+          }}
+          idempotencyKey={`call-cron-${cronExpr}`}
+        />
+      ))
+    )
+
+    expect(screen.getByText(summary)).toBeInTheDocument()
+    expect(screen.queryByText(`${cronExpr} (UTC)`)).not.toBeInTheDocument()
+  })
+
   it("says the workflow runs on demand when no schedule was proposed", () => {
     render(
       withQuery(() => (
