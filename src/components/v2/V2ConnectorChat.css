@@ -982,18 +982,6 @@ button.v2-connector-attachment-state {
   box-shadow: none;
 }
 
-.v2-connector-mode-toggle:not(:focus-within)
-  > .v2-connector-mode-option[aria-pressed="false"] {
-  display: none;
-}
-
-@media (hover: hover) {
-  .v2-connector-mode-toggle:hover
-    > .v2-connector-mode-option[aria-pressed="false"] {
-    display: inline-flex;
-  }
-}
-
 .v2-connector-mode-option:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -1002,13 +990,6 @@ button.v2-connector-attachment-state {
 .v2-connector-mode-option:focus-visible {
   outline: 2px solid var(--v2-ink);
   outline-offset: 2px;
-}
-
-/* Give typing the full input width without remounting the field or changing
-   its destination. The toggle returns as soon as focus leaves the textarea. */
-.v2-connector-composer-fieldwrap:has(.v2-connector-composer-field:focus)
-  > .v2-connector-mode-toggle {
-  display: none;
 }
 
 /* The unmistakable privacy line while in Ditto mode. */

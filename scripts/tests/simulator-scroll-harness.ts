@@ -7151,22 +7151,23 @@ async function main() {
             throw new Error("Composer must still grow for multiline drafts")
           }
           await field.fill("")
-          // Exercise both selected-icon orders, including touch-style focus
-          // expansion, before the existing draft/refetch stability checks.
+          // Exercise both selected-icon orders while enforcing the persistent
+          // two-destination control before the draft/refetch stability checks.
           for (const next of ["ditto", "thread"]) {
             await field.focus()
             await field.press("Tab")
             await page.mouse.move(0, 0)
-            if ((await visibleChoices.count()) !== 1) {
-              throw new Error("Inactive destination toggle must show one icon")
-            }
-            await visibleChoices.click()
             if ((await visibleChoices.count()) !== 2) {
               throw new Error(
-                "Interacting with destination toggle must reveal both icons"
+                "Both destination choices must remain visible at rest"
               )
             }
             await page.getByTestId(`composer-mode-${next}`).click()
+            if ((await visibleChoices.count()) !== 2) {
+              throw new Error(
+                "Both destination choices must remain visible during interaction"
+              )
+            }
             if (
               (await page
                 .getByTestId("v2-connector-composer")
@@ -7189,8 +7190,13 @@ async function main() {
           const selectedDestination = await page
             .locator('.v2-connector-mode-option[aria-pressed="true"]')
             .getAttribute("data-testid")
-          if (await destinationToggle.isVisible()) {
-            throw new Error("Destination toggle must hide while typing")
+          if (
+            !(await destinationToggle.isVisible()) ||
+            (await destinationToggle.locator("button:visible").count()) !== 2
+          ) {
+            throw new Error(
+              "Both destination choices must remain visible while typing"
+            )
           }
           await parkConnectorReader(page, 0.5)
           await field.click()
