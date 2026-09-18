@@ -21,6 +21,12 @@ function assert(value: unknown, message: string): asserts value {
 }
 
 async function waitForRows(page: Page, count: number) {
+  // On narrow layouts an identity selection closes the App menu before its
+  // details mount as the foreground surface. Do not capture the outgoing
+  // drawer region: its close animation can leave us waiting on a detached
+  // node while the real list is already visible underneath.
+  const menu = page.getByRole("dialog", { name: "App menu", exact: true })
+  if (await menu.count()) await menu.waitFor({ state: "detached" })
   const region = await root(page).elementHandle()
   assert(region, "Active chat directory is missing")
   try {
