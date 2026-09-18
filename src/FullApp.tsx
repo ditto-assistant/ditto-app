@@ -360,7 +360,7 @@ const FullApp = () => {
                                 <Route
                                   path="/onboarding"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute signedOutPath="/signup">
                                         <TemplateOnboarding />
                                       </AuthenticatedRoute>
