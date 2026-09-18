@@ -692,6 +692,15 @@ describe("V2ConnectorChatSurface mode toggle is always visible", () => {
     expectToggleVisible()
   })
 
+  it("keeps both destinations visible while the user is typing", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    field().focus()
+    fireEvent.input(field(), { target: { value: "typing a reply" } })
+
+    expect(screen.getByTestId("composer-mode-thread")).toBeVisible()
+    expect(screen.getByTestId("composer-mode-ditto")).toBeVisible()
+  })
+
   it("keeps the toggle in the loading skeleton so it never blinks out", () => {
     render(() => <V2ConnectorChatSkeleton />)
     expect(document.querySelector(".v2-connector-mode-toggle")).toBeTruthy()
