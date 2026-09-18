@@ -53,6 +53,8 @@ import {
   runStateForAutomation,
   runStateForRecipe,
 } from "./workflowRunState"
+import { attentionFor } from "./workflowAttention"
+import { WorkflowAttentionChip } from "./WorkflowAttention"
 import {
   buildWorkflowRows,
   dispatchRecipeRun,
@@ -937,7 +939,12 @@ const AutomationRow: Component<{
           <Show when={needsApproval(runState())}>
             <NeedsApprovalChip count={runState().pendingActions} />
           </Show>
-          <Show when={a().status !== "draft" && !a().enabled}>
+          {/* A system pause names its reason; the plain chip is for a pause the
+              owner chose. Showing both would say "paused" twice. */}
+          <WorkflowAttentionChip automation={a()} />
+          <Show
+            when={a().status !== "draft" && !a().enabled && !attentionFor(a())}
+          >
             <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
               <T>paused</T>
             </span>
