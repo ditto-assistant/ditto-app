@@ -21,6 +21,7 @@ import { toast } from "sonner-solid"
 import { msg, T, useT, Var } from "@/i18n"
 import { ThoughtTrainSeedItem } from "@/api/sessions"
 import { isMainThread } from "@/components/threads/agentFolders"
+import { isPlaceholderThreadTitle } from "@/lib/threadTitleDisplay"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -169,7 +170,10 @@ export function NewThreadModal() {
           return
         }
 
-        setTitle(session.title || "")
+        // A thread still carrying a writer default ("New Thread") has no name
+        // yet, so the rename field opens EMPTY rather than pre-filled with
+        // internal text the user would have to select and delete first.
+        setTitle(isPlaceholderThreadTitle(session.title) ? "" : session.title)
         // Child chats share their agent's configuration. Renaming one must
         // neither load nor rewrite the agent's context or tool allowlist.
         if (!isMainThread(session)) return

@@ -1,6 +1,9 @@
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
-import { restoreSimulatorSessionTitles } from "./simulatorSessionTitles"
+import {
+  persistSimulatorSessionTitle,
+  restoreSimulatorSessionTitles,
+} from "./simulatorSessionTitles"
 import { restoreSimulatorSessionMetadata } from "./simulatorSessionMetadata"
 import {
   createSimulatorSession,
@@ -152,6 +155,34 @@ function createThread(
   return session
 }
 
+/**
+ * The writer defaults the simulator's own fixtures and thread-create path use.
+ * Mirrors `isPlaceholderThreadTitle` so the mock refuses to rename a chat the
+ * user already named, exactly as the backend does.
+ */
+function isPlaceholderSimulatorTitle(title: string): boolean {
+  const lower = title.trim().toLowerCase()
+  if (lower === "") return true
+  return (
+    lower === "new thread" ||
+    lower === "new chat" ||
+    lower === "untitled" ||
+    lower === "untitled agent" ||
+    lower === "untitled thread"
+  )
+}
+
+/**
+ * A deterministic stand-in for the model's title: the first six words of the
+ * prompt, sentence-cased. Deterministic on purpose — a harness asserting the
+ * row's text after sending a known prompt needs a known answer.
+ */
+function simulatorTitleFromPrompt(prompt: string): string {
+  const words = prompt.split(/\s+/).filter(Boolean).slice(0, 6)
+  const text = words.join(" ").replace(/[.!:;,]+$/, "")
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+
 export function hydrateSimulatorChatEdits() {
   hydrateCreatedChats()
   if (!titlesHydrated) {
@@ -175,7 +206,7 @@ export function handleMockChatAgents(
   hydrateSimulatorChatEdits()
   const url = new URL(path, "https://simulator.local")
   const match = url.pathname.match(
-    /^\/api\/v5\/chat-agents(?:\/([^/]+)(?:\/(threads|connections|sessions))?)?$/
+    /^\/api\/v5\/chat-agents(?:\/([^/]+)(?:\/(threads|connections|sessions)(?:\/([^/]+)\/title)?)?)?$/
   )
   if (!match) return null
   const method = options.method ?? "GET"
@@ -183,6 +214,7 @@ export function handleMockChatAgents(
   const kg = url.searchParams.get("kg") ?? String(body.kg ?? "")
   let id = match[1] ? decodeURIComponent(match[1]) : ""
   const sub = match[2]
+  const threadIdInPath = match[3] ? decodeURIComponent(match[3]) : ""
   if (!id) {
     if (method === "GET")
       return {
@@ -264,6 +296,38 @@ export function handleMockChatAgents(
   if (sub === "sessions" && method === "GET")
     return { handled: true, status: 200, body: { sessions: [] } }
   if (sub === "threads") {
+    // POST /threads/{thread_id}/title — the interactive titler. Answers with
+    // the same shape the backend does so the sidebar shimmer, the optimistic
+    // patch and the skip path can all be driven in the simulator.
+    if (threadIdInPath) {
+      if (method !== "POST") return { handled: true, status: 405, body: {} }
+      const prompt = String(body.prompt ?? "").trim()
+      if (!prompt)
+        return {
+          handled: true,
+          status: 400,
+          body: { error: "prompt is required" },
+        }
+      const session = simulatorSessions.find(
+        (candidate) => candidate.id === threadIdInPath
+      )
+      if (!session) return { handled: true, status: 404, body: {} }
+      // Mirror the backend guard: only a placeholder title is replaced.
+      if (!isPlaceholderSimulatorTitle(session.title))
+        return {
+          handled: true,
+          status: 200,
+          body: { title: "", status: "skipped", reason: "already titled" },
+        }
+      const title = simulatorTitleFromPrompt(prompt)
+      session.title = title
+      persistSimulatorSessionTitle(session.id, title)
+      return {
+        handled: true,
+        status: 200,
+        body: { title, status: "renamed" },
+      }
+    }
     if (method === "POST")
       return {
         handled: true,

@@ -21,6 +21,7 @@ import V2ThreadRowMenu from "@/components/v2/V2ThreadRowMenu"
 import { fetchConnectorAvatar } from "@/api/connectors"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { msg, type TranslateFn, useT } from "@/i18n"
+import { V2ThreadTitle } from "@/components/v2/V2ThreadTitle"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import {
   groupConnectorSessions,
@@ -385,11 +386,11 @@ export default function V2ThreadList(props: {
                     </Switch>
                   </span>
                   <span>
-                    <strong>
-                      {connectorTitles().get(session.id) ||
-                        session.title ||
-                        "Untitled chat"}
-                    </strong>
+                    <V2ThreadTitle
+                      threadId={session.id}
+                      title={connectorTitles().get(session.id) || session.title}
+                      streaming={isThreadStreaming(session.id)}
+                    />
                     <ThreadSubtitle
                       unread={isThreadUnread(session)}
                       streaming={isThreadStreaming(session.id)}
@@ -461,13 +462,15 @@ export default function V2ThreadList(props: {
                     </Switch>
                   </span>
                   <span>
-                    <strong>
-                      {session.id === "main"
-                        ? t(msg("Main Ditto"))
-                        : connectorTitles().get(session.id) ||
-                          session.title ||
-                          t(msg("Untitled chat"))}
-                    </strong>
+                    <V2ThreadTitle
+                      threadId={session.id}
+                      title={
+                        session.id === "main"
+                          ? t(msg("Main Ditto"))
+                          : connectorTitles().get(session.id) || session.title
+                      }
+                      streaming={isThreadStreaming(session.id)}
+                    />
                     <ThreadSubtitle
                       unread
                       streaming={isThreadStreaming(session.id)}
@@ -611,11 +614,14 @@ export default function V2ThreadList(props: {
                                   />
                                 </span>
                                 <span>
-                                  <strong>
-                                    {connectorTitles().get(session.id) ||
-                                      session.title ||
-                                      "Untitled chat"}
-                                  </strong>
+                                  <V2ThreadTitle
+                                    threadId={session.id}
+                                    title={
+                                      connectorTitles().get(session.id) ||
+                                      session.title
+                                    }
+                                    streaming={isThreadStreaming(session.id)}
+                                  />
                                   <ThreadSubtitle
                                     unread={isThreadUnread(session)}
                                     streaming={isThreadStreaming(session.id)}
@@ -794,7 +800,11 @@ export default function V2ThreadList(props: {
                   <V2Icon name="chat" />
                 </span>
                 <span>
-                  <strong>{session.title || t(msg("Untitled chat"))}</strong>
+                  <V2ThreadTitle
+                    threadId={session.id}
+                    title={session.title}
+                    streaming={isThreadStreaming(session.id)}
+                  />
                   <ThreadSubtitle
                     unread={isThreadUnread(session)}
                     streaming={isThreadStreaming(session.id)}

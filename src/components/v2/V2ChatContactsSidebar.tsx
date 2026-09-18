@@ -37,6 +37,7 @@ import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
+import { V2ThreadTitle } from "@/components/v2/V2ThreadTitle"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -1640,7 +1641,11 @@ function ConversationList(props: {
                 <ConnectorChatAvatar threadId={conversation.threadId!} />
               </Show>
               <span>
-                <strong>{conversation.title}</strong>
+                <V2ThreadTitle
+                  threadId={conversation.id}
+                  title={conversation.title}
+                  streaming={props.isStreaming(conversation)}
+                />
                 <StreamingSubtitle
                   streaming={props.isStreaming(conversation)}
                   text={conversationSubtitle(conversation)}
