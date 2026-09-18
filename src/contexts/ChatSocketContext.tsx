@@ -385,12 +385,18 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         surfaceChatError(event)
         return
       }
-      // Internal notifications (file shares, …) ride the user:<uid> topic.
-      // Push into the notifications store, bump the RED Files badge, and toast
-      // with a click-through to the shared file. The persistent "you got a
-      // file" chat bubble arrives separately as a normal message frame below.
+      // Internal notifications (file shares, turn-completed reminders, …) ride
+      // the user:<uid> topic. Push into the notifications store, bump the RED
+      // Files badge, and toast with a click-through to the shared file. The
+      // persistent "you got a file" chat bubble arrives separately as a normal
+      // message frame below.
+      //
+      // The active session id goes along for presence: a turn-completed
+      // notification for the conversation already on screen is landed read
+      // instead of surfaced (the server can't decide this — see
+      // `handleNotificationEvent`).
       if (event.type === "notification") {
-        handleNotificationEvent(event)
+        handleNotificationEvent(event, activeThreadId() ?? MAIN_SESSION_ID)
         return
       }
       // Background thread compaction progress (pending → running → completed |
