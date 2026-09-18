@@ -1272,18 +1272,25 @@ export async function runNarrowChatLayout(
     )
     await openMobileAppMenu(page)
     await menu
+      .getByRole("button", {
+        name: `Open ${createdName} details`,
+        exact: true,
+      })
+      .click()
+    await menu.waitFor({ state: "detached" })
+    const createdSurface = page.locator('[data-main-surface="chat-contact"]')
+    await createdSurface
       .getByRole("region", { name: `${createdName} details`, exact: true })
       .getByRole("heading", { name: createdName, exact: true })
       .waitFor()
-    const ownedMain = menu.locator(
+    const ownedMain = createdSurface.locator(
       `[data-chat-thread-id="${created.threadId}"]`
     )
     await ownedMain.waitFor({ state: "visible" })
     assert(
-      (await menu.locator("[data-chat-thread-id]").count()) === 1,
-      "New Ditto directory contains another agent's chats"
+      (await createdSurface.locator("[data-chat-thread-id]").count()) === 1,
+      "New Ditto surface contains another agent's chats"
     )
-    await closeMobileAppMenu(page)
     const state = await mainProbe.evaluate((probe) => probe.snapshot())
     assert(
       state.connected && state.same && state.removals === 0,
