@@ -975,23 +975,9 @@ button.v2-connector-attachment-state {
 }
 
 .v2-connector-mode-option[aria-pressed="true"] {
-  /* Keep the selected icon under the pointer as the other choice appears. */
-  order: -1;
   background: var(--v2-control-selected);
   color: var(--v2-control-selected-ink);
   box-shadow: none;
-}
-
-.v2-connector-mode-toggle:not(:focus-within)
-  > .v2-connector-mode-option[aria-pressed="false"] {
-  display: none;
-}
-
-@media (hover: hover) {
-  .v2-connector-mode-toggle:hover
-    > .v2-connector-mode-option[aria-pressed="false"] {
-    display: inline-flex;
-  }
 }
 
 .v2-connector-mode-option:disabled {
@@ -1682,7 +1668,8 @@ button.v2-connector-attachment-state {
 
   .v2-connector-mode-toggle {
     margin: 0;
-    background: transparent;
+    background: var(--v2-raised);
+    box-shadow: inset 0 0 0 1px var(--v2-line);
   }
 
   .v2-connector-mode-option {
@@ -1692,18 +1679,8 @@ button.v2-connector-attachment-state {
   }
 
   .v2-connector-mode-option[aria-pressed="true"] {
-    background-color: var(--v2-raised);
-    color: var(--v2-ink);
-  }
-
-  .v2-connector-mode-toggle:focus-within {
-    background: var(--v2-raised);
-    box-shadow: inset 0 0 0 1px var(--v2-line);
-  }
-
-  .v2-connector-mode-toggle:focus-within
-    > .v2-connector-mode-option[aria-pressed="true"] {
     background-color: var(--v2-surface);
+    color: var(--v2-ink);
     box-shadow: inset 0 0 0 1px var(--v2-line);
   }
 
@@ -1715,18 +1692,5 @@ button.v2-connector-attachment-state {
 
   .v2-connector-composer-row {
     gap: 8px;
-  }
-}
-
-@media (max-width: 1023px) and (hover: hover) {
-  .v2-connector-mode-toggle:hover {
-    background: var(--v2-raised);
-    box-shadow: inset 0 0 0 1px var(--v2-line);
-  }
-
-  .v2-connector-mode-toggle:hover
-    > .v2-connector-mode-option[aria-pressed="true"] {
-    background-color: var(--v2-surface);
-    box-shadow: inset 0 0 0 1px var(--v2-line);
   }
 }

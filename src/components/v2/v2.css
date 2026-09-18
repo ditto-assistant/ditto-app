@@ -9879,9 +9879,8 @@ button.v2-search-result {
   }
 }
 
-/* Mobile has no sidebar to anchor a popover to, so Create arrives as a bottom
-   sheet: full-bleed, rounded where it meets the feed, square where it meets
-   the screen — the same grammar as the command drawer. */
+/* Standalone mobile Create controls use a bottom sheet. Sidebar controls fill
+   their owning card instead, on both mobile and desktop. */
 .v2-create-sheet.is-mobile {
   bottom: 0;
   left: 50%;
@@ -9901,6 +9900,23 @@ button.v2-search-result {
     opacity: 0;
     transform: translate3d(-50%, 16px, 0);
   }
+}
+
+.v2-create-sheet.is-attached {
+  grid-template-rows: auto minmax(0, 1fr);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.v2-create-sheet.is-attached > .v2-create-actions {
+  min-height: 0;
+  align-content: start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.v2-create-sheet.is-attached .v2-create-actions small {
+  white-space: normal;
 }
 
 .v2-create-sheet > header {
@@ -16492,6 +16508,11 @@ html.dark
   color: var(--v2-action-ink);
 }
 
+/* The Connections selector and its selected option share the pill shape. */
+.v2-connection-views {
+  --v2-settings-selection-radius: var(--v2-radius-pill);
+}
+
 /* Settings still renders some legacy primitives. Keep selectable controls
    rectangular and tonal across desktop and mobile instead of inheriting the
    shell's glossy pill material. */
@@ -16504,7 +16525,7 @@ html.dark
   ):not(.v2-personalization-advanced-theme) {
   min-height: var(--v2-target-min);
   border-color: var(--v2-line) !important;
-  border-radius: 10px !important;
+  border-radius: var(--v2-settings-selection-radius, 10px) !important;
   background: transparent !important;
   box-shadow: none !important;
   font-size: var(--v2-font-control);

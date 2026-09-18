@@ -396,6 +396,15 @@ export async function runMobileChatNavigation(page: Page) {
         exact: true,
       })
       await sheet.waitFor()
+      const menuBox = await menu(page).boundingBox()
+      const sheetBox = await sheet.boundingBox()
+      assert(menuBox && sheetBox, "Create or its owning App menu has no bounds")
+      assert(
+        (["x", "y", "width", "height"] as const).every(
+          (key) => Math.abs(sheetBox[key] - menuBox[key]) <= 1
+        ),
+        `Create must fill its App menu card: ${JSON.stringify({ menuBox, sheetBox })}`
+      )
       assert(
         (await trigger.getAttribute("aria-expanded")) === "true",
         "Create trigger did not announce its open state"
@@ -405,10 +414,35 @@ export async function runMobileChatNavigation(page: Page) {
           createActions.length,
         "Create sheet action set changed"
       )
-      for (const name of createActions)
-        await sheet
-          .getByRole("button", { name: new RegExp(`^${name}\\b`) })
-          .waitFor()
+      for (const name of createActions) {
+        const action = sheet.getByRole("button", {
+          name: new RegExp(`^${name}\\b`),
+        })
+        await action.scrollIntoViewIfNeeded()
+        const actionBox = await action.boundingBox()
+        assert(
+          actionBox &&
+            actionBox.x >= sheetBox.x - 1 &&
+            actionBox.y >= sheetBox.y - 1 &&
+            actionBox.x + actionBox.width <= sheetBox.x + sheetBox.width + 1 &&
+            actionBox.y + actionBox.height <= sheetBox.y + sheetBox.height + 1,
+          `Create action ${name} is clipped: ${JSON.stringify({ sheetBox, actionBox })}`
+        )
+        // Trial verifies the visible hit target without creating anything.
+        await action.click({ trial: true })
+      }
+      const close = sheet.getByRole("button", { name: "Close", exact: true })
+      assert(
+        await close.evaluate((button) => {
+          const rect = button.getBoundingClientRect()
+          const target = document.elementFromPoint(
+            rect.left + rect.width / 2,
+            rect.top + rect.height / 2
+          )
+          return target !== null && button.contains(target)
+        }),
+        "Create header Close must remain accessible while browsing its actions"
+      )
       await sheet.evaluate((node) => {
         if (
           !node.contains(document.activeElement) ||

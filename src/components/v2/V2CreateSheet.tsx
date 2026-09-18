@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js"
+import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
@@ -133,7 +133,13 @@ export default function V2CreateControl(props: {
       </button>
 
       <Show when={open()}>
-        <V2CreateSheet onClose={close} onChoose={choose} />
+        <V2CreateSheet
+          owner={triggerRef?.closest<HTMLElement>(
+            ".v2-mobile-sidebar, .v2-desktop-context-pane"
+          )}
+          onClose={close}
+          onChoose={choose}
+        />
       </Show>
 
       <Show when={newAgentOpen()}>
@@ -144,16 +150,40 @@ export default function V2CreateControl(props: {
 }
 
 function V2CreateSheet(props: {
+  owner?: HTMLElement | null
   onClose: () => void
   onChoose: (action: CreateAction["id"]) => void
 }) {
   const t = useT()
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let panelRef: HTMLDivElement | undefined
-  // The desktop sheet is a popover anchored to the sidebar button. There is no
-  // sidebar to anchor to on a phone, and 84px off the bottom edge lands inside
-  // the command drawer — so mobile gets a bottom sheet instead.
+  // Keep the portal's modal isolation while fitting the card that opened it.
+  // Standalone Create controls retain their responsive sheet presentation.
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const [ownerStyle, setOwnerStyle] = createSignal<JSX.CSSProperties>()
+
+  onMount(() => {
+    const owner = props.owner
+    if (!owner) return
+    const updateBounds = (): void => {
+      const bounds = owner.getBoundingClientRect()
+      setOwnerStyle({
+        top: `${bounds.top}px`,
+        left: `${bounds.left}px`,
+        width: `${bounds.width}px`,
+        height: `${bounds.height}px`,
+        "border-radius": getComputedStyle(owner).borderRadius,
+      })
+    }
+    updateBounds()
+    const observer = new ResizeObserver(updateBounds)
+    observer.observe(owner)
+    window.addEventListener("resize", updateBounds)
+    onCleanup(() => {
+      observer.disconnect()
+      window.removeEventListener("resize", updateBounds)
+    })
+  })
 
   onMount(() => {
     if (!panelRef) return
@@ -178,9 +208,11 @@ function V2CreateSheet(props: {
           id="v2-create-sheet"
           class="v2-create-sheet"
           classList={{
-            "is-desktop": isDesktop(),
-            "is-mobile": !isDesktop(),
+            "is-attached": !!props.owner,
+            "is-desktop": !props.owner && isDesktop(),
+            "is-mobile": !props.owner && !isDesktop(),
           }}
+          style={ownerStyle()}
           role="dialog"
           data-modal-root="true"
           data-modal-z-index="130"

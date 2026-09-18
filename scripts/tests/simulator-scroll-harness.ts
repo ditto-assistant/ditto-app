@@ -7322,21 +7322,33 @@ async function main() {
             throw new Error("Composer must still grow for multiline drafts")
           }
           await field.fill("")
-          // Exercise both selected-icon orders, including touch-style focus
-          // expansion, before the existing draft/refetch stability checks.
+          // Both destinations stay visible in a fixed order whenever the
+          // field is idle, so selecting Ditto never moves either hit target.
+          await field.press("Tab")
+          await page.mouse.move(0, 0)
+          const destinationPositions = async () => {
+            if ((await visibleChoices.count()) !== 2) {
+              throw new Error("Idle destination toggle must show both icons")
+            }
+            const thread = await page
+              .getByTestId("composer-mode-thread")
+              .boundingBox()
+            const ditto = await page
+              .getByTestId("composer-mode-ditto")
+              .boundingBox()
+            if (!thread || !ditto || thread.x + thread.width > ditto.x + 0.5) {
+              throw new Error(
+                `Destination icons must keep Thread left and Ditto right: ${JSON.stringify({ thread, ditto })}`
+              )
+            }
+            return { thread: thread.x, ditto: ditto.x }
+          }
+          const restingDestinations = await destinationPositions()
           for (const next of ["ditto", "thread"]) {
             await field.focus()
             await field.press("Tab")
             await page.mouse.move(0, 0)
-            if ((await visibleChoices.count()) !== 1) {
-              throw new Error("Inactive destination toggle must show one icon")
-            }
-            await visibleChoices.click()
-            if ((await visibleChoices.count()) !== 2) {
-              throw new Error(
-                "Interacting with destination toggle must reveal both icons"
-              )
-            }
+            await destinationPositions()
             await page.getByTestId(`composer-mode-${next}`).click()
             if (
               (await page
@@ -7349,6 +7361,18 @@ async function main() {
             ) {
               throw new Error(
                 "Destination selection must keep the toggle available without activating the composer"
+              )
+            }
+            const selectedDestinations = await destinationPositions()
+            if (
+              Math.abs(
+                selectedDestinations.thread - restingDestinations.thread
+              ) > 0.5 ||
+              Math.abs(selectedDestinations.ditto - restingDestinations.ditto) >
+                0.5
+            ) {
+              throw new Error(
+                `Changing destination moved the icons: ${JSON.stringify({ restingDestinations, selectedDestinations })}`
               )
             }
           }
@@ -7431,6 +7455,7 @@ async function main() {
               "Destination toggle did not return after leaving the field"
             )
           }
+          await destinationPositions()
           if (
             (await page
               .locator('.v2-connector-mode-option[aria-pressed="true"]')

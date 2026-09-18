@@ -731,7 +731,7 @@ export const AppCatalog: Component<{
 
       <Show when={props.connectionDirectory}>
         <div
-          class="flex flex-wrap gap-1 rounded-3xl border border-border bg-muted/30 p-1"
+          class="v2-connection-views flex flex-wrap gap-1 rounded-full border border-border bg-muted/30 p-1"
           role="group"
           aria-label={t(msg("Connection views"))}
         >
