@@ -229,6 +229,21 @@ export async function fetchWithDittoHeadersForUser(
   if (sidebar) {
     return simulatorRawResponse(sidebar.body, { status: sidebar.status })
   }
+  // Sender avatars (#2760) resolve through fetchWithDittoHeaders, which in
+  // simulator builds is THIS module — not the fetchDittoAPI alias where the
+  // same route is already answered (mockFetchDittoAPI.ts). The simulator API
+  // server has no avatar route, so without this the request hits the real
+  // network and every connector-chat scenario logs page errors. 404 is the
+  // production answer for a peer with no cached photo; the caller renders the
+  // initials fallback.
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/users\/[^/]+\/connectors\/telegram\/avatars\/[^/]+\/?$/.test(
+      parsedURL.pathname
+    )
+  ) {
+    return simulatorRawResponse({ error: "not found" }, { status: 404 })
+  }
   const sessionsMatch = parsedURL.pathname.match(
     /^\/api\/v3\/users\/[^/]+\/sessions(?:\/([^/]+))?$/
   )

@@ -3,7 +3,6 @@ import { createEffect, createMemo, createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { useCompanies, useUpgradeHandleToCompany } from "@/hooks/useCompanies"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { msg, T, useT, Var } from "@/i18n"
@@ -113,33 +112,66 @@ export default function UpgradeHandleSection() {
     const base = oldHandle().replace(/-/g, "_")
     return first ? `${first}_${base}`.slice(0, 20) : `${base}_me`.slice(0, 20)
   })
+  // Keep-mode suggestion for the COMPANY handle: firstname + "-co", slugified to
+  // the lowercase [a-z0-9-] form the backend expects, and never equal to the
+  // user's own handle (which the backend rejects in keep mode). Capped at 32 —
+  // the backend 422s a slugified companyHandle longer than 32, so the prefill
+  // must always be submittable as-is (mirrors strutils.SlugifyMax server-side).
+  const suggestedCompanyHandle = createMemo(() => {
+    const first = (profile()?.firstName || "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, "")
+    const base = oldHandle().toLowerCase()
+    const build = (suffix: string) => {
+      const full = first ? `${first}-${base}${suffix}` : `${base}${suffix}`
+      if (full.length <= 32) return full
+      // Reserve room for the suffix, trim any dash the cut leaves behind.
+      return full.slice(0, 32 - suffix.length).replace(/-+$/, "") + suffix
+    }
+    let candidate = build("-co")
+    return candidate === base ? build("-company") : candidate
+  })
 
   const [open, setOpen] = createSignal(false)
+  // Handle mode: "keep" leaves the personal handle untouched and mints the
+  // company under a chosen handle; "rename" is the legacy flow (personal handle
+  // becomes the company handle, user picks a new personal handle).
+  const [handleMode, setHandleMode] = createSignal<"keep" | "rename">("keep")
+  const [companyHandle, setCompanyHandle] = createSignal("")
   const [newHandle, setNewHandle] = createSignal("")
   const [kgOption, setKgOption] = createSignal<"adopt" | "empty">("adopt")
 
   const begin = () => {
+    setHandleMode("keep")
+    setCompanyHandle(suggestedCompanyHandle())
     setNewHandle(suggestedHandle())
     setKgOption("adopt")
     setOpen(true)
   }
 
   const convert = async () => {
+    const keep = handleMode() === "keep"
+    const ch = companyHandle().trim().replace(/^@/, "")
     const nh = newHandle().trim().replace(/^@/, "")
-    if (!nh) {
+    if (keep && !ch) {
+      toast.error(t(msg("Pick your new company handle")))
+      return
+    }
+    if (!keep && !nh) {
       toast.error(t(msg("Pick your new personal handle")))
       return
     }
     try {
-      const res = await upgrade.mutateAsync({
-        newHandle: nh,
-        kgOption: kgOption(),
-      })
+      const res = await upgrade.mutateAsync(
+        keep
+          ? { companyHandle: ch, kgOption: kgOption() }
+          : { newHandle: nh, kgOption: kgOption() }
+      )
       setOpen(false)
       toast.success(
         t(msg(`@{{slug}} is now a company — you're @{{handle}}`), {
           slug: res?.company.slug ?? "",
-          handle: nh,
+          handle: keep ? oldHandle() : nh,
         })
       )
     } catch (err) {
@@ -167,8 +199,9 @@ export default function UpgradeHandleSection() {
             </p>
             <p class="text-xs text-muted-foreground">
               <T>
-                Your handle becomes the company handle; you pick a new personal
-                handle and invite your team to co-own the workspace.
+                Choose a company handle (keeping yours for personal use) or turn
+                your handle into the company handle, and invite your team to
+                co-own the workspace.
               </T>
             </p>
 
@@ -199,23 +232,80 @@ export default function UpgradeHandleSection() {
                 }
               >
                 <div class="mt-2 space-y-3">
-                  <div class="space-y-1">
-                    <Label for="new-personal-handle">
-                      <T>Your new personal handle</T>
-                    </Label>
-                    <div class="flex items-center gap-1">
-                      <span class="text-sm text-muted-foreground">@</span>
-                      <Input
-                        id="new-personal-handle"
-                        class="h-8 max-w-[18rem]"
-                        value={newHandle()}
-                        onInput={(e) => setNewHandle(e.currentTarget.value)}
+                  <fieldset class="space-y-2">
+                    <legend class="text-sm font-medium">
+                      <T>Handles</T>
+                    </legend>
+                    <label class="flex cursor-pointer items-start gap-2 text-sm">
+                      <input
+                        type="radio"
+                        name="handle-mode"
+                        class="mt-1"
+                        checked={handleMode() === "keep"}
+                        onChange={() => setHandleMode("keep")}
                       />
-                    </div>
-                    <p class="text-xs text-muted-foreground">
-                      <T>3–20 letters, digits, or underscores. Editable.</T>
-                    </p>
-                  </div>
+                      <span>
+                        <span class="font-medium">
+                          <T>
+                            Keep @<Var>{oldHandle()}</Var> for personal use
+                          </T>
+                          <span class="block text-xs text-muted-foreground">
+                            <T>Choose a new handle for the company:</T>
+                          </span>
+                        </span>
+                      </span>
+                    </label>
+                    <Show when={handleMode() === "keep"}>
+                      <div class="flex items-center gap-1 pl-6">
+                        <span class="text-sm text-muted-foreground">@</span>
+                        <Input
+                          id="company-handle"
+                          class="h-8 max-w-[18rem]"
+                          aria-label="New company handle"
+                          value={companyHandle()}
+                          onInput={(e) =>
+                            setCompanyHandle(e.currentTarget.value)
+                          }
+                        />
+                      </div>
+                    </Show>
+                    <label class="flex cursor-pointer items-start gap-2 text-sm">
+                      <input
+                        type="radio"
+                        name="handle-mode"
+                        class="mt-1"
+                        checked={handleMode() === "rename"}
+                        onChange={() => setHandleMode("rename")}
+                      />
+                      <span>
+                        <span class="font-medium">
+                          <T>
+                            Use @<Var>{oldHandle()}</Var> as the company handle
+                          </T>
+                        </span>
+                      </span>
+                    </label>
+                    <Show when={handleMode() === "rename"}>
+                      <div class="space-y-1 pl-6">
+                        <div class="flex items-center gap-1">
+                          <span class="text-sm text-muted-foreground">@</span>
+                          <Input
+                            id="new-personal-handle"
+                            class="h-8 max-w-[18rem]"
+                            aria-label="New personal handle"
+                            value={newHandle()}
+                            onInput={(e) => setNewHandle(e.currentTarget.value)}
+                          />
+                        </div>
+                        <p class="text-xs text-muted-foreground">
+                          <T>
+                            Your new personal handle. 3–20 letters, digits, or
+                            underscores. Editable.
+                          </T>
+                        </p>
+                      </div>
+                    </Show>
+                  </fieldset>
 
                   <fieldset class="space-y-2">
                     <legend class="text-sm font-medium">
