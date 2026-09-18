@@ -278,6 +278,9 @@ const WorkflowsSurface: Component = () => {
       name?: string
       autoApproveTools?: string[]
       allowedTools?: string[]
+      // Carried so a simple-editor save keeps the step's data threading intact.
+      outputKey?: string
+      inputMapping?: unknown
     }[]
     // A branchy workflow (graph template / multi-step edit) opens the editor
     // straight into the inline graph editor, seeded with this spec.
@@ -401,6 +404,8 @@ const WorkflowsSurface: Component = () => {
         name: s.name,
         autoApproveTools: s.autoApproveTools,
         allowedTools: s.allowedTools,
+        outputKey: s.outputKey || undefined,
+        inputMapping: s.inputMapping ?? undefined,
       })),
       schedule: el.schedule,
       existing: {
