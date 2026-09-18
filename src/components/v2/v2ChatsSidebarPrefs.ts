@@ -7,9 +7,8 @@ import type { ChatAgent } from "@/api/chatAgents"
  *   organize — one row per agent with its threads nested, or one flat list
  *   sort     — priority (pinned → unread → recent), last updated, or manual
  *
- * `organize: "one-list"` and `sort: "updated"` are the historical behaviour,
- * so they stay the defaults; a user who never opens the menu sees the flat
- * Main Ditto conversation list they saw before first-class agents existed.
+ * Agents own chats by default. `one-list` is an explicit Recents filter;
+ * the persisted value remains compatible with older clients.
  */
 export type V2ChatsOrganize = "by-agent" | "one-list"
 export type V2ChatsSort = "priority" | "updated" | "manual"
@@ -20,7 +19,7 @@ export interface V2ChatsSidebarPrefs {
 }
 
 export const V2_CHATS_SIDEBAR_DEFAULTS: V2ChatsSidebarPrefs = {
-  organize: "one-list",
+  organize: "by-agent",
   sort: "updated",
 }
 
@@ -218,8 +217,7 @@ export function compareV2Chats(
 /** Menu label for the current organize choice. */
 export const v2ChatsOrganizeLabel = (
   organize: V2ChatsOrganize
-): "By agent" | "In one list" =>
-  organize === "by-agent" ? "By agent" : "In one list"
+): "Dittos" | "Recents" => (organize === "by-agent" ? "Dittos" : "Recents")
 
 /** Menu label for the current sort choice. */
 export const v2ChatsSortLabel = (
@@ -238,3 +236,14 @@ export const v2ChatsSortLabel = (
  */
 export const isGroupingChatAgent = (agent: ChatAgent): boolean =>
   agent.kind === "chat" || agent.kind === "main"
+
+export function mergeVisibleManualOrder(
+  saved: readonly string[],
+  visible: readonly string[]
+): string[] {
+  const reordered = [...new Set(visible)]
+  const visibleIDs = new Set(reordered)
+  const complete = [...new Set([...saved, ...reordered])]
+  let index = 0
+  return complete.map((id) => (visibleIDs.has(id) ? reordered[index++] : id))
+}

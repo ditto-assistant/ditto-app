@@ -84,11 +84,12 @@ export function shouldShowV2Dock(_surface: MainSurface): boolean {
 export function shouldShowV2Composer(
   surface: MainSurface,
   _filesView: "list" | "create" | "editor" = "list",
-  isDesktop = true
+  isDesktop = true,
+  hasPendingChat = false
 ): boolean {
   switch (surface) {
     case "new-chat":
-      return isDesktop
+      return isDesktop || hasPendingChat
     case "chat":
     case "temporary":
       return true

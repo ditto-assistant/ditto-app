@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest"
 import {
+  fileSuggestionTargetFromNotification,
   ingestV2SocketNotification,
   markAllV2NotificationsSeen,
   markV2NotificationSeen,
@@ -512,6 +513,33 @@ describe("turn notifications carry a thread target", () => {
       },
     })
     expect(v2Notifications()[0].thread).toBeUndefined()
+  })
+})
+
+describe("file-organization notifications carry their graph target", () => {
+  it("maps a live socket notification before inbox reconciliation", () => {
+    setV2NotificationScope("user-1")
+    ingestV2SocketNotification({
+      type: "notification",
+      data: {
+        notificationId: "folder-1",
+        kind: "folder_merge_suggested",
+        title: "File organization suggestions ready",
+        kgId: "graph-a",
+      },
+    })
+
+    expect(v2Notifications()[0].fileSuggestionTarget).toEqual({
+      kgID: "graph-a",
+    })
+  })
+
+  it("keeps an empty kg id for main memory native payloads", () => {
+    expect(
+      fileSuggestionTargetFromNotification({
+        type: "folder_merge_suggested",
+      })
+    ).toEqual({ kgID: "" })
   })
 })
 

@@ -17,6 +17,18 @@ type AgentTasksReturnSurface = Exclude<MainSurface, "agent-tasks">
 
 export interface RequestFilesOptions {
   workspaceId?: string | null
+  /** Explicit directory destination; omit when opening an individual file. */
+  view?: "list" | "projects"
+  /** Primary/category navigation is not a nested task-output visit. */
+  navigation?: "browse"
+}
+
+export interface FileSuggestionReviewRequest {
+  /** Authoritative backend graph id; empty string is Main Memory. */
+  kgID: string
+  workspaceName: string
+  canWrite: boolean
+  accessState: "pending" | "available" | "unavailable" | "unknown"
 }
 
 export type FilesMemoryView = "closed" | "list" | "graph"
@@ -52,6 +64,11 @@ const [agentTasksReturnSurface, setAgentTasksReturnSurface] =
 const [requestedFilesWorkspaceId, setRequestedFilesWorkspaceId] = createSignal<
   string | null | undefined
 >(undefined)
+const [fileSuggestionReviewRequest, setFileSuggestionReviewRequest] =
+  createSignal<FileSuggestionReviewRequest | null>(null)
+const [requestedFilesNavigation, setRequestedFilesNavigation] =
+  createSignal<RequestFilesOptions | null>(null)
+const clearRequestedFilesNavigation = () => setRequestedFilesNavigation(null)
 const [filesMemoryView, setFilesMemoryView] =
   createSignal<FilesMemoryView>("closed")
 const isHomeVisible = () => mainSurface() === "new-chat"
@@ -77,15 +94,25 @@ const autoOpenBrowser = () => {
 const rearmBrowserAutoOpen = () => setBrowserAutoOpenSuppressed(false)
 const requestFiles = (options: RequestFilesOptions = {}) => {
   const currentSurface = mainSurface()
-  if (currentSurface !== "files") {
+  if (options.navigation === "browse") {
+    setFilesReturnSurface("new-chat")
+  } else if (currentSurface !== "files") {
     setFilesReturnSurface(currentSurface)
+  }
+  if (currentSurface !== "files" || options.view === "projects") {
     setFilesMemoryView("closed")
   }
+  setRequestedFilesNavigation(options.view ? { ...options } : null)
   setRequestedFilesWorkspaceId(
     "workspaceId" in options ? options.workspaceId : undefined
   )
   setMainSurface("files")
 }
+const requestFileSuggestionReview = (request: FileSuggestionReviewRequest) => {
+  setFileSuggestionReviewRequest(request)
+}
+const clearFileSuggestionReviewRequest = () =>
+  setFileSuggestionReviewRequest(null)
 const requestSettings = () => {
   const currentSurface = mainSurface()
   if (currentSurface !== "settings") {
@@ -102,7 +129,13 @@ const requestAgentTasks = () => {
   }
   setMainSurface("agent-tasks")
 }
-const returnFromAgentTasks = () => setMainSurface(agentTasksReturnSurface())
+const returnFromAgentTasks = () => {
+  if (agentTasksReturnSurface() === "files") {
+    requestFiles({ view: "list", navigation: "browse", workspaceId: null })
+  } else {
+    setMainSurface(agentTasksReturnSurface())
+  }
+}
 // Workflows (formerly Automations + Recipes) lives as a Settings tab; opening it
 // selects that tab.
 const requestAutomations = () => {
@@ -369,11 +402,14 @@ export {
   agentTasksReturnSurface,
   filesReturnSurface,
   filesMemoryView,
+  fileSuggestionReviewRequest,
   isHomeVisible,
   mainSurface,
   memoriesTab,
   normalizeMemoriesTab,
   requestedFilesWorkspaceId,
+  requestedFilesNavigation,
+  clearRequestedFilesNavigation,
   requestAgentTasks,
   requestAutomations,
   requestBrowser,
@@ -382,6 +418,8 @@ export {
   closeBrowser,
   rearmBrowserAutoOpen,
   requestFiles,
+  requestFileSuggestionReview,
+  clearFileSuggestionReviewRequest,
   requestFriends,
   requestHome,
   requestMainAgent,

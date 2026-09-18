@@ -1,3 +1,4 @@
+import { APPEARANCE_THEME_VALUES } from "@/lib/appearance"
 import { z } from "zod"
 import type { AppearancePatch } from "@/lib/appearance"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -17,17 +18,7 @@ export const UserPreferencesUpdateSchema = z
     theme: z.enum(["light", "dark", "system"]).optional(),
     appearance: z
       .object({
-        theme: z
-          .enum([
-            "system",
-            "light",
-            "dark",
-            "sepia",
-            "high-contrast",
-            "midnight",
-            "custom",
-          ])
-          .optional(),
+        theme: z.enum(APPEARANCE_THEME_VALUES).optional(),
         accent: z.object({ hue: z.number() }).nullable().optional(),
         fontFamily: z.enum(["system", "serif", "mono"]).optional(),
         fontSize: z.enum(["small", "medium", "large"]).optional(),

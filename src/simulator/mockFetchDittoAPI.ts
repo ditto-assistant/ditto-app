@@ -4,6 +4,11 @@
  */
 
 import { handleMockChatSidebar } from "./mockChatSidebar"
+import {
+  handleMockChatAgents,
+  simulatorPersonalSpaceKGs,
+} from "./mockChatAgents"
+import { handleMockAgentSettings } from "./mockAgentSettings"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import type { InstructionView } from "@/api/instructionExtensions"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -693,6 +698,55 @@ const simulatorV2Waitlist = {
  * controls the simulator cannot service.
  */
 const simulatorToolApprovals: unknown[] = []
+
+type SimulatorFolderSuggestion = {
+  id: string
+  kgId: string
+  kind: "folder_merge" | "file_group"
+  suggestedName: string
+  rationale: string
+  confidence: number
+  members: Array<{
+    folderPath?: string
+    filePath?: string
+    agentId: string
+    fileCount: number
+  }>
+  status: string
+  createdAt: string
+}
+
+let simulatorFolderSuggestions: SimulatorFolderSuggestion[] = [
+  {
+    id: "sim-folder-suggestion-1",
+    kgId: "",
+    kind: "folder_merge",
+    suggestedName: "Launch research",
+    rationale:
+      "Both folders contain research and decisions for the same product launch.",
+    confidence: 0.94,
+    members: [
+      { folderPath: "Research/Launch", agentId: "main", fileCount: 3 },
+      { folderPath: "Launch notes", agentId: "sim-agent-1", fileCount: 2 },
+    ],
+    status: "pending",
+    createdAt: simulatorTimestamp,
+  },
+  {
+    id: "sim-folder-suggestion-2",
+    kgId: "",
+    kind: "file_group",
+    suggestedName: "Receipts",
+    rationale: "These loose files are all purchase receipts.",
+    confidence: 0.88,
+    members: [
+      { filePath: "laptop-receipt.pdf", agentId: "main", fileCount: 1 },
+      { filePath: "conference-hotel.pdf", agentId: "main", fileCount: 1 },
+    ],
+    status: "pending",
+    createdAt: simulatorTimestamp,
+  },
+]
 
 const resolvedSimulatorFeatures = () =>
   Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true]))
@@ -1960,11 +2014,42 @@ const handleSimulatorRequest = (
     }
   }
 
+  const chatAgents = handleMockChatAgents(path, options)
+  if (chatAgents) return chatAgents
+  const agentSettings = handleMockAgentSettings(path, options)
+  if (agentSettings) return agentSettings
+
   const sidebar = handleMockChatSidebar(path, {
     method,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   })
   if (sidebar) return sidebar
+
+  // The agent/chat editor mounts this catalog even for a title-only edit.
+  // Keep its exact read route local; mutation routes must not be swallowed.
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/agent-tools(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        tools: [
+          {
+            name: "search_memory",
+            label: "Search memory",
+            group: "memory",
+            available: true,
+            access: "read_only",
+          },
+        ],
+        connections: [],
+        workspaceKind: "personal",
+        personalConnectionPolicy: "allow_all",
+      },
+    }
+  }
 
   // --- Agent chat realtime (chatSocket.ts) ---
   // The simulator websocket client is a local stub, but the ticket mint and
@@ -2019,11 +2104,57 @@ const handleSimulatorRequest = (
       }
     }
   }
-  if (
-    method === "GET" &&
-    /\/api\/v5\/artifact-folder-suggestions(?:\?|$)/.test(path)
-  ) {
-    return { handled: true, status: 200, body: { suggestions: [] } }
+  if (/\/api\/v5\/artifact-folder-suggestions(?:\/|\?|$)/.test(path)) {
+    const url = new URL(path, "http://simulator.local")
+    const kgID = url.searchParams.get("kg") ?? ""
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          suggestions: simulatorFolderSuggestions.filter(
+            (suggestion) =>
+              suggestion.kgId === kgID && suggestion.status === "pending"
+          ),
+        },
+      }
+    }
+    const actionMatch = url.pathname.match(
+      /^\/api\/v5\/artifact-folder-suggestions\/([^/]+)\/(accept|dismiss)$/
+    )
+    if (method === "POST" && actionMatch) {
+      const id = decodeURIComponent(actionMatch[1])
+      const suggestion = simulatorFolderSuggestions.find(
+        (item) =>
+          item.id === id && item.kgId === kgID && item.status === "pending"
+      )
+      if (!suggestion) {
+        return {
+          handled: true,
+          status: 404,
+          body: { error: "folder merge suggestion not found" },
+        }
+      }
+      const status = actionMatch[2] === "accept" ? "accepted" : "dismissed"
+      simulatorFolderSuggestions = simulatorFolderSuggestions.map((item) =>
+        item.id === id ? { ...item, status } : item
+      )
+      const settled = { ...suggestion, status }
+      return {
+        handled: true,
+        status: 200,
+        body:
+          actionMatch[2] === "accept"
+            ? {
+                suggestion: settled,
+                renamedFiles: suggestion.members.reduce(
+                  (count, member) => count + (member.fileCount || 0),
+                  0
+                ),
+              }
+            : settled,
+      }
+    }
   }
   if (
     method === "GET" &&
@@ -2749,6 +2880,24 @@ const handleSimulatorRequest = (
       status: 200,
       body: {
         knowledgeGraphs: [
+          ...simulatorPersonalSpaceKGs.map((kgID) => {
+            const slug = kgID.slice("app_sim_".length)
+            return {
+              alias: slug,
+              kgID,
+              name: slug === "research" ? "Research" : "Writing",
+              appID: `sim-${slug}`,
+              graphSlug: slug,
+              graphPath: slug,
+              isMain: false,
+              isCompanyMain: false,
+              mode: "personal",
+              role: "owner",
+              owned: true,
+              canRead: true,
+              canWrite: true,
+            }
+          }),
           {
             alias: "main",
             kgID: "user_memories_simulator",
@@ -4715,114 +4864,6 @@ const handleSimulatorRequest = (
       instructionViews.set(agentId, view)
     }
     return { handled: true, status: 200, body: view }
-  }
-
-  // First-class agents (sidebar folders, connections).
-  if (/^\/api\/v5\/chat-agents(\?.*)?$/.test(path)) {
-    if (method === "POST") {
-      return {
-        handled: true,
-        status: 201,
-        body: {
-          id: "sim-agent",
-          kind: "chat",
-          name: "Simulator agent",
-          mainThreadId: "sim-agent",
-          kgId: "",
-          status: "active",
-          pinned: false,
-          threadCount: 1,
-          lastActivityAt: simulatorTimestamp,
-          createdAt: simulatorTimestamp,
-          updatedAt: simulatorTimestamp,
-          metadata: {},
-          connections: [],
-        },
-      }
-    }
-    // Three chat agents, each covering one shape of the Chats rail's two-level
-    // grouping: a small expanded group, a large auto-collapsed pinned one, and
-    // an agent with no loaded threads (which the sidebar renders chevron-less
-    // from a synthesized main thread).
-    //
-    // `mainThreadId` must NOT be "main": that is the synthetic Main Ditto
-    // session, and pointing an agent at it made a phantom agent row whose
-    // click target was Main Ditto's own thread.
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        agents: [
-          {
-            id: "sim-chat-agent",
-            kind: "chat",
-            name: "Research agent",
-            mainThreadId: "sim-agent-research-main",
-            kgId: "",
-            status: "active",
-            pinned: false,
-            threadCount: 4,
-            lastActivityAt: simulatorTimestamp,
-            createdAt: simulatorTimestamp,
-            updatedAt: simulatorTimestamp,
-            metadata: {},
-            connections: [],
-          },
-          {
-            id: "sim-chat-agent-ops",
-            kind: "chat",
-            name: "Ops agent",
-            mainThreadId: "sim-agent-ops-main",
-            kgId: "",
-            status: "active",
-            pinned: true,
-            threadCount: 12,
-            lastActivityAt: simulatorTimestamp,
-            createdAt: simulatorTimestamp,
-            updatedAt: simulatorTimestamp,
-            metadata: {},
-            connections: [],
-          },
-          {
-            id: "sim-chat-agent-empty",
-            kind: "chat",
-            name: "Scratch agent",
-            mainThreadId: "sim-agent-empty-main",
-            kgId: "",
-            status: "active",
-            pinned: false,
-            threadCount: 1,
-            lastActivityAt: simulatorTimestamp,
-            createdAt: simulatorTimestamp,
-            updatedAt: simulatorTimestamp,
-            metadata: {},
-            connections: [],
-          },
-        ],
-      },
-    }
-  }
-
-  if (/^\/api\/v5\/chat-agents\/[^/]+\/threads(\?.*)?$/.test(path)) {
-    if (method === "POST") {
-      return {
-        handled: true,
-        status: 201,
-        body: {
-          id: `sim-thread-${Date.now()}`,
-          type: "chat",
-          title: "New Thread",
-          status: "active",
-          pinned: false,
-          agentId: "sim-agent",
-          threadKind: "normal",
-          metadata: null,
-          createdAt: simulatorTimestamp,
-          updatedAt: simulatorTimestamp,
-        },
-      }
-    }
-    return { handled: true, status: 200, body: { items: [] } }
   }
 
   if (/^\/api\/v5\/chat-agents\/[^/]+\/sessions(\?.*)?$/.test(path)) {

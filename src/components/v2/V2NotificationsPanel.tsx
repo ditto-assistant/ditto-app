@@ -6,7 +6,6 @@ import {
   onCleanup,
   Show,
 } from "solid-js"
-import { Portal } from "solid-js/web"
 import {
   AlertTriangle,
   Bell,
@@ -34,8 +33,15 @@ import {
 import { applyUpdate } from "@/lib/updateService"
 import { dismissV2Notification } from "@/hooks/useNotificationInbox"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
-import { requestAgentTasks, requestThread } from "@/hooks/useHomeScreen"
-import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
+import {
+  requestAgentTasks,
+  requestFileSuggestionReview,
+  requestThread,
+} from "@/hooks/useHomeScreen"
+import {
+  useWorkspaceDirectory,
+  workspaceLabel,
+} from "@/hooks/useWorkspaceDirectory"
 import { reviveV2GenUICard } from "@/components/v2/genUIDeckIndex"
 import {
   showV2Cards,
@@ -91,7 +97,7 @@ export const V2NotificationList: Component<{
   onDismiss?: (entry: V2Notification) => void
 }> = (props) => {
   const workspaceDirectory = useWorkspaceDirectory()
-  const [pendingTaskEntry, setPendingTaskEntry] =
+  const [pendingWorkspaceEntry, setPendingWorkspaceEntry] =
     createSignal<V2Notification | null>(null)
   // Which approval this pane is currently deciding. Held locally so the two
   // buttons on THAT row disable while it is in flight without freezing every
@@ -113,19 +119,22 @@ export const V2NotificationList: Component<{
     void decision(approvalId).finally(() => setDecidingId(null))
   }
 
-  const workspaceMatchesTaskScope = (
+  const workspaceMatchesGraphScope = (
     workspace: ReturnType<typeof workspaceDirectory.activeWorkspace>,
     kgID: string
   ): boolean =>
     !!workspace && (kgID === "" ? workspace.isMain : workspace.kgID === kgID)
 
   const activate = (entry: V2Notification): void => {
-    if (entry.taskTarget && workspaceDirectory.isPending()) {
+    if (
+      (entry.taskTarget || entry.fileSuggestionTarget) &&
+      workspaceDirectory.isPending()
+    ) {
       // The graph list is still loading, so an empty workspaces() result does
       // not mean access was revoked. Keep the row mounted and retry as soon as
       // its reactive pending accessor settles instead of opening the wrong
       // generic task list.
-      setPendingTaskEntry(entry)
+      setPendingWorkspaceEntry(entry)
       return
     }
     toggleV2NotificationsPopover(false)
@@ -150,9 +159,9 @@ export const V2NotificationList: Component<{
       const targetWorkspace = workspaceDirectory
         .workspaces()
         .find((workspace) =>
-          workspaceMatchesTaskScope(workspace, entry.taskTarget?.kgID ?? "")
+          workspaceMatchesGraphScope(workspace, entry.taskTarget?.kgID ?? "")
         )
-      if (!workspaceMatchesTaskScope(activeWorkspace, entry.taskTarget.kgID)) {
+      if (!workspaceMatchesGraphScope(activeWorkspace, entry.taskTarget.kgID)) {
         if (!targetWorkspace) {
           // The notification names a graph the current directory cannot
           // resolve (for example, access was revoked). The task list is the
@@ -166,6 +175,30 @@ export const V2NotificationList: Component<{
       // The request survives the graph transition. AgentJobsList consumes it
       // once its active user + kg scope matches this exact target.
       requestAgentTask(entry.taskTarget)
+      return
+    }
+    if (entry.fileSuggestionTarget) {
+      const target = entry.fileSuggestionTarget
+      const targetWorkspace = workspaceDirectory
+        .workspaces()
+        .find((workspace) => workspaceMatchesGraphScope(workspace, target.kgID))
+      // The review request carries the backend kg id end-to-end, so it does
+      // not need to rewrite the app's active graph just to inspect a batch.
+      // Keeping the current graph stable also avoids resetting every shell
+      // query. This runs in the click/effect handler, not during render, so
+      // reading the directory's retained data cannot suspend the shell.
+      requestFileSuggestionReview({
+        ...target,
+        workspaceName: targetWorkspace
+          ? workspaceLabel(targetWorkspace)
+          : "this memory",
+        canWrite: targetWorkspace?.canWrite ?? false,
+        accessState: targetWorkspace
+          ? "available"
+          : workspaceDirectory.error()
+            ? "unknown"
+            : "unavailable",
+      })
       return
     }
     // A conversation is opened by STATE, not by URL — v2 selects threads from
@@ -189,9 +222,9 @@ export const V2NotificationList: Component<{
   }
 
   createEffect(() => {
-    const entry = pendingTaskEntry()
+    const entry = pendingWorkspaceEntry()
     if (!entry || workspaceDirectory.isPending()) return
-    setPendingTaskEntry(null)
+    setPendingWorkspaceEntry(null)
     activate(entry)
   })
 
@@ -298,13 +331,13 @@ export const V2NotificationList: Component<{
 }
 
 /**
- * Flush-top popover under the app header — the lightweight, non-interrupting
- * notification pattern the Aug 28 meeting picked. "View all" expands into the
- * full-screen surface that replaced the swipe deck.
+ * Notifications expand from the shell header, sharing its card and theme.
+ * "View all" opens the full-screen notification surface.
  */
 export const V2NotificationsPopover: Component = () => {
+  let panelRef: HTMLElement | undefined
   // Escape closes the popover and hands focus back to the bell that opened
-  // it, so keyboard users are not stranded behind the click-eating backdrop.
+  // it, so keyboard users return to the control that opened the drawer.
   createEffect(() => {
     if (!v2NotificationsPopoverOpen()) return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -312,61 +345,70 @@ export const V2NotificationsPopover: Component = () => {
       toggleV2NotificationsPopover(false)
       document.querySelector<HTMLElement>(".v2-card-indicator-toggle")?.focus()
     }
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (panelRef?.closest(".v2-island-anchor")?.contains(target)) return
+      // These controls replace the drawer on click. Closing on pointerdown
+      // first can restore the history shelf and move the target before mouseup.
+      if (
+        target instanceof Element &&
+        target.closest(
+          ".v2-shell-header .v2-workspace-trigger, .v2-shell-header .v2-header-search-trigger"
+        )
+      )
+        return
+      toggleV2NotificationsPopover(false)
+    }
     document.addEventListener("keydown", onKeyDown)
-    onCleanup(() => document.removeEventListener("keydown", onKeyDown))
+    document.addEventListener("pointerdown", onPointerDown)
+    onCleanup(() => {
+      document.removeEventListener("keydown", onKeyDown)
+      document.removeEventListener("pointerdown", onPointerDown)
+    })
   })
 
   return (
     <Show when={v2NotificationsPopoverOpen()}>
-      {/* Portal to <body>: the bell lives in the shell header, whose
-        backdrop-filter makes it the containing block for position:fixed —
-        rendered in place, the panel positioned against (and was clipped by)
-        the header instead of the viewport. */}
-      <Portal>
-        {/* v2-portal-scope re-establishes the theme tokens outside the shell
-          subtree — without it every var() resolves to nothing at <body>. */}
-        <div class="v2-portal-scope">
-          <div
-            class="v2-notifications-popover-backdrop"
-            onClick={() => toggleV2NotificationsPopover(false)}
-          />
-          <section
-            class="v2-notifications-popover"
-            role="dialog"
-            aria-label="Notifications"
-          >
-            <header class="v2-notifications-header">
-              <h2>Notifications</h2>
-              <div class="v2-notifications-header-actions">
-                <Show when={v2UnreadNotificationCount() > 0}>
-                  <button
-                    type="button"
-                    class="v2-notifications-view-all"
-                    onClick={() => markAllV2NotificationsSeen()}
-                  >
-                    Mark all read
-                  </button>
-                </Show>
-                <button
-                  type="button"
-                  class="v2-notifications-view-all"
-                  onClick={() => {
-                    toggleV2NotificationsPopover(false)
-                    showV2Cards()
-                  }}
-                >
-                  View all
-                </button>
-              </div>
-            </header>
-            <V2NotificationList
-              onDismiss={(entry) =>
-                entry.serverId && dismissV2Notification(entry.serverId)
-              }
-            />
-          </section>
-        </div>
-      </Portal>
+      <section
+        ref={(element) => {
+          panelRef = element
+        }}
+        id="v2-header-notifications-drawer"
+        class="v2-notifications-popover v2-header-notifications-drawer"
+        data-active="true"
+        role="dialog"
+        aria-label="Notifications"
+      >
+        <header class="v2-notifications-header">
+          <h2>Notifications</h2>
+          <div class="v2-notifications-header-actions">
+            <Show when={v2UnreadNotificationCount() > 0}>
+              <button
+                type="button"
+                class="v2-notifications-view-all"
+                onClick={() => markAllV2NotificationsSeen()}
+              >
+                Mark all read
+              </button>
+            </Show>
+            <button
+              type="button"
+              class="v2-notifications-view-all"
+              onClick={() => {
+                toggleV2NotificationsPopover(false)
+                showV2Cards()
+              }}
+            >
+              View all
+            </button>
+          </div>
+        </header>
+        <V2NotificationList
+          onDismiss={(entry) =>
+            entry.serverId && dismissV2Notification(entry.serverId)
+          }
+        />
+      </section>
     </Show>
   )
 }

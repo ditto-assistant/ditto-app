@@ -22,6 +22,7 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import {
+  dismissAgentTaskSelection,
   rememberSelectedAgentTask,
   requestedAgentTask,
   selectedAgentTaskForScope,
@@ -74,9 +75,12 @@ export function AgentJobsList() {
   }
 
   const deselectJob = () => {
+    const jobId = selectedJobId()
     withScrollPreservationSync(() => setSelectedJobId(undefined))
     if (activeGraph().ready) {
-      rememberSelectedAgentTask(user()?.uid ?? "", activeGraph().kgID)
+      dismissAgentTaskSelection(user()?.uid ?? "", activeGraph().kgID, {
+        jobId,
+      })
     }
     scrollSidebarToTop()
   }
@@ -116,6 +120,8 @@ export function AgentJobsList() {
   }
 
   const deselectWorkflow = () => {
+    const workflowId = selectedWorkflowId()
+    const jobId = selectedJobId()
     withScrollPreservationSync(() => {
       setSelectedWorkflowId(undefined)
       // Clear any background job selection too — both auto-select effects can
@@ -124,6 +130,12 @@ export function AgentJobsList() {
       // workflow detail would drop onto a job detail instead of the list.
       setSelectedJobId(undefined)
     })
+    if (activeGraph().ready) {
+      dismissAgentTaskSelection(user()?.uid ?? "", activeGraph().kgID, {
+        workflowId,
+        jobId,
+      })
+    }
     scrollSidebarToTop()
   }
 
@@ -145,9 +157,12 @@ export function AgentJobsList() {
         if (!shouldAutoSelectAgentTask(uid, graph.kgID, graph.ready)) return
         const running = workflows.find(
           (w) =>
-            w.status === "running" ||
-            w.status === "fanning_out" ||
-            w.status === "synthesizing"
+            (w.status === "running" ||
+              w.status === "fanning_out" ||
+              w.status === "synthesizing") &&
+            shouldAutoSelectAgentTask(uid, graph.kgID, graph.ready, {
+              workflowId: w.id,
+            })
         )
         if (
           running &&
@@ -192,7 +207,10 @@ export function AgentJobsList() {
         const running = jobs.find(
           (j) =>
             !exclude.has(j.id) &&
-            (j.status === "running" || j.status === "pending")
+            (j.status === "running" || j.status === "pending") &&
+            shouldAutoSelectAgentTask(uid, graph.kgID, graph.ready, {
+              jobId: j.id,
+            })
         )
         if (
           running &&
@@ -468,13 +486,14 @@ function CombinedListView(props: {
     <div class="flex flex-col gap-3 p-4">
       {/* New Task CTA — visible in every layout that mounts the list.
           This button starts a single-shot job or multi-agent workflow.
+          The explicit text size must win over V2's inherited button font.
           Hidden on read-only graphs (you can browse the owner's runs, not
           start new ones there). */}
       <Show when={isWritable()}>
         <button
           type="button"
           onClick={openNewAgent}
-          class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/20 max-sm:min-h-11 [@media(pointer:coarse)]:min-h-11"
+          class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm! font-medium text-primary transition-colors hover:bg-primary/20"
         >
           <Plus class="h-4 w-4" />
           <T>New Task</T>

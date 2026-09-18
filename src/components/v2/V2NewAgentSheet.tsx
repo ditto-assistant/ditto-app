@@ -13,25 +13,40 @@ import type { ThoughtTrainSeedItem } from "@/api/sessions"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
+import { useCreateChatAgent } from "@/hooks/useChatAgents"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { track } from "@/lib/analytics"
-import { msg, useT } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 
 /**
  * V2's "New agent" sheet — the V2-native counterpart to main's
- * NewThreadModal. An agent IS a session: POST /api/v3/…/sessions with an
- * optional thought train of seed items, which is what `createThread` does.
+ * NewThreadModal. An agent owns a main chat and any additional chats.
+ * Seeded agents use the legacy atomic session+agent creation endpoint until
+ * the first-class agent endpoint supports thought-train seed items.
  *
  * Same capability as main (name + subject/memory/note seeding), rebuilt in the
  * V2 command-sheet language: monochrome, type distinguished by glyph rather
  * than by the amber/purple/blue coding main uses.
  */
-export default function V2NewAgentSheet(props: { onClose: () => void }) {
+export default function V2NewAgentSheet(props: {
+  onClose: () => void
+  onCreated?: () => void
+}) {
   const t = useT()
-  const { createThread } = useThreads()
+  const { createThread, registerThreadMetadata } = useThreads()
+  const createAgent = useCreateChatAgent()
+  const kgID = useActiveGraphKgID()
+  const { user } = useAuth()
+  let mounted = true
+  onCleanup(() => {
+    mounted = false
+  })
   const surfaces = useSurfaceCoordinator()
   const topSubjectsResult = useTopSubjects()
   const search = useUnifiedMemorySearch()
@@ -112,22 +127,36 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
 
   const create = async (): Promise<void> => {
     if (isSaving()) return
+    const kg = kgID()
+    const uid = user()?.uid
+    if (kg === undefined || !uid) {
+      toast.error("Wait for this Space to finish loading")
+      return
+    }
+    const stillCurrent = () => mounted && kgID() === kg && user()?.uid === uid
     setIsSaving(true)
     try {
-      const session = await createThread({
-        title: title().trim() || undefined,
-        thoughtTrainItems: hasSeeds() ? seedItems() : undefined,
-      })
+      const name = title().trim() || t(msg("New Ditto"))
+      const session = hasSeeds()
+        ? await createThread({ title: name, thoughtTrainItems: seedItems() })
+        : await (async () => {
+            const agent = await createAgent.mutateAsync({ name, kg })
+            const main = synthesizeAgentMainThread(agent)
+            if (stillCurrent()) registerThreadMetadata(main, [agent])
+            return main
+          })()
+      if (!stillCurrent()) return
       track("threads", {
         action: "create",
         context: hasSeeds() ? "seeded" : "empty",
       })
-      toast.success("Agent created")
+      toast.success(t(msg("Ditto created")))
       // Land the user in the agent they just made, same as main.
       surfaces.openThread(session.id)
       props.onClose()
+      props.onCreated?.()
     } catch {
-      toast.error("Failed to create agent")
+      toast.error(t(msg("Failed to create Ditto")))
     } finally {
       setIsSaving(false)
     }
@@ -141,32 +170,30 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
 
   return (
     <Portal mount={getInteractiveOverlayRoot()}>
-      <div
-        class="v2-create-overlay v2-portal-scope"
-        data-modal-root="true"
-        data-modal-z-index="131"
-      >
+      <div class="v2-create-overlay v2-portal-scope">
         <button
           type="button"
           class="v2-create-scrim"
           onClick={props.onClose}
-          aria-label={t(msg("Close New agent sheet"))}
+          aria-label={t(msg("Close New Ditto sheet"))}
         />
         <div
           ref={panelRef}
           id="v2-new-agent-sheet"
           class="v2-agent-sheet"
           role="dialog"
+          data-modal-root="true"
+          data-modal-z-index="131"
           aria-modal="true"
           aria-labelledby="v2-new-agent-title"
           tabindex="-1"
         >
           <header>
             <div>
-              <p>{t(msg("NEW AGENT"))}</p>
-              <h2 id="v2-new-agent-title">
-                {t(msg("Give it a name and a head start"))}
-              </h2>
+              <h2 id="v2-new-agent-title">{t(msg("New Ditto"))}</h2>
+              <p>
+                <T>Give your Ditto a focus. Its conversations stay together.</T>
+              </p>
             </div>
             <button
               type="button"
@@ -179,7 +206,7 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
 
           <div class="v2-agent-body">
             <label class="v2-agent-field">
-              <span>{t(msg("Agent name"))}</span>
+              <span>{t(msg("Ditto name"))}</span>
               <input
                 ref={nameRef}
                 type="text"
@@ -197,8 +224,10 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
             >
               <p class="v2-agent-section-title">{t(msg("Context"))}</p>
               <p class="v2-agent-section-hint">
-                Optional. Seed the agent with subjects, memories, or notes it
-                should already know.
+                <T>
+                  Optional. Give your Ditto subjects, memories, or notes it
+                  should already know.
+                </T>
               </p>
 
               <Show when={hasSeeds()}>
@@ -416,7 +445,7 @@ export default function V2NewAgentSheet(props: { onClose: () => void }) {
               disabled={isSaving()}
               data-testid="v2-new-agent-submit"
             >
-              {isSaving() ? t(msg("Creating…")) : t(msg("Create agent"))}
+              {isSaving() ? t(msg("Creating…")) : t(msg("Create Ditto"))}
             </button>
           </footer>
         </div>

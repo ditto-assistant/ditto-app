@@ -3,12 +3,26 @@ import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
 const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
+const contactStyles = readFileSync(
+  resolve("src/components/v2/V2ChatContactsSidebar.css"),
+  "utf8"
+)
 
 const mobileStart = styles.indexOf("/* Mobile chat density pass. */")
 const mobileEnd = styles.indexOf("/* End mobile chat density pass. */")
 const mobileStyles = styles.slice(mobileStart, mobileEnd)
 
 describe("V2 mobile chat density style contract", () => {
+  it("leaves directory and detail scrolling to the contacts panel, not its outer wrapper", () => {
+    const wrapper = styles.match(/\.v2-mobile-chat-directory \{([^}]*)\}/)?.[1]
+    expect(wrapper).toContain("min-height: 0;")
+    expect(wrapper).toContain("flex: 1;")
+    expect(wrapper).toContain("overflow: hidden;")
+    expect(wrapper).not.toContain("overflow-y: auto;")
+    expect(contactStyles).toMatch(
+      /\.v2-chat-contacts__directory,\s*\.v2-chat-contact-panel \{[^}]*min-height: 0;[^}]*overflow-y: auto;/
+    )
+  })
   it("keeps desktop shortcut hints out of the touch-first Chats surface", () => {
     expect(mobileStart).toBeGreaterThan(-1)
     expect(mobileEnd).toBeGreaterThan(mobileStart)

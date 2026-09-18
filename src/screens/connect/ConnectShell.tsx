@@ -11,7 +11,7 @@ import {
 } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { DITTO_AVATAR } from "@/constants"
+import { DITTO_APP_ICON } from "@/constants"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -218,7 +218,7 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
       <div class="w-full max-w-lg space-y-6">
         {/* Header */}
         <header class="flex flex-col items-center text-center space-y-3">
-          <img src={DITTO_AVATAR} alt="Ditto" class="h-14 w-14 rounded-full" />
+          <img src={DITTO_APP_ICON} alt="Ditto" class="h-14 w-14 rounded-xl" />
           <div class="space-y-1">
             <h1 class="text-2xl font-bold tracking-tight">
               {t(props.brand.heroTitle)}

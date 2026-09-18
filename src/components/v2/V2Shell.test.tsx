@@ -8,9 +8,16 @@ import {
 import { createSignal, Show } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { showV2Chat } from "./v2CardSurfaceState"
-import V2MobileNavigation from "./V2MobileNavigation"
 import V2ProfileMenu from "./V2ProfileMenu"
 import V2Shell from "./V2Shell"
+import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
+import { useV2ShellNavigation } from "./V2ShellNavigationContext"
+import type { MobileChatNavigationRequest } from "./v2MobileChatNavigation"
+import {
+  clearPendingAgentThread,
+  pendingAgentThread,
+  startNewAgentThread,
+} from "@/hooks/usePendingAgentThread"
 import {
   rightPaneTab,
   rightSidebarOpen,
@@ -24,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   mainSurface: "new-chat",
   activeThreadID: null as string | null,
   sessions: [] as Array<Record<string, unknown>>,
+  agents: [] as ChatAgent[],
   openMainAgent: vi.fn(),
   openNewChat: vi.fn(),
   openPrimary: vi.fn(),
@@ -59,8 +67,8 @@ const setMainSurface = (value: string): void => {
 // The menu reaches useAuth/useUser through its preference hook; the shell
 // tests only care that the header renders it.
 vi.mock("@/components/v2/V2ChatsSidebarMenu", () => ({
-  V2ChatsSidebarMenu: () => null,
-  default: () => null,
+  V2ChatsSidebarMenu: () => <button aria-label="Chats sidebar options" />,
+  default: () => <button aria-label="Chats sidebar options" />,
 }))
 
 vi.mock("@tanstack/solid-hotkeys", () => ({
@@ -73,11 +81,37 @@ vi.mock("@/lib/platform", async (importOriginal) => ({
 }))
 
 vi.mock("@/components/QuickSearch", () => ({
-  default: (props: { isOpen: boolean }) => (
-    <div hidden={!props.isOpen} data-testid="quick-search-palette">
-      Quick search palette
-    </div>
-  ),
+  default: (props: {
+    isOpen: boolean
+    presentation?: "dialog" | "surface" | "header"
+    onClose: () => void
+    onDismiss?: () => void
+  }) => {
+    return (
+      <Show when={props.isOpen}>
+        <div
+          class="v2-quick-search"
+          classList={{ "is-header": props.presentation === "header" }}
+          data-modal-root={props.presentation === "header" ? undefined : "true"}
+          data-testid="quick-search-palette"
+          data-presentation={props.presentation ?? "dialog"}
+          role={props.presentation === "header" ? "search" : "dialog"}
+          aria-label="Quick search"
+        >
+          <input aria-label="Search Ditto" />
+          <button
+            type="button"
+            onClick={() => (props.onDismiss ?? props.onClose)()}
+          >
+            Close search
+          </button>
+          <button type="button" onClick={props.onClose}>
+            Complete search selection
+          </button>
+        </div>
+      </Show>
+    )
+  },
 }))
 
 vi.mock("@/components/v2/V2ActivityIsland", () => ({
@@ -274,6 +308,32 @@ vi.mock("@/components/v2/V2ThreadList", () => ({
   ),
 }))
 
+vi.mock("@/components/v2/V2ChatContactsSidebar", () => ({
+  default: (props: {
+    onNavigate?: () => void
+    navigationRequest?: MobileChatNavigationRequest
+  }) => (
+    <section aria-label="Dittos and chats">
+      <input
+        type="search"
+        aria-label="Search Dittos"
+        data-v2-agent-search
+        value="roadmap"
+      />
+      <output data-testid="chat-navigation-request">
+        {JSON.stringify(props.navigationRequest)}
+      </output>
+      <button type="button" onClick={props.onNavigate}>
+        Saved chat
+      </button>
+    </section>
+  ),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({
@@ -307,6 +367,8 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
+  clearFileSuggestionReviewRequest: vi.fn(),
+  fileSuggestionReviewRequest: () => null,
   mainSurface: () => {
     mainSurfaceTick()
     return mocks.mainSurface
@@ -325,14 +387,26 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => mocks.activeThreadID,
     sessions: () => mocks.sessions,
+    sidebarAgents: () => mocks.agents,
     setActiveThreadId: vi.fn(),
   }),
+}))
+
+vi.mock("@/components/v2/V2ContactSheet", () => ({
+  default: (props: { contactId: string }) => (
+    <div
+      role="dialog"
+      aria-label="Contact details"
+      data-contact-id={props.contactId}
+    />
+  ),
 }))
 
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openMainAgent: mocks.openMainAgent,
     openNewChat: mocks.openNewChat,
+    openChatDirectory: mocks.openNewChat,
     openFiles: mocks.openFiles,
     openAgentTasks: mocks.openAgentTasks,
     openPrimary: mocks.openPrimary,
@@ -357,6 +431,7 @@ const firePointer = async (
 ): Promise<void> => {
   const event = new Event(type, { bubbles: true })
   Object.defineProperties(event, {
+    button: { value: 0 },
     clientX: { value: clientX },
     pointerId: { value: pointerId },
   })
@@ -414,10 +489,13 @@ describe("V2Shell desktop sidebar", () => {
   }
 
   beforeEach(() => {
+    clearPendingAgentThread()
     window.localStorage.removeItem("ditto.v2.desktopSidebarCollapsed")
+    window.localStorage.removeItem("ditto.v2.desktopSidebarWidth")
     setIsDesktop(true)
     mocks.mainSurface = "new-chat"
     mocks.activeThreadID = null
+    mocks.agents = []
     mocks.sessions = []
     mocks.previewTarget = null
     mocks.isPWA = false
@@ -425,6 +503,57 @@ describe("V2Shell desktop sidebar", () => {
     setRightSidebarOpen(false)
     showV2Chat()
     vi.clearAllMocks()
+    mocks.openPrimary.mockReset()
+  })
+
+  it("finishes an active desktop edge drag when switching to mobile and can resize again", async () => {
+    const storageKey = "ditto.v2.desktopSidebarWidth"
+    window.localStorage.setItem(storageKey, "360")
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    const shell = document.querySelector<HTMLElement>(".v2-product-shell")!
+    const sidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+    vi.spyOn(sidebar, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 360, 900)
+    )
+    const handle = screen.getByRole("separator", { name: "Resize sidebar" })
+    await firePointer(handle, "pointerdown", 360, 1)
+    await firePointer(handle, "pointermove", 400, 1)
+    expect(shell).toHaveClass("is-desktop-sidebar-resizing")
+    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+      "400px"
+    )
+    // Drag updates stay in memory until the gesture ends, including when the
+    // responsive layout removes its captured pointer target before pointerup.
+    expect(window.localStorage.getItem(storageKey)).toBe("360")
+    setIsDesktop(false)
+    expect(
+      screen.queryByRole("separator", { name: "Resize sidebar" })
+    ).toBeNull()
+    expect(shell).not.toHaveClass("is-desktop-sidebar-resizing")
+    expect(window.localStorage.getItem(storageKey)).toBe("400")
+
+    setIsDesktop(true)
+    const reopenedSidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+    vi.spyOn(reopenedSidebar, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 400, 900)
+    )
+    const reopenedHandle = screen.getByRole("separator", {
+      name: "Resize sidebar",
+    })
+    expect(reopenedHandle).not.toBe(handle)
+    await firePointer(reopenedHandle, "pointerdown", 400, 2)
+    await firePointer(reopenedHandle, "pointermove", 432, 2)
+    expect(shell).toHaveClass("is-desktop-sidebar-resizing")
+    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+      "432px"
+    )
+    await firePointer(reopenedHandle, "pointerup", 432, 2)
+    expect(shell).not.toHaveClass("is-desktop-sidebar-resizing")
+    expect(window.localStorage.getItem(storageKey)).toBe("432")
   })
 
   it("pairs one persistent global rail with Chats context", () => {
@@ -437,9 +566,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(sidebar).getByRole("region", { name: "Chats navigation" })
     ).toBeInTheDocument()
-    expect(
-      within(sidebar).getByText("Recents and connected agents")
-    ).toBeInTheDocument()
+    expect(within(sidebar).getByText("Dittos & chats")).toBeInTheDocument()
     expect(
       within(sidebar).getByRole("region", { name: "Sidebar context" })
     ).toBeInTheDocument()
@@ -450,11 +577,16 @@ describe("V2Shell desktop sidebar", () => {
       within(sidebar).queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
     expect(
-      within(sidebar).getByRole("button", { name: "New chat" })
-    ).toBeVisible()
+      within(sidebar).queryByRole("button", { name: "New chat" })
+    ).toBeNull()
     expect(
       within(sidebar).getByRole("button", { name: "Create" })
     ).toBeInTheDocument()
+    expect(
+      within(sidebar)
+        .getByRole("button", { name: "Create" })
+        .closest(".v2-desktop-context-footer")
+    ).not.toBeNull()
     expect(within(sidebar).queryByText("Memory selector")).toBeNull()
     const header = document.querySelector<HTMLElement>(".v2-shell-header")
     expect(header).not.toBeNull()
@@ -470,31 +602,242 @@ describe("V2Shell desktop sidebar", () => {
     expectDesktopPrimaryNavigation()
   })
 
-  // The Spotlight-style palette V1 had: ⌘K toggles it from anywhere, and the
-  // sidebar carries a visible way in for people who never learn the key.
-  it("toggles the quick search palette with ⌘K and from the sidebar", () => {
-    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
-    const palette = () => screen.getByTestId("quick-search-palette")
-    expect(palette()).not.toBeVisible()
+  it("focuses the mobile search field during the tap before any animation frame", () => {
+    setIsDesktop(false)
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(1)
+    const { unmount } = render(() => (
+      <V2Shell chatFeed={<div>Chat canvas</div>} />
+    ))
+    try {
+      const header = document.querySelector<HTMLElement>(".v2-shell-header")!
+      fireEvent.click(
+        within(header).getByRole("button", { name: "Search everything" })
+      )
 
-    const quickSearchHotkey = mocks.createHotkey.mock.calls.find(
-      ([binding]) => {
-        const shortcut = (
-          binding as () => { key: string; mod?: boolean; shift?: boolean }
-        )()
-        return shortcut.key === "K" && shortcut.mod && !shortcut.shift
-      }
-    )
-    expect(quickSearchHotkey).toBeDefined()
-    const toggle = quickSearchHotkey?.[1] as () => void
-    toggle()
-    expect(palette()).toBeVisible()
-    toggle()
-    expect(palette()).not.toBeVisible()
-
-    fireEvent.click(screen.getByRole("button", { name: "Search everything" }))
-    expect(palette()).toBeVisible()
+      const input = within(header).getByRole("textbox", {
+        name: "Search Ditto",
+      })
+      expect(input.isConnected).toBe(true)
+      expect(input).toHaveFocus()
+    } finally {
+      unmount()
+      frame.mockRestore()
+    }
   })
+
+  it.each([true, false])(
+    "opens search in the existing header and restores its trigger on desktop=%s",
+    async (desktop) => {
+      setIsDesktop(desktop)
+      render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+      const header = document.querySelector<HTMLElement>(".v2-shell-header")!
+      const main = screen.getByRole("main")
+      const search = within(header).getByRole("button", {
+        name: "Search everything",
+      })
+      const memory = within(header).getByRole("button", {
+        name: "Compact memory selector",
+      })
+      const cards = within(header).getByTestId("card-indicator")
+      if (desktop) {
+        const sidebar = screen.getByRole("complementary", {
+          name: "Ditto navigation",
+        })
+        expect(
+          within(sidebar).queryByRole("button", { name: "Search everything" })
+        ).toBeNull()
+        for (const heading of header.querySelectorAll("h1")) {
+          expect(heading).toHaveClass("sr-only")
+        }
+      } else {
+        const leadingActions = search.closest(".v2-header-leading-actions")
+        expect(leadingActions).not.toBeNull()
+        expect(leadingActions).toContainElement(
+          within(header).getByRole("button", { name: "Open app menu" })
+        )
+      }
+      expect(screen.queryByTestId("quick-search-palette")).toBeNull()
+
+      await fireEvent.click(search)
+
+      const palette = within(header).getByTestId("quick-search-palette")
+      expect(palette).toHaveAttribute("data-presentation", "header")
+      expect(screen.getAllByTestId("quick-search-palette")).toHaveLength(1)
+      expect(document.querySelector(".v2-shell-header")).toBe(header)
+      expect(screen.getByRole("main")).toBe(main)
+      for (const control of [search, memory, cards]) {
+        expect(control.isConnected).toBe(true)
+        const hiddenChrome = control.closest<HTMLElement>(
+          '[aria-hidden="true"]'
+        )
+        expect(hiddenChrome).not.toBeNull()
+        expect(hiddenChrome?.hasAttribute("inert") || hiddenChrome?.inert).toBe(
+          true
+        )
+      }
+
+      within(palette).getByRole("textbox").focus()
+      await fireEvent.click(
+        within(palette).getByRole("button", { name: "Close search" })
+      )
+
+      await waitFor(() => expect(search).toHaveFocus())
+      expect(screen.queryByTestId("quick-search-palette")).toBeNull()
+      expect(
+        within(header).getByRole("button", { name: "Compact memory selector" })
+      ).toBe(memory)
+      expect(within(header).getByTestId("card-indicator")).toBe(cards)
+      expect(screen.getByRole("main")).toBe(main)
+    }
+  )
+
+  it.each([true, false])(
+    "toggles one quick-search owner with the global shortcut on desktop=%s",
+    async (desktop) => {
+      setIsDesktop(desktop)
+      render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+      const header = document.querySelector<HTMLElement>(".v2-shell-header")!
+      expect(screen.queryByTestId("quick-search-palette")).toBeNull()
+
+      const quickSearchHotkey = mocks.createHotkey.mock.calls.find(
+        ([binding]) => {
+          const shortcut = (
+            binding as () => { key: string; mod?: boolean; shift?: boolean }
+          )()
+          return shortcut.key === "K" && shortcut.mod && !shortcut.shift
+        }
+      )
+      expect(quickSearchHotkey).toBeDefined()
+      const toggle = quickSearchHotkey?.[1] as () => void
+      toggle()
+      const palette = screen.getByTestId("quick-search-palette")
+      expect(palette).toBeVisible()
+      expect(screen.getAllByTestId("quick-search-palette")).toHaveLength(1)
+      expect(palette).toHaveAttribute("data-presentation", "header")
+      expect(header.contains(palette)).toBe(true)
+      toggle()
+      expect(screen.queryByTestId("quick-search-palette")).toBeNull()
+      await waitFor(() =>
+        expect(
+          within(header).getByRole("button", { name: "Search everything" })
+        ).toHaveFocus()
+      )
+    }
+  )
+
+  it("preserves the same search field and query when resizing between desktop and mobile", async () => {
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    const header = document.querySelector<HTMLElement>(".v2-shell-header")!
+    const main = screen.getByRole("main")
+    await fireEvent.click(
+      within(header).getByRole("button", { name: "Search everything" })
+    )
+    const palette = screen.getByTestId("quick-search-palette")
+    const input = within(palette).getByRole("textbox")
+    await fireEvent.input(input, { target: { value: "mobile parity" } })
+    input.focus()
+
+    setIsDesktop(false)
+
+    expect(screen.getByTestId("quick-search-palette")).toBe(palette)
+    expect(palette).toHaveAttribute("data-presentation", "header")
+    expect(header.contains(palette)).toBe(true)
+    expect(within(palette).getByRole("textbox")).toBe(input)
+    expect(input).toHaveValue("mobile parity")
+    expect(input).toHaveFocus()
+    expect(screen.getAllByTestId("quick-search-palette")).toHaveLength(1)
+    expect(screen.getByRole("main")).toBe(main)
+
+    setIsDesktop(true)
+
+    expect(screen.getByTestId("quick-search-palette")).toBe(palette)
+    expect(palette).toHaveAttribute("data-presentation", "header")
+    expect(header.contains(palette)).toBe(true)
+    expect(screen.getAllByTestId("quick-search-palette")).toHaveLength(1)
+    expect(within(palette).getByRole("textbox")).toBe(input)
+    expect(input).toHaveValue("mobile parity")
+    expect(input).toHaveFocus()
+    expect(screen.getByRole("main")).toBe(main)
+  })
+
+  it("hands mobile sidebar search to the header without stealing input focus", async () => {
+    setIsDesktop(false)
+    // The real portal host must remain unused for header search.
+    const modalRoot = document.createElement("div")
+    modalRoot.id = "modal-root"
+    document.body.append(modalRoot)
+    const { unmount } = render(() => (
+      <V2Shell chatFeed={<div>Chat canvas</div>} />
+    ))
+    try {
+      const header = document.querySelector<HTMLElement>(".v2-shell-header")!
+      const search = within(header).getByRole("button", {
+        name: "Search everything",
+      })
+      const profile = within(header).getByRole("button", {
+        name: "Open app menu",
+      })
+      profile.focus()
+      await fireEvent.click(profile)
+      const drawer = await screen.findByRole("dialog", {
+        name: "App menu",
+      })
+      await fireEvent.click(
+        within(drawer).getByRole("button", { name: "Search everything" })
+      )
+
+      const palette = screen.getByTestId("quick-search-palette")
+      expect(modalRoot.contains(palette)).toBe(false)
+      expect(palette).toHaveAttribute("data-presentation", "header")
+      expect(header.contains(palette)).toBe(true)
+      expect(screen.getAllByTestId("quick-search-palette")).toHaveLength(1)
+      await waitFor(() =>
+        expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+      )
+      const input = within(palette).getByRole("textbox")
+      expect(input).toHaveFocus()
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      )
+      expect(input).toHaveFocus()
+      await fireEvent.click(
+        within(palette).getByRole("button", { name: "Close search" })
+      )
+      expect(screen.queryByTestId("quick-search-palette")).toBeNull()
+      await waitFor(() => expect(search).toHaveFocus())
+    } finally {
+      unmount()
+      modalRoot.remove()
+    }
+  })
+
+  it.each([true, false])(
+    "does not steal destination focus when a result closes search on desktop=%s",
+    async (desktop) => {
+      setIsDesktop(desktop)
+      render(() => <V2Shell chatFeed={<input aria-label="Chat composer" />} />)
+      const header = document.querySelector<HTMLElement>(".v2-shell-header")!
+      const main = screen.getByRole("main")
+      await fireEvent.click(
+        within(header).getByRole("button", { name: "Search everything" })
+      )
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Complete search selection" })
+      )
+      // QuickSearch's real result handler closes before it navigates and focuses
+      // the composer. A deferred trigger-focus restore must not override that.
+      setMainSurface("chat")
+      const composer = screen.getByRole("textbox", { name: "Chat composer" })
+      composer.focus()
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      )
+
+      expect(composer).toHaveFocus()
+      expect(screen.queryByTestId("quick-search-palette")).toBeNull()
+      expect(screen.getByRole("main")).toBe(main)
+    }
+  )
 
   it("opens and focuses chat search with its dedicated shortcut", () => {
     const { unmount } = render(() => (
@@ -722,9 +1065,8 @@ describe("V2Shell desktop sidebar", () => {
         name: "Compact memory selector",
       })
     ).toBeInTheDocument()
-    expect(
-      within(header!).getByRole("heading", { name: "Chats" })
-    ).toBeVisible()
+    const title = within(header!).queryByRole("heading", { name: "Chats" })
+    if (title) expect(title).toHaveClass("sr-only")
 
     const loadOlder = within(header!).getByRole("button", {
       name: "Load older messages",
@@ -919,46 +1261,113 @@ describe("V2Shell desktop sidebar", () => {
     expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
   })
 
-  it("keeps Create reachable in the mobile utility drawer", async () => {
-    // Desktop sidebars now use contextual actions, while the utility drawer
-    // remains the mobile entry point for creation that has no owning surface.
+  it.each(["new-chat", "chat", "files", "friends", "settings"])(
+    "offers primary destinations and chat access from every mobile surface: %s",
+    async (surface) => {
+      setIsDesktop(false)
+      mocks.mainSurface = surface
+      render(() => <V2Shell chatFeed={<div>Surface content</div>} />)
+      const main = screen.getByRole("main")
+      const header = screen.getByRole("banner")
+      const memory = within(header).getByRole("button", {
+        name: "Compact memory selector",
+      })
+      const opener = screen.getByRole("button", {
+        name: surface === "chat" ? "Back to chats" : "Open app menu",
+      })
+      await fireEvent.click(opener)
+      const menu = await screen.findByRole("dialog", { name: "App menu" })
+      expect(
+        within(menu).getByRole("heading", { name: "App menu" })
+      ).toBeVisible()
+      expect(within(menu).queryByRole("region", { name: "Spaces" })).toBeNull()
+      expect(menu.querySelector(".v2-workspace-context")).toBeNull()
+      expect(header).toContainElement(memory)
+      expect(
+        within(menu).getByRole("button", { name: "Account settings" })
+      ).toHaveTextContent("Alan")
+      expect(
+        within(menu).getByRole("button", { name: "Settings" })
+      ).toBeVisible()
+      expect(within(menu).getByRole("region", { name: "Chats" })).toBeVisible()
+      expect(
+        within(menu).getByRole("navigation", { name: "Primary navigation" })
+      ).toBeVisible()
+      expect(
+        within(menu).queryByRole("region", {
+          name: /Sidebar context|Settings sections/,
+        })
+      ).toBeNull()
+      expect(
+        within(menu).queryByRole("button", { name: "Chats sidebar options" })
+      ).toBeNull()
+      expect(document.getElementById("main-content")).toBe(main)
+      expect(main.closest(".v2-shell-stage")).toHaveAttribute(
+        "aria-hidden",
+        "true"
+      )
+      await fireEvent.click(
+        within(menu).getByRole("button", { name: "Close app menu" })
+      )
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      expect(document.getElementById("main-content")).toBe(main)
+      expect(
+        within(header).getByRole("button", { name: "Compact memory selector" })
+      ).toBe(memory)
+      await fireEvent.click(memory)
+      expect(
+        within(header).getByRole("menu", { name: "Choose memory" })
+      ).toBeVisible()
+    }
+  )
+
+  it("keeps account and Settings without a duplicate footer Create", async () => {
     setIsDesktop(false)
     mocks.mainSurface = "new-chat"
 
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Open profile menu" })
-    )
+    await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
 
     const drawer = await screen.findByRole("dialog", {
-      name: "Chats sidebar",
+      name: "App menu",
     })
-    expect(within(drawer).getByRole("region", { name: "Chats" })).toBeVisible()
+    expect(within(drawer).queryByRole("region", { name: "Spaces" })).toBeNull()
     expect(
-      within(drawer).getByRole("button", { name: "New chat" })
+      within(drawer).queryByRole("button", { name: "New chat" })
+    ).toBeNull()
+    const header = drawer.querySelector(".v2-mobile-app-menu__header")!
+    expect(
+      within(header as HTMLElement)
+        .getAllByRole("button")
+        .map((button) => button.getAttribute("aria-label"))
+    ).toEqual(["Search everything", "Close app menu"])
+    expect(
+      within(header as HTMLElement).queryByRole("button", { name: "Create" })
+    ).toBeNull()
+    const footer = drawer.querySelector<HTMLElement>(
+      ".v2-mobile-app-menu__footer"
+    )!
+    expect(within(footer).queryByRole("button", { name: "Create" })).toBeNull()
+    expect(within(footer).getAllByRole("button")).toHaveLength(5)
+    expect(
+      within(footer).getByRole("button", { name: "Account settings" })
     ).toBeVisible()
     expect(
-      within(drawer).getByRole("button", { name: "Create" })
-    ).toBeInTheDocument()
+      within(footer).getByRole("button", { name: "Settings" })
+    ).toBeVisible()
   })
 
-  it("uses the board navigation names and icons on the shared mobile dock", () => {
+  it("uses the primary navigation names and icons inside the drawer", async () => {
     setIsDesktop(false)
     mocks.mainSurface = "new-chat"
 
-    render(() => (
-      <V2Shell
-        chatFeed={
-          <div class="v2-mobile-command-region">
-            <div>Chat canvas</div>
-            <V2MobileNavigation />
-          </div>
-        }
-      />
-    ))
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    expect(
+      screen.queryByRole("navigation", { name: "Primary tabs" })
+    ).toBeNull()
+    await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
 
     const expectedDestinations = [
-      ["Chats", "chats", "chats-double-bubble"],
       ["Folders", "files", "files-folder-stack"],
       ["Social", "friends", "friends-sparkle"],
     ] as const
@@ -971,9 +1380,11 @@ describe("V2Shell desktop sidebar", () => {
       expect(icon).toHaveAttribute("data-v2-provided-icon", providedIcon)
       expect(icon).not.toHaveAttribute("data-hugeicon-icon")
     }
+    expect(screen.queryByRole("button", { name: "Chats" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Temporary" })).toBeVisible()
   })
 
-  it("keeps the shared mobile dock beside Files contextual controls", () => {
+  it("reaches primary navigation from Files without a bottom dock", async () => {
     setIsDesktop(false)
     mocks.mainSurface = "files"
 
@@ -985,20 +1396,30 @@ describe("V2Shell desktop sidebar", () => {
               <div class="v2-file-actions">File actions</div>
               <div class="v2-editor-header">Editor header</div>
             </div>
-            <div class="v2-mobile-command-region">
-              <V2MobileNavigation />
-            </div>
           </>
         }
       />
     ))
 
     expect(
-      screen.getByRole("navigation", { name: "Primary tabs" })
-    ).toBeVisible()
-    expect(screen.getByRole("button", { name: "Folders" })).toBeInTheDocument()
+      screen.queryByRole("navigation", { name: "Primary tabs" })
+    ).toBeNull()
     expect(screen.getByText("File actions")).toBeInTheDocument()
     expect(screen.getByText("Editor header")).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
+    const navigation = screen.getByRole("navigation", {
+      name: "Primary navigation",
+    })
+    expect(
+      within(navigation).getByRole("button", { name: "Folders" })
+    ).toHaveAttribute("aria-current", "page")
+    await fireEvent.click(
+      within(navigation).getByRole("button", { name: "Social" })
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+    )
+    expect(screen.getByText("File actions")).toBeInTheDocument()
   })
 
   it("uses the mobile profile and card controls without a Live-mode action", () => {
@@ -1009,7 +1430,7 @@ describe("V2Shell desktop sidebar", () => {
 
     const header = screen.getByRole("banner")
     expect(
-      within(header).getByRole("button", { name: "Open profile menu" })
+      within(header).getByRole("button", { name: "Open app menu" })
     ).toBeInTheDocument()
     expect(
       within(header).getByRole("button", {
@@ -1023,7 +1444,88 @@ describe("V2Shell desktop sidebar", () => {
     expect(screen.queryByText("@ditto")).toBeNull()
   })
 
-  it("combines connector identity with mobile shell controls", () => {
+  it("keeps memory selection and contact details independently reachable", async () => {
+    setIsDesktop(false)
+    mocks.mainSurface = "chat"
+
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+
+    const header = screen.getByRole("banner")
+    const memory = within(header).getByRole("button", {
+      name: "Compact memory selector",
+    })
+    expect(memory).toHaveTextContent("Compact memory selector")
+    expect(
+      within(header).getByRole("button", { name: "Open Main Ditto details" })
+    ).toBeInTheDocument()
+
+    fireEvent.click(memory)
+    expect(memory).toHaveAttribute("aria-expanded", "true")
+    expect(
+      within(header).getByRole("menu", { name: "Choose memory" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("dialog", { name: "Contact details" })).toBeNull()
+
+    fireEvent.click(memory)
+    expect(memory).toHaveAttribute("aria-expanded", "false")
+    fireEvent.click(
+      within(header).getByRole("button", { name: "Open Main Ditto details" })
+    )
+    expect(
+      screen.getByRole("dialog", { name: "Contact details" })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps shared-source details selected across the navigation into its owning chat", async () => {
+    setIsDesktop(false)
+    mocks.agents = [
+      ChatAgentSchema.parse({
+        id: "research",
+        name: "Research",
+        mainThreadId: "research-main",
+        connections: [
+          {
+            id: "shared-link",
+            agentId: "research",
+            kind: "mcp_key",
+            refId: "shared-key",
+            name: "Shared tools",
+            isWriteOwner: true,
+            createdAt: "2026-09-15T00:00:00Z",
+          },
+        ],
+      }),
+    ]
+    const FromSource = () => {
+      const navigation = useV2ShellNavigation()
+      return (
+        <button
+          onClick={() => {
+            navigation.setContactContext?.({
+              contactId: "connection:mcp_key:shared-key",
+              threadId: "research-main",
+            })
+            mocks.activeThreadID = "research-main"
+            setMainSurface("chat")
+          }}
+        >
+          Open source chat
+        </button>
+      )
+    }
+    render(() => <V2Shell chatFeed={<FromSource />} />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open source chat" })
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Shared tools details" })
+    )
+    expect(
+      screen.getByRole("dialog", { name: "Contact details" })
+    ).toHaveAttribute("data-contact-id", "connection:mcp_key:shared-key")
+  })
+
+  it("keeps mobile shell controls without redundant connector identity", () => {
     setIsDesktop(false)
     mocks.mainSurface = "chat"
     mocks.activeThreadID = "external:slack-launch"
@@ -1049,15 +1551,13 @@ describe("V2Shell desktop sidebar", () => {
     ).toBeInTheDocument()
     expect(
       within(header).getByRole("heading", { name: "#launch-week" })
-    ).toHaveClass("is-mobile-connector")
-    expect(within(header).getByTestId("connector-logo")).toHaveAttribute(
-      "aria-label",
-      "Slack"
-    )
-    expect(within(header).getByText("Slack")).toBeInTheDocument()
+    ).toHaveClass("v2-header-title")
+    expect(header.querySelector(".v2-header-connector-identity")).toBeNull()
+    expect(within(header).queryByTestId("connector-logo")).toBeNull()
+    expect(within(header).queryByText("Slack")).toBeNull()
     expect(
       within(header).getByRole("button", { name: "Compact memory selector" })
-    ).toHaveTextContent("Memory icon")
+    ).toHaveTextContent("Compact memory selector")
     expect(
       within(header).getByRole("button", { name: "No cards available" })
     ).toBeInTheDocument()
@@ -1070,13 +1570,18 @@ describe("V2Shell desktop sidebar", () => {
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
 
     const profileTrigger = screen.getByRole("button", {
-      name: "Open profile menu",
+      name: "Open app menu",
     })
+    const shellWave = document.querySelector(".v2-shell-brand-wave")
+    expect(shellWave).toHaveAttribute("aria-hidden", "true")
+    expect(shellWave?.querySelector(".v2-mobile-sidebar-wave")).toBeTruthy()
     expect(profileTrigger).toHaveAttribute("aria-haspopup", "dialog")
     expect(profileTrigger).toHaveAttribute("aria-expanded", "false")
     expect(profileTrigger).toHaveAttribute("aria-controls", "v2-mobile-sidebar")
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    expect(screen.queryByTestId("v2-mobile-sidebar-wave")).toBeNull()
+    expect(
+      document.querySelector(".v2-sidebar-overlay .v2-mobile-sidebar-wave")
+    ).toBeNull()
 
     const main = screen.getByRole("main")
     const stage = main.closest(".v2-shell-stage")
@@ -1085,31 +1590,26 @@ describe("V2Shell desktop sidebar", () => {
     await fireEvent.click(profileTrigger)
 
     const drawer = await screen.findByRole("dialog", {
-      name: "Chats sidebar",
+      name: "App menu",
     })
     const drawerQueries = within(drawer)
-    const wave = screen.getByTestId("v2-mobile-sidebar-wave")
-    const canvas = wave.querySelector("canvas")
-    expect(wave).toHaveAttribute("aria-hidden", "true")
-    expect(wave).toHaveAttribute("data-loop-duration", "8000")
-    expect(canvas).toHaveClass("v2-mobile-sidebar-wave-canvas")
-    expect(wave.querySelector("video")).toBeNull()
-    expect(drawerQueries.getByRole("region", { name: "Chats" })).toBeVisible()
+    expect(
+      within(drawer).getByTestId("v2-mobile-sidebar-wave")
+    ).toHaveAttribute("aria-hidden", "true")
+    expect(drawerQueries.queryByRole("region", { name: "Spaces" })).toBeNull()
     expect(
       drawerQueries.queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
-    expect(
-      drawerQueries.getByRole("button", { name: "New chat" })
-    ).toBeVisible()
+    expect(drawerQueries.queryByRole("button", { name: "New chat" })).toBeNull()
     expect(
       drawerQueries.getByRole("button", { name: "Settings" })
     ).toBeVisible()
-    expect(drawerQueries.queryByText("Memory selector")).toBeNull()
-    expect(drawer).toHaveAttribute("data-sidebar-state", "unified")
+    expect(drawer.querySelector(".v2-workspace-context")).toBeNull()
+    expect(drawer).toHaveAttribute("data-sidebar-state", "app-menu")
     expect(drawer).toHaveAttribute("id", "v2-mobile-sidebar")
     expect(drawerQueries.getByRole("img", { name: "Ditto" })).toHaveAttribute(
       "data-v2-app-mark",
-      "wave-grid-tile"
+      "sculptural-d"
     )
     expect(profileTrigger).toHaveAttribute("aria-expanded", "true")
     expect(shell).toHaveClass("is-mobile-sidebar-open")
@@ -1118,43 +1618,41 @@ describe("V2Shell desktop sidebar", () => {
     expect(screen.getByRole("main", { hidden: true })).toBe(main)
     expect(screen.getByText("Chat canvas")).toBeInTheDocument()
     expect(
-      drawerQueries.queryByRole("navigation", { name: "Primary navigation" })
-    ).toBeNull()
+      drawerQueries.getByRole("navigation", { name: "Primary navigation" })
+    ).toBeVisible()
 
     await fireEvent.click(
-      drawerQueries.getByRole("button", { name: "Close sidebar" })
+      drawerQueries.getByRole("button", { name: "Close app menu" })
     )
     expect(shell).not.toHaveClass("is-mobile-sidebar-open")
     expect(drawer).toBeInTheDocument()
     expect(drawer.closest(".v2-sidebar-overlay")).toHaveClass("is-closing")
     expect(screen.getByRole("main", { hidden: true })).toBe(main)
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-    expect(screen.queryByTestId("v2-mobile-sidebar-wave")).toBeNull()
+    expect(
+      document.querySelector(".v2-sidebar-overlay .v2-mobile-sidebar-wave")
+    ).toBeNull()
     expect(screen.getByRole("main")).toBe(main)
     expect(profileTrigger).toHaveAttribute("aria-expanded", "false")
   })
 
-  it("returns focus to Settings after leaving its mobile directory", async () => {
+  it("opens full Settings directly without a drawer submenu", async () => {
     setIsDesktop(false)
     mocks.mainSurface = "new-chat"
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Open profile menu" })
-    )
-    const drawer = await screen.findByRole("dialog", { name: "Chats sidebar" })
+    await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
+    const drawer = await screen.findByRole("dialog", { name: "App menu" })
     await fireEvent.click(
       within(drawer).getByRole("button", { name: "Settings" })
     )
-    const back = within(drawer).getByRole("button", { name: "Back to Chats" })
-    await fireEvent.click(back)
-    await waitFor(() =>
-      expect(
-        within(drawer).getByRole("button", { name: "Settings" })
-      ).toHaveFocus()
-    )
+    expect(mocks.openSettings).toHaveBeenCalledWith()
+    expect(
+      within(drawer).queryByRole("region", { name: "Settings sections" })
+    ).toBeNull()
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 
-  it("closes the mobile drawer before routing and focusing chat search", async () => {
+  it("focuses chat search inside the drawer without changing the selected chat", async () => {
     setIsDesktop(false)
     mocks.mainSurface = "chat"
     mocks.activeThreadID = "chat-1"
@@ -1163,33 +1661,199 @@ describe("V2Shell desktop sidebar", () => {
       <V2Shell chatFeed={<V2ProfileMenu label="Open conversation menu" />} />
     ))
     const main = screen.getByRole("main")
-    const input = document.createElement("input")
-    input.dataset.v2ChatSearchInput = "true"
-    input.value = "roadmap"
-    main.append(input)
 
     await fireEvent.click(
       screen.getByRole("button", { name: "Open conversation menu" })
     )
     const drawer = await screen.findByRole("dialog", {
-      name: "Chats sidebar",
+      name: "App menu",
     })
+    const input = within(drawer).getByRole("searchbox", {
+      name: "Search Dittos",
+    }) as HTMLInputElement
 
     runChatSearchShortcut()
 
-    expect(mocks.openNewChat).toHaveBeenCalledOnce()
-    expect(document.activeElement).not.toBe(input)
-    expect(drawer.closest(".v2-sidebar-overlay")).toHaveClass("is-closing")
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
+    expect(mocks.activeThreadID).toBe("chat-1")
+    expect(drawer.closest(".v2-sidebar-overlay")).not.toHaveClass("is-closing")
     await waitFor(() => expect(document.activeElement).toBe(input))
     expect(input.selectionStart).toBe(0)
     expect(input.selectionEnd).toBe(input.value.length)
 
-    input.remove()
+    expect(screen.getByRole("main", { hidden: true })).toBe(main)
+    expect(
+      within(drawer).getByTestId("chat-navigation-request")
+    ).toHaveTextContent('"kind":"search"')
     unmount()
   })
 
-  it("opens scoped settings on the full surface and closes the utility drawer", async () => {
+  it.each(["named-child", "main-child", "external:slack-launch"])(
+    "opens scoped owner navigation for %s without replacing the underlying chat",
+    async (id) => {
+      setIsDesktop(false)
+      mocks.mainSurface = "chat"
+      mocks.activeThreadID = id
+      const { container } = render(() => (
+        <V2Shell chatFeed={<textarea aria-label="Draft" value="Keep me" />} />
+      ))
+      const main = container.querySelector("#main-content")
+      const draft = screen.getByRole("textbox", {
+        name: "Draft",
+      }) as HTMLTextAreaElement
+      await fireEvent.input(draft, { target: { value: "Keep me" } })
+      const back = screen.getByRole("button", { name: "Back to chats" })
+      expect(screen.queryByRole("button", { name: "Open app menu" })).toBeNull()
+      const url = window.location.href
+      // jsdom has no layout; the real restore guard requires a visible target.
+      vi.spyOn(back, "getBoundingClientRect").mockReturnValue({
+        x: 44,
+        y: 0,
+        top: 0,
+        left: 44,
+        right: 88,
+        bottom: 44,
+        width: 44,
+        height: 44,
+        toJSON: () => ({}),
+      })
+      back.focus()
+      await fireEvent.click(back)
+      const drawer = await screen.findByRole("dialog", { name: "App menu" })
+      expect(
+        JSON.parse(
+          within(drawer).getByTestId("chat-navigation-request").textContent!
+        )
+      ).toEqual({
+        kind: "owner",
+        userId: "user-1",
+        kgID: "",
+        threadId: id,
+        pendingAgentId: null,
+      })
+      expect(mocks.openNewChat).not.toHaveBeenCalled()
+      expect(mocks.activeThreadID).toBe(id)
+      expect(container.querySelector("#main-content")).toBe(main)
+      expect(container.querySelector("textarea")).toBe(draft)
+      expect(draft).toHaveValue("Keep me")
+      expect(window.location.href).toBe(url)
+      await fireEvent.keyDown(drawer, { key: "Escape" })
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      await waitFor(() => expect(document.activeElement).toBe(back))
+    }
+  )
+
+  it.each([
+    { agentId: "main", agentName: "Main Ditto" },
+    { agentId: "research", agentName: "Research" },
+  ])(
+    "uses only Back for a pending $agentName draft without clearing it",
+    async (target) => {
+      setIsDesktop(false)
+      startNewAgentThread(target)
+      const { container } = render(() => (
+        <V2Shell
+          chatFeed={<textarea aria-label="Draft" value="Unsent draft" />}
+        />
+      ))
+      const main = screen.getByRole("main")
+      const draft = screen.getByRole("textbox", { name: "Draft" })
+      await fireEvent.input(draft, { target: { value: "Unsent draft" } })
+      const pending = pendingAgentThread()
+      const url = window.location.href
+      expect(screen.queryByRole("button", { name: "Open app menu" })).toBeNull()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Back to chats" })
+      )
+      expect(screen.getByTestId("chat-navigation-request")).toHaveTextContent(
+        `"pendingAgentId":"${target.agentId}"`
+      )
+      expect(mocks.openNewChat).not.toHaveBeenCalled()
+      expect(pendingAgentThread()).toBe(pending)
+      expect(container.querySelector("#main-content")).toBe(main)
+      expect(container.querySelector("textarea")).toBe(draft)
+      expect(draft).toHaveValue("Unsent draft")
+      expect(window.location.href).toBe(url)
+      clearPendingAgentThread()
+    }
+  )
+
+  it("reactively swaps the single narrow navigation control without replacing the draft", async () => {
+    setIsDesktop(false)
+    const { container } = render(() => (
+      <V2Shell chatFeed={<textarea aria-label="Draft" value="Keep me" />} />
+    ))
+    const main = screen.getByRole("main")
+    const draft = screen.getByRole("textbox", { name: "Draft" })
+    await fireEvent.input(draft, { target: { value: "Keep me" } })
+    const expectNavigation = (label: string) => {
+      const navigation = container.querySelector<HTMLElement>(
+        ".v2-header-navigation"
+      )!
+      expect(within(navigation).getAllByRole("button")).toHaveLength(1)
+      expect(
+        within(navigation).getByRole("button", { name: label })
+      ).toBeVisible()
+      expect(container.querySelector("#main-content")).toBe(main)
+      expect(container.querySelector("textarea")).toBe(draft)
+      expect(draft).toHaveValue("Keep me")
+    }
+    expectNavigation("Open app menu")
+    startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+    expectNavigation("Back to chats")
+    setMainSurface("settings")
+    expectNavigation("Open app menu")
+    setMainSurface("chat")
+    expectNavigation("Back to chats")
+    setIsDesktop(true)
+    expect(container.querySelector(".v2-header-navigation")).toBeNull()
+    expect(
+      screen.getByRole("complementary", { name: "Ditto navigation" })
+    ).toBeVisible()
+    expect(container.querySelector("#main-content")).toBe(main)
+  })
+
+  it.each(["Escape", "Close app menu"])(
+    "returns focus to pending Main Back after %s even when touch did not focus the trigger",
+    async (close) => {
+      setIsDesktop(false)
+      startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+      render(() => <V2Shell chatFeed={<textarea aria-label="Draft" />} />)
+      const draft = screen.getByRole("textbox", { name: "Draft" })
+      const back = screen.getByRole("button", { name: "Back to chats" })
+      for (const element of [draft, back]) {
+        vi.spyOn(element, "getBoundingClientRect").mockReturnValue({
+          x: 0,
+          y: 0,
+          top: 0,
+          left: 0,
+          right: 44,
+          bottom: 44,
+          width: 44,
+          height: 44,
+          toJSON: () => ({}),
+        })
+      }
+      await fireEvent.input(draft, { target: { value: "Keep this draft" } })
+      draft.focus()
+      expect(draft).toHaveFocus()
+      // Mobile Safari can deliver click without moving focus onto the button.
+      await fireEvent.click(back)
+      const drawer = await screen.findByRole("dialog", { name: "App menu" })
+      if (close === "Escape") await fireEvent.keyDown(drawer, { key: "Escape" })
+      else
+        await fireEvent.click(
+          within(drawer).getByRole("button", { name: close })
+        )
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      await waitFor(() => expect(back).toHaveFocus())
+      expect(screen.queryByRole("button", { name: "Open app menu" })).toBeNull()
+      expect(screen.getByRole("textbox", { name: "Draft" })).toBe(draft)
+      expect(draft).toHaveValue("Keep this draft")
+    }
+  )
+
+  it("opens account settings on the full surface and closes the app menu", async () => {
     setIsDesktop(false)
     mocks.mainSurface = "new-chat"
 
@@ -1197,19 +1861,16 @@ describe("V2Shell desktop sidebar", () => {
 
     const openDrawer = async () => {
       await fireEvent.click(
-        screen.getByRole("button", { name: "Open profile menu" })
+        screen.getByRole("button", { name: "Open app menu" })
       )
       return screen.findByRole("dialog", {
-        name: "Chats sidebar",
+        name: "App menu",
       })
     }
 
     const drawer = await openDrawer()
     await fireEvent.click(
-      within(drawer).getByRole("button", { name: "Settings" })
-    )
-    await fireEvent.click(
-      within(drawer).getByRole("button", { name: "Account" })
+      within(drawer).getByRole("button", { name: "Account settings" })
     )
 
     expect(mocks.openSettings).toHaveBeenCalledWith("general")
@@ -1219,7 +1880,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(screen.getByText("Chat canvas")).toBeInTheDocument()
   })
 
-  it("opens Settings navigation with a deliberate right swipe from the left edge", async () => {
+  it("opens the same app menu from Settings with a deliberate right swipe", async () => {
     setIsDesktop(false)
     mocks.mainSurface = "settings"
 
@@ -1236,9 +1897,7 @@ describe("V2Shell desktop sidebar", () => {
     await fireTouch(shell!, "touchend", 72, 3, 224)
 
     expect(shell).toHaveClass("is-mobile-sidebar-open")
-    expect(
-      screen.getByRole("dialog", { name: "Settings navigation" })
-    ).toBeInTheDocument()
+    expect(screen.getByRole("dialog", { name: "App menu" })).toBeInTheDocument()
   })
 
   it("accepts an inset edge swipe in an installed PWA", async () => {
@@ -1256,9 +1915,7 @@ describe("V2Shell desktop sidebar", () => {
     await fireTouch(shell, "touchend", 102, 8, 222)
 
     expect(shell).toHaveClass("is-mobile-sidebar-open")
-    expect(
-      screen.getByRole("dialog", { name: "Chats sidebar" })
-    ).toBeInTheDocument()
+    expect(screen.getByRole("dialog", { name: "App menu" })).toBeInTheDocument()
   })
 
   it("leaves vertical scrolling, short swipes, and off-edge drags alone", async () => {
@@ -1298,14 +1955,12 @@ describe("V2Shell desktop sidebar", () => {
     mocks.mainSurface = "new-chat"
 
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Open profile menu" })
-    )
+    await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
 
     const main = screen.getByRole("main", { hidden: true })
     const shell = main.closest(".v2-product-shell")
     const drawer = screen.getByRole("dialog", {
-      name: "Chats sidebar",
+      name: "App menu",
     })
     const stageDismiss = screen.getByTestId("v2-sidebar-stage-dismiss")
 
@@ -1329,9 +1984,7 @@ describe("V2Shell desktop sidebar", () => {
     mocks.mainSurface = "new-chat"
 
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Open profile menu" })
-    )
+    await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
 
     const shell = screen
       .getByRole("main", { hidden: true })
@@ -1346,7 +1999,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(shell).toHaveStyle("--v2-mobile-sidebar-drag-offset: 0px")
     expect(
       screen.getByRole("dialog", {
-        name: "Chats sidebar",
+        name: "App menu",
       })
     ).toBeInTheDocument()
   })
@@ -1363,21 +2016,19 @@ describe("V2Shell desktop sidebar", () => {
       screen.getByRole("button", { name: "Open surface profile menu" })
     )
     const drawer = await screen.findByRole("dialog", {
-      name: "Chats sidebar",
+      name: "App menu",
     })
-    expect(drawer).toHaveAttribute("data-sidebar-state", "unified")
+    expect(drawer).toHaveAttribute("data-sidebar-state", "app-menu")
+    expect(within(drawer).queryByRole("region", { name: "Spaces" })).toBeNull()
     expect(
-      within(drawer).getByRole("region", { name: "Chats" })
-    ).toBeInTheDocument()
-    expect(
-      within(drawer).queryByRole("navigation", { name: "Primary navigation" })
-    ).toBeNull()
+      within(drawer).getByRole("navigation", { name: "Primary navigation" })
+    ).toBeVisible()
     expect(
       within(drawer).queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
   })
 
-  it("shows contextual Settings sections instead of chats in the mobile drawer", async () => {
+  it("keeps the app menu independent of the current Settings page", async () => {
     setIsDesktop(false)
     mocks.mainSurface = "settings"
 
@@ -1389,18 +2040,16 @@ describe("V2Shell desktop sidebar", () => {
       screen.getByRole("button", { name: "Open settings navigation" })
     )
     const drawer = await screen.findByRole("dialog", {
-      name: "Settings navigation",
+      name: "App menu",
     })
     const drawerQueries = within(drawer)
 
-    expect(drawer).toHaveAttribute("data-sidebar-state", "unified")
+    expect(drawer).toHaveAttribute("data-sidebar-state", "app-menu")
+    expect(drawerQueries.queryByRole("region", { name: "Spaces" })).toBeNull()
     expect(
-      drawerQueries.getByRole("region", { name: "Settings sections" })
-    ).toBeInTheDocument()
-    expect(
-      drawerQueries.queryByRole("navigation", { name: "Primary navigation" })
-    ).toBeNull()
-    expect(drawerQueries.queryByRole("region", { name: "Chats" })).toBeNull()
+      drawerQueries.getByRole("navigation", { name: "Primary navigation" })
+    ).toBeVisible()
+    expect(drawerQueries.getByRole("region", { name: "Chats" })).toBeVisible()
   })
 
   // The settings directory in the left pane is a NARROW-view affordance: on a
@@ -1508,9 +2157,14 @@ describe("V2Shell desktop sidebar", () => {
       ).toBeInTheDocument()
       expect(
         within(header).getByRole("button", {
-          name: surface === "chat" ? "Back to chats" : "Open profile menu",
+          name: surface === "chat" ? "Back to chats" : "Open app menu",
         })
       ).toBeInTheDocument()
+      expect(
+        within(header).queryByRole("button", {
+          name: surface === "chat" ? "Open app menu" : "Back to chats",
+        })
+      ).toBeNull()
 
       unmount()
     }

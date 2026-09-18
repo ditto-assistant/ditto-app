@@ -6,6 +6,15 @@ import type { AgentAccount } from "@/api/agentAccounts"
 
 const mockSetThreadsMutate = vi.fn()
 const mockRefetch = vi.fn()
+const mockLoadMore = vi.fn()
+const mockSearchRetry = vi.fn()
+let optionQuery: () => string
+let optionEnabled: () => boolean
+const searchOptions = {
+  rows: [] as { id: string; title: string }[],
+  hasNext: false,
+  error: false,
+}
 
 // Non-reactive on purpose (same pattern as ThreadSidebarContent.test.tsx):
 // handlers read the query object at click time, so flipping `status` after a
@@ -34,7 +43,15 @@ vi.mock("lucide-solid", () => {
 
 // Render the popover inline so its content is always in the document.
 vi.mock("@/components/ui/popover", () => ({
-  Popover: (props: { children: JSX.Element }) => <>{props.children}</>,
+  Popover: (props: {
+    children: JSX.Element
+    onOpenChange: (open: boolean) => void
+  }) => (
+    <>
+      <button onClick={() => props.onOpenChange(true)}>Open picker</button>
+      {props.children}
+    </>
+  ),
   PopoverTrigger: (props: {
     children: JSX.Element
     disabled?: boolean
@@ -65,10 +82,24 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
-  useThreads: () => ({
-    sessions: () => [],
-    isPending: () => false,
-  }),
+  useThreadSearch: (
+    query: () => string,
+    options: { enabled: () => boolean; includeEmpty: boolean }
+  ) => {
+    optionQuery = query
+    optionEnabled = options.enabled
+    return {
+      sessions: () => {
+        query()
+        return options.enabled() ? searchOptions.rows : []
+      },
+      isFetching: () => false,
+      isError: () => searchOptions.error,
+      hasNextPage: () => searchOptions.hasNext,
+      fetchNextPage: mockLoadMore,
+      refetch: mockSearchRetry,
+    }
+  },
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -132,6 +163,41 @@ describe("ReadableThreadsPicker", () => {
     threadsState.threadIds = []
     mockSetThreadsMutate.mockClear()
     mockRefetch.mockClear()
+    mockLoadMore.mockClear()
+    mockSearchRetry.mockClear()
+    searchOptions.rows = []
+    searchOptions.hasNext = false
+    searchOptions.error = false
+  })
+
+  it("searches older threads on demand without a globally loaded session list", () => {
+    threadsState.status = "success"
+    threadsState.threadIds = ["already-granted"]
+    searchOptions.rows = [{ id: "founder-ops", title: "FounderOps" }]
+    searchOptions.hasNext = true
+    render(() => <ReadableThreadsPicker agent={agent} disabled={false} />)
+    expect(optionEnabled()).toBe(false)
+    fireEvent.click(screen.getByRole("button", { name: "Open picker" }))
+    expect(optionEnabled()).toBe(true)
+    const input = screen.getByLabelText("Search threads")
+    fireEvent.input(input, { target: { value: "Founder" } })
+    expect(optionQuery()).toBe("Founder")
+    fireEvent.click(screen.getByRole("option", { name: "FounderOps" }))
+    expect(mockSetThreadsMutate).toHaveBeenCalledWith({
+      id: "agent-1",
+      threadIds: ["already-granted", "founder-ops"],
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Load more threads" }))
+    expect(mockLoadMore).toHaveBeenCalledOnce()
+  })
+
+  it("keeps known options visible with scoped retry after search failure", () => {
+    threadsState.status = "success"
+    searchOptions.error = true
+    renderPicker()
+    expect(screen.getByRole("option", { name: "Alpha" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Retry thread search" }))
+    expect(mockSearchRetry).toHaveBeenCalledOnce()
   })
 
   it("shows a loading state with no clickable options while the allow-list is pending", () => {
