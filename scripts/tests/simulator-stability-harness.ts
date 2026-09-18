@@ -3356,7 +3356,7 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
     )
   }
 
-  await page.locator(".v2-header-back").click()
+  await page.getByRole("button", { name: "Open app menu", exact: true }).click()
   await page.getByRole("dialog", { name: "App menu", exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
