@@ -22,6 +22,8 @@ const mocks = vi.hoisted(() => ({
   quickSearch: vi.fn(),
   settings: vi.fn(),
   primary: vi.fn(),
+  openContactSurface: vi.fn(),
+  closeContactSurface: vi.fn(),
   mainSurface: "chat",
   accountPending: undefined as Promise<string> | undefined,
   coordinatorPending: undefined as Promise<string> | undefined,
@@ -29,7 +31,11 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/components/v2/V2ShellNavigationContext", () => ({
-  useV2ShellNavigation: () => ({ openQuickSearch: mocks.quickSearch }),
+  useV2ShellNavigation: () => ({
+    openQuickSearch: mocks.quickSearch,
+    openContactSurface: mocks.openContactSurface,
+    closeContactSurface: mocks.closeContactSurface,
+  }),
 }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => {
@@ -50,7 +56,10 @@ vi.mock("@/components/v2/V2ProfileMenu", () => ({
   },
 }))
 vi.mock("@/components/v2/V2ChatContactsSidebar", () => ({
-  default: (props: { onNavigate: () => void }) => {
+  default: (props: {
+    onNavigate: () => void
+    onOpenDetails: (contactId: string) => void
+  }) => {
     if (mocks.chatsPending) {
       const [chats] = createResource(() => mocks.chatsPending)
       createMemo(() => chats())
@@ -62,6 +71,9 @@ vi.mock("@/components/v2/V2ChatContactsSidebar", () => ({
           <button>Create</button>
         </div>
         <button onClick={props.onNavigate}>Owned chat</button>
+        <button onClick={() => props.onOpenDetails("app:whatsapp")}>
+          WhatsApp
+        </button>
       </>
     )
   },
@@ -150,6 +162,7 @@ describe("mobile unified navigation", () => {
       "Search Dittos",
       "Create",
       "Owned chat",
+      "WhatsApp",
       "Account settings",
       "Folders",
       "Social",
@@ -232,6 +245,19 @@ describe("mobile unified navigation", () => {
     expect(mocks.close).toHaveBeenCalledOnce()
     await fireEvent.click(screen.getByRole("button", { name: "Owned chat" }))
     expect(mocks.close).toHaveBeenCalledTimes(2)
+    expect(mocks.closeContactSurface).toHaveBeenCalledOnce()
+  })
+
+  it("hands a selected contact to the main surface before leaving the drawer", async () => {
+    render(() => <V2MobileAppMenu onClose={mocks.close} />)
+
+    await fireEvent.click(screen.getByRole("button", { name: "WhatsApp" }))
+
+    expect(mocks.close).toHaveBeenCalledOnce()
+    expect(mocks.openContactSurface).toHaveBeenCalledWith("app:whatsapp")
+    expect(mocks.close.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.openContactSurface.mock.invocationCallOrder[0]
+    )
   })
 
   it("routes account and Settings to actual surfaces, and Search to the palette", async () => {

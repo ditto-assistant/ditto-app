@@ -25,4 +25,13 @@ describe("Chat directory layout", () => {
       /\.v2-chat-contact-group__head \.v2-chat-contact-mark \{/
     )
   })
+
+  it("presents a selected mobile contact as a full foreground surface", () => {
+    expect(styles).toMatch(
+      /\.v2-mobile-contact-surface \{[^}]*position: absolute;[^}]*inset: 0;[^}]*overflow: hidden;[^}]*background: var\(--v2-surface\);/
+    )
+    expect(styles).toMatch(
+      /\.v2-mobile-contact-surface > \.v2-chat-contacts \{[^}]*width: min\(100%, 720px\);[^}]*margin-inline: auto;/
+    )
+  })
 })

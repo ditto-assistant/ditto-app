@@ -632,6 +632,21 @@ describe("V2ChatContactsSidebar", () => {
     expect(mocks.moveInManualOrder).not.toHaveBeenCalled()
   })
 
+  it("hands a mobile contact to the foreground surface instead of nesting details", async () => {
+    mocks.desktop = false
+    const openDetails = vi.fn()
+    render(() => <V2ChatContactsSidebar onOpenDetails={openDetails} />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Telegram details" })
+    )
+
+    expect(openDetails).toHaveBeenCalledWith("app:telegram")
+    expect(
+      screen.queryByRole("region", { name: "Telegram details" })
+    ).toBeNull()
+  })
+
   it("separates messaging apps from native and connected agents without redundant identity copy", () => {
     mocks.agents = [
       {

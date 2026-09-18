@@ -1,12 +1,15 @@
 import { createContext, useContext } from "solid-js"
 
 export interface V2ShellNavigation {
-  openSidebar: () => void
+  openSidebar: (returnFocusTo?: HTMLElement) => void
   sidebarOpen: () => boolean
   /** Open the Spotlight-style quick search palette (⌘K). */
   openQuickSearch: () => void
   /** Mobile chat headers open contact details without reopening navigation. */
   openContactDetails?: (contactId: string) => void
+  /** Mobile navigation opens an agent/app as a full main surface. */
+  openContactSurface?: (contactId: string) => void
+  closeContactSurface?: () => void
   contactContext?: () => { contactId: string; threadId: string } | null
   setContactContext?: (
     context: { contactId: string; threadId: string } | null

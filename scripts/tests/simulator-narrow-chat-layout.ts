@@ -408,11 +408,11 @@ export async function runNarrowChatLayout(
   await composer.fill(underlyingDraft)
   const navigation = page.locator(".v2-header-navigation")
   assert(
-    (await navigation.getByRole("button").count()) === 1 &&
+    (await navigation.getByRole("button").count()) === 2 &&
       (await navigation
-        .getByRole("button", { name: "Back to chats", exact: true })
+        .getByRole("button", { name: "Open app menu", exact: true })
         .count()) === 1,
-    "Pending Main draft must expose only contextual Back"
+    "Pending Main draft must expose a dedicated app menu beside contextual Back"
   )
   const probe = await page.evaluateHandle(() => {
     const main = document.querySelector("#main-content")!
@@ -421,7 +421,7 @@ export async function runNarrowChatLayout(
       '[data-testid="chat-composer-textarea"]'
     )!
     const opener = document.querySelector(
-      '.v2-header-navigation [aria-label="Back to chats"]'
+      '.v2-header-navigation [aria-label="Open app menu"]'
     )!
     const targets = [main, stage, composer, opener]
     const beforeTop = main.scrollTop
@@ -970,19 +970,24 @@ export async function runNarrowChatLayout(
     await contacts
       .getByRole("button", { name: "Open Research agent details", exact: true })
       .click()
-    await contacts
+    await menu.waitFor({ state: "detached" })
+    const contactSurface = page.locator('[data-main-surface="chat-contact"]')
+    await contactSurface
       .locator('[data-chat-thread-id="sim-agent-research-t1"]')
       .click()
-    await menu.waitFor({ state: "detached" })
+    await contactSurface.waitFor({ state: "detached" })
     await page
       .getByRole("heading", { name: "Literature pass 1", exact: true })
       .waitFor()
     await page
-      .getByRole("button", { name: "Back to chats", exact: true })
+      .getByRole("button", {
+        name: "Back to Research agent chats",
+        exact: true,
+      })
       .waitFor()
     assert(
-      (await navigation.getByRole("button").count()) === 1,
-      "Owned chat retained a second header navigation control"
+      (await navigation.getByRole("button").count()) === 2,
+      "Owned chat must keep separate app-menu and Back-to-agent controls"
     )
     await openMobileAppMenu(page)
     assert(
@@ -1000,7 +1005,9 @@ export async function runNarrowChatLayout(
       assert(
         (await navigation.getByRole("button").count()) === 1 &&
           (await navigation
-            .getByRole("button", { name: "Back to chats", exact: true })
+            .getByRole("button", {
+              name: /^Back to .+ chats$/,
+            })
             .count()) === 0,
         `${destination} must retain only Open app menu navigation`
       )
@@ -1265,18 +1272,25 @@ export async function runNarrowChatLayout(
     )
     await openMobileAppMenu(page)
     await menu
+      .getByRole("button", {
+        name: `Open ${createdName} details`,
+        exact: true,
+      })
+      .click()
+    await menu.waitFor({ state: "detached" })
+    const createdSurface = page.locator('[data-main-surface="chat-contact"]')
+    await createdSurface
       .getByRole("region", { name: `${createdName} details`, exact: true })
       .getByRole("heading", { name: createdName, exact: true })
       .waitFor()
-    const ownedMain = menu.locator(
+    const ownedMain = createdSurface.locator(
       `[data-chat-thread-id="${created.threadId}"]`
     )
     await ownedMain.waitFor({ state: "visible" })
     assert(
-      (await menu.locator("[data-chat-thread-id]").count()) === 1,
-      "New Ditto directory contains another agent's chats"
+      (await createdSurface.locator("[data-chat-thread-id]").count()) === 1,
+      "New Ditto surface contains another agent's chats"
     )
-    await closeMobileAppMenu(page)
     const state = await mainProbe.evaluate((probe) => probe.snapshot())
     assert(
       state.connected && state.same && state.removals === 0,

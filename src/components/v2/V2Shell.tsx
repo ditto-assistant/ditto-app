@@ -21,6 +21,7 @@ import {
 } from "@/components/v2/v2Notifications"
 import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
 import { V2AppMark, V2Icon } from "@/components/v2/V2Brand"
+import V2ChatContactsSidebar from "@/components/v2/V2ChatContactsSidebar"
 import V2MobileAppMenu from "@/components/v2/V2MobileAppMenu"
 import V2MobileSidebarWave from "@/components/v2/V2MobileSidebarWave"
 import { V2ChatsSidebarMenu } from "@/components/v2/V2ChatsSidebarMenu"
@@ -157,6 +158,9 @@ export default function V2Shell(props: V2ShellProps) {
     createSignal(false)
   const [sidebarOpen, setSidebarOpen] = createSignal(false)
   const [contactSheetId, setContactSheetId] = createSignal<string | null>(null)
+  const [mobileContactSurfaceId, setMobileContactSurfaceId] = createSignal<
+    string | null
+  >(null)
   const [contactContext, setContactContext] = createSignal<{
     contactId: string
     threadId: string
@@ -172,6 +176,16 @@ export default function V2Shell(props: V2ShellProps) {
   createEffect(
     on([() => user()?.uid, activeKgID, isDesktop, mainSurface], () => {
       setContactSheetId(null)
+    })
+  )
+  createEffect(
+    on([() => user()?.uid, activeKgID, isDesktop], () => {
+      setMobileContactSurfaceId(null)
+    })
+  )
+  createEffect(
+    on([mainSurface, activeThreadId], () => setMobileContactSurfaceId(null), {
+      defer: true,
     })
   )
   createEffect(
@@ -210,9 +224,11 @@ export default function V2Shell(props: V2ShellProps) {
     setQuickSearchOpen(false)
     requestAnimationFrame(() => {
       if (quickSearchOpen()) return
-      const trigger = shellRef?.querySelector<HTMLButtonElement>(
-        ".v2-header-search-trigger"
-      )
+      const trigger =
+        shellRef?.querySelector<HTMLButtonElement>(
+          ".v2-header-search-trigger"
+        ) ??
+        shellRef?.querySelector<HTMLButtonElement>(".v2-profile-menu-trigger")
       trigger?.focus({ preventScroll: true })
       restoreFocusAfterModalClose(trigger)
     })
@@ -231,14 +247,15 @@ export default function V2Shell(props: V2ShellProps) {
     clearTimeout(sidebarCloseTimer)
     sidebarCloseTimer = undefined
   }
-  const openSidebar = (): void => {
+  const openSidebar = (returnFocusTo?: HTMLElement): void => {
     setChatNavigationRequest(undefined)
     clearSidebarCloseTimer()
     sidebarTouchOpenGesture = null
     sidebarReturnFocus =
-      document.activeElement instanceof HTMLElement
+      returnFocusTo ??
+      (document.activeElement instanceof HTMLElement
         ? document.activeElement
-        : null
+        : null)
     setSidebarDragging(false)
     setSidebarDragOffset(0)
     setSidebarClosing(false)
@@ -728,6 +745,8 @@ export default function V2Shell(props: V2ShellProps) {
         sidebarOpen,
         openQuickSearch: () => openQuickSearch("sidebar"),
         openContactDetails: setContactSheetId,
+        openContactSurface: setMobileContactSurfaceId,
+        closeContactSurface: () => setMobileContactSurfaceId(null),
         contactContext,
         setContactContext,
       }}
@@ -833,14 +852,16 @@ export default function V2Shell(props: V2ShellProps) {
           inert={sidebarMounted() ? true : undefined}
         >
           <V2ShellHeader
-            onBackToChats={(trigger) => openChatNavigation("owner", trigger)}
             isDesktop={isDesktop()}
-            showSidebarTrigger={!isDesktop()}
+            contactSurfaceOpen={!!mobileContactSurfaceId()}
+            onBackToContact={setMobileContactSurfaceId}
             quickSearchOpen={quickSearchOpen()}
             onOpenQuickSearch={() => openQuickSearch("header")}
             onCloseQuickSearch={() => setQuickSearchOpen(false)}
             onDismissQuickSearch={dismissQuickSearch}
-            loadOlderMessagesControl={props.loadOlderMessagesControl}
+            loadOlderMessagesControl={
+              mobileContactSurfaceId() ? null : props.loadOlderMessagesControl
+            }
           />
           <main id="main-content" class="v2-main-content">
             {/* The boundary belongs INSIDE #main-content, not above it.
@@ -853,9 +874,32 @@ export default function V2Shell(props: V2ShellProps) {
                 suspension swaps the content instead of tearing down the shell.
                 The per-surface boundaries inside ChatFeed still handle their
                 own regions first; this only catches what escapes them. */}
-            <Suspense fallback={<V2SurfaceSkeleton />}>
-              {props.chatFeed}
-            </Suspense>
+            <div
+              class="v2-shell-main-layer"
+              aria-hidden={mobileContactSurfaceId() ? "true" : undefined}
+              inert={mobileContactSurfaceId() ? true : undefined}
+            >
+              <Suspense fallback={<V2SurfaceSkeleton />}>
+                {props.chatFeed}
+              </Suspense>
+            </div>
+            <Show when={!isDesktop() && mobileContactSurfaceId()}>
+              {(contactId) => (
+                <section
+                  class="v2-mobile-contact-surface"
+                  aria-label={t(msg("Chat contact"))}
+                  data-main-surface="chat-contact"
+                >
+                  <Suspense fallback={<V2SurfaceSkeleton />}>
+                    <V2ChatContactsSidebar
+                      detailContactId={contactId()}
+                      detailsPresentation="surface"
+                      onNavigate={() => setMobileContactSurfaceId(null)}
+                    />
+                  </Suspense>
+                </section>
+              )}
+            </Show>
           </main>
           <Show when={desktopContextPaneOpen()}>
             <Suspense
@@ -1086,9 +1130,9 @@ function V2HeaderWorkspaceBoundary(props: {
 }
 
 function V2ShellHeader(props: {
-  onBackToChats: (trigger: HTMLButtonElement) => void
   isDesktop: boolean
-  showSidebarTrigger: boolean
+  contactSurfaceOpen: boolean
+  onBackToContact: (contactId: string) => void
   quickSearchOpen: boolean
   onOpenQuickSearch: () => void
   onCloseQuickSearch: () => void
@@ -1099,7 +1143,13 @@ function V2ShellHeader(props: {
   const shellNavigation = useV2ShellNavigation()
   const activeKgID = useActiveGraphKgID()
   const activeContact = createMemo(() => {
-    if (props.isDesktop || mainSurface() !== "chat") return undefined
+    const pendingAgentId = pendingAgentThread()?.agentId
+    if (
+      props.isDesktop ||
+      (mainSurface() !== "chat" &&
+        !(mainSurface() === "new-chat" && pendingAgentId))
+    )
+      return undefined
     const id = activeThreadId() ?? "main"
     const hierarchy = buildV2SidebarHierarchy(
       sessions(),
@@ -1114,6 +1164,14 @@ function V2ShellHeader(props: {
       ...hierarchy.connectionGroups,
     ]
     const context = shellNavigation.contactContext?.()
+    if (pendingAgentId) {
+      return contacts.find(
+        (contact) =>
+          (pendingAgentId === "main" && contact.kind === "ditto") ||
+          contact.agentId === pendingAgentId ||
+          contact.resourceAgentId === pendingAgentId
+      )
+    }
     if (context?.threadId === id) {
       const selected = contacts.find(
         (contact) => contact.id === context.contactId
@@ -1130,8 +1188,9 @@ function V2ShellHeader(props: {
   let headerRef: HTMLElement | undefined
   const headerSearchOpen = () => props.quickSearchOpen
   const isThread = () => mainSurface() === "chat"
-  const showChatBack = () =>
-    isThread() || (mainSurface() === "new-chat" && !!pendingAgentThread())
+  const showContactBack = () =>
+    !props.contactSurfaceOpen &&
+    (isThread() || (mainSurface() === "new-chat" && !!pendingAgentThread()))
   const activeSession = createMemo(() => {
     if (!isThread()) return null
     const id = activeThreadId()
@@ -1278,46 +1337,34 @@ function V2ShellHeader(props: {
       >
         <div class="v2-header-leading-actions">
           <div class="v2-header-navigation">
-            <Show when={props.showSidebarTrigger && !showChatBack()}>
+            <Show when={!props.isDesktop}>
               <V2ProfileMenu />
             </Show>
-            <Show when={showChatBack()}>
-              <button
-                type="button"
-                class="v2-header-back"
-                aria-label="Back to chats"
-                onClick={(event) => props.onBackToChats(event.currentTarget)}
-              >
-                <V2Icon name="back" />
-                <span class="v2-header-back-label">Chats</span>
-              </button>
+            <Show when={showContactBack() && activeContact()}>
+              {(contact) => (
+                <button
+                  type="button"
+                  class="v2-header-back"
+                  aria-label={`Back to ${contact().name} chats`}
+                  onClick={() => props.onBackToContact(contact().id)}
+                >
+                  <V2Icon name="back" />
+                  <span class="v2-header-back-label">{contact().name}</span>
+                </button>
+              )}
             </Show>
           </div>
-          <button
-            type="button"
-            class="v2-icon-action v2-header-search-trigger"
-            aria-label="Search everything"
-            title="Search everything"
-            aria-expanded={headerSearchOpen()}
-            onClick={props.onOpenQuickSearch}
-          >
-            <V2Icon name="search" />
-          </button>
-          <Show when={activeContact()}>
-            {(contact) => (
-              <button
-                type="button"
-                class="v2-icon-action v2-header-contact"
-                aria-label={`Open ${contact().name} details`}
-                title={`${contact().name} details`}
-                aria-haspopup="dialog"
-                onClick={() =>
-                  shellNavigation.openContactDetails?.(contact().id)
-                }
-              >
-                <V2Icon name="info" />
-              </button>
-            )}
+          <Show when={!showContactBack()}>
+            <button
+              type="button"
+              class="v2-icon-action v2-header-search-trigger"
+              aria-label="Search everything"
+              title="Search everything"
+              aria-expanded={headerSearchOpen()}
+              onClick={props.onOpenQuickSearch}
+            >
+              <V2Icon name="search" />
+            </button>
           </Show>
         </div>
 

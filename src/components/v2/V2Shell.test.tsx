@@ -312,20 +312,48 @@ vi.mock("@/components/v2/V2ChatContactsSidebar", () => ({
   default: (props: {
     onNavigate?: () => void
     navigationRequest?: MobileChatNavigationRequest
+    detailContactId?: string
+    detailsPresentation?: "nested" | "surface"
+    onOpenDetails?: (contactId: string) => void
   }) => (
     <section aria-label="Dittos and chats">
-      <input
-        type="search"
-        aria-label="Search Dittos"
-        data-v2-agent-search
-        value="roadmap"
-      />
-      <output data-testid="chat-navigation-request">
-        {JSON.stringify(props.navigationRequest)}
-      </output>
-      <button type="button" onClick={props.onNavigate}>
-        Saved chat
-      </button>
+      <Show
+        when={props.detailContactId}
+        fallback={
+          <>
+            <input
+              type="search"
+              aria-label="Search Dittos"
+              data-v2-agent-search
+              value="roadmap"
+            />
+            <output data-testid="chat-navigation-request">
+              {JSON.stringify(props.navigationRequest)}
+            </output>
+            <button type="button" onClick={props.onNavigate}>
+              Saved chat
+            </button>
+            <button
+              type="button"
+              onClick={() => props.onOpenDetails?.("app:whatsapp")}
+            >
+              Open WhatsApp details
+            </button>
+          </>
+        }
+      >
+        {(contactId) => (
+          <section
+            aria-label={`${contactId()} chats`}
+            data-details-presentation={props.detailsPresentation}
+          >
+            <h2>{contactId()}</h2>
+            <button type="button" onClick={props.onNavigate}>
+              Open contact chat
+            </button>
+          </section>
+        )}
+      </Show>
     </section>
   ),
 }))
@@ -1273,7 +1301,7 @@ describe("V2Shell desktop sidebar", () => {
         name: "Compact memory selector",
       })
       const opener = screen.getByRole("button", {
-        name: surface === "chat" ? "Back to chats" : "Open app menu",
+        name: "Open app menu",
       })
       await fireEvent.click(opener)
       const menu = await screen.findByRole("dialog", { name: "App menu" })
@@ -1444,7 +1472,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(screen.queryByText("@ditto")).toBeNull()
   })
 
-  it("keeps memory selection and contact details independently reachable", async () => {
+  it("keeps memory selection and the owning agent screen independently reachable", async () => {
     setIsDesktop(false)
     mocks.mainSurface = "chat"
 
@@ -1456,7 +1484,9 @@ describe("V2Shell desktop sidebar", () => {
     })
     expect(memory).toHaveTextContent("Compact memory selector")
     expect(
-      within(header).getByRole("button", { name: "Open Main Ditto details" })
+      within(header).getByRole("button", {
+        name: "Back to Main Ditto chats",
+      })
     ).toBeInTheDocument()
 
     fireEvent.click(memory)
@@ -1464,16 +1494,23 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(header).getByRole("menu", { name: "Choose memory" })
     ).toBeInTheDocument()
-    expect(screen.queryByRole("dialog", { name: "Contact details" })).toBeNull()
+    expect(
+      document.querySelector('[data-main-surface="chat-contact"]')
+    ).toBeNull()
 
     fireEvent.click(memory)
     expect(memory).toHaveAttribute("aria-expanded", "false")
     fireEvent.click(
-      within(header).getByRole("button", { name: "Open Main Ditto details" })
+      within(header).getByRole("button", {
+        name: "Back to Main Ditto chats",
+      })
     )
     expect(
-      screen.getByRole("dialog", { name: "Contact details" })
+      document.querySelector('[data-main-surface="chat-contact"]')
     ).toBeInTheDocument()
+    expect(
+      screen.getByRole("region", { name: "ditto:main chats" })
+    ).toHaveAttribute("data-details-presentation", "surface")
   })
 
   it("keeps shared-source details selected across the navigation into its owning chat", async () => {
@@ -1518,11 +1555,13 @@ describe("V2Shell desktop sidebar", () => {
       screen.getByRole("button", { name: "Open source chat" })
     )
     await fireEvent.click(
-      screen.getByRole("button", { name: "Open Shared tools details" })
+      screen.getByRole("button", { name: "Back to Shared tools chats" })
     )
     expect(
-      screen.getByRole("dialog", { name: "Contact details" })
-    ).toHaveAttribute("data-contact-id", "connection:mcp_key:shared-key")
+      screen.getByRole("region", {
+        name: "connection:mcp_key:shared-key chats",
+      })
+    ).toHaveAttribute("data-details-presentation", "surface")
   })
 
   it("keeps mobile shell controls without redundant connector identity", () => {
@@ -1547,14 +1586,16 @@ describe("V2Shell desktop sidebar", () => {
     const header = screen.getByRole("banner")
     expect(header).toHaveAttribute("data-mobile-thread-layout", "connector")
     expect(
-      within(header).getByRole("button", { name: "Back to chats" })
+      within(header).getByRole("button", { name: "Open app menu" })
+    ).toBeInTheDocument()
+    expect(
+      within(header).getByRole("button", { name: "Back to Slack chats" })
     ).toBeInTheDocument()
     expect(
       within(header).getByRole("heading", { name: "#launch-week" })
     ).toHaveClass("v2-header-title")
     expect(header.querySelector(".v2-header-connector-identity")).toBeNull()
     expect(within(header).queryByTestId("connector-logo")).toBeNull()
-    expect(within(header).queryByText("Slack")).toBeNull()
     expect(
       within(header).getByRole("button", { name: "Compact memory selector" })
     ).toHaveTextContent("Compact memory selector")
@@ -1636,6 +1677,44 @@ describe("V2Shell desktop sidebar", () => {
     expect(profileTrigger).toHaveAttribute("aria-expanded", "false")
   })
 
+  it("opens a selected mobile contact as the foreground surface, not inside the app menu", async () => {
+    setIsDesktop(false)
+    mocks.mainSurface = "chat"
+
+    const { container } = render(() => (
+      <V2Shell
+        chatFeed={<textarea aria-label="Draft" data-draft="keep-me" />}
+      />
+    ))
+    const main = screen.getByRole("main")
+    const draft = screen.getByRole("textbox", { name: "Draft" })
+
+    await fireEvent.click(screen.getByRole("button", { name: "Open app menu" }))
+    const drawer = await screen.findByRole("dialog", { name: "App menu" })
+    await fireEvent.click(
+      within(drawer).getByRole("button", { name: "Open WhatsApp details" })
+    )
+
+    expect(drawer.closest(".v2-sidebar-overlay")).toHaveClass("is-closing")
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+    )
+    const surface = container.querySelector<HTMLElement>(
+      '[data-main-surface="chat-contact"]'
+    )!
+    expect(surface).toBeInTheDocument()
+    expect(
+      within(surface).getByRole("region", { name: "app:whatsapp chats" })
+    ).toHaveAttribute("data-details-presentation", "surface")
+    expect(screen.getByRole("main", { hidden: true })).toBe(main)
+    expect(main.querySelector("textarea")).toBe(draft)
+    expect(draft).toHaveAttribute("data-draft", "keep-me")
+    expect(main.querySelector(".v2-shell-main-layer")).toHaveAttribute(
+      "aria-hidden",
+      "true"
+    )
+  })
+
   it("opens full Settings directly without a drawer submenu", async () => {
     setIsDesktop(false)
     mocks.mainSurface = "new-chat"
@@ -1689,7 +1768,7 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it.each(["named-child", "main-child", "external:slack-launch"])(
-    "opens scoped owner navigation for %s without replacing the underlying chat",
+    "opens the root chat directory for %s without replacing the underlying chat",
     async (id) => {
       setIsDesktop(false)
       mocks.mainSurface = "chat"
@@ -1702,11 +1781,10 @@ describe("V2Shell desktop sidebar", () => {
         name: "Draft",
       }) as HTMLTextAreaElement
       await fireEvent.input(draft, { target: { value: "Keep me" } })
-      const back = screen.getByRole("button", { name: "Back to chats" })
-      expect(screen.queryByRole("button", { name: "Open app menu" })).toBeNull()
+      const menuButton = screen.getByRole("button", { name: "Open app menu" })
       const url = window.location.href
       // jsdom has no layout; the real restore guard requires a visible target.
-      vi.spyOn(back, "getBoundingClientRect").mockReturnValue({
+      vi.spyOn(menuButton, "getBoundingClientRect").mockReturnValue({
         x: 44,
         y: 0,
         top: 0,
@@ -1717,20 +1795,12 @@ describe("V2Shell desktop sidebar", () => {
         height: 44,
         toJSON: () => ({}),
       })
-      back.focus()
-      await fireEvent.click(back)
+      menuButton.focus()
+      await fireEvent.click(menuButton)
       const drawer = await screen.findByRole("dialog", { name: "App menu" })
       expect(
-        JSON.parse(
-          within(drawer).getByTestId("chat-navigation-request").textContent!
-        )
-      ).toEqual({
-        kind: "owner",
-        userId: "user-1",
-        kgID: "",
-        threadId: id,
-        pendingAgentId: null,
-      })
+        within(drawer).getByTestId("chat-navigation-request")
+      ).toHaveTextContent("")
       expect(mocks.openNewChat).not.toHaveBeenCalled()
       expect(mocks.activeThreadID).toBe(id)
       expect(container.querySelector("#main-content")).toBe(main)
@@ -1739,7 +1809,7 @@ describe("V2Shell desktop sidebar", () => {
       expect(window.location.href).toBe(url)
       await fireEvent.keyDown(drawer, { key: "Escape" })
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-      await waitFor(() => expect(document.activeElement).toBe(back))
+      await waitFor(() => expect(document.activeElement).toBe(menuButton))
     }
   )
 
@@ -1747,7 +1817,7 @@ describe("V2Shell desktop sidebar", () => {
     { agentId: "main", agentName: "Main Ditto" },
     { agentId: "research", agentName: "Research" },
   ])(
-    "uses only Back for a pending $agentName draft without clearing it",
+    "uses only the app menu for a pending $agentName draft without clearing it",
     async (target) => {
       setIsDesktop(false)
       startNewAgentThread(target)
@@ -1761,12 +1831,18 @@ describe("V2Shell desktop sidebar", () => {
       await fireEvent.input(draft, { target: { value: "Unsent draft" } })
       const pending = pendingAgentThread()
       const url = window.location.href
-      expect(screen.queryByRole("button", { name: "Open app menu" })).toBeNull()
+      if (target.agentId === "main") {
+        expect(
+          screen.getByRole("button", {
+            name: "Back to Main Ditto chats",
+          })
+        ).toBeVisible()
+      }
       await fireEvent.click(
-        screen.getByRole("button", { name: "Back to chats" })
+        screen.getByRole("button", { name: "Open app menu" })
       )
       expect(screen.getByTestId("chat-navigation-request")).toHaveTextContent(
-        `"pendingAgentId":"${target.agentId}"`
+        ""
       )
       expect(mocks.openNewChat).not.toHaveBeenCalled()
       expect(pendingAgentThread()).toBe(pending)
@@ -1778,7 +1854,7 @@ describe("V2Shell desktop sidebar", () => {
     }
   )
 
-  it("reactively swaps the single narrow navigation control without replacing the draft", async () => {
+  it("keeps the app menu separate from contextual chat Back without replacing the draft", async () => {
     setIsDesktop(false)
     const { container } = render(() => (
       <V2Shell chatFeed={<textarea aria-label="Draft" value="Keep me" />} />
@@ -1786,25 +1862,35 @@ describe("V2Shell desktop sidebar", () => {
     const main = screen.getByRole("main")
     const draft = screen.getByRole("textbox", { name: "Draft" })
     await fireEvent.input(draft, { target: { value: "Keep me" } })
-    const expectNavigation = (label: string) => {
+    const expectNavigation = (backLabel?: string) => {
       const navigation = container.querySelector<HTMLElement>(
         ".v2-header-navigation"
       )!
-      expect(within(navigation).getAllByRole("button")).toHaveLength(1)
       expect(
-        within(navigation).getByRole("button", { name: label })
+        within(navigation).getByRole("button", { name: "Open app menu" })
       ).toBeVisible()
+      if (backLabel) {
+        expect(
+          within(navigation).getByRole("button", { name: backLabel })
+        ).toBeVisible()
+        expect(within(navigation).getAllByRole("button")).toHaveLength(2)
+      } else {
+        expect(
+          within(navigation).queryByRole("button", { name: /Back to .* chats/ })
+        ).toBeNull()
+        expect(within(navigation).getAllByRole("button")).toHaveLength(1)
+      }
       expect(container.querySelector("#main-content")).toBe(main)
       expect(container.querySelector("textarea")).toBe(draft)
       expect(draft).toHaveValue("Keep me")
     }
-    expectNavigation("Open app menu")
+    expectNavigation()
     startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
-    expectNavigation("Back to chats")
+    expectNavigation("Back to Main Ditto chats")
     setMainSurface("settings")
-    expectNavigation("Open app menu")
+    expectNavigation()
     setMainSurface("chat")
-    expectNavigation("Back to chats")
+    expectNavigation("Back to Main Ditto chats")
     setIsDesktop(true)
     expect(container.querySelector(".v2-header-navigation")).toBeNull()
     expect(
@@ -1814,14 +1900,14 @@ describe("V2Shell desktop sidebar", () => {
   })
 
   it.each(["Escape", "Close app menu"])(
-    "returns focus to pending Main Back after %s even when touch did not focus the trigger",
+    "returns focus to the pending Main menu button after %s even when touch did not focus the trigger",
     async (close) => {
       setIsDesktop(false)
       startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
       render(() => <V2Shell chatFeed={<textarea aria-label="Draft" />} />)
       const draft = screen.getByRole("textbox", { name: "Draft" })
-      const back = screen.getByRole("button", { name: "Back to chats" })
-      for (const element of [draft, back]) {
+      const menuButton = screen.getByRole("button", { name: "Open app menu" })
+      for (const element of [draft, menuButton]) {
         vi.spyOn(element, "getBoundingClientRect").mockReturnValue({
           x: 0,
           y: 0,
@@ -1838,7 +1924,7 @@ describe("V2Shell desktop sidebar", () => {
       draft.focus()
       expect(draft).toHaveFocus()
       // Mobile Safari can deliver click without moving focus onto the button.
-      await fireEvent.click(back)
+      await fireEvent.click(menuButton)
       const drawer = await screen.findByRole("dialog", { name: "App menu" })
       if (close === "Escape") await fireEvent.keyDown(drawer, { key: "Escape" })
       else
@@ -1846,8 +1932,10 @@ describe("V2Shell desktop sidebar", () => {
           within(drawer).getByRole("button", { name: close })
         )
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-      await waitFor(() => expect(back).toHaveFocus())
-      expect(screen.queryByRole("button", { name: "Open app menu" })).toBeNull()
+      await waitFor(() => expect(menuButton).toHaveFocus())
+      expect(
+        screen.getByRole("button", { name: "Back to Main Ditto chats" })
+      ).toBeVisible()
       expect(screen.getByRole("textbox", { name: "Draft" })).toBe(draft)
       expect(draft).toHaveValue("Keep this draft")
     }
@@ -2157,14 +2245,22 @@ describe("V2Shell desktop sidebar", () => {
       ).toBeInTheDocument()
       expect(
         within(header).getByRole("button", {
-          name: surface === "chat" ? "Back to chats" : "Open app menu",
+          name: "Open app menu",
         })
       ).toBeInTheDocument()
-      expect(
-        within(header).queryByRole("button", {
-          name: surface === "chat" ? "Open app menu" : "Back to chats",
-        })
-      ).toBeNull()
+      if (surface === "chat") {
+        expect(
+          within(header).getByRole("button", {
+            name: "Back to Main Ditto chats",
+          })
+        ).toBeInTheDocument()
+      } else {
+        expect(
+          within(header).queryByRole("button", {
+            name: /Back to .* chats/,
+          })
+        ).toBeNull()
+      }
 
       unmount()
     }

@@ -27,7 +27,7 @@ export default function V2ProfileMenu(props: V2ProfileMenuProps) {
       aria-haspopup="dialog"
       aria-controls="v2-mobile-sidebar"
       aria-expanded={navigation.sidebarOpen()}
-      onClick={navigation.openSidebar}
+      onClick={(event) => navigation.openSidebar(event.currentTarget)}
     >
       <V2Icon name="sidebar" aria-hidden="true" />
     </button>

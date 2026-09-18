@@ -15,6 +15,8 @@ const menu = (page: Page) =>
   page.getByRole("dialog", { name: "App menu", exact: true })
 const contacts = (page: Page) =>
   menu(page).getByRole("region", { name: "Dittos and chats", exact: true })
+const contactSurface = (page: Page) =>
+  page.locator('[data-main-surface="chat-contact"]')
 function assert(value: unknown, message: string): asserts value {
   if (!value) throw new Error(message)
 }
@@ -36,11 +38,10 @@ async function focused(page: Page, locator: Locator) {
 async function assertSingleDirectory(page: Page) {
   assert(await contacts(page).isVisible(), "Drawer directory is not visible")
   assert(
-    (await page.locator('[aria-label="Dittos and chats"]').count()) === 1 &&
-      (await page
-        .locator(".v2-shell-stage .v2-chat-contacts, .v2-mobile-chat-directory")
-        .count()) === 0,
-    "A second mobile directory is mounted behind the drawer"
+    (await page
+      .getByRole("region", { name: "Dittos and chats", exact: true })
+      .count()) === 1,
+    "A second top-level directory is accessible behind the drawer"
   )
   const primary = menu(page).getByRole("navigation", {
     name: "Primary navigation",
@@ -86,7 +87,8 @@ async function retainUnderlyingChat(page: Page) {
     const scroll = stage.querySelector<HTMLElement>(
       ".messages-scroll-view, .v2-connector-chat-scroll"
     )
-    const targets = [main, stage, composer, ...(scroll ? [scroll] : [])]
+    const layer = stage.querySelector<HTMLElement>(".v2-shell-main-layer")!
+    const targets = [main, stage, layer, composer, ...(scroll ? [scroll] : [])]
     const before = {
       active: JSON.stringify(window.__dittoSimulator!.activeChat()),
       url: location.href,
@@ -114,24 +116,32 @@ async function retainUnderlyingChat(page: Page) {
         url: location.href,
         draft: composer.value,
         top: scroll?.scrollTop ?? 0,
-        isolated: stage.inert && stage.getAttribute("aria-hidden") === "true",
+        isolated:
+          (stage.inert && stage.getAttribute("aria-hidden") === "true") ||
+          (layer.inert && layer.getAttribute("aria-hidden") === "true"),
       }),
       dispose: () => observer.disconnect(),
     }
   })
 }
 
-async function backToOwner(page: Page, owner: string, threadId: string | null) {
+async function backToContactSurface(
+  page: Page,
+  owner: string,
+  threadId: string | null
+) {
   const navigation = page.locator(".v2-header-navigation")
+  const backButton = navigation.getByRole("button", {
+    name: `Back to ${owner} chats`,
+    exact: true,
+  })
   assert(
-    (await navigation.getByRole("button").count()) === 1 &&
-      (await navigation
-        .getByRole("button", { name: "Back to chats", exact: true })
-        .count()) === 1 &&
+    (await navigation.getByRole("button").count()) === 2 &&
       (await navigation
         .getByRole("button", { name: "Open app menu", exact: true })
-        .count()) === 0,
-    `${owner} chat must expose only contextual Back in its header`
+        .count()) === 1 &&
+      (await backButton.count()) === 1,
+    `${owner} chat must expose separate app-menu and Back-to-agent controls`
   )
   if (threadId) {
     // Measure retained reading position only after the opened transcript and
@@ -174,7 +184,10 @@ async function backToOwner(page: Page, owner: string, threadId: string | null) {
     })
   }
   const probe = await retainUnderlyingChat(page)
-  const back = page.getByRole("button", { name: "Back to chats", exact: true })
+  const menuButton = page.getByRole("button", {
+    name: "Open app menu",
+    exact: true,
+  })
   const check = async (isolated: boolean) => {
     const state = await probe.evaluate((probe) => probe.snapshot())
     assert(
@@ -192,40 +205,52 @@ async function backToOwner(page: Page, owner: string, threadId: string | null) {
     return state
   }
   try {
-    await back.click()
-    await assertSingleDirectory(page)
-    const detail = contacts(page).getByRole("region", {
-      name: `${owner} details`,
-      exact: true,
-    })
-    await detail.getByRole("heading", { name: owner, exact: true }).waitFor()
+    await backButton.click()
+    const surface = contactSurface(page)
+    await surface.waitFor()
     assert(
-      (await detail
-        .locator("xpath=..")
-        .getByRole("tab", { name: "Chats", exact: true })
-        .getAttribute("aria-selected")) === "true",
-      "Back did not restore the owner's Chats tab"
+      (await menu(page).count()) === 0,
+      "Conversation Back opened the app menu instead of the agent screen"
     )
-    if (threadId) {
-      const row = contacts(page).locator(`[data-chat-thread-id="${threadId}"]`)
-      await row.waitFor()
-      assert(
-        (await row.getAttribute("class"))?.includes("is-active"),
-        "Owner detail does not mark the current chat"
-      )
-    } else {
-      assert(
-        (await contacts(page)
-          .locator("[data-chat-thread-id].is-active")
-          .count()) === 0,
-        "Pending draft selected an existing chat"
-      )
-    }
+    await surface
+      .getByRole("region", { name: `${owner} details`, exact: true })
+      .waitFor()
+    assert(
+      (await surface
+        .getByRole("button", { name: "Back to chat contacts", exact: true })
+        .count()) === 0,
+      "Foreground agent screen retained the old nested-sidebar Back control"
+    )
+    if (threadId)
+      await surface.locator(`[data-chat-thread-id="${threadId}"]`).waitFor()
+    await check(true)
+
+    // The global menu remains independent: it opens at the top-level
+    // connector/agent directory over the foreground agent screen.
+    await menuButton.click()
+    await assertSingleDirectory(page)
+    assert(
+      (await contacts(page)
+        .getByRole("button", { name: "Back to chat contacts", exact: true })
+        .count()) === 0,
+      "App menu opened inside a Ditto instead of at the root directory"
+    )
+    for (const contact of ["Main Ditto", "Telegram"])
+      await contacts(page)
+        .getByRole("button", {
+          name: `Open ${contact} details`,
+          exact: true,
+        })
+        .waitFor()
     await check(true)
     await page.keyboard.press("Escape")
     await menu(page).waitFor({ state: "detached" })
-    await focused(page, back)
-    return await check(false)
+    await focused(page, menuButton)
+    assert(
+      await surface.isVisible(),
+      "Closing the app menu also dismissed the foreground agent screen"
+    )
+    return await check(true)
   } finally {
     await probe.evaluate((probe) => probe.dispose())
     await probe.dispose()
@@ -257,7 +282,7 @@ export async function runMobileChatNavigation(page: Page) {
     "Fresh launch selected an existing chat"
   )
   await composer.fill("Keep the unsent Main draft")
-  const mainDraft = await backToOwner(page, "Main Ditto", null)
+  const mainDraft = await backToContactSurface(page, "Main Ditto", null)
 
   await openAgentChatDirectory(page)
   const researchToggle = contacts(page).getByRole("button", {
@@ -274,16 +299,17 @@ export async function runMobileChatNavigation(page: Page) {
     .getByRole("heading", { name: "New chat in Research agent", exact: true })
     .waitFor()
   await composer.fill("Keep the unsent Research draft")
-  const researchDraft = await backToOwner(page, "Research agent", null)
+  const researchDraft = await backToContactSurface(page, "Research agent", null)
 
   await openAgentChatDirectory(page)
   await contacts(page)
     .getByRole("button", { name: "Open Research agent details", exact: true })
     .click()
-  await contacts(page)
+  await menu(page).waitFor({ state: "detached" })
+  await contactSurface(page)
     .locator('[data-chat-thread-id="sim-agent-research-t1"]')
     .click()
-  await menu(page).waitFor({ state: "detached" })
+  await contactSurface(page).waitFor({ state: "detached" })
   await page
     .getByRole("heading", { name: "Literature pass 1", exact: true })
     .waitFor()
@@ -291,7 +317,7 @@ export async function runMobileChatNavigation(page: Page) {
     () => window.__dittoSimulator!.activeChat().agentId === "sim-chat-agent"
   )
   await composer.fill("Retain this existing chat draft")
-  const ownedChat = await backToOwner(
+  const ownedChat = await backToContactSurface(
     page,
     "Research agent",
     "sim-agent-research-t1"
@@ -301,7 +327,7 @@ export async function runMobileChatNavigation(page: Page) {
   const searchProbe = await retainUnderlyingChat(page)
   try {
     await page
-      .getByRole("button", { name: "Back to chats", exact: true })
+      .getByRole("button", { name: "Open app menu", exact: true })
       .focus()
     await page.keyboard.press("ControlOrMeta+Shift+f")
     const search = contacts(page).getByRole("searchbox", {
@@ -448,19 +474,24 @@ export async function runMobileChatNavigation(page: Page) {
   await contacts(page)
     .getByRole("button", { name: "Open Telegram details", exact: true })
     .click()
-  const connector = contacts(page)
+  await menu(page).waitFor({ state: "detached" })
+  const connector = contactSurface(page)
     .locator("button[data-chat-thread-id]")
     .filter({ hasText: "Aurora Launch Crew" })
   const connectorId = await connector.getAttribute("data-chat-thread-id")
   assert(connectorId, "Connector fixture is missing")
   await connector.click()
-  await menu(page).waitFor({ state: "detached" })
+  await contactSurface(page).waitFor({ state: "detached" })
   const connectorComposer = page.locator(
     '[data-testid="v2-connector-composer"] textarea'
   )
   await connectorComposer.waitFor()
   await connectorComposer.fill("Unsent connector draft — do not send")
-  const connectorChat = await backToOwner(page, "Telegram", connectorId)
+  const connectorChat = await backToContactSurface(
+    page,
+    "Telegram",
+    connectorId
+  )
   const journal = await page.evaluate(() => ({
     requests: window.__dittoSimulator!.sidebarRequests(),
     created: localStorage.getItem("ditto-simulator-created-agents-and-chats"),

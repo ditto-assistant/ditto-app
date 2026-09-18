@@ -9,7 +9,7 @@ const openFiles = async (page: import("playwright").Page): Promise<void> => {
   if ((page.viewportSize()?.width ?? 1280) < 1024) {
     await page
       .locator(".v2-header-navigation")
-      .getByRole("button", { name: /^(Back to chats|Open app menu)$/ })
+      .getByRole("button", { name: "Open app menu", exact: true })
       .click()
     const menu = page.getByRole("dialog", { name: "App menu", exact: true })
     await menu
