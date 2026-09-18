@@ -3120,7 +3120,7 @@ async function main() {
               )
               const mobileDock = document.querySelector(".v2-tab-bar")
               const navigation = document.querySelectorAll(
-                '.v2-header-navigation button[aria-label="Open app menu"], .v2-header-navigation button[aria-label="Back to chats"]'
+                '.v2-header-navigation button[aria-label="Open app menu"]'
               )
               return {
                 width: window.innerWidth,
@@ -4688,7 +4688,7 @@ async function main() {
                   '.v2-shell-header[data-mobile-thread-layout="connector"]'
                 )
                 const back = header?.querySelector<HTMLElement>(
-                  '.v2-header-back[aria-label="Back to chats"]'
+                  '.v2-header-back[aria-label^="Back to "][aria-label$=" chats"]'
                 )
                 const memory = header?.querySelector<HTMLElement>(
                   ".v2-workspace-trigger"
@@ -4868,8 +4868,8 @@ async function main() {
                 .locator(".v2-shell-header")
                 .evaluate((header) => {
                   const selectors = [
+                    ".v2-profile-menu-trigger",
                     ".v2-header-back",
-                    ".v2-header-search-trigger",
                     ".v2-header-contact",
                     ".v2-workspace-trigger",
                     ".v2-card-indicator-toggle",
@@ -5006,7 +5006,7 @@ async function main() {
           await page.evaluate(() => window.__dittoSimulator!.openNewChat())
           const header = page.locator(".v2-shell-header")
           await page
-            .getByRole("button", { name: /^(Back to chats|Open app menu)$/ })
+            .getByRole("button", { name: "Open app menu", exact: true })
             .waitFor({ state: "visible", timeout: 15_000 })
           const main = await page.locator("#main-content").elementHandle()
           const headerNode = await header.elementHandle()
@@ -5014,7 +5014,7 @@ async function main() {
             throw new Error("sidebar search shell is missing")
           try {
             await page
-              .getByRole("button", { name: /^(Back to chats|Open app menu)$/ })
+              .getByRole("button", { name: "Open app menu", exact: true })
               .click()
             const sidebar = page.getByRole("dialog", { name: "App menu" })
             await sidebar.waitFor({ state: "visible", timeout: 15_000 })
@@ -5448,7 +5448,7 @@ async function main() {
 
           await page.evaluate(() => window.__dittoSimulator!.openNewChat())
           await page
-            .getByRole("button", { name: "Back to chats", exact: true })
+            .getByRole("button", { name: "Open app menu", exact: true })
             .waitFor({ state: "visible", timeout: 45_000 })
 
           const mainContent = await page
@@ -5560,17 +5560,17 @@ async function main() {
             })
 
           const trigger = page.getByRole("button", {
-            name: "Back to chats",
+            name: "Open app menu",
             exact: true,
           })
           if (
             (await page
               .locator(".v2-header-navigation")
               .getByRole("button")
-              .count()) !== 1
+              .count()) !== 2
           ) {
             throw new Error(
-              "Pending Main draft retained duplicate header navigation"
+              "Pending Main draft lost separate app-menu and Back controls"
             )
           }
           await trigger.click()
@@ -5716,7 +5716,7 @@ async function main() {
               `sidebar close did not restore the same stage: ${JSON.stringify(closedState)}`
             )
           }
-          if (closedState.focusedLabel !== "Back to chats") {
+          if (closedState.focusedLabel !== "Open app menu") {
             throw new Error(
               `sidebar close did not restore trigger focus: ${JSON.stringify(closedState)}`
             )
@@ -6277,7 +6277,6 @@ async function main() {
           const isV2Shell =
             (await page.locator('[data-app-shell="v2"]').count()) > 0
           if (isV2Shell) {
-            await page.locator(".v2-header-back").click()
             await navigateMobilePrimary(page, "Folders")
           } else {
             await page.locator('button[aria-label="Open menu"]').last().click()
