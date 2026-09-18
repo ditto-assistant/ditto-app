@@ -18,7 +18,7 @@ import {
 import { deleteUserAccount } from "@/api/userContent"
 import AboutTabContent from "@/components/modals/Settings/AboutTabContent"
 import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
-import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentIntegrationsTabContent"
+import V2AgentsSurface from "@/components/v2/V2AgentsSurface"
 import WorkflowsSurface from "@/components/workflows/WorkflowsSurface"
 import { CodeModeDocsSurface } from "@/components/automations/CodeModeDocsSurface"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
@@ -52,7 +52,7 @@ import {
   V2SettingsRow,
 } from "@/components/v2/V2SettingsPrimitives"
 import {
-  setSettingsSurfaceTab,
+  requestSettings,
   settingsSurfaceTab,
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
@@ -66,7 +66,15 @@ import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/useFeatures"
-import { visibleSettingsNavItems } from "./settingsNav"
+import {
+  visibleNavigationSpaceItems,
+  visibleSettingsNavItems,
+} from "./settingsNav"
+import {
+  getSettingsTabSpace,
+  type NavigationSpace,
+  navigationSpaceTitle,
+} from "@/lib/navigationSpaces"
 import "./V2SettingsMobileCraft.css"
 
 const SETTINGS_SURFACE_PANEL_ID = "settings-surface-panel"
@@ -75,13 +83,13 @@ const settingsTabId = (tabId: string) => `settings-tab-${tabId}`
 function ShowDesktopSettingsSidebar(props: {
   when: boolean
   children: JSX.Element
+  label: string
 }) {
-  const t = useT()
   return (
     <Show when={props.when}>
       <aside
         class="hidden w-64 shrink-0 border-r border-border bg-muted/20 p-2 md:flex md:flex-col"
-        aria-label={t(msg("Settings sections"))}
+        aria-label={props.label}
       >
         {props.children}
       </aside>
@@ -207,7 +215,7 @@ function useSettingsContent(onTabChange: (tab: SettingsSurfaceTab) => void) {
       case "apps":
         return <AppsTabContent />
       case "agents":
-        return <AgentIntegrationsTabContent />
+        return <V2AgentsSurface />
       case "workflows":
         return <WorkflowsSurface />
       case "code-mode":
@@ -263,13 +271,14 @@ export function SettingsSurfaceContent(props: {
   activeTab?: Accessor<SettingsSurfaceTab>
   onTabChange?: (tab: SettingsSurfaceTab) => void
   showDesktopSidebar?: boolean
+  space?: NavigationSpace
 }) {
   const t = useT()
   const activeTab = (): SettingsSurfaceTab =>
     props.activeTab?.() ?? settingsSurfaceTab()
   const selectTab = (tabId: SettingsSurfaceTab): void => {
     if (props.onTabChange) props.onTabChange(tabId)
-    else setSettingsSurfaceTab(tabId)
+    else requestSettings(tabId)
     track("settings", { action: "navigate", context: tabId })
   }
   const content = useSettingsContent(selectTab)
@@ -292,9 +301,14 @@ export function SettingsSurfaceContent(props: {
       ])?.features[flag] === true
     )
   }
-  const visibleNavItems = createMemo(() => visibleSettingsNavItems(featureOn))
+  const space = () => props.space ?? getSettingsTabSpace(activeTab())
+  const spaceTitle = () => t(navigationSpaceTitle(space()))
+  const allVisibleItems = createMemo(() => visibleSettingsNavItems(featureOn))
+  const visibleNavItems = createMemo(() =>
+    visibleNavigationSpaceItems(space(), featureOn)
+  )
   const activeTabIsVisible = (): boolean =>
-    visibleNavItems().some((item) => item.id === activeTab())
+    allVisibleItems().some((item) => item.id === activeTab())
   let settingsScrollRef: HTMLDivElement | undefined
   let settingsScrollGuards:
     | ReturnType<typeof installSettingsScrollResetGuards>
@@ -351,7 +365,8 @@ export function SettingsSurfaceContent(props: {
   createEffect(() => {
     const tab = activeTab()
     if (features.isLoading || features.isPending || activeTabIsVisible()) return
-    if (tab !== "general") selectTab("general")
+    const fallback = visibleNavItems()[0]?.id
+    if (fallback && tab !== fallback) selectTab(fallback)
   })
 
   const focusSettingsTab = (tabId: string) => {
@@ -391,16 +406,19 @@ export function SettingsSurfaceContent(props: {
 
   return (
     <div class="settings-surface-content v2-settings-panel-system flex h-full min-h-0 bg-background text-foreground">
-      <ShowDesktopSettingsSidebar when={props.showDesktopSidebar !== false}>
+      <ShowDesktopSettingsSidebar
+        when={props.showDesktopSidebar !== false}
+        label={t(msg("{{space}} sections"), { space: spaceTitle() })}
+      >
         <div class="px-3 py-3">
           <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-            Settings
+            {spaceTitle()}
           </p>
         </div>
         <nav
           class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto"
           role="tablist"
-          aria-label="Settings sections"
+          aria-label={t(msg("{{space}} sections"), { space: spaceTitle() })}
           onKeyDown={handleTabListKeyDown}
         >
           <For each={visibleNavItems()}>
@@ -441,6 +459,7 @@ export function SettingsSurfaceContent(props: {
               : settingsTabId(activeTab())
           }
           data-settings-tab={activeTab()}
+          data-navigation-space={space()}
           class="settings-surface-scroll native-bottom-reachability-scroll min-h-0 flex-1 overflow-auto"
         >
           <div class="v2-settings-route">
@@ -448,14 +467,14 @@ export function SettingsSurfaceContent(props: {
               when={activeTabIsVisible()}
               fallback={
                 <div class="v2-settings-state" role="status">
-                  <T>Loading settings…</T>
+                  <T>Loading…</T>
                 </div>
               }
             >
               <Switch
                 fallback={
                   <div class="v2-settings-state" role="status">
-                    <T>This settings page is not available.</T>
+                    <T>This page is not available.</T>
                   </div>
                 }
               >

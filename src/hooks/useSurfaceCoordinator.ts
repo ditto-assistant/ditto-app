@@ -4,12 +4,16 @@ import {
   v2CardSurfaceView,
 } from "@/components/v2/v2CardSurfaceState"
 import {
+  getLastNavigationSpaceTab,
   mainSurface,
   type MainSurface,
   memoriesTab,
   type MemoriesTab,
   requestAgentTasks,
+  requestAI,
+  requestArchive,
   requestBrowser,
+  requestConnections,
   requestFiles,
   type RequestFilesOptions,
   requestFriends,
@@ -20,7 +24,6 @@ import {
   requestTemporaryChats,
   setMainSurface,
   setMemoriesTab,
-  setSettingsSurfaceTab,
   settingsSurfaceTab,
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
@@ -33,6 +36,8 @@ export type PrimarySurfaceDestination =
   | "friends"
   | "files"
   | "temporary"
+  | "ai"
+  | "connections"
 export type V2FriendsView = "contacts" | "explore"
 type OpenTemporaryChatsOptions = {
   /** Put the caret in the composer once the surface is up. */
@@ -73,6 +78,9 @@ export interface SurfaceCoordinator {
   clearFriendSelection: () => void
   openTemporaryChats: (options?: OpenTemporaryChatsOptions) => void
   openSettings: (tab?: SettingsSurfaceTab) => void
+  openAI: (tab?: SettingsSurfaceTab) => void
+  openConnections: (tab?: SettingsSurfaceTab) => void
+  openArchive: () => void
   openMemories: (tab?: MemoriesTab) => void
   openAgentTasks: () => void
   openBrowser: () => void
@@ -154,8 +162,22 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
 
   const openSettings = (tab?: SettingsSurfaceTab): void => {
     leaveCardSurface()
-    if (tab) setSettingsSurfaceTab(tab)
-    requestSettings()
+    requestSettings(tab ?? getLastNavigationSpaceTab("settings"))
+  }
+
+  const openAI = (tab?: SettingsSurfaceTab): void => {
+    leaveCardSurface()
+    requestAI(tab)
+  }
+
+  const openConnections = (tab?: SettingsSurfaceTab): void => {
+    leaveCardSurface()
+    requestConnections(tab)
+  }
+
+  const openArchive = (): void => {
+    leaveCardSurface()
+    requestArchive()
   }
 
   const openMemories = (tab?: MemoriesTab): void => {
@@ -191,6 +213,12 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "temporary":
         openTemporaryChats()
         break
+      case "ai":
+        openAI()
+        break
+      case "connections":
+        openConnections()
+        break
     }
   }
 
@@ -214,6 +242,15 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
         break
       case "settings":
         openSettings(view.settingsTab ?? undefined)
+        break
+      case "ai":
+        openAI(view.settingsTab ?? undefined)
+        break
+      case "connections":
+        openConnections(view.settingsTab ?? undefined)
+        break
+      case "archived":
+        openArchive()
         break
       case "memories":
         openMemories(view.memoriesTab ?? undefined)
@@ -251,6 +288,9 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     clearFriendSelection,
     openTemporaryChats,
     openSettings,
+    openAI,
+    openConnections,
+    openArchive,
     openMemories,
     openAgentTasks,
     openBrowser,

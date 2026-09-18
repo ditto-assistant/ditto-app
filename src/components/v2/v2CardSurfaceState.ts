@@ -7,6 +7,9 @@ export type V2CardReturnSurface =
   | "friends"
   | "files"
   | "settings"
+  | "ai"
+  | "connections"
+  | "archived"
   | "agent-tasks"
   | "memories"
 export type V2CardReturnTarget = {
@@ -83,6 +86,9 @@ const hydrateCardSurface = (scope: string): void => {
         target.surface === "friends" ||
         target.surface === "files" ||
         target.surface === "settings" ||
+        target.surface === "ai" ||
+        target.surface === "connections" ||
+        target.surface === "archived" ||
         target.surface === "agent-tasks" ||
         target.surface === "memories")
     ) {

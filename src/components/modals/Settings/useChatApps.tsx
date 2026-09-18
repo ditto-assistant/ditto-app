@@ -15,6 +15,7 @@ import { connectorProjectionRevision } from "@/api/chatSocket"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useDiscordStatus } from "@/hooks/useDiscord"
 import { useFeature } from "@/hooks/useFeatures"
+import { useRetainedQueryData } from "@/hooks/useRetainedQueryData"
 import { useSlackStatus } from "@/hooks/useSlack"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
@@ -45,6 +46,8 @@ export function useChatApps() {
   const discordEnabled = useFeature(FLAG_DISCORD)
   const slackStatus = useSlackStatus()
   const discordStatus = useDiscordStatus()
+  const slackStatusData = useRetainedQueryData(slackStatus)
+  const discordStatusData = useRetainedQueryData(discordStatus)
 
   // A list load that NEVER rejects. These fetchers used to `throw result.err`
   // into their resources to mark them errored — but any read of an errored
@@ -125,10 +128,9 @@ export function useChatApps() {
     return map
   })
 
-  const allConnectors = createMemo<Connector[]>(() => {
-    if (connectorsResource.loading) return []
-    return unwrap(connectorsResource.latest) ?? []
-  })
+  const allConnectors = createMemo<Connector[]>((previous = []) => {
+    return unwrap(connectorsResource.latest) ?? previous
+  }, [])
 
   /** The first failed list load, if either list errored. */
   const listError = createMemo<Error | null>(() => {
@@ -153,9 +155,8 @@ export function useChatApps() {
   }
 
   const botInstallCount = (kind: BotKind): number => {
-    const status = kind === "slack" ? slackStatus : discordStatus
-    if (status.isLoading || status.isPending) return 0
-    return status.data?.installs?.length ?? 0
+    const data = kind === "slack" ? slackStatusData() : discordStatusData()
+    return data?.installs?.length ?? 0
   }
 
   const botEnabled = (kind: BotKind): boolean =>
@@ -305,7 +306,9 @@ export function useChatApps() {
 
   return {
     apps,
-    loading: () => connectorsResource.loading,
+    loading: () =>
+      (connectorsResource.loading && !connectorsResource.latest) ||
+      (connectionsResource.loading && !connectionsResource.latest),
     error: listError,
     retryLists,
     refreshConnections,

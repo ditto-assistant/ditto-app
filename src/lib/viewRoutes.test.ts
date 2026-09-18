@@ -10,14 +10,14 @@ describe("settings view routes", () => {
         settingsTab: "groups",
         memoriesTab: "map",
       })
-    ).toBe("/settings/dittos")
+    ).toBe("/ai/groups")
   })
 
   it.each(["dittos", "groups", "graphs"])(
     "opens the Dittos tab through %s",
     (path) => {
       expect(parsePathToView(`/settings/${path}`)).toMatchObject({
-        surface: "settings",
+        surface: "ai",
         settingsTab: "groups",
       })
     }
@@ -25,7 +25,7 @@ describe("settings view routes", () => {
 
   it("maps the legacy Graphs path to the Groups tab", () => {
     expect(parsePathToView("/settings/graphs")).toMatchObject({
-      surface: "settings",
+      surface: "ai",
       settingsTab: "groups",
     })
   })
@@ -38,19 +38,19 @@ describe("settings view routes", () => {
         settingsTab: "endpoints",
         memoriesTab: "map",
       })
-    ).toBe("/settings/router")
+    ).toBe("/ai/router")
   })
 
   it("parses the canonical Router path to the endpoints tab", () => {
-    expect(parsePathToView("/settings/router")).toMatchObject({
-      surface: "settings",
+    expect(parsePathToView("/ai/router")).toMatchObject({
+      surface: "ai",
       settingsTab: "endpoints",
     })
   })
 
   it("redirects the legacy Endpoints path to the endpoints tab", () => {
     expect(parsePathToView("/settings/endpoints")).toMatchObject({
-      surface: "settings",
+      surface: "ai",
       settingsTab: "endpoints",
     })
   })
@@ -126,5 +126,76 @@ describe("V2 primary destination routes", () => {
       surface: "memories",
       memoriesTab: "map",
     })
+  })
+})
+
+describe("navigation space ownership", () => {
+  it.each([
+    ["agents", "/ai/agents"],
+    ["workflows", "/ai/workflows"],
+    ["groups", "/ai/groups"],
+    ["models", "/ai/models"],
+    ["endpoints", "/ai/router"],
+    ["apps", "/connections/apps"],
+    ["mcp", "/connections/mcp"],
+    ["ditto-code", "/connections/ditto-code"],
+    ["teleport", "/connections/teleport"],
+    ["storage", "/connections/storage"],
+    ["secrets", "/connections/secrets"],
+    ["friends", "/friends"],
+    ["archived", "/chat/archive"],
+  ] as const)(
+    "canonicalizes the legacy %s page without losing its content",
+    (tab, path) => {
+      const parsed = parsePathToView(`/settings/${tab}`)
+      expect(
+        buildViewPath({
+          ...parsed,
+          settingsTab: parsed.settingsTab ?? tab,
+          memoriesTab: "map",
+        })
+      ).toBe(path)
+      expect(parsePathToView(path)).toMatchObject({
+        surface: parsed.surface,
+        settingsTab: parsed.settingsTab,
+      })
+    }
+  )
+
+  it.each([
+    ["/ai", "ai", "agents"],
+    ["/ai/unknown", "ai", "agents"],
+    ["/ai/apps", "ai", "agents"],
+    ["/connections", "connections", "apps"],
+    ["/connections/models", "connections", "apps"],
+  ] as const)(
+    "keeps %s within its own destination",
+    (path, surface, settingsTab) => {
+      expect(parsePathToView(path)).toMatchObject({ surface, settingsTab })
+    }
+  )
+
+  it("reserves the archive route without confusing it with a thread", () => {
+    expect(parsePathToView("/chat/archive")).toMatchObject({
+      surface: "archived",
+      threadId: null,
+    })
+    expect(parsePathToView("/chat/thread-archive")).toMatchObject({
+      surface: "chat",
+      threadId: "thread-archive",
+    })
+  })
+
+  it("keeps Tasks in Folders and accepts the old agent-tasks URL", () => {
+    expect(parsePathToView("/agents").surface).toBe("agent-tasks")
+    expect(parsePathToView("/files/tasks").surface).toBe("agent-tasks")
+    expect(
+      buildViewPath({
+        surface: "agent-tasks",
+        threadId: null,
+        settingsTab: "agents",
+        memoriesTab: "map",
+      })
+    ).toBe("/files/tasks")
   })
 })

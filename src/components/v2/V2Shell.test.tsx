@@ -427,7 +427,13 @@ describe("V2Shell desktop sidebar", () => {
       name: "Primary navigation",
     })
 
-    for (const destination of ["Chats", "Folders", "Social"]) {
+    for (const destination of [
+      "Chats",
+      "Folders",
+      "AI",
+      "Connections",
+      "Social",
+    ]) {
       const button = within(navigation).getByRole("button", {
         name: destination,
       })
@@ -438,7 +444,7 @@ describe("V2Shell desktop sidebar", () => {
     expect(
       within(navigation).queryByRole("button", { name: "Temporary" })
     ).toBeNull()
-    expect(within(navigation).getAllByRole("button")).toHaveLength(3)
+    expect(within(navigation).getAllByRole("button")).toHaveLength(5)
   }
 
   beforeEach(() => {
@@ -1120,9 +1126,10 @@ describe("V2Shell desktop sidebar", () => {
     expect(screen.queryByText("Compact memory selector")).toBeNull()
     expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
-    expect(
-      screen.getByRole("button", { name: "Back to Chats" })
-    ).toHaveAttribute("aria-current", "page")
+    expect(screen.getByRole("button", { name: "Settings" })).toHaveAttribute(
+      "aria-current",
+      "page"
+    )
     expect(
       screen.queryByRole("button", { name: /Open usage\. Balance/ })
     ).toBeNull()
@@ -1802,36 +1809,106 @@ describe("V2Shell desktop sidebar", () => {
     }
   })
 
-  it("toggles the desktop Settings control back to chats", () => {
-    setIsDesktop(true)
+  it("keeps the desktop Settings destination stable when selected", () => {
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
     const sidebar = screen.getByRole("complementary", {
       name: "Ditto navigation",
     })
-
     const settings = within(sidebar).getByRole("button", { name: "Settings" })
-    const settingsGraphic = settings.querySelector("svg")!.innerHTML
-    expect(settingsGraphic).not.toBe("")
+    const graphic = settings.querySelector("svg")!.innerHTML
     fireEvent.click(settings)
     expect(mocks.openSettings).toHaveBeenCalledOnce()
-
     setMainSurface("settings")
-    const back = within(sidebar).getByRole("button", {
-      name: "Back to Chats",
-    })
-    expect(back).toHaveAttribute("title", "Back to Chats")
-    expect(back.querySelector("svg")!.innerHTML).not.toBe(settingsGraphic)
-    fireEvent.click(back)
+    expect(settings).toHaveAttribute("aria-current", "page")
+    expect(settings).toHaveAttribute("title", "Settings")
+    expect(settings.querySelector("svg")!.innerHTML).toBe(graphic)
+    fireEvent.click(within(sidebar).getByRole("button", { name: "Chats" }))
     expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
-    expect(mocks.openSettings).toHaveBeenCalledOnce()
-
-    setMainSurface("chat")
-    expect(
-      within(sidebar)
-        .getByRole("button", { name: "Settings" })
-        .querySelector("svg")!.innerHTML
-    ).toBe(settingsGraphic)
   })
+
+  it.each(["ai", "connections"])(
+    "selects the desktop %s destination without selecting Chats",
+    (surface) => {
+      setMainSurface(surface)
+      render(() => <V2Shell chatFeed={<div>Configuration canvas</div>} />)
+      const navigation = screen.getByRole("navigation", {
+        name: "Primary navigation",
+      })
+      expect(
+        within(navigation).getByRole("button", {
+          name: surface === "ai" ? "AI" : "Connections",
+        })
+      ).toHaveAttribute("aria-current", "page")
+      expect(
+        within(navigation).getByRole("button", { name: "Chats" })
+      ).not.toHaveAttribute("aria-current")
+      expect(
+        screen.getByRole("region", {
+          name:
+            surface === "ai"
+              ? "Agents & AI navigation"
+              : "Connections navigation",
+        })
+      ).toBeVisible()
+      expect(screen.queryByRole("button", { name: "New chat" })).toBeNull()
+      expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
+      expect(screen.getByText("Compact memory selector")).toBeVisible()
+    }
+  )
+
+  it.each(["ai", "connections"])(
+    "opens %s directly from the mobile menu and closes it",
+    async (destination) => {
+      setIsDesktop(false)
+      render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Open profile menu" })
+      )
+      const drawer = await screen.findByRole("dialog", {
+        name: "Chats sidebar",
+      })
+      await fireEvent.click(
+        within(drawer).getByRole("button", {
+          name: destination === "ai" ? "Agents & AI" : "Connections",
+        })
+      )
+      expect(mocks.openPrimary).toHaveBeenCalledWith(destination)
+      expect(drawer.closest(".v2-sidebar-overlay")).toHaveClass("is-closing")
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    }
+  )
+
+  it.each(["ai", "connections"])(
+    "opens contextual %s navigation on mobile",
+    async (surface) => {
+      setIsDesktop(false)
+      setMainSurface(surface)
+      render(() => <V2Shell chatFeed={<div>Configuration canvas</div>} />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Open profile menu" })
+      )
+      const drawer = await screen.findByRole("dialog", {
+        name:
+          surface === "ai"
+            ? "Agents & AI navigation"
+            : "Connections navigation",
+      })
+      expect(
+        within(drawer).getByRole("button", { name: "Back to Chats" })
+      ).toBeVisible()
+      expect(
+        within(drawer).getByRole("button", {
+          name:
+            surface === "ai"
+              ? "Close agents & ai navigation"
+              : "Close connections navigation",
+        })
+      ).toBeVisible()
+      expect(
+        within(drawer).queryByRole("button", { name: "New chat" })
+      ).toBeNull()
+    }
+  )
 
   it("still shows the Settings directory in the desktop pane on Settings", () => {
     window.localStorage.removeItem("ditto.v2.desktopSidebarCollapsed")

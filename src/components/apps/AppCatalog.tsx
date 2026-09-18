@@ -47,6 +47,7 @@ import {
   createMemo,
   createSignal,
   For,
+  type JSX,
   onCleanup,
   onMount,
   Show,
@@ -81,6 +82,10 @@ import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { hasErrorStatus } from "@/types/errors"
 import AppIcon from "./AppIcon"
+import {
+  SettingsAppRow,
+  type SettingsAppStatus,
+} from "../modals/Settings/SettingsAppShell"
 import ConnectorLogo from "../connectors/ConnectorLogo"
 import {
   compareCatalogSearchResults,
@@ -103,6 +108,7 @@ import {
   DialogTitle,
 } from "../ui/dialog"
 
+export type ConnectionDirectoryView = "connected" | "browse" | "attention"
 type CatalogView = "list" | "cards"
 type StatusFilter = "" | ComposioAppConnectionStatus
 type CatalogIcon = Component<LucideProps>
@@ -114,6 +120,8 @@ export type NativeCatalogApp = {
   categories: string[]
   logoKey?: string
   connected: boolean
+  status?: SettingsAppStatus
+  icon?: JSX.Element
   onManage: () => void
 }
 
@@ -306,16 +314,40 @@ export const AppCatalog: Component<{
   nativeApps?: NativeCatalogApp[]
   onComposioGoogleConnected?: () => void
   embedded?: boolean
+  connectionDirectory?: boolean
+  nativePending?: boolean
+  nativeError?: boolean
+  onDirectoryViewChange?: (view: ConnectionDirectoryView) => void
 }> = (props) => {
   const t = useT()
   const { showConfirmationDialog } = useConfirmationDialog()
   const [searchInput, setSearchInput] = createSignal("")
   const [query, setQuery] = createSignal("")
-  const [status, setStatus] = createSignal<StatusFilter>("")
+  const [status, setStatus] = createSignal<StatusFilter>(
+    props.connectionDirectory ? "connected" : ""
+  )
   const [category, setCategory] = createSignal("")
   const [sort, setSort] = createSignal<ComposioCatalogSort>("popular")
   const [featured, setFeatured] = createSignal(false)
-  const [view, setViewSignal] = createSignal<CatalogView>(readView())
+  const [storedView, setViewSignal] = createSignal<CatalogView>(readView())
+  const view = (): CatalogView =>
+    props.connectionDirectory ? "list" : storedView()
+  const directoryView = (): ConnectionDirectoryView =>
+    status() === "needs_attention"
+      ? "attention"
+      : status() === "connected"
+        ? "connected"
+        : "browse"
+  const setDirectoryView = (value: ConnectionDirectoryView) => {
+    setStatus(
+      value === "browse"
+        ? ""
+        : value === "attention"
+          ? "needs_attention"
+          : "connected"
+    )
+    props.onDirectoryViewChange?.(value)
+  }
   const [managedAppSlug, setManagedAppSlug] = createSignal<string>()
 
   createEffect(() => {
@@ -334,6 +366,9 @@ export const AppCatalog: Component<{
   }))
   const { user: authUser } = useAuth()
   const [catalogData, setCatalogData] = createSignal<typeof catalog.data>()
+  const requestKey = () =>
+    JSON.stringify([query(), status(), category(), featured(), sort()])
+  const [catalogDataKey, setCatalogDataKey] = createSignal(requestKey())
   let catalogUID = authUser()?.uid
   let lastCatalogData: typeof catalog.data | undefined
   let catalogDataUID = catalogUID
@@ -360,6 +395,7 @@ export const AppCatalog: Component<{
       return
     lastCatalogData = data
     catalogDataUID = nextUID
+    setCatalogDataKey(requestKey())
     setCatalogData(() => data)
   })
   const connect = useConnectComposioApp()
@@ -415,8 +451,14 @@ export const AppCatalog: Component<{
     })
   })
 
+  const currentCatalogData = () =>
+    props.connectionDirectory && catalogDataKey() !== requestKey()
+      ? undefined
+      : catalogData()
   const pages = createMemo(() =>
-    authUser()?.uid === catalogDataUID ? (catalogData()?.pages ?? []) : []
+    authUser()?.uid === catalogDataUID
+      ? (currentCatalogData()?.pages ?? [])
+      : []
   )
   const appCache = new Map<string, ReturnType<typeof presentComposioApp>>()
   let appCacheUID = authUser()?.uid
@@ -431,6 +473,12 @@ export const AppCatalog: Component<{
       // The backend omits these. Keep this guard so a stale client cache can
       // never surface a Ditto-internal setup queue to customers.
       .filter((app) => app.connectionStatus !== "setup_required")
+      .filter(
+        (app) =>
+          !props.connectionDirectory ||
+          !status() ||
+          app.connectionStatus === status()
+      )
       .map(presentComposioApp)
       .map((app) => {
         const cached = appCache.get(app.slug)
@@ -465,7 +513,14 @@ export const AppCatalog: Component<{
         return false
       }
       if (status()) {
-        const nativeStatus = app.connected ? "connected" : "available"
+        const nativeStatus =
+          app.status === "attention"
+            ? "needs_attention"
+            : app.status === "pending"
+              ? "connecting"
+              : app.connected
+                ? "connected"
+                : "available"
         if (status() !== nativeStatus) return false
       }
       if (category() && !app.categories.includes(category())) return false
@@ -490,8 +545,11 @@ export const AppCatalog: Component<{
     ]
   })
   const visibleCount = createMemo(() => total() + nativeApps().length)
-  const catalogPending = () => catalogData() === undefined && catalog.isPending
-  const catalogError = () => catalogData() === undefined && catalog.isError
+  const catalogPending = () =>
+    currentCatalogData() === undefined &&
+    (catalog.isPending || catalog.isPlaceholderData)
+  const catalogError = () =>
+    currentCatalogData() === undefined && catalog.isError
 
   const setView = (next: CatalogView) => {
     setViewSignal(next)
@@ -599,106 +657,162 @@ export const AppCatalog: Component<{
   }
 
   return (
-    <section class="space-y-4" aria-labelledby="app-catalog-heading">
-      <header class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div class="space-y-1">
-          <h2
-            id="app-catalog-heading"
-            class="text-lg font-semibold tracking-tight"
-          >
-            <Show when={props.embedded} fallback={<T>Apps</T>}>
-              <T>App catalog</T>
-            </Show>
-          </h2>
-          <p class="max-w-2xl text-sm text-muted-foreground">
-            <Show
-              when={props.embedded}
-              fallback={
-                <T>
-                  Connect the services you use, then ask Ditto to work across
-                  them. The full catalog is available in Code Mode without
-                  filling every conversation with tool schemas.
-                </T>
-              }
+    <section
+      class="space-y-4"
+      aria-label={
+        props.connectionDirectory ? t(msg("Connection directory")) : undefined
+      }
+      aria-labelledby={
+        props.connectionDirectory ? undefined : "app-catalog-heading"
+      }
+    >
+      <Show when={!props.connectionDirectory}>
+        <header class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div class="space-y-1">
+            <h2
+              id="app-catalog-heading"
+              class="text-lg font-semibold tracking-tight"
             >
-              <T>Connect more services, then ask Ditto to work across them.</T>
-            </Show>
-          </p>
-        </div>
+              <Show when={props.embedded} fallback={<T>Apps</T>}>
+                <T>App catalog</T>
+              </Show>
+            </h2>
+            <p class="max-w-2xl text-sm text-muted-foreground">
+              <Show
+                when={props.embedded}
+                fallback={
+                  <T>
+                    Connect the services you use, then ask Ditto to work across
+                    them. The full catalog is available in Code Mode without
+                    filling every conversation with tool schemas.
+                  </T>
+                }
+              >
+                <T>
+                  Connect more services, then ask Ditto to work across them.
+                </T>
+              </Show>
+            </p>
+          </div>
+          <div
+            class="inline-flex w-fit rounded-md border border-border bg-muted/40 p-0.5"
+            role="radiogroup"
+            aria-label={t(msg("Catalog view"))}
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={view() === "list"}
+              aria-label={t(msg("List view"))}
+              onClick={() => setView("list")}
+              class={cn(
+                "flex h-9 min-w-11 items-center justify-center rounded px-2 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                view() === "list" && "bg-background text-foreground shadow-xs"
+              )}
+            >
+              <List class="h-4 w-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={view() === "cards"}
+              aria-label={t(msg("Card view"))}
+              onClick={() => setView("cards")}
+              class={cn(
+                "flex h-9 min-w-11 items-center justify-center rounded px-2 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                view() === "cards" && "bg-background text-foreground shadow-xs"
+              )}
+            >
+              <Grid2X2 class="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </header>
+      </Show>
+
+      <Show when={props.connectionDirectory}>
         <div
-          class="inline-flex w-fit rounded-md border border-border bg-muted/40 p-0.5"
-          role="radiogroup"
-          aria-label={t(msg("Catalog view"))}
+          class="flex flex-wrap gap-1 rounded-3xl border border-border bg-muted/30 p-1"
+          role="group"
+          aria-label={t(msg("Connection views"))}
         >
-          <button
-            type="button"
-            role="radio"
-            aria-checked={view() === "list"}
-            aria-label={t(msg("List view"))}
-            onClick={() => setView("list")}
-            class={cn(
-              "flex h-9 min-w-11 items-center justify-center rounded px-2 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              view() === "list" && "bg-background text-foreground shadow-xs"
-            )}
+          <For
+            each={
+              [
+                { id: "connected", label: t(msg("Connected")) },
+                { id: "browse", label: t(msg("Browse connections")) },
+                { id: "attention", label: t(msg("Needs attention")) },
+              ] as const
+            }
           >
-            <List class="h-4 w-4" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={view() === "cards"}
-            aria-label={t(msg("Card view"))}
-            onClick={() => setView("cards")}
-            class={cn(
-              "flex h-9 min-w-11 items-center justify-center rounded px-2 text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              view() === "cards" && "bg-background text-foreground shadow-xs"
+            {(item) => (
+              <button
+                type="button"
+                aria-pressed={directoryView() === item.id}
+                onClick={() => setDirectoryView(item.id)}
+                class={cn(
+                  "min-h-11 min-w-0 flex-1 rounded-full px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  directoryView() === item.id
+                    ? "bg-accent text-accent-foreground"
+                    : "text-muted-foreground hover:bg-accent/50 hover:text-foreground"
+                )}
+              >
+                {item.label}
+              </button>
             )}
-          >
-            <Grid2X2 class="h-4 w-4" aria-hidden="true" />
-          </button>
+          </For>
         </div>
-      </header>
+      </Show>
 
       <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap xl:flex-nowrap">
         <label class="relative min-w-0 flex-1">
           <span class="sr-only">
-            <T>Search apps</T>
+            {props.connectionDirectory ? (
+              <T>Search connections</T>
+            ) : (
+              <T>Search apps</T>
+            )}
           </span>
           <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input
             type="search"
             value={searchInput()}
             onInput={(event) => setSearchInput(event.currentTarget.value)}
-            placeholder={t(msg("Search thousands of apps…"))}
+            placeholder={
+              props.connectionDirectory
+                ? t(msg("Search connections…"))
+                : t(msg("Search thousands of apps…"))
+            }
             class="h-11 w-full rounded-md border border-input bg-background pl-9 pr-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
           />
         </label>
-        <Button
-          variant={featured() ? "secondary" : "outline"}
-          class="h-11 shrink-0 justify-center px-3 sm:min-w-28"
-          aria-pressed={featured()}
-          onClick={() => setFeatured((value) => !value)}
-        >
-          <Star
-            class={cn("h-4 w-4", featured() && "fill-current")}
-            aria-hidden="true"
+        <Show when={!props.connectionDirectory}>
+          <Button
+            variant={featured() ? "secondary" : "outline"}
+            class="h-11 shrink-0 justify-center px-3 sm:min-w-28"
+            aria-pressed={featured()}
+            onClick={() => setFeatured((value) => !value)}
+          >
+            <Star
+              class={cn("h-4 w-4", featured() && "fill-current")}
+              aria-hidden="true"
+            />
+            <T>Featured</T>
+          </Button>
+          <CatalogFilterMenu
+            label={t(msg("Sort apps"))}
+            value={sort()}
+            options={SORT_OPTIONS}
+            onChange={(value) => setSort(value as ComposioCatalogSort)}
+            class="sm:w-44"
           />
-          <T>Featured</T>
-        </Button>
-        <CatalogFilterMenu
-          label={t(msg("Sort apps"))}
-          value={sort()}
-          options={SORT_OPTIONS}
-          onChange={(value) => setSort(value as ComposioCatalogSort)}
-          class="sm:w-44"
-        />
-        <CatalogFilterMenu
-          label={t(msg("Connection status"))}
-          value={status()}
-          options={STATUS_OPTIONS}
-          onChange={(value) => setStatus(value as StatusFilter)}
-          class="sm:w-44"
-        />
+          <CatalogFilterMenu
+            label={t(msg("Connection status"))}
+            value={status()}
+            options={STATUS_OPTIONS}
+            onChange={(value) => setStatus(value as StatusFilter)}
+            class="sm:w-44"
+          />
+        </Show>
         <CatalogFilterMenu
           label={t(msg("App category"))}
           value={category()}
@@ -719,11 +833,35 @@ export const AppCatalog: Component<{
       </div>
 
       <Show
-        when={!catalogPending()}
+        when={
+          catalog.isError &&
+          (catalogData() !== undefined || nativeApps().length > 0)
+        }
+      >
+        <div
+          class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4"
+          role="alert"
+        >
+          <p class="text-sm text-muted-foreground">
+            <T>Additional connections couldn't be refreshed.</T>
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            class="min-h-11"
+            onClick={() => void catalog.refetch()}
+          >
+            <T>Retry catalog</T>
+          </Button>
+        </div>
+      </Show>
+
+      <Show
+        when={!catalogPending() || nativeApps().length > 0}
         fallback={<CatalogSkeleton view={view()} />}
       >
         <Show
-          when={!catalogError()}
+          when={!catalogError() || nativeApps().length > 0}
           fallback={
             <div
               class="rounded-lg border border-destructive/30 bg-destructive/5 p-4"
@@ -744,15 +882,68 @@ export const AppCatalog: Component<{
           }
         >
           <Show
-            when={nativeApps().length > 0 || apps().length > 0}
+            when={
+              nativeApps().length > 0 ||
+              apps().length > 0 ||
+              props.nativePending
+            }
             fallback={
               <div class="rounded-lg border border-border py-10 text-center">
                 <p class="text-sm font-medium text-foreground">
-                  <T>No apps match these filters.</T>
+                  <Show
+                    when={props.connectionDirectory && !query() && !category()}
+                    fallback={<T>No apps match these filters.</T>}
+                  >
+                    {props.nativeError ? (
+                      <T>Some connection statuses are unavailable</T>
+                    ) : directoryView() === "connected" ? (
+                      <T>No connections yet</T>
+                    ) : directoryView() === "attention" ? (
+                      <T>No connections need attention</T>
+                    ) : (
+                      <T>No connections available</T>
+                    )}
+                  </Show>
                 </p>
                 <p class="mt-1 text-xs text-muted-foreground">
-                  <T>Try a different search, status, or category.</T>
+                  <Show
+                    when={
+                      props.connectionDirectory &&
+                      directoryView() === "connected" &&
+                      !query() &&
+                      !category()
+                    }
+                    fallback={
+                      props.connectionDirectory &&
+                      directoryView() === "attention" &&
+                      !query() &&
+                      !category() &&
+                      !props.nativeError ? (
+                        <T>Your loaded connections have no reported issues.</T>
+                      ) : (
+                        <T>Try a different search, status, or category.</T>
+                      )
+                    }
+                  >
+                    <T>Browse connections to add the services you use.</T>
+                  </Show>
                 </p>
+                <Show
+                  when={
+                    props.connectionDirectory &&
+                    directoryView() === "connected" &&
+                    !query() &&
+                    !category()
+                  }
+                >
+                  <Button
+                    class="mt-4 min-h-11"
+                    variant="outline"
+                    onClick={() => setDirectoryView("browse")}
+                  >
+                    <T>Browse connections</T>
+                  </Button>
+                </Show>
               </div>
             }
           >
@@ -763,8 +954,42 @@ export const AppCatalog: Component<{
                   : "grid grid-cols-2 gap-1 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5"
               )}
             >
+              <Show when={props.nativePending}>
+                <div
+                  class="p-4"
+                  role="status"
+                  aria-label={t(msg("Loading connections"))}
+                >
+                  <Skeleton class="h-14 w-full" />
+                </div>
+              </Show>
               <For each={nativeApps()}>
-                {(app) => <NativeCatalogAppRow app={app} view={view()} />}
+                {(app) => (
+                  <Show
+                    when={props.connectionDirectory}
+                    fallback={<NativeCatalogAppRow app={app} view={view()} />}
+                  >
+                    <SettingsAppRow
+                      icon={
+                        app.icon ?? (
+                          <ConnectorLogo
+                            avatar
+                            logoKey={app.logoKey}
+                            provider={app.slug}
+                            size={22}
+                          />
+                        )
+                      }
+                      name={app.name}
+                      summary={app.description}
+                      status={
+                        app.status ??
+                        (app.connected ? "connected" : "available")
+                      }
+                      onOpen={app.onManage}
+                    />
+                  </Show>
+                )}
               </For>
               <For each={apps()}>
                 {(app) => (

@@ -558,4 +558,159 @@ describe("AppCatalog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Load more" }))
     expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
   })
+  it("opens the connection directory on connected services with working native details", () => {
+    const manage = vi.fn()
+    localStorage.setItem("apps:catalog-view", "cards")
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "telegram",
+            name: "Telegram",
+            description: "Personal chats",
+            categories: ["Communication"],
+            connected: true,
+            onManage: manage,
+          },
+          {
+            slug: "github-native",
+            name: "GitHub",
+            description: "Code access expired",
+            categories: ["Developer tools"],
+            connected: false,
+            status: "attention",
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+
+    expect(screen.getByRole("button", { name: "Connected" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(screen.getByText("Gmail", { exact: true })).toBeInTheDocument()
+    expect(
+      screen.queryByText("Notion", { exact: true })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("GitHub", { exact: true })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("radio", { name: "Card view" })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Open Telegram" }))
+    expect(manage).toHaveBeenCalledOnce()
+    expect(mocks.options?.()).toMatchObject({ status: "connected" })
+  })
+
+  it("browses available services and limits attention to reported connection problems", () => {
+    const change = vi.fn()
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        onDirectoryViewChange={change}
+        nativeApps={[
+          {
+            slug: "github-native",
+            name: "GitHub",
+            description: "Reconnect your account",
+            categories: ["Developer tools"],
+            connected: false,
+            status: "attention",
+            onManage: vi.fn(),
+          },
+          {
+            slug: "telegram",
+            name: "Telegram",
+            description: "Connect your chats",
+            categories: ["Communication"],
+            connected: false,
+            status: "available",
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Browse connections" }))
+    expect(screen.getByText("Notion", { exact: true })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open Telegram" })
+    ).toBeInTheDocument()
+    expect(mocks.options?.()).toMatchObject({ status: undefined })
+    fireEvent.click(screen.getByRole("button", { name: "Needs attention" }))
+    expect(
+      screen.getByRole("button", { name: "Open GitHub" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Open Telegram" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText("Gmail", { exact: true })).not.toBeInTheDocument()
+    expect(mocks.options?.()).toMatchObject({ status: "needs_attention" })
+    expect(change.mock.calls.map(([value]) => value)).toEqual([
+      "browse",
+      "attention",
+    ])
+  })
+
+  it("searches native and catalog connections together without moving search focus", async () => {
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        nativeApps={[
+          {
+            slug: "telegram",
+            name: "Telegram",
+            description: "Personal chats",
+            categories: ["Communication"],
+            connected: true,
+            onManage: vi.fn(),
+          },
+          {
+            slug: "slack",
+            name: "Slack",
+            description: "Team chats",
+            categories: ["Communication"],
+            connected: true,
+            onManage: vi.fn(),
+          },
+        ]}
+      />
+    ))
+    const search = screen.getByRole("searchbox", { name: "Search connections" })
+    search.focus()
+    fireEvent.input(search, { target: { value: "telegram" } })
+    await waitFor(() =>
+      expect(mocks.options?.()).toMatchObject({ query: "telegram" })
+    )
+    expect(
+      screen.getByRole("button", { name: "Open Telegram" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Open Slack" })
+    ).not.toBeInTheDocument()
+    expect(document.activeElement).toBe(search)
+  })
+
+  it("does not announce healthy connections while their status is unavailable or loading", () => {
+    const result = render(() => <AppCatalog connectionDirectory nativeError />)
+    fireEvent.click(screen.getByRole("button", { name: "Needs attention" }))
+    expect(
+      screen.getByText("Some connection statuses are unavailable")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("No connections need attention")
+    ).not.toBeInTheDocument()
+    result.unmount()
+    render(() => <AppCatalog connectionDirectory nativePending />)
+    fireEvent.click(screen.getByRole("button", { name: "Needs attention" }))
+    expect(
+      screen.getByRole("status", { name: "Loading connections" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("No connections need attention")
+    ).not.toBeInTheDocument()
+  })
 })

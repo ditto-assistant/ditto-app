@@ -95,6 +95,8 @@ export default function NativeEdgeGestures() {
   const canOpenFiles = () =>
     mainSurface() !== "files" &&
     mainSurface() !== "settings" &&
+    mainSurface() !== "ai" &&
+    mainSurface() !== "connections" &&
     !mobileDrawerOpen()
 
   const resetGesture = () => {

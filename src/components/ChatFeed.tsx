@@ -55,8 +55,14 @@ import {
   mainSurface,
   returnFromSettings,
   setMainSurface,
+  settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
+import {
+  type NavigationSpace,
+  navigationSpaceTitle,
+} from "@/lib/navigationSpaces"
+import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import BrowserSurface from "@/components/BrowserSurface"
@@ -1201,6 +1207,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showTemporary = createMemo(() => mainSurface() === "temporary")
   const showBrowser = browserOpen
   const showSettings = createMemo(() => mainSurface() === "settings")
+  const showConfiguration = createMemo(
+    () => mainSurface() === "ai" || mainSurface() === "connections"
+  )
+  const showArchive = createMemo(() => mainSurface() === "archived")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
   const activeScrollToBottomControl = createMemo<ScrollToBottomControl | null>(
@@ -1392,6 +1402,62 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             <Suspense fallback={<SettingsSkeleton />}>
               <V2AccountSurface settingsSurface={<SettingsSurface />} />
             </Suspense>
+          </Match>
+
+          <Match when={showConfiguration()}>
+            <Suspense fallback={<SettingsSkeleton />}>
+              <section
+                class="v2-depth-surface v2-settings-surface"
+                data-main-surface={mainSurface()}
+              >
+                <Show
+                  when={
+                    settingsSurfaceTab() !== "agents" &&
+                    settingsSurfaceTab() !== "apps"
+                  }
+                  fallback={
+                    <h1 class="sr-only">
+                      {t(settingsNavTitleForTab(settingsSurfaceTab()))}
+                    </h1>
+                  }
+                >
+                  <header class="v2-depth-header v2-navigation-space-header">
+                    <h1 class="v2-settings-depth-title">
+                      {t(settingsNavTitleForTab(settingsSurfaceTab()))}
+                    </h1>
+                  </header>
+                </Show>
+                <div class="v2-settings-detail">
+                  <SettingsSurface
+                    space={mainSurface() === "ai" ? "ai" : "connections"}
+                  />
+                </div>
+              </section>
+            </Suspense>
+          </Match>
+
+          <Match when={showArchive()}>
+            <section
+              class="v2-depth-surface v2-settings-surface"
+              data-main-surface="archived"
+            >
+              <header class="v2-depth-header v2-navigation-space-header">
+                <h1 class="v2-settings-depth-title">
+                  <T>Archived conversations</T>
+                </h1>
+              </header>
+              <div class="v2-settings-detail overflow-auto">
+                <LazyShow
+                  load={() =>
+                    import("@/components/modals/Settings/ArchivedTabContent")
+                  }
+                  cacheKey="archived-conversations-surface"
+                  fallback={<SettingsSkeleton />}
+                >
+                  {(ArchiveContent) => <ArchiveContent />}
+                </LazyShow>
+              </div>
+            </section>
           </Match>
 
           <Match when={showAgentTasks()}>
@@ -1639,7 +1705,7 @@ export default ChatFeed
 // Subcomponents
 // ============================================================================
 
-const SettingsSurface: Component = () => {
+const SettingsSurface: Component<{ space?: NavigationSpace }> = (props) => {
   const t = useT()
   const modal = useModal()
 
@@ -1674,8 +1740,8 @@ const SettingsSurface: Component = () => {
   return (
     <section
       class="main-surface-shell"
-      aria-label={t(msg("Settings"))}
-      data-main-surface="settings"
+      aria-label={t(navigationSpaceTitle(props.space ?? "settings"))}
+      data-main-surface={props.space ?? "settings"}
     >
       <div class="main-surface-body">
         <LazyShow
@@ -1688,7 +1754,10 @@ const SettingsSurface: Component = () => {
           fallback={<SettingsSkeleton />}
         >
           {(SettingsSurfaceContent) => (
-            <SettingsSurfaceContent showDesktopSidebar={false} />
+            <SettingsSurfaceContent
+              showDesktopSidebar={false}
+              space={props.space ?? "settings"}
+            />
           )}
         </LazyShow>
       </div>

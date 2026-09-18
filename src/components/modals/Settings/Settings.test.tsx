@@ -106,7 +106,7 @@ vi.mock("@solidjs/router", () => ({
   useNavigate: () => mocks.navigate,
 }))
 
-vi.mock("@/components/modals/Settings/AgentIntegrationsTabContent", () => ({
+vi.mock("@/components/v2/V2AgentsSurface", () => ({
   default: () => <div>Agents settings content</div>,
 }))
 
@@ -255,6 +255,7 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 vi.mock("@/hooks/useHomeScreen", () => ({
   settingsSurfaceTab: () => mocks.settingsTab,
   setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
+  requestSettings: mocks.setSettingsSurfaceTab,
 }))
 
 vi.mock("@/lib/analytics", () => ({
@@ -292,7 +293,7 @@ describe("SettingsSurfaceContent", () => {
 
     expect(screen.getByText("Account settings content")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Account" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Apps" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Apps & services" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Agents" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Archived" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Models" })).toBeNull()
@@ -301,9 +302,12 @@ describe("SettingsSurfaceContent", () => {
   it("shows Apps for connector-only users and keeps unrelated tabs gated", () => {
     mocks.featureFlags = { chat_connectors: true }
 
-    render(() => <SettingsSurfaceContent />)
+    mocks.settingsTab = "apps"
+    render(() => <SettingsSurfaceContent space="connections" />)
 
-    expect(screen.getByRole("tab", { name: "Apps" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("tab", { name: "Apps & services" })
+    ).toBeInTheDocument()
     expect(
       screen.queryByRole("tab", { name: "Notifications" })
     ).not.toBeInTheDocument()
@@ -468,7 +472,7 @@ describe("SettingsSurfaceContent", () => {
     })
     const accountTab = screen.getByRole("tab", { name: "Account" })
     const preferencesTab = screen.getByRole("tab", {
-      name: "Personalization",
+      name: "Appearance & accessibility",
     })
 
     expect(accountTab).toHaveAttribute("aria-selected", "true")
@@ -483,7 +487,7 @@ describe("SettingsSurfaceContent", () => {
 
     fireEvent.keyDown(tablist, { key: "ArrowDown" })
 
-    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("companies")
     expect(preferencesTab).toHaveAttribute("tabindex", "-1")
   })
 

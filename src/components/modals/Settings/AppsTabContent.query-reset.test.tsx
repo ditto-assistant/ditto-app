@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { Suspense } from "solid-js"
+import { For, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 type Deferred<T> = { promise: Promise<T>; resolve: (value: T) => void }
@@ -31,16 +31,15 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 vi.mock("@/components/apps/AppCatalog", () => ({
   default: (props: {
-    nativeApps: { slug: string; onManage: () => void }[]
+    nativeApps: { name: string; onManage: () => void }[]
   }) => (
-    <button
-      type="button"
-      onClick={() =>
-        props.nativeApps.find((app) => app.slug === "google")?.onManage()
-      }
-    >
-      Manage Google
-    </button>
+    <For each={props.nativeApps}>
+      {(app) => (
+        <button type="button" onClick={app.onManage}>
+          Open {app.name}
+        </button>
+      )}
+    </For>
   ),
 }))
 vi.mock("@/components/modals/Settings/AppSpendingGrants", () => ({
@@ -143,6 +142,7 @@ vi.mock("@/components/apps/GoogleWorkspaceBundle", () => ({
       needsAttention: false,
     }),
     isError: () => false,
+    isPending: () => false,
   }),
 }))
 vi.mock("@/hooks/useGitHubToolPreferences", () => ({

@@ -44,6 +44,11 @@ import { useAuth } from "@/hooks/useAuth"
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { mainSurface, type SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  isNavigationSpace,
+  type NavigationSpace,
+  navigationSpaceTitle,
+} from "@/lib/navigationSpaces"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
 import {
@@ -905,6 +910,8 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
       {
         chats: msg("Chats"),
         files: msg("Folders"),
+        ai: msg("Agents & AI"),
+        connections: msg("Connections"),
         friends: msg("Social"),
         temporary: msg("Temporary"),
       }[v2DestinationForSurface(mainSurface()) ?? "chats"]
@@ -916,6 +923,8 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
       {
         chats: msg("Recents and connected agents"),
         files: msg("Browse by folder"),
+        ai: msg("Agents, workflows, and memory"),
+        connections: msg("Connected services and tools"),
         friends: msg("People and shared context"),
         temporary: msg("Temporary conversations"),
       }[v2DestinationForSurface(mainSurface()) ?? "chats"]
@@ -948,11 +957,7 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
           </button>
         </div>
         <nav aria-label="Primary navigation">
-          <For
-            each={V2_PRIMARY_DESTINATIONS.filter(
-              (destination) => destination.id !== "temporary"
-            )}
-          >
+          <For each={V2_PRIMARY_DESTINATIONS}>
             {(destination) => (
               <V2DestinationButton
                 destination={destination.id}
@@ -967,18 +972,12 @@ function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
             type="button"
             class="v2-desktop-rail-button"
             classList={{ "is-selected": settingsActive() }}
-            aria-label={settingsActive() ? "Back to Chats" : "Settings"}
+            aria-label="Settings"
             aria-current={settingsActive() ? "page" : undefined}
-            title={settingsActive() ? "Back to Chats" : "Settings"}
-            onClick={() =>
-              settingsActive()
-                ? surfaces.openPrimary("chats")
-                : surfaces.openSettings()
-            }
+            title="Settings"
+            onClick={() => surfaces.openSettings()}
           >
-            <Show when={settingsActive()} fallback={<V2Icon name="sliders" />}>
-              <V2Icon name="back" />
-            </Show>
+            <V2Icon name="sliders" />
           </button>
           <button
             type="button"
@@ -1103,6 +1102,9 @@ function V2ShellHeader(props: {
         "new-chat": "Chats",
         temporary: "Temporary chat",
         settings: "Settings",
+        ai: "Agents & AI",
+        connections: "Connections",
+        archived: "Archive",
       }[surface]
     }
 
@@ -1137,6 +1139,8 @@ function V2ShellHeader(props: {
     mainSurface() === "chat" ||
     mainSurface() === "new-chat" ||
     mainSurface() === "files" ||
+    mainSurface() === "ai" ||
+    mainSurface() === "connections" ||
     mainSurface() === "agent-tasks"
   const visibleHistoryControl = () =>
     memoryDrawerOpen() || v2NotificationsPopoverOpen() ? null : historyControl()
@@ -1348,7 +1352,7 @@ function V2ShellHeader(props: {
   )
 }
 function V2UnifiedSidebar(props: { onClose?: () => void }) {
-  const isSettingsDirectory = () => mainSurface() === "settings"
+  const isSettingsDirectory = () => isNavigationSpace(mainSurface())
 
   return (
     <div class="v2-unified-sidebar" data-sidebar-state="unified">
@@ -1387,7 +1391,7 @@ function V2UnifiedSidebarBoundary(props: { onClose?: () => void }) {
 
 function V2MobileSidebar(props: { onClose: () => void; open: boolean }) {
   let panelRef: HTMLDivElement | undefined
-  const isSettingsDirectory = () => mainSurface() === "settings"
+  const isSettingsDirectory = () => isNavigationSpace(mainSurface())
   const setPanelRef = (element: HTMLDivElement): void => {
     panelRef = element
   }
@@ -1424,7 +1428,9 @@ function V2MobileSidebar(props: { onClose: () => void; open: boolean }) {
         aria-modal="true"
         data-sidebar-state="unified"
         aria-label={
-          isSettingsDirectory() ? "Settings navigation" : "Chats sidebar"
+          isSettingsDirectory()
+            ? `${navigationSpaceTitle(mainSurface() as NavigationSpace)} navigation`
+            : "Chats sidebar"
         }
         tabindex="-1"
       >
@@ -1536,7 +1542,7 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
           </button>
         </Show>
         <Show when={section() === "menu"}>
-          <V2ChatsSidebarMenu variant="mobile" />
+          <V2ChatsSidebarMenu variant="mobile" onNavigate={props.onClose} />
         </Show>
         <Show when={section() === "menu"}>
           <button
@@ -1572,17 +1578,47 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
               onNavigate={props.onClose}
             />
           </div>
-          <button
-            ref={(element) => {
-              settingsToggleRef = element
-            }}
-            type="button"
-            class="v2-mobile-sidebar-settings-entry"
-            onClick={() => setSection("settings-directory")}
-          >
-            <V2Icon name="sliders" />
-            <span>Settings</span>
-          </button>
+          <nav class="v2-mobile-space-links" aria-label="More destinations">
+            <For
+              each={V2_PRIMARY_DESTINATIONS.filter(
+                (item) => item.id === "ai" || item.id === "connections"
+              )}
+            >
+              {(destination) => (
+                <button
+                  type="button"
+                  class="v2-mobile-sidebar-settings-entry"
+                  onClick={() => {
+                    surfaces.openPrimary(destination.id)
+                    props.onClose?.()
+                  }}
+                >
+                  <V2Icon
+                    name={
+                      destination.id === "ai"
+                        ? "agents-settings"
+                        : "connections-settings"
+                    }
+                  />
+                  <span>
+                    {destination.id === "ai" ? "Agents & AI" : "Connections"}
+                  </span>
+                </button>
+              )}
+            </For>
+            <button
+              ref={(element) => {
+                settingsToggleRef = element
+              }}
+              type="button"
+              class="v2-mobile-sidebar-settings-entry"
+              data-navigation-space="settings"
+              onClick={() => setSection("settings-directory")}
+            >
+              <V2Icon name="sliders" />
+              <span>Settings</span>
+            </button>
+          </nav>
           <Show when={!props.onClose}>
             <V2UnifiedSidebarNavigation />
           </Show>
@@ -1605,13 +1641,7 @@ function V2MobileUtilitySidebar(props: { onClose?: () => void }) {
 }
 
 function V2UnifiedSidebarNavigation(props: { onNavigate?: () => void }) {
-  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
-  const destinations = () =>
-    isDesktop()
-      ? V2_PRIMARY_DESTINATIONS.filter(
-          (destination) => destination.id !== "temporary"
-        )
-      : V2_PRIMARY_DESTINATIONS
+  const destinations = () => V2_PRIMARY_DESTINATIONS
 
   return (
     <nav class="v2-sidebar-navigation" aria-label="Primary navigation">
@@ -1630,6 +1660,7 @@ function V2UnifiedSidebarNavigation(props: { onNavigate?: () => void }) {
 
 function V2MobileSettingsDirectory(props: { onClose?: () => void }) {
   const surfaces = useSurfaceCoordinator()
+  const title = () => navigationSpaceTitle(mainSurface() as NavigationSpace)
   const goBack = (event: MouseEvent): void => {
     const sidebar = (event.currentTarget as HTMLElement).closest(
       "#v2-mobile-sidebar"
@@ -1637,7 +1668,7 @@ function V2MobileSettingsDirectory(props: { onClose?: () => void }) {
     surfaces.openPrimary("chats")
     queueMicrotask(() => {
       sidebar
-        ?.querySelector<HTMLButtonElement>(".v2-mobile-sidebar-settings-entry")
+        ?.querySelector<HTMLButtonElement>('[data-navigation-space="settings"]')
         ?.focus({ preventScroll: true })
     })
   }
@@ -1645,7 +1676,7 @@ function V2MobileSettingsDirectory(props: { onClose?: () => void }) {
   return (
     <div class="v2-mobile-settings-directory">
       <header class="v2-mobile-settings-header">
-        <span>Settings</span>
+        <span>{title()}</span>
         <button
           type="button"
           class="v2-mobile-utility-back"
@@ -1661,7 +1692,7 @@ function V2MobileSettingsDirectory(props: { onClose?: () => void }) {
               type="button"
               class="v2-sidebar-close"
               onClick={onClose()}
-              aria-label="Close settings navigation"
+              aria-label={`Close ${title().toLowerCase()} navigation`}
             >
               <V2Icon name="close" />
             </button>
@@ -1672,7 +1703,7 @@ function V2MobileSettingsDirectory(props: { onClose?: () => void }) {
         <Suspense
           fallback={
             <div class="v2-sidebar-state" role="status">
-              Loading settings…
+              Loading {title().toLowerCase()}…
             </div>
           }
         >

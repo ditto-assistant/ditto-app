@@ -3,6 +3,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
@@ -20,6 +21,7 @@ import {
 } from "@/components/v2/v2ChatsSidebarPrefs"
 import { useV2ChatsSidebarPrefs } from "@/hooks/useV2ChatsSidebarPrefs"
 import { msg, T, useT } from "@/i18n"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 
 /**
  * The Chats rail's overflow menu: how the rail is organized, how it is sorted,
@@ -36,9 +38,11 @@ import { msg, T, useT } from "@/i18n"
  */
 export const V2ChatsSidebarMenu: Component<{
   variant?: "desktop" | "mobile"
+  onNavigate?: () => void
 }> = (props) => {
   const t = useT()
   const prefs = useV2ChatsSidebarPrefs()
+  const surfaces = useSurfaceCoordinator()
 
   return (
     <DropdownMenu>
@@ -57,6 +61,16 @@ export const V2ChatsSidebarMenu: Component<{
       </DropdownMenuTrigger>
 
       <DropdownMenuContent class="v2-floating-menu v2-portal-scope">
+        <DropdownMenuItem
+          onSelect={() => {
+            surfaces.openArchive()
+            props.onNavigate?.()
+          }}
+        >
+          <V2Icon name="archived-settings" aria-hidden="true" />
+          <T>Archive</T>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuSub>
           <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
             <span>

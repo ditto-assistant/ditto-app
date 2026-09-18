@@ -20,6 +20,18 @@ afterEach(() => {
 })
 
 describe("v2CardSurfaceState", () => {
+  it.each(["ai", "connections", "archived"] as const)(
+    "restores the %s return destination after rehydrating cards",
+    (surface) => {
+      const scope = `user-a::${surface}`
+      setV2CardSurfaceScope(scope)
+      showV2Cards({ threadId: null, surface })
+      setV2CardSurfaceScope("other-graph")
+      setV2CardSurfaceScope(scope)
+      expect(showV2Chat()).toEqual({ threadId: null, surface })
+    }
+  )
+
   it("switches the stable V2 stage between Chat and Cards", () => {
     setV2CardAttentionCount(3)
     showV2Cards()

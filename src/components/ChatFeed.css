@@ -624,9 +624,18 @@ body.platform-native .top-bar {
   -webkit-backface-visibility: hidden;
 }
 
-body.platform-native .main-surface-shell[data-main-surface="settings"],
 body.platform-native
-  .main-surface-shell[data-main-surface="settings"]
+  .main-surface-shell:is(
+    [data-main-surface="settings"],
+    [data-main-surface="ai"],
+    [data-main-surface="connections"]
+  ),
+body.platform-native
+  .main-surface-shell:is(
+    [data-main-surface="settings"],
+    [data-main-surface="ai"],
+    [data-main-surface="connections"]
+  )
   .main-surface-body,
 body.platform-native .settings-surface-content,
 body.platform-native .settings-surface-panel {

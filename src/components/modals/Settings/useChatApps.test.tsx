@@ -43,6 +43,10 @@ vi.mock("@/hooks/useSlack", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "chat-apps-user" }) }),
+}))
+
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => false,
 }))
@@ -126,6 +130,38 @@ describe("useChatApps error handling", () => {
 })
 
 describe("useChatApps diagnostics refresh", () => {
+  it("keeps catalog rows visible while refreshing and after a catalog failure", async () => {
+    vi.clearAllMocks()
+    mocks.listConnectors.mockResolvedValue({
+      ok: [{ id: "telegram", name: "Telegram", enabled: true }],
+    })
+    mocks.listConnections.mockResolvedValue({
+      ok: [{ id: "connection-1", provider: "telegram", status: "active" }],
+    })
+    let chatApps!: ReturnType<typeof useChatApps>
+    const Probe = () => {
+      chatApps = useChatApps()
+      return <p>{chatApps.apps()[0]?.name ?? "loading"}</p>
+    }
+    render(() => <Probe />)
+    await screen.findByText("Telegram")
+    let finish!: (value: { err: Error }) => void
+    mocks.listConnectors.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    chatApps.retryLists()
+    expect(screen.getByText("Telegram")).toBeInTheDocument()
+    expect(chatApps.loading()).toBe(false)
+    finish({ err: new Error("Catalog temporarily unavailable") })
+    await waitFor(() =>
+      expect(chatApps.error()?.message).toBe("Catalog temporarily unavailable")
+    )
+    expect(screen.getByText("Telegram")).toBeInTheDocument()
+    expect(chatApps.apps()[0].connected).toBe(true)
+  })
+
   it("retains the live connection after a refresh error and permits recovery", async () => {
     vi.clearAllMocks()
     mocks.listConnectors.mockResolvedValue({

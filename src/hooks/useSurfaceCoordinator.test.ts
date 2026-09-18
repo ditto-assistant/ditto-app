@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   sessions: [] as Array<Record<string, unknown>>,
   genUIEnabled: true,
   requestAgentTasks: vi.fn(),
+  requestAI: vi.fn(),
+  requestArchive: vi.fn(),
+  requestConnections: vi.fn(),
   requestFiles: vi.fn(),
   requestFriends: vi.fn(),
   requestMainAgent: vi.fn(),
@@ -49,6 +52,10 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => "new-chat",
   memoriesTab: () => "map",
   requestAgentTasks: mocks.requestAgentTasks,
+  requestAI: mocks.requestAI,
+  requestArchive: mocks.requestArchive,
+  requestConnections: mocks.requestConnections,
+  getLastNavigationSpaceTab: () => "preferences",
   requestFiles: mocks.requestFiles,
   requestFriends: mocks.requestFriends,
   requestMainAgent: mocks.requestMainAgent,
@@ -131,7 +138,7 @@ describe("useSurfaceCoordinator", () => {
         memoriesTab: "subjects",
       })
 
-      expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("storage")
+      expect(mocks.requestSettings).toHaveBeenCalledWith("storage")
       expect(mocks.requestSettings).toHaveBeenCalledOnce()
       expect(mocks.setMemoriesTab).toHaveBeenCalledWith("subjects")
       expect(mocks.requestMemories).toHaveBeenCalledOnce()
@@ -162,12 +169,37 @@ describe("useSurfaceCoordinator", () => {
       dispose()
     })
   })
+  it("Settings opens its own remembered page instead of the last AI page", () => {
+    createRoot((dispose) => {
+      useSurfaceCoordinator().openSettings()
+      expect(mocks.requestSettings).toHaveBeenCalledWith("preferences")
+      dispose()
+    })
+  })
+
+  it("opens first-class AI, Connections, and Archive through their owner commands", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      surfaces.openPrimary("ai")
+      surfaces.openPrimary("connections")
+      surfaces.openArchive()
+      expect(mocks.requestAI).toHaveBeenCalledWith(undefined)
+      expect(mocks.requestConnections).toHaveBeenCalledWith(undefined)
+      expect(mocks.requestArchive).toHaveBeenCalledOnce()
+      expect(mocks.requestSettings).not.toHaveBeenCalled()
+      dispose()
+    })
+  })
+
   it.each([
     "openMainAgent",
     "openNewChat",
     "openFiles",
     "openFriends",
     "openSettings",
+    "openAI",
+    "openConnections",
+    "openArchive",
     "openMemories",
     "openAgentTasks",
     "openTemporaryChats",

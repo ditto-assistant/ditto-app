@@ -1113,6 +1113,255 @@ async function runScenario(
   }
 }
 
+/** Real navigation buttons; route canonicalization is tested by ViewUrlSync.test. */
+async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
+  await page.evaluate(async () => {
+    const pulse = window.__SOLID_PULSE__
+    if (!pulse) return
+    await pulse.run("features.set", { name: "flash", on: false })
+    await pulse.run("features.set", { name: "queryOverlay", on: false })
+  })
+  const desktop = viewportId === "desktop"
+  const main = await page.locator("#main-content").elementHandle()
+  if (!main) throw new Error("Missing main-content")
+  const removals = await page.evaluateHandle(() => {
+    const element = document.getElementById("main-content")!
+    const removed: string[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records)
+        for (const node of record.removedNodes) {
+          if (
+            node === element ||
+            (node instanceof Element && node.contains(element))
+          )
+            removed.push("main-content")
+        }
+    })
+    observer.observe(document.getElementById("root")!, {
+      subtree: true,
+      childList: true,
+    })
+    return { removed, observer }
+  })
+  const openMobileMenu = async () => {
+    const profile = page.locator("button.v2-profile-menu-trigger")
+    if (!(await profile.isVisible())) {
+      await page
+        .locator(".v2-shell-header")
+        .getByRole("button", { name: "Back to chats", exact: true })
+        .click()
+    }
+    await profile.click()
+    const drawer = page.locator(".v2-mobile-sidebar")
+    await drawer.waitFor({ state: "visible" })
+    const back = drawer.getByRole("button", {
+      name: "Back to Chats",
+      exact: true,
+    })
+    if (await back.isVisible()) await back.click()
+    return drawer
+  }
+  const visits: string[] = []
+  for (const group of [
+    {
+      space: "ai",
+      label: "AI",
+      mobileLabel: "Agents & AI",
+      tabs: [
+        ["agents", "Agents"],
+        ["workflows", "Workflows"],
+        ["groups", "Dittos & memory"],
+        ["models", "Models"],
+        ["endpoints", "Model routing"],
+      ],
+    },
+    {
+      space: "connections",
+      label: "Connections",
+      mobileLabel: "Connections",
+      tabs: [
+        ["apps", "Apps & services"],
+        ["mcp", "MCP servers & tools"],
+        ["ditto-code", "Ditto Code"],
+        ["teleport", "Teleport"],
+        ["storage", "Private storage"],
+      ],
+    },
+  ] as const) {
+    if (desktop) {
+      await page
+        .locator(".v2-desktop-global-rail")
+        .getByRole("button", { name: group.label, exact: true })
+        .click()
+    } else {
+      const drawer = await openMobileMenu()
+      await drawer
+        .getByRole("button", { name: group.mobileLabel, exact: true })
+        .click()
+      await drawer.waitFor({ state: "detached" })
+    }
+    for (const [tab, label] of group.tabs) {
+      if (!desktop) {
+        await page.locator("button.v2-profile-menu-trigger").click()
+        await page.locator(".v2-mobile-sidebar").waitFor({ state: "visible" })
+      }
+      const nav = page.locator(
+        desktop ? ".v2-desktop-context-pane" : ".v2-mobile-sidebar"
+      )
+      await nav.getByRole("button", { name: label, exact: true }).click()
+      if (!desktop)
+        await page.locator(".v2-sidebar-overlay").waitFor({ state: "detached" })
+      const panel = page.locator(
+        `.settings-surface-scroll[data-settings-tab="${tab}"][data-navigation-space="${group.space}"]`
+      )
+      await panel.waitFor({ state: "visible", timeout: 30_000 })
+      const title = page.locator(".v2-navigation-space-header h1")
+      if (await title.count()) {
+        const unclipped = await title.evaluate(
+          (node) => node.scrollWidth <= node.clientWidth + 1
+        )
+        if (!unclipped) throw new Error(`${group.space}/${tab} title clipped`)
+      }
+      if (await page.getByTestId("chat-composer-textarea").isVisible())
+        throw new Error(`${group.space}/${tab} retained chat composer`)
+      if (
+        !(await page.evaluate(
+          (original) => original === document.getElementById("main-content"),
+          main
+        ))
+      )
+        throw new Error(`${group.space}/${tab} replaced main-content`)
+      if (tab === "agents" || tab === "apps") {
+        await page.evaluate(async () => {
+          const pulse = window.__SOLID_PULSE__
+          if (!pulse) return
+          await pulse.run("features.set", { name: "flash", on: false })
+          await pulse.run("features.set", { name: "queryOverlay", on: false })
+        })
+        await page.waitForTimeout(700)
+        await page.screenshot({
+          path: `/private/tmp/ditto-navigation-${tab === "agents" ? "agents" : "connections"}-${viewportId}.png`,
+        })
+      }
+      visits.push(`${group.space}/${tab}`)
+    }
+  }
+  // Settings owns personal preferences only. Moving here must not reopen AI.
+  if (desktop) {
+    await page
+      .locator(".v2-desktop-global-rail")
+      .getByRole("button", { name: "Settings", exact: true })
+      .click()
+  } else {
+    const drawer = await openMobileMenu()
+    await drawer.locator('[data-navigation-space="settings"]').click()
+    await drawer
+      .getByRole("button", { name: "Account", exact: true })
+      .last()
+      .click()
+    await drawer.waitFor({ state: "detached" })
+  }
+  await page
+    .locator(
+      '.settings-surface-scroll[data-navigation-space="settings"], .v2-account-surface'
+    )
+    .first()
+    .waitFor({ state: "visible", timeout: 30_000 })
+  if (desktop) {
+    const nav = page.locator(".v2-desktop-context-pane")
+    if (await nav.getByRole("button", { name: "Agents", exact: true }).count())
+      throw new Error("AI page duplicated in Settings")
+    await page
+      .locator(".v2-desktop-global-rail")
+      .getByRole("button", { name: "Chats", exact: true })
+      .click()
+  } else {
+    await page
+      .locator(".v2-tab-bar")
+      .getByRole("button", { name: "Chats", exact: true })
+      .click()
+    await openMobileMenu()
+  }
+  await page
+    .getByRole("button", { name: "Chats sidebar options", exact: true })
+    .click()
+  await page.getByRole("menuitem", { name: "Archive", exact: true }).click()
+  await page
+    .locator('[data-main-surface="archived"]')
+    .waitFor({ state: "visible" })
+  visits.push("chats/archive")
+  const primary = page.locator(
+    desktop ? ".v2-desktop-global-rail" : ".v2-tab-bar"
+  )
+  await primary.getByRole("button", { name: "Folders", exact: true }).click()
+  await page
+    .locator('[data-main-surface="files"]')
+    .waitFor({ state: "visible" })
+  const taskFolder = page
+    .getByRole("button", { name: "Open Tasks folder", exact: true })
+    .first()
+  if (!desktop) {
+    const rail = page.getByRole("region", { name: "Folders carousel" })
+    // The mobile carousel places off-center folders behind the front card.
+    // Drag one real card width at a time until Tasks is the accessible front.
+    for (let attempt = 0; attempt < 7; attempt++) {
+      const slot = Number(await taskFolder.getAttribute("data-v2-folder-slot"))
+      if (slot === 0) break
+      const bounds = await rail.boundingBox()
+      const folderBounds = await rail
+        .locator("[data-v2-folder-index]")
+        .first()
+        .boundingBox()
+      if (!bounds || !folderBounds)
+        throw new Error("Missing folder carousel bounds")
+      const distance = folderBounds.width + 8
+      const direction = slot < 0 ? 1 : -1
+      const x = bounds.x + bounds.width / 2 - (direction * distance) / 2
+      const y = bounds.y + bounds.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      for (let step = 1; step <= 12; step++) {
+        await page.mouse.move(x + (direction * distance * step) / 12, y)
+        await page.waitForTimeout(30)
+      }
+      await page.waitForTimeout(120)
+      await page.mouse.up()
+      await page.waitForFunction(
+        () =>
+          document
+            .querySelector('[aria-label="Folders carousel"]')
+            ?.getAttribute("data-v2-carousel-moving") === "false"
+      )
+    }
+    if ((await taskFolder.getAttribute("data-v2-folder-slot")) !== "0")
+      throw new Error("Could not swipe Tasks folder to front")
+  }
+  await taskFolder.click()
+  await page
+    .locator('[data-main-surface="agent-tasks"]')
+    .waitFor({ state: "visible" })
+  if (desktop) {
+    const selected = await primary
+      .locator('button[aria-current="page"]')
+      .getAttribute("aria-label")
+    if (selected !== "Folders")
+      throw new Error(`Tasks left Folders navigation: ${selected}`)
+  }
+  visits.push("folders/tasks")
+  await primary.getByRole("button", { name: "Social", exact: true }).click()
+  await page
+    .locator('[data-main-surface="friends"]')
+    .waitFor({ state: "visible" })
+  visits.push("social")
+  const removed = await removals.evaluate((probe) => {
+    probe.observer.disconnect()
+    return probe.removed
+  })
+  if (removed.length)
+    throw new Error(`Navigation detached main-content ${removed.length} times`)
+  return { visits, mainContentRemovals: removed.length }
+}
+
 async function main() {
   if (VIEWPORTS.length === 0) {
     throw new Error(
@@ -1190,6 +1439,10 @@ async function main() {
       prepare?: () => Promise<void>
       run: () => Promise<Record<string, unknown> | void>
     }> = [
+      {
+        id: "v2-six-destination-hierarchy-keeps-shell",
+        run: () => runNavigationSpaceHierarchy(page, viewport.id),
+      },
       {
         id: "compaction-summary-routes-to-notifications-bell",
         run: async () => {
@@ -3399,7 +3652,7 @@ async function main() {
             await page.waitForFunction(
               () =>
                 document.activeElement ===
-                document.querySelector(".v2-mobile-sidebar-settings-entry")
+                document.querySelector('[data-navigation-space="settings"]')
             )
             const state = await page.evaluate(
               (node) => ({
@@ -3410,7 +3663,7 @@ async function main() {
                   ?.classList.contains("is-mobile-sidebar-open"),
                 settingsFocused:
                   document.activeElement ===
-                  document.querySelector(".v2-mobile-sidebar-settings-entry"),
+                  document.querySelector('[data-navigation-space="settings"]'),
               }),
               drawerNode
             )
@@ -3484,7 +3737,7 @@ async function main() {
           await page.waitForFunction(
             () =>
               document.activeElement ===
-              document.querySelector(".v2-mobile-sidebar-settings-entry")
+              document.querySelector('[data-navigation-space="settings"]')
           )
           const sameMain = await page.evaluate(
             (node) => document.getElementById("main-content") === node,

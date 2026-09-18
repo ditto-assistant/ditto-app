@@ -5,6 +5,12 @@ import {
   normalizeSettingsSurfaceTab,
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import {
+  getNavigationSpaceDefaultTab,
+  getSettingsTabSpace,
+  isNavigationSpaceTab,
+  navigationPathForTab,
+} from "@/lib/navigationSpaces"
 
 /**
  * Clean-path URL contract for the app's main surfaces.
@@ -26,7 +32,10 @@ import {
  *   /temporary           temporary chats (legacy /search redirects here)
  *   /settings[/:tab]     settings
  *   /memories[/:tab]     memories
- *   /agents              agent-tasks
+ *   /ai[/:tab]           agents, workflows, memory spaces, models
+ *   /connections[/:tab]  connected apps, tools, devices, and storage
+ *   /chat/archive        archived conversations
+ *   /files/tasks         task execution (legacy /agents redirects here)
  *
  * Entity-bound modals (memory node viewer, subject viewer) hold full fetched
  * objects rather than re-fetchable ids, so they are intentionally not part of
@@ -50,6 +59,13 @@ export function parsePathToView(pathname: string): ParsedView {
 
   switch (head) {
     case "chat":
+      if (sub === "archive")
+        return {
+          surface: "archived",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+        }
       return {
         surface: "chat",
         threadId: sub ? decodeURIComponent(sub) : null,
@@ -57,6 +73,13 @@ export function parsePathToView(pathname: string): ParsedView {
         memoriesTab: null,
       }
     case "files":
+      if (sub === "tasks")
+        return {
+          surface: "agent-tasks",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+        }
       if (sub === "memories") {
         return {
           surface: "memories",
@@ -110,13 +133,42 @@ export function parsePathToView(pathname: string): ParsedView {
         settingsTab: null,
         memoriesTab: null,
       }
-    case "settings":
+    case "ai":
+    case "connections": {
+      const tab = normalizeSettingsSurfaceTab(sub)
       return {
-        surface: "settings",
+        surface: head,
         threadId: null,
-        settingsTab: normalizeSettingsSurfaceTab(sub),
+        settingsTab:
+          tab && isNavigationSpaceTab(tab, head)
+            ? tab
+            : getNavigationSpaceDefaultTab(head),
         memoriesTab: null,
       }
+    }
+    case "settings": {
+      const tab = normalizeSettingsSurfaceTab(sub)
+      if (tab === "friends")
+        return {
+          surface: "friends",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+        }
+      if (tab === "archived")
+        return {
+          surface: "archived",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: null,
+        }
+      return {
+        surface: tab ? getSettingsTabSpace(tab) : "settings",
+        threadId: null,
+        settingsTab: tab,
+        memoriesTab: null,
+      }
+    }
     case "memories":
       return {
         surface: "memories",
@@ -181,14 +233,22 @@ export function buildViewPath(args: {
     case "temporary":
       return "/temporary"
     case "settings":
-      // The inference-endpoints tab is branded "Router" in the UI, so its
-      // canonical URL is /settings/router even though the internal tab id
-      // (and every backend/DB/API identifier) stays "endpoints".
-      // parsePathToView maps both /settings/router and the legacy
-      // /settings/endpoints back to the "endpoints" tab.
-      if (args.settingsTab === "groups") return "/settings/dittos"
-      if (args.settingsTab === "endpoints") return "/settings/router"
-      return `/settings/${args.settingsTab}`
+    case "ai":
+    case "connections": {
+      // Legacy Settings callers are canonicalized to the page's owner too.
+      if (args.settingsTab === "friends") return "/friends"
+      if (args.settingsTab === "archived") return "/chat/archive"
+      const space =
+        args.surface === "settings"
+          ? getSettingsTabSpace(args.settingsTab)
+          : args.surface
+      const tab = isNavigationSpaceTab(args.settingsTab, space)
+        ? args.settingsTab
+        : getNavigationSpaceDefaultTab(space)
+      return navigationPathForTab(tab)
+    }
+    case "archived":
+      return "/chat/archive"
     case "memories":
       switch (args.memoriesTab) {
         case "subjects":
@@ -200,7 +260,7 @@ export function buildViewPath(args: {
           return "/files/graph"
       }
     case "agent-tasks":
-      return "/agents"
+      return "/files/tasks"
     case "new-chat":
     default:
       return "/"

@@ -23,10 +23,10 @@ describe("capability manifest", () => {
     expect(new Set(ids).size).toBe(ids.length)
   })
 
-  it("every settings-tab capability has a /settings/<tab> deep link", () => {
+  it("every configuration capability has a navigable canonical deep link", () => {
     for (const cap of allCapabilities()) {
       if (cap.kind === "settings-tab") {
-        expect(cap.deepLink).toMatch(/^\/settings\/[\w-]+$/)
+        expect(parseCapabilityDeepLink(cap.deepLink)?.type).toBe("settings-tab")
       }
     }
   })
@@ -127,6 +127,17 @@ describe("parseCapabilityDeepLink", () => {
       type: "settings-tab",
       tab: "passport",
     })
+  })
+
+  it.each([
+    ["/ai/models", "models"],
+    ["/ai/router", "router"],
+    ["/connections/apps", "apps"],
+    ["/connections/mcp", "mcp"],
+    ["/friends", "friends"],
+    ["/chat/archive", "archived"],
+  ])("preserves navigation intent for %s", (path, tab) => {
+    expect(parseCapabilityDeepLink(path)).toEqual({ type: "settings-tab", tab })
   })
 
   it("returns unknown for other paths", () => {

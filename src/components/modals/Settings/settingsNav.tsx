@@ -39,10 +39,13 @@ import { JSX } from "solid-js"
 import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
+import {
+  NAVIGATION_SPACE_TABS,
+  type NavigationSpace,
+} from "@/lib/navigationSpaces"
 
-// Presentational grouping for the settings nav. Purely cosmetic — it does NOT
-// change tab ids/routes, so deep links keep working. Consumers that want a flat
-// list (Settings.tsx, QuickSearch) ignore `section` entirely.
+// Shared searchable registry. Each primary destination selects its own pages
+// with visibleNavigationSpaceItems; QuickSearch may search the complete registry.
 export const SETTINGS_SECTION_ORDER = [
   "Account",
   "Preferences",
@@ -93,8 +96,8 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "preferences",
-    label: msg("Personalization"),
-    pageTitle: msg("Personalization"),
+    label: msg("Appearance & accessibility"),
+    pageTitle: msg("Appearance & accessibility"),
     icon: <InterfaceSettings size={16} />,
     section: "Preferences",
     aliases: [
@@ -155,14 +158,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "groups",
-    label: msg("Dittos"),
+    label: msg("Dittos & memory"),
     icon: <V2AppMark size={16} class="v2-settings-ditto-smile" />,
     section: "Agents & AI",
     aliases: ["groups", "graphs", "knowledge graphs", "workspace"],
   },
   {
     id: "usage",
-    label: msg("Usage"),
+    label: msg("Plans & usage"),
     icon: <UsageSettings size={16} />,
     section: "Account",
     aliases: [
@@ -196,7 +199,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     // separate "Connections" tab folded into this one, so its aliases have to
     // keep resolving or search stops finding Slack/Telegram/etc.
     id: "apps",
-    label: msg("Apps"),
+    label: msg("Apps & services"),
     icon: <LayoutGrid size={16} />,
     section: "Connections",
     aliases: [
@@ -296,7 +299,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "voice",
-    label: msg("Voice"),
+    label: msg("Voice & audio"),
     icon: <VoiceSettings size={16} />,
     section: "Preferences",
     aliases: [
@@ -346,8 +349,8 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "mcp",
-    label: msg("Agent tools"),
-    pageTitle: msg("MCP"),
+    label: msg("MCP servers & tools"),
+    pageTitle: msg("MCP servers & tools"),
     icon: <McpSettings size={16} />,
     section: "Connections",
     aliases: ["mcp", "api keys", "agent tools", "tools", "connections"],
@@ -376,8 +379,8 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "endpoints",
-    label: msg("Router"),
-    pageTitle: msg("Router"),
+    label: msg("Model routing"),
+    pageTitle: msg("Model routing"),
     icon: <Server size={16} />,
     section: "Agents & AI",
     aliases: [
@@ -465,6 +468,18 @@ export const visibleSettingsNavItems = (
     const flags = SETTINGS_TAB_FEATURE_FLAGS[item.id]
     return !flags || flags.some(featureOn)
   })
+
+/** One ordered contextual nav per primary space, preserving every feature gate. */
+export const visibleNavigationSpaceItems = (
+  space: NavigationSpace,
+  featureOn: (flag: string) => boolean
+): SettingsNavItem[] => {
+  const visible = visibleSettingsNavItems(featureOn)
+  return NAVIGATION_SPACE_TABS[space].flatMap((id) => {
+    const item = visible.find((candidate) => candidate.id === id)
+    return item ? [item] : []
+  })
+}
 
 /**
  * Display label for a nav section heading. The `SettingsSection` union values

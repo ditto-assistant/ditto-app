@@ -30,6 +30,7 @@ export default function ViewUrlSync() {
   // the path has been hydrated into signals (guards against effect-order races
   // and a deep link being clobbered by the default surface on first paint).
   const [hydrated, setHydrated] = createSignal(false)
+  const [appliedPath, setAppliedPath] = createSignal<string | null>(null)
 
   // path -> signals
   createEffect(
@@ -46,10 +47,12 @@ export default function ViewUrlSync() {
           pathname === "/" &&
           /[?&](openModal|openTab)=/.test(location.search)
         ) {
+          setAppliedPath(pathname)
           return
         }
 
         surfaces.applyView(parsePathToView(pathname))
+        setAppliedPath(pathname)
       }
     )
   )
@@ -60,7 +63,10 @@ export default function ViewUrlSync() {
   // source of truth), so preserving the search is what keeps it sticky across
   // in-app navigation. Comparing path+search keeps the effect at a fixed point.
   createEffect(() => {
-    if (!hydrated()) return
+    // An incoming router location must be hydrated before state may reflect
+    // over it. Otherwise a second link/back navigation can be replaced by the
+    // previous surface when this effect happens to run before the path effect.
+    if (!hydrated() || appliedPath() !== location.pathname) return
     const desiredPath = buildViewPath({
       surface: surfaces.surface(),
       threadId: surfaces.activeThreadId(),

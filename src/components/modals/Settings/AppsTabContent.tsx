@@ -28,7 +28,10 @@ import {
 import { createStore, reconcile } from "solid-js/store"
 import { GOOGLE_APP_ICONS, GOOGLE_APPS } from "@/components/apps/GoogleIcons"
 import AppIcon from "@/components/apps/AppIcon"
-import AppCatalog from "@/components/apps/AppCatalog"
+import AppCatalog, {
+  type ConnectionDirectoryView,
+  type NativeCatalogApp,
+} from "@/components/apps/AppCatalog"
 import {
   GoogleWorkspaceBundleDialog,
   useGoogleWorkspaceBundle,
@@ -81,7 +84,6 @@ import { type ChatApp, ChatAppDialog, chatAppStatus } from "./ChatAppDialog"
 import { GoogleWorkspacePanel } from "./GoogleWorkspacePanel"
 import {
   SettingsAppDialog,
-  SettingsAppRow,
   SettingsAppSection,
   type SettingsAppStatus,
 } from "./SettingsAppShell"
@@ -275,14 +277,11 @@ const AppsTabContent: Component = () => {
     () => chat.apps().find((app) => app.id === openAppId()) ?? null
   )
 
-  const githubConnected = (): boolean =>
-    githubStatus.isPending ? false : !!githubStatus.data?.connected
+  const githubStatusData = useRetainedQueryData(githubStatus)
+  const githubConnected = (): boolean => !!githubStatusData()?.connected
   const githubNeedsAuth = (): boolean =>
-    githubStatus.isPending
-      ? false
-      : !!githubStatus.data?.reauthorizationRequired
+    !!githubStatusData()?.reauthorizationRequired
   const githubAppStatus = (): SettingsAppStatus => {
-    if (githubStatus.isError) return "attention"
     if (githubNeedsAuth()) return "attention"
     return githubConnected() ? "connected" : "available"
   }
@@ -291,9 +290,7 @@ const AppsTabContent: Component = () => {
       return t(msg("Ditto couldn't check this connection. Open to retry."))
     if (githubNeedsAuth())
       return t(msg("Reconnect to keep Ditto Code working."))
-    const login = githubStatus.isSuccess
-      ? (githubStatus.data?.connection?.githubLogin ?? "")
-      : ""
+    const login = githubStatusData()?.connection?.githubLogin ?? ""
     if (login) return t(msg("Signed in as {{login}}"), { login })
     return t(msg("Let Ditto Code clone and work on your repositories."))
   }
@@ -314,7 +311,6 @@ const AppsTabContent: Component = () => {
   const workspaceConnectedCount = () =>
     workspace.summary().connectedSlugs.length
   const workspaceStatus = (): SettingsAppStatus => {
-    if (workspace.isError()) return "attention"
     if (workspace.summary().needsAttention) return "attention"
     return workspaceConnectedCount() > 0 ? "connected" : "available"
   }
@@ -386,7 +382,7 @@ const AppsTabContent: Component = () => {
     })
   }
   const googleServiceCount = createMemo(() => {
-    const s = googleStatus.isPending ? undefined : googleStatus.data
+    const s = googleStatusData()
     if (!s) return 0
     return GOOGLE_APPS.filter((app) => s[app.settingsKey] === true).length
   })
@@ -408,141 +404,141 @@ const AppsTabContent: Component = () => {
     return `${accountPart} · ${servicePart}`
   }
 
+  const [directoryView, setDirectoryView] =
+    createSignal<ConnectionDirectoryView>("connected")
+  const nativeApps = createMemo<NativeCatalogApp[]>(() => {
+    const apps: NativeCatalogApp[] = chatAppsEnabled()
+      ? chat.apps().map((app) => ({
+          slug: app.id,
+          name: app.name,
+          description: chatAppSummary(app, t),
+          categories: ["Communication"],
+          logoKey: app.logoKey,
+          connected: app.connected,
+          status: chatAppStatus(app),
+          onManage: () => setOpenAppId(app.id),
+        }))
+      : []
+    // Unknown initial status is not evidence of a disconnected account.
+    if (githubStatusData() !== undefined)
+      apps.push({
+        slug: GITHUB_APP_ID,
+        name: "GitHub",
+        description: githubSummary(),
+        categories: ["Developer tools"],
+        logoKey: "github",
+        connected: githubConnected(),
+        status: githubAppStatus(),
+        onManage: () => setOpenAppId(GITHUB_APP_ID),
+      })
+    if (!workspace.isPending())
+      apps.push({
+        slug: GOOGLE_WORKSPACE_APP_ID,
+        name: t(msg("Google Workspace")),
+        description: workspaceSummary(),
+        categories: ["Productivity", "Communication"],
+        icon: <AppRowIcon icon={<GoogleWorkspaceGlyph />} />,
+        connected: workspaceConnectedCount() > 0,
+        status: workspaceStatus(),
+        onManage: () => setOpenAppId(GOOGLE_WORKSPACE_APP_ID),
+      })
+    if (googleAccounts().length > 0)
+      apps.push({
+        slug: GOOGLE_APP_ID,
+        name: t(msg("Google Workspace (legacy)")),
+        description: googleSummary(),
+        categories: ["Productivity", "Communication"],
+        icon: <AppRowIcon icon={<GoogleWorkspaceGlyph />} />,
+        connected: true,
+        onManage: () => setOpenAppId(GOOGLE_APP_ID),
+      })
+    return apps
+  })
+
   return (
     <V2SettingsPage class="settings-apps-content">
       <V2SettingsIntro
-        title={<T>Apps and tools</T>}
+        title={<T>Connections</T>}
         description={
           <T>
-            Connect the services you already use. Open an app to change what
-            Ditto can see and do there.
+            Manage the services connected to Ditto and choose what to connect
+            next.
           </T>
         }
       />
 
-      <V2SettingsGroup
-        title={<T>Your apps</T>}
-        description={
-          <T>
-            Chat apps keep history up to date and can host a Ditto you talk to
-            in the app. The rest give Ditto tools to work with.
-          </T>
+      <Show
+        when={
+          (chatAppsEnabled() && chat.error()) ||
+          githubStatus.isError ||
+          googleStatus.isError ||
+          workspace.isError()
         }
       >
-        <Show when={chatAppsEnabled()}>
-          <Show
-            when={!chat.loading()}
-            fallback={
-              <div class="v2-settings-loading-list">
-                <Skeleton class="h-[68px] w-full rounded-none" />
-                <Skeleton class="h-[68px] w-full rounded-none" />
-              </div>
-            }
+        <div
+          class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border p-4"
+          role="alert"
+        >
+          <p class="text-sm text-muted-foreground">
+            <T>
+              Some connection statuses couldn't be refreshed. Your last loaded
+              connections are still available.
+            </T>
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            class="min-h-11"
+            onClick={() => {
+              if (chatAppsEnabled()) chat.retryLists()
+              void githubStatus.refetch()
+              void googleStatus.refetch()
+              workspace.refetch()
+            }}
           >
-            <Show when={chat.error()}>
-              <div
-                class="flex items-center justify-between gap-2 border-b px-4 py-3"
-                role="alert"
-              >
-                <p class="text-sm text-destructive">
-                  <T>We couldn't load your chat apps.</T>
-                </p>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  class="relative z-10"
-                  onClick={() => chat.retryLists()}
-                >
-                  <T>Try again</T>
-                </Button>
-              </div>
-            </Show>
-            <For each={chat.apps()}>
-              {(app) => (
-                <SettingsAppRow
-                  icon={
-                    <ConnectorLogo
-                      avatar
-                      logoKey={app.logoKey}
-                      provider={app.id}
-                      size={22}
-                    />
-                  }
-                  name={app.name}
-                  summary={chatAppSummary(app, t)}
-                  status={chatAppStatus(app)}
-                  onOpen={() => setOpenAppId(app.id)}
-                />
-              )}
-            </For>
-          </Show>
-        </Show>
-
-        <SettingsAppRow
-          icon={
-            <ConnectorLogo
-              avatar
-              logoKey="github"
-              provider="github"
-              size={22}
-            />
-          }
-          name="GitHub"
-          summary={githubSummary()}
-          status={githubAppStatus()}
-          onOpen={() => setOpenAppId(GITHUB_APP_ID)}
-        />
-
-        <SettingsAppRow
-          icon={<AppRowIcon icon={<GoogleWorkspaceGlyph />} />}
-          name={t(msg("Google Workspace"))}
-          summary={workspaceSummary()}
-          status={workspaceStatus()}
-          onOpen={() => setOpenAppId(GOOGLE_WORKSPACE_APP_ID)}
-        />
-
-        {/*
-          The legacy Google connection is only a migration artifact. Someone who
-          never used it has nothing to manage there, so the row would be a dead
-          end advertising a deprecated integration — show it only while it still
-          holds accounts, or while Ditto cannot tell whether it does.
-        */}
-        <Show when={googleAccounts().length > 0 || googleStatus.isError}>
-          <SettingsAppRow
-            icon={<AppRowIcon icon={<GoogleWorkspaceGlyph />} />}
-            name={t(msg("Google Workspace (legacy)"))}
-            summary={googleSummary()}
-            status={googleStatus.isError ? "attention" : "connected"}
-            onOpen={() => setOpenAppId(GOOGLE_APP_ID)}
-          />
-        </Show>
-
-        <div class="border-t border-border p-4">
-          <AppCatalog
-            nativeApps={[]}
-            embedded
-            onComposioGoogleConnected={
-              googleAccounts().length > 0
-                ? recommendLegacyGoogleDisconnect
-                : undefined
-            }
-          />
+            <T>Try again</T>
+          </Button>
         </div>
-      </V2SettingsGroup>
+      </Show>
 
-      <V2SettingsGroup
-        title={<T>Ditto apps</T>}
-        description={
-          <T>Apps built on Ditto, and what they may read from your memory.</T>
+      <AppCatalog
+        connectionDirectory
+        nativeApps={nativeApps()}
+        nativePending={
+          (chatAppsEnabled() && chat.loading()) ||
+          (githubStatus.isPending && githubStatusData() === undefined) ||
+          (googleStatus.isPending && googleStatusData() === undefined) ||
+          workspace.isPending()
         }
-        bodyClass="space-y-6 p-4"
-      >
-        <MyInvites />
-        <DiscoverApps />
-        <AppSpendingGrants />
-        <AppDataSharing />
-        <CrossAppInterop />
-      </V2SettingsGroup>
+        nativeError={
+          (chatAppsEnabled() && !!chat.error()) ||
+          githubStatus.isError ||
+          googleStatus.isError ||
+          workspace.isError()
+        }
+        onDirectoryViewChange={setDirectoryView}
+        onComposioGoogleConnected={
+          googleAccounts().length > 0
+            ? recommendLegacyGoogleDisconnect
+            : undefined
+        }
+      />
+
+      <Show when={directoryView() === "browse"}>
+        <V2SettingsGroup
+          title={<T>Ditto apps</T>}
+          description={
+            <T>Apps built on Ditto, and what they may read from your memory.</T>
+          }
+          bodyClass="space-y-6 p-4"
+        >
+          <MyInvites />
+          <DiscoverApps />
+          <AppSpendingGrants />
+          <AppDataSharing />
+          <CrossAppInterop />
+        </V2SettingsGroup>
+      </Show>
 
       <ChatAppDialog
         app={openChatApp()}

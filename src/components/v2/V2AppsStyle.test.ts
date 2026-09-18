@@ -59,7 +59,7 @@ describe("Settings → Apps rows", () => {
     // Only the inline action is lifted above the overlay. Lifting the whole
     // cluster would turn the status pill and chevron into dead spots.
     expect(shell).toContain("action={props.action}")
-    expect(appsTab).toMatch(/variant="outline"\s*\n\s*class="relative z-10"/)
+    expect(appCatalog).toContain("<SettingsAppRow")
   })
 
   it("keeps the row compact on a phone instead of a stacked block", () => {
@@ -110,8 +110,8 @@ describe("Settings → Apps rows", () => {
 describe("Apps tab consolidation", () => {
   it("lists chat apps first, then GitHub and Google Workspace", () => {
     const chatIndex = appsTab.indexOf("chat.apps()")
-    const githubIndex = appsTab.indexOf('name="GitHub"')
-    const googleIndex = appsTab.indexOf("GOOGLE_APP_ID")
+    const githubIndex = appsTab.indexOf("slug: GITHUB_APP_ID")
+    const googleIndex = appsTab.indexOf("slug: GOOGLE_WORKSPACE_APP_ID")
     expect(chatIndex).toBeGreaterThan(-1)
     expect(chatIndex).toBeLessThan(githubIndex)
     expect(githubIndex).toBeLessThan(googleIndex)
@@ -119,7 +119,7 @@ describe("Apps tab consolidation", () => {
 
   it("keeps chat apps behind their own flag inside the shared tab", () => {
     expect(appsTab).toContain("useFeature(FLAG_CHAT_CONNECTORS)")
-    expect(appsTab).toContain("<Show when={chatAppsEnabled()}>")
+    expect(appsTab).toMatch(/chatAppsEnabled\(\)\s*\? chat.apps\(\)/)
   })
 
   it("renders app invitations as flat settings rows without changing acceptance", () => {
@@ -178,13 +178,11 @@ describe("Apps tab consolidation", () => {
     expect(googlePanel).toContain("SettingsAppSection")
   })
 
-  it("keeps first-party apps and the catalog in one section", () => {
+  it("keeps native apps and the catalog in one connected-first directory", () => {
     expect(appsTab).not.toContain("<T>More apps</T>")
-    expect(appsTab).toContain('<div class="border-t border-border p-4">')
-    expect(appsTab).toContain(
-      "<AppCatalog\n            nativeApps={[]}\n            embedded\n"
-    )
-    expect(appCatalog).toContain("<T>App catalog</T>")
+    expect(appsTab).toContain("connectionDirectory")
+    expect(appsTab).toContain("nativeApps={nativeApps()}")
+    expect(appCatalog).toContain("<SettingsAppRow")
   })
 
   it("labels the older Google Workspace connection as legacy", () => {
@@ -196,9 +194,7 @@ describe("Apps tab consolidation", () => {
   it("hides the legacy Google row for accounts that never used it", () => {
     // A "Not connected" row for a deprecated integration is a dead end: it can
     // only be opened, read, and closed again.
-    expect(appsTab).toContain(
-      "<Show when={googleAccounts().length > 0 || googleStatus.isError}>"
-    )
+    expect(appsTab).toContain("if (googleAccounts().length > 0)")
   })
 
   it("offers Google as one bundle above the legacy row", () => {

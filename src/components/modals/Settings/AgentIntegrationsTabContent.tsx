@@ -6,8 +6,8 @@ import AgentConnectionsCard from "@/components/agents/AgentConnectionsCard"
 import AgentAccountsManager from "@/components/modals/Settings/AgentAccountsManager"
 import {
   mainSurface,
+  requestSettings,
   returnFromSettings,
-  setSettingsSurfaceTab,
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -94,13 +94,17 @@ const AgentIntegrationCard: Component<{ link: AgentIntegrationLink }> = (
     })
     if (props.link.settingsTab) {
       event.preventDefault()
-      setSettingsSurfaceTab(props.link.settingsTab)
+      requestSettings(props.link.settingsTab)
       return
     }
     if (modal.getModalState(ModalId.settings)) {
       closeSettingsModal()
     }
-    if (mainSurface() === "settings") {
+    if (
+      mainSurface() === "settings" ||
+      mainSurface() === "ai" ||
+      mainSurface() === "connections"
+    ) {
       returnFromSettings()
     }
   }

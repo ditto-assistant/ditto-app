@@ -10,6 +10,11 @@ const mocks = vi.hoisted(() => ({
   setOrganize: vi.fn(),
   setSort: vi.fn(),
   setDeviceOnly: vi.fn(),
+  openArchive: vi.fn(),
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openArchive: mocks.openArchive }),
 }))
 
 vi.mock("@/hooks/useV2ChatsSidebarPrefs", () => ({
@@ -58,6 +63,18 @@ describe("V2ChatsSidebarMenu", () => {
     mocks.setOrganize.mockReset()
     mocks.setSort.mockReset()
     mocks.setDeviceOnly.mockReset()
+    mocks.openArchive.mockReset()
+  })
+
+  it("opens Archive from Chats and dismisses the mobile sidebar", async () => {
+    const onNavigate = vi.fn()
+    render(() => (
+      <V2ChatsSidebarMenu variant="mobile" onNavigate={onNavigate} />
+    ))
+    await openMenu()
+    await press(screen.getByRole("menuitem", { name: "Archive" }))
+    expect(mocks.openArchive).toHaveBeenCalledOnce()
+    expect(onNavigate).toHaveBeenCalledOnce()
   })
 
   it("shows the current choice on each submenu trigger", async () => {

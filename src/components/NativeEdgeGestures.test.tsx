@@ -169,15 +169,18 @@ describe("NativeEdgeGestures", () => {
     expect(mocks.setMobileDrawerOpen).not.toHaveBeenCalled()
   })
 
-  it("does not open files from settings", () => {
-    mocks.mainSurface = "settings"
-    render(() => <NativeEdgeGestures />)
+  it.each(["settings", "ai", "connections"])(
+    "does not open files from %s",
+    (surface) => {
+      mocks.mainSurface = surface
+      render(() => <NativeEdgeGestures />)
 
-    dispatchTouch("touchstart", { x: 382, y: 160 })
-    dispatchTouch("touchmove", { x: 314, y: 166 })
+      dispatchTouch("touchstart", { x: 382, y: 160 })
+      dispatchTouch("touchmove", { x: 314, y: 166 })
 
-    expect(mocks.requestFiles).not.toHaveBeenCalled()
-  })
+      expect(mocks.requestFiles).not.toHaveBeenCalled()
+    }
+  )
 
   it("ignores mostly vertical movement from an edge", () => {
     render(() => <NativeEdgeGestures />)

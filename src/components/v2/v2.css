@@ -8859,6 +8859,10 @@ button.v2-search-result {
   }
 }
 
+.v2-navigation-space-header {
+  justify-content: center;
+}
+
 .v2-settings-depth-header {
   display: grid;
   grid-template-columns: var(--v2-target-min) minmax(0, 1fr) var(
@@ -11208,6 +11212,18 @@ button.v2-search-result {
 
 .v2-mobile-utility-directory.is-chats-directory .v2-thread-directory > header {
   display: none;
+}
+
+.v2-mobile-space-links {
+  flex: none;
+  display: grid;
+  gap: 2px;
+  border-top: 1px solid var(--v2-line);
+  padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
+}
+
+.v2-mobile-space-links .v2-mobile-sidebar-settings-entry {
+  margin-block: 0;
 }
 
 .v2-mobile-sidebar-settings-entry {

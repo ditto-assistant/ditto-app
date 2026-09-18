@@ -50,7 +50,9 @@ export function V2DestinationButton(props: {
     !props.suppressSelection &&
     v2DestinationForSurface(mainSurface()) === props.destination
   const definition = () =>
-    V2_PRIMARY_DESTINATIONS.find((item) => item.id === props.destination)!
+    [...V2_PRIMARY_DESTINATIONS, V2_TEMPORARY_DESTINATION].find(
+      (item) => item.id === props.destination
+    )!
 
   const navigate = (): void => {
     surfaces.openPrimary(props.destination)
@@ -94,6 +96,10 @@ function destinationIcon(destination: V2PrimaryDestination): V2IconName {
       return "chats"
     case "files":
       return "doc"
+    case "ai":
+      return "agents-settings"
+    case "connections":
+      return "connections-settings"
     case "friends":
       return "people"
     case "temporary":
@@ -109,7 +115,11 @@ function destinationDescription(destination: V2PrimaryDestination): string {
     case "friends":
       return msg("People and shared context")
     case "files":
-      return msg("Files, memories, and graphs")
+      return msg("Files, folders, and tasks")
+    case "ai":
+      return msg("Agents, workflows, and memory")
+    case "connections":
+      return msg("Connected services and tools")
     case "temporary":
       return msg("Chats that are never saved to memory")
   }

@@ -190,7 +190,12 @@ export function parseCapabilityDeepLink(
   deepLink: string | undefined
 ): CapabilityDeepLinkTarget | null {
   if (!deepLink) return null
-  const settingsMatch = deepLink.match(/^\/settings\/([\w-]+)$/)
+  const settingsMatch = deepLink.match(
+    /^\/(?:settings|ai|connections)\/([\w-]+)$/
+  )
   if (settingsMatch) return { type: "settings-tab", tab: settingsMatch[1] }
+  if (deepLink === "/friends") return { type: "settings-tab", tab: "friends" }
+  if (deepLink === "/chat/archive")
+    return { type: "settings-tab", tab: "archived" }
   return { type: "unknown", path: deepLink }
 }

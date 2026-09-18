@@ -701,6 +701,12 @@ async function runSettingsAppsGoogleToggleStability(page: Page) {
     state: "visible",
     timeout: 30_000,
   })
+  // Browse keeps every native row present so this scenario can observe
+  // unrelated integrations while toggling Google. The Connected view correctly
+  // omits the simulator's expired GitHub account.
+  await page
+    .getByRole("button", { name: "Browse connections", exact: true })
+    .click()
   // Google's accounts and per-service toggles moved into the Google Workspace
   // app dialog when Apps absorbed the Connections tab. Open it, then drive the
   // same toggle: the invariant under test is that the settings shell BEHIND the
@@ -840,6 +846,11 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
   const panel = page.locator(".settings-surface-scroll")
   const content = page.locator(".settings-apps-content")
   await content.waitFor({ state: "visible", timeout: 30_000 })
+  // Browse also includes Ditto app permissions below the directory, providing
+  // real overflow for the panel-scroll invariant while search filters Gmail.
+  await content
+    .getByRole("button", { name: "Browse connections", exact: true })
+    .click()
   const search = content.getByRole("searchbox")
   await search.fill("Gmail")
   const gmail = content.locator("article").filter({ hasText: "Gmail" })
@@ -3426,7 +3437,7 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   for (const tab of [
     {
       id: "preferences",
-      label: "Personalization",
+      label: "Appearance & accessibility",
       section: "Preferences",
     },
     { id: "models", label: "Models", section: "Agents & AI" },
@@ -3478,14 +3489,18 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
 
 type MobileSettingsTab = {
   id: "apps" | "companies" | "models" | "preferences"
-  label: "Apps" | "Companies" | "Models" | "Personalization"
+  label:
+    | "Apps & services"
+    | "Companies"
+    | "Models"
+    | "Appearance & accessibility"
   section: "Account" | "Connections" | "Preferences" | "Agents & AI"
 }
 
 const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
   { id: "companies", label: "Companies", section: "Account" },
   { id: "models", label: "Models", section: "Agents & AI" },
-  { id: "apps", label: "Apps", section: "Connections" },
+  { id: "apps", label: "Apps & services", section: "Connections" },
 ]
 
 async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
@@ -3495,21 +3510,34 @@ async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
 
   const sidebar = page.locator(".v2-mobile-sidebar")
   await sidebar.waitFor({ state: "visible", timeout: 30_000 })
-  const settingsEntry = sidebar.locator(
-    "button.v2-mobile-sidebar-settings-entry"
-  )
-  if (await settingsEntry.isVisible()) await settingsEntry.click()
-
-  const group = sidebar.locator(".v2-sidebar-settings-group", {
-    hasText: tab.section,
+  const backToChats = sidebar.getByRole("button", {
+    name: "Back to Chats",
+    exact: true,
   })
-  const trigger = group.locator("button.v2-sidebar-settings-group-trigger")
-  if ((await trigger.getAttribute("aria-expanded")) !== "true") {
-    await trigger.click()
+  if (await backToChats.isVisible()) await backToChats.click()
+  const space =
+    tab.id === "models" ? "ai" : tab.id === "apps" ? "connections" : "settings"
+  if (space !== "settings") {
+    await sidebar
+      .getByRole("button", {
+        name: space === "ai" ? "Agents & AI" : "Connections",
+        exact: true,
+      })
+      .click()
+    await sidebar.waitFor({ state: "detached" })
+    await profileTrigger.click()
+    await sidebar.waitFor({ state: "visible" })
+    await sidebar.getByRole("button", { name: tab.label, exact: true }).click()
+  } else {
+    await sidebar.locator('[data-navigation-space="settings"]').click()
+    const group = sidebar.locator(".v2-sidebar-settings-group", {
+      hasText: tab.section,
+    })
+    const trigger = group.locator("button.v2-sidebar-settings-group-trigger")
+    if ((await trigger.getAttribute("aria-expanded")) !== "true")
+      await trigger.click()
+    await group.getByRole("button", { name: tab.label, exact: true }).click()
   }
-  await group
-    .locator("button.v2-sidebar-settings-link", { hasText: tab.label })
-    .click()
   await page.locator(".v2-sidebar-overlay").waitFor({
     state: "detached",
     timeout: 30_000,

@@ -5,6 +5,7 @@ import {
   settingsNavItems,
   settingsNavTitleForTab,
   type SettingsSection,
+  visibleNavigationSpaceItems,
   visibleSettingsNavItems,
 } from "./settingsNav"
 
@@ -26,15 +27,17 @@ describe("settingsNavTitleForTab", () => {
   })
 
   it("uses the settings item label for section page titles", () => {
-    expect(settingsNavTitleForTab("preferences")).toBe("Personalization")
-    expect(settingsNavTitleForTab("apps")).toBe("Apps")
+    expect(settingsNavTitleForTab("preferences")).toBe(
+      "Appearance & accessibility"
+    )
+    expect(settingsNavTitleForTab("apps")).toBe("Apps & services")
     expect(settingsNavTitleForTab("agents")).toBe("Agents")
     expect(settingsNavTitleForTab("models")).toBe("Models")
-    expect(settingsNavTitleForTab("usage")).toBe("Usage")
+    expect(settingsNavTitleForTab("usage")).toBe("Plans & usage")
     expect(settingsNavTitleForTab("friends")).toBe("Friends")
-    expect(settingsNavTitleForTab("groups")).toBe("Dittos")
+    expect(settingsNavTitleForTab("groups")).toBe("Dittos & memory")
     expect(settingsNavTitleForTab("storage")).toBe("Private Storage")
-    expect(settingsNavTitleForTab("mcp")).toBe("MCP")
+    expect(settingsNavTitleForTab("mcp")).toBe("MCP servers & tools")
     expect(settingsNavTitleForTab("developer")).toBe("Developer")
     expect(settingsNavTitleForTab("keyboard")).toBe("Keyboard Shortcuts")
   })
@@ -147,16 +150,16 @@ describe("settingsNavItems", () => {
     const items = settingsNavItems()
 
     expect(items.find((item) => item.id === "preferences")).toMatchObject({
-      label: "Personalization",
-      pageTitle: "Personalization",
+      label: "Appearance & accessibility",
+      pageTitle: "Appearance & accessibility",
     })
     expect(items.find((item) => item.id === "storage")).toMatchObject({
       label: "Private storage",
       pageTitle: "Private Storage",
     })
     expect(items.find((item) => item.id === "mcp")).toMatchObject({
-      label: "Agent tools",
-      pageTitle: "MCP",
+      label: "MCP servers & tools",
+      pageTitle: "MCP servers & tools",
     })
     expect(items.find((item) => item.id === "developer")).toMatchObject({
       label: "App development",
@@ -446,5 +449,37 @@ describe("settingsNavItems", () => {
 
     expect(ids).not.toContain("dev")
     expect(ids).toContain("developer")
+  })
+})
+
+describe("primary space navigation", () => {
+  it("keeps AI and Connections out of personal Settings", () => {
+    const ids = visibleNavigationSpaceItems("settings", () => true).map(
+      (item) => item.id
+    )
+    expect(ids).toContain("companies")
+    expect(ids).toContain("preferences")
+    for (const tab of [
+      "agents",
+      "groups",
+      "models",
+      "workflows",
+      "apps",
+      "mcp",
+      "friends",
+      "archived",
+    ]) {
+      expect(ids).not.toContain(tab)
+    }
+  })
+  it("orders real AI and Connections pages and preserves feature gates", () => {
+    expect(
+      visibleNavigationSpaceItems("ai", () => true).map((item) => item.id)
+    ).toEqual(["agents", "workflows", "groups", "models", "endpoints"])
+    expect(
+      visibleNavigationSpaceItems("connections", () => false).map(
+        (item) => item.id
+      )
+    ).toEqual(["mcp", "ditto-code", "teleport", "storage", "secrets"])
   })
 })

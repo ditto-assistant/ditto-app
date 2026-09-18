@@ -36,7 +36,9 @@ import {
   makeSimulatorMemory,
   reactToSimulatorConnectorMessage,
   recordSimulatorTypingPing,
+  simulatorChatAgentRows,
   simulatorConnectorParticipants,
+  simulatorSessions,
   simulatorTimestamp,
   updateSimulatorSession,
 } from "./mockChatState"
@@ -5554,6 +5556,36 @@ const handleSimulatorRequest = (
       handled: true,
       status: updated ? 200 : 404,
       body: updated ?? { error: "Session not found" },
+    }
+  }
+  // The agent editor needs the complete main session, not the collection
+  // response or the sidebar's abbreviated main-thread projection.
+  if (sessionMutationMatch && method === "GET" && sessionMutationMatch[1]) {
+    const id = decodeURIComponent(sessionMutationMatch[1])
+    const existing = simulatorSessions.find((session) => session.id === id)
+    const agent = simulatorChatAgentRows.find(
+      (item) => item.mainThreadId === id
+    )
+    const session =
+      existing ??
+      (agent
+        ? {
+            id,
+            type: "chat",
+            title: agent.name,
+            status: "active",
+            pinned: agent.pinned,
+            agentId: agent.id,
+            threadKind: "main",
+            metadata: { allowed_tools: [] },
+            createdAt: simulatorTimestamp,
+            updatedAt: simulatorTimestamp,
+          }
+        : null)
+    return {
+      handled: true,
+      status: session ? 200 : 404,
+      body: session ?? { error: "Session not found" },
     }
   }
   if (sessionMutationMatch && method === "GET") {
