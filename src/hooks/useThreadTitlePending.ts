@@ -60,6 +60,20 @@ export function resolveThreadTitlePending(threadID: string, titled: boolean) {
   })
 }
 
+/**
+ * Drops one thread's entry. Called once a real title exists for it: the
+ * stand-in can never win again, so keeping the entry only leaves the map
+ * describing threads that are no longer in flight.
+ */
+export function forgetThreadTitleState(threadID: string) {
+  if (!threadID) return
+  setTitleStates((prev) => {
+    if (!(threadID in prev)) return prev
+    const { [threadID]: _dropped, ...rest } = prev
+    return rest
+  })
+}
+
 /** Drops every entry; used when the account or workspace scope resets. */
 export function clearThreadTitlePending() {
   setTitleStates({})

@@ -1,10 +1,14 @@
-import { Show } from "solid-js"
+import { createEffect, Show } from "solid-js"
 import { msg, useT } from "@/i18n"
 import {
+  forgetThreadTitleState,
   isThreadTitlePending,
   threadTitleFallback,
 } from "@/hooks/useThreadTitlePending"
-import { threadTitleDisplay } from "@/lib/threadTitleDisplay"
+import {
+  isPlaceholderThreadTitle,
+  threadTitleDisplay,
+} from "@/lib/threadTitleDisplay"
 
 /**
  * A thread row's name, with a loading shimmer in place of the writer default.
@@ -29,6 +33,14 @@ export function V2ThreadTitle(props: {
   untitledLabel?: string
 }) {
   const t = useT()
+  // Once a real title exists for this thread the pending entry is dead weight
+  // — its stand-in can never win again — so drop it. Without this, a thread
+  // whose titling was skipped keeps an entry for the rest of the session and
+  // the map stops meaning "first message genuinely in flight".
+  createEffect(() => {
+    if (props.threadId && !isPlaceholderThreadTitle(props.title))
+      forgetThreadTitleState(props.threadId)
+  })
   const display = () =>
     threadTitleDisplay(props.title, {
       generating: isThreadTitlePending(props.threadId) || !!props.streaming,
@@ -42,9 +54,17 @@ export function V2ThreadTitle(props: {
         <strong>{(display() as { kind: "title"; text: string }).text}</strong>
       }
     >
+      {/*
+        `aria-busy` rather than `role="status"`: a live region would announce
+        "Naming this chat…" for EVERY row that enters the pending state, and
+        `generating` is true for any placeholder-titled thread that is merely
+        streaming — so several streaming rows would interrupt repeatedly with
+        something the user never asked about. This keeps the row's accessible
+        name stable and says it is busy without speaking over anything.
+      */}
       <strong
         class="v2-thread-title-pending"
-        role="status"
+        aria-busy="true"
         aria-label={t(msg("Naming this chat…"))}
       >
         <span class="v2-thread-title-pending__bar" aria-hidden="true" />
