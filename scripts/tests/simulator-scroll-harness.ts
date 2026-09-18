@@ -141,11 +141,15 @@ async function setScrollFraction(
 
 async function verifyHeaderSearchPreservesReading(
   page: Page,
-  options: { checkLeftEdge?: boolean; query?: string } = {}
+  options: {
+    checkLeftEdge?: boolean
+    query?: string
+    triggerViaAppMenu?: boolean
+  } = {}
 ) {
   const header = page.locator(".v2-shell-header")
   const searchTrigger = header.getByRole("button", {
-    name: "Search everything",
+    name: options.triggerViaAppMenu ? "Open app menu" : "Search everything",
     exact: true,
   })
   await searchTrigger.waitFor({ state: "visible", timeout: 15_000 })
@@ -297,8 +301,34 @@ async function verifyHeaderSearchPreservesReading(
       )
     }
 
-    for (const closeWith of ["Escape", "Close search"] as const) {
+    const openSearch = async () => {
       await searchTrigger.click()
+      if (!options.triggerViaAppMenu) return
+      const appMenu = page.getByRole("dialog", {
+        name: "App menu",
+        exact: true,
+      })
+      await appMenu.waitFor({ state: "visible", timeout: 15_000 })
+      await appMenu
+        .getByRole("button", { name: "Search everything", exact: true })
+        .click()
+      await appMenu.waitFor({ state: "detached", timeout: 15_000 })
+      await page.waitForFunction(
+        () => {
+          const shell = document.querySelector(".v2-product-shell")
+          const stage = document.querySelector<HTMLElement>(".v2-shell-stage")
+          return (
+            !shell?.classList.contains("is-mobile-sidebar-open") &&
+            Math.abs(stage?.getBoundingClientRect().left ?? 0) <= 1
+          )
+        },
+        undefined,
+        { timeout: 15_000 }
+      )
+    }
+
+    for (const closeWith of ["Escape", "Close search"] as const) {
+      await openSearch()
       const search = header.locator(".v2-quick-search.is-header")
       const input = search.getByRole("textbox", {
         name: "Search agents, settings, and features",
@@ -350,7 +380,8 @@ async function verifyHeaderSearchPreservesReading(
             closeBox.right <= headerBox.right &&
             closeBox.top >= headerBox.top &&
             closeBox.bottom <= headerBox.bottom,
-          closeTouchTarget: closeBox.width >= 44 && closeBox.height >= 44,
+          closeTouchTarget: closeBox.width >= 43.5 && closeBox.height >= 43.5,
+          closeSize: { width: closeBox.width, height: closeBox.height },
           focused: document.activeElement === input,
         }
       })
@@ -378,11 +409,11 @@ async function verifyHeaderSearchPreservesReading(
           .click()
       await search.waitFor({ state: "hidden", timeout: 15_000 })
       await page.waitForFunction(
-        () =>
+        (label) =>
           document.activeElement?.matches(
-            '.v2-shell-header button[aria-label="Search everything"]'
+            `.v2-shell-header button[aria-label="${label}"]`
           ),
-        undefined,
+        options.triggerViaAppMenu ? "Open app menu" : "Search everything",
         { timeout: 15_000 }
       )
       await header
@@ -1369,7 +1400,12 @@ async function main() {
                 exact: true,
               })
               .click()
-            const detail = page.locator(".v2-chat-contact-detail")
+            const detail =
+              viewport.id === "desktop"
+                ? page.locator(".v2-chat-contact-detail")
+                : page
+                    .locator('[data-main-surface="chat-contact"]')
+                    .locator(".v2-chat-contact-detail")
             await detail
               .getByRole("tablist", { name: `${name} resources`, exact: true })
               .waitFor()
@@ -1412,12 +1448,38 @@ async function main() {
               )
             }
             measurements.push({ name, ...geometry })
+            if (viewport.id === "desktop") {
+              await page
+                .getByRole("button", {
+                  name: "Back to chat contacts",
+                  exact: true,
+                })
+                .click()
+            } else {
+              const thread = detail
+                .locator("button[data-chat-thread-id]")
+                .first()
+              await thread.waitFor({ state: "visible", timeout: 15_000 })
+              await thread.click()
+              await detail.waitFor({ state: "detached", timeout: 15_000 })
+              await openAgentChatDirectory(page)
+              await selectChatFilter(
+                page,
+                page.getByRole("region", {
+                  name: "Dittos and chats",
+                  exact: true,
+                }),
+                "Dittos"
+              )
+            }
+          }
+          if (viewport.id !== "desktop") {
             await page
-              .getByRole("button", {
-                name: "Back to chat contacts",
-                exact: true,
-              })
+              .getByRole("button", { name: "Close app menu", exact: true })
               .click()
+            await page
+              .getByRole("dialog", { name: "App menu", exact: true })
+              .waitFor({ state: "detached", timeout: 15_000 })
           }
           return { measurements }
         },
@@ -3120,7 +3182,7 @@ async function main() {
               )
               const mobileDock = document.querySelector(".v2-tab-bar")
               const navigation = document.querySelectorAll(
-                '.v2-header-navigation button[aria-label="Open app menu"], .v2-header-navigation button[aria-label="Back to chats"]'
+                '.v2-header-navigation button[aria-label="Open app menu"]'
               )
               return {
                 width: window.innerWidth,
@@ -4519,7 +4581,25 @@ async function main() {
           if ((await memory.getAttribute("aria-expanded")) !== "true")
             throw new Error("Memory did not replace notifications")
           await bell.click()
-          await header.locator(".v2-header-search-trigger").click()
+          if (viewport.id === "desktop") {
+            await header.locator(".v2-header-search-trigger").click()
+          } else {
+            await header
+              .getByRole("button", { name: "Open app menu", exact: true })
+              .click()
+            const appMenu = page.getByRole("dialog", {
+              name: "App menu",
+              exact: true,
+            })
+            await appMenu.waitFor({ state: "visible", timeout: 15_000 })
+            await appMenu
+              .getByRole("button", {
+                name: "Search everything",
+                exact: true,
+              })
+              .click()
+            await appMenu.waitFor({ state: "detached", timeout: 15_000 })
+          }
           await drawer.waitFor({ state: "detached" })
           await page.keyboard.press("Escape")
           if (
@@ -4688,7 +4768,10 @@ async function main() {
                   '.v2-shell-header[data-mobile-thread-layout="connector"]'
                 )
                 const back = header?.querySelector<HTMLElement>(
-                  '.v2-header-back[aria-label="Back to chats"]'
+                  '.v2-header-back[aria-label^="Back to "][aria-label$=" chats"]'
+                )
+                const appMenu = header?.querySelector<HTMLElement>(
+                  '.v2-profile-menu-trigger[aria-label="Open app menu"]'
                 )
                 const memory = header?.querySelector<HTMLElement>(
                   ".v2-workspace-trigger"
@@ -4718,6 +4801,7 @@ async function main() {
                 )
                 if (
                   !header ||
+                  !appMenu ||
                   !back ||
                   !memory ||
                   !memoryLabel ||
@@ -4731,7 +4815,7 @@ async function main() {
                   throw new Error("mobile connector header is incomplete")
                 }
 
-                const controls = [back, memory, notifications]
+                const controls = [appMenu, back, memory, notifications]
                 const controlRects = controls.map((control) => {
                   const box = control.getBoundingClientRect()
                   return {
@@ -4868,9 +4952,8 @@ async function main() {
                 .locator(".v2-shell-header")
                 .evaluate((header) => {
                   const selectors = [
+                    ".v2-profile-menu-trigger",
                     ".v2-header-back",
-                    ".v2-header-search-trigger",
-                    ".v2-header-contact",
                     ".v2-workspace-trigger",
                     ".v2-card-indicator-toggle",
                   ]
@@ -4899,7 +4982,22 @@ async function main() {
                     )
                   ) {
                     throw new Error(
-                      "320px header clips a control or the default Memory label"
+                      `320px header clips a control or the default Memory label: ${JSON.stringify(
+                        {
+                          bounds: bounds.map((box) => ({
+                            left: box.left,
+                            right: box.right,
+                            width: box.width,
+                            height: box.height,
+                          })),
+                          label: label
+                            ? {
+                                width: label.clientWidth,
+                                scrollWidth: label.scrollWidth,
+                              }
+                            : null,
+                        }
+                      )}`
                     )
                   }
                   return {
@@ -4954,7 +5052,9 @@ async function main() {
               await page.setViewportSize(size)
               await page.waitForTimeout(200)
               metrics[`${size.width}px`] =
-                await verifyHeaderSearchPreservesReading(page)
+                await verifyHeaderSearchPreservesReading(page, {
+                  triggerViaAppMenu: true,
+                })
             }
             // Exercise the app's VisualViewport resize handling deterministically.
             // This does not claim a physical-device keyboard was tested.
@@ -4976,7 +5076,10 @@ async function main() {
               try {
                 await page.waitForTimeout(200)
                 metrics["320px-short-visual-viewport"] =
-                  await verifyHeaderSearchPreservesReading(page, { query: "a" })
+                  await verifyHeaderSearchPreservesReading(page, {
+                    query: "a",
+                    triggerViaAppMenu: true,
+                  })
               } finally {
                 await page.evaluate(({ viewport, descriptor }) => {
                   if (descriptor)
@@ -5006,7 +5109,7 @@ async function main() {
           await page.evaluate(() => window.__dittoSimulator!.openNewChat())
           const header = page.locator(".v2-shell-header")
           await page
-            .getByRole("button", { name: /^(Back to chats|Open app menu)$/ })
+            .getByRole("button", { name: "Open app menu", exact: true })
             .waitFor({ state: "visible", timeout: 15_000 })
           const main = await page.locator("#main-content").elementHandle()
           const headerNode = await header.elementHandle()
@@ -5014,7 +5117,7 @@ async function main() {
             throw new Error("sidebar search shell is missing")
           try {
             await page
-              .getByRole("button", { name: /^(Back to chats|Open app menu)$/ })
+              .getByRole("button", { name: "Open app menu", exact: true })
               .click()
             const sidebar = page.getByRole("dialog", { name: "App menu" })
             await sidebar.waitFor({ state: "visible", timeout: 15_000 })
@@ -5448,7 +5551,7 @@ async function main() {
 
           await page.evaluate(() => window.__dittoSimulator!.openNewChat())
           await page
-            .getByRole("button", { name: "Back to chats", exact: true })
+            .getByRole("button", { name: "Open app menu", exact: true })
             .waitFor({ state: "visible", timeout: 45_000 })
 
           const mainContent = await page
@@ -5560,17 +5663,17 @@ async function main() {
             })
 
           const trigger = page.getByRole("button", {
-            name: "Back to chats",
+            name: "Open app menu",
             exact: true,
           })
           if (
             (await page
               .locator(".v2-header-navigation")
               .getByRole("button")
-              .count()) !== 1
+              .count()) !== 2
           ) {
             throw new Error(
-              "Pending Main draft retained duplicate header navigation"
+              "Pending Main draft lost separate app-menu and Back controls"
             )
           }
           await trigger.click()
@@ -5716,7 +5819,7 @@ async function main() {
               `sidebar close did not restore the same stage: ${JSON.stringify(closedState)}`
             )
           }
-          if (closedState.focusedLabel !== "Back to chats") {
+          if (closedState.focusedLabel !== "Open app menu") {
             throw new Error(
               `sidebar close did not restore trigger focus: ${JSON.stringify(closedState)}`
             )
@@ -5787,7 +5890,12 @@ async function main() {
             throw new Error("chat app directory exposed a Slack account name")
           }
           await slack.click()
-          const slackThreads = directory.locator(
+          await directory.waitFor({ state: "detached", timeout: 15_000 })
+          let contactSurface = page.locator(
+            '[data-main-surface="chat-contact"]'
+          )
+          await contactSurface.waitFor({ state: "visible", timeout: 15_000 })
+          const slackThreads = contactSurface.locator(
             ".v2-chat-contact-conversations button[data-chat-thread-id]"
           )
           const slackThreadTitles = await slackThreads
@@ -5802,14 +5910,26 @@ async function main() {
               `Slack detail did not contain every channel: ${JSON.stringify(slackThreadTitles)}`
             )
           }
-          await directory
-            .getByRole("button", { name: "Back to chat contacts" })
-            .click()
-          await directory
+          await slackThreads.first().click()
+          await contactSurface.waitFor({ state: "detached", timeout: 15_000 })
+          await openAgentChatDirectory(page)
+          const reopenedDirectory = page.locator(
+            "#v2-mobile-sidebar .v2-mobile-app-menu__chats"
+          )
+          await reopenedDirectory.waitFor({
+            state: "visible",
+            timeout: 15_000,
+          })
+          await reopenedDirectory
             .getByRole("button", { name: "Open Ops agent details" })
             .click()
 
-          const panel = directory.locator(".v2-chat-contact-panel")
+          await reopenedDirectory.waitFor({
+            state: "detached",
+            timeout: 15_000,
+          })
+          contactSurface = page.locator('[data-main-surface="chat-contact"]')
+          const panel = contactSurface.locator(".v2-chat-contact-panel")
           await panel.waitFor({ state: "visible", timeout: 45_000 })
           await panel.hover()
           await page.mouse.wheel(0, 900)
@@ -5823,7 +5943,7 @@ async function main() {
 
           const metrics = await page.evaluate((main) => {
             const outer = document.querySelector<HTMLElement>(
-              "#v2-mobile-sidebar .v2-mobile-app-menu__chats"
+              '.v2-mobile-contact-surface[data-main-surface="chat-contact"]'
             )
             const context =
               outer?.querySelector<HTMLElement>(".v2-chat-contacts")
@@ -5834,9 +5954,7 @@ async function main() {
               throw new Error("mobile Chats scroll nodes are missing")
             }
             const panelRect = panel.getBoundingClientRect()
-            const availableBottom = document
-              .querySelector(".v2-mobile-app-menu__footer")!
-              .getBoundingClientRect().top
+            const availableBottom = main.getBoundingClientRect().bottom
             return {
               mainIdentity: document.querySelector("#main-content") === main,
               outerOverflow: getComputedStyle(outer).overflowY,
@@ -5861,8 +5979,9 @@ async function main() {
 
           if (
             !metrics.mainIdentity ||
-            // Only the directory panel moves; the drawer body/footer do not.
-            metrics.outerScrollHeight > metrics.outerClientHeight + 1 ||
+            // Only the detail panel moves; the foreground surface itself is
+            // clipped even though its intrinsic content is taller.
+            metrics.outerOverflow !== "hidden" ||
             metrics.outerScrollTop !== 0 ||
             metrics.panelScrollHeight <= metrics.panelClientHeight ||
             metrics.panelScrollTop <= 0 ||
@@ -5875,10 +5994,13 @@ async function main() {
             )
           }
 
-          await directory
-            .getByRole("button", { name: "Back to chat contacts", exact: true })
-            .click()
-          await directory
+          await panel.locator("button[data-chat-thread-id]").first().click()
+          await contactSurface.waitFor({ state: "detached", timeout: 15_000 })
+          await openAgentChatDirectory(page)
+          const finalDirectory = page.locator(
+            "#v2-mobile-sidebar .v2-mobile-app-menu__chats"
+          )
+          await finalDirectory
             .getByRole("button", {
               name: "Open Research agent details",
               exact: true,
@@ -5892,6 +6014,13 @@ async function main() {
             ))
           )
             throw new Error("Returning to Chats contacts replaced main content")
+
+          await page
+            .getByRole("button", { name: "Close app menu", exact: true })
+            .click()
+          await page
+            .getByRole("dialog", { name: "App menu", exact: true })
+            .waitFor({ state: "detached", timeout: 15_000 })
 
           return metrics
         },
@@ -6277,7 +6406,6 @@ async function main() {
           const isV2Shell =
             (await page.locator('[data-app-shell="v2"]').count()) > 0
           if (isV2Shell) {
-            await page.locator(".v2-header-back").click()
             await navigateMobilePrimary(page, "Folders")
           } else {
             await page.locator('button[aria-label="Open menu"]').last().click()

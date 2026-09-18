@@ -21,6 +21,12 @@ function assert(value: unknown, message: string): asserts value {
 }
 
 async function waitForRows(page: Page, count: number) {
+  // On narrow layouts an identity selection closes the App menu before its
+  // details mount as the foreground surface. Do not capture the outgoing
+  // drawer region: its close animation can leave us waiting on a detached
+  // node while the real list is already visible underneath.
+  const menu = page.getByRole("dialog", { name: "App menu", exact: true })
+  if (await menu.count()) await menu.waitFor({ state: "detached" })
   const region = await root(page).elementHandle()
   assert(region, "Active chat directory is missing")
   try {
@@ -67,7 +73,7 @@ export async function selectChatFilter(
     .waitFor()
 }
 
-/** Chats use their contextual Back; other narrow surfaces keep the hamburger. */
+/** Every narrow surface keeps a dedicated app-menu trigger. */
 export async function openMobileAppMenu(page: Page) {
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
   // A closing drawer is briefly visible but no longer interactive. Wait for
@@ -79,12 +85,13 @@ export async function openMobileAppMenu(page: Page) {
   }
   const navigation = page.locator(".v2-header-navigation")
   const trigger = navigation.getByRole("button", {
-    name: /^(Back to chats|Open app menu)$/,
+    name: "Open app menu",
+    exact: true,
   })
   await trigger.waitFor({ state: "visible" })
   assert(
-    (await navigation.getByRole("button").count()) === 1,
-    "Narrow header must expose exactly one navigation control"
+    (await trigger.count()) === 1,
+    "Narrow header must expose one dedicated app-menu control"
   )
   await trigger.click()
   await menu.waitFor()
@@ -1060,17 +1067,20 @@ export async function runNewUserAgentChatCreation(page: Page) {
     await openEmptyPersonalMain()
     if ((page.viewportSize()?.width ?? 1440) < 1280) {
       await page
-        .getByRole("button", { name: "Back to chats", exact: true })
+        .getByRole("button", {
+          name: "Back to Main Ditto chats",
+          exact: true,
+        })
         .click()
       await root(page)
-        .getByRole("button", { name: "Back to chat contacts", exact: true })
+        .getByRole("region", { name: "Main Ditto details", exact: true })
         .waitFor({ state: "visible" })
       // Let the onboarding effect run: a transient directory paint is not a
       // pass if it immediately redirects this empty account back into Main.
       await page.waitForTimeout(400)
       assert(
         await root(page).isVisible(),
-        "Back to chats redirected an empty account to Main"
+        "Back to Main Ditto chats redirected an empty account to Main"
       )
       assert(
         !(await page
@@ -1280,9 +1290,9 @@ export async function runAgentChatCreation(page: Page) {
       await closeMobileAppMenu(page)
       assert(
         await page
-          .getByRole("button", { name: "Back to chats", exact: true })
+          .getByRole("button", { name: "Open app menu", exact: true })
           .evaluate((node) => node === document.activeElement),
-        "Closing pending-draft drawer lost contextual Back focus"
+        "Closing pending-draft drawer lost app-menu trigger focus"
       )
       const closed = await probe.evaluate((state) => state.snapshot())
       assert(

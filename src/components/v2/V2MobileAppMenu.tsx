@@ -21,6 +21,14 @@ export default function V2MobileAppMenu(props: {
   const t = useT()
   const navigation = useV2ShellNavigation()
   const { isMac } = getPlatformInfo()
+  const closeAfterNavigation = (): void => {
+    navigation.closeContactSurface?.()
+    props.onClose()
+  }
+  const openContactSurface = (contactId: string): void => {
+    props.onClose()
+    navigation.openContactSurface?.(contactId)
+  }
 
   return (
     <div class="v2-mobile-app-menu">
@@ -66,7 +74,8 @@ export default function V2MobileAppMenu(props: {
             }
           >
             <V2ChatContactsSidebar
-              onNavigate={props.onClose}
+              onNavigate={closeAfterNavigation}
+              onOpenDetails={openContactSurface}
               navigationRequest={props.chatNavigationRequest}
             />
           </Suspense>
