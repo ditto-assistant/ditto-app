@@ -692,6 +692,19 @@ describe("V2ConnectorChatSurface mode toggle is always visible", () => {
     expectToggleVisible()
   })
 
+  it("keeps both destinations mounted while the user is typing", () => {
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const thread = screen.getByTestId("composer-mode-thread")
+    const ditto = screen.getByTestId("composer-mode-ditto")
+    field().focus()
+    fireEvent.input(field(), { target: { value: "typing a reply" } })
+
+    // The browser harness verifies CSS hides the toggle during typing and
+    // restores its fixed icon positions on blur without replacing the field.
+    expect(screen.getByTestId("composer-mode-thread")).toBe(thread)
+    expect(screen.getByTestId("composer-mode-ditto")).toBe(ditto)
+  })
+
   it("keeps the toggle in the loading skeleton so it never blinks out", () => {
     render(() => <V2ConnectorChatSkeleton />)
     expect(document.querySelector(".v2-connector-mode-toggle")).toBeTruthy()

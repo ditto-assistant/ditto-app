@@ -7350,6 +7350,11 @@ async function main() {
             await page.mouse.move(0, 0)
             await destinationPositions()
             await page.getByTestId(`composer-mode-${next}`).click()
+            if ((await visibleChoices.count()) !== 2) {
+              throw new Error(
+                "Both destination choices must remain visible during interaction"
+              )
+            }
             if (
               (await page
                 .getByTestId("v2-connector-composer")
