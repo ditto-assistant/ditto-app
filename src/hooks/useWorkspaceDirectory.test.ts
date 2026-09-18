@@ -67,7 +67,7 @@ function graph(
 
 describe("workspace directory presentation helpers", () => {
   it("labels the real main graph the way prod does", () => {
-    expect(workspaceLabel(graph())).toBe("Main memory")
+    expect(workspaceLabel(graph())).toBe("Main Memory")
   })
 
   it("uses real graph names and aliases without invented workspace data", () => {
@@ -78,6 +78,23 @@ describe("workspace directory presentation helpers", () => {
       workspaceLabel(graph({ isMain: false, name: "", alias: "shared" }))
     ).toBe("shared")
   })
+
+  it.each([false, true])(
+    "preserves a custom Main Space name (company main=%s)",
+    (isCompanyMain) => {
+      expect(
+        workspaceLabel(
+          graph({
+            alias: "custom-space",
+            isMain: false,
+            isCompanyMain,
+            mode: isCompanyMain ? "company" : "personal",
+            name: "Main Space",
+          })
+        )
+      ).toBe("Main Space")
+    }
+  )
 
   it("treats main memory as personal and every other graph as shared", () => {
     expect(workspaceScopeForGraph(graph())).toBe("personal")

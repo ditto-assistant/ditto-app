@@ -327,6 +327,9 @@ describe("InferenceEndpointsSection", () => {
     mocks.companyStateSource = companyState
     renderSection()
     fireEvent.click(screen.getByRole("button", { name: /Settings/i }))
+    expect(
+      screen.getByText(/The Space this endpoint records into follows its agent/)
+    ).toHaveTextContent("Move to another Space")
     const name = screen.getByLabelText("Name") as HTMLInputElement
     fireEvent.input(name, { target: { value: "Unsaved org endpoint" } })
 

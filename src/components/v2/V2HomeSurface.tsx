@@ -1,10 +1,6 @@
-import { Show } from "solid-js"
-import {
-  clearPendingAgentThread,
-  pendingAgentThread,
-} from "@/hooks/usePendingAgentThread"
+import { createEffect, Show, untrack } from "solid-js"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
-import V2ThreadList from "@/components/v2/V2ThreadList"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
   hasUnfinishedV2OnboardingWork,
   resumeV2Onboarding,
@@ -13,8 +9,12 @@ import {
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { requestAgentTasksContextual } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
+import { requestMainAgent } from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
+import { T } from "@/i18n"
 
 export default function V2HomeSurface() {
   const { count: runningJobCount } = useRunningJobCount()
@@ -23,60 +23,60 @@ export default function V2HomeSurface() {
   return (
     <section class="v2-home-surface" aria-label="Chats home">
       <Show
-        when={isDesktop() || pendingAgentThread()}
+        when={!pendingAgentThread()}
         fallback={
-          <div class="v2-mobile-chat-directory">
-            <V2ThreadList showCreate />
-          </div>
+          <section class="v2-thread-zero" aria-label="New chat">
+            <span class="v2-thread-zero-avatar" aria-hidden="true">
+              <V2Glyph />
+            </span>
+            <h2>New chat in {pendingAgentThread()?.agentName}</h2>
+            <p>
+              <T>Your first message starts a separate chat with this Ditto.</T>
+            </p>
+          </section>
         }
       >
-        <Show
-          when={pendingAgentThread()}
-          fallback={
-            <Show
-              when={runningJobCount() > 0}
-              fallback={<V2ThreadEmptyState />}
+        <Show when={isDesktop()} fallback={<V2NarrowChatHome />}>
+          <Show when={runningJobCount() > 0} fallback={<V2ThreadEmptyState />}>
+            <button
+              type="button"
+              class="v2-whats-next"
+              onClick={requestAgentTasksContextual}
             >
-              <button
-                type="button"
-                class="v2-whats-next"
-                onClick={requestAgentTasksContextual}
-              >
-                <span>What’s next</span>
-                <strong>
-                  {runningJobCount()}{" "}
-                  {runningJobCount() === 1 ? "task is" : "tasks are"} in
-                  progress
-                </strong>
-                <small>
-                  Open the real task queue without leaving this workspace
-                  behind.
-                </small>
-              </button>
-            </Show>
-          }
-        >
-          {(target) => (
-            <section class="v2-thread-zero" aria-label="New agent thread">
-              <div class="v2-thread-zero-compact">
-                <div class="v2-thread-zero-copy">
-                  <h2>New thread in {target().agentName}</h2>
-                  <p>Send a message to start this thread.</p>
-                  <button
-                    type="button"
-                    class="v2-onboarding-resume"
-                    onClick={clearPendingAgentThread}
-                  >
-                    Cancel new thread
-                  </button>
-                </div>
-              </div>
-            </section>
-          )}
+              <span>What’s next</span>
+              <strong>
+                {runningJobCount()}{" "}
+                {runningJobCount() === 1 ? "task is" : "tasks are"} in progress
+              </strong>
+              <small>
+                Open the real task queue without leaving this workspace behind.
+              </small>
+            </button>
+          </Show>
         </Show>
       </Show>
     </section>
   )
+}
+
+function V2NarrowChatHome() {
+  const surfaces = useSurfaceCoordinator()
+  const auth = useAuth()
+  // Only an empty home entry mounts this adapter. Opening the drawer, changing
+  // filters, or refreshing auth cannot replace an existing chat/draft target.
+  let entered = false
+  createEffect(() => {
+    if (
+      entered ||
+      auth.isLoading() ||
+      !canAccessAuthenticatedRoutes(auth.user())
+    )
+      return
+    if (surfaces.activeThreadId() || pendingAgentThread()) return
+    entered = true
+    untrack(() => surfaces.openNewChat())
+  })
+  return <V2ThreadEmptyState />
 }
 
 export function V2ThreadEmptyState() {
@@ -104,7 +104,10 @@ export function V2ThreadEmptyState() {
             <button
               type="button"
               class="v2-onboarding-resume"
-              onClick={() => resumeV2Onboarding(auth.user()?.uid ?? "")}
+              onClick={() => {
+                resumeV2Onboarding(auth.user()?.uid ?? "")
+                requestMainAgent()
+              }}
             >
               <V2Icon name="card-stack-check" />
               Finish setting up Ditto

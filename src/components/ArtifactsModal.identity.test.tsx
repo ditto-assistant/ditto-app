@@ -5,9 +5,19 @@ import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
   ArtifactTreeList,
   type ArtifactTreeNode,
+  artifactWorkspaceOptions,
   type SavedItem,
   SavedItemFlatList,
 } from "./ArtifactsModal"
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    sessions: () => [],
+    sidebarAgents: () => [
+      { id: "research", mainThreadId: "research-main", name: "Research agent" },
+    ],
+  }),
+}))
 
 afterEach(cleanup)
 
@@ -48,6 +58,44 @@ const treeProps = {
 }
 
 describe("artifact list identity", () => {
+  it("keeps loaded chats and cached agent main threads selectable without enumeration", () => {
+    expect(
+      artifactWorkspaceOptions(
+        [{ id: "child", title: "Loaded chat" }],
+        [
+          {
+            id: "research",
+            mainThreadId: "research-main",
+            name: "Research agent",
+          },
+          { id: "main", mainThreadId: "main", name: "Main Ditto" },
+        ]
+      )
+    ).toEqual([
+      { id: "child", title: "Loaded chat" },
+      { id: "research-main", title: "Research agent" },
+    ])
+    expect(artifactWorkspaceOptions([], [])).toEqual([])
+  })
+  it.each([
+    ["research", "Research agent"],
+    ["research-main", "Research agent"],
+    ["unknown", "Agent"],
+    ["main", "Main Agent"],
+  ])(
+    "uses cached identity for %s provenance without Recents",
+    (agentId, label) => {
+      render(() => (
+        <SavedItemFlatList
+          items={[item("file-1", "Brief", 1, agentId)]}
+          selectedId={null}
+          onSelect={vi.fn()}
+          showAgentBadge
+        />
+      ))
+      expect(screen.getByTitle(`From ${label}`)).toBeInTheDocument()
+    }
+  )
   it("retains a flat row and sends current metadata after a same-id refresh", async () => {
     const [items, setItems] = createSignal([item("file-1", "First", 1)])
     const onSelect = vi.fn()

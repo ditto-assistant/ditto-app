@@ -7,8 +7,8 @@ import type { ChatAgent } from "@/api/chatAgents"
  *   organize — one row per agent with its threads nested, or one flat list
  *   sort     — priority (pinned → unread → recent), last updated, or manual
  *
- * New accounts see groups by agent. The historical `one-list` value remains
- * valid for saved choices and now means a recent thread list with sources.
+ * Agents own chats by default. `one-list` is an explicit Recents filter;
+ * the persisted value remains compatible with older clients.
  */
 export type V2ChatsOrganize = "by-agent" | "one-list"
 export type V2ChatsSort = "priority" | "updated" | "manual"
@@ -169,18 +169,6 @@ export function moveManualId(
   return next
 }
 
-/** Reorders only visible slots, retaining filtered and not-yet-loaded ranks. */
-export function mergeVisibleManualOrder(
-  saved: readonly string[],
-  visible: readonly string[]
-): string[] {
-  const reordered = [...new Set(visible)]
-  const visibleIDs = new Set(reordered)
-  const complete = [...new Set([...saved, ...reordered])]
-  let index = 0
-  return complete.map((id) => (visibleIDs.has(id) ? reordered[index++] : id))
-}
-
 /** A row the rail can sort: a root contact or a nested thread. */
 export interface V2ChatSortable {
   id: string | null
@@ -229,8 +217,7 @@ export function compareV2Chats(
 /** Menu label for the current organize choice. */
 export const v2ChatsOrganizeLabel = (
   organize: V2ChatsOrganize
-): "By agent" | "Recents with sources" =>
-  organize === "by-agent" ? "By agent" : "Recents with sources"
+): "Dittos" | "Recents" => (organize === "by-agent" ? "Dittos" : "Recents")
 
 /** Menu label for the current sort choice. */
 export const v2ChatsSortLabel = (
@@ -244,8 +231,19 @@ export const v2ChatsSortLabel = (
 
 /**
  * Whether an agent should even be offered as a group. Mirrors the guard in
- * `buildV2SidebarHierarchy` so callers can reason about it without importing the
+ * `buildV2ChatContacts` so callers can reason about it without importing the
  * builder.
  */
 export const isGroupingChatAgent = (agent: ChatAgent): boolean =>
-  agent.kind !== "connector" && !["archived", "deleted"].includes(agent.status)
+  agent.kind === "chat" || agent.kind === "main"
+
+export function mergeVisibleManualOrder(
+  saved: readonly string[],
+  visible: readonly string[]
+): string[] {
+  const reordered = [...new Set(visible)]
+  const visibleIDs = new Set(reordered)
+  const complete = [...new Set([...saved, ...reordered])]
+  let index = 0
+  return complete.map((id) => (visibleIDs.has(id) ? reordered[index++] : id))
+}

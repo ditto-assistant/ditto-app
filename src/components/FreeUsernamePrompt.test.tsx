@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import FreeUsernamePrompt from "@/components/FreeUsernamePrompt"
 
@@ -109,6 +115,41 @@ describe("FreeUsernamePrompt", () => {
       })
     ).not.toBeInTheDocument()
     expect(document.body).not.toHaveAttribute("data-modal-root-lock-count")
+  })
+
+  it("restores the accessible app when a cold chat reattaches its layout while Claim is open", async () => {
+    const appRoot = document.getElementById("root")!
+    const layout = document.createElement("main")
+    layout.className = "main-layout"
+    const chatButton = document.createElement("button")
+    chatButton.textContent = "Open agent chats"
+    layout.appendChild(chatButton)
+    appRoot.appendChild(layout)
+    render(() => <FreeUsernamePrompt />, { container: layout })
+
+    expect(
+      screen.getByRole("dialog", { name: "Claim your free Ditto handle" })
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Open agent chats" })
+    ).not.toBeInTheDocument()
+    // A cold surface/Suspense transition can park and reinsert the same DOM
+    // node without disposing the open dialog's portal or its Solid owner.
+    layout.remove()
+    appRoot.appendChild(layout)
+    await Promise.resolve()
+    await Promise.resolve()
+    await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    )
+    expect(document.body).not.toHaveAttribute("data-modal-root-lock-count")
+    expect(appRoot).not.toHaveAttribute("aria-hidden")
+    expect(layout).not.toHaveAttribute("aria-hidden")
+    expect(screen.getByRole("button", { name: "Open agent chats" })).toBe(
+      chatButton
+    )
   })
 
   it("closes after claiming a handle", async () => {

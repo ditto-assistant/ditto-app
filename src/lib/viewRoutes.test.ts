@@ -1,5 +1,43 @@
 import { describe, expect, it } from "vitest"
-import { buildViewPath, parsePathToView } from "./viewRoutes"
+import {
+  buildViewPath,
+  isDefaultChatLaunch,
+  parsePathToView,
+} from "./viewRoutes"
+
+describe("ordinary chat launch", () => {
+  it.each(["/", "/chat", "/chat/", "/?shell=v2", "/chat?snapshotTheme=light"])(
+    "accepts %s",
+    (path) => {
+      expect(isDefaultChatLaunch(new URL(path, "https://app.test"))).toBe(true)
+    }
+  )
+  it.each([
+    "/?graph=space",
+    "/chat?graph=main",
+    "/?graph=",
+    "/chat/main",
+    "/chat/existing",
+    "/settings/models",
+    "/files",
+    "/friends",
+    "/login",
+    "/signup",
+    "/mcp",
+    "/connect/claude",
+    "/?openModal=settings&openTab=storage",
+    "/?openTab=general",
+    "/chat?onboarding=preview",
+    "/?snapshot=chat",
+    "/?notificationId=42",
+    "/?sessionId=42",
+    "/?futureDestination=42",
+    "/#notification",
+    "/?tokenSuccess=true",
+  ])("preserves intentional destination %s", (path) => {
+    expect(isDefaultChatLaunch(new URL(path, "https://app.test"))).toBe(false)
+  })
+})
 
 describe("settings view routes", () => {
   it("builds the canonical Dittos settings path", () => {

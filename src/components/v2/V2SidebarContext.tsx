@@ -68,10 +68,7 @@ export default function V2SidebarContext(props: V2SidebarContextProps) {
           />
         </Match>
         <Match when={activeDestination() === "chats"}>
-          <V2ChatContactsSidebar
-            desktop={props.desktop}
-            onNavigate={props.onNavigate}
-          />
+          <V2ChatContactsSidebar onNavigate={props.onNavigate} />
         </Match>
         <Match when={activeDestination() === "friends"}>
           <Show when={props.desktop}>

@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import V2FilesSurface, { V2FilesSidebarDirectory } from "./V2FilesSurface"
 import V2FriendsSurface from "./V2FriendsSurface"
@@ -55,7 +61,7 @@ vi.mock("@/components/QuickSearch", () => ({
 }))
 
 vi.mock("@/components/v2/V2ChatContactsSidebar", () => ({
-  default: () => <section aria-label="Chats">Chat contacts</section>,
+  default: () => <section aria-label="Dittos and chats">Chat contacts</section>,
 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
@@ -64,7 +70,13 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
-    user: () => ({ displayName: "Alan", email: "alan@example.com" }),
+    user: () => ({
+      uid: "user-1",
+      displayName: "Alan",
+      email: "alan@example.com",
+      emailVerified: true,
+    }),
+    isLoading: () => false,
     signOut: vi.fn(),
   }),
 }))
@@ -81,6 +93,7 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => null,
     sessions: () => [],
+    sidebarAgents: () => [],
     setActiveThreadId: mocks.setActiveThreadId,
   }),
 }))
@@ -171,6 +184,8 @@ vi.mock("@/hooks/useHomeScreen", async () => {
   mocks.filesMemoryView = filesMemoryView
   mocks.setFilesMemoryView = setFilesMemoryView
   return {
+    clearFileSuggestionReviewRequest: vi.fn(),
+    fileSuggestionReviewRequest: () => null,
     filesMemoryView,
     filesReturnSurface: () => mocks.filesReturnSurface,
     mainSurface: () => mocks.mainSurface,
@@ -205,6 +220,7 @@ vi.mock("@/hooks/useModal", () => ({
 
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
+    activeThreadId: () => null,
     friendsView: () => "contacts",
     selectedFriendshipId: () => null,
     searchQuery: () => mocks.searchQuery,
@@ -295,6 +311,7 @@ vi.mock("./V2FilesDirectory", () => ({
     categoryPending: () => mocks.categoryPending,
     categoryError: () => false,
     categoryEmpty: () => mocks.fileArtifacts.length === 0,
+    filterDraining: () => false,
     openingProject: () => null,
     projectError: () => "",
     // Unconfigured BYOK DittoStorage now reports nothing at all.
@@ -305,7 +322,10 @@ vi.mock("./V2FilesDirectory", () => ({
     sort: () => "date",
     sourceFilterLabel: () => "",
     agentFilterLabel: () => "All agents",
-    agentOptions: () => [{ id: "main", label: "Main Agent" }],
+    agentOptions: () => [
+      { id: "main", label: "Main Agent", agentIds: ["main"] },
+    ],
+    agentDisplayName: () => "Main Agent",
     createPending: () => false,
     showList: vi.fn(),
     showCreate: vi.fn(),
@@ -662,14 +682,17 @@ describe("V2 desktop content ownership", () => {
     ).toBeInTheDocument()
   })
 
-  it("restores the real workspace selector on the mobile Files surface", async () => {
+  it("keeps the mobile Files workspace selector in the header, not the app drawer", async () => {
     mocks.isDesktop.mockReturnValue(false)
 
     const { container } = render(() => (
       <V2Shell chatFeed={<V2FilesSurface />} />
     ))
 
-    expect(screen.getByText("Workspace switcher")).toBeInTheDocument()
+    const header = container.querySelector<HTMLElement>(".v2-shell-header")!
+    const workspace = within(header).getByText("Workspace switcher")
+    const main = screen.getByRole("main")
+    expect(workspace).toBeInTheDocument()
     expect(screen.queryByText("DittoStorage")).not.toBeInTheDocument()
     const filterButton = screen.getByRole("button", {
       name: "Filter and sort files. Agent: All agents. Source: All files. Sort: Date",
@@ -731,12 +754,12 @@ describe("V2 desktop content ownership", () => {
     await fireEvent.click(filterButton)
 
     const profileTrigger = screen.getByRole("button", {
-      name: "Open profile menu",
+      name: "Open app menu",
     })
     expect(profileTrigger).toHaveAttribute("aria-haspopup", "dialog")
     await fireEvent.click(profileTrigger)
 
-    const drawer = await screen.findByRole("dialog", { name: "Chats sidebar" })
+    const drawer = await screen.findByRole("dialog", { name: "App menu" })
     const drawerQueries = within(drawer)
     expect(
       drawerQueries.getByRole("region", { name: "Chats" })
@@ -745,11 +768,24 @@ describe("V2 desktop content ownership", () => {
       drawerQueries.getByRole("button", { name: "Settings" })
     ).toBeInTheDocument()
     expect(drawerQueries.queryByText("Workspace switcher")).toBeNull()
+    expect(drawerQueries.queryByRole("region", { name: "Spaces" })).toBeNull()
+    expect(header).toContainElement(workspace)
     expect(
       drawerQueries.queryByRole("region", { name: "Settings sections" })
     ).toBeNull()
     expect(drawerQueries.queryByRole("button", { name: "Profile" })).toBeNull()
     expect(drawerQueries.queryByRole("button", { name: "Log out" })).toBeNull()
+    await fireEvent.click(
+      drawerQueries.getByRole("button", { name: "Close app menu" })
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "App menu" })).toBeNull()
+    )
+    expect(within(header).getByText("Workspace switcher")).toBe(workspace)
+    expect(screen.getByRole("main")).toBe(main)
+    expect(filterButton).toBeInTheDocument()
+    await fireEvent.click(filterButton)
+    expect(screen.getByRole("region", { name: "Source" })).toBeVisible()
   })
 
   it("tracks a mobile folder swipe continuously without scrolling its stage", async () => {
@@ -978,6 +1014,9 @@ describe("V2 desktop content ownership", () => {
     render(() => <V2HomeSurface />)
 
     expect(screen.queryByText("Workspace switcher")).not.toBeInTheDocument()
-    expect(screen.getByRole("region", { name: "Chats" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("region", { name: "Dittos and chats" })
+    ).not.toBeInTheDocument()
+    expect(mocks.requestNewChat).toHaveBeenCalledOnce()
   })
 })

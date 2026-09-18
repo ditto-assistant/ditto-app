@@ -35,7 +35,7 @@ describe("settingsNavTitleForTab", () => {
     expect(settingsNavTitleForTab("models")).toBe("Models")
     expect(settingsNavTitleForTab("usage")).toBe("Plans & usage")
     expect(settingsNavTitleForTab("friends")).toBe("Friends")
-    expect(settingsNavTitleForTab("groups")).toBe("Dittos & memory")
+    expect(settingsNavTitleForTab("groups")).toBe("Spaces")
     expect(settingsNavTitleForTab("storage")).toBe("Private Storage")
     expect(settingsNavTitleForTab("mcp")).toBe("MCP servers & tools")
     expect(settingsNavTitleForTab("developer")).toBe("Developer")
@@ -109,9 +109,9 @@ describe("visibleSettingsNavItems", () => {
 describe("settingsNavItems", () => {
   it("uses the seven-section information architecture without dropping a tab", () => {
     const expected: Record<SettingsSection, string[]> = {
-      Account: ["general", "friends", "usage", "companies"],
+      Account: ["general", "friends", "groups", "usage", "companies"],
       Preferences: ["preferences", "keyboard", "notifications", "voice"],
-      "Agents & AI": ["groups", "agents", "workflows", "models", "endpoints"],
+      "Agents & AI": ["agents", "workflows", "models", "endpoints"],
       Connections: [
         "apps",
         "ditto-code",
@@ -222,9 +222,9 @@ describe("settingsNavItems", () => {
     expect(icon).not.toHaveAttribute("data-hugeicon-icon")
   })
 
-  it("uses the brand app mark for the Dittos destination", () => {
-    const dittosItem = settingsNavItems().find((item) => item.id === "groups")
-    const { container } = render(() => <>{dittosItem?.icon}</>)
+  it("uses the sculptural app mark for the Spaces destination", () => {
+    const spacesItem = settingsNavItems().find((item) => item.id === "groups")
+    const { container } = render(() => <>{spacesItem?.icon}</>)
 
     const smile = container.querySelector(
       "svg.v2-app-mark.v2-settings-ditto-smile"

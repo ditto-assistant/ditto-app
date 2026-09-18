@@ -5,10 +5,8 @@ import {
   isSearchCardSession,
   type Session,
 } from "@/api/sessions"
-import {
-  MAIN_AGENT_ID,
-  sessionAgentId,
-} from "@/components/threads/agentFolders"
+import { sessionAgentId } from "@/components/threads/agentFolders"
+import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
 import {
   buildV2ChatContacts,
@@ -74,8 +72,11 @@ export function buildV2SidebarHierarchy(
   sessions: readonly Session[],
   connections: readonly Connection[] = [],
   activityAt?: ThreadActivityLookup,
-  chatAgents: readonly ChatAgent[] = []
+  chatAgents: readonly ChatAgent[] = [],
+  kgID?: string
 ): V2SidebarHierarchy {
+  const mainIdentity = resolveMainAgentIdentity(kgID, chatAgents, sessions)
+  const mainAgentID = mainIdentity.agentId
   const now = Date.now()
   const byID = new Map<string, Session>()
   for (const session of sessions) {
@@ -137,6 +138,23 @@ export function buildV2SidebarHierarchy(
       connections: [],
     })
   }
+  // Connection inventory is account-wide, while agents and sessions belong to
+  // the selected Space. Only verified identities or live links may bring an
+  // account connection (and its resource owner) into that Space.
+  const scopedConnectionRefs = new Set(
+    [...agents.values()].flatMap((agent) =>
+      agent.connections
+        .filter((link) => link.kind === "connector" && liveLink(link, now))
+        .map((link) => link.refId || link.id)
+    )
+  )
+  const scopedConnections = kgID
+    ? connections.filter(
+        (connection) =>
+          agents.has(connection.agentId || "") ||
+          scopedConnectionRefs.has(connection.id)
+      )
+    : connections
   const rowsByAgent = new Map<string, Session[]>()
   for (const row of visible) {
     if (connectorIDs.has(row.id)) continue
@@ -157,12 +175,14 @@ export function buildV2SidebarHierarchy(
       chatAgents.some((agent) => agent.id === assigned && !active(agent.status))
     )
       continue
-    const agentID = explicit?.id || MAIN_AGENT_ID
+    const agentID = explicit?.id || mainAgentID
     rowsByAgent.set(agentID, [...(rowsByAgent.get(agentID) || []), row])
   }
   const makeAgent = (agentID: string, agent?: ChatAgent): V2ChatContact => {
-    const main = agentID === MAIN_AGENT_ID
-    const mainThreadId = main ? MAIN_AGENT_ID : agent?.mainThreadId || agentID
+    const main = agentID === mainAgentID
+    const mainThreadId = main
+      ? mainIdentity.mainThreadId
+      : agent?.mainThreadId || agentID
     const rows = rowsByAgent.get(agentID) || []
     const mainRow = byID.get(mainThreadId)
     const children = rows
@@ -181,7 +201,7 @@ export function buildV2SidebarHierarchy(
     return {
       id: main ? "ditto:main" : `agent:${agentID}`,
       kind: main ? "ditto" : "agent",
-      name: main ? "Main Ditto" : agent?.name || "Agent",
+      name: main ? mainIdentity.name : agent?.name || "Agent",
       subtitle: "",
       agentId: agentID,
       resourceAgentId: agentID,
@@ -198,9 +218,9 @@ export function buildV2SidebarHierarchy(
       threads: children,
     }
   }
-  const main = makeAgent(MAIN_AGENT_ID, agents.get(MAIN_AGENT_ID))
+  const main = makeAgent(mainAgentID, agents.get(mainAgentID))
   const agentGroups = [...agents.values()]
-    .filter((agent) => agent.id !== MAIN_AGENT_ID && agent.kind !== "connector")
+    .filter((agent) => agent.id !== mainAgentID && agent.kind !== "connector")
     .map((agent) => makeAgent(agent.id, agent))
     .sort(newest)
   const contactByAgent = new Map(
@@ -210,7 +230,7 @@ export function buildV2SidebarHierarchy(
   // consolidated external contact is deliberately not part of this projection.
   const connectionGroups = buildV2ChatContacts(
     visible,
-    connections,
+    scopedConnections,
     activityAt
   ).filter((contact) => contact.kind === "app" || contact.kind === "router")
   for (const contact of connectionGroups) {
@@ -299,7 +319,7 @@ export function buildV2SidebarHierarchy(
     }
     return group
   }
-  for (const connection of connections) {
+  for (const connection of scopedConnections) {
     if (!["active", "error"].includes(connection.status)) continue
     const provider = connection.provider.trim().toLowerCase()
     if (!provider) continue
@@ -316,7 +336,9 @@ export function buildV2SidebarHierarchy(
       const ref = link.refId || link.id
       let group: V2ChatContact | undefined
       if (link.kind === "connector") {
-        const backing = connections.find((connection) => connection.id === ref)
+        const backing = scopedConnections.find(
+          (connection) => connection.id === ref
+        )
         const provider = text(
           link.metadata?.provider ||
             backing?.provider ||
@@ -378,7 +400,7 @@ export function buildV2SidebarHierarchy(
   for (const group of connectionGroups) {
     if (group.kind === "app") {
       const providerAgentIDs = new Set(
-        connections
+        scopedConnections
           .filter(
             (connection) =>
               connection.provider.trim().toLowerCase() === group.provider

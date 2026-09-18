@@ -120,7 +120,10 @@ export default function V2ThreadRowMenu(props: {
 
   return (
     <>
-      <DropdownMenu>
+      {/* The rename dialog owns background isolation. A modal menu would
+          already hide #root when the dialog snapshots its previous state,
+          leaving the app hidden from assistive technology after closing. */}
+      <DropdownMenu modal={false}>
         <DropdownMenuTrigger
           as="button"
           type="button"

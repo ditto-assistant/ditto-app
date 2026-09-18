@@ -59,6 +59,7 @@ const message = (
   clientActionId: "",
   senderId: "U1",
   senderName: "Alice",
+  senderAvatarUrl: "",
   text: "hello",
   sentAt: "2026-08-29T12:00:00Z",
   editedAt: "",

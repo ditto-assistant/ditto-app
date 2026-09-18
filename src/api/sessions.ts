@@ -128,6 +128,8 @@ const SessionBaseSchema = z.object({
   // backend without chat_agents, in which case the thread is its own agent.
   agentId: z.string().optional(),
   threadKind: ThreadKindSchema.optional(),
+  // Canonical v3 metadata carries the resolved Space for alias validation.
+  kgID: z.string().optional(),
   createdAt: z.string().datetime({ offset: true }).or(z.string()),
   updatedAt: z.string().datetime({ offset: true }).or(z.string()),
   // Compact sidebar metadata. These fields are optional on legacy /sessions

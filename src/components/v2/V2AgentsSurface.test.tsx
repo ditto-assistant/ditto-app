@@ -126,6 +126,8 @@ const session = SessionSchema.parse({
   id: "research-main",
   type: "chat",
   title: "research agent",
+  agentId: "research",
+  threadKind: "main",
   status: "active",
   metadata: { thought_train_id: 17, allowed_tools: ["search_memory"] },
   createdAt: "2026-09-16T00:00:00Z",
@@ -213,6 +215,72 @@ describe("V2AgentsSurface", () => {
       screen.getByRole("button", { name: "Configure research agent" })
     ).toBeEnabled()
   })
+  it("uses the agent name while preserving its fully loaded configuration", async () => {
+    mocks.fetchSession.mockResolvedValue({ ...session, title: "Main chat" })
+    render(() => <V2AgentsSurface />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Configure research agent" })
+    )
+    await waitFor(() => expect(mocks.openModal).toHaveBeenCalledOnce())
+    expect(mocks.setEditingSession).toHaveBeenCalledWith(session)
+    expect(mocks.registerThreadMetadata).toHaveBeenCalledWith(
+      { ...session, title: "Main chat" },
+      [mocks.agents[0]]
+    )
+  })
+  it.each([
+    { threadKind: "normal" },
+    { agentId: "another-agent" },
+    { id: "another-main-thread" },
+  ])("rejects an unrelated configuration response: %o", async (overrides) => {
+    mocks.fetchSession.mockResolvedValue({ ...session, ...overrides })
+    render(() => <V2AgentsSurface />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Configure research agent" })
+    )
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledOnce())
+    expect(mocks.setEditingSession).not.toHaveBeenCalled()
+    expect(mocks.registerThreadMetadata).not.toHaveBeenCalled()
+    expect(mocks.openModal).not.toHaveBeenCalled()
+  })
+  it("accepts the Main alias only when it resolves to this Space's canonical main", async () => {
+    mocks.agents = [{ ...makeAgent("main", "main"), mainThreadId: "main" }]
+    const canonical = {
+      ...session,
+      id: "main:graph-a",
+      agentId: "main:graph-a",
+      kgID: "graph-a",
+    }
+    mocks.fetchSession.mockResolvedValue(canonical)
+    render(() => <V2AgentsSurface />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Configure main agent" })
+    )
+    await waitFor(() => expect(mocks.openModal).toHaveBeenCalledOnce())
+    expect(mocks.setEditingSession).toHaveBeenCalledWith({
+      ...canonical,
+      title: "main agent",
+    })
+  })
+  it.each(["main", "main:graph-a"])(
+    "rejects a wrong-Space response for %s",
+    async (id) => {
+      mocks.agents = [{ ...makeAgent(id, "main"), mainThreadId: id }]
+      mocks.fetchSession.mockResolvedValue({
+        ...session,
+        id: "main:graph-a",
+        agentId: "main:graph-a",
+        kgID: "graph-b",
+      })
+      render(() => <V2AgentsSurface />)
+      await fireEvent.click(
+        screen.getByRole("button", { name: `Configure ${id} agent` })
+      )
+      await waitFor(() => expect(mocks.toastError).toHaveBeenCalledOnce())
+      expect(mocks.setEditingSession).not.toHaveBeenCalled()
+      expect(mocks.openModal).not.toHaveBeenCalled()
+    }
+  )
   it("discards editor results after the active memory changes", async () => {
     let resolve: (value: typeof session) => void = () => {}
     mocks.fetchSession.mockImplementation(

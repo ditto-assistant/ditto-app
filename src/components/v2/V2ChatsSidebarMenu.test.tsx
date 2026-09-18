@@ -84,8 +84,8 @@ describe("V2ChatsSidebarMenu", () => {
     await openMenu()
 
     expect(
-      await screen.findByRole("menuitem", { name: /Organize sidebar/ })
-    ).toHaveTextContent("Recents with sources")
+      await screen.findByRole("menuitem", { name: /Show/ })
+    ).toHaveTextContent("Recents")
     expect(
       screen.getByRole("menuitem", { name: /Sort chats by/ })
     ).toHaveTextContent("Priority")
@@ -93,14 +93,12 @@ describe("V2ChatsSidebarMenu", () => {
 
   it("announces the selected organize option as a radio", async () => {
     render(() => <V2ChatsSidebarMenu />)
-    await openSubmenu("Organize sidebar")
+    await openSubmenu("Show")
 
     const byAgent = await screen.findByRole("menuitemradio", {
-      name: "By agent",
+      name: "Dittos",
     })
-    const flat = screen.getByRole("menuitemradio", {
-      name: "Recents with sources",
-    })
+    const flat = screen.getByRole("menuitemradio", { name: "Recents" })
     expect(byAgent).toHaveAttribute("aria-checked", "true")
     expect(flat).toHaveAttribute("aria-checked", "false")
 

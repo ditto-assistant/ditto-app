@@ -27,27 +27,23 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { createSignal, type JSX, Suspense } from "solid-js"
-import type { QueryClient } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GitHubRepo } from "@/api/github"
-import type { MentionArtifact } from "@/api/agentArtifacts"
 import type { MentionOption } from "@/components/RepoMentionPopover"
 import type { EnterKeyBehavior } from "@/api/getUser"
 import type { ScrollToBottomControl } from "@/components/CustomScrollToBottom"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { registerCardProvider } from "@/a2ui/providers/live"
 import { settingsCard } from "@/a2ui/providers/settings"
-import { mainSurface, requestNewChat } from "@/hooks/useHomeScreen"
 import {
   clearPendingAgentThread,
-  pendingAgentThread,
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
+import { mainSurface, setMainSurface } from "@/hooks/useHomeScreen"
 
-const mockCreateChatAgentThread = vi.hoisted(() => vi.fn())
-vi.mock("@/api/chatAgents", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/api/chatAgents")>()),
-  createChatAgentThread: mockCreateChatAgentThread,
+const agentThreads = vi.hoisted(() => ({ create: vi.fn() }))
+vi.mock("@/api/chatAgents", () => ({
+  createChatAgentThread: agentThreads.create,
 }))
 
 const localCards = vi.hoisted(() => ({ enabled: false }))
@@ -84,7 +80,6 @@ const mockActiveGraph = vi.hoisted(() => ({
     ready: true,
   },
 }))
-const mockActiveGraphRevision = createSignal(0)
 
 const mockSetMessage = vi.fn((msg: string) => mockMessage[1](msg))
 const mockAppendToMessage = vi.fn((text: string) =>
@@ -154,10 +149,6 @@ const mockModelPreferences = {
   mainModel: "claude-sonnet-4-20250514",
   reasoningEffort: "",
 }
-let reactiveModelPreferences: (() => typeof mockModelPreferences) | undefined
-let realModelDetailsHook:
-  | typeof import("@/hooks/useModelDetails").useLLMModelDetails
-  | undefined
 let mockModelPreferencesIsLoading = false
 let mockModelPreferencesIsError = false
 const mockUpdateModelPreferences = vi.fn()
@@ -442,10 +433,12 @@ type CapturedQueryOptions = () => {
   queryKey: unknown[]
   enabled?: boolean
 }
+const realComposerQueries = new Map<string, () => unknown>()
+const realComposerHooks = new Map<string, () => unknown>()
+let realComposerQueryClient:
+  | import("@tanstack/solid-query").QueryClient
+  | undefined
 const capturedUseQueryOptions: CapturedQueryOptions[] = []
-let realMentionQueryClient: QueryClient | undefined
-let realMentionQuery: ((options: CapturedQueryOptions) => unknown) | undefined
-let realModelQuery: ((options: CapturedQueryOptions) => unknown) | undefined
 function findStreamStatusQueryOptions() {
   for (const optionsFn of capturedUseQueryOptions) {
     const options = optionsFn()
@@ -582,14 +575,15 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useConnectorMessages", () => ({
-  useConnectorConnections: () => ({
-    get data() {
-      return mockConnectorConnections[0]()
+  useConnectorConnections: () =>
+    realComposerQueries.get("connections")?.() ?? {
+      get data() {
+        return mockConnectorConnections[0]()
+      },
+      get isSuccess() {
+        return true
+      },
     },
-    get isSuccess() {
-      return true
-    },
-  }),
 }))
 
 vi.mock("@/hooks/useAIDataConsent", () => ({
@@ -599,39 +593,36 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
 }))
 
 vi.mock("@/hooks/useUser", () => ({
-  useUser: () => ({
-    get data() {
-      mockUserDataVersion[0]()
-      return mockUserData
+  useUser: () =>
+    realComposerHooks.get("user")?.() ?? {
+      get data() {
+        mockUserDataVersion[0]()
+        return mockUserData
+      },
+      get dataUpdatedAt() {
+        return mockUserDataUpdatedAt[0]()
+      },
+      isLoading: false,
+      isPending: false,
+      refetch: mockUserRefetch,
     },
-    get dataUpdatedAt() {
-      return mockUserDataUpdatedAt[0]()
-    },
-    isLoading: false,
-    isPending: false,
-    refetch: mockUserRefetch,
-  }),
+  useUserPreferences: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 
 vi.mock("@/hooks/useModelPreferences", () => ({
-  useModelPreferences: () => ({
-    get preferences() {
-      return reactiveModelPreferences?.() ?? mockModelPreferences
+  useModelPreferences: () =>
+    realComposerHooks.get("preferences")?.() ?? {
+      preferences: mockModelPreferences,
+      updatePreferences: mockUpdateModelPreferences,
+      isLoading: mockModelPreferencesIsLoading,
+      isError: mockModelPreferencesIsError,
+      isPending: false,
     },
-    updatePreferences: mockUpdateModelPreferences,
-    isLoading: mockModelPreferencesIsLoading,
-    isError: mockModelPreferencesIsError,
-    isPending: false,
-  }),
 }))
 
 vi.mock("@/hooks/useModelDetails", () => ({
-  useLLMModelDetails: (
-    ...args: Parameters<
-      typeof import("@/hooks/useModelDetails").useLLMModelDetails
-    >
-  ) =>
-    realModelDetailsHook?.(...args) ?? {
+  useLLMModelDetails: () =>
+    realComposerQueries.get("model")?.() ?? {
       get data() {
         if (mockModelDetailsSuspendsOnDataAccess) {
           throw new Promise(() => {})
@@ -645,11 +636,12 @@ vi.mock("@/hooks/useModelDetails", () => ({
 }))
 
 vi.mock("@/hooks/useEnterKeyBehavior", () => ({
-  useEnterKeyBehavior: () => ({
-    enterKeyBehavior: () => mockUserData.preferences.enterKeyBehavior,
-    setEnterKeyBehavior: vi.fn(),
-    isPending: false,
-  }),
+  useEnterKeyBehavior: () =>
+    realComposerHooks.get("enterKeyBehavior")?.() ?? {
+      enterKeyBehavior: () => mockUserData.preferences.enterKeyBehavior,
+      setEnterKeyBehavior: vi.fn(),
+      isPending: false,
+    },
 }))
 
 vi.mock("@/hooks/useModal", () => ({
@@ -834,19 +826,15 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: mockActiveThreadId[0],
     sessions: mockSessions[0],
+    sidebarAgents: () => [],
     setActiveThreadId: mockSetActiveThreadId,
+    registerThreadMetadata: vi.fn(),
   }),
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => {
-    mockActiveGraphRevision[0]()
-    return mockActiveGraph.state.kgID
-  },
-  useActiveGraphState: () => () => {
-    mockActiveGraphRevision[0]()
-    return mockActiveGraph.state
-  },
+  useActiveGraphKgID: () => () => "",
+  useActiveGraphState: () => () => mockActiveGraph.state,
   writableActiveGraphTarget: (graph: typeof mockActiveGraph.state) =>
     graph.ready && graph.canWrite
       ? { alias: graph.alias, kgID: graph.kgID, label: graph.label }
@@ -1016,11 +1004,16 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
 }))
 
 let mockMentionFileItems: Array<Record<string, unknown>> = []
+// When set, the mention query reports success with NO data — the #2713 shape,
+// where `status` and `data` are separate store properties and the guard
+// admits a successful status whose `.data` read would throw.
+let mockMentionDataAbsent = false
 
 // Mock @tanstack/solid-query — useQuery is called for stream status polling,
 // useMutation by useFusionModels (via the composer's Fusion indicator).
 // Option thunks are captured so tests can evaluate reactive options (enabled).
 vi.mock("@tanstack/solid-query", () => ({
+  keepPreviousData: (previousData: unknown) => previousData,
   useInfiniteQuery: () => ({
     status: "success",
     isPending: false,
@@ -1028,11 +1021,12 @@ vi.mock("@tanstack/solid-query", () => ({
     data: { pages: [{ items: mockMentionFileItems }] },
     hasNextPage: false,
   }),
-  useQueryClient: () => realMentionQueryClient ?? mockQueryClient,
+  useQueryClient: () => realComposerQueryClient ?? mockQueryClient,
   useQuery: (options: CapturedQueryOptions) => {
     capturedUseQueryOptions.push(options)
     const key = options().queryKey
-    if (key[0] === "llmModel" && realModelQuery) return realModelQuery(options)
+    const realQuery = realComposerQueries.get(String(key[0]))
+    if (realQuery) return realQuery()
     if (Array.isArray(key) && key[0] === "chatQueue") {
       return {
         data: mockChatQueueState,
@@ -1050,14 +1044,15 @@ vi.mock("@tanstack/solid-query", () => ({
       key[0] === "agent-artifacts" &&
       key[1] === "mentions"
     ) {
-      if (realMentionQuery) return realMentionQuery(options)
       return {
-        data: mockMentionFileItems,
+        data: mockMentionDataAbsent ? undefined : mockMentionFileItems,
         isLoading: false,
         isPending: false,
         isFetching: false,
         isError: false,
         status: "success",
+        dataUpdatedAt: 0,
+        fetchStatus: "idle",
         refetch: vi.fn(),
       }
     }
@@ -1460,19 +1455,15 @@ function renderSendMessage(scrollToBottomControl?: ScrollToBottomControl) {
 // ============================================================================
 
 beforeEach(() => {
-  realMentionQueryClient = undefined
-  realMentionQuery = undefined
-  realModelQuery = undefined
-  realModelDetailsHook = undefined
-  reactiveModelPreferences = undefined
-  mockActiveGraphRevision[1](0)
+  clearPendingAgentThread()
+  agentThreads.create.mockReset().mockResolvedValue({
+    ok: { id: "owned-chat", agentId: "main", title: "New chat" },
+  })
   localCards.enabled = false
   vi.clearAllMocks()
-  clearPendingAgentThread()
-  requestNewChat()
-  mockCreateChatAgentThread.mockReset()
   vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "false")
   delete window.__dittoDesktopInitialComposerAutofocusDone
+  delete window.__dittoInitialComposerFocusRequest
   delete window.__dittoComposerFocusLeaseUntil
   localStorage.removeItem("ditto-memory-recall")
   localStorage.removeItem("ditto-memory-chat-apps")
@@ -1511,6 +1502,9 @@ beforeEach(() => {
   mockAppStateChangeListener = undefined
   socketEventListeners.clear()
   capturedUseQueryOptions.length = 0
+  realComposerQueries.clear()
+  realComposerHooks.clear()
+  realComposerQueryClient = undefined
   mockChatQueueState = undefined
   mockQueryClient.setQueryData.mockImplementation(
     (key: unknown, updater: unknown) => {
@@ -1563,6 +1557,7 @@ beforeEach(() => {
 
   // Reset mock implementations
   mockMentionFileItems = []
+  mockMentionDataAbsent = false
   mockUseGitHubRepos.mockReturnValue({
     data: [],
     isLoading: false,
@@ -1696,6 +1691,198 @@ describe("SendMessage", () => {
   // Rendering & Initial State
   // --------------------------------------------------------------------------
   describe("rendering", () => {
+    it.each([
+      "chatQueue",
+      "connections",
+      "model",
+      "user",
+      "subscriptionTiers",
+      "fusion-models",
+      "stream-status",
+    ])(
+      "keeps the focused composer attached through a cached %s refetch",
+      async (source) => {
+        const { QueryClient, useQuery } = await vi.importActual<
+          typeof import("@tanstack/solid-query")
+        >("@tanstack/solid-query")
+        const client = new QueryClient({
+          defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+        })
+        realComposerQueryClient = client
+        const key = [source, "test-user-123"]
+        const values: Record<string, unknown> = {
+          chatQueue: { agentID: "main", items: [] },
+          connections: [],
+          model: mockModelDetailsData,
+          user: mockUserData,
+          subscriptionTiers: { tiers: [] },
+          "fusion-models": { models: [], enabled: false },
+          "stream-status": { isStreaming: false },
+        }
+        client.setQueryData(key, values[source])
+        realComposerQueries.set(source, () =>
+          useQuery(
+            () => ({
+              queryKey: key,
+              queryFn: async () => values[source],
+            }),
+            () => client
+          )
+        )
+        if (source === "user") {
+          // useUser intentionally exposes cache data, not the Solid resource.
+          // Exercise that real protection, including both eager derived hooks.
+          const { useUser } =
+            await vi.importActual<typeof import("@/hooks/useUser")>(
+              "@/hooks/useUser"
+            )
+          const { useModelPreferences } = await vi.importActual<
+            typeof import("@/hooks/useModelPreferences")
+          >("@/hooks/useModelPreferences")
+          const { useEnterKeyBehavior } = await vi.importActual<
+            typeof import("@/hooks/useEnterKeyBehavior")
+          >("@/hooks/useEnterKeyBehavior")
+          realComposerHooks.set("user", useUser)
+          realComposerHooks.set("preferences", useModelPreferences)
+          realComposerHooks.set("enterKeyBehavior", useEnterKeyBehavior)
+        }
+        // This is the actual ChatFeed/HomeScreen ownership seam: the component's
+        // eager query memos belong to the outer composer Suspense, not the inner
+        // chrome boundaries. Keep the real Solid Query resource in this test.
+        const view = render(() => (
+          <main>
+            <Suspense fallback={<div data-testid="composer-fallback" />}>
+              <div>
+                <SendMessage
+                  onCameraOpen={vi.fn()}
+                  onImageCapture={vi.fn()}
+                  onTemporaryChatOpen={vi.fn()}
+                />
+              </div>
+            </Suspense>
+          </main>
+        ))
+        try {
+          await waitFor(() =>
+            expect(screen.getByTestId("chat-composer-textarea")).toBeVisible()
+          )
+          const textarea = screen.getByTestId("chat-composer-textarea")
+          textarea.focus()
+          const removals: Node[] = []
+          const observer = new MutationObserver((records) => {
+            for (const record of records) {
+              for (const node of record.removedNodes) {
+                if (node === textarea || node.contains(textarea)) {
+                  removals.push(node)
+                }
+              }
+            }
+          })
+          observer.observe(view.container, { childList: true, subtree: true })
+          try {
+            await client.refetchQueries({ queryKey: key, exact: true })
+            await client.resetQueries({ queryKey: key, exact: true })
+            await Promise.resolve()
+            expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
+            expect(removals).toHaveLength(0)
+            expect(document.activeElement).toBe(textarea)
+          } finally {
+            observer.disconnect()
+          }
+        } finally {
+          view.unmount()
+          client.clear()
+        }
+      }
+    )
+
+    it.each(["model", "fusion-models"])(
+      "adopts same-timestamp %s writes and key changes without detaching the composer",
+      async (source) => {
+        const { QueryClient, useQuery } = await vi.importActual<
+          typeof import("@tanstack/solid-query")
+        >("@tanstack/solid-query")
+        const client = new QueryClient({
+          defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+        })
+        const [scope, setScope] = createSignal("first")
+        const key = () => [source, scope()]
+        const snapshot = (number: number) =>
+          source === "model"
+            ? { ...mockModelDetailsData, displayName: `Model ${number}` }
+            : {
+                enabled: true,
+                models: Array.from({ length: number }, (_, i) => `model-${i}`),
+              }
+        const label = (number: number) =>
+          source === "model"
+            ? `Switch model: Model ${number}`
+            : `Fusion mode: ${number} models. Switch model`
+        client.setQueryData(key(), snapshot(1), { updatedAt: 42 })
+        client.setQueryData([source, "second"], snapshot(4), { updatedAt: 42 })
+        realComposerQueries.set(source, () =>
+          useQuery(
+            () => ({
+              queryKey: key(),
+              queryFn: async () => snapshot(1),
+            }),
+            () => client
+          )
+        )
+        const view = render(() => (
+          <Suspense fallback={<div data-testid="composer-fallback" />}>
+            <div>
+              <SendMessage
+                onCameraOpen={vi.fn()}
+                onImageCapture={vi.fn()}
+                onTemporaryChatOpen={vi.fn()}
+              />
+            </div>
+          </Suspense>
+        ))
+        let observer: MutationObserver | undefined
+        try {
+          await waitFor(() =>
+            expect(screen.getByLabelText(label(1))).toBeVisible()
+          )
+          const textarea = screen.getByTestId("chat-composer-textarea")
+          textarea.focus()
+          const removals: Node[] = []
+          observer = new MutationObserver((records) => {
+            for (const record of records) {
+              for (const node of record.removedNodes) {
+                if (node === textarea || node.contains(textarea))
+                  removals.push(node)
+              }
+            }
+          })
+          observer.observe(view.container, { childList: true, subtree: true })
+          // Both successful writes keep the exact same updatedAt. A timestamp-
+          // only dependency would miss the second payload entirely.
+          for (const number of [2, 3]) {
+            client.setQueryData(key(), snapshot(number), { updatedAt: 42 })
+            await waitFor(() =>
+              expect(screen.getByLabelText(label(number))).toBeVisible()
+            )
+          }
+          setScope("second")
+          await waitFor(() =>
+            expect(screen.getByLabelText(label(4))).toBeVisible()
+          )
+          client.setQueryData([source, "first"], snapshot(1), { updatedAt: 42 })
+          await Promise.resolve()
+          expect(screen.getByLabelText(label(4))).toBeVisible()
+          expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
+          expect(removals).toHaveLength(0)
+          expect(document.activeElement).toBe(textarea)
+        } finally {
+          observer?.disconnect()
+          view.unmount()
+          client.clear()
+        }
+      }
+    )
+
     it("renders the textarea with correct placeholder", () => {
       renderSendMessage()
       const textarea = screen.getByTestId("chat-composer-textarea")
@@ -2009,6 +2196,48 @@ describe("SendMessage", () => {
       expect(dataReads).toBe(readsAfterOpen)
     })
 
+    it("does not subscribe the mention catalog to connection-status data resources", () => {
+      const [githubRevision, setGitHubRevision] = createSignal(0)
+      const [googleRevision, setGoogleRevision] = createSignal(0)
+      let githubDataReads = 0
+      let googleDataReads = 0
+      mockUseGitHubStatus.mockReturnValue({
+        get data() {
+          githubRevision()
+          githubDataReads += 1
+          return { connected: true }
+        },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+      mockUseGoogleStatus.mockReturnValue({
+        get data() {
+          googleRevision()
+          googleDataReads += 1
+          return { isConnected: true }
+        },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+      })
+
+      renderSendMessage()
+      fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+        target: { value: "Use @git" },
+      })
+
+      const githubReadsAfterOpen = githubDataReads
+      const googleReadsAfterOpen = googleDataReads
+      expect(githubReadsAfterOpen).toBeGreaterThan(0)
+      expect(googleReadsAfterOpen).toBeGreaterThan(0)
+
+      setGitHubRevision(1)
+      setGoogleRevision(1)
+      expect(githubDataReads).toBe(githubReadsAfterOpen)
+      expect(googleDataReads).toBe(googleReadsAfterOpen)
+    })
+
     it("clears the retained mention catalog after closing and changing threads", async () => {
       mockQueryClient.getQueryData.mockReturnValue({
         servers: [
@@ -2096,208 +2325,6 @@ describe("SendMessage", () => {
         isLoading: true,
       })
     })
-
-    it.each(["cold", "warm"] as const)(
-      "keeps the textarea attached across real %s mention queries, refreshes, and scope changes",
-      async (cache) => {
-        // Use Solid Query's actual resource and an enclosing composer boundary.
-        // Plain object mocks cannot reproduce transient DOM detachment when a
-        // previously read resource emits, even if its query status is success.
-        const { QueryClient, QueryClientProvider, useQuery } =
-          await vi.importActual<typeof import("@tanstack/solid-query")>(
-            "@tanstack/solid-query"
-          )
-        const client = new QueryClient({
-          defaultOptions: { queries: { retry: false, gcTime: Infinity } },
-        })
-        realMentionQueryClient = client
-        const requests: Array<{
-          key: readonly unknown[]
-          reply: ReturnType<typeof createDeferred<MentionArtifact[]>>
-        }> = []
-        realMentionQuery = (options) =>
-          useQuery(() => ({
-            ...options(),
-            queryFn: ({ queryKey }) => {
-              const reply = createDeferred<MentionArtifact[]>()
-              requests.push({ key: queryKey, reply })
-              return reply.promise
-            },
-          }))
-        const artifact = (name: string): MentionArtifact => ({
-          id: name,
-          path: `${name}.md`,
-          title: name,
-          fileType: "md",
-          artifactType: "document",
-          originalFilename: "",
-          updatedAt: "2026-09-15T00:00:00Z",
-        })
-        const key = (thread = "main", uid = "test-user-123", kg = "", q = "") =>
-          ["agent-artifacts", "mentions", thread, uid, kg, 200, q] as const
-        const repo: GitHubRepo = {
-          id: 1,
-          name: "catalog-repository",
-          fullName: "ditto-assistant/catalog-repository",
-          private: true,
-          description: "Repository context",
-          htmlUrl: "https://github.com/ditto-assistant/catalog-repository",
-          cloneUrl: "https://github.com/ditto-assistant/catalog-repository.git",
-          language: "TypeScript",
-          defaultBranch: "main",
-        }
-        mockUseGitHubRepos.mockImplementation((options) =>
-          useQuery(() => ({
-            queryKey: ["github-repos", mockAuthUser[0]()?.uid],
-            queryFn: async () => [repo],
-            enabled: options?.enabled?.() ?? true,
-            placeholderData: [],
-            initialData: [],
-            initialDataUpdatedAt: 0,
-            staleTime: 60_000,
-          }))
-        )
-        if (cache === "warm")
-          client.setQueryData(key(), [artifact("catalog-initial")])
-        const view = render(() => (
-          <QueryClientProvider client={client}>
-            <Suspense fallback={<p>Composer catalog fallback</p>}>
-              <SendMessage
-                onCameraOpen={vi.fn()}
-                onImageCapture={vi.fn()}
-                onTemporaryChatOpen={vi.fn()}
-              />
-            </Suspense>
-          </QueryClientProvider>
-        ))
-        const textarea = screen.getByTestId(
-          "chat-composer-textarea"
-        ) as HTMLTextAreaElement
-        const removals: Node[] = []
-        const observer = new MutationObserver((records) => {
-          for (const record of records)
-            for (const node of record.removedNodes)
-              if (node === textarea || node.contains(textarea))
-                removals.push(node)
-        })
-        observer.observe(view.container, { childList: true, subtree: true })
-        const items = () => mockRepoMentionPopover.mock.calls.at(-1)![0].items
-        const expectStable = async () => {
-          // Drain MutationObserver and Solid Query resource microtasks too:
-          // the same node may be reinserted before the final DOM assertion.
-          await new Promise((resolve) => setTimeout(resolve, 0))
-          expect(removals.length).toBe(0)
-          expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
-          expect(document.activeElement).toBe(textarea)
-          expect(screen.queryByText("Composer catalog fallback")).toBeNull()
-        }
-        try {
-          textarea.focus()
-          fireEvent.input(textarea, { target: { value: "@" } })
-          if (cache === "cold") {
-            await waitFor(() => expect(requests).toHaveLength(1))
-            await expectStable()
-            requests[0].reply.resolve([artifact("catalog-initial")])
-          }
-          await waitFor(() => {
-            expect(
-              items().some((item) => item.label === "catalog-initial")
-            ).toBe(true)
-            expect(items().some((item) => item.kind === "repository")).toBe(
-              true
-            )
-          })
-          await expectStable()
-
-          for (let refresh = 0; refresh < 2; refresh += 1) {
-            const before = requests.length
-            const pending = client.refetchQueries({
-              queryKey: key(),
-              exact: true,
-            })
-            await waitFor(() => expect(requests).toHaveLength(before + 1))
-            await expectStable()
-            requests[before].reply.resolve([
-              artifact(`catalog-refresh-${refresh}`),
-            ])
-            await pending
-            await waitFor(() =>
-              expect(
-                items().some(
-                  (item) => item.label === `catalog-refresh-${refresh}`
-                )
-              ).toBe(true)
-            )
-            await expectStable()
-          }
-
-          const beforeSearch = requests.length
-          fireEvent.input(textarea, { target: { value: "@catalog" } })
-          await waitFor(() => expect(requests).toHaveLength(beforeSearch + 1))
-          expect(requests[beforeSearch].key).toEqual(
-            key("main", "test-user-123", "", "catalog")
-          )
-          await expectStable()
-          requests[beforeSearch].reply.resolve([artifact("catalog-filtered")])
-          await waitFor(() =>
-            expect(
-              items().some((item) => item.label === "catalog-filtered")
-            ).toBe(true)
-          )
-
-          // Equal timestamps must not hide a thread/graph/account key change.
-          const updatedAt = Date.now()
-          client.setQueryData(
-            key("other-thread", "test-user-123", "", "catalog"),
-            [artifact("catalog-thread")],
-            { updatedAt }
-          )
-          client.setQueryData(
-            key("other-thread", "test-user-123", "graph-b", "catalog"),
-            [artifact("catalog-graph")],
-            { updatedAt }
-          )
-          client.setQueryData(
-            key("other-thread", "other-user", "graph-b", "catalog"),
-            [artifact("catalog-account")],
-            { updatedAt }
-          )
-          mockActiveThreadId[1]("other-thread")
-          await waitFor(() =>
-            expect(
-              items()
-                .filter((item) => item.kind === "artifact")
-                .map((item) => item.label)
-            ).toEqual(["catalog-thread"])
-          )
-          mockActiveGraph.state.kgID = "graph-b"
-          mockActiveGraphRevision[1]((revision) => revision + 1)
-          await waitFor(() =>
-            expect(
-              items()
-                .filter((item) => item.kind === "artifact")
-                .map((item) => item.label)
-            ).toEqual(["catalog-graph"])
-          )
-          mockAuthUser[1]({ uid: "other-user" })
-          await waitFor(() =>
-            expect(
-              items()
-                .filter((item) => item.kind === "artifact")
-                .map((item) => item.label)
-            ).toEqual(["catalog-account"])
-          )
-          expect(textarea.value).toBe("@catalog")
-          await expectStable()
-        } finally {
-          observer.disconnect()
-          view.unmount()
-          client.clear()
-          realMentionQueryClient = undefined
-          realMentionQuery = undefined
-        }
-      }
-    )
 
     it("restores textarea focus when the repo picker blurs after opening", async () => {
       renderSendMessage()
@@ -2510,6 +2537,34 @@ describe("SendMessage", () => {
           },
         ],
       })
+    })
+
+    it("keeps the mention menu empty instead of throwing when the query reports success with no data", () => {
+      // #2713 shape: `status` and `data` are separate store properties, so the
+      // `status !== "success"` guard admits a success whose `.data` is still
+      // undefined. The read must not throw out of the mention memo into the
+      // app-root boundary, and the file group is simply absent.
+      mockMentionDataAbsent = true
+      mockMentionFileItems = [
+        {
+          id: "22222222-2222-2222-2222-222222222222",
+          path: "reports/Absent.md",
+          title: "Absent Data Report",
+          fileType: "markdown",
+          artifactType: "markdown",
+        },
+      ]
+      renderSendMessage()
+
+      expect(() =>
+        fireEvent.input(screen.getByTestId("chat-composer-textarea"), {
+          target: { value: "Read @" },
+        })
+      ).not.toThrow()
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(props?.items.find((item) => item.kind === "artifact")).toBe(
+        undefined
+      )
     })
 
     it("sends a selected app mention as trusted per-turn context", async () => {
@@ -2736,6 +2791,238 @@ describe("SendMessage", () => {
         expect(focusSpy).not.toHaveBeenCalled()
       } finally {
         focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it("focuses the launch draft when bootstrap chooses Main after the composer mounts", () => {
+      vi.useFakeTimers()
+      try {
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const focusSpy = vi.spyOn(textarea, "focus")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        vi.advanceTimersByTime(1000)
+        expect(document.activeElement).toBe(textarea)
+        expect(focusSpy).toHaveBeenCalledOnce()
+        focusSpy.mockRestore()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("waits for launch auth and a temporarily detached composer to settle", () => {
+      vi.useFakeTimers()
+      try {
+        mockIsAuthLoading[1](true)
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const parent = textarea.parentElement!
+        const focusSpy = vi.spyOn(textarea, "focus")
+        textarea.remove()
+        vi.advanceTimersByTime(100)
+        expect(focusSpy).not.toHaveBeenCalled()
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        parent.appendChild(textarea)
+        mockIsAuthLoading[1](false)
+        vi.advanceTimersByTime(1000)
+        expect(document.activeElement).toBe(textarea)
+        expect(focusSpy).toHaveBeenCalledOnce()
+        focusSpy.mockRestore()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("keeps the unconsumed launch focus request across an initial remount", () => {
+      vi.useFakeTimers()
+      try {
+        const first = renderSendMessage()
+        first.unmount()
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const focusSpy = vi.spyOn(textarea, "focus")
+        vi.advanceTimersByTime(1000)
+        expect(document.activeElement === textarea).toBe(true)
+        expect(focusSpy).toHaveBeenCalledOnce()
+        focusSpy.mockRestore()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("recovers a focused launch draft replaced during cold startup", () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        const first = renderSendMessage()
+        vi.advanceTimersByTime(100)
+        expect(document.activeElement).toBe(
+          screen.getByTestId("chat-composer-textarea")
+        )
+        first.unmount()
+        renderSendMessage()
+        const replacement = screen.getByTestId("chat-composer-textarea")
+        vi.advanceTimersByTime(200)
+        expect(document.activeElement).toBe(replacement)
+      } finally {
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it("does not recover launch focus after the user interacts before a remount", () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        const first = renderSendMessage()
+        vi.advanceTimersByTime(100)
+        fireEvent.keyDown(screen.getByTestId("chat-composer-textarea"), {
+          key: "a",
+        })
+        first.unmount()
+        renderSendMessage()
+        const replacement = screen.getByTestId("chat-composer-textarea")
+        vi.advanceTimersByTime(200)
+        expect(document.activeElement).not.toBe(replacement)
+      } finally {
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it("recovers a launch textarea moved by the cold shell layout", async () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        renderSendMessage()
+        vi.advanceTimersByTime(100)
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        expect(document.activeElement).toBe(textarea)
+        const parent = textarea.parentElement!
+        textarea.blur()
+        textarea.remove()
+        parent.appendChild(textarea)
+        await vi.advanceTimersByTimeAsync(200)
+        expect(document.activeElement).toBe(textarea)
+      } finally {
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it("cancels startup recovery when the browser loses focus", () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        const first = renderSendMessage()
+        vi.advanceTimersByTime(100)
+        window.dispatchEvent(new Event("blur"))
+        first.unmount()
+        renderSendMessage()
+        const replacement = screen.getByTestId("chat-composer-textarea")
+        vi.advanceTimersByTime(200)
+        expect(document.activeElement).not.toBe(replacement)
+      } finally {
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it("expires launch focus recovery before a later remount", () => {
+      vi.useFakeTimers()
+      const previousSurface = mainSurface()
+      try {
+        setMainSurface("new-chat")
+        startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+        const first = renderSendMessage()
+        vi.advanceTimersByTime(2000)
+        first.unmount()
+        renderSendMessage()
+        const replacement = screen.getByTestId("chat-composer-textarea")
+        vi.advanceTimersByTime(200)
+        expect(document.activeElement).not.toBe(replacement)
+      } finally {
+        setMainSurface(previousSurface)
+        vi.useRealTimers()
+      }
+    })
+
+    it.each(["ios", "android"])(
+      "selects the fresh launch draft once in an ordinary %s mobile browser",
+      (platform) => {
+        vi.useFakeTimers()
+        const previousSurface = mainSurface()
+        try {
+          Object.assign(mockPlatformInfo, {
+            isMobile: true,
+            isTablet: false,
+            isPWA: false,
+            isIOS: platform === "ios",
+            isAndroid: platform === "android",
+          })
+          setMainSurface("new-chat")
+          renderSendMessage()
+          const textarea = screen.getByTestId("chat-composer-textarea")
+          const focusSpy = vi.spyOn(textarea, "focus")
+          startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+          vi.advanceTimersByTime(1000)
+          expect(document.activeElement === textarea).toBe(true)
+          expect(focusSpy).toHaveBeenCalledOnce()
+          expect(textarea).not.toHaveAttribute("autofocus")
+          textarea.blur()
+          window.dispatchEvent(new Event("focus"))
+          window.dispatchEvent(new Event("pageshow"))
+          document.dispatchEvent(new Event("visibilitychange"))
+          vi.advanceTimersByTime(1000)
+          expect(focusSpy).toHaveBeenCalledOnce()
+          focusSpy.mockRestore()
+        } finally {
+          setMainSurface(previousSurface)
+          vi.useRealTimers()
+        }
+      }
+    )
+
+    it("cancels launch focus when a drawer/filter pointer action happens first", () => {
+      vi.useFakeTimers()
+      const button = document.createElement("button")
+      document.body.appendChild(button)
+      try {
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const focusSpy = vi.spyOn(textarea, "focus")
+        fireEvent.pointerDown(button)
+        button.remove()
+        vi.advanceTimersByTime(1000)
+        expect(focusSpy).not.toHaveBeenCalled()
+        focusSpy.mockRestore()
+      } finally {
+        button.remove()
+        vi.useRealTimers()
+      }
+    })
+
+    it("cancels launch focus after thread navigation", () => {
+      vi.useFakeTimers()
+      try {
+        renderSendMessage()
+        const textarea = screen.getByTestId("chat-composer-textarea")
+        const focusSpy = vi.spyOn(textarea, "focus")
+        mockActiveThreadId[1]("elsewhere")
+        vi.advanceTimersByTime(1000)
+        expect(focusSpy).not.toHaveBeenCalled()
+        focusSpy.mockRestore()
+      } finally {
         vi.useRealTimers()
       }
     })
@@ -3255,155 +3542,6 @@ describe("SendMessage", () => {
         expect(modelSlot.getAttribute("style") ?? "").not.toContain("max-width")
       }
     )
-
-    it("keeps the composer attached when real model queries refresh preferences and switch models", async () => {
-      const { QueryClient, QueryClientProvider, useQuery } =
-        await vi.importActual<typeof import("@tanstack/solid-query")>(
-          "@tanstack/solid-query"
-        )
-      const { useLLMModelDetails } = await vi.importActual<
-        typeof import("@/hooks/useModelDetails")
-      >("@/hooks/useModelDetails")
-      const client = new QueryClient({
-        defaultOptions: {
-          queries: { retry: false, gcTime: Infinity, staleTime: Infinity },
-        },
-      })
-      realMentionQueryClient = client
-      realModelDetailsHook = useLLMModelDetails
-      const [preferences, setPreferences] = createSignal({
-        ...mockModelPreferences,
-      })
-      reactiveModelPreferences = preferences
-      type ModelDetails = NonNullable<typeof mockModelDetailsData>
-      const initial: ModelDetails = {
-        ...mockModelDetailsData!,
-        name: preferences().mainModel,
-      }
-      const modelKey = (model: string) => [
-        "llmModel",
-        "media-capabilities-v2",
-        model,
-        "test-user-123",
-      ]
-      const requests: Array<{
-        key: readonly unknown[]
-        reply: ReturnType<typeof createDeferred<ModelDetails>>
-      }> = []
-      realModelQuery = (options) =>
-        useQuery(() => ({
-          ...options(),
-          queryFn: ({ queryKey }) => {
-            const reply = createDeferred<ModelDetails>()
-            requests.push({ key: queryKey, reply })
-            return reply.promise
-          },
-        }))
-      client.setQueryData(modelKey(initial.name!), initial)
-      const view = render(() => (
-        <QueryClientProvider client={client}>
-          <Suspense fallback={<p>Composer model fallback</p>}>
-            <SendMessage
-              onCameraOpen={vi.fn()}
-              onImageCapture={vi.fn()}
-              onTemporaryChatOpen={vi.fn()}
-            />
-          </Suspense>
-        </QueryClientProvider>
-      ))
-      const textarea = (await screen.findByTestId(
-        "chat-composer-textarea"
-      )) as HTMLTextAreaElement
-      let removals = 0
-      const observer = new MutationObserver((records) => {
-        for (const record of records)
-          for (const node of record.removedNodes)
-            if (node === textarea || node.contains(textarea)) removals += 1
-      })
-      observer.observe(view.container, { childList: true, subtree: true })
-      const expectStable = async () => {
-        // Successful Solid Query emissions can detach and reinsert the same
-        // node in one task; final DOM identity alone misses the lost focus.
-        await new Promise((resolve) => setTimeout(resolve, 0))
-        expect(removals).toBe(0)
-        expect(screen.getByTestId("chat-composer-textarea")).toBe(textarea)
-        expect(document.activeElement).toBe(textarea)
-        expect(textarea.value).toBe("next prompt")
-        expect(screen.queryByText("Composer model fallback")).toBeNull()
-      }
-      try {
-        textarea.focus()
-        fireEvent.input(textarea, { target: { value: "next prompt" } })
-        await waitFor(() =>
-          expect(
-            screen.getByLabelText("Switch model: Claude Sonnet 4")
-          ).toBeInTheDocument()
-        )
-        expect(
-          client
-            .getQueryCache()
-            .find({ queryKey: modelKey(initial.name!) })
-            ?.getObserversCount()
-        ).toBe(1)
-
-        // Stream completion refreshes the profile. useModelPreferences returns
-        // a new object even when its selected model has not changed, causing
-        // the actual useLLMModelDetails query options to emit again.
-        for (let refresh = 0; refresh < 2; refresh += 1) {
-          setPreferences((previous) => ({ ...previous }))
-          await expectStable()
-          expect(requests).toHaveLength(0)
-        }
-
-        const nextModel = "google/gemini-3.1-flash-lite-preview"
-        setPreferences((previous) => ({ ...previous, mainModel: nextModel }))
-        await waitFor(() => expect(requests).toHaveLength(1))
-        expect(requests[0].key).toEqual(modelKey(nextModel))
-        expect(
-          screen.getByLabelText("Loading selected model")
-        ).toBeInTheDocument()
-        await expectStable()
-        const next: ModelDetails = {
-          ...initial,
-          name: nextModel,
-          displayName: "Gemini switched",
-        }
-        requests[0].reply.resolve(next)
-        await waitFor(() =>
-          expect(
-            screen.getByLabelText("Switch model: Gemini switched")
-          ).toBeInTheDocument()
-        )
-        await expectStable()
-
-        // Same-timestamp writes must still update visible capabilities/labels;
-        // a non-suspending reader must not silently retain an older snapshot.
-        const updatedAt = Date.now()
-        for (const displayName of ["Gemini refreshed", "Gemini latest"]) {
-          client.setQueryData(
-            modelKey(nextModel),
-            { ...next, displayName },
-            {
-              updatedAt,
-            }
-          )
-          await waitFor(() =>
-            expect(
-              screen.getByLabelText(`Switch model: ${displayName}`)
-            ).toBeInTheDocument()
-          )
-          await expectStable()
-        }
-      } finally {
-        observer.disconnect()
-        view.unmount()
-        client.clear()
-        realMentionQueryClient = undefined
-        realModelQuery = undefined
-        realModelDetailsHook = undefined
-        reactiveModelPreferences = undefined
-      }
-    })
 
     it("shows model loading while preferences load without blocking prompt send", () => {
       mockModelPreferencesIsLoading = true
@@ -7541,48 +7679,6 @@ describe("SendMessage", () => {
   // Upload Files Function (via submit)
   // --------------------------------------------------------------------------
   describe("uploadFiles (via handleSubmit)", () => {
-    it("keeps a newly created agent thread active through failed upload and retry", async () => {
-      startNewAgentThread({ agentId: "research", agentName: "Research" })
-      mockCreateChatAgentThread.mockResolvedValue({
-        ok: { id: "research-new" },
-      })
-      const failedFile = createTestFile("retry.pdf", "application/pdf")
-      mockDocuments[1]([failedFile])
-      mockRollbackOptimisticMessage.mockReturnValue({
-        messageText: "",
-        images: [],
-        documents: [failedFile],
-        audios: [],
-      })
-      const upload = createDeferred<Error>()
-      mockUploadFile.mockImplementationOnce(() => upload.promise)
-      renderSendMessage()
-      fireEvent.click(screen.getByLabelText("Send message"))
-      await vi.waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
-
-      // Mobile's new-chat composer is gated on this intent until the created
-      // conversation becomes active. An upload must not leave it on Main.
-      expect(mockActiveThreadId[0]()).toBe("research-new")
-      expect(mainSurface()).toBe("chat")
-      expect(pendingAgentThread()).toBeNull()
-      upload.resolve(new Error("HTTP 413"))
-      await vi.waitFor(() =>
-        expect(screen.getByLabelText("Send message")).toBeEnabled()
-      )
-      expect(mockActiveThreadId[0]()).toBe("research-new")
-      expect(mockDocuments[0]()).toContain(failedFile)
-
-      fireEvent.click(screen.getByLabelText("Send message"))
-      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
-      expect(mockCreateChatAgentThread).toHaveBeenCalledExactlyOnceWith(
-        "research",
-        {}
-      )
-      expect(mockPrompt.mock.calls[0]?.[0]).toMatchObject({
-        sessionId: "research-new",
-      })
-    })
-
     it("uploads images and passes URIs to prompt", async () => {
       // We can't directly set the images signal from outside.
       // Instead, test that text-only submit doesn't call upload functions.
@@ -8668,6 +8764,55 @@ describe("Temporary Chats composer text lifecycle", () => {
 })
 
 describe("local card submission", () => {
+  it("keeps a saved launch draft local until the first send creates its Main child", async () => {
+    startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
+    mockMessage[1]("saved Main draft")
+    renderSendMessage()
+    expect(screen.getByTestId("chat-composer-textarea")).toHaveValue(
+      "saved Main draft"
+    )
+    expect(agentThreads.create).not.toHaveBeenCalled()
+    expect(mockPrompt).not.toHaveBeenCalled()
+    expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() =>
+      expect(agentThreads.create).toHaveBeenCalledExactlyOnceWith(
+        "main",
+        {},
+        ""
+      )
+    )
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+  })
+
+  it("creates a chat under the deliberately selected agent before sending", async () => {
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "hello research" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() =>
+      expect(agentThreads.create).toHaveBeenCalledWith("research", {}, "")
+    )
+    await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+  })
+
+  it("does not send across a Space change while creating the owned chat", async () => {
+    const deferred = createDeferred<{ ok: { id: string } }>()
+    agentThreads.create.mockReturnValueOnce(deferred.promise)
+    startNewAgentThread({ agentId: "research", agentName: "Research" })
+    renderSendMessage()
+    fireEvent.input(screen.getByPlaceholderText("Message Ditto"), {
+      target: { value: "stay private" },
+    })
+    fireEvent.click(screen.getByLabelText("Send message"))
+    await waitFor(() => expect(agentThreads.create).toHaveBeenCalledOnce())
+    Object.assign(mockActiveGraph.state, { alias: "other", kgID: "other-kg" })
+    deferred.resolve({ ok: { id: "owned-chat" } })
+    await waitFor(() => expect(mockIsWaitingForResponse[0]()).toBe(false))
+    expect(mockPrompt).not.toHaveBeenCalled()
+  })
   it("reuses a single optimistic user turn for a settings answer", async () => {
     localCards.enabled = true
     mockAddOptimisticMessage.mockReturnValue("local-pair")

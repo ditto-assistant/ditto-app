@@ -161,7 +161,7 @@ const NewChat: Component = () => {
                 <SquarePen class="ml-2 h-3.5 w-3.5 text-primary" />
                 <span class="text-sm font-semibold text-foreground">
                   <T>
-                    New thread in <Var>{pending().agentName}</Var>
+                    New chat in <Var>{pending().agentName}</Var>
                   </T>
                 </span>
                 <button

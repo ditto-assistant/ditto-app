@@ -15,6 +15,7 @@ import { useFeature } from "@/hooks/useFeatures"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
 import {
+  fileSuggestionTargetFromNotification,
   removeV2Notification,
   replaceV2ServerNotifications,
   setV2NotificationReadSync,
@@ -51,6 +52,11 @@ export const NOTIFICATION_KINDS = [
     kind: "turn_completed",
     label: "Replies",
     hint: "When a message finishes while you're somewhere else.",
+  },
+  {
+    kind: "agent_job_awaiting_approval",
+    label: "Agent tasks awaiting approval",
+    hint: "A Ditto Code plan is ready for your review.",
   },
   {
     kind: "agent_job_completed",
@@ -102,6 +108,11 @@ export const NOTIFICATION_KINDS = [
     label: "Tool approvals",
     hint: "A tool that changes or deletes things is waiting for you.",
   },
+  {
+    kind: "agent_transfer_requested",
+    label: "Agent transfers",
+    hint: "Someone offered you ownership of an agent.",
+  },
 ] as const
 
 /**
@@ -143,6 +154,10 @@ function toStoreEntry(
       userId && row.resourceType === "agent_job" && row.resourceId
         ? { jobId: row.resourceId, userId, kgID: row.kgId }
         : undefined,
+    // The backend deliberately emits one notification for a graph-scoped
+    // batch, not one per proposal. The review destination therefore fetches
+    // the CURRENT pending batch for this exact graph when the row is opened.
+    fileSuggestionTarget: fileSuggestionTargetFromNotification(row),
     severity: row.severity,
     // An approval row is answerable in place, which is the whole reason it is
     // in the inbox: the person who can allow the call is usually not at the

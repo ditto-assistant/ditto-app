@@ -4,8 +4,19 @@
  */
 
 import { handleMockChatSidebar } from "./mockChatSidebar"
+import {
+  handleMockChatAgents,
+  simulatorPersonalSpaceKGs,
+} from "./mockChatAgents"
+import { handleMockAgentSettings } from "./mockAgentSettings"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import type { InstructionView } from "@/api/instructionExtensions"
+import type { AgentArtifact } from "@/api/agentArtifacts"
+import {
+  isAudioArtifact,
+  isBookmarkArtifact,
+  isImageArtifact,
+} from "@/lib/artifactTypes"
 import { z, ZodType } from "zod"
 import { Result } from "@/types/common"
 import {
@@ -38,6 +49,7 @@ import {
   recordSimulatorTypingPing,
   simulatorChatAgentRows,
   simulatorConnectorParticipants,
+  simulatorConversationsBySession,
   simulatorSessions,
   simulatorTimestamp,
   updateSimulatorSession,
@@ -163,6 +175,25 @@ This note belongs in the launch tracker once a partner asks for workspace memory
 
 const lineCount = (content: string) => content.split(/\r?\n/).length
 
+/**
+ * The agent ids of two REAL connector threads from the chat fixtures. Files
+ * used to be seeded against an invented `sim-agent-telegram` that owns no
+ * thread, so the Files agent filter could only ever label it from the artifact
+ * itself ("Agent legram") and no scenario exercised a file owned by an agent
+ * the sidebar actually knows about.
+ */
+const SIM_TELEGRAM_AGENT_ID = "external:telegram-sim-1"
+const SIM_SLACK_AGENT_ID = "external:slack-sim-frontend"
+
+/**
+ * Deliberately older than every other fixture, so these rows sort BEHIND the
+ * first keyset page of /api/v5/artifacts/recent. The Files feed pages at 100
+ * and the agent/source filters are applied client-side, so a filter that only
+ * ever sees page one reports "No files from Telegram" while Telegram's files
+ * sit behind the cursor — the bug this fixture exists to reproduce.
+ */
+const simulatorOlderArtifactTimestamp = "2026-03-01T00:00:00.000Z"
+
 const makeArtifact = (
   id: string,
   path: string,
@@ -259,7 +290,9 @@ let simulatorArtifacts = [
     "Launch brief from Telegram",
     "# Launch brief\n\nShared by the connected Telegram agent.",
     {
-      agentId: "sim-agent-telegram",
+      agentId: SIM_TELEGRAM_AGENT_ID,
+      createdAt: simulatorOlderArtifactTimestamp,
+      updatedAt: simulatorOlderArtifactTimestamp,
       metadata: { source: "telegram", kind: "shared" },
     }
   ),
@@ -269,7 +302,9 @@ let simulatorArtifacts = [
     "Telegram memory map",
     "",
     {
-      agentId: "sim-agent-telegram",
+      agentId: SIM_TELEGRAM_AGENT_ID,
+      createdAt: simulatorOlderArtifactTimestamp,
+      updatedAt: simulatorOlderArtifactTimestamp,
       artifactType: "image_generation",
       fileType: "png",
       contentType: "image/png",
@@ -364,7 +399,65 @@ let simulatorArtifacts = [
       content
     )
   ),
+  // Files the user made by talking to Ditto inside a Slack thread. Aged with
+  // the Telegram pair above so they land on page TWO of the Files feed.
+  ...[
+    ["slack/launch-week/standup-notes.md", "Standup notes"],
+    ["slack/launch-week/rollback-plan.md", "Rollback plan"],
+  ].map(([path, title]) =>
+    makeArtifact(
+      `sim-slack-${path.replace(/[^a-z0-9]+/gi, "-")}`,
+      path,
+      title,
+      `# ${title}\n\nWritten with Ditto inside #launch-week.`,
+      {
+        agentId: SIM_SLACK_AGENT_ID,
+        createdAt: simulatorOlderArtifactTimestamp,
+        updatedAt: simulatorOlderArtifactTimestamp,
+        metadata: { source: "slack" },
+      }
+    )
+  ),
+  // One full keyset page of Main Agent docs. Without these every agent's files
+  // fit on page one, and no simulator scenario can reach the state real
+  // accounts are permanently in: a filter judging the whole corpus from the
+  // first 100 rows. Kept deliberately tiny — these exist for their COUNT.
+  ...Array.from({ length: 120 }, (_, index) => {
+    const number = String(index + 1).padStart(3, "0")
+    return makeArtifact(
+      `sim-archive-note-${number}`,
+      `archive/decision-log-${number}.md`,
+      `Decision log ${number}`,
+      `# Decision log ${number}\n\nArchived Main Agent note.`
+    )
+  }),
 ]
+
+function simulatorArtifactProjectDir(artifact: SimulatorArtifact): string {
+  const projectDir = (artifact.metadata as Record<string, unknown> | undefined)
+    ?.projectDir
+  return typeof projectDir === "string" ? projectDir.trim() : ""
+}
+
+/**
+ * The server's `kind` narrowing, mirroring v2ArtifactMatchesCategory exactly —
+ * "doc" is that function's default branch: not an image, not audio, not a
+ * bookmark.
+ */
+function simulatorArtifactMatchesKind(
+  artifact: SimulatorArtifact,
+  kind: string
+): boolean {
+  const row = artifact as unknown as AgentArtifact
+  if (kind === "image") return isImageArtifact(row)
+  if (kind === "audio") return isAudioArtifact(row)
+  if (kind === "doc") {
+    return (
+      !isBookmarkArtifact(row) && !isImageArtifact(row) && !isAudioArtifact(row)
+    )
+  }
+  return true
+}
 
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
 let simulatorTOSAccepted = true
@@ -608,6 +701,55 @@ const simulatorV2Waitlist = {
  * controls the simulator cannot service.
  */
 const simulatorToolApprovals: unknown[] = []
+
+type SimulatorFolderSuggestion = {
+  id: string
+  kgId: string
+  kind: "folder_merge" | "file_group"
+  suggestedName: string
+  rationale: string
+  confidence: number
+  members: Array<{
+    folderPath?: string
+    filePath?: string
+    agentId: string
+    fileCount: number
+  }>
+  status: string
+  createdAt: string
+}
+
+let simulatorFolderSuggestions: SimulatorFolderSuggestion[] = [
+  {
+    id: "sim-folder-suggestion-1",
+    kgId: "",
+    kind: "folder_merge",
+    suggestedName: "Launch research",
+    rationale:
+      "Both folders contain research and decisions for the same product launch.",
+    confidence: 0.94,
+    members: [
+      { folderPath: "Research/Launch", agentId: "main", fileCount: 3 },
+      { folderPath: "Launch notes", agentId: "sim-agent-1", fileCount: 2 },
+    ],
+    status: "pending",
+    createdAt: simulatorTimestamp,
+  },
+  {
+    id: "sim-folder-suggestion-2",
+    kgId: "",
+    kind: "file_group",
+    suggestedName: "Receipts",
+    rationale: "These loose files are all purchase receipts.",
+    confidence: 0.88,
+    members: [
+      { filePath: "laptop-receipt.pdf", agentId: "main", fileCount: 1 },
+      { filePath: "conference-hotel.pdf", agentId: "main", fileCount: 1 },
+    ],
+    status: "pending",
+    createdAt: simulatorTimestamp,
+  },
+]
 
 const resolvedSimulatorFeatures = () =>
   Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true]))
@@ -1886,58 +2028,102 @@ const simulatorOnboardingTemplate = {
 }
 let simulatorOnboardingJourney: Record<string, unknown> | undefined
 
-const simulatorJourney = (revision = 1) => ({
-  id: "sim-onboarding-journey",
-  templateId: simulatorOnboardingTemplate.id,
-  templateVersion: 1,
-  revision,
-  stage: "setting_up",
-  dismissed: false,
-  agentId: "sim-template-agent",
-  acquisition: { template: "google-docs-notion", intent: "docs-to-notion" },
-  requirements: simulatorOnboardingTemplate.requirements.map((requirement) => ({
-    ...requirement,
-    status: "unresolved",
-    accounts:
-      requirement.id === "google-docs"
-        ? [
-            {
-              id: "sim-google-docs",
-              label: "Work",
-              alias: "work",
-              identity: { name: "Taylor Morgan", email: "taylor@example.com" },
-              status: "ACTIVE",
-            },
-            {
-              id: "ca_sim_personal",
-              alias: "personal",
-              identity: {
-                name: "Taylor Morgan",
-                email: "personal@example.com",
-              },
-              status: "ACTIVE",
-            },
-            {
-              id: "ca_sim_expired",
-              alias: "Previous workspace",
-              status: "EXPIRED",
-            },
-          ]
-        : [
-            {
-              id: "sim-notion",
-              alias: "Studio workspace",
-              identity: {
-                name: "Studio workspace",
-                email: "studio@example.com",
-              },
-              status: "ACTIVE",
-            },
-          ],
-  })),
-  createdAt: simulatorTimestamp,
-  updatedAt: simulatorTimestamp,
-})
+const registerSimulatorOnboardingAgent = () => {
+  const agentId = "sim-template-agent"
+  const threadId = "sim-template-thread"
+  if (!simulatorChatAgentRows.some((agent) => agent.id === agentId)) {
+    simulatorChatAgentRows.push({
+      id: agentId,
+      kind: "chat",
+      name: simulatorOnboardingTemplate.agentName,
+      mainThreadId: threadId,
+      kgId: "",
+      pinned: false,
+    })
+  }
+  if (!simulatorSessions.some((session) => session.id === threadId)) {
+    simulatorSessions.unshift({
+      id: threadId,
+      agentId,
+      threadKind: "main",
+      kgID: "",
+      type: "chat",
+      title: simulatorOnboardingTemplate.agentName,
+      status: "active",
+      pinned: false,
+      metadata: {
+        description: simulatorOnboardingTemplate.instructions,
+        allowed_tools: [],
+      },
+      createdAt: simulatorTimestamp,
+      updatedAt: simulatorTimestamp,
+    })
+    simulatorConversationsBySession.set(threadId, [])
+  }
+}
+
+const simulatorJourney = (revision = 1) => {
+  // Use the same records as the directory, chat list, and configuration editor.
+  // A separate agents-list payload would disappear behind the scoped handlers.
+  registerSimulatorOnboardingAgent()
+  return {
+    id: "sim-onboarding-journey",
+    templateId: simulatorOnboardingTemplate.id,
+    templateVersion: 1,
+    revision,
+    stage: "setting_up",
+    dismissed: false,
+    agentId: "sim-template-agent",
+    acquisition: { template: "google-docs-notion", intent: "docs-to-notion" },
+    requirements: simulatorOnboardingTemplate.requirements.map(
+      (requirement) => ({
+        ...requirement,
+        status: "unresolved",
+        accounts:
+          requirement.id === "google-docs"
+            ? [
+                {
+                  id: "sim-google-docs",
+                  label: "Work",
+                  alias: "work",
+                  identity: {
+                    name: "Taylor Morgan",
+                    email: "taylor@example.com",
+                  },
+                  status: "ACTIVE",
+                },
+                {
+                  id: "ca_sim_personal",
+                  alias: "personal",
+                  identity: {
+                    name: "Taylor Morgan",
+                    email: "personal@example.com",
+                  },
+                  status: "ACTIVE",
+                },
+                {
+                  id: "ca_sim_expired",
+                  alias: "Previous workspace",
+                  status: "EXPIRED",
+                },
+              ]
+            : [
+                {
+                  id: "sim-notion",
+                  alias: "Studio workspace",
+                  identity: {
+                    name: "Studio workspace",
+                    email: "studio@example.com",
+                  },
+                  status: "ACTIVE",
+                },
+              ],
+      })
+    ),
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  }
+}
 
 const handleSimulatorRequest = (
   path: string,
@@ -1957,6 +2143,11 @@ const handleSimulatorRequest = (
       delayMs: override.delayMs,
     }
   }
+
+  const chatAgents = handleMockChatAgents(path, options)
+  if (chatAgents) return chatAgents
+  const agentSettings = handleMockAgentSettings(path, options)
+  if (agentSettings) return agentSettings
 
   if (method === "GET" && path === "/api/v5/templates/google-docs-notion") {
     return { handled: true, status: 200, body: simulatorOnboardingTemplate }
@@ -2050,6 +2241,32 @@ const handleSimulatorRequest = (
   })
   if (sidebar) return sidebar
 
+  // The agent/chat editor mounts this catalog even for a title-only edit.
+  // Keep its exact read route local; mutation routes must not be swallowed.
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/agent-tools(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        tools: [
+          {
+            name: "search_memory",
+            label: "Search memory",
+            group: "memory",
+            available: true,
+            access: "read_only",
+          },
+        ],
+        connections: [],
+        workspaceKind: "personal",
+        personalConnectionPolicy: "allow_all",
+      },
+    }
+  }
+
   // --- Agent chat realtime (chatSocket.ts) ---
   // The simulator websocket client is a local stub, but the ticket mint and
   // REST fallbacks still need routes so nothing falls through to the network.
@@ -2103,11 +2320,57 @@ const handleSimulatorRequest = (
       }
     }
   }
-  if (
-    method === "GET" &&
-    /\/api\/v5\/artifact-folder-suggestions(?:\?|$)/.test(path)
-  ) {
-    return { handled: true, status: 200, body: { suggestions: [] } }
+  if (/\/api\/v5\/artifact-folder-suggestions(?:\/|\?|$)/.test(path)) {
+    const url = new URL(path, "http://simulator.local")
+    const kgID = url.searchParams.get("kg") ?? ""
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          suggestions: simulatorFolderSuggestions.filter(
+            (suggestion) =>
+              suggestion.kgId === kgID && suggestion.status === "pending"
+          ),
+        },
+      }
+    }
+    const actionMatch = url.pathname.match(
+      /^\/api\/v5\/artifact-folder-suggestions\/([^/]+)\/(accept|dismiss)$/
+    )
+    if (method === "POST" && actionMatch) {
+      const id = decodeURIComponent(actionMatch[1])
+      const suggestion = simulatorFolderSuggestions.find(
+        (item) =>
+          item.id === id && item.kgId === kgID && item.status === "pending"
+      )
+      if (!suggestion) {
+        return {
+          handled: true,
+          status: 404,
+          body: { error: "folder merge suggestion not found" },
+        }
+      }
+      const status = actionMatch[2] === "accept" ? "accepted" : "dismissed"
+      simulatorFolderSuggestions = simulatorFolderSuggestions.map((item) =>
+        item.id === id ? { ...item, status } : item
+      )
+      const settled = { ...suggestion, status }
+      return {
+        handled: true,
+        status: 200,
+        body:
+          actionMatch[2] === "accept"
+            ? {
+                suggestion: settled,
+                renamedFiles: suggestion.members.reduce(
+                  (count, member) => count + (member.fileCount || 0),
+                  0
+                ),
+              }
+            : settled,
+      }
+    }
   }
   if (
     method === "GET" &&
@@ -2833,6 +3096,24 @@ const handleSimulatorRequest = (
       status: 200,
       body: {
         knowledgeGraphs: [
+          ...simulatorPersonalSpaceKGs.map((kgID) => {
+            const slug = kgID.slice("app_sim_".length)
+            return {
+              alias: slug,
+              kgID,
+              name: slug === "research" ? "Research" : "Writing",
+              appID: `sim-${slug}`,
+              graphSlug: slug,
+              graphPath: slug,
+              isMain: false,
+              isCompanyMain: false,
+              mode: "personal",
+              role: "owner",
+              owned: true,
+              canRead: true,
+              canWrite: true,
+            }
+          }),
           {
             alias: "main",
             kgID: "user_memories_simulator",
@@ -3602,6 +3883,16 @@ const handleSimulatorRequest = (
       status: 200,
       body: { connections: simulatorConnections },
     }
+  }
+  // Sender avatars (#2760). The simulator's connector sessions have no cached
+  // peer photo, so every thread route answers 404 and the caller renders the
+  // initials fallback. Without this route the fetch falls through to the
+  // real network and every connector-chat scenario logs page errors.
+  if (
+    method === "GET" &&
+    /\/api\/v5\/users\/[^/]+\/connectors\/telegram\/avatars\/[^/?]+$/.test(path)
+  ) {
+    return { handled: true, status: 404, body: { error: "not found" } }
   }
   const connectorConnectMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/connectors\/([^/?]+)\/connect$/
@@ -4791,133 +5082,6 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: view }
   }
 
-  // First-class agents (sidebar folders, connections).
-  if (/^\/api\/v5\/chat-agents(\?.*)?$/.test(path)) {
-    if (method === "POST") {
-      return {
-        handled: true,
-        status: 201,
-        body: {
-          id: "sim-agent",
-          kind: "chat",
-          name: "Simulator agent",
-          mainThreadId: "sim-agent",
-          kgId: "",
-          status: "active",
-          pinned: false,
-          threadCount: 1,
-          lastActivityAt: simulatorTimestamp,
-          createdAt: simulatorTimestamp,
-          updatedAt: simulatorTimestamp,
-          metadata: {},
-          connections: [],
-        },
-      }
-    }
-    // Three chat agents, each covering one shape of the Chats rail's two-level
-    // grouping: a small expanded group, a large auto-collapsed pinned one, and
-    // an agent with no loaded threads (which the sidebar renders chevron-less
-    // from a synthesized main thread).
-    //
-    // `mainThreadId` must NOT be "main": that is the synthetic Main Ditto
-    // session, and pointing an agent at it made a phantom agent row whose
-    // click target was Main Ditto's own thread.
-    return {
-      handled: true,
-      status: 200,
-      body: {
-        agents: [
-          ...(simulatorOnboardingJourney
-            ? [
-                {
-                  id: "sim-template-agent",
-                  kind: "chat",
-                  name: "Docs to Notion assistant",
-                  mainThreadId: "sim-template-thread",
-                  kgId: "",
-                  status: "active",
-                  pinned: false,
-                  threadCount: 1,
-                  lastActivityAt: simulatorTimestamp,
-                  createdAt: simulatorTimestamp,
-                  updatedAt: simulatorTimestamp,
-                  metadata: {},
-                  connections: [],
-                },
-              ]
-            : []),
-          {
-            id: "sim-chat-agent",
-            kind: "chat",
-            name: "Research agent",
-            mainThreadId: "sim-agent-research-main",
-            kgId: "",
-            status: "active",
-            pinned: false,
-            threadCount: 4,
-            lastActivityAt: simulatorTimestamp,
-            createdAt: simulatorTimestamp,
-            updatedAt: simulatorTimestamp,
-            metadata: {},
-            connections: [],
-          },
-          {
-            id: "sim-chat-agent-ops",
-            kind: "chat",
-            name: "Ops agent",
-            mainThreadId: "sim-agent-ops-main",
-            kgId: "",
-            status: "active",
-            pinned: true,
-            threadCount: 12,
-            lastActivityAt: simulatorTimestamp,
-            createdAt: simulatorTimestamp,
-            updatedAt: simulatorTimestamp,
-            metadata: {},
-            connections: [],
-          },
-          {
-            id: "sim-chat-agent-empty",
-            kind: "chat",
-            name: "Scratch agent",
-            mainThreadId: "sim-agent-empty-main",
-            kgId: "",
-            status: "active",
-            pinned: false,
-            threadCount: 1,
-            lastActivityAt: simulatorTimestamp,
-            createdAt: simulatorTimestamp,
-            updatedAt: simulatorTimestamp,
-            metadata: {},
-            connections: [],
-          },
-        ],
-      },
-    }
-  }
-
-  if (/^\/api\/v5\/chat-agents\/[^/]+\/threads(\?.*)?$/.test(path)) {
-    if (method === "POST") {
-      return {
-        handled: true,
-        status: 201,
-        body: {
-          id: `sim-thread-${Date.now()}`,
-          type: "chat",
-          title: "New Thread",
-          status: "active",
-          pinned: false,
-          agentId: "sim-agent",
-          threadKind: "normal",
-          metadata: null,
-          createdAt: simulatorTimestamp,
-          updatedAt: simulatorTimestamp,
-        },
-      }
-    }
-    return { handled: true, status: 200, body: { items: [] } }
-  }
-
   if (/^\/api\/v5\/chat-agents\/[^/]+\/sessions(\?.*)?$/.test(path)) {
     return { handled: true, status: 200, body: { sessions: [] } }
   }
@@ -5558,36 +5722,6 @@ const handleSimulatorRequest = (
       body: updated ?? { error: "Session not found" },
     }
   }
-  // The agent editor needs the complete main session, not the collection
-  // response or the sidebar's abbreviated main-thread projection.
-  if (sessionMutationMatch && method === "GET" && sessionMutationMatch[1]) {
-    const id = decodeURIComponent(sessionMutationMatch[1])
-    const existing = simulatorSessions.find((session) => session.id === id)
-    const agent = simulatorChatAgentRows.find(
-      (item) => item.mainThreadId === id
-    )
-    const session =
-      existing ??
-      (agent
-        ? {
-            id,
-            type: "chat",
-            title: agent.name,
-            status: "active",
-            pinned: agent.pinned,
-            agentId: agent.id,
-            threadKind: "main",
-            metadata: { allowed_tools: [] },
-            createdAt: simulatorTimestamp,
-            updatedAt: simulatorTimestamp,
-          }
-        : null)
-    return {
-      handled: true,
-      status: session ? 200 : 404,
-      body: session ?? { error: "Session not found" },
-    }
-  }
   if (sessionMutationMatch && method === "GET") {
     const params = new URLSearchParams(path.split("?")[1] ?? "")
     return {
@@ -5972,10 +6106,22 @@ const handleSimulatorRequest = (
     const q = (url.searchParams.get("q") ?? "").toLowerCase()
     const includeConnectors =
       url.searchParams.get("includeConnectorThreads") !== "false"
+    const kind = url.searchParams.get("kind") ?? ""
+    const projectParam = url.searchParams.get("project") ?? ""
     const cursor = url.searchParams.get("cursor") ?? ""
     const matches = simulatorArtifacts
       .filter((artifact) => {
         if (!includeConnectors && artifact.agentId.startsWith("external:tele"))
+          return false
+        // kind/project are applied HERE because the backend applies them in
+        // SQL. A mock that ignores them hands the client a page it then cuts
+        // down itself, which hides exactly the class of bug this endpoint's
+        // own comment warns about: a full page looking short, and a category
+        // looking empty while matching rows sit behind the cursor.
+        if (kind && !simulatorArtifactMatchesKind(artifact, kind)) return false
+        if (projectParam === "true" && !simulatorArtifactProjectDir(artifact))
+          return false
+        if (projectParam === "false" && simulatorArtifactProjectDir(artifact))
           return false
         if (!q) return true
         return `${artifact.title} ${artifact.path}`.toLowerCase().includes(q)

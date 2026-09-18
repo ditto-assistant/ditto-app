@@ -74,7 +74,7 @@ export const V2ChatsSidebarMenu: Component<{
         <DropdownMenuSub>
           <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
             <span>
-              <T>Organize sidebar</T>
+              <T>Show</T>
             </span>
             <span class="v2-composer-menu-value">
               {t(v2ChatsOrganizeLabel(prefs.organize()))}
@@ -86,10 +86,10 @@ export const V2ChatsSidebarMenu: Component<{
               onChange={(value) => prefs.setOrganize(value as V2ChatsOrganize)}
             >
               <DropdownMenuRadioItem value="by-agent">
-                <T>By agent</T>
+                <T>Dittos</T>
               </DropdownMenuRadioItem>
               <DropdownMenuRadioItem value="one-list">
-                <T>Recents with sources</T>
+                <T>Recents</T>
               </DropdownMenuRadioItem>
             </DropdownMenuRadioGroup>
           </DropdownMenuSubContent>

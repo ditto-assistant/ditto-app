@@ -246,7 +246,10 @@ function withKg(path: string, kg?: string): string {
 export function createChatAgent(
   input: CreateChatAgentInput
 ): Promise<Result<ChatAgent>> {
-  return fetchDittoAPI(base, ChatAgentSchema, { method: "POST", body: input })
+  return fetchDittoAPI(withKg(base, input.kg), ChatAgentSchema, {
+    method: "POST",
+    body: input,
+  })
 }
 
 export function updateChatAgent(
@@ -261,10 +264,11 @@ export function updateChatAgent(
 
 export function createChatAgentThread(
   agentId: string,
-  input: CreateAgentThreadInput = {}
+  input: CreateAgentThreadInput = {},
+  kg?: string
 ): Promise<Result<Session>> {
   return fetchDittoAPI(
-    `${base}/${seg(agentId)}/threads`,
+    withKg(`${base}/${seg(agentId)}/threads`, kg),
     ChatAgentThreadSchema,
     { method: "POST", body: input }
   )

@@ -8,6 +8,7 @@ import {
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { type JSX, Suspense } from "solid-js"
+import { toast } from "sonner-solid"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import UpgradeHandleSection from "./UpgradeHandleSection"
 
@@ -28,6 +29,7 @@ const state = vi.hoisted(() => ({
   userPending: undefined as Deferred<unknown> | undefined,
   companiesPending: undefined as Deferred<unknown> | undefined,
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
+  upgradeMutate: vi.fn(),
 }))
 
 vi.mock("lucide-solid", () => {
@@ -79,7 +81,7 @@ vi.mock("@/hooks/useCompanies", async (importOriginal) => {
     ...actual,
     useUpgradeHandleToCompany: () => ({
       isPending: false,
-      mutateAsync: vi.fn(),
+      mutateAsync: state.upgradeMutate,
     }),
   }
 })
@@ -153,6 +155,7 @@ async function waitForSuccess(
 beforeEach(() => {
   state.userPending = undefined
   state.companiesPending = undefined
+  state.upgradeMutate.mockReset()
   state.fetch.mockReset()
   state.fetch.mockImplementation((url) => {
     if (url === "/api/v2/users/upgrade-user")
@@ -182,7 +185,7 @@ describe("UpgradeHandleSection query resets", () => {
     fireEvent.click(begin)
 
     const input = await screen.findByRole("textbox", {
-      name: "Your new personal handle",
+      name: "New company handle",
     })
     fireEvent.input(input, { target: { value: "unsaved_handle" } })
     input.focus()
@@ -194,9 +197,9 @@ describe("UpgradeHandleSection query resets", () => {
     await waitForPending(client, ["user", "upgrade-user"])
 
     expect(screen.queryByTestId("settings-suspended")).toBeNull()
-    expect(
-      screen.getByRole("textbox", { name: "Your new personal handle" })
-    ).toBe(originalInput)
+    expect(screen.getByRole("textbox", { name: "New company handle" })).toBe(
+      originalInput
+    )
     expect(originalInput).toHaveValue("unsaved_handle")
     expect(document.activeElement).toBe(originalInput)
 
@@ -212,20 +215,133 @@ describe("UpgradeHandleSection query resets", () => {
     await waitForPending(client, ["companies", "upgrade-user"])
 
     expect(screen.queryByTestId("settings-suspended")).toBeNull()
-    expect(
-      screen.getByRole("textbox", { name: "Your new personal handle" })
-    ).toBe(originalInput)
+    expect(screen.getByRole("textbox", { name: "New company handle" })).toBe(
+      originalInput
+    )
     expect(originalInput).toHaveValue("unsaved_handle")
     expect(document.activeElement).toBe(originalInput)
 
     pendingCompanies.resolve(emptyCompanies)
     await waitForSuccess(client, ["companies", "upgrade-user"])
     expect(screen.getByText("Turn @sameprofile into a company")).toBeVisible()
-    expect(
-      screen.getByRole("textbox", { name: "Your new personal handle" })
-    ).toBe(originalInput)
+    expect(screen.getByRole("textbox", { name: "New company handle" })).toBe(
+      originalInput
+    )
     expect(originalInput).toHaveValue("unsaved_handle")
     expect(document.activeElement).toBe(originalInput)
     expect(screen.queryByTestId("settings-suspended")).toBeNull()
+  })
+})
+
+describe("UpgradeHandleSection handle mode", () => {
+  function renderOpen() {
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    renderSection(client)
+    return screen
+      .findByRole("button", { name: "Convert to company" })
+      .then(fireEvent.click)
+  }
+
+  it("defaults to keep mode and submits companyHandle, keeping the personal handle", async () => {
+    await renderOpen()
+    const companyInput = await screen.findByRole("textbox", {
+      name: "New company handle",
+    })
+    // Prefilled suggestion, slug-safe, distinct from the user's own handle.
+    expect(companyInput).toHaveValue("peyton-sameprofile-co")
+    expect(
+      screen.queryByRole("textbox", { name: "New personal handle" })
+    ).toBeNull()
+
+    fireEvent.input(companyInput, { target: { value: "acme" } })
+    const upgradeResult = Promise.resolve({ company: { slug: "acme" } })
+    state.upgradeMutate.mockReturnValue(upgradeResult)
+    fireEvent.click(screen.getByRole("button", { name: "Convert" }))
+    await waitFor(() => expect(state.upgradeMutate).toHaveBeenCalledTimes(1))
+    expect(state.upgradeMutate).toHaveBeenCalledWith({
+      companyHandle: "acme",
+      kgOption: "adopt",
+    })
+  })
+
+  it("switching to rename mode hides the company handle and submits newHandle", async () => {
+    await renderOpen()
+    const renameRadio = await screen.findByRole("radio", {
+      name: "Use @sameprofile as the company handle",
+    })
+    fireEvent.click(renameRadio)
+
+    const personalInput = await screen.findByRole("textbox", {
+      name: "New personal handle",
+    })
+    expect(
+      screen.queryByRole("textbox", { name: "New company handle" })
+    ).toBeNull()
+    // Prefilled legacy suggestion.
+    expect(personalInput).toHaveValue("peyton_sameprofile")
+
+    state.upgradeMutate.mockResolvedValue({
+      company: { slug: "sameprofile" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Convert" }))
+    await waitFor(() => expect(state.upgradeMutate).toHaveBeenCalledTimes(1))
+    expect(state.upgradeMutate).toHaveBeenCalledWith({
+      newHandle: "peyton_sameprofile",
+      kgOption: "adopt",
+    })
+  })
+
+  it("blocks convert in keep mode when the company handle is empty", async () => {
+    await renderOpen()
+    const companyInput = await screen.findByRole("textbox", {
+      name: "New company handle",
+    })
+    fireEvent.input(companyInput, { target: { value: "" } })
+    fireEvent.click(screen.getByRole("button", { name: "Convert" }))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("Pick your new company handle")
+    )
+    expect(state.upgradeMutate).not.toHaveBeenCalled()
+  })
+
+  it("caps the keep-mode suggestion at 32 chars so the prefill stays submittable", async () => {
+    // A 9+ char first name with a 20-char handle overflows the backend's
+    // 32-char companyHandle limit (alexandra + 20 + "-co" = 33). The prefill
+    // the user sees must be accepted as-is, not 422 on first click.
+    const longProfile = {
+      ...profile,
+      username: "a-very-long-handle-name-xxxxxx",
+      handle: "a-very-long-handle-name-xxxxxx",
+      firstName: "Alexandra",
+    }
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    state.fetch.mockImplementation((url) => {
+      if (url === "/api/v2/users/upgrade-user")
+        return Promise.resolve(longProfile)
+      if (url === "/api/v5/companies") return Promise.resolve(emptyCompanies)
+      return Promise.reject(new Error(`Unexpected request ${url}`))
+    })
+    renderSection(client)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Convert to company" })
+    )
+    const companyInput = await screen.findByRole("textbox", {
+      name: "New company handle",
+    })
+    const value = (companyInput as HTMLInputElement).value
+    expect(value.length).toBeLessThanOrEqual(32)
+    expect(value.endsWith("-co")).toBe(true)
+    // Still distinct from the user's own handle (the backend rejects it).
+    expect(value).not.toBe("a-very-long-handle-name-xxxxxx")
   })
 })

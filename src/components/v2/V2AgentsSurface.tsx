@@ -13,7 +13,10 @@ import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import type { ChatAgent } from "@/api/chatAgents"
 import { SessionSchema } from "@/api/sessions"
-import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import {
+  isMainThread,
+  synthesizeAgentMainThread,
+} from "@/components/threads/agentFolders"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import {
   V2SettingsGroup,
@@ -29,6 +32,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { isCanonicalSpaceMainSession } from "@/lib/mainAgentIdentity"
 import { hasErrorStatus } from "@/types/errors"
 import "./V2AgentsSurface.css"
 
@@ -191,9 +195,24 @@ export default function V2AgentsSurface() {
         editorRequest !== request
       )
         return
-      if (session.id !== threadId)
+      const resolvedMainAlias =
+        threadId === "main" &&
+        agent.id === "main" &&
+        isCanonicalSpaceMainSession(session, kg)
+      if (
+        (session.id !== threadId && !resolvedMainAlias) ||
+        (kg &&
+          threadId === `main:${kg}` &&
+          !isCanonicalSpaceMainSession(session, kg)) ||
+        !isMainThread(session) ||
+        (session.agentId && session.agentId !== agent.id && !resolvedMainAlias)
+      )
         throw new Error("The agent configuration could not be loaded")
-      threads.setEditingSession(session)
+      threads.registerThreadMetadata(session, [agent])
+      const agentName = agent.name.trim()
+      threads.setEditingSession(
+        agentName ? { ...session, title: agentName } : session
+      )
       openedEditorHere = true
       modal.createOpenHandler(ModalId.newThread)()
     } catch {

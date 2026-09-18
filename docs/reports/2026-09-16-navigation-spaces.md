@@ -18,7 +18,7 @@ flowchart LR
   Folders --> Tasks
   AI --> Agents["Agent context and tools"]
   AI --> Workflows
-  AI --> Dittos["Dittos and memory spaces"]
+  AI --> Spaces["Spaces"]
   AI --> Models["Models and routing"]
   Connections --> Apps["Connected / Browse / Needs attention"]
   Connections --> MCP["MCP servers and tools"]
@@ -36,8 +36,12 @@ flowchart LR
 
 - Desktop has five primary rail destinations, a persistent Settings utility,
   and the existing resizable contextual sidebar.
-- Mobile keeps Chats, Folders, and Social in its dock. Its menu exposes AI,
-  Connections, and Settings directly, with a back action from each directory.
+- Mobile uses the upstream App menu instead of a persistent bottom dock. Its
+  pinned footer contains Folders, AI, Connections, Social, Temporary, and
+  Settings in two rows. The directory above it owns chat navigation. Archive
+  is available from the chat filter menu.
+- Configuration sections use a destination-scoped picker: personal Settings
+  never duplicates AI or Connections pages.
 - The memory selector continues to select memory context. It is not an agent
   selector. AI and Connections retain it because their content can be scoped to
   the active memory.
@@ -80,7 +84,7 @@ This change adds no new backend capabilities or placeholder destinations. Native
 billing behavior is unchanged. Simulator validation uses sample data and cannot
 prove production OAuth, billing, or backend availability.
 
-## Validation
+## Initial validation (September 16)
 
 - 348 tests passed across the 19 changed unit-test suites.
 - 54 additional Files and QuickSearch regression tests passed.
@@ -100,5 +104,22 @@ prove production OAuth, billing, or backend availability.
   saving. Desktop/mobile dark and mobile light layouts were inspected. A remote
   Gmail logo failed DNS resolution and displayed its fallback icon.
 
-The isolated development preview runs at `http://127.0.0.1:3003/` using simulator
-data. The existing authenticated preview on `localhost:3000` was preserved.
+## V2 upstream integration (September 18)
+
+Integrated `origin/v2` at `0e741b5a9`, including the mobile dock removal (#2806)
+and pinned account/navigation footer (#2814), while retaining the earlier
+`origin/main` integration and the dedicated AI/Connections hierarchy.
+
+- Fourteen browser scenarios passed: six desktop/mobile hierarchy and scroll
+  checks, three phone/tablet draft checks, three narrow-layout checks, and two
+  Settings layout checks. Two desktop runs correctly skipped mobile-only cases.
+- The 320px and 390px layouts expose all six footer destinations; the drawer
+  preserves the original composer, draft, focus, and reading position.
+- Focused unit suites, production build, typecheck, capability generation, and
+  formatting passed. Repository lint reported no errors and five existing
+  warnings. Remote asset DNS failures used fallback icons in the simulator.
+- Agent configuration follows the latest scoped main-session API. The simulator
+  keeps onboarding-created agents in the same registry as the upstream drawer.
+
+Run the authenticated preview from the navigation worktree with `just start`
+on `http://localhost:3000/`. Simulator browser checks use a separate local port.
