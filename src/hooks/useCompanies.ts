@@ -295,7 +295,8 @@ export function useUpgradeHandleToCompany() {
   const queryClient = useQueryClient()
   return useMutation(() => ({
     mutationFn: async (input: {
-      newHandle: string
+      newHandle?: string
+      companyHandle?: string
       kgOption: "adopt" | "empty"
     }) => {
       const r = await upgradeHandleToCompany(input)
