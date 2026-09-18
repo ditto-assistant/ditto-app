@@ -55,6 +55,7 @@ import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 import { clearChatSurfaceReturn } from "@/lib/chat-scroll"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
+import { clearThreadTitlePending } from "@/hooks/useThreadTitlePending"
 
 const RECENT_PAGE_SIZE = 50
 const PINNED_PAGE_SIZE = 10
@@ -169,6 +170,14 @@ interface ThreadContextType {
   /** Connector threads: when the conversation itself last moved. */
   threadActivityAt: (sessionID: string) => string | undefined
   createThread: (params: CreateSessionParams) => Promise<Session>
+  /**
+   * Publish an already-persisted title onto every loaded copy of a row.
+   *
+   * The interactive titler (`POST .../threads/{id}/title`) writes the title
+   * server-side, so unlike `updateThread` this sends no PATCH: it only stops
+   * the sidebar from showing the writer default until the next sessions read.
+   */
+  applyThreadTitle: (sessionId: string, title: string) => void
   updateThread: (
     sessionId: string,
     params: UpdateSessionParams
@@ -410,6 +419,7 @@ export function ThreadProvider(props: {
       setRegisteredSessions([])
       setRegisteredAgents([])
       clearPendingAgentThread()
+      clearThreadTitlePending()
     })
   )
 
@@ -440,6 +450,12 @@ export function ThreadProvider(props: {
     if (user()?.uid === uid && activeKgID() === kgID)
       registerThreadMetadata(session)
     return session
+  }
+
+  const applyThreadTitle = (sessionId: string, title: string) => {
+    const trimmed = title.trim()
+    if (!sessionId || trimmed === "") return
+    patchSidebarSession(sessionId, { title: trimmed })
   }
 
   const updateThread = async (
@@ -1043,6 +1059,7 @@ export function ThreadProvider(props: {
         unreadCount,
         threadActivityAt,
         createThread,
+        applyThreadTitle,
         updateThread,
         deleteThread,
         touchSession,
