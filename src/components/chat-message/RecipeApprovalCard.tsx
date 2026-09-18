@@ -47,7 +47,7 @@ import {
 } from "@/hooks/useAutomations"
 import { planWorkflowSave } from "@/components/workflows/workflowSavePlan"
 import type { AutomationWriteSpec } from "@/api/automations"
-import { msg, Plural, T, useT, Var } from "@/i18n"
+import { msg, Plural, T, useT } from "@/i18n"
 
 /**
  * RecipeApprovalProposalSchema mirrors the backend recipeProposal emitted by the
@@ -326,9 +326,12 @@ export const RecipeApprovalCard: Component<{
   })
   const [preauthorize, setPreauthorize] = createSignal(true)
   // Declining is a real choice for an agentic step, which pauses and waits. A
-  // SCRIPT step has no such path — it cannot pause mid-execution, so without the
-  // permission it fails on every run and the backend refuses to save it. The
-  // card must say that rather than offer an option that only ends in an error.
+  // SCRIPT step cannot pause mid-execution, so a gated tool it calls without the
+  // permission fails on every run. This warning is advisory and deliberately
+  // over-matches: the client cannot classify tool tiers, so it cannot tell a
+  // gated name (read_links) from one that never needs approval (save_artifact).
+  // Create stays enabled; if a gated tool truly needs consent, the backend
+  // refuses the save and says which one, and that error surfaces on this card.
   const scriptStepsNeedingIt = createMemo(() =>
     steps()
       .filter(
@@ -703,15 +706,26 @@ export const RecipeApprovalCard: Component<{
 
             <Show when={declinedWhatScriptsNeed()}>
               <p
-                class="mt-2 rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive"
-                role="alert"
+                class="mt-2 flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-700 dark:text-amber-300"
+                role="status"
               >
-                <T>
-                  <Var>{scriptStepsNeedingIt().join(", ")}</Var> is a script
-                  step. A script can't pause to ask for approval, so it needs
-                  this permission to run at all. Check the box to create this
-                  workflow, or ask Ditto to make that step agentic instead.
-                </T>
+                <AlertTriangle size={14} class="mt-0.5 shrink-0" />
+                <span>
+                  <span class="font-medium">
+                    {scriptStepsNeedingIt().join(", ")}
+                  </span>{" "}
+                  <Plural
+                    n={scriptStepsNeedingIt().length}
+                    one="is a script step."
+                    other="are script steps."
+                  />{" "}
+                  <T>
+                    A script can't pause to ask for approval, so a tool it calls
+                    that needs approval will fail without this permission. Keep
+                    the box checked, or ask Ditto to make the step agentic
+                    instead.
+                  </T>
+                </span>
               </p>
             </Show>
 
@@ -773,7 +787,7 @@ export const RecipeApprovalCard: Component<{
                 <Button
                   size="sm"
                   onClick={() => void onApply()}
-                  disabled={state() === "applying" || declinedWhatScriptsNeed()}
+                  disabled={state() === "applying"}
                 >
                   <Show
                     when={state() === "applying"}
