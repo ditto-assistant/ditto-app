@@ -81,6 +81,7 @@ const mockIsThreadWaiting = vi.fn(
 const mockIsAnyThreadWaiting = vi.fn(() =>
   Object.values(mockThreadWaiting[0]()).some((waiting) => waiting === true)
 )
+const mockClearAllThreadWaiting = vi.fn(() => mockThreadWaiting[1]({}))
 const mockCancelMessageEdit = vi.fn(() => mockEditingMessage[1](null))
 const mockFinishMessageEdit = vi.fn(() => mockEditingMessage[1](null))
 
@@ -209,6 +210,17 @@ function matchesMockHotkey(
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
 const mockCancelPrompt = vi.fn(async () => true)
 const mockGetStreamStatus = vi.fn(async () => ({ isStreaming: false }))
+// Result surfaced by the mocked stream-status useQuery. Defaults to the
+// non-blocking placeholder every other test relied on before.
+const mockStreamStatusResult = createSignal<{
+  data: { isStreaming: boolean }
+  isPending: boolean
+  isPlaceholderData: boolean
+}>({
+  data: { isStreaming: false },
+  isPending: false,
+  isPlaceholderData: true,
+})
 const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockQueryClient = {
   invalidateQueries: vi.fn(),
@@ -474,6 +486,7 @@ vi.mock("@/contexts/ComposeContext", () => ({
     setThreadWaiting: mockSetThreadWaiting,
     isThreadWaiting: mockIsThreadWaiting,
     isAnyThreadWaiting: mockIsAnyThreadWaiting,
+    clearAllThreadWaiting: mockClearAllThreadWaiting,
     registerSubmitCallback: mockRegisterSubmitCallback,
     beforeSubmit: mockBeforeSubmit,
     isOpen: mockIsOpen[0],
@@ -948,12 +961,20 @@ vi.mock("@tanstack/solid-query", () => ({
         refetch: mockChatQueueRefetch,
       }
     }
+    // Stream-status poll. Reactive so a test can move it from placeholder
+    // data to a real backend answer and let the completion effect run.
     return {
-      data: { isStreaming: false },
+      get data() {
+        return mockStreamStatusResult[0]().data
+      },
       isLoading: false,
-      isPending: false,
+      get isPending() {
+        return mockStreamStatusResult[0]().isPending
+      },
       status: "success",
-      isPlaceholderData: true,
+      get isPlaceholderData() {
+        return mockStreamStatusResult[0]().isPlaceholderData
+      },
       refetch: vi.fn(),
     }
   },
@@ -1300,6 +1321,12 @@ beforeEach(() => {
   mockIsAnyThreadWaiting.mockImplementation(() =>
     Object.values(mockThreadWaiting[0]()).some((waiting) => waiting === true)
   )
+  mockClearAllThreadWaiting.mockImplementation(() => mockThreadWaiting[1]({}))
+  mockStreamStatusResult[1]({
+    data: { isStreaming: false },
+    isPending: false,
+    isPlaceholderData: true,
+  })
   mockModelPreferences.mainModel = "claude-sonnet-4-20250514"
   mockModelPreferencesIsLoading = false
   mockModelPreferencesIsError = false
@@ -3870,6 +3897,45 @@ describe("SendMessage", () => {
         })
       )
       expect(mockSetIsWaitingForResponse).not.toHaveBeenCalled()
+    })
+
+    it("clears stuck per-thread waiting flags when the poll reports no stream", async () => {
+      // Socket is degraded (default), so the 4s poll owns recovery. A thread
+      // whose terminal socket event was lost is still flagged waiting.
+      renderSendMessage()
+      mockSetThreadWaiting("main", true)
+      mockSetIsWaitingForResponse(true)
+      mockClearAllThreadWaiting.mockClear()
+
+      // Poll answers with a real (non-placeholder) "nothing is streaming".
+      mockStreamStatusResult[1]({
+        data: { isStreaming: false },
+        isPending: false,
+        isPlaceholderData: false,
+      })
+
+      await vi.waitFor(() => {
+        expect(mockClearAllThreadWaiting).toHaveBeenCalled()
+      })
+      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+      expect(mockIsThreadWaiting("main")).toBe(false)
+    })
+
+    it("does NOT clear per-thread waiting flags while the poll reports a stream", async () => {
+      renderSendMessage()
+      mockSetThreadWaiting("main", true)
+      mockSetIsWaitingForResponse(true)
+      mockClearAllThreadWaiting.mockClear()
+
+      mockStreamStatusResult[1]({
+        data: { isStreaming: true },
+        isPending: false,
+        isPlaceholderData: false,
+      })
+
+      await Promise.resolve()
+      expect(mockClearAllThreadWaiting).not.toHaveBeenCalled()
+      expect(mockIsThreadWaiting("main")).toBe(true)
     })
 
     it("scopes the session check to the ACTIVE thread", () => {
