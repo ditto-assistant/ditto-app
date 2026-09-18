@@ -10,6 +10,7 @@ import {
 import { type JSX, Show } from "solid-js"
 import type { Session } from "@/api/sessions"
 import { inferenceHarnessLabel } from "@/api/sessions"
+import { isPlaceholderThreadTitle } from "@/lib/threadTitleDisplay"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { msg, T, useT } from "@/i18n"
 import { Button } from "@/components/ui/button"
@@ -123,8 +124,20 @@ export function ThreadItem(props: ThreadItemProps) {
     return date.toLocaleDateString()
   }
 
-  /** Disambiguated label when the caller supplied one, else the raw title. */
-  const label = () => props.displayTitle || props.session.title
+  /**
+   * Disambiguated label when the caller supplied one, else the thread's title.
+   *
+   * A writer default ("New Thread") is never shown: it is not a name the user
+   * or a model chose, and it reads as one. These V1 rows have no shimmer, so a
+   * thread still waiting on its title falls through to the "Untitled Agent"
+   * label the three call sites below already supply for an empty label.
+   */
+  const label = () => {
+    if (props.displayTitle) return props.displayTitle
+    return isPlaceholderThreadTitle(props.session.title)
+      ? ""
+      : props.session.title
+  }
 
   const streamSubtitle = () =>
     agentStreamSubtitle(!!props.streaming, props.queuedCount ?? 0)

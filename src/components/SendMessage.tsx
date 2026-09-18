@@ -151,6 +151,11 @@ import {
   pendingAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import { createChatAgentThread } from "@/api/chatAgents"
+import { generateThreadTitle } from "@/api/threadTitles"
+import {
+  markThreadTitlePending,
+  resolveThreadTitlePending,
+} from "@/hooks/useThreadTitlePending"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -1138,8 +1143,44 @@ export default function SendMessage(props: SendMessageProps) {
     clearRemoteStream,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
-  const { activeThreadId, setActiveThreadId, registerThreadMetadata } =
-    useThreads()
+  const {
+    activeThreadId,
+    setActiveThreadId,
+    registerThreadMetadata,
+    applyThreadTitle,
+  } = useThreads()
+
+  /**
+   * Asks the backend to name a brand-new thread from its opening prompt and
+   * publishes the result onto the sidebar row.
+   *
+   * Never awaited by the send path: a title is cosmetic and the message must go
+   * out regardless. Every exit clears the row's pending state, so a failure
+   * ends the shimmer instead of leaving it spinning forever — the row then
+   * shows the local stand-in from the prompt, and the post-turn title job still
+   * gets its chance to write a better name.
+   */
+  const nameNewThread = async (
+    threadID: string,
+    agentID: string,
+    prompt: string,
+    kgID: string
+  ) => {
+    try {
+      const res = await generateThreadTitle(agentID, threadID, prompt, kgID)
+      const title = res.ok?.title?.trim() ?? ""
+      if (res.ok?.status === "renamed" && title !== "") {
+        applyThreadTitle(threadID, title)
+        resolveThreadTitlePending(threadID, true)
+        return
+      }
+      // "skipped" with no title: already named, renamed meanwhile, or the
+      // model gave nothing. Either way nothing is still coming from here.
+      resolveThreadTitlePending(threadID, false)
+    } catch {
+      resolveThreadTitlePending(threadID, false)
+    }
+  }
   // True on the Temporary Chats surface, where the composer's Temporary button
   // reads as toggled on: it is no longer an action you still have to take.
   const isTemporaryContext = createMemo(() => temporaryComposerActive())
@@ -4134,6 +4175,19 @@ export default function SendMessage(props: SendMessageProps) {
         }
         targetThreadId = created.ok.id
         registerThreadMetadata(created.ok)
+        // Name the thread from this first message, in parallel with sending it.
+        // The post-turn title job only runs once the reply has streamed and
+        // been recorded, so without this the new sidebar row shows its writer
+        // default ("New Thread") for the length of the whole turn. Marking it
+        // pending FIRST means the row shimmers rather than ever rendering that
+        // default, even if the request below is slow or fails.
+        markThreadTitlePending(created.ok.id, messageText)
+        void nameNewThread(
+          created.ok.id,
+          pendingAgent.agentId,
+          messageText,
+          target.kgID
+        )
         clearPendingAgentThread()
         queryClient.invalidateQueries({ queryKey: ["sessions"] })
         queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
