@@ -184,7 +184,9 @@ export default function V2Shell(props: V2ShellProps) {
     })
   )
   createEffect(
-    on(mainSurface, () => setMobileContactSurfaceId(null), { defer: true })
+    on([mainSurface, activeThreadId], () => setMobileContactSurfaceId(null), {
+      defer: true,
+    })
   )
   createEffect(
     on([() => user()?.uid, activeKgID, isDesktop], () =>
@@ -222,9 +224,11 @@ export default function V2Shell(props: V2ShellProps) {
     setQuickSearchOpen(false)
     requestAnimationFrame(() => {
       if (quickSearchOpen()) return
-      const trigger = shellRef?.querySelector<HTMLButtonElement>(
-        ".v2-header-search-trigger"
-      )
+      const trigger =
+        shellRef?.querySelector<HTMLButtonElement>(
+          ".v2-header-search-trigger"
+        ) ??
+        shellRef?.querySelector<HTMLButtonElement>(".v2-profile-menu-trigger")
       trigger?.focus({ preventScroll: true })
       restoreFocusAfterModalClose(trigger)
     })

@@ -20611,6 +20611,39 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   }
 }
 
+@media (max-width: 359px) {
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    > .v2-card-indicator-anchor {
+    width: var(--v2-target-min);
+    min-width: var(--v2-target-min);
+  }
+
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-card-indicator-toggle.has-count {
+    position: relative;
+    width: var(--v2-target-min);
+    min-width: var(--v2-target-min);
+    gap: 0;
+    padding: 0;
+  }
+
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-card-indicator-count {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    display: grid;
+    min-width: 15px;
+    height: 15px;
+    place-items: center;
+    border-radius: 999px;
+    padding-inline: 3px;
+    background: var(--v2-surface);
+    font-size: 9px;
+    line-height: 1;
+  }
+}
+
 .v2-header-notifications-drawer {
   display: flex;
   overflow: hidden;
