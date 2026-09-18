@@ -13,6 +13,7 @@ describe("simpleStepsToSpec", () => {
         autoApproveTools: ["read_links"],
         allowedTools: ["read_links", "search_web"],
         model: "chutes/moonshotai-kimi-k2.6",
+        outputKey: "headlines",
       },
     ])
     expect(step).toMatchObject({
@@ -24,7 +25,33 @@ describe("simpleStepsToSpec", () => {
       allowedTools: ["read_links", "search_web"],
       // Dropping this moved a pinned step back onto the default model on save.
       model: "chutes/moonshotai-kimi-k2.6",
+      // Later steps read this result as context.headlines; renumbering it to
+      // step1 on save left them reading undefined.
+      outputKey: "headlines",
     })
+  })
+
+  it("keeps each step's own outputKey through a reorder", () => {
+    const spec = simpleStepsToSpec([
+      {
+        type: "script",
+        goal: "",
+        script: "return context.pages",
+        outputKey: "summary",
+      },
+      { type: "agentic", goal: "Fetch pages", script: "", outputKey: "pages" },
+    ])
+    expect(spec.map((s) => s.outputKey)).toEqual(["summary", "pages"])
+  })
+
+  it("gives a new step a default key no surviving step already uses", () => {
+    // step1 was deleted; step2 and step3 kept their keys, then a step was added.
+    const spec = simpleStepsToSpec([
+      { type: "agentic", goal: "a", script: "", outputKey: "step2" },
+      { type: "agentic", goal: "b", script: "", outputKey: "step3" },
+      { type: "agentic", goal: "c", script: "" },
+    ])
+    expect(spec.map((s) => s.outputKey)).toEqual(["step2", "step3", "step4"])
   })
 
   it("omits an unpinned model instead of sending an empty one", () => {

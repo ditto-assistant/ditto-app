@@ -284,6 +284,7 @@ const WorkflowsSurface: Component = () => {
       autoApproveTools?: string[]
       allowedTools?: string[]
       model?: string
+      outputKey?: string
     }[]
     // A branchy workflow (graph template / multi-step edit) opens the editor
     // straight into the inline graph editor, seeded with this spec.
@@ -425,6 +426,7 @@ const WorkflowsSurface: Component = () => {
         autoApproveTools: s.autoApproveTools,
         allowedTools: s.allowedTools,
         model: s.model,
+        outputKey: s.outputKey,
       })),
       schedule: el.schedule,
       existing: {

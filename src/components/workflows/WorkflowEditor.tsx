@@ -64,12 +64,14 @@ interface WFStep {
   // autoApproveTools a save silently disarms the pre-authorization that keeps a
   // scheduled workflow from parking on its first gated tool call; without model
   // a save quietly moves a step the author pinned to a model back onto the
-  // default one.
+  // default one; without outputKey a save renames the variable later steps read
+  // this step's result by.
   backendId?: string
   name?: string
   autoApproveTools?: string[]
   allowedTools?: string[]
   model?: string
+  outputKey?: string
 }
 
 type RunMode = "manual" | "once" | "cron"
@@ -123,6 +125,7 @@ export const WorkflowEditor: Component<{
     autoApproveTools?: string[]
     allowedTools?: string[]
     model?: string
+    outputKey?: string
   }[]
   seedSchedule?: {
     runMode: RunMode
@@ -156,6 +159,7 @@ export const WorkflowEditor: Component<{
         autoApproveTools: s.autoApproveTools,
         allowedTools: s.allowedTools,
         model: s.model,
+        outputKey: s.outputKey,
       }))
     return [blankStep()]
   }
@@ -342,7 +346,8 @@ export const WorkflowEditor: Component<{
     status: "active",
     // Identity and the settings this editor does not expose are carried
     // through by simpleStepsToSpec, so a simple edit cannot recreate a step,
-    // strip its pre-authorized tools, or reset its pinned model.
+    // strip its pre-authorized tools, reset its pinned model, or rename its
+    // outputKey.
     steps: simpleStepsToSpec(f.steps),
     edges: [],
     inputSchema: [],

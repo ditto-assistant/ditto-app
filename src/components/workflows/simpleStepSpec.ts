@@ -14,6 +14,7 @@ export interface SimpleStep {
   autoApproveTools?: string[]
   allowedTools?: string[]
   model?: string
+  outputKey?: string
 }
 
 /**
@@ -24,19 +25,33 @@ export interface SimpleStep {
  * replaced the step (new id, breaking any run suspended on it); without
  * `autoApproveTools` it disarmed the pre-authorization keeping a scheduled
  * workflow from parking; without `model` it moved a step the author had pinned
- * to a model back onto the default one.
+ * to a model back onto the default one; without `outputKey` it renamed the
+ * variable later steps read this step's result by (`context.<outputKey>`,
+ * inputMapping, condition keys, fanout sourceKey), so they silently read
+ * `undefined` or, after a reorder, another step's output.
  */
 export function simpleStepsToSpec(
   steps: SimpleStep[]
 ): RecipeWriteSpec["steps"] {
+  // A new step's positional default must not collide with a key a surviving
+  // step kept: delete step 1 of step1..step3 and append, and "step3" would
+  // otherwise name two steps.
+  const taken = new Set(steps.map((s) => s.outputKey).filter(Boolean))
+  const defaultKey = (i: number) => {
+    let n = i + 1
+    while (taken.has(`step${n}`)) n++
+    taken.add(`step${n}`)
+    return `step${n}`
+  }
   return steps.map((s, i) => ({
     id: s.backendId,
     name: s.name ?? `Step ${i + 1}`,
     kind: s.type,
     goal: s.type === "agentic" ? s.goal.trim() : undefined,
     script: s.type === "script" ? s.script : undefined,
-    // outputKey lets later steps read earlier results; the runner threads them.
-    outputKey: `step${i + 1}`,
+    // outputKey is the name later steps read this result by, so keep the
+    // step's own; only a genuinely new step gets a positional default.
+    outputKey: s.outputKey || defaultKey(i),
     onError: "stop" as const,
     autoApproveTools: s.autoApproveTools,
     allowedTools: s.allowedTools,
