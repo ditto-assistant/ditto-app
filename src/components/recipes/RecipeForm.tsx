@@ -1132,6 +1132,11 @@ export const RecipeForm: Component<{
   initialSpec?: RecipeWriteSpec
   onDone: () => void
   onCreated?: () => void
+  // Hand the finished spec to the caller instead of saving it here. The in-chat
+  // proposal card uses this so an edited proposal goes through the card's own
+  // Apply: the same idempotency key, the proposal's schedule, and a PATCH when
+  // the card edits a workflow that already exists. Throw to keep the form open.
+  onSubmit?: (spec: RecipeWriteSpec) => Promise<void>
   // Fired when autosave first creates the draft row, so the surface can reflect
   // the new id into the URL and a refresh resumes this in-progress form.
   onDraftId?: (id: string) => void
@@ -1427,7 +1432,9 @@ export const RecipeForm: Component<{
     e.preventDefault()
     if (validationError()) return
     try {
-      if (editingActive()) {
+      if (props.onSubmit) {
+        await props.onSubmit(toSpec(f))
+      } else if (editingActive()) {
         await update.mutateAsync({ id: props.recipe!.id, spec: toSpec(f) })
       } else {
         // New or resuming a draft: freeze autosave and get the draft row's id,

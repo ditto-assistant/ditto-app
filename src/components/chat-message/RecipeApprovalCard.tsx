@@ -1,8 +1,10 @@
 import {
   AlertTriangle,
+  CalendarClock,
   Check,
   Loader2,
   Pencil,
+  Repeat,
   Workflow,
   X,
 } from "@/components/v2/V2AppIcons"
@@ -34,8 +36,10 @@ import {
 import {
   useCreateRecipe,
   useRecipeByKey,
+  useRecordChatCardDecision,
   useUpdateRecipe,
 } from "@/hooks/useRecipes"
+import { formatCron } from "@/components/automations/cronFormat"
 import {
   useCreateAutomation,
   useDeleteAutomation,
@@ -130,6 +134,9 @@ const ProposalScheduleSchema = z.object({
   runAt: z.string().optional(),
   timezone: z.string().optional(),
   summary: z.string().optional(),
+  // True for a cron schedule. The card leads with "Repeats" or "One time" so
+  // the difference never hides inside the summary sentence.
+  recurring: z.boolean().optional(),
 })
 
 export const RecipeApprovalProposalSchema = z.object({
@@ -154,6 +161,10 @@ export const RecipeApprovalProposalSchema = z.object({
   supersedes: z.string().nullable().optional(),
   stepSummary: z.array(z.string()).nullable().optional(),
   implications: z.array(z.string()).nullable().optional(),
+  // Stamped into the stored card when it is applied, so chat history (and the
+  // assistant) know which workflow and schedule it created.
+  appliedRecipeId: z.string().nullable().optional(),
+  appliedAutomationId: z.string().nullable().optional(),
 })
 
 export type RecipeApprovalProposal = z.infer<
@@ -185,9 +196,27 @@ function markSuperseded(id: string) {
   setSupersededIds((prev) => new Set<string>(prev).add(id))
 }
 
-/** Exposed for tests: forget every recorded supersede. */
+// Decisions made in this session, keyed by tool-call id. The same proposal can
+// render on two surfaces at once (the chat transcript and the attention deck),
+// each its own component; this registry is what makes Apply on one retire the
+// Create button on the other immediately. Across reloads the stored card's own
+// status (written server-side on Apply/Dismiss) takes over.
+type CardDecision = "applied" | "dismissed"
+const [cardDecisions, setCardDecisions] = createSignal<
+  ReadonlyMap<string, CardDecision>
+>(new Map())
+
+function recordCardDecision(id: string | undefined, decision: CardDecision) {
+  if (!id) return
+  // Applied is terminal: a stale surface dismissing the card cannot undo it.
+  if (cardDecisions().get(id) === "applied") return
+  setCardDecisions((prev) => new Map(prev).set(id, decision))
+}
+
+/** Exposed for tests: forget every recorded supersede and decision. */
 export function __resetSupersededProposals() {
   setSupersededIds(new Set<string>())
+  setCardDecisions(new Map<string, CardDecision>())
 }
 
 // Backend proposals are emitted with status "awaiting_confirmation". A persisted
@@ -229,7 +258,12 @@ export const RecipeApprovalCard: Component<{
   // The proposal seed is inert on reload (the backend never persists an applied
   // status), so treat it as one input and derive the real state below.
   const seededApplied = () =>
-    APPLIED_PROPOSAL_STATUSES.has(props.proposal.status)
+    APPLIED_PROPOSAL_STATUSES.has(props.proposal.status) ||
+    !!props.proposal.appliedRecipeId
+  const seededDismissed = () => props.proposal.status === "dismissed"
+  const sessionDecision = () =>
+    props.idempotencyKey ? cardDecisions().get(props.idempotencyKey) : undefined
+  const recordDecision = useRecordChatCardDecision()
   // Optimistic override for the in-flight click / dismiss; null = derive from
   // seed + self-heal query.
   const [override, setOverride] = createSignal<
@@ -246,6 +280,8 @@ export const RecipeApprovalCard: Component<{
     !!props.idempotencyKey &&
     !isUpdate() &&
     !seededApplied() &&
+    !seededDismissed() &&
+    !sessionDecision() &&
     override() === null
   const healed = useRecipeByKey(() => props.idempotencyKey, healEnabled)
 
@@ -254,8 +290,10 @@ export const RecipeApprovalCard: Component<{
   >(() => {
     const o = override()
     if (o) return o
-    if (seededApplied()) return "applied"
+    const decided = sessionDecision()
+    if (decided === "applied" || seededApplied()) return "applied"
     if (!healed.isPending && healed.data) return "applied"
+    if (decided === "dismissed" || seededDismissed()) return "cancelled"
     // Only a still-pending card can be superseded: one the user already applied
     // stays "applied", because the workflow it created really does exist.
     if (isSuperseded()) return "superseded"
@@ -297,8 +335,8 @@ export const RecipeApprovalCard: Component<{
 
   // The spec actually sent on Apply: the proposal as-is, or with every step's
   // pre-authorization stripped when the user declined it.
-  const specToApply = (): RecipeWriteSpec => {
-    const base = spec() as RecipeWriteSpec
+  const specToApply = (edited?: RecipeWriteSpec): RecipeWriteSpec => {
+    const base = edited ?? (spec() as RecipeWriteSpec)
     if (preauthorize() || proposedAutoApprove().length === 0) return base
     return {
       ...base,
@@ -313,6 +351,11 @@ export const RecipeApprovalCard: Component<{
     s: NonNullable<ReturnType<typeof schedule>>
   ): AutomationWriteSpec => ({
     name: spec().name,
+    // A repeat Apply (a double click, a retry after the schedule step failed)
+    // must not stack a second schedule on the same workflow.
+    ...(props.idempotencyKey
+      ? { idempotencyKey: `${props.idempotencyKey}:schedule` }
+      : {}),
     executionMode: "recipe",
     recipeId,
     goal: "",
@@ -323,11 +366,15 @@ export const RecipeApprovalCard: Component<{
     timezone: s.timezone || "UTC",
   })
 
-  const onApply = async () => {
+  // onApply saves the workflow and its schedule, then records the decision so
+  // it is written into the chat history. `edited` is the spec from the card's
+  // Edit form, which applies through this same path. Resolves false on failure
+  // so the edit form can stay open.
+  const onApply = async (edited?: RecipeWriteSpec): Promise<boolean> => {
     setState("applying")
     try {
       const key = props.idempotencyKey
-      const body = specToApply()
+      const body = specToApply(edited)
       // An edit replaces a workflow that already exists, so there is nothing to
       // make idempotent by key — the PATCH is idempotent by target. A repeat
       // Apply just writes the same spec again.
@@ -341,8 +388,9 @@ export const RecipeApprovalCard: Component<{
       // so a failure now would leave the workflow running on the wrong
       // cadence — report that precisely rather than as a blanket failure, since
       // otherwise it reads as if nothing was saved at all.
+      let automationId = ""
       try {
-        await reconcileSchedule(created.id)
+        automationId = await reconcileSchedule(created.id)
       } catch (e) {
         setState("error")
         const detail = e instanceof Error ? e.message : t(msg("unknown error"))
@@ -361,9 +409,16 @@ export const RecipeApprovalCard: Component<{
                 { detail }
               )
         )
-        return
+        return false
       }
       setState("applied")
+      recordCardDecision(key, "applied")
+      void recordDecision(key, {
+        status: "applied",
+        recipeId: created.id,
+        ...(automationId ? { automationId } : {}),
+      })
+      return true
     } catch (e) {
       setState("error")
       setErrorMsg(
@@ -373,7 +428,26 @@ export const RecipeApprovalCard: Component<{
             ? t(msg("Failed to update workflow"))
             : t(msg("Failed to create workflow"))
       )
+      return false
     }
+  }
+
+  const onDismiss = () => {
+    setState("cancelled")
+    recordCardDecision(props.idempotencyKey, "dismissed")
+    void recordDecision(props.idempotencyKey, { status: "dismissed" })
+  }
+
+  // cronSummary prefers formatCron, because cards already in chat history carry
+  // the older, rawer backend summary. formatCron only reads numeric weekday
+  // lists and a few @ descriptors, so for "0 8 * * 1-5", "0 9 * * MON" or
+  // "@yearly" it hands back the raw expression; the backend's summary reads
+  // those, so it wins there. Undefined when there is no cron to format.
+  const cronSummary = (s: NonNullable<ReturnType<typeof schedule>>) => {
+    const cron = s.runMode === "cron" ? s.cronExpr?.trim() : undefined
+    if (!cron) return undefined
+    const formatted = formatCron(cron, s.timezone || "UTC")
+    return formatted.startsWith(cron) ? (s.summary ?? formatted) : formatted
   }
 
   // scheduleLine states when the workflow will run AFTER this card is applied —
@@ -385,10 +459,20 @@ export const RecipeApprovalCard: Component<{
       return t(msg("Will run only when you start it"))
     }
     if (!s) return t(msg("Runs when you start it"))
-    const summary = s.summary ?? t(msg("Runs on a schedule"))
+    const summary = cronSummary(s) ?? s.summary ?? t(msg("Runs on a schedule"))
     return isUpdate() && (props.proposal.scheduleAction ?? "") === ""
       ? t(msg("{{summary}} (unchanged)"), { summary })
       : summary
+  }
+  // Whether the workflow repeats is the one fact about a schedule that must not
+  // be misread, so it gets its own label ahead of the summary. Older cards in
+  // chat history predate `recurring`; runMode says the same thing.
+  const scheduleKind = (): "recurring" | "once" | null => {
+    const s = schedule()
+    if (!s) return null
+    if (isUpdate() && (props.proposal.scheduleAction ?? "") === "clear")
+      return null
+    return (s.recurring ?? s.runMode === "cron") ? "recurring" : "once"
   }
 
   // reconcileSchedule brings the workflow's trigger row in line with what the
@@ -398,17 +482,23 @@ export const RecipeApprovalCard: Component<{
   // points it at the new cadence, "clear" removes it. planWorkflowSave is the
   // same helper the Workflows editor uses, so both paths agree on whether that
   // means create, update, or delete.
-  const reconcileSchedule = async (recipeId: string) => {
+  // Resolves to the id of the schedule row the workflow now has ("" for none).
+  const reconcileSchedule = async (recipeId: string): Promise<string> => {
     const action = props.proposal.scheduleAction ?? ""
-    if (isUpdate() && action === "") return
+    const automationId = props.proposal.automationId?.trim() || ""
+    if (isUpdate() && action === "") return automationId
     const s = schedule()
     const wantsSchedule = isUpdate() ? action === "set" && !!s : !!s
-    const automationId = props.proposal.automationId?.trim() || ""
     const plan = planWorkflowSave({ recipeId, automationId }, wantsSchedule)
     switch (plan.automation) {
       case "create":
-        if (s) await createAutomation.mutateAsync(scheduleSpec(recipeId, s))
-        break
+        if (s) {
+          const created = await createAutomation.mutateAsync(
+            scheduleSpec(recipeId, s)
+          )
+          return created.id
+        }
+        return ""
       case "update":
         if (s) {
           await updateAutomation.mutateAsync({
@@ -416,11 +506,12 @@ export const RecipeApprovalCard: Component<{
             spec: scheduleSpec(recipeId, s),
           })
         }
-        break
+        return automationId
       case "delete":
         await deleteAutomation.mutateAsync(automationId)
-        break
+        return ""
     }
+    return automationId
   }
 
   return (
@@ -431,7 +522,9 @@ export const RecipeApprovalCard: Component<{
           <RecipeForm
             initialSpec={spec() as RecipeWriteSpec}
             autosave={false}
-            onCreated={() => setState("applied")}
+            onSubmit={async (edited) => {
+              if (!(await onApply(edited))) throw new Error(errorMsg())
+            }}
             onDone={() => setEditing(false)}
           />
         </div>
@@ -445,10 +538,28 @@ export const RecipeApprovalCard: Component<{
             <Show when={spec().description}>
               <p class="text-sm text-muted-foreground">{spec().description}</p>
             </Show>
-            <p class="mt-1 text-xs text-muted-foreground">
+            <p class="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-muted-foreground">
               <Plural n={steps().length} one="1 step" other="{n} steps" />
-              {" · "}
-              {scheduleLine()}
+              <span aria-hidden="true">·</span>
+              <Show when={scheduleKind()}>
+                {(kind) => (
+                  <span class="inline-flex items-center gap-1 rounded-full border border-border px-1.5 py-px font-medium text-foreground">
+                    <Show
+                      when={kind() === "recurring"}
+                      fallback={
+                        <>
+                          <CalendarClock size={12} />
+                          <T>One time</T>
+                        </>
+                      }
+                    >
+                      <Repeat size={12} />
+                      <T>Repeats</T>
+                    </Show>
+                  </span>
+                )}
+              </Show>
+              <span>{scheduleLine()}</span>
             </p>
 
             {/* Declared inputs are the workflow's callable signature — show them
@@ -634,7 +745,7 @@ export const RecipeApprovalCard: Component<{
               >
                 <Button
                   size="sm"
-                  onClick={onApply}
+                  onClick={() => void onApply()}
                   disabled={state() === "applying"}
                 >
                   <Show
@@ -643,6 +754,8 @@ export const RecipeApprovalCard: Component<{
                       <>
                         {isUpdate() ? (
                           <T>Update workflow</T>
+                        ) : scheduleKind() === "once" ? (
+                          <T>Create and schedule once</T>
                         ) : schedule() ? (
                           <T>Create and schedule</T>
                         ) : (
@@ -666,7 +779,7 @@ export const RecipeApprovalCard: Component<{
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => setState("cancelled")}
+                  onClick={onDismiss}
                   disabled={state() === "applying"}
                 >
                   <X size={14} /> <T>Dismiss</T>
