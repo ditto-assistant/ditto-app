@@ -188,7 +188,10 @@ function ModelRow(props: {
     >
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-2">
-          <span class="truncate text-sm font-medium text-foreground">
+          <span
+            class="min-w-0 break-words text-sm font-medium text-foreground"
+            title={props.model.displayName}
+          >
             {props.model.displayName}
           </span>
           <Show when={isRecommendedPick(props.model)}>
@@ -201,7 +204,10 @@ function ModelRow(props: {
             <Check class="h-3.5 w-3.5 shrink-0 text-primary" />
           </Show>
         </div>
-        <div class="mt-0.5 truncate font-mono text-xs text-muted-foreground">
+        <div
+          class="mt-0.5 break-all font-mono text-xs text-muted-foreground"
+          title={`${props.model.catalogLabel || props.model.catalogProvider || t(msg("Model"))}: ${props.model.name}`}
+        >
           {props.model.catalogLabel ||
             props.model.catalogProvider ||
             t(msg("Model"))}
@@ -501,7 +507,10 @@ const DittoCodeTabContent: Component = () => {
                   <div class="text-xs text-muted-foreground">
                     <T>Current model</T>
                   </div>
-                  <div class="truncate font-mono text-sm text-foreground">
+                  <div
+                    class="break-all font-mono text-sm text-foreground"
+                    title={selectedModelLabel()}
+                  >
                     {selectedModelLabel()}
                   </div>
                 </div>
