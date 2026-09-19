@@ -13,6 +13,7 @@ vi.mock("@/hooks/useRecipes", () => ({
   useCreateRecipe: () => ({ isPending: false, mutateAsync: mocks.mutateAsync }),
   useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
+  useRecordChatCardDecision: () => vi.fn(),
 }))
 vi.mock("@/hooks/useAutomations", () => ({
   useCreateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
@@ -21,7 +22,10 @@ vi.mock("@/hooks/useAutomations", () => ({
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
 
-import { RecipeApprovalCard } from "./RecipeApprovalCard"
+import {
+  __resetSupersededProposals,
+  RecipeApprovalCard,
+} from "./RecipeApprovalCard"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -71,7 +75,12 @@ const gatedProposal = (schedule?: Sched) => ({
 })
 
 describe("RecipeApprovalCard pre-authorization consent", () => {
-  beforeEach(() => mocks.mutateAsync.mockReset())
+  beforeEach(() => {
+    mocks.mutateAsync.mockReset()
+    // Every test here reuses one tool-call id; an Apply in one must not read
+    // as already-applied in the next.
+    __resetSupersededProposals()
+  })
 
   // "Runs destructive actions automatically" tells a user nothing actionable.
   // The tool names let them judge it.

@@ -404,6 +404,28 @@ export async function getRecipeByKey(
   return res.ok
 }
 
+// Apply / Dismiss on an in-chat workflow card is recorded server-side and
+// written into the stored card itself, so a reload, the same card on another
+// surface, and the assistant's next turn all see the decision.
+export const ChatCardStatusSchema = z.object({
+  status: z.enum(["applied", "dismissed"]),
+  recipeId: z.string().optional(),
+  automationId: z.string().optional(),
+})
+export type ChatCardStatus = z.infer<typeof ChatCardStatusSchema>
+
+export function setChatCardStatus(
+  userId: string,
+  toolCallId: string,
+  body: ChatCardStatus
+): Promise<Result<ChatCardStatus>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/chat-cards/${encodeURIComponent(toolCallId)}/status`,
+    ChatCardStatusSchema,
+    { method: "POST", body }
+  )
+}
+
 export function createRecipe(
   userId: string,
   spec: RecipeWriteSpec

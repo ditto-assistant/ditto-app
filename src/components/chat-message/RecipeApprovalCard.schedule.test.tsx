@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   createRecipe: vi.fn(),
   createAutomation: vi.fn(),
+  recordDecision: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -20,6 +21,7 @@ vi.mock("@/hooks/useRecipes", () => ({
   }),
   useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
+  useRecordChatCardDecision: () => mocks.recordDecision ?? vi.fn(),
 }))
 
 vi.mock("@/hooks/useAutomations", () => ({
@@ -35,7 +37,10 @@ vi.mock("@/components/recipes/RecipeForm", () => ({
   RecipeForm: () => null,
 }))
 
-import { RecipeApprovalCard } from "./RecipeApprovalCard"
+import {
+  __resetSupersededProposals,
+  RecipeApprovalCard,
+} from "./RecipeApprovalCard"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -88,6 +93,8 @@ describe("RecipeApprovalCard scheduling", () => {
   beforeEach(() => {
     mocks.createRecipe.mockReset()
     mocks.createAutomation.mockReset()
+    mocks.recordDecision.mockReset()
+    __resetSupersededProposals()
   })
 
   it("shows the schedule and offers to create and schedule in one click", () => {
@@ -97,10 +104,43 @@ describe("RecipeApprovalCard scheduling", () => {
       ))
     )
 
-    expect(screen.getByText(/0 9 \* \* \*/)).toBeInTheDocument()
+    // Plain English, never the raw cron, and labelled as repeating.
     expect(
-      screen.getByRole("button", { name: /create and schedule/i })
+      screen.getByText("Daily at 9:00 AM (America/New_York)")
     ).toBeInTheDocument()
+    expect(screen.getByText("Repeats")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /^create and schedule$/i })
+    ).toBeInTheDocument()
+  })
+
+  // formatCron cannot read ranges, day names or @yearly and would show the raw
+  // cron; the backend's summary can, so the card falls back to it.
+  it.each([
+    ["0 8 * * 1-5", "Weekly on weekdays at 8:00 AM (UTC)"],
+    ["0 9 * * MON", "Weekly on Mon at 9:00 AM (UTC)"],
+    ["@yearly", "Yearly on Jan 1 at 12:00 AM (UTC)"],
+    ["@weekly", "Weekly on Sun at 12:00 AM (UTC)"],
+  ])("renders %s as plain text, never the raw cron", (cronExpr, summary) => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...scheduled,
+            schedule: {
+              runMode: "cron" as const,
+              cronExpr,
+              timezone: "UTC",
+              summary,
+            },
+          }}
+          idempotencyKey={`call-cron-${cronExpr}`}
+        />
+      ))
+    )
+
+    expect(screen.getByText(summary)).toBeInTheDocument()
+    expect(screen.queryByText(`${cronExpr} (UTC)`)).not.toBeInTheDocument()
   })
 
   it("says the workflow runs on demand when no schedule was proposed", () => {
@@ -176,5 +216,129 @@ describe("RecipeApprovalCard scheduling", () => {
         /workflow created, but the schedule could not be set/i
       )
     )
+  })
+
+  // The reported bug: a one-time workflow read as a scheduled one. A single run
+  // says so on the card and on the button.
+  it("labels a one-time schedule as one time", () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={{
+            ...scheduled,
+            schedule: {
+              runMode: "once" as const,
+              runAt: "2099-09-25T14:00:00Z",
+              timezone: "UTC",
+              summary: "Once on Sep 25, 2099 at 2:00 PM (UTC)",
+              recurring: false,
+            },
+          }}
+          idempotencyKey="call-6"
+        />
+      ))
+    )
+
+    expect(screen.getByText("One time")).toBeInTheDocument()
+    expect(screen.queryByText("Repeats")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /create and schedule once/i })
+    ).toBeInTheDocument()
+  })
+
+  it("records the applied decision with what it created", async () => {
+    mocks.createRecipe.mockResolvedValue({ id: "recipe-80" })
+    mocks.createAutomation.mockResolvedValue({ id: "auto-80" })
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={scheduled} idempotencyKey="call-7" />
+      ))
+    )
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /create and schedule/i })
+    )
+
+    await waitFor(() => expect(mocks.recordDecision).toHaveBeenCalledTimes(1))
+    expect(mocks.recordDecision).toHaveBeenCalledWith("call-7", {
+      status: "applied",
+      recipeId: "recipe-80",
+      automationId: "auto-80",
+    })
+    // A repeat Apply must not stack a second schedule on the same workflow.
+    expect(mocks.createAutomation.mock.calls[0][0]).toMatchObject({
+      idempotencyKey: "call-7:schedule",
+    })
+  })
+
+  // The same proposal renders in the transcript and in the attention deck.
+  // Applying one must retire the other's button at once.
+  it("retires Apply on every surface showing the same proposal", async () => {
+    mocks.createRecipe.mockResolvedValue({ id: "recipe-81" })
+    mocks.createAutomation.mockResolvedValue({ id: "auto-81" })
+    render(
+      withQuery(() => (
+        <>
+          <RecipeApprovalCard proposal={scheduled} idempotencyKey="call-8" />
+          <RecipeApprovalCard proposal={scheduled} idempotencyKey="call-8" />
+        </>
+      ))
+    )
+
+    const buttons = screen.getAllByRole("button", {
+      name: /create and schedule/i,
+    })
+    expect(buttons).toHaveLength(2)
+    fireEvent.click(buttons[0])
+
+    await waitFor(() =>
+      expect(
+        screen.queryAllByRole("button", { name: /create and schedule/i })
+      ).toHaveLength(0)
+    )
+    expect(screen.getAllByText("Workflow created")).toHaveLength(2)
+    expect(mocks.createRecipe).toHaveBeenCalledTimes(1)
+  })
+
+  it("renders terminal from the status stored in chat history", () => {
+    render(
+      withQuery(() => (
+        <>
+          <RecipeApprovalCard
+            proposal={{
+              ...scheduled,
+              status: "applied",
+              appliedRecipeId: "recipe-82",
+            }}
+            idempotencyKey="call-9"
+          />
+          <RecipeApprovalCard
+            proposal={{ ...scheduled, status: "dismissed" }}
+            idempotencyKey="call-10"
+          />
+        </>
+      ))
+    )
+
+    expect(
+      screen.queryByRole("button", { name: /create and schedule/i })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText("Workflow created")).toBeInTheDocument()
+    expect(screen.getByText("Dismissed")).toBeInTheDocument()
+  })
+
+  it("records a dismissal", () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={scheduled} idempotencyKey="call-11" />
+      ))
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: /dismiss/i }))
+
+    expect(mocks.recordDecision).toHaveBeenCalledWith("call-11", {
+      status: "dismissed",
+    })
+    expect(screen.getByText("Dismissed")).toBeInTheDocument()
   })
 })
