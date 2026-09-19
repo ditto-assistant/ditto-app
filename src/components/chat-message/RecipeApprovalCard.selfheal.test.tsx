@@ -28,13 +28,17 @@ vi.mock("@/hooks/useRecipes", () => ({
       return mocks.byKeyPending
     },
   }),
+  useRecordChatCardDecision: () => vi.fn(),
 }))
 
 vi.mock("@/components/recipes/RecipeForm", () => ({
   RecipeForm: () => null,
 }))
 
-import { RecipeApprovalCard } from "./RecipeApprovalCard"
+import {
+  __resetSupersededProposals,
+  RecipeApprovalCard,
+} from "./RecipeApprovalCard"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -73,6 +77,7 @@ const proposal = {
 
 describe("RecipeApprovalCard self-heal", () => {
   beforeEach(() => {
+    __resetSupersededProposals()
     mocks.mutateAsync.mockReset()
     mocks.byKeyData = undefined
     mocks.byKeyPending = false

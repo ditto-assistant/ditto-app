@@ -3,6 +3,7 @@ import { createMemo } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   applyRecipeAction,
+  type ChatCardStatus,
   createRecipe,
   deleteRecipe,
   getRecipeByKey,
@@ -18,6 +19,7 @@ import {
   type RecipeWriteSpec,
   rejectRecipeAction,
   runRecipeNow,
+  setChatCardStatus,
   updateRecipe,
 } from "@/api/recipes"
 import { AutomationToolsResponseSchema } from "@/api/automations"
@@ -176,14 +178,39 @@ export function useRecipeByKey(
   })
 }
 
+/**
+ * Record the user's decision on an in-chat workflow card so it is written into
+ * the stored chat history. Best-effort: the workflow itself is already saved,
+ * so a failure here is logged, never surfaced as a failed Apply.
+ */
+export function useRecordChatCardDecision() {
+  const { user } = useAuth()
+  return async (toolCallId: string | undefined, body: ChatCardStatus) => {
+    const uid = user()?.uid
+    if (!uid || !toolCallId) return
+    const res = await setChatCardStatus(uid, toolCallId, body)
+    if (res.err)
+      console.warn("could not record workflow card decision", res.err)
+  }
+}
+
 export function useCreateRecipe() {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation<Recipe, Error, RecipeWriteSpec>(() => ({
     mutationFn: async (spec) => unwrap(await createRecipe(user()!.uid, spec)),
-    onSuccess: (r) => {
+    onSuccess: (r, spec) => {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      if (spec.idempotencyKey) {
+        // Replace a cached pre-create null for this proposal. Without this, the
+        // same card open on another surface keeps its Apply button until the
+        // by-key query happens to refetch.
+        queryClient.setQueryData(
+          ["recipe-by-key", spec.idempotencyKey, user()!.uid],
+          r
+        )
+      }
       // useRecipe keys on ["recipe", id, userId]; ["recipes"] does NOT prefix-
       // match it, so the detail view keeps stale steps/edges without this.
       queryClient.invalidateQueries({ queryKey: ["recipe", r.id] })
