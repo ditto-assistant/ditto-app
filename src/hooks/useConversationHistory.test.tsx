@@ -803,6 +803,51 @@ describe("remote stream ingestion", () => {
     expect(get().isAnySessionStreaming()).toBe(false)
   })
 
+  it("does not let a failed recovery retire the next local send", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "stream-stale", turnID: "turn-stale" }
+
+    get().startRemoteStream("main", "question", "", identity)
+    fetchMock.mockRejectedValueOnce(new Error("network down"))
+    get().confirmRemoteStreamCompletion("main", "", identity)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+
+    const pairID = get().addOptimisticMessage([
+      { type: "text" as const, content: "a fresh local send" },
+    ])
+
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(pairID)
+    expect(get().isSessionStreaming("main")).toBe(true)
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === pairID)
+    ).toBe(true)
+  })
+
+  it("does not let a failed recovery mark the next remote turn completed", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const staleIdentity = { streamID: "stream-stale", turnID: "turn-stale" }
+    const freshIdentity = { streamID: "stream-fresh", turnID: "turn-fresh" }
+
+    get().startRemoteStream("main", "stale question", "", staleIdentity)
+    fetchMock.mockRejectedValueOnce(new Error("network down"))
+    get().confirmRemoteStreamCompletion("main", "", staleIdentity)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+
+    get().startRemoteStream("main", "fresh question", "", freshIdentity)
+
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(
+      "remote-turn-fresh"
+    )
+    expect(get().isSessionStreaming("main")).toBe(true)
+    expect(get().isAnySessionStreaming()).toBe(true)
+  })
+
   it("hydrates and retires a completed background turn without opening it", async () => {
     const [activeThread, setActiveThread] = createSignal<string | null>(null)
     activeThreadIdAccessor = activeThread

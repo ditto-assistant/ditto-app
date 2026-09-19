@@ -1393,6 +1393,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingModerationText: "",
       approvedModerationText: "",
       generatedImagePartial: undefined,
+      durableCompletionBaselineDataUpdatedAt: undefined,
+      durableCompletionRecoveryID: undefined,
     })
     setActiveStreamKey(streamKey)
 
@@ -2292,6 +2294,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         : "",
       generatedImagePartial: existingRemote
         ? existing.generatedImagePartial
+        : undefined,
+      durableCompletionBaselineDataUpdatedAt: existingRemote
+        ? existing.durableCompletionBaselineDataUpdatedAt
+        : undefined,
+      durableCompletionRecoveryID: existingRemote
+        ? existing.durableCompletionRecoveryID
         : undefined,
     })
   }

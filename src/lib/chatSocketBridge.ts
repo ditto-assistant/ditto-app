@@ -324,12 +324,15 @@ export function chatEventInvalidations(
     // the just-persisted pair under its durable id while the synthetic slot is
     // still present. Durably completed recovery slots report `false` here, so
     // sync.required remains able to repair the stranded-turn case.
-    if (scope.hasActivePendingMessage) return []
     return [
       // Active conversation feed — must match conversationKeys.list exactly.
-      ["conversations", scope.selfUid, scope.kgID, scope.sessionId],
+      // Suppress only this key while its synthetic pair is genuinely live.
+      ...(scope.hasActivePendingMessage
+        ? []
+        : [["conversations", scope.selfUid, scope.kgID, scope.sessionId]]),
       // Sessions list for the active graph (prefix-matches ["sessions", kgID,
-      // uid] — useDittoQuery appends the uid segment).
+      // uid] — useDittoQuery appends the uid segment). This cache is independent
+      // of the optimistic feed row and remains safe to repair mid-stream.
       ["sessions", scope.kgID],
     ]
   }
