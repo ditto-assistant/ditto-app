@@ -141,6 +141,7 @@ interface SessionStreamState {
   // The baseline prevents an already-running, pre-completion fetch from being
   // mistaken for that authoritative hydration.
   durableCompletionBaselineDataUpdatedAt?: number
+  durableCompletionRecoveryID?: number
   output: ContentV2[]
   pendingModerationText: string
   approvedModerationText: string
@@ -629,12 +630,18 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   /** True when the given resolved session id ("main") has an in-flight pair
    *  (LOCAL SSE turn OR a remote WS stream). Drives "agent is streaming" UI. */
-  const isSessionStreaming = (sessionId: string, graphID?: string) =>
-    !!streamingStore.bySession[getConversationStreamKey(sessionId, graphID)]
-      ?.pendingMessageId
+  const isSessionStreaming = (sessionId: string, graphID?: string) => {
+    const slot =
+      streamingStore.bySession[getConversationStreamKey(sessionId, graphID)]
+    return (
+      !!slot?.pendingMessageId && slot.durableCompletionRecoveryID === undefined
+    )
+  }
   const isAnySessionStreaming = () =>
     Object.values(streamingStore.bySession).some(
-      (slot) => !!slot.pendingMessageId
+      (slot) =>
+        !!slot.pendingMessageId &&
+        slot.durableCompletionRecoveryID === undefined
     )
 
   /**
@@ -694,8 +701,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // recovery placeholder rather than an in-flight local mutation. Refetches
     // are now required (and safe) so the persisted pair can replace it.
     return (
-      !!slot?.pendingMessageId &&
-      slot.durableCompletionBaselineDataUpdatedAt === undefined
+      !!slot?.pendingMessageId && slot.durableCompletionRecoveryID === undefined
     )
   }
 
@@ -728,6 +734,31 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       next.delete(sessionId)
       return next
     })
+  }
+
+  let durableCompletionRecoverySequence = 0
+  const retireDurablyHydratedStream = (
+    key: string,
+    pendingMessageID: string | null,
+    recoveryID: number
+  ) => {
+    const current = streamingStore.bySession[key]
+    if (
+      !current ||
+      current.pendingMessageId !== pendingMessageID ||
+      current.durableCompletionRecoveryID !== recoveryID
+    ) {
+      return
+    }
+
+    const activeKey = getConversationStreamKey(
+      currentConversationSessionId(),
+      activeConversationGraphID()
+    )
+    const scrollSnapshot = key === activeKey ? captureChatScrollState() : null
+    clearRemoteStreamingArgs(key)
+    clearSessionStream(key)
+    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
   // Create accessor for consumers — reflects the ACTIVE THREAD's stream (the one
@@ -840,6 +871,22 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
   }
 
+  const fetchConversationPage = (
+    uid: string,
+    graphID: string,
+    sessionID: string,
+    pageParam: unknown
+  ) => {
+    const params = new URLSearchParams({ limit: "5" })
+    if (pageParam) params.set("cursor", String(pageParam))
+    if (sessionID !== "main") params.set("session_id", sessionID)
+    if (graphID) params.set("kg", graphID)
+    return fetchDittoAPIOrThrow(
+      () => `/api/v2/users/${uid}/conversations?${params}`,
+      ConversationResponseSchema
+    )
+  }
+
   // Don't destructure - keep as single object to maintain SolidJS store reactivity
   // Note: Token removed from queryKey to prevent query invalidation when Firebase refreshes token.
   // Token is still used in queryFn for authorization.
@@ -854,25 +901,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       if (!uid) {
         throw new Error("No user ID found")
       }
-      const params = new URLSearchParams({ limit: "5" })
-      if (pageParam) {
-        params.set("cursor", pageParam as string)
-      }
-      const sessionId = activeThreadId()
-      if (sessionId) {
-        params.set("session_id", sessionId)
-      }
       // Scope the feed to the active graph ("" = main, sent as no param).
       const kgID = activeKgID()
       if (kgID === undefined) {
         throw new Error("Workspace scope is not resolved")
       }
-      if (kgID) {
-        params.set("kg", kgID)
-      }
-      return fetchDittoAPIOrThrow(
-        () => `/api/v2/users/${uid}/conversations?${params}`,
-        ConversationResponseSchema
+      return fetchConversationPage(
+        uid,
+        kgID,
+        currentConversationSessionId(),
+        pageParam
       )
     },
     initialPageParam: "",
@@ -940,9 +978,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const key = getConversationStreamKey(sessionID, graphID)
     const slot = streamingStore.bySession[key]
     const baseline = slot?.durableCompletionBaselineDataUpdatedAt
+    const recoveryID = slot?.durableCompletionRecoveryID
     const dataUpdatedAt = query.dataUpdatedAt
     if (
       baseline === undefined ||
+      recoveryID === undefined ||
       query.isFetching ||
       query.isError ||
       dataUpdatedAt <= baseline
@@ -950,10 +990,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return
     }
 
-    const scrollSnapshot = captureChatScrollState()
-    clearRemoteStreamingArgs(key)
-    clearSessionStream(key)
-    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
+    retireDurablyHydratedStream(key, slot.pendingMessageId, recoveryID)
   })
 
   let lastSelectedReadAckKey = ""
@@ -2821,6 +2858,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
+    // A terminal without a turn identity cannot prove which slot it belongs
+    // to. Never let an old/legacy frame clear the newer turn now occupying the
+    // same thread.
+    if (!identity?.streamID && !identity?.turnID) return
+
     const key = getConversationStreamKey(sessionId, graphID)
     const slot = streamingStore.bySession[key]
     if (!remoteStreamMatches(slot, identity)) return
@@ -2836,13 +2878,51 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       getConversationSessionId(sessionId)
     )
     const baseline = queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0
-    setStreamingStore(
-      "bySession",
-      key,
-      "durableCompletionBaselineDataUpdatedAt",
-      baseline
-    )
-    void queryClient.invalidateQueries({ queryKey, exact: true })
+    const pendingMessageID = slot.pendingMessageId
+    const recoveryID = ++durableCompletionRecoverySequence
+    setStreamingStore("bySession", key, (current) => ({
+      ...current,
+      durableCompletionBaselineDataUpdatedAt: baseline,
+      durableCompletionRecoveryID: recoveryID,
+    }))
+
+    const uid = user()?.uid
+    if (!uid) return
+    void (async () => {
+      try {
+        // `invalidateQueries` refetches only active observers by default. Mark
+        // this exact key stale without starting a competing request, then fetch
+        // it explicitly so a completed BACKGROUND thread retires too.
+        await queryClient.invalidateQueries({
+          queryKey,
+          exact: true,
+          refetchType: "none",
+        })
+        await queryClient.fetchInfiniteQuery({
+          queryKey,
+          queryFn: ({ pageParam }) =>
+            fetchConversationPage(
+              uid,
+              graphID,
+              getConversationSessionId(sessionId),
+              pageParam
+            ),
+          initialPageParam: "",
+          getNextPageParam: (lastPage: ConversationResponse) =>
+            lastPage.nextCursor || undefined,
+          maxPages: 10,
+        })
+        retireDurablyHydratedStream(key, pendingMessageID, recoveryID)
+      } catch (error) {
+        // Keep the recovery placeholder for a later focus/reconnect or for
+        // when the user opens this thread. It no longer counts as streaming,
+        // so it cannot pin the sidebar or force unrelated sends into Queue.
+        console.warn(
+          "Failed to hydrate a durably completed chat turn; will retry later",
+          error
+        )
+      }
+    })()
   }
 
   // Drop a matching session stream without finalizing (explicit stop or a

@@ -757,6 +757,8 @@ describe("remote stream ingestion", () => {
 
     await vi.waitFor(() => expect(resolveHydration).toBeDefined())
     expect(get().hasActivePendingMessage()).toBe(false)
+    expect(get().isSessionStreaming("main")).toBe(false)
+    expect(get().isAnySessionStreaming()).toBe(false)
     expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingID)
     expect(
       get()
@@ -797,6 +799,66 @@ describe("remote stream ingestion", () => {
         .some((message) => message.id === pendingID)
     ).toBe(true)
     expect(get().hasActivePendingMessage()).toBe(false)
+    expect(get().isSessionStreaming("main")).toBe(false)
+    expect(get().isAnySessionStreaming()).toBe(false)
+  })
+
+  it("hydrates and retires a completed background turn without opening it", async () => {
+    const [activeThread, setActiveThread] = createSignal<string | null>(null)
+    activeThreadIdAccessor = activeThread
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = {
+      streamID: "stream-background",
+      turnID: "turn-background",
+    }
+    const durablePair = {
+      id: "pair-background",
+      input: [{ type: "text" as const, content: "background question" }],
+      output: [{ type: "text" as const, content: "background answer" }],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    }
+    fetchMock.mockResolvedValueOnce({ items: [durablePair], nextCursor: "" })
+
+    get().startRemoteStream("agent-b", "background question", "", identity)
+    expect(get().isSessionStreaming("agent-b")).toBe(true)
+    expect(get().isAnySessionStreaming()).toBe(true)
+
+    get().confirmRemoteStreamCompletion("agent-b", "", identity)
+
+    // Recovery placeholders never keep the sidebar/app-wide queue busy while
+    // the background hydration is in flight.
+    expect(get().isSessionStreaming("agent-b")).toBe(false)
+    expect(get().isAnySessionStreaming()).toBe(false)
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    const backgroundURL = fetchMock.mock.calls[1]?.[0] as () => string
+    expect(backgroundURL()).toContain("session_id=agent-b")
+
+    // Opening the thread after the background fetch sees only the durable pair,
+    // proving its synthetic slot was retired without needing activation first.
+    setActiveThread("agent-b")
+    await vi.waitFor(() => expect(get().streamingAssistant()).toBeNull())
+    expect(get().messages()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "pair-background" }),
+      ])
+    )
+  })
+
+  it("does not recover a terminal frame that has no turn identity", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "stream-current", turnID: "turn-current" }
+
+    get().startRemoteStream("main", "current question", "", identity)
+    get().confirmRemoteStreamCompletion("main", "", {})
+
+    expect(get().isSessionStreaming("main")).toBe(true)
+    expect(get().hasActivePendingMessage()).toBe(true)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it("does not append to a session with no live slot", () => {

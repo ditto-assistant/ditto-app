@@ -320,10 +320,11 @@ export function chatEventInvalidations(
   if (!eventTargetsScope(event, scope)) return []
 
   if (event.type === "sync.required") {
-    // A sync gap is authoritative: suppressing it behind a pending slot can
-    // strand a response forever when the missing frame was stream.done or the
-    // terminal queue event. Conversation rendering preserves its synthetic
-    // row across this refetch, so recovery no longer makes the prompt vanish.
+    // Preserve a truly live local/remote turn: a mid-stream refetch can expose
+    // the just-persisted pair under its durable id while the synthetic slot is
+    // still present. Durably completed recovery slots report `false` here, so
+    // sync.required remains able to repair the stranded-turn case.
+    if (scope.hasActivePendingMessage) return []
     return [
       // Active conversation feed — must match conversationKeys.list exactly.
       ["conversations", scope.selfUid, scope.kgID, scope.sessionId],
