@@ -37,6 +37,7 @@ import { useAgentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
+import { V2ThreadTitle } from "@/components/v2/V2ThreadTitle"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -139,7 +140,9 @@ export default function V2ChatContactsSidebar(props: {
   onNavigate?: () => void
   navigationRequest?: MobileChatNavigationRequest
   detailContactId?: string
+  detailsPresentation?: "nested" | "surface"
   onCloseDetails?: () => void
+  onOpenDetails?: (contactId: string) => void
 }) {
   const t = useT()
   const shellNavigation = useV2ShellNavigation()
@@ -681,6 +684,10 @@ export default function V2ChatContactsSidebar(props: {
   const rowRefs = new Map<string, HTMLButtonElement>()
 
   const openContact = (contact: V2ChatContact): void => {
+    if (!isDesktop() && props.onOpenDetails) {
+      props.onOpenDetails(contact.id)
+      return
+    }
     handledNavigationRequest = props.navigationRequest
     setSelectedContactScope(scope())
     setSelectedContactId(contact.id)
@@ -760,7 +767,13 @@ export default function V2ChatContactsSidebar(props: {
   }
 
   return (
-    <section class="v2-chat-contacts" aria-label={t(msg("Dittos and chats"))}>
+    <section
+      class="v2-chat-contacts"
+      classList={{
+        "is-surface-detail": props.detailsPresentation === "surface",
+      }}
+      aria-label={t(msg("Dittos and chats"))}
+    >
       <Show when={newAgentOpen()}>
         <V2NewAgentSheet onClose={closeNewAgent} onCreated={props.onNavigate} />
       </Show>
@@ -1148,19 +1161,21 @@ export default function V2ChatContactsSidebar(props: {
       >
         {(contact) => (
           <div class="v2-chat-contact-detail">
-            <header class="v2-chat-contact-detail__topbar">
-              <button
-                type="button"
-                class="v2-chat-contact-detail__back"
-                aria-label="Back to chat contacts"
-                onClick={closeContact}
-              >
-                <V2Icon name="back" />
-                <span>
-                  <T>Dittos</T>
-                </span>
-              </button>
-            </header>
+            <Show when={props.detailsPresentation !== "surface"}>
+              <header class="v2-chat-contact-detail__topbar">
+                <button
+                  type="button"
+                  class="v2-chat-contact-detail__back"
+                  aria-label="Back to chat contacts"
+                  onClick={closeContact}
+                >
+                  <V2Icon name="back" />
+                  <span>
+                    <T>Dittos</T>
+                  </span>
+                </button>
+              </header>
+            </Show>
 
             <section
               class="v2-chat-contact-profile"
@@ -1640,7 +1655,11 @@ function ConversationList(props: {
                 <ConnectorChatAvatar threadId={conversation.threadId!} />
               </Show>
               <span>
-                <strong>{conversation.title}</strong>
+                <V2ThreadTitle
+                  threadId={conversation.id}
+                  title={conversation.title}
+                  streaming={props.isStreaming(conversation)}
+                />
                 <StreamingSubtitle
                   streaming={props.isStreaming(conversation)}
                   text={conversationSubtitle(conversation)}

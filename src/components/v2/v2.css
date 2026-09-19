@@ -408,6 +408,17 @@
   background: var(--v2-surface);
 }
 
+.v2-shell-main-layer {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.v2-shell-main-layer[aria-hidden="true"] {
+  visibility: hidden;
+}
+
 .v2-tab-bar {
   grid-row: 3;
   z-index: 24;
@@ -20600,6 +20611,39 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   }
 }
 
+@media (max-width: 359px) {
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    > .v2-card-indicator-anchor {
+    width: var(--v2-target-min);
+    min-width: var(--v2-target-min);
+  }
+
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-card-indicator-toggle.has-count {
+    position: relative;
+    width: var(--v2-target-min);
+    min-width: var(--v2-target-min);
+    gap: 0;
+    padding: 0;
+  }
+
+  .v2-shell-header[data-mobile-thread-layout="connector"]
+    .v2-card-indicator-count {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    display: grid;
+    min-width: 15px;
+    height: 15px;
+    place-items: center;
+    border-radius: 999px;
+    padding-inline: 3px;
+    background: var(--v2-surface);
+    font-size: 9px;
+    line-height: 1;
+  }
+}
+
 .v2-header-notifications-drawer {
   display: flex;
   overflow: hidden;
@@ -20670,5 +20714,64 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
   .v2-shell-header:has(.v2-header-contact) .v2-workspace-trigger {
     gap: 4px;
     padding-inline: 0;
+  }
+}
+
+/* ------------------------------------------------- thread title pending */
+
+/* A thread row whose title has not arrived yet. The stored title at this
+   point is a writer default ("New Thread"), which reads as the chat's real
+   name, so the row shows a bar that travels instead — the same vocabulary as
+   the other V2 skeletons, saying the text is being fetched. Sized in `em` so
+   it matches the line it replaces in every row variant, and given the row's
+   own line-height so swapping text for the bar never changes the row height. */
+.v2-thread-title-pending {
+  display: flex;
+  align-items: center;
+  min-height: 1.35em;
+}
+
+/* Tinted from the INK, not from a surface token. The active row's background
+   is `--v2-control-selected`, which IS `--v2-raised`, so a raised-coloured bar
+   disappeared completely on the selected row — which is the row a just-sent
+   chat always is. An ink tint keeps one rule legible on the plain surface, the
+   hovered row and the selected row, in every theme. */
+.v2-thread-title-pending__bar {
+  display: block;
+  width: 8.5em;
+  max-width: 100%;
+  height: 0.72em;
+  border-radius: 999px;
+  background-color: color-mix(in oklch, var(--v2-ink) 18%, transparent);
+  /* The travelling highlight is what reads as "loading". No opacity pulse
+     underneath it: multiplying a translucent bar by a 0.42 opacity floor left
+     it invisible against the row. */
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in oklch, var(--v2-ink) 38%, transparent) 50%,
+    transparent 100%
+  );
+  background-size: 220% 100%;
+  background-repeat: no-repeat;
+  animation: v2-thread-title-sweep 1.25s ease-in-out infinite;
+}
+
+@keyframes v2-thread-title-sweep {
+  from {
+    background-position: -110% 0;
+  }
+  to {
+    background-position: 110% 0;
+  }
+}
+
+/* Honour a reduced-motion preference: keep the placeholder legible as a
+   static bar rather than animating it. */
+@media (prefers-reduced-motion: reduce) {
+  .v2-thread-title-pending__bar {
+    animation: none;
+    background-image: none;
+    background-color: color-mix(in oklch, var(--v2-ink) 26%, transparent);
   }
 }
