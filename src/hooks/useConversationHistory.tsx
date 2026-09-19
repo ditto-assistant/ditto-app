@@ -135,6 +135,12 @@ interface SessionStreamState {
   remoteStreamID?: string
   remoteTurnID?: string
   finalizedPairID?: string
+  // A durable queue `message: completed` frame is independent from the live
+  // stream transport. When it arrives before (or instead of) stream.done, keep
+  // rendering this slot until a post-completion conversation refetch succeeds.
+  // The baseline prevents an already-running, pre-completion fetch from being
+  // mistaken for that authoritative hydration.
+  durableCompletionBaselineDataUpdatedAt?: number
   output: ContentV2[]
   pendingModerationText: string
   approvedModerationText: string
@@ -374,6 +380,11 @@ interface ConversationContextType {
   finishRemoteStream: (
     sessionId: string,
     pairID?: string,
+    graphID?: string,
+    identity?: RemoteStreamIdentity
+  ) => void
+  confirmRemoteStreamCompletion: (
+    sessionId: string,
     graphID?: string,
     identity?: RemoteStreamIdentity
   ) => void
@@ -671,8 +682,22 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return true
   }
 
-  const hasActivePendingMessage = () =>
-    isSessionStreaming(activeThreadId() ?? "main", activeConversationGraphID())
+  const hasActivePendingMessage = () => {
+    const slot =
+      streamingStore.bySession[
+        getConversationStreamKey(
+          activeThreadId() ?? "main",
+          activeConversationGraphID()
+        )
+      ]
+    // Once the durable queue says the turn completed, the synthetic row is a
+    // recovery placeholder rather than an in-flight local mutation. Refetches
+    // are now required (and safe) so the persisted pair can replace it.
+    return (
+      !!slot?.pendingMessageId &&
+      slot.durableCompletionBaselineDataUpdatedAt === undefined
+    )
+  }
 
   // Signal-backed map for live streaming tool call args
   // Store proxy reactivity may not propagate through <For> + memo chains for deeply nested
@@ -897,11 +922,39 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         : chatSocketConnected()
           ? true
           : "always",
-    // Leave reconnect off: an SSE stream close fires a browser reconnect event,
-    // and we don't want that to trigger a feed refetch mid-conversation. Freshness
-    // after a stream ends is handled explicitly by invalidating on stream end.
-    refetchOnReconnect: false,
+    // Do not refetch an unfinished local/remote stream on reconnect. A slot
+    // whose durable queue completion was already observed is different: its
+    // recovery refetch may have failed with the same network outage, so retry
+    // that stale query as soon as connectivity returns.
+    refetchOnReconnect: () => !hasActivePendingMessage(),
   }))
+
+  // A completed queue row is persisted only after PromptV2 saved its pair. The
+  // terminal queue frame can outlive (or race past) stream.done, so it marks the
+  // synthetic slot as awaiting durable hydration and invalidates the exact
+  // feed. Keep the slot visible through failures; retire it only after a query
+  // result newer than the completion baseline lands successfully.
+  createEffect(() => {
+    const graphID = activeConversationGraphID()
+    const sessionID = currentConversationSessionId()
+    const key = getConversationStreamKey(sessionID, graphID)
+    const slot = streamingStore.bySession[key]
+    const baseline = slot?.durableCompletionBaselineDataUpdatedAt
+    const dataUpdatedAt = query.dataUpdatedAt
+    if (
+      baseline === undefined ||
+      query.isFetching ||
+      query.isError ||
+      dataUpdatedAt <= baseline
+    ) {
+      return
+    }
+
+    const scrollSnapshot = captureChatScrollState()
+    clearRemoteStreamingArgs(key)
+    clearSessionStream(key)
+    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
+  })
 
   let lastSelectedReadAckKey = ""
   let inFlightSelectedReadAckKey = ""
@@ -2758,6 +2811,40 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     invalidateConversation(sessionId, graphID)
   }
 
+  // Recover a queued turn from the durable lifecycle event when stream.done is
+  // delayed or lost. If pair.created already supplied the exact ID, finalize
+  // atomically from the buffered stream. Otherwise preserve the synthetic row
+  // until a post-completion REST hydration succeeds; a failed refetch leaves it
+  // in place and reconnect/focus can try again.
+  const confirmRemoteStreamCompletion = (
+    sessionId: string,
+    graphID = activeConversationGraphID(),
+    identity?: RemoteStreamIdentity
+  ) => {
+    const key = getConversationStreamKey(sessionId, graphID)
+    const slot = streamingStore.bySession[key]
+    if (!remoteStreamMatches(slot, identity)) return
+
+    if (slot.finalizedPairID) {
+      finishRemoteStream(sessionId, slot.finalizedPairID, graphID, identity)
+      return
+    }
+
+    const queryKey = conversationKeys.list(
+      user()?.uid ?? "",
+      graphID,
+      getConversationSessionId(sessionId)
+    )
+    const baseline = queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0
+    setStreamingStore(
+      "bySession",
+      key,
+      "durableCompletionBaselineDataUpdatedAt",
+      baseline
+    )
+    void queryClient.invalidateQueries({ queryKey, exact: true })
+  }
+
   // Drop a matching session stream without finalizing (explicit stop or a
   // resume miss). Identity is optional for deliberate user-driven cleanup.
   const clearRemoteStream = (
@@ -2850,6 +2937,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     presentRemoteArtifact,
     setRemotePairID,
     finishRemoteStream,
+    confirmRemoteStreamCompletion,
     clearRemoteStream,
     invalidateConversation,
     invalidateAllConversations,

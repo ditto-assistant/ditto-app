@@ -594,6 +594,14 @@ describe("chatEventInvalidations", () => {
         scope()
       )
     ).toHaveLength(2)
+    // A replay gap can itself be the reason a pending turn is stranded. The
+    // feed preserves its synthetic row while this authoritative repair runs.
+    expect(
+      chatEventInvalidations(
+        event({ type: "sync.required", topic: userTopic(SELF) }),
+        scope({ hasActivePendingMessage: true })
+      )
+    ).toHaveLength(2)
     // sync.required for some other thread's topic is not our scope.
     expect(
       chatEventInvalidations(

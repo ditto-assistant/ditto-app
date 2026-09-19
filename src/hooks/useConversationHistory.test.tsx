@@ -725,6 +725,80 @@ describe("remote stream ingestion", () => {
     )
   })
 
+  it("keeps a completed queued turn visible until durable hydration succeeds", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "stream-recover", turnID: "turn-recover" }
+    const durablePair = {
+      id: "pair-recovered",
+      input: [{ type: "text" as const, content: "question" }],
+      output: [{ type: "text" as const, content: "durable answer" }],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    }
+    let resolveHydration!: (value: {
+      items: (typeof durablePair)[]
+      nextCursor: string
+    }) => void
+
+    get().startRemoteStream("main", "question", "", identity)
+    get().appendRemoteStream("main", "streamed answer", "", identity)
+    const pendingID = get().streamingAssistant()!.pendingMessageId
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveHydration = resolve
+        })
+    )
+
+    get().confirmRemoteStreamCompletion("main", "", identity)
+
+    await vi.waitFor(() => expect(resolveHydration).toBeDefined())
+    expect(get().hasActivePendingMessage()).toBe(false)
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingID)
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === pendingID)
+    ).toBe(true)
+
+    resolveHydration({ items: [durablePair], nextCursor: "" })
+
+    await vi.waitFor(() => expect(get().streamingAssistant()).toBeNull())
+    expect(get().messages()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: "pair-recovered",
+          output: [{ type: "text", content: "durable answer" }],
+        }),
+      ])
+    )
+  })
+
+  it("does not delete a completed queued turn when durable hydration fails", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "stream-offline", turnID: "turn-offline" }
+
+    get().startRemoteStream("main", "question", "", identity)
+    get().appendRemoteStream("main", "answer so far", "", identity)
+    const pendingID = get().streamingAssistant()!.pendingMessageId
+    fetchMock.mockRejectedValueOnce(new Error("network down"))
+
+    get().confirmRemoteStreamCompletion("main", "", identity)
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingID)
+    expect(
+      get()
+        .messages()
+        .some((message) => message.id === pendingID)
+    ).toBe(true)
+    expect(get().hasActivePendingMessage()).toBe(false)
+  })
+
   it("does not append to a session with no live slot", () => {
     const get = renderProvider()
     get().appendRemoteStream("main", "orphan")
