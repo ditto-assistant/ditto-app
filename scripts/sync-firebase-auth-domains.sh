@@ -285,6 +285,12 @@ run_with_retry() {
         fi
         echo "Retrying read-modify-write (attempt ${attempt}/${MAX_RMW_ATTEMPTS})..." >&2
         sleep 2
+        # Re-read config and ETag before the next attempt. Without this the
+        # retry recomputes its patch body and If-Match from the FIRST read:
+        # a real conflict fails identically every time, exhausting the
+        # attempts, and a server that laxly enforces If-Match would land the
+        # stale list — dropping the concurrent writer's domain.
+        http_get_config
     done
 }
 
