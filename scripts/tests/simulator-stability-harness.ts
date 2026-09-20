@@ -4612,8 +4612,16 @@ async function runV2ConnectorTouchGestures(page: Page) {
      * here as two delivered taps that reached document and no message row.
      * Locator.tap() re-checks actionability and hit-testing at tap time, so it
      * either hits this bubble or fails saying what covered it.
+     *
+     * The TEXT of the bubble, not the bubble box. Reactions render inside the
+     * bubble, so once a message has a pill the centre of a one-line bubble is
+     * the pill row — and a pill owns its own tap. Aimed at the box, the first
+     * tap of "double tap to take it back" toggled the pill directly and the
+     * second became a lone tap that opened the menu (seen in CI, where font
+     * metrics put the centre a few px lower than they do locally).
      */
-    const bubbleOf = (row: Locator) => row.locator(".connector-bubble").first()
+    const bubbleOf = (row: Locator) =>
+      row.locator(".connector-bubble .markdown-content").first()
 
     // A row with no reaction of mine, so the add direction is unambiguous.
     // Pinned by message id straight away: a locator FILTERED on "has no
