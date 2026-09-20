@@ -366,6 +366,16 @@
   padding-inline: clamp(12px, 4vw, 28px);
 }
 
+.v2-chat-contacts.is-surface-detail .v2-chat-contact-scoped {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.v2-chat-contacts.is-surface-detail .v2-chat-contacts__first-chat {
+  flex: 1;
+}
+
 @keyframes v2-contact-surface-enter {
   from {
     opacity: 0;
@@ -580,6 +590,68 @@
 
 .v2-chat-contacts__state {
   font-size: 11px;
+}
+
+.v2-chat-contacts__first-chat {
+  min-height: 240px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 42px 24px;
+  text-align: center;
+}
+
+.v2-chat-contacts__first-chat-icon {
+  width: 44px;
+  height: 44px;
+  display: inline-grid;
+  place-items: center;
+  margin-bottom: 14px;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.v2-chat-contacts__first-chat h3 {
+  margin: 0;
+  color: var(--v2-ink);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.v2-chat-contacts__first-chat p {
+  max-width: 260px;
+  margin: 8px 0 20px;
+  color: var(--v2-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.v2-chat-contacts__first-chat button {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--v2-ink);
+  color: var(--v2-surface);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.v2-chat-contacts__first-chat button:hover {
+  opacity: 0.88;
+}
+
+.v2-chat-contacts__first-chat button:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
 }
 
 /* Agent groups: a chevron that toggles the agent's threads, next to the row
