@@ -381,6 +381,7 @@ describe("V2ChatContactsSidebar", () => {
     mocks.scopedProvider = ""
     mocks.scopedRouter = ""
     mocks.scopedSearch = () => ""
+    mocks.openNewChat.mockReset()
   })
 
   afterEach(clearPendingAgentThread)
@@ -644,6 +645,58 @@ describe("V2ChatContactsSidebar", () => {
     expect(openDetails).toHaveBeenCalledWith("app:telegram")
     expect(
       screen.queryByRole("region", { name: "Telegram details" })
+    ).toBeNull()
+  })
+
+  it("gives an empty mobile agent screen a clear new-chat action", async () => {
+    mocks.desktop = false
+    mocks.agents = [settingsAgent()]
+    render(() => (
+      <V2ChatContactsSidebar
+        detailContactId="agent:research"
+        detailsPresentation="surface"
+      />
+    ))
+
+    expect(
+      screen.getByRole("heading", { name: "Start your first chat" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        "Your conversations with Research agent will appear here."
+      )
+    ).toBeInTheDocument()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Start a new chat" })
+    )
+
+    expect(mocks.openNewChat).toHaveBeenCalledWith({
+      agentId: "research",
+      agentName: "Research agent",
+    })
+  })
+
+  it("keeps mobile search-empty feedback focused on the search", async () => {
+    mocks.desktop = false
+    mocks.agents = [settingsAgent()]
+    render(() => (
+      <V2ChatContactsSidebar
+        detailContactId="agent:research"
+        detailsPresentation="surface"
+      />
+    ))
+
+    await fireEvent.input(
+      screen.getByRole("searchbox", { name: "Search Research agent" }),
+      { target: { value: "missing" } }
+    )
+
+    expect(
+      screen.getByText('No chats in Research agent match "missing".')
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Start a new chat" })
     ).toBeNull()
   })
 

@@ -1354,6 +1354,9 @@ export default function V2ChatContactsSidebar(props: {
                       isStreaming={isConversationStreaming}
                       onOpen={openConversation}
                       onNewScopedChat={startScopedChat}
+                      prominentEmptyState={
+                        props.detailsPresentation === "surface"
+                      }
                     />
                   </Show>
                 </Match>
@@ -1430,6 +1433,7 @@ function ScopedChatsPanel(props: {
   isStreaming: (conversation: { id: string | null }) => boolean
   onOpen: (id: string | null) => void
   onNewScopedChat: (contact: V2ChatContact) => void
+  prominentEmptyState?: boolean
 }) {
   const { registerThreadMetadata } = useThreads()
   const [search, setSearch] = createSignal("")
@@ -1473,6 +1477,10 @@ function ScopedChatsPanel(props: {
     searching()
       ? `No chats in ${props.contact.name} match "${search().trim()}".`
       : `No chats in ${props.contact.name} yet.`
+  const showFirstChatEmptyState = () =>
+    !!props.prominentEmptyState &&
+    !searching() &&
+    !!props.contact.resourceAgentId
 
   return (
     <div class={props.compact ? undefined : "v2-chat-contact-scoped"}>
@@ -1543,7 +1551,27 @@ function ScopedChatsPanel(props: {
           !lane.isPending()
         }
       >
-        <div class="v2-chat-contacts__state">{emptyMessage()}</div>
+        <Show
+          when={showFirstChatEmptyState()}
+          fallback={<div class="v2-chat-contacts__state">{emptyMessage()}</div>}
+        >
+          <div class="v2-chat-contacts__first-chat">
+            <span class="v2-chat-contacts__first-chat-icon" aria-hidden="true">
+              <MessageCircle size={20} />
+            </span>
+            <h3>Start your first chat</h3>
+            <p>
+              Your conversations with {props.contact.name} will appear here.
+            </p>
+            <button
+              type="button"
+              onClick={() => props.onNewScopedChat(props.contact)}
+            >
+              <MessageCircle size={17} aria-hidden="true" />
+              <span>Start a new chat</span>
+            </button>
+          </div>
+        </Show>
       </Show>
 
       <ConversationList
