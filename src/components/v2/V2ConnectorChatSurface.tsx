@@ -1555,6 +1555,18 @@ const PlatformMessageRow: Component<{
     at: event.timeStamp || performance.now(),
   })
 
+  /**
+   * How many characters the in-bubble meta occupies, so the stylesheet can
+   * reserve that much room at the end of the last line (the label is
+   * localized, so its width is not a constant the CSS could know).
+   */
+  const bubbleMetaChars = (): number => {
+    const time = connectorTimeLabel(item().sentAt).length
+    return connectorMessageWasEdited(item().message)
+      ? time + 1 + t(msg("edited")).length
+      : time
+  }
+
   onCleanup(() => {
     taps.abort()
     window.clearTimeout(quickReactedTimer)
@@ -1691,17 +1703,32 @@ const PlatformMessageRow: Component<{
         {/* Attachment-only messages (text "") skip the bubble entirely —
             their attachments stand alone. */}
         <Show when={connectorMessageHasText(item().message)}>
-          <div class="connector-bubble">
+          <div
+            class="connector-bubble"
+            style={{ "--v2-connector-meta-ch": String(bubbleMetaChars()) }}
+          >
             <span class="sr-only">
               {item().message.isFromSelf ? t(msg("You")) : senderName()}
               {": "}
             </span>
             <MarkdownRenderer>{item().message.text}</MarkdownRenderer>
-            <Show when={connectorMessageWasEdited(item().message)}>
-              <span class="v2-connector-edited" data-testid="edited-marker">
-                {t(msg("edited"))}
-              </span>
-            </Show>
+            {/* Telegram keeps the time (and "edited") inside the bubble, at
+                the end of the last line. Phones lay it out that way; wider
+                screens keep the run-boundary time below and show only the
+                edited marker here. See "in-bubble meta" in the stylesheet. */}
+            <span class="v2-connector-bubble-meta" data-testid="bubble-meta">
+              <Show when={connectorMessageWasEdited(item().message)}>
+                <span class="v2-connector-edited" data-testid="edited-marker">
+                  {t(msg("edited"))}
+                </span>
+              </Show>
+              <time
+                class="v2-connector-bubble-time"
+                datetime={item().message.sentAt}
+              >
+                {connectorTimeLabel(item().sentAt)}
+              </time>
+            </span>
             <span class="v2-connector-hover-time" aria-hidden="true">
               {connectorTimeLabel(item().sentAt)}
             </span>

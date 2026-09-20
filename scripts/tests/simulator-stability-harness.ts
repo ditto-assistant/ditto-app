@@ -4365,6 +4365,146 @@ async function runV2ConnectorTypingIndicators(page: Page) {
 }
 
 /**
+ * Telegram's phone layout, asserted as geometry rather than as CSS text.
+ *
+ * On touch the react / reply / more bar must take NO room beside a bubble (the
+ * tap menu carries those actions), and the time must sit INSIDE the bubble with
+ * nothing hanging under it. Every count is reported and required, so a renamed
+ * selector reads as a failure instead of as "0 rows, 0 problems".
+ */
+async function assertV2ConnectorTouchLayout(page: Page) {
+  const result = await page.evaluate(() => {
+    const failures: string[] = []
+    const rendered = (element: Element) => {
+      const rect = element.getBoundingClientRect()
+      const style = getComputedStyle(element)
+      return (
+        rect.width > 1 &&
+        rect.height > 1 &&
+        style.display !== "none" &&
+        style.visibility !== "hidden"
+      )
+    }
+    const rows = [...document.querySelectorAll(".connector-message")]
+    let bars = 0
+    let bubbles = 0
+    let own = 0
+    let others = 0
+    for (const row of rows) {
+      const id = row.getAttribute("data-message-id") ?? "?"
+      const rowRect = row.getBoundingClientRect()
+      const bar = row.querySelector(".v2-connector-message-actions")
+      if (bar) {
+        bars += 1
+        const barRect = bar.getBoundingClientRect()
+        if (barRect.width > 1) {
+          failures.push(`${id}: action bar occupies ${barRect.width}px`)
+        }
+        for (const button of bar.querySelectorAll(
+          ".v2-connector-message-action"
+        )) {
+          const rect = button.getBoundingClientRect()
+          if (rect.width > 2 || rect.height > 2) {
+            failures.push(
+              `${id}: action button is ${rect.width}x${rect.height}`
+            )
+          }
+        }
+      }
+      const column = row.querySelector(".connector-bubble-column")
+      if (!column) {
+        failures.push(`${id}: no bubble column`)
+        continue
+      }
+      // With the bar gone the column is the last thing in the row, so an own
+      // message must reach the row's right edge.
+      const columnRect = column.getBoundingClientRect()
+      if (row.classList.contains("is-own")) {
+        own += 1
+        if (rowRect.right - columnRect.right > 1.5) {
+          failures.push(
+            `${id}: own bubble stops ${rowRect.right - columnRect.right}px short of the row edge`
+          )
+        }
+      } else {
+        others += 1
+      }
+      const bubble = row.querySelector(".connector-bubble")
+      if (!bubble) continue
+      bubbles += 1
+      const bubbleRect = bubble.getBoundingClientRect()
+      const time = bubble.querySelector(".v2-connector-bubble-time")
+      if (!time || !rendered(time)) {
+        failures.push(`${id}: no rendered in-bubble time`)
+        continue
+      }
+      const timeRect = time.getBoundingClientRect()
+      if (
+        timeRect.left < bubbleRect.left - 1 ||
+        timeRect.right > bubbleRect.right + 1 ||
+        timeRect.top < bubbleRect.top - 1 ||
+        timeRect.bottom > bubbleRect.bottom + 1
+      ) {
+        failures.push(`${id}: time is outside its bubble`)
+      }
+      // The meta must not sit on the text: compare against the last line box
+      // of the last text node rather than the paragraph (whose rect includes
+      // the reserved spacer by design).
+      const meta = bubble.querySelector(".v2-connector-bubble-meta")
+      const content = bubble.querySelector(".markdown-content")
+      if (meta && content) {
+        const metaRect = meta.getBoundingClientRect()
+        const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT)
+        let last: Text | null = null
+        while (walker.nextNode()) {
+          const node = walker.currentNode as Text
+          if (node.data.trim()) last = node
+        }
+        if (last) {
+          const range = document.createRange()
+          range.selectNodeContents(last)
+          const lines = [...range.getClientRects()]
+          const line = lines[lines.length - 1]
+          if (
+            line &&
+            line.right > metaRect.left + 1 &&
+            line.left < metaRect.right - 1 &&
+            line.bottom > metaRect.top + 1 &&
+            line.top < metaRect.bottom - 1
+          ) {
+            failures.push(`${id}: meta overlaps the last line of text`)
+          }
+        }
+      }
+      for (const stray of column.querySelectorAll(
+        ":scope > .v2-connector-time, .v2-connector-hover-time"
+      )) {
+        if (rendered(stray)) {
+          failures.push(`${id}: a time is still rendered outside the bubble`)
+        }
+      }
+    }
+    return { rows: rows.length, bars, bubbles, own, others, failures }
+  })
+  const counts = `rows=${result.rows} bars=${result.bars} bubbles=${result.bubbles} own=${result.own} others=${result.others}`
+  if (
+    result.rows === 0 ||
+    result.bars === 0 ||
+    result.bubbles === 0 ||
+    result.own === 0 ||
+    result.others === 0
+  ) {
+    throw new Error(`touch layout probe lacks coverage: ${counts}`)
+  }
+  if (result.failures.length > 0) {
+    throw new Error(
+      `touch layout (${counts}): ${result.failures.slice(0, 8).join("; ")}`
+    )
+  }
+  console.log(`  touch layout ok: ${counts}`)
+}
+
+/**
  * Telegram's touch grammar on a message bubble, driven by a real touchscreen.
  *
  * `page.touchscreen.tap` goes through Chromium's actual input pipeline, so the
@@ -4381,6 +4521,7 @@ async function runV2ConnectorTypingIndicators(page: Page) {
  */
 async function runV2ConnectorTouchGestures(page: Page) {
   await openSimulatorConnectorThread(page)
+  await assertV2ConnectorTouchLayout(page)
 
   const viewport = page.viewportSize()
   if (!viewport) throw new Error("touch gesture scenario has no viewport")

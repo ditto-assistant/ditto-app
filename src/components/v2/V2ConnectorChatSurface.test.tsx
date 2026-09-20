@@ -1503,6 +1503,26 @@ describe("V2ConnectorChatSurface message actions", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
     expect(screen.getByTestId("edited-marker")).toBeTruthy()
   })
+
+  // Structure only — jsdom does no layout. The phone geometry (time inside the
+  // bubble, no action bar beside it) is asserted in a real browser by the
+  // stability harness scenario `v2-connector-touch-gestures`.
+  it("keeps the time and the edited marker together inside the bubble", () => {
+    mocks.messages = [{ ...theirMessage, editedAt: "2026-09-03T10:00:00Z" }]
+    render(() => <V2ConnectorChatSurface session={session()} />)
+    const meta = screen.getByTestId("bubble-meta")
+    expect(meta.closest(".connector-bubble")).toBeTruthy()
+    expect(meta.contains(screen.getByTestId("edited-marker"))).toBe(true)
+    const time = meta.querySelector("time")
+    expect(time?.getAttribute("datetime")).toBe(theirMessage.sentAt)
+    expect(time?.textContent?.trim()).not.toBe("")
+    const reserved = meta
+      .closest<HTMLElement>(".connector-bubble")
+      ?.style.getPropertyValue("--v2-connector-meta-ch")
+    expect(Number(reserved)).toBeGreaterThan(
+      (time?.textContent ?? "").trim().length
+    )
+  })
 })
 
 describe("V2ConnectorChatSurface @mentions", () => {
