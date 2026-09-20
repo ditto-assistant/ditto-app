@@ -1,3 +1,4 @@
+import { isSimulatedLiveMode } from "@/lib/liveModeSimulation"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   type Accessor,
@@ -854,20 +855,23 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
 
     try {
-      // Start audio capture first to request mic permissions
+      // The explicit offline demo uses fixture input; real sessions request the mic.
       let captureMode: "client_vad" | "continuous"
       try {
-        captureMode = await audio.startCapture({
-          onAudioChunk: (base64) => {
-            sendLiveMessage({ type: "audio", data: base64 })
-          },
-          onActivityStart: () => {
-            sendLiveMessage({ type: "activity_start" })
-          },
-          onActivityEnd: () => {
-            sendLiveMessage({ type: "activity_end" })
-          },
-        })
+        captureMode =
+          isSimulatedLiveMode() && nextMode === "live"
+            ? "continuous"
+            : await audio.startCapture({
+                onAudioChunk: (base64) => {
+                  sendLiveMessage({ type: "audio", data: base64 })
+                },
+                onActivityStart: () => {
+                  sendLiveMessage({ type: "activity_start" })
+                },
+                onActivityEnd: () => {
+                  sendLiveMessage({ type: "activity_end" })
+                },
+              })
       } catch (error) {
         const microphoneError = classifyMicrophoneError(error, {
           isNative: isNativePlatform(),

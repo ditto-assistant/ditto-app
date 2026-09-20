@@ -1,3 +1,4 @@
+import { isSimulatedLiveMode } from "@/lib/liveModeSimulation"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { App } from "@capacitor/app"
@@ -5412,7 +5413,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const startLiveMode = () => {
-    if (isSimulator) return gate()
+    if (isSimulator && !isSimulatedLiveMode()) return gate()
     liveMode.startLiveMode()
   }
 
