@@ -124,9 +124,11 @@ import {
 import { speakerAccent, speakerInitials } from "@/lib/connectorTranscript"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 import {
+  CONNECTOR_SWIPE_COMMIT_PX,
   connectorGestureTargetIsInteractive,
   connectorQuickReactionEmoji,
   type ConnectorTapPoint,
+  createConnectorSwipeRecognizer,
   createConnectorTapRecognizer,
 } from "@/lib/connectorMessageGestures"
 import { triggerGestureHaptic } from "@/lib/haptics"
@@ -1541,6 +1543,116 @@ const PlatformMessageRow: Component<{
     isPending: () => recognizer.isPending(),
   }
 
+  /**
+   * Swipe left to reply, the way Telegram does. Touch only, and only sugar:
+   * Reply stays in the tap menu for anyone who cannot or does not swipe.
+   *
+   * The offset is written straight to the row rather than through a signal —
+   * this runs on every pointermove, and a reactive write per frame would put
+   * the whole row's computations on the gesture's critical path.
+   */
+  let swipeCaptured = false
+  let swipeSettleTimer: number | undefined
+  let clearSwipeClickGuard: (() => void) | undefined
+  const SWIPE_SETTLE_MS = 200
+
+  const clearSwipeStyle = (): void => {
+    row?.classList.remove("is-swiping", "is-swipe-armed", "is-swipe-settling")
+    row?.style.removeProperty("--v2-connector-swipe-x")
+    row?.style.removeProperty("--v2-connector-swipe-progress")
+  }
+
+  const swipe = createConnectorSwipeRecognizer({
+    onProgress: (offset, armed) => {
+      if (!row) return
+      window.clearTimeout(swipeSettleTimer)
+      row.classList.remove("is-swipe-settling")
+      row.classList.add("is-swiping")
+      row.classList.toggle("is-swipe-armed", armed)
+      row.style.setProperty("--v2-connector-swipe-x", `${-offset}px`)
+      row.style.setProperty(
+        "--v2-connector-swipe-progress",
+        String(Math.min(offset / CONNECTOR_SWIPE_COMMIT_PX, 1))
+      )
+    },
+    onArmedChange: (armed) => {
+      if (armed) triggerGestureHaptic("selection")
+    },
+    onCommit: () => {
+      noteGesture("swipe-reply")
+      props.actions.onReply(item().message)
+    },
+    onEnd: () => {
+      if (!row) return
+      row.classList.remove("is-swiping", "is-swipe-armed")
+      row.classList.add("is-swipe-settling")
+      row.style.setProperty("--v2-connector-swipe-x", "0px")
+      row.style.setProperty("--v2-connector-swipe-progress", "0")
+      window.clearTimeout(swipeSettleTimer)
+      swipeSettleTimer = window.setTimeout(clearSwipeStyle, SWIPE_SETTLE_MS)
+    },
+  })
+
+  /**
+   * Whether a press here may become a swipe. Wider than the tap rule on
+   * purpose — Telegram lets a photo or a reaction pill be the handle — but it
+   * stays out of anything that scrolls sideways itself (a wide code block),
+   * text fields, and a row the user is selecting text in.
+   */
+  const swipeTargetsRow = (target: EventTarget | null): boolean => {
+    if (!connectorMessageActions(item().message).canReply) return false
+    if (!(target instanceof Element)) return false
+    if (
+      target.closest(
+        "input, textarea, select, [contenteditable='true'], [data-connector-gesture-ignore]"
+      )
+    ) {
+      return false
+    }
+    const selection = window.getSelection()
+    if (selection?.toString() && row?.contains(selection.anchorNode)) {
+      return false
+    }
+    for (
+      let element: Element | null = target;
+      element && element !== row;
+      element = element.parentElement
+    ) {
+      if (element.scrollWidth <= element.clientWidth + 1) continue
+      const overflowX = getComputedStyle(element).overflowX
+      if (overflowX === "auto" || overflowX === "scroll") return false
+    }
+    return true
+  }
+
+  /**
+   * A finished swipe must not also activate whatever it started on. Browsers
+   * normally drop the click once a touch has travelled, but the row follows
+   * the finger, so the release can still land on the pill or photo it began
+   * on. One click, this row only, briefly.
+   */
+  const armSwipeClickGuard = (): void => {
+    clearSwipeClickGuard?.()
+    const target = row
+    if (!target) return
+    const swallow = (event: Event): void => {
+      clear()
+      event.preventDefault()
+      event.stopPropagation()
+    }
+    const clear = (): void => {
+      window.clearTimeout(timer)
+      target.removeEventListener("click", swallow, true)
+      clearSwipeClickGuard = undefined
+    }
+    const timer = window.setTimeout(clear, 400)
+    target.addEventListener("click", swallow, true)
+    clearSwipeClickGuard = clear
+  }
+
+  /** Whether the tap recognizer saw this press go down. */
+  let tapTracked = false
+
   const isTouchGesture = (event: PointerEvent): boolean =>
     event.pointerType === "touch" || event.pointerType === "pen"
 
@@ -1555,8 +1667,23 @@ const PlatformMessageRow: Component<{
     at: event.timeStamp || performance.now(),
   })
 
+  /**
+   * How many characters the in-bubble meta occupies, so the stylesheet can
+   * reserve that much room at the end of the last line (the label is
+   * localized, so its width is not a constant the CSS could know).
+   */
+  const bubbleMetaChars = (): number => {
+    const time = connectorTimeLabel(item().sentAt).length
+    return connectorMessageWasEdited(item().message)
+      ? time + 1 + t(msg("edited")).length
+      : time
+  }
+
   onCleanup(() => {
     taps.abort()
+    swipe.abort()
+    window.clearTimeout(swipeSettleTimer)
+    clearSwipeClickGuard?.()
     window.clearTimeout(quickReactedTimer)
     clearClickShield?.()
     // A disposed row must not keep the transcript-wide claims, or the next
@@ -1594,14 +1721,19 @@ const PlatformMessageRow: Component<{
           taps.abort("menu-open")
           return
         }
-        if (!gestureTargetsBubble(event.target)) {
+        const canSwipe = swipeTargetsRow(event.target)
+        tapTracked = gestureTargetsBubble(event.target)
+        if (!tapTracked) {
           noteGesture(
             `down rejected target=${(event.target as Element)?.className ?? "?"}`
           )
           taps.abort("target")
-          return
+          if (!canSwipe) return
         }
         activePointerId = event.pointerId
+        swipeCaptured = false
+        if (canSwipe) swipe.down(gesturePoint(event))
+        if (!tapTracked) return
         noteGesture(`down accepted pending=${taps.isPending()}`)
         taps.down(gesturePoint(event))
       }}
@@ -1612,7 +1744,18 @@ const PlatformMessageRow: Component<{
         if (activePointerId === null || event.pointerId !== activePointerId) {
           return
         }
-        taps.move(gesturePoint(event))
+        if (tapTracked) taps.move(gesturePoint(event))
+        if (!swipe.move(gesturePoint(event)) || swipeCaptured) return
+        // The swipe owns this touch now: keep receiving it even when the
+        // finger leaves the row, and make sure no tap is still waiting.
+        swipeCaptured = true
+        noteGesture("swipe-locked")
+        taps.abort("swipe")
+        try {
+          event.currentTarget.setPointerCapture(event.pointerId)
+        } catch {
+          // The pointer is already gone; the pointerup/cancel below ends it.
+        }
       }}
       onPointerUp={(event) => {
         if (!isTouchGesture(event)) return
@@ -1624,7 +1767,13 @@ const PlatformMessageRow: Component<{
           return
         }
         activePointerId = null
-        taps.up(gesturePoint(event))
+        if (swipe.isSwiping()) {
+          swipe.up()
+          armSwipeClickGuard()
+          return
+        }
+        swipe.abort()
+        if (tapTracked) taps.up(gesturePoint(event))
       }}
       onPointerCancel={(event) => {
         // Guarded like the other three. A second finger that pointerdown
@@ -1637,6 +1786,7 @@ const PlatformMessageRow: Component<{
           return
         }
         activePointerId = null
+        swipe.abort()
         taps.abort("pointercancel")
       }}
       onKeyDown={(event) => {
@@ -1691,29 +1841,53 @@ const PlatformMessageRow: Component<{
         {/* Attachment-only messages (text "") skip the bubble entirely —
             their attachments stand alone. */}
         <Show when={connectorMessageHasText(item().message)}>
-          <div class="connector-bubble">
+          <div
+            class="connector-bubble"
+            style={{ "--v2-connector-meta-ch": String(bubbleMetaChars()) }}
+          >
             <span class="sr-only">
               {item().message.isFromSelf ? t(msg("You")) : senderName()}
               {": "}
             </span>
             <MarkdownRenderer>{item().message.text}</MarkdownRenderer>
-            <Show when={connectorMessageWasEdited(item().message)}>
-              <span class="v2-connector-edited" data-testid="edited-marker">
-                {t(msg("edited"))}
-              </span>
-            </Show>
+            {/* Telegram keeps the time (and "edited") inside the bubble, at
+                the end of the last line. Phones lay it out that way; wider
+                screens keep the run-boundary time below and show only the
+                edited marker here. See "in-bubble meta" in the stylesheet. */}
+            <span class="v2-connector-bubble-meta" data-testid="bubble-meta">
+              <Show when={connectorMessageWasEdited(item().message)}>
+                <span class="v2-connector-edited" data-testid="edited-marker">
+                  {t(msg("edited"))}
+                </span>
+              </Show>
+              <time
+                class="v2-connector-bubble-time"
+                datetime={item().message.sentAt}
+              >
+                {connectorTimeLabel(item().sentAt)}
+              </time>
+            </span>
             <span class="v2-connector-hover-time" aria-hidden="true">
               {connectorTimeLabel(item().sentAt)}
             </span>
+            {/* Telegram keeps reactions inside the bubble they belong to. */}
+            <ReactionPills
+              message={item().message}
+              onReact={(emoji) => props.actions.onReact(item().message, emoji)}
+            />
           </div>
         </Show>
         <For each={connectorMessageAttachments(item().message)}>
           {(attachment) => <ConnectorAttachmentView attachment={attachment} />}
         </For>
-        <ReactionPills
-          message={item().message}
-          onReact={(emoji) => props.actions.onReact(item().message, emoji)}
-        />
+        {/* No bubble to hold them: an attachment-only message keeps its
+            reactions underneath. */}
+        <Show when={!connectorMessageHasText(item().message)}>
+          <ReactionPills
+            message={item().message}
+            onReact={(emoji) => props.actions.onReact(item().message, emoji)}
+          />
+        </Show>
         <Show when={item().endOfRun}>
           <time
             class="v2-connector-time"
@@ -1724,6 +1898,9 @@ const PlatformMessageRow: Component<{
           </time>
         </Show>
       </div>
+      <span class="v2-connector-swipe-reply" aria-hidden="true">
+        <Reply size={18} />
+      </span>
       <MessageActions
         message={item().message}
         actions={props.actions}

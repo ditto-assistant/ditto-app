@@ -517,6 +517,105 @@ button.v2-connector-attachment-state {
   color: var(--muted-foreground);
 }
 
+/* ------------------------------------------------------------ in-bubble meta
+   Wide screens: the meta is just the "edited" marker, as before; the time
+   lives under the run (and on hover for mid-run bubbles). */
+.v2-connector-bubble-time {
+  display: none;
+}
+
+/* Phones use the Telegram arrangement: "edited 3:39 PM" sits inside the bubble
+   at the end of the last line, and nothing hangs underneath. The meta is
+   absolutely positioned in the bottom-right corner of the bubble and the last
+   paragraph ends with an invisible spacer of the same width, so short text
+   shares its line with the time and long text wraps before colliding. */
+@media (max-width: 1023px) {
+  .v2-connector-bubble-meta {
+    position: absolute;
+    right: 10px;
+    bottom: 6px;
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    font-size: 11px;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    color: inherit;
+    opacity: 0.62;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .v2-connector-bubble-meta .v2-connector-edited {
+    margin-left: 0;
+    color: inherit;
+  }
+
+  .v2-connector-bubble-time {
+    display: inline;
+  }
+
+  /* The transcript resets block margins with a zero-specificity `:where()`,
+     which the markdown stylesheet (`.markdown-content p`) out-ranks, so every
+     bubble carried 14px of dead space. Trim the outer edges here; without it
+     the time cannot sit on the last line, only under it. */
+  .connector-bubble .markdown-content > :first-child {
+    margin-top: 0;
+  }
+
+  .connector-bubble .markdown-content > :last-child {
+    margin-bottom: 0;
+  }
+
+  .connector-bubble .markdown-content > p:last-child::after {
+    content: "";
+    display: inline-block;
+    /* Sized in the meta font so `em` tracks the label it stands in for. */
+    font-size: 11px;
+    width: calc(var(--v2-connector-meta-ch, 8) * 0.6em + 10px);
+    height: 1px;
+  }
+
+  /* A bubble ending in a list, code block or image has no last line to share:
+     give the meta its own strip instead of letting it overlap content. */
+  .connector-bubble:has(.markdown-content > :last-child:not(p)) {
+    padding-bottom: 22px;
+  }
+
+  /* With reactions the last row of the bubble is the pills, so the time
+     shares that row instead: the text gives up its spacer and the pill row
+     ends with one, wrapping onto a line of its own when the pills fill it. */
+  .connector-bubble:has(> .v2-connector-reactions)
+    .markdown-content
+    > p:last-child::after {
+    content: none;
+  }
+
+  /* Out-ranks the list/code strip above: the pill row is the last row now. */
+  .connector-message
+    .connector-bubble-column
+    > .connector-bubble:has(> .v2-connector-reactions) {
+    padding-bottom: 7px;
+  }
+
+  .connector-bubble > .v2-connector-reactions::after {
+    content: "";
+    flex: 0 0 auto;
+    align-self: flex-end;
+    font-size: 11px;
+    width: calc(var(--v2-connector-meta-ch, 8) * 0.6em + 6px);
+    height: 14px;
+  }
+
+  /* The in-bubble time replaces both out-of-bubble ones. An attachment-only
+     message has no bubble, so it keeps the run time underneath. */
+  .connector-bubble-column:has(> .connector-bubble) > .v2-connector-time,
+  .v2-connector-hover-time {
+    display: none;
+  }
+}
+
 .v2-connector-reactions {
   display: flex;
   flex-wrap: wrap;
@@ -546,6 +645,43 @@ button.v2-connector-attachment-state {
 .v2-connector-reaction.is-mine {
   border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
   background: color-mix(in srgb, var(--primary) 14%, var(--card));
+}
+
+/* Inside a bubble (Telegram's placement) the pills take their colour from the
+   bubble instead of from the page, so they read on the blue of an own message
+   as well as on the grey of someone else's. */
+.connector-bubble > .v2-connector-reactions,
+.connector-message.is-own .connector-bubble > .v2-connector-reactions {
+  justify-content: flex-start;
+  margin-top: 6px;
+}
+
+.connector-bubble > .v2-connector-reactions .v2-connector-reaction {
+  border-color: transparent;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  color: inherit;
+}
+
+.connector-bubble > .v2-connector-reactions .v2-connector-reaction-count,
+.connector-bubble
+  > .v2-connector-reactions
+  .v2-connector-reaction.is-mine
+  .v2-connector-reaction-count {
+  color: inherit;
+}
+
+.connector-bubble > .v2-connector-reactions .v2-connector-reaction.is-mine {
+  background: var(--primary);
+  color: var(--primary-foreground, #fff);
+}
+
+.connector-transcript[data-platform="telegram"]
+  .is-own
+  .connector-bubble
+  > .v2-connector-reactions
+  .v2-connector-reaction.is-mine {
+  background: #fff;
+  color: #2481cc;
 }
 
 .v2-connector-reaction:focus-visible {
@@ -579,14 +715,6 @@ button.v2-connector-attachment-state {
   opacity: 1;
 }
 
-/* Touch has no hover: there the actions are always available rather than
-   unreachable. */
-@media (hover: none) {
-  .v2-connector-message-actions {
-    opacity: 1;
-  }
-}
-
 .v2-connector-message-action {
   display: grid;
   place-items: center;
@@ -607,6 +735,53 @@ button.v2-connector-attachment-state {
 .v2-connector-message-action:focus-visible {
   outline: 2px solid var(--ring);
   outline-offset: 1px;
+}
+
+/* Touch has no hover, and it does not need the bar either: tapping a bubble
+   opens the menu that carries the same react / reply / edit / delete actions
+   (see "touch gestures" below). A permanently visible bar beside every bubble
+   is what Telegram never does — it cost each row ~90px of bubble width and
+   turned the transcript into a column of toolbars.
+
+   The buttons stay in the accessibility tree and in the tab order, so a screen
+   reader or a paired keyboard can still reach them; they just take no layout.
+   The container itself must survive (not `display: none`): the reaction picker
+   renders inside it. */
+@media (hover: none) {
+  .v2-connector-message-actions {
+    opacity: 1;
+    flex: 0 0 0;
+    width: 0;
+    gap: 0;
+    /* Cancel the row's flex gap, which is reserved even for a 0-wide item. */
+    margin: 0 0 0 -8px;
+    align-self: flex-end;
+  }
+
+  .v2-connector-message-action {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .connector-message.is-own .v2-connector-message-action {
+    right: auto;
+    left: 0;
+  }
+
+  .v2-connector-message-action:focus-visible {
+    width: 32px;
+    height: 32px;
+    clip-path: none;
+    background: var(--card);
+    color: var(--foreground);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+    z-index: 2;
+  }
 }
 
 .v2-connector-reaction-picker,
@@ -1616,7 +1791,67 @@ button.v2-connector-attachment-state {
    pill that was not there when the finger went down. `manipulation` keeps
    panning and pinch-zoom, and does not affect text selection. */
 .connector-message {
-  touch-action: manipulation;
+  /* `manipulation` minus pan-x: a sideways drag is swipe-to-reply, and a
+     browser that is allowed to pan horizontally may claim the touch
+     (pointercancel) before the recognizer locks. Vertical scrolling and
+     pinch-zoom are kept. Defensive, not measured: Chromium touch emulation
+     delivers the swipe under `manipulation` as well, so the harness cannot
+     tell the two apart — the case this is for is a real phone, iOS Safari
+     above all. */
+  touch-action: pan-y pinch-zoom;
+}
+
+/* ------------------------------------------------------------ swipe to reply
+   The row follows the finger left; the reply glyph stays where the row's right
+   edge was (counter-translated) and fills in as the swipe nears the commit
+   point. Both custom properties are written by the row's pointer handlers. */
+.v2-connector-swipe-reply {
+  display: none;
+}
+
+.connector-message.is-swiping,
+.connector-message.is-swipe-settling {
+  position: relative;
+  transform: translateX(var(--v2-connector-swipe-x, 0px));
+}
+
+.connector-message.is-swiping .v2-connector-swipe-reply,
+.connector-message.is-swipe-settling .v2-connector-swipe-reply {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  /* Behind the bubble: an own message uncovers it rather than wearing it. */
+  z-index: -1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--foreground) 12%, transparent);
+  color: var(--foreground);
+  opacity: var(--v2-connector-swipe-progress, 0);
+  transform: translate(calc(-1 * var(--v2-connector-swipe-x, 0px)), -50%)
+    scale(calc(0.6 + 0.4 * var(--v2-connector-swipe-progress, 0)));
+  pointer-events: none;
+}
+
+.connector-message.is-swipe-armed .v2-connector-swipe-reply {
+  background: var(--primary);
+  color: var(--primary-foreground, #fff);
+}
+
+.connector-message.is-swipe-settling,
+.connector-message.is-swipe-settling .v2-connector-swipe-reply {
+  transition:
+    transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .connector-message.is-swipe-settling,
+  .connector-message.is-swipe-settling .v2-connector-swipe-reply {
+    transition: none;
+  }
 }
 
 /* Connectors use the same Add / message / Send arrangement as Ditto. */

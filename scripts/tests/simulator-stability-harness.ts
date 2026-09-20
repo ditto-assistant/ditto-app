@@ -4502,6 +4502,179 @@ async function runV2ConnectorTypingIndicators(page: Page) {
 }
 
 /**
+ * Telegram's phone layout, asserted as geometry rather than as CSS text.
+ *
+ * On touch the react / reply / more bar must take NO room beside a bubble (the
+ * tap menu carries those actions), and the time must sit INSIDE the bubble with
+ * nothing hanging under it. Every count is reported and required, so a renamed
+ * selector reads as a failure instead of as "0 rows, 0 problems".
+ */
+async function assertV2ConnectorTouchLayout(page: Page) {
+  const result = await page.evaluate(() => {
+    const failures: string[] = []
+    const rendered = (element: Element) => {
+      const rect = element.getBoundingClientRect()
+      const style = getComputedStyle(element)
+      return (
+        rect.width > 1 &&
+        rect.height > 1 &&
+        style.display !== "none" &&
+        style.visibility !== "hidden"
+      )
+    }
+    const rows = [...document.querySelectorAll(".connector-message")]
+    let bars = 0
+    let bubbles = 0
+    let own = 0
+    let others = 0
+    let reacted = 0
+    for (const row of rows) {
+      const id = row.getAttribute("data-message-id") ?? "?"
+      const rowRect = row.getBoundingClientRect()
+      const bar = row.querySelector(".v2-connector-message-actions")
+      if (bar) {
+        bars += 1
+        const barRect = bar.getBoundingClientRect()
+        if (barRect.width > 1) {
+          failures.push(`${id}: action bar occupies ${barRect.width}px`)
+        }
+        for (const button of bar.querySelectorAll(
+          ".v2-connector-message-action"
+        )) {
+          const rect = button.getBoundingClientRect()
+          if (rect.width > 2 || rect.height > 2) {
+            failures.push(
+              `${id}: action button is ${rect.width}x${rect.height}`
+            )
+          }
+        }
+      }
+      const column = row.querySelector(".connector-bubble-column")
+      if (!column) {
+        failures.push(`${id}: no bubble column`)
+        continue
+      }
+      // With the bar gone the column is the last thing in the row, so an own
+      // message must reach the row's right edge.
+      const columnRect = column.getBoundingClientRect()
+      if (row.classList.contains("is-own")) {
+        own += 1
+        if (rowRect.right - columnRect.right > 1.5) {
+          failures.push(
+            `${id}: own bubble stops ${rowRect.right - columnRect.right}px short of the row edge`
+          )
+        }
+      } else {
+        others += 1
+      }
+      const bubble = row.querySelector(".connector-bubble")
+      if (!bubble) continue
+      bubbles += 1
+      const bubbleRect = bubble.getBoundingClientRect()
+      const time = bubble.querySelector(".v2-connector-bubble-time")
+      if (!time || !rendered(time)) {
+        failures.push(`${id}: no rendered in-bubble time`)
+        continue
+      }
+      const timeRect = time.getBoundingClientRect()
+      if (
+        timeRect.left < bubbleRect.left - 1 ||
+        timeRect.right > bubbleRect.right + 1 ||
+        timeRect.top < bubbleRect.top - 1 ||
+        timeRect.bottom > bubbleRect.bottom + 1
+      ) {
+        failures.push(`${id}: time is outside its bubble`)
+      }
+      // The meta must not sit on the text: compare against the last line box
+      // of the last text node rather than the paragraph (whose rect includes
+      // the reserved spacer by design).
+      const meta = bubble.querySelector(".v2-connector-bubble-meta")
+      const content = bubble.querySelector(".markdown-content")
+      if (meta && content) {
+        const metaRect = meta.getBoundingClientRect()
+        const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT)
+        let last: Text | null = null
+        while (walker.nextNode()) {
+          const node = walker.currentNode as Text
+          if (node.data.trim()) last = node
+        }
+        if (last) {
+          const range = document.createRange()
+          range.selectNodeContents(last)
+          const lines = [...range.getClientRects()]
+          const line = lines[lines.length - 1]
+          if (
+            line &&
+            line.right > metaRect.left + 1 &&
+            line.left < metaRect.right - 1 &&
+            line.bottom > metaRect.top + 1 &&
+            line.top < metaRect.bottom - 1
+          ) {
+            failures.push(`${id}: meta overlaps the last line of text`)
+          }
+        }
+      }
+      // Reactions belong to the bubble (Telegram), and the time that shares
+      // their row must not sit on a pill.
+      const pillRow = row.querySelector(".v2-connector-reactions")
+      if (pillRow) {
+        reacted += 1
+        if (pillRow.parentElement !== bubble) {
+          failures.push(`${id}: reactions are outside the bubble`)
+        }
+        const metaBox = bubble
+          .querySelector(".v2-connector-bubble-meta")
+          ?.getBoundingClientRect()
+        for (const pill of pillRow.querySelectorAll(".v2-connector-reaction")) {
+          const pillRect = pill.getBoundingClientRect()
+          if (
+            pillRect.left < bubbleRect.left - 1 ||
+            pillRect.right > bubbleRect.right + 1 ||
+            pillRect.bottom > bubbleRect.bottom + 1
+          ) {
+            failures.push(`${id}: a reaction pill spills out of its bubble`)
+          }
+          if (
+            metaBox &&
+            pillRect.right > metaBox.left + 1 &&
+            pillRect.left < metaBox.right - 1 &&
+            pillRect.bottom > metaBox.top + 1 &&
+            pillRect.top < metaBox.bottom - 1
+          ) {
+            failures.push(`${id}: the time overlaps a reaction pill`)
+          }
+        }
+      }
+      for (const stray of column.querySelectorAll(
+        ":scope > .v2-connector-time, .v2-connector-hover-time"
+      )) {
+        if (rendered(stray)) {
+          failures.push(`${id}: a time is still rendered outside the bubble`)
+        }
+      }
+    }
+    return { rows: rows.length, bars, bubbles, own, others, reacted, failures }
+  })
+  const counts = `rows=${result.rows} bars=${result.bars} bubbles=${result.bubbles} own=${result.own} others=${result.others} reacted=${result.reacted}`
+  if (
+    result.rows === 0 ||
+    result.bars === 0 ||
+    result.bubbles === 0 ||
+    result.own === 0 ||
+    result.others === 0 ||
+    result.reacted === 0
+  ) {
+    throw new Error(`touch layout probe lacks coverage: ${counts}`)
+  }
+  if (result.failures.length > 0) {
+    throw new Error(
+      `touch layout (${counts}): ${result.failures.slice(0, 8).join("; ")}`
+    )
+  }
+  console.log(`  touch layout ok: ${counts}`)
+}
+
+/**
  * Telegram's touch grammar on a message bubble, driven by a real touchscreen.
  *
  * `page.touchscreen.tap` goes through Chromium's actual input pipeline, so the
@@ -4518,6 +4691,7 @@ async function runV2ConnectorTypingIndicators(page: Page) {
  */
 async function runV2ConnectorTouchGestures(page: Page) {
   await openSimulatorConnectorThread(page)
+  await assertV2ConnectorTouchLayout(page)
 
   const viewport = page.viewportSize()
   if (!viewport) throw new Error("touch gesture scenario has no viewport")
@@ -4575,8 +4749,16 @@ async function runV2ConnectorTouchGestures(page: Page) {
      * here as two delivered taps that reached document and no message row.
      * Locator.tap() re-checks actionability and hit-testing at tap time, so it
      * either hits this bubble or fails saying what covered it.
+     *
+     * The TEXT of the bubble, not the bubble box. Reactions render inside the
+     * bubble, so once a message has a pill the centre of a one-line bubble is
+     * the pill row — and a pill owns its own tap. Aimed at the box, the first
+     * tap of "double tap to take it back" toggled the pill directly and the
+     * second became a lone tap that opened the menu (seen in CI, where font
+     * metrics put the centre a few px lower than they do locally).
      */
-    const bubbleOf = (row: Locator) => row.locator(".connector-bubble").first()
+    const bubbleOf = (row: Locator) =>
+      row.locator(".connector-bubble .markdown-content").first()
 
     // A row with no reaction of mine, so the add direction is unambiguous.
     // Pinned by message id straight away: a locator FILTERED on "has no
@@ -4904,6 +5086,122 @@ async function runV2ConnectorTouchGestures(page: Page) {
     await page.keyboard.press("Escape")
     const finalProbe = await readProbe()
 
+    // --- swipe left to reply.
+    //
+    // Real touch input through CDP, not synthetic PointerEvents, so the drag
+    // goes through the browser's own touch pipeline (hit-testing, scroll
+    // arbitration, pointer capture) the way a finger's does.
+    //
+    // What this does NOT prove: that the row's `touch-action` is necessary.
+    // Chromium's emulation delivers the sideways drag under `manipulation` as
+    // well (checked: this scenario passes either way), so that declaration is
+    // defensive for real phones and is not covered here.
+    phase = "swipe to reply"
+    const touch = await page.context().newCDPSession(page)
+    const drag = async (
+      from: { x: number; y: number },
+      delta: { x: number; y: number },
+      midway?: () => Promise<void>
+    ) => {
+      const steps = 8
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [from],
+      })
+      for (let step = 1; step <= steps; step += 1) {
+        await touch.send("Input.dispatchTouchEvent", {
+          type: "touchMove",
+          touchPoints: [
+            {
+              x: from.x + (delta.x * step) / steps,
+              y: from.y + (delta.y * step) / steps,
+            },
+          ],
+        })
+        await page.waitForTimeout(16)
+      }
+      await midway?.()
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      })
+    }
+    const swipeStart = async () => {
+      await bubble.scrollIntoViewIfNeeded()
+      await page.waitForTimeout(150)
+      const box = await bubble.boundingBox()
+      if (!box) throw new Error("the swipe target bubble has no box")
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+    }
+    const replyContext = page.getByTestId("composer-context")
+    const rowSwipeState = () =>
+      row.evaluate((element) => {
+        const glyph = element.querySelector(".v2-connector-swipe-reply")
+        const glyphRect = glyph?.getBoundingClientRect()
+        return {
+          swiping: element.classList.contains("is-swiping"),
+          armed: element.classList.contains("is-swipe-armed"),
+          settling: element.classList.contains("is-swipe-settling"),
+          offsetX: new DOMMatrixReadOnly(getComputedStyle(element).transform)
+            .m41,
+          glyphVisible:
+            !!glyphRect && glyphRect.width > 8 && glyphRect.height > 8,
+        }
+      })
+
+    // 1. A short swipe is a change of mind: nothing is replied to.
+    await drag(await swipeStart(), { x: -30, y: 2 })
+    await page.waitForTimeout(350)
+    if (await replyContext.isVisible().catch(() => false)) {
+      throw new Error("a 30px swipe started a reply")
+    }
+
+    // 2. A vertical drag is a scroll and must never become a reply.
+    await drag(await swipeStart(), { x: -14, y: -90 })
+    await page.waitForTimeout(350)
+    if (await replyContext.isVisible().catch(() => false)) {
+      throw new Error("a vertical drag started a reply")
+    }
+
+    // 3. A full swipe: the row follows, arms, and replies on release.
+    let midSwipe: Awaited<ReturnType<typeof rowSwipeState>> | undefined
+    await drag(await swipeStart(), { x: -96, y: 3 }, async () => {
+      midSwipe = await rowSwipeState()
+    })
+    if (
+      !midSwipe ||
+      !midSwipe.swiping ||
+      !midSwipe.armed ||
+      !midSwipe.glyphVisible ||
+      midSwipe.offsetX > -40
+    ) {
+      throw new Error(
+        `the row did not follow the finger: ${JSON.stringify(midSwipe)}`
+      )
+    }
+    await replyContext.waitFor({ state: "visible", timeout: 5_000 })
+    const swipeContextText = (await replyContext.textContent()) ?? ""
+    if (!swipeContextText.includes("Replying to")) {
+      throw new Error(`swipe reply context = ${swipeContextText}`)
+    }
+    // The swipe must not ALSO have opened the tap menu, and the row must come
+    // home: a stranded transform breaks every fixed-position child after it.
+    await page.waitForTimeout(450)
+    if (await menu.isVisible().catch(() => false)) {
+      throw new Error("the swipe also opened the message menu")
+    }
+    const settled = await rowSwipeState()
+    if (
+      settled.swiping ||
+      settled.settling ||
+      Math.abs(settled.offsetX) > 0.5
+    ) {
+      throw new Error(`the row did not settle: ${JSON.stringify(settled)}`)
+    }
+    await page.locator(".v2-connector-compose-context-cancel").first().click()
+    await replyContext.waitFor({ state: "hidden", timeout: 5_000 })
+    await touch.detach()
+
     return {
       addedEmoji,
       reactionsServed: (await reactionCalls()) - baselineCalls,
@@ -4923,6 +5221,7 @@ async function runV2ConnectorTouchGestures(page: Page) {
         .slice(1)
         .map((up, index) => up - finalProbe.ups[index]),
       reactionChoiceCount,
+      swipeMidOffsetPx: Math.round(midSwipe.offsetX),
       // The gesture layer's own decisions, on the PASSING path too: this is
       // what shows the compatibility click being swallowed, which is the
       // whole reason the double tap survives to render a pill.
