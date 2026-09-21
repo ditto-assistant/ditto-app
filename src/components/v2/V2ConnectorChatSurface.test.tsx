@@ -870,7 +870,7 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
     expect(card.textContent).not.toContain("who owns the status page?")
   })
 
-  it("shows the compact token and cost footer on private Ditto replies", () => {
+  it("shows cost first and expands usage details on private Ditto replies", () => {
     mocks.exchanges = [
       {
         id: "e-usage",
@@ -891,9 +891,15 @@ describe("V2ConnectorChatSurface silent Ditto mode", () => {
     render(() => <V2ConnectorChatSurface session={session()} />)
 
     const card = screen.getByTestId("private-exchange")
-    expect(card.textContent).toContain("385.8K tokens")
-    expect(card.textContent).toContain("5 steps")
-    expect(card.querySelector(".chat-token-usage")).toBeTruthy()
+    const footer = card.querySelector(".chat-token-usage")!
+    const trigger = footer.querySelector("button")!
+    expect(trigger.textContent).toBe("<$0.0001")
+    expect(footer.textContent).not.toContain("tokens")
+    expect(footer.textContent).not.toContain("steps")
+    fireEvent.click(trigger)
+    expect(footer.textContent).toContain("Total tokens")
+    expect(footer.textContent).toContain("385,829")
+    expect(footer.textContent).toContain("5 model calls")
   })
 })
 
