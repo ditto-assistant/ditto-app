@@ -1,6 +1,7 @@
 import { Capacitor } from "@capacitor/core"
 import type { User } from "firebase/auth"
 import { getAPIBaseURL } from "@/lib/apiBase"
+import { getActiveAuth } from "@/lib/firebase"
 
 /**
  * Mirrors the app's Firebase accounts into the first-party session cookies
@@ -135,7 +136,10 @@ export async function remintActiveSession(
 ): Promise<boolean> {
   if (!sharedSessionSupported()) return false
   try {
+    if (getActiveAuth().currentUser !== user) return false
     const token = await user.getIdToken(options.forceRefresh ?? true)
+    // Refreshing may outlive an account switch; never reactivate its old cookie.
+    if (getActiveAuth().currentUser !== user) return false
     const response = await sessionFetch("/api/v5/auth/session", {
       method: "POST",
       headers: { Authorization: `Bearer ${token}` },

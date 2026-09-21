@@ -379,6 +379,24 @@ describe("AuthProvider revoked credentials", () => {
     })
   })
 
+  it("clears cached data after removing the last revoked account", async () => {
+    firebaseMocks.state.sessions = [
+      { id: "default", uid: "uid-1", email: "one@example.com" },
+    ]
+    firebaseMocks.removeAccountSession.mockImplementationOnce(async () => {
+      firebaseMocks.state.sessions = []
+    })
+    render(() => (
+      <AuthProvider>
+        <SignOutButton />
+      </AuthProvider>
+    ))
+    await revalidateCredential(revokedUser("uid-1"))
+    await waitFor(() => {
+      expect(queryClientMocks.clearQueryCaches).toHaveBeenCalledOnce()
+    })
+  })
+
   it("leaves other signed-in accounts alone", async () => {
     firebaseMocks.state.sessions = [
       { id: "account-1", uid: "uid-1", email: "one@example.com" },

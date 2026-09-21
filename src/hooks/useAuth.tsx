@@ -388,6 +388,8 @@ export const AuthProvider = (props: AuthProviderProps) => {
       )
     )
     void (accountID ? removeAccount(accountID) : signOut())
+      .then(clearQueryCachesIfFullySignedOut)
+      .catch((err) => console.error("Failed to remove revoked account:", err))
   }
 
   onCleanup(onCredentialRevoked(handleRevokedCredential))

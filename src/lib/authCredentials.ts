@@ -219,11 +219,11 @@ export async function changeEmail(
  * nothing yet. The revocation happens when the user opens the link, possibly
  * on another device, so there is no cookie to replace here.
  */
-async function replaceRevokedSessionCookie(options?: {
-  forceRefresh?: boolean
-}): Promise<void> {
-  const user = getActiveAuth().currentUser
-  if (!user) return
+async function replaceRevokedSessionCookie(
+  user: User,
+  options?: { forceRefresh?: boolean }
+): Promise<void> {
+  if (getActiveAuth().currentUser !== user) return
   await remintActiveSession(user, options)
 }
 
@@ -231,8 +231,11 @@ export async function changePassword(
   newPassword: string,
   resolveReauth: ResolveReauth
 ): Promise<void> {
-  await withReauth((user) => updatePassword(user, newPassword), resolveReauth)
-  await replaceRevokedSessionCookie()
+  const user = await withReauth(async (user) => {
+    await updatePassword(user, newPassword)
+    return user
+  }, resolveReauth)
+  await replaceRevokedSessionCookie(user)
 }
 
 export type CreatePasswordResult = {
@@ -273,29 +276,27 @@ export async function createPassword(
     })
   }
 
-  await withReauth(
-    (user) =>
-      linkWithCredential(
-        user,
-        EmailAuthProvider.credential(email, newPassword)
-      ),
-    resolveReauth
-  )
+  const user = await withReauth(async (user) => {
+    await linkWithCredential(
+      user,
+      EmailAuthProvider.credential(email, newPassword)
+    )
+    return user
+  }, resolveReauth)
 
   // Linking keeps the federated provider, so `hasNonPasswordProvider` stays
   // true and the email-verification route gate cannot start applying. Verify
   // that rather than trusting it: if the account somehow came back as an
   // unverified password-only user, it would be bounced to /login on the next
   // navigation, so send the verification email and say so.
-  const user = requireActiveUser()
   await user.reload()
   await user.getIdToken(true)
 
   // The forced refresh just above already produced a current token.
-  await replaceRevokedSessionCookie({ forceRefresh: false })
+  await replaceRevokedSessionCookie(user, { forceRefresh: false })
 
-  const refreshed = getActiveAuth().currentUser
-  if (refreshed && !canAccessAuthenticatedRoutes(refreshed)) {
+  const refreshed = user
+  if (!canAccessAuthenticatedRoutes(refreshed)) {
     await withActionCodeSettingsFallback((settings) =>
       sendEmailVerification(refreshed, settings)
     )

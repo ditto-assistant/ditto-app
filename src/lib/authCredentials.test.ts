@@ -462,6 +462,16 @@ describe("changePassword", () => {
     )
   })
 
+  it("does not renew a different account after switching during the update", async () => {
+    signIn()
+    mocks.updatePassword.mockImplementationOnce(async () => {
+      signIn({ uid: "other-user" })
+      mocks.state.accountID = "other-slot"
+    })
+    await changePassword("new-password", withPassword)
+    expect(mocks.remintActiveSession).not.toHaveBeenCalled()
+  })
+
   it("leaves the cookie alone when the change fails", async () => {
     signIn()
     mocks.updatePassword.mockRejectedValueOnce(codedError("auth/weak-password"))
@@ -471,6 +481,27 @@ describe("changePassword", () => {
 })
 
 describe("createPassword", () => {
+  it("keeps post-link work on the original account after a switch", async () => {
+    const original = signIn({ providers: ["google.com"] })
+    const other = fakeUser({
+      uid: "other",
+      providers: ["password"],
+      emailVerified: false,
+    })
+    mocks.linkWithCredential.mockImplementationOnce(async () => {
+      mocks.state.currentUser = other
+      mocks.state.accountID = "other-slot"
+      return {}
+    })
+    await expect(createPassword("new-password", withGoogle)).resolves.toEqual({
+      needsEmailVerification: false,
+    })
+    expect(original.reload).toHaveBeenCalledOnce()
+    expect(other.reload).not.toHaveBeenCalled()
+    expect(mocks.remintActiveSession).not.toHaveBeenCalled()
+    expect(mocks.sendEmailVerification).not.toHaveBeenCalled()
+  })
+
   it("links a credential built from the account's own email", async () => {
     // The single most important assertion here: EmailAuthProvider.credential
     // accepts any address, and a different one would silently change the
@@ -538,10 +569,10 @@ describe("createPassword", () => {
   it("keeps an unverified federated user authorized without emailing them", async () => {
     // Linking never drops the federated provider, so hasNonPasswordProvider
     // stays true and the email-verification gate cannot start applying.
-    signIn({ providers: ["google.com"], emailVerified: false })
+    const user = signIn({ providers: ["google.com"], emailVerified: false })
     mocks.linkWithCredential.mockImplementation(async () => {
       // The realistic post-link state: the federated provider survives.
-      signIn({ providers: ["google.com", "password"], emailVerified: false })
+      user.providerData.push({ providerId: "password" })
       return {}
     })
 
@@ -552,11 +583,12 @@ describe("createPassword", () => {
   })
 
   it("sends a verification email if linking somehow left the account gated", async () => {
-    signIn({ providers: ["google.com"] })
+    const user = signIn({ providers: ["google.com"] })
     mocks.linkWithCredential.mockImplementation(async () => {
       // The pathological shape: the federated provider is gone, so an
       // unverified account would be bounced to /login on the next navigation.
-      signIn({ providers: ["password"], emailVerified: false })
+      user.providerData = [{ providerId: "password" }]
+      user.emailVerified = false
       return {}
     })
 
