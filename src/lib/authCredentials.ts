@@ -26,6 +26,7 @@ import {
 } from "@/lib/authProviders"
 import { getActiveAccountID, getActiveAuth } from "@/lib/firebase"
 import { firebaseErrorCode } from "@/lib/firebaseErrors"
+import { remintActiveSession } from "@/lib/sharedSession"
 
 /**
  * Credential management for the signed-in user.
@@ -203,11 +204,38 @@ export async function changeEmail(
   return { pendingEmail }
 }
 
+/**
+ * Replaces the shared session cookie that the change just invalidated.
+ *
+ * Firebase revokes every credential minted before a password change, and the
+ * backend checks for that on every request. The Firebase SDK re-mints its own
+ * tokens for the browser doing the change, but the first-party `__session`
+ * cookie behind the consoles and share pages is left behind — so this browser
+ * would lose them silently while the app kept working. The re-authentication
+ * that `withReauth` just performed is what lets the backend's recent-sign-in
+ * gate accept a new one.
+ *
+ * Deliberately not done for `changeEmail`: `verifyBeforeUpdateEmail` changes
+ * nothing yet. The revocation happens when the user opens the link, possibly
+ * on another device, so there is no cookie to replace here.
+ */
+async function replaceRevokedSessionCookie(
+  user: User,
+  options?: { forceRefresh?: boolean }
+): Promise<void> {
+  if (getActiveAuth().currentUser !== user) return
+  await remintActiveSession(user, options)
+}
+
 export async function changePassword(
   newPassword: string,
   resolveReauth: ResolveReauth
 ): Promise<void> {
-  await withReauth((user) => updatePassword(user, newPassword), resolveReauth)
+  const user = await withReauth(async (user) => {
+    await updatePassword(user, newPassword)
+    return user
+  }, resolveReauth)
+  await replaceRevokedSessionCookie(user)
 }
 
 export type CreatePasswordResult = {
@@ -248,26 +276,27 @@ export async function createPassword(
     })
   }
 
-  await withReauth(
-    (user) =>
-      linkWithCredential(
-        user,
-        EmailAuthProvider.credential(email, newPassword)
-      ),
-    resolveReauth
-  )
+  const user = await withReauth(async (user) => {
+    await linkWithCredential(
+      user,
+      EmailAuthProvider.credential(email, newPassword)
+    )
+    return user
+  }, resolveReauth)
 
   // Linking keeps the federated provider, so `hasNonPasswordProvider` stays
   // true and the email-verification route gate cannot start applying. Verify
   // that rather than trusting it: if the account somehow came back as an
   // unverified password-only user, it would be bounced to /login on the next
   // navigation, so send the verification email and say so.
-  const user = requireActiveUser()
   await user.reload()
   await user.getIdToken(true)
 
-  const refreshed = getActiveAuth().currentUser
-  if (refreshed && !canAccessAuthenticatedRoutes(refreshed)) {
+  // The forced refresh just above already produced a current token.
+  await replaceRevokedSessionCookie(user, { forceRefresh: false })
+
+  const refreshed = user
+  if (!canAccessAuthenticatedRoutes(refreshed)) {
     await withActionCodeSettingsFallback((settings) =>
       sendEmailVerification(refreshed, settings)
     )
