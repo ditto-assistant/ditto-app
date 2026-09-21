@@ -692,7 +692,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       // of the conversation.
       if (isGenerativeToolResult(part)) {
         flushActivity()
-        items.push({ type: "part", part, index })
+        items.push({
+          type: "part",
+          key: `${props.keyPrefix}-part-${index}`,
+          part,
+          index,
+        })
         return
       }
       if (isActivityPart(part)) {
