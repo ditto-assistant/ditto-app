@@ -16,6 +16,7 @@ vi.mock("@/hooks/useRecipes", () => ({
   useRecordChatCardDecision: () => vi.fn(),
 }))
 vi.mock("@/hooks/useAutomations", () => ({
+  useAutomationByKey: () => ({ data: undefined, isPending: false }),
   useCreateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useUpdateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useDeleteAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
