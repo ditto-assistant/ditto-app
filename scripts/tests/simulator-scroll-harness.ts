@@ -1439,8 +1439,10 @@ async function main() {
               Math.abs(geometry.overlap) > 1 ||
               Math.abs(geometry.bottomGap) > 1 ||
               geometry.buttonHeights.length !== 4 ||
+              // DOMRect can report 43.99994 for a 44px control at fractional
+              // layout coordinates. Keep subpixel noise below the threshold.
               geometry.buttonHeights.some(
-                (height) => height < 44 || height > 60
+                (height) => height < 44 - 0.001 || height > 60 + 0.001
               )
             ) {
               throw new Error(
