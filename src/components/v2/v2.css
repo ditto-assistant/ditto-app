@@ -39,6 +39,14 @@
   background: var(--v2-canvas);
 }
 
+/* Android Chrome leaves the layout viewport unchanged when the IME opens.
+   App.tsx keeps --vh in sync with the visible viewport; the fixed V2 shell
+   must consume it just like the legacy .app shell does. */
+body.platform-android .v2-product-shell {
+  bottom: auto;
+  height: calc(var(--vh, 1vh) * 100);
+}
+
 .v2-product-shell *,
 .v2-product-shell *::before,
 .v2-product-shell *::after,
