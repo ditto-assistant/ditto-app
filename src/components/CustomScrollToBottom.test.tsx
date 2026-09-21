@@ -133,10 +133,8 @@ describe("CustomScrollToBottom", () => {
     )
     const write = vi.spyOn(scrollView, "scrollTop", "set")
     try {
-      // Input callers still check synchronously; only the RO delivery defers.
-      scrollView.dispatchEvent(
-        new WheelEvent("wheel", { deltaY: 10, bubbles: true })
-      )
+      // Scroll events still check synchronously; only RO delivery defers.
+      scrollView.dispatchEvent(new Event("scroll"))
       expect(atTop).toHaveBeenLastCalledWith(false)
       expect(controls.mock.lastCall?.[0]?.visible).toBe(true)
       reads.forEach((read) => read.mockClear())
@@ -378,7 +376,7 @@ describe("CustomScrollToBottom", () => {
     expect(state.scrollTop).toBe(1800)
   })
 
-  it("hands the jump affordance off only after the reader scrolls back down", async () => {
+  it("keeps the jump affordance available in both scroll directions until the bottom", async () => {
     const state = {
       scrollTop: 1800,
       scrollHeight: 2400,
@@ -412,7 +410,7 @@ describe("CustomScrollToBottom", () => {
     scrollView!.dispatchEvent(new Event("scroll"))
     await Promise.resolve()
 
-    expect(controls.at(-1)?.visible).toBe(false)
+    expect(controls.at(-1)?.visible).toBe(true)
     expect(container.querySelector(".follow-button")).toBeNull()
 
     state.scrollTop = 1020
@@ -426,6 +424,12 @@ describe("CustomScrollToBottom", () => {
     dispatchTouchMove(scrollView!, "touchmove", 260)
     await Promise.resolve()
 
+    expect(controls.at(-1)?.visible).toBe(true)
+    expect(state.scrollTop).toBe(1020)
+
+    state.scrollTop = 1800
+    scrollView!.dispatchEvent(new Event("scroll"))
+    await Promise.resolve()
     expect(controls.at(-1)?.visible).toBe(false)
   })
 

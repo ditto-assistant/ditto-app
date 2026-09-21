@@ -2668,8 +2668,12 @@ async function main() {
           await setScrollFraction(page, 0.35)
 
           const jumpControl = page.getByTestId("composer-scroll-to-bottom")
-          if (await jumpControl.isVisible()) {
-            throw new Error("jump to latest appeared while scrolling up")
+          await jumpControl.waitFor({ state: "visible", timeout: 5000 })
+          const beforeReverse = await readScroll(page)
+          if (beforeReverse.wasAtBottom) {
+            throw new Error(
+              "showing jump to latest moved the reader to the bottom"
+            )
           }
 
           await page
