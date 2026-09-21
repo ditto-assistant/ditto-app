@@ -1190,9 +1190,17 @@ async function main() {
 
   for (const viewport of VIEWPORTS) {
     let page: Page
-    const createScenarioPage = async () => {
+    const createScenarioPage = async (android = false) => {
       const nextPage = await browser.newPage({
         viewport: { width: viewport.width, height: viewport.height },
+        ...(android
+          ? {
+              userAgent:
+                "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+              isMobile: true,
+              hasTouch: true,
+            }
+          : {}),
       })
       const throttle = Number(process.env.SCROLL_HARNESS_CPU_THROTTLE ?? "0")
       if (throttle > 1) {
@@ -1246,9 +1254,81 @@ async function main() {
 
     const scenarios: Array<{
       id: string
+      android?: boolean
       prepare?: () => Promise<void>
       run: () => Promise<Record<string, unknown> | void>
     }> = [
+      {
+        id: "v2-android-keyboard-keeps-composer-visible",
+        android: true,
+        run: async () => {
+          const composer = page.getByTestId("chat-composer-textarea")
+          const draft = "Keep this Android keyboard draft"
+          await composer.fill(draft)
+          await page.waitForTimeout(200)
+          const initialHeight = await page.evaluate(
+            () => window.visualViewport!.height
+          )
+          const metrics: Record<string, unknown> = {}
+          // Android Chrome resizes only the visual viewport when its keyboard
+          // opens. Resizing the Playwright layout viewport would hide this bug.
+          // This deterministic geometry test does not emulate a physical IME.
+          for (const [index, height] of [
+            initialHeight - 350,
+            initialHeight,
+            initialHeight - 400,
+            initialHeight,
+          ].entries()) {
+            await page.evaluate((height) => {
+              const visualViewport = window.visualViewport!
+              Object.defineProperty(visualViewport, "height", {
+                configurable: true,
+                get: () => height,
+              })
+              visualViewport.dispatchEvent(new Event("resize"))
+            }, height)
+            await page.waitForTimeout(250)
+            const measured = await composer.evaluate((node) => {
+              const input = node as HTMLTextAreaElement
+              const rect = input.getBoundingClientRect()
+              const shell = document
+                .querySelector(".v2-product-shell")!
+                .getBoundingClientRect()
+              return {
+                android: document.body.classList.contains("platform-android"),
+                keyboardOpen: document.body.classList.contains("kb-open"),
+                viewportHeight: window.visualViewport!.height,
+                layoutHeight: window.innerHeight,
+                shellHeight: shell.height,
+                top: rect.top,
+                bottom: rect.bottom,
+                width: rect.width,
+                height: rect.height,
+                focused: document.activeElement === input,
+                draft: input.value,
+              }
+            })
+            metrics[String(index)] = measured
+            if (
+              !measured.android ||
+              measured.keyboardOpen !== height < initialHeight ||
+              measured.layoutHeight !== initialHeight ||
+              Math.abs(measured.shellHeight - height) > 1 ||
+              measured.width <= 0 ||
+              measured.height <= 0 ||
+              measured.top < 0 ||
+              measured.bottom > height + 1 ||
+              !measured.focused ||
+              measured.draft !== draft
+            ) {
+              throw new Error(
+                `Android keyboard covers or resets composer: ${JSON.stringify(measured)}`
+              )
+            }
+          }
+          return metrics
+        },
+      },
       {
         id: "compaction-summary-routes-to-notifications-bell",
         run: async () => {
@@ -7756,7 +7836,7 @@ async function main() {
     }
 
     for (const scenario of selectedScenarios) {
-      page = await createScenarioPage()
+      page = await createScenarioPage(scenario.android)
       try {
         await scenario.prepare?.()
         results.push(
