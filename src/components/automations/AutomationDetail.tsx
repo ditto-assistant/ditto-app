@@ -21,7 +21,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import { AutomationForm } from "./AutomationForm"
 import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
 import { formatCron } from "./cronFormat"
-import { WorkflowAttentionBanner } from "@/components/workflows/WorkflowAttention"
+import { WorkflowAttentionBanner } from "@/components/workflows/WorkflowAttentionBadges"
 import { attentionFor } from "@/components/workflows/workflowAttention"
 
 /**

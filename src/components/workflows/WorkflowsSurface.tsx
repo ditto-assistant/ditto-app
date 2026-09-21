@@ -54,7 +54,7 @@ import {
   runStateForRecipe,
 } from "./workflowRunState"
 import { attentionFor } from "./workflowAttention"
-import { WorkflowAttentionChip } from "./WorkflowAttention"
+import { WorkflowAttentionChip } from "./WorkflowAttentionBadges"
 import {
   buildWorkflowRows,
   dispatchRecipeRun,
