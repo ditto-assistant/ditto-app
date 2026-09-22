@@ -9,13 +9,14 @@
  *
  * The rules below mirror the server's `NormalizeHost` / `NormalizeHosts`
  * (pkg/services/secrets/validate.go) so the form can say what is wrong with a
- * host someone typed. That mirroring is worth the duplication for one reason:
- * the backend's 400 body carries only "invalid secrets request". Its detail
- * goes to the log, not the response, so a refusal this module does not catch
- * reaches the user with nothing in it to act on.
+ * host someone typed. What the duplication buys is LATENCY, not detail: the
+ * backend's 400 names the rule it refused on (`code`, backend #2843), so a
+ * refusal this module misses still arrives with something to act on. It arrives
+ * a round trip later, though, and `*.com` should be caught while it is being
+ * typed rather than after a save that was never going to work.
  *
- * The server stays authoritative. It revalidates every entry, and the form
- * renders whatever it refuses against the destinations field.
+ * The server stays authoritative. It revalidates every entry, and a refusal it
+ * makes that this module did not is rendered against the field its code names.
  */
 
 /** The explicit "this secret may go anywhere" entry. `secrets.AnyHost` server-side. */
@@ -109,6 +110,26 @@ function stripPort(host: string): string {
   return host
 }
 
+/** How much of a rejected entry a message repeats back. The server's cap too. */
+const MAX_ECHOED_ENTRY = 80
+
+/**
+ * Renders a rejected entry for a message someone is going to read.
+ *
+ * A destinations field is where people paste a URL, and a URL's authority can
+ * carry a token or a password. Quoting the entry verbatim would put that on
+ * screen, so everything up to the last "@" goes and the remainder is capped —
+ * the same treatment the server's `echoEntry` gives it before putting an entry
+ * in a response body or a log line.
+ */
+function echoEntry(entry: string): string {
+  const at = entry.lastIndexOf("@")
+  const shown = at >= 0 ? `…${entry.slice(at + 1)}` : entry
+  const characters = [...shown]
+  if (characters.length <= MAX_ECHOED_ENTRY) return shown
+  return `${characters.slice(0, MAX_ECHOED_ENTRY).join("")}…`
+}
+
 type NormalizedHost = { host: string } | { issue: HostAllowlistIssue }
 
 /**
@@ -126,6 +147,15 @@ function normalizeHost(entry: string): NormalizedHost {
   if (scheme >= 0) host = host.slice(scheme + 3)
   const pathStart = host.search(/[/?#]/)
   if (pathStart >= 0) host = host.slice(0, pathStart)
+  // Userinfo is never part of a hostname, and it has to be dealt with BEFORE
+  // the port is split off: "admin:pass@host" otherwise reads as the host
+  // "admin" on the port "pass@host", and the entry that gets stored is a
+  // fragment of the password field. Whatever was meant by an entry carrying
+  // credentials, it is refused rather than silently reinterpreted as one of its
+  // halves.
+  if (host.includes("@")) {
+    return { issue: { code: "invalid", host: echoEntry(original) } }
+  }
   host = stripPort(host)
 
   // A leading dot is how people write "this domain and its subdomains".
@@ -136,11 +166,15 @@ function normalizeHost(entry: string): NormalizedHost {
   const bare = (wildcard ? host.slice(2) : host).replace(/\.$/, "")
 
   if (bare === "" || /[*:\s]/.test(bare)) {
-    return { issue: { code: "invalid", host: original } }
+    return { issue: { code: "invalid", host: echoEntry(original) } }
   }
   if (wildcard && isPublicSuffix(bare)) {
     return {
-      issue: { code: "public_suffix", host: `*.${bare}`, suffix: bare },
+      issue: {
+        code: "public_suffix",
+        host: echoEntry(`*.${bare}`),
+        suffix: echoEntry(bare),
+      },
     }
   }
   return { host: wildcard ? `*.${bare}` : bare }
@@ -209,4 +243,62 @@ export function allowedHostsLabel(hosts: readonly string[]): string {
     return "any destination"
   }
   return hosts.join(", ")
+}
+
+// --- What the server refused ------------------------------------------------
+
+export interface SecretsRefusal {
+  /** Which control of the form the refusal belongs under. */
+  field: "hosts" | "surfaces"
+  /**
+   * The mirror's own issue, so both paths say the same thing — used where the
+   * form's wording is the better of the two.
+   *
+   * Absent where the server's sentence is: a rule that names the offending
+   * ENTRY cannot be rendered from the code alone, because the code does not
+   * carry which of several destinations was the problem.
+   */
+  issue?: HostAllowlistIssue
+}
+
+/**
+ * The stable codes a 400 from `/api/v5/secrets` carries (backend #2843), mapped
+ * onto the field and the wording that answer them.
+ *
+ * They are frozen strings server-side — renaming one there is a breaking API
+ * change — so matching on them is safe in a way that matching on the sentence
+ * never was.
+ */
+const SERVER_REFUSALS = new Map<string, SecretsRefusal>([
+  // These two point at a CONTROL rather than at an entry, and "Any destination"
+  // is the form's own name for it. The server cannot say that sentence; the
+  // form can, so the form's copy wins.
+  ["allowed_hosts_required", { field: "hosts", issue: { code: "empty" } }],
+  [
+    "wildcard_mixed_with_named_hosts",
+    { field: "hosts", issue: { code: "wildcard_entry" } },
+  ],
+  // These name an entry, so the server's sentence is the only one that can say
+  // WHICH. It is safe to render: the server sanitises an echoed entry (dropping
+  // userinfo, capping the length) for exactly this reason.
+  ["invalid_host", { field: "hosts" }],
+  ["wildcard_over_public_suffix", { field: "hosts" }],
+  // The surfaces picker is built from the server's own vocabulary, so this only
+  // fires when that list moved under a form that was already open.
+  ["unknown_allowed_surface", { field: "surfaces" }],
+])
+
+/**
+ * The field and wording a coded refusal belongs to.
+ *
+ * Undefined for a refusal with no code — an uncoded rule, or an older backend —
+ * and for a code this client is too old to know. Both are the case the form's
+ * generic sentence exists for: a newer code must not render as a blank field
+ * error.
+ */
+export function secretsRefusal(
+  code: string | undefined
+): SecretsRefusal | undefined {
+  if (!code) return undefined
+  return SERVER_REFUSALS.get(code)
 }

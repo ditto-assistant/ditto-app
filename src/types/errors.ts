@@ -215,6 +215,25 @@ export function getErrorCode(error: unknown): string | undefined {
   return undefined
 }
 
+/**
+ * The server's own sentence out of an error body.
+ *
+ * Deliberately NOT `error.message`, which carries the "HTTP 400: " prefix this
+ * layer adds and which for a non-backend error is whatever threw. This is the
+ * thing an endpoint wrote to be read, so a caller that renders it beside a
+ * field gets that and nothing else. An absent or blank one gives undefined, so
+ * the caller falls back to its own wording rather than to an empty line.
+ */
+export function getBackendMessage(error: unknown): string | undefined {
+  const direct = backendMessageFromRecord(asRecord(error))
+  if (direct) return direct
+
+  if (error instanceof Error && "cause" in error) {
+    return backendMessageFromRecord(asRecord(error.cause))
+  }
+  return undefined
+}
+
 export function hasErrorStatus(error: unknown, status: number): boolean {
   return getErrorStatus(error) === status
 }
@@ -372,6 +391,18 @@ function firstString(...values: unknown[]): string {
     if (typeof value === "string") return value
   }
   return ""
+}
+
+function backendMessageFromRecord(
+  record: Record<string, unknown> | null
+): string | undefined {
+  if (!record) return undefined
+  const message = firstString(
+    asRecord(record.payload)?.message,
+    asRecord(record.problem)?.detail,
+    asRecord(record.error)?.message
+  ).trim()
+  return message || undefined
 }
 
 function errorCodeFromRecord(

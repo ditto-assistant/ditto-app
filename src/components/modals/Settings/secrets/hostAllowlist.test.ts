@@ -4,12 +4,13 @@ import {
   hasUnsetHostAllowlist,
   hostAllowlistMode,
   resolveHostAllowlist,
+  secretsRefusal,
 } from "./hostAllowlist"
 
 /**
- * These mirror pkg/services/secrets/validate.go. They are here so the form can
- * explain a refusal, because the backend's 400 body says only "invalid secrets
- * request" and the user needs something to act on.
+ * These mirror pkg/services/secrets/validate.go, so the form can answer a bad
+ * host as it is typed instead of a round trip later. The server still decides;
+ * `secretsRefusal` below is how its answer gets back to the right field.
  */
 describe("resolveHostAllowlist", () => {
   it("refuses a named list with nothing in it", () => {
@@ -99,6 +100,92 @@ describe("resolveHostAllowlist", () => {
       ok: false,
       issue: { code: "invalid", host: "api.*.com" },
     })
+  })
+
+  it("refuses a pasted URL that carries credentials", () => {
+    // Userinfo has to go before the port split. "admin:pass@host" otherwise
+    // reads as the host "admin" on the port "pass@host", and what gets stored
+    // is a piece of the username — a destination nobody named.
+    const result = resolveHostAllowlist(
+      "named",
+      "https://admin:hunter2@api.example.com/v1"
+    )
+    expect(result).toMatchObject({ ok: false, issue: { code: "invalid" } })
+    expect(result).not.toMatchObject({ ok: true, hosts: ["admin"] })
+  })
+
+  it("does not echo a password back out of a refused entry", () => {
+    // The refusal is rendered into the DOM, so the entry it quotes must not be
+    // the one the user pasted a token into. The server sanitises for the same
+    // reason before it puts an entry in a response body or a log.
+    const result = resolveHostAllowlist(
+      "named",
+      "https://admin:hunter2@api.example.com/v1"
+    )
+    if (result.ok) throw new Error("expected a refusal")
+    const issue = result.issue
+    if (issue.code !== "invalid") throw new Error("expected an invalid host")
+    expect(issue.host).not.toContain("hunter2")
+    expect(issue.host).not.toContain("admin")
+    expect(issue.host).toContain("api.example.com")
+  })
+
+  it("refuses a bare username on a host rather than storing it", () => {
+    // No port to split here, so nothing catches this one later: "admin@host"
+    // would sail through as a hostname with an "@" in it.
+    expect(
+      resolveHostAllowlist("named", "admin@api.example.com")
+    ).toMatchObject({ ok: false, issue: { code: "invalid" } })
+  })
+
+  it("caps how much of an overlong entry a refusal repeats back", () => {
+    const result = resolveHostAllowlist("named", `${"a".repeat(400)}.*.com`)
+    if (result.ok) throw new Error("expected a refusal")
+    const issue = result.issue
+    if (issue.code !== "invalid") throw new Error("expected an invalid host")
+    expect(issue.host.length).toBeLessThan(100)
+  })
+})
+
+describe("secretsRefusal", () => {
+  /**
+   * The server's 400 names the rule it refused on. These codes are frozen
+   * strings server-side, so this table is the contract between the two.
+   */
+  it("answers a control-level refusal with the form's own wording", () => {
+    // Both of these point at the "Any destination" picker, which the server has
+    // no name for, so the mirror's issue carries the copy.
+    expect(secretsRefusal("allowed_hosts_required")).toEqual({
+      field: "hosts",
+      issue: { code: "empty" },
+    })
+    expect(secretsRefusal("wildcard_mixed_with_named_hosts")).toEqual({
+      field: "hosts",
+      issue: { code: "wildcard_entry" },
+    })
+  })
+
+  it("leaves an entry-level refusal to the server's sentence", () => {
+    // The code does not carry WHICH destination was the problem, so there is no
+    // issue to render from and the caller falls through to the message.
+    expect(secretsRefusal("invalid_host")).toEqual({ field: "hosts" })
+    expect(secretsRefusal("wildcard_over_public_suffix")).toEqual({
+      field: "hosts",
+    })
+  })
+
+  it("routes an unknown surface to the surfaces field", () => {
+    expect(secretsRefusal("unknown_allowed_surface")).toEqual({
+      field: "surfaces",
+    })
+  })
+
+  it("places nothing for a code it does not know", () => {
+    // An older client against a backend that has learned a new rule. The form
+    // shows its generic sentence rather than an empty field error.
+    expect(secretsRefusal("a_rule_invented_after_this_shipped")).toBeUndefined()
+    expect(secretsRefusal("")).toBeUndefined()
+    expect(secretsRefusal(undefined)).toBeUndefined()
   })
 })
 

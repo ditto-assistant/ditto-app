@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
-import { getErrorStatus } from "@/types/errors"
+import { getBackendMessage, getErrorCode, getErrorStatus } from "@/types/errors"
 import {
   usePatchSecret,
   usePutSecret,
@@ -27,6 +27,7 @@ import {
   type HostAllowlistMode,
   hostAllowlistMode,
   resolveHostAllowlist,
+  secretsRefusal,
 } from "./hostAllowlist"
 import {
   accessModeDescription,
@@ -110,6 +111,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   const [hosts, setHosts] = createSignal("")
   const [hostsError, setHostsError] = createSignal<string>()
   const [surfaces, setSurfaces] = createSignal<string[]>([])
+  const [surfacesError, setSurfacesError] = createSignal<string>()
   const [passphrase, setPassphrase] = createSignal("")
 
   let hostsInput: HTMLInputElement | undefined
@@ -139,6 +141,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
         setHosts(storedHosts.filter((host) => host !== ANY_HOST).join(", "))
         setHostsError(undefined)
         setSurfaces(s?.allowedSurfaces ?? [])
+        setSurfacesError(undefined)
         setValue("")
         setPassphrase("")
       }
@@ -218,22 +221,58 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
     })
 
   /**
-   * A refusal from the server, shown against the destinations field.
-   *
-   * The vault's 400 body carries only "invalid secrets request" (the detail
-   * goes to the backend's log, not the response), so there is nothing in it to
-   * put in front of someone. The destinations are where it lands because they
-   * are the one part of this form the client cannot fully check: the server's
+   * The sentence for a refusal the form cannot place: no code, or a code this
+   * client is older than. It names the destinations because they are the one
+   * part of this form the client cannot fully check — the server's
    * public-suffix floor can grow past the copy mirrored here.
+   */
+  const unplacedRefusalMessage = () =>
+    t(
+      msg(
+        'Ditto refused these settings. Check the destinations: name the hosts this secret may reach, or choose "Any destination".'
+      )
+    )
+
+  /**
+   * A refusal from the server, shown against the control it is about.
+   *
+   * The vault's 400 now names the rule it refused on (`code`, backend #2843),
+   * so this routes on that rather than assuming every refusal is about the
+   * destinations. Where the code points at one of this form's own controls the
+   * form's copy answers it, so the pre-submit path and the server path say the
+   * same thing; where it points at an entry the server's sentence answers it,
+   * because the code alone does not carry WHICH destination was the problem.
+   *
+   * An unknown code falls back to the generic sentence rather than rendering
+   * blank: this client has to keep working against a backend that has learned a
+   * new rule since it shipped.
    */
   const reportSaveError = (error: Error) => {
     if (getErrorStatus(error) !== 400) return
-    setHostsError(
-      t(
-        msg(
-          'Ditto refused these settings. Check the destinations: name the hosts this secret may reach, or choose "Any destination".'
-        )
+    setHostsError(undefined)
+    setSurfacesError(undefined)
+
+    const refusal = secretsRefusal(getErrorCode(error))
+    if (!refusal) {
+      setHostsError(unplacedRefusalMessage())
+      focusHosts()
+      return
+    }
+    if (refusal.field === "surfaces") {
+      setSurfacesError(
+        getBackendMessage(error) ??
+          t(
+            msg(
+              "Ditto no longer offers one of these surfaces. Unpick it and save again."
+            )
+          )
       )
+      return
+    }
+    setHostsError(
+      refusal.issue
+        ? hostIssueMessage(refusal.issue)
+        : (getBackendMessage(error) ?? unplacedRefusalMessage())
     )
     focusHosts()
   }
@@ -241,6 +280,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
   const pending = () => putSecret.isPending || patchSecret.isPending
 
   const toggleSurface = (surface: string) => {
+    setSurfacesError(undefined)
     setSurfaces((prev) =>
       prev.includes(surface)
         ? prev.filter((s) => s !== surface)
@@ -264,6 +304,7 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
       return
     }
     setHostsError(undefined)
+    setSurfacesError(undefined)
     if (isEdit()) {
       patchSecret.mutate(
         {
@@ -450,7 +491,12 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
             </div>
           </fieldset>
 
-          <fieldset class="space-y-2">
+          <fieldset
+            class="space-y-2"
+            aria-describedby={
+              surfacesError() ? "secret-surfaces-error" : undefined
+            }
+          >
             <legend class="text-sm font-medium">
               <T>Where Ditto may use it</T>
             </legend>
@@ -479,6 +525,17 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                 )}
               </For>
             </div>
+            <Show when={surfacesError()}>
+              {(error) => (
+                <p
+                  id="secret-surfaces-error"
+                  role="alert"
+                  class="text-xs text-destructive"
+                >
+                  {error()}
+                </p>
+              )}
+            </Show>
           </fieldset>
 
           <fieldset class="space-y-2">

@@ -222,12 +222,11 @@ export function useDestroyVault() {
  * A rejected secret write is the one vault failure that does NOT belong in a
  * toast.
  *
- * The other failures name themselves ("incorrect secrets passphrase", "this
- * secret is sealed"), but a 400 from this endpoint arrives as "invalid secrets
- * request" and nothing else: the validator's message goes to the backend's log,
- * not the response body. Only the form knows which field it was about, so the
- * form renders it there, and a toast alongside would repeat it in the vaguer of
- * the two places.
+ * Not because it says nothing — since backend #2843 a 400 from this endpoint
+ * names the rule it refused on — but because what it names is a FIELD. The form
+ * routes the code to the destinations or the surfaces it is about and renders
+ * it under the control the user has to change; a toast would repeat it floating
+ * away from that control, which is the vaguer of the two places.
  */
 function isValidationRejection(error: Error): boolean {
   return getErrorStatus(error) === 400
