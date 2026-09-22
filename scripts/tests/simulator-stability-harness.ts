@@ -3615,7 +3615,7 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   for (const tab of [
     {
       id: "preferences",
-      label: "Personalization",
+      label: "Appearance",
       section: "Preferences",
     },
     { id: "models", label: "Models", section: "Agents & AI" },
@@ -3664,7 +3664,7 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
 
 type MobileSettingsTab = {
   id: "apps" | "companies" | "models" | "preferences"
-  label: "Apps" | "Companies" | "Models" | "Personalization"
+  label: "Apps" | "Companies" | "Models" | "Appearance"
   section: "Account" | "Connections" | "Preferences" | "Agents & AI"
 }
 
