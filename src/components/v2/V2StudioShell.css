@@ -430,9 +430,6 @@
   height: 44px;
   min-height: 44px;
 }
-.v2-studio-sidebar.is-collapsed .v2-studio-brand {
-  display: none;
-}
 .v2-studio-sidebar.is-collapsed .v2-studio-brand .v2-app-mark {
   display: block;
 }
