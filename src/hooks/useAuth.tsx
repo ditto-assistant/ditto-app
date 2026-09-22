@@ -1,6 +1,7 @@
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
 import { Capacitor } from "@capacitor/core"
 import { Auth, User } from "firebase/auth"
+import { toast } from "sonner-solid"
 import {
   Accessor,
   batch,
@@ -45,6 +46,8 @@ import {
   initRevenueCatPurchases,
   logOutRevenueCatPurchases,
 } from "../lib/revenueCatPurchases"
+import { msg, useT } from "@/i18n"
+import { onCredentialRevoked } from "@/lib/sessionRevocation"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { userQueryKey } from "./useUser"
 import { preloadAvatar } from "./useUserAvatar"
@@ -109,6 +112,7 @@ interface AuthProviderProps {
 }
 
 export const AuthProvider = (props: AuthProviderProps) => {
+  const t = useT()
   const initialAuth = getActiveAuth()
   const initialUser = initialAuth.currentUser
   const [user, setUser] = createSignal<User | null>(initialUser)
@@ -362,6 +366,33 @@ export const AuthProvider = (props: AuthProviderProps) => {
     resetAccountScopedState()
     clearQueryCachesIfFullySignedOut()
   }
+
+  /**
+   * Signs an account out once Firebase confirms its credential was revoked.
+   *
+   * The everyday cause is the user changing their password on another device:
+   * from that moment this browser's token is dead, every request 401s, and
+   * without this the tab keeps rendering a signed-in shell over an account it
+   * can no longer reach. Firebase already revokes the session — the app's job
+   * is to stop pretending otherwise.
+   */
+  const handleRevokedCredential = (uid: string) => {
+    const accountID = listAccountSessions().find(
+      (account) => account.uid === uid
+    )?.id
+    const isActiveUser = user()?.uid === uid
+    if (!accountID && !isActiveUser) return
+    toast.error(
+      t(
+        msg("You were signed out. Your password was changed on another device.")
+      )
+    )
+    void (accountID ? removeAccount(accountID) : signOut())
+      .then(clearQueryCachesIfFullySignedOut)
+      .catch((err) => console.error("Failed to remove revoked account:", err))
+  }
+
+  onCleanup(onCredentialRevoked(handleRevokedCredential))
 
   const getToken = async (): Promise<string | undefined> => {
     const currentUser = user()

@@ -275,6 +275,13 @@ describe("MessagePartsRenderer activity grouping", () => {
       "2 tools found"
     )
     expect(screen.getByText("“calendar”")).toBeInTheDocument()
+    const toggle = screen.getByRole("button", { name: /2 tools found/ })
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(
+      screen.queryByText("Create an event on the connected calendar.")
+    ).not.toBeInTheDocument()
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
     expect(
       screen.getByText(
         "mcp.google_calendar.find_event({ query: string }): object"
@@ -317,6 +324,8 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByTestId("tool-search-results")).toHaveTextContent(
       "0 tools found"
     )
+    expect(screen.queryByText("No matching tools")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: /0 tools found/ }))
     expect(screen.getByText("No matching tools")).toBeInTheDocument()
     expect(screen.getByText("“teleport”")).toBeInTheDocument()
   })
@@ -442,6 +451,83 @@ describe("MessagePartsRenderer activity grouping", () => {
 
     setStreamingArgs(new Map([["call-search", `{"query":"ditto"}`]]))
     expect(screen.getByText(`{"query":"ditto"}`)).toBeInTheDocument()
+  })
+
+  it("keeps one activity disclosure through repeated tool-search rounds", () => {
+    const call = (id: string): ContentV2 => ({
+      type: "tool_call",
+      content: "",
+      toolCall: { id, name: "search_tools", args: '{"query":"calendar"}' },
+    })
+    const result = (id: string): ContentV2 => ({
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id, output: "No tools matched." },
+    })
+    const [parts, setParts] = createSignal<ContentV2[]>([call("search-0")])
+    const [streaming, setStreaming] = createSignal(true)
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts()}
+        keyPrefix="search-rounds"
+        isMessageStreaming={streaming()}
+      />
+    ))
+    const toggle = screen.getByRole("button", { name: /Working/ })
+    const contentId = toggle.getAttribute("aria-controls")!
+    const content = document.getElementById(contentId)!
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    for (let i = 0; i < 3; i++) {
+      setParts((previous) => [...previous, result(`search-${i}`)])
+      expect(screen.getByRole("button", { name: /Working|Worked/ })).toBe(
+        toggle
+      )
+      expect(toggle).toHaveAttribute("aria-expanded", "true")
+      expect(document.getElementById(contentId)).toBe(content)
+      expect(
+        content.querySelector('[aria-label="Tool search results"]')
+      ).not.toBeNull()
+      setParts((previous) => [...previous, call(`search-${i + 1}`)])
+      expect(screen.getByRole("button", { name: /Working/ })).toBe(toggle)
+    }
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    setParts((previous) => [...previous, result("search-3"), call("search-4")])
+    expect(screen.getByRole("button", { name: /Working/ })).toBe(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(document.getElementById(contentId)).toBe(content)
+    setStreaming(false)
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+  })
+
+  it("collapses automatic activity only when the response finishes", () => {
+    const [streaming, setStreaming] = createSignal(true)
+    const [parts, setParts] = createSignal<ContentV2[]>([
+      {
+        type: "reasoning",
+        content: "Looking for the right tool",
+        isStreaming: true,
+      },
+    ])
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts()}
+        keyPrefix="reasoning-rounds"
+        isMessageStreaming={streaming()}
+      />
+    ))
+    const toggle = screen.getByRole("button", { name: /Working/ })
+    setParts([
+      {
+        type: "reasoning",
+        content: "Looking for the right tool",
+        isStreaming: false,
+      },
+    ])
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    setStreaming(false)
+    expect(screen.getByRole("button", { name: /Worked/ })).toBe(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
   })
 
   it.each([
@@ -1370,7 +1456,12 @@ describe("MessagePartsRenderer run_code rendering", () => {
     expect(screen.getByText("Code")).toBeInTheDocument()
     expect(screen.getByText(/return 6 \* 7/)).toBeInTheDocument()
 
-    // The result (auto-open) distinguishes Output / Result / Console.
+    const outputToggle = screen.getByRole("button", { name: "Output" })
+    expect(outputToggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.queryByText("hello from console")).not.toBeInTheDocument()
+    fireEvent.click(outputToggle)
+    expect(outputToggle).toHaveAttribute("aria-expanded", "true")
+    // Opening the result distinguishes Output / Result / Console.
     expect(screen.getByText("Output")).toBeInTheDocument()
     expect(screen.getByText("Result")).toBeInTheDocument()
     expect(screen.getByText("42")).toBeInTheDocument()
@@ -1465,6 +1556,8 @@ describe("MessagePartsRenderer run_code rendering", () => {
     expect(
       screen.getByRole("button", { name: "Open browser" })
     ).toBeInTheDocument()
+    expect(screen.getAllByText("DittoBench")).toHaveLength(1)
+    fireEvent.click(screen.getByRole("button", { name: "Output" }))
     // Twice: the card names the page, and the envelope below still shows what
     // the script actually returned.
     expect(screen.getAllByText("DittoBench")).toHaveLength(2)
@@ -1500,6 +1593,10 @@ describe("MessagePartsRenderer run_code rendering", () => {
     ))
     openActivity()
 
+    expect(
+      screen.queryByText(/partial log before timeout/)
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Output" }))
     // run_code owns its error rendering, so the console output of a failed run
     // is preserved (the generic error box would have dropped it).
     expect(

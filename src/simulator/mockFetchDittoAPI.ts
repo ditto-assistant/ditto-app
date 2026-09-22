@@ -4308,6 +4308,24 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (path === "/api/v5/consent-profile/simulator-app") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        appID: "simulator-app",
+        name: "Simulator App",
+        description: "A registered third-party Ditto App fixture.",
+        ownerName: "Ditto QA",
+        enabled: true,
+        rationale: {
+          "memory:read": "Use selected memories in the app.",
+        },
+        endpoints: [],
+      },
+    }
+  }
+
   if (path === "/api/v2/mcp/keys") {
     return {
       handled: true,
