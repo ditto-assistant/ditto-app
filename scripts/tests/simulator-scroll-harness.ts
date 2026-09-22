@@ -1363,15 +1363,13 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       .click()
     await page.getByRole("menuitem", { name: "Archive", exact: true }).click()
   } else {
-    const drawer = await openMobileMenu()
-    const backToContacts = drawer.getByRole("button", {
-      name: "Back to chat contacts",
+    await openAgentChatDirectory(page)
+    const contacts = page.getByRole("region", {
+      name: "Dittos and chats",
       exact: true,
     })
-    if (await backToContacts.isVisible()) await backToContacts.click()
-    await drawer.getByRole("button", { name: /^Filter chats:/ }).click()
+    await contacts.getByRole("button", { name: /^Filter chats:/ }).click()
     await page.getByRole("menuitem", { name: "Archive", exact: true }).click()
-    await drawer.waitFor({ state: "detached" })
   }
   await page
     .locator('[data-main-surface="archived"]')
@@ -3513,20 +3511,21 @@ async function main() {
 
           await openAgentChatDirectory(page)
           const directory = page.locator(
-            "#v2-mobile-sidebar .v2-chat-contacts__directory"
+            '.v2-chat-contacts[aria-label="Dittos and chats"] .v2-chat-contacts__directory'
           )
           await directory.waitFor({ state: "visible", timeout: 45_000 })
 
           const measureDirectoryBottom = () =>
             page.evaluate(async () => {
-              const home = document.querySelector(
-                "#v2-mobile-sidebar .v2-mobile-app-menu__chats"
+              const main = document.querySelector<HTMLElement>("#main-content")
+              const contacts = document.querySelector<HTMLElement>(
+                '.v2-chat-contacts[aria-label="Dittos and chats"]'
               )
-              const directory = document.querySelector(
-                "#v2-mobile-sidebar .v2-chat-contacts__directory"
-              ) as HTMLElement | null
-              if (!home || !directory) {
-                throw new Error("mobile Chats shell is incomplete")
+              const directory = contacts?.querySelector<HTMLElement>(
+                ".v2-chat-contacts__directory"
+              )
+              if (!main || !contacts || !directory) {
+                throw new Error("mobile Chats surface is incomplete")
               }
 
               // The directory pages as it is scrolled, so "the bottom" moves
@@ -3564,34 +3563,27 @@ async function main() {
               const terminalBox = terminal.getBoundingClientRect()
               const pagerBox = pager?.getBoundingClientRect()
 
-              const homeBox = home.getBoundingClientRect()
-              // The directory fills the drawer down to its compact footer.
-              // No duplicate page directory or nested scroll owner is allowed.
-              const directoryWrapper = document.querySelector(
-                "#v2-mobile-sidebar .v2-mobile-app-menu__chats"
-              )!
+              const mainBox = main.getBoundingClientRect()
+              const contactsBox = contacts.getBoundingClientRect()
               const directoryBox = directory.getBoundingClientRect()
-              const availableBottom = document
-                .querySelector(".v2-mobile-app-menu__footer")!
-                .getBoundingClientRect().top
               const finalRowBox = finalRow.getBoundingClientRect()
               return {
-                homeBottom: homeBox.bottom,
+                mainBottom: mainBox.bottom,
+                contactsBottom: contactsBox.bottom,
                 directoryBottom: directoryBox.bottom,
-                directoryBottomPadding:
-                  parseFloat(getComputedStyle(directoryWrapper).paddingBottom) +
-                  parseFloat(getComputedStyle(directory).paddingBottom),
-                availableBottom,
+                directoryBottomPadding: parseFloat(
+                  getComputedStyle(directory).paddingBottom
+                ),
                 pageDirectoryCount: document.querySelectorAll(
                   ".v2-mobile-chat-directory"
                 ).length,
                 outerScrollRange:
-                  directoryWrapper.scrollHeight - directoryWrapper.clientHeight,
+                  document.documentElement.scrollHeight -
+                  document.documentElement.clientHeight,
                 finalRowBottom: finalRowBox.bottom,
                 terminalBottom: terminalBox.bottom,
                 pagerBottom: pagerBox?.bottom ?? null,
                 pagerInset: pagerBox ? terminalBox.bottom - pagerBox.bottom : 0,
-                homePaddingBottom: getComputedStyle(home).paddingBottom,
                 directoryScrollTop: directory.scrollTop,
                 directoryMaxScroll:
                   directory.scrollHeight - directory.clientHeight,
@@ -3636,22 +3628,17 @@ async function main() {
               throw new Error(
                 `Agent pager is clipped or adds unauthored trailing space: ${JSON.stringify(metrics)}`
               )
-            const shellGap = metrics.availableBottom - metrics.directoryBottom
+            const shellGap = metrics.mainBottom - metrics.contactsBottom
             if (
               metrics.pageDirectoryCount !== 0 ||
               metrics.outerScrollRange > 1
             )
               throw new Error(
-                "Drawer duplicated the directory or added a nested scroll owner"
+                "Chats surface duplicated the directory or scrolled the page"
               )
             if (Math.abs(shellGap) > 1) {
               throw new Error(
                 `Chats directory stops ${shellGap.toFixed(1)}px above its footer`
-              )
-            }
-            if (Math.abs(metrics.availableBottom - metrics.homeBottom) > 1) {
-              throw new Error(
-                "Chats surface does not reach its available bottom edge"
               )
             }
             if (metrics.finalRowBottom > metrics.directoryBottom + 1) {
@@ -6804,7 +6791,15 @@ async function main() {
           }
           assertScrollTopStable(before, await readScroll(page), 2)
           await page.keyboard.press("Escape")
-          await drawer.waitFor({ state: "detached" })
+          await drawer.waitFor({ state: "attached" })
+          await page.waitForFunction(
+            () =>
+              document
+                .querySelector<HTMLElement>(".v2-header-notifications-drawer")
+                ?.getAttribute("data-active") === "false",
+            undefined,
+            { timeout: 5_000 }
+          )
           if (
             !(await bell.evaluate(
               (element) => document.activeElement === element
@@ -6813,7 +6808,14 @@ async function main() {
             throw new Error("Escape did not return focus to the bell")
           await bell.click()
           await memory.click()
-          await drawer.waitFor({ state: "detached" })
+          await page.waitForFunction(
+            () =>
+              document
+                .querySelector<HTMLElement>(".v2-header-notifications-drawer")
+                ?.getAttribute("data-active") === "false",
+            undefined,
+            { timeout: 5_000 }
+          )
           if ((await memory.getAttribute("aria-expanded")) !== "true")
             throw new Error("Memory did not replace notifications")
           await bell.click()
@@ -6836,7 +6838,14 @@ async function main() {
               .click()
             await appMenu.waitFor({ state: "detached", timeout: 15_000 })
           }
-          await drawer.waitFor({ state: "detached" })
+          await page.waitForFunction(
+            () =>
+              document
+                .querySelector<HTMLElement>(".v2-header-notifications-drawer")
+                ?.getAttribute("data-active") === "false",
+            undefined,
+            { timeout: 5_000 }
+          )
           await page.keyboard.press("Escape")
           if (
             !(await page.evaluate(
@@ -7004,10 +7013,10 @@ async function main() {
                   '.v2-shell-header[data-mobile-thread-layout="connector"]'
                 )
                 const back = header?.querySelector<HTMLElement>(
-                  '.v2-header-back[aria-label^="Back to "][aria-label$=" chats"]'
+                  '.v2-studio-back[aria-label^="Back to "][aria-label$=" chats"]'
                 )
                 const appMenu = header?.querySelector<HTMLElement>(
-                  '.v2-profile-menu-trigger[aria-label="Open app menu"]'
+                  '.v2-studio-header-leading button[aria-label="Open app menu"]'
                 )
                 const memory = header?.querySelector<HTMLElement>(
                   ".v2-workspace-trigger"
@@ -7024,8 +7033,9 @@ async function main() {
                 const identity = header?.querySelector<HTMLElement>(
                   ".v2-header-connector-identity"
                 )
-                const heading =
-                  header?.querySelector<HTMLElement>(".v2-header-title")
+                const heading = header?.querySelector<HTMLElement>(
+                  "[data-header-page-title]"
+                )
                 const innerHeader = document.querySelector<HTMLElement>(
                   ".v2-connector-chat-header"
                 )
@@ -8386,7 +8396,7 @@ async function main() {
 
           await openAgentChatDirectory(page)
           const directory = page.locator(
-            "#v2-mobile-sidebar .v2-mobile-app-menu__chats"
+            '.v2-chat-contacts[aria-label="Dittos and chats"]'
           )
           await directory.waitFor({ state: "visible", timeout: 45_000 })
           const mainContent = await page
@@ -8433,7 +8443,7 @@ async function main() {
           await contactSurface.waitFor({ state: "detached", timeout: 15_000 })
           await openAgentChatDirectory(page)
           const reopenedDirectory = page.locator(
-            "#v2-mobile-sidebar .v2-mobile-app-menu__chats"
+            '.v2-chat-contacts[aria-label="Dittos and chats"]'
           )
           await reopenedDirectory.waitFor({
             state: "visible",
@@ -8517,7 +8527,7 @@ async function main() {
           await contactSurface.waitFor({ state: "detached", timeout: 15_000 })
           await openAgentChatDirectory(page)
           const finalDirectory = page.locator(
-            "#v2-mobile-sidebar .v2-mobile-app-menu__chats"
+            '.v2-chat-contacts[aria-label="Dittos and chats"]'
           )
           await finalDirectory
             .getByRole("button", {

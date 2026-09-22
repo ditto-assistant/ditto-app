@@ -46,11 +46,15 @@ async function waitForRows(page: Page, count: number) {
 
 async function directory(page: Page) {
   await page.locator("#main-content").waitFor()
-  // The drawer is the sole narrow directory. Opening it must not reset the
-  // underlying conversation/draft; Back-to-owner is tested separately.
-  if ((page.viewportSize()?.width ?? 1440) < 1024) await openMobileAppMenu(page)
-  const back = root(page).getByRole("button", { name: "Back to chat contacts" })
-  if (await back.isVisible()) await back.click()
+  // The narrow app menu is navigation and recent history, not the chat
+  // directory. Its home action opens the actual Dittos-and-chats surface while
+  // closing the drawer; filters and contact rows belong to that surface.
+  if ((page.viewportSize()?.width ?? 1440) < 1024) {
+    await openMobileAppMenu(page)
+    const menu = page.getByRole("dialog", { name: "App menu", exact: true })
+    await menu.getByRole("button", { name: "Ditto home", exact: true }).click()
+    await menu.waitFor({ state: "detached" })
+  }
   if ((page.viewportSize()?.width ?? 1440) >= 1024) {
     const directory = root(page)
     if (!(await directory.isVisible().catch(() => false))) {
