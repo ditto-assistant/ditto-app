@@ -137,3 +137,7 @@ fi
 HARNESS_DURATION_MS="$(( $(now_ms) - harness_started_ms ))"
 
 grep -Eq '^Result: [1-9][0-9]*/[1-9][0-9]* passed$' "$HARNESS_REPORT"
+
+# Exercise actual browser imports and downloads: Node/unit tests alone cannot
+# catch bundler interop failures in the lazily loaded PDF library.
+SIMULATOR_URL="$SIMULATOR_URL" bun scripts/tests/recovery-kit-browser-smoke.ts
