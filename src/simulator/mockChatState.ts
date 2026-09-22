@@ -324,7 +324,7 @@ export const simulatorSessions: Session[] = [
       inference: {
         endpointId: "sim-endpoint-2",
         slug: "endpoint-2",
-        model: "openai/gpt-5.6-luna",
+        model: "openai/gpt-6-luna",
         session: "",
       },
     },
@@ -363,7 +363,7 @@ export const simulatorSessions: Session[] = [
         inference: {
           endpointId: "sim-endpoint-2",
           slug: "endpoint-2",
-          model: "openai/gpt-5.6-luna",
+          model: "openai/gpt-6-luna",
           session: `${tag}-8886-4f4e-9462-ca5a0978cc5b`,
           harness,
           parentThreadId: "external:inference-sim-ep",
