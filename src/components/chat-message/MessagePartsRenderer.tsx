@@ -64,6 +64,7 @@ import { parseDittoLink } from "@/lib/ditto-links"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
+import { CodeModeScript } from "./CodeModeScript"
 import {
   CHAT_ATTACHMENT_IMAGE_FRAME_CLASS,
   CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
@@ -1092,16 +1093,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     </div>
                   }
                 >
-                  {(code) => (
-                    <div class="space-y-1">
-                      <div class="text-xs font-medium text-muted-foreground">
-                        <T>Code</T>
-                      </div>
-                      <MarkdownRenderer>
-                        {"```js\n" + code() + "\n```"}
-                      </MarkdownRenderer>
-                    </div>
-                  )}
+                  {(code) => <CodeModeScript source={code()} />}
                 </Show>
               </CollapsibleContent>
             </div>
