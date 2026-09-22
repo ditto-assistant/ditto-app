@@ -4,6 +4,10 @@ import {
   hasCompactedContent,
 } from "@/api/threadCompaction"
 import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
+import {
+  isVisibleNotificationThread,
+  setVisibleNotificationThread,
+} from "@/lib/notificationPresence"
 
 /**
  * The v2 notification center's store. One in-memory feed the bell, the
@@ -211,10 +215,8 @@ export function setV2NotificationScope(scope: string): void {
  * often on a different instance than the worker running your turn. The client
  * CAN tell, exactly and cheaply, so the decision lives here.
  */
-const [visibleThread, setVisibleThread] = createSignal("")
-
 export function setV2VisibleThread(graphId: string, sessionId: string): void {
-  setVisibleThread(graphId || sessionId ? `${graphId}:${sessionId}` : "")
+  setVisibleNotificationThread(graphId, sessionId)
 }
 
 /**
@@ -225,9 +227,7 @@ export function setV2VisibleThread(graphId: string, sessionId: string): void {
  */
 function isAlreadyWitnessed(entry: V2Notification): boolean {
   if (entry.serverKind !== "turn_completed") return false
-  const thread = visibleThread()
-  if (!thread) return false
-  return entry.threadKey === thread
+  return isVisibleNotificationThread(entry.threadKey)
 }
 
 export function upsertV2Notification(entry: V2Notification): void {
@@ -528,7 +528,7 @@ export function ingestV2SocketNotification(
 /** Test-only reset. */
 export function resetV2NotificationsForTest(): void {
   seenScope = ""
-  setVisibleThread("")
+  setVisibleNotificationThread("", "")
   readSync = null
   setEntries(new Map())
   setSeenIds(new Set<string>())

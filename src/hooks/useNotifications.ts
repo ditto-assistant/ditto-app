@@ -11,6 +11,7 @@ import { requestArtifactViewer } from "@/hooks/useArtifactViewer"
 import { requestFiles, requestFriends } from "@/hooks/useHomeScreen"
 import { setFilesSurfaceWorkspaceId } from "@/hooks/useFilesSurfaceSelection"
 import { presentForegroundNotification } from "@/lib/foregroundNotifications"
+import { isViewedTurnCompletion } from "@/lib/notificationPresence"
 import { queryClient } from "@/lib/queryClient"
 import { requestV2FilePreview } from "@/lib/v2FilePreview"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -137,18 +138,19 @@ const TURN_COMPLETED = "turn_completed"
  * which thread is on screen.
  *
  * `agentId` on the payload is the notification's session id (backend
- * `AgentID: msg.SessionID`), which is what `activeSessionId` is compared
- * against. A hidden tab does NOT count as watching — a turn that finished while
- * the app was backgrounded is genuinely unattended work and must still notify.
+ * `AgentID: msg.SessionID`). The shared presence scope also checks the graph,
+ * visible surface, document visibility and Capacitor foreground state. A
+ * selected session alone is insufficient while Files/Settings covers it.
  */
 function isWatchingNotifiedThread(
   notification: FileNotification,
   activeSessionId: string | null | undefined
 ) {
-  if (!activeSessionId) return false
-  if (notification.agentId !== activeSessionId) return false
-  return (
-    typeof document === "undefined" || document.visibilityState !== "hidden"
+  if (activeSessionId && notification.agentId !== activeSessionId) return false
+  return isViewedTurnCompletion(
+    notification.kind || notification.type,
+    notification.kgId,
+    notification.agentId
   )
 }
 
@@ -198,7 +200,7 @@ export function handleIncomingNotification(
     return true
   }
   const watching =
-    notification.type === TURN_COMPLETED &&
+    (notification.kind || notification.type) === TURN_COMPLETED &&
     isWatchingNotifiedThread(notification, activeSessionId)
   if (!storeNotification(notification, notification.read || watching))
     return false

@@ -504,6 +504,8 @@ export default function NativeNotificationsController() {
           presentForegroundNotification({
             id,
             kind: dataString(data, "kind", "type") || "notification",
+            graphId: dataString(data, "kgId", "kg_id"),
+            sessionId: dataString(data, "agentId", "agent_id"),
             eyebrow: dataString(data, "eyebrow") || "Ditto",
             title,
             body,

@@ -3,7 +3,12 @@ import {
   enqueueActivityIslandNotification,
   liquidActivityIslandAlertsEnabled,
 } from "@/lib/activityIslandNotifications"
-import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
+import { isNativeIOSPlatform } from "@/lib/platform"
+import {
+  isViewedTurnCompletion,
+  nativeNotificationAppIsActive,
+  setNotificationAppActive,
+} from "@/lib/notificationPresence"
 
 export interface ForegroundNotificationPresentation {
   id: string
@@ -16,13 +21,12 @@ export interface ForegroundNotificationPresentation {
   onAction?: () => void
   duration?: number
   preferLiquid?: boolean
+  graphId?: string
+  sessionId?: string
 }
 
 const presentedIDs = new Set<string>()
 const presentedOrder: string[] = []
-// The first native shell mount starts in the foreground. After cleanup, a
-// remount waits for the controller's authoritative Capacitor lifecycle read.
-let nativeAppActive = true
 
 const remember = (id: string): boolean => {
   if (!id || presentedIDs.has(id)) return false
@@ -43,7 +47,7 @@ const remember = (id: string): boolean => {
  * known to have shown the notification.
  */
 export function setNativeNotificationAppActive(isActive: boolean): void {
-  nativeAppActive = isActive
+  setNotificationAppActive(isActive)
 }
 
 export function suppressForegroundNotification(id: string): void {
@@ -53,8 +57,18 @@ export function suppressForegroundNotification(id: string): void {
 export function presentForegroundNotification(
   notification: ForegroundNotificationPresentation
 ): boolean {
-  if (isNativePlatform() && !nativeAppActive) return false
+  if (!nativeNotificationAppIsActive()) return false
   if (!remember(notification.id)) return false
+  // Consume witnessed deliveries too: an FCM/socket duplicate must not become
+  // a new alert just because the user navigated away between deliveries.
+  if (
+    isViewedTurnCompletion(
+      notification.kind,
+      notification.graphId ?? "",
+      notification.sessionId ?? ""
+    )
+  )
+    return false
 
   if (
     notification.preferLiquid !== false &&
@@ -94,5 +108,5 @@ export function presentForegroundNotification(
 export function resetForegroundNotificationsForTest(): void {
   presentedIDs.clear()
   presentedOrder.splice(0)
-  nativeAppActive = true
+  setNotificationAppActive(true)
 }

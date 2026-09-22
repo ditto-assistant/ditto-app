@@ -9,6 +9,7 @@ import {
   setNativeNotificationAppActive,
 } from "@/lib/foregroundNotifications"
 import { fileNotifications, handleNotificationEvent } from "./useNotifications"
+import { setVisibleNotificationThread } from "@/lib/notificationPresence"
 
 const toast = vi.hoisted(() =>
   Object.assign(vi.fn(), {
@@ -44,6 +45,7 @@ beforeEach(() => {
   resetActivityIslandNotificationsForTests()
   resetForegroundNotificationsForTest()
   setNativeNotificationAppActive(true)
+  setVisibleNotificationThread("", "")
 })
 
 describe("friend request notifications", () => {
@@ -138,6 +140,7 @@ function stored(id: string) {
 
 describe("turn-completed notifications", () => {
   it("does not surface a completion for the chat the user is watching", () => {
+    setVisibleNotificationThread("", "session-a")
     handleNotificationEvent(
       turnCompleted("turn-active", "session-a"),
       "session-a"
@@ -154,6 +157,7 @@ describe("turn-completed notifications", () => {
   })
 
   it("still notifies when the completion belongs to another chat", () => {
+    setVisibleNotificationThread("", "session-a")
     handleNotificationEvent(
       turnCompleted("turn-other", "session-b"),
       "session-a"
@@ -165,6 +169,7 @@ describe("turn-completed notifications", () => {
   })
 
   it("still notifies for the active chat when the tab is hidden", () => {
+    setVisibleNotificationThread("", "session-a")
     const visibility = vi
       .spyOn(document, "visibilityState", "get")
       .mockReturnValue("hidden")

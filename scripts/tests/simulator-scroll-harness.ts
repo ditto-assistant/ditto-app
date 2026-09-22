@@ -1552,6 +1552,70 @@ async function main() {
         run: () => runNavigationSpaceHierarchy(page, viewport.id),
       },
       {
+        id: "visible-chat-completion-stays-quiet",
+        run: async () => {
+          const before = await setScrollFraction(page, 0.45)
+          const emit = async (
+            id: string,
+            sessionId: string,
+            kind = "turn_completed"
+          ) => {
+            const emitted = await page.evaluate(
+              ({ id, sessionId, kind }) =>
+                window.__dittoSimulator!.emitChatFrame({
+                  type: "notification",
+                  topic: "user:simulator-user",
+                  eventID: id,
+                  data: {
+                    notificationId: id,
+                    type: kind,
+                    kind,
+                    kgId: "",
+                    agentId: sessionId,
+                    title: id,
+                    body: "QA completion",
+                    createdAt: new Date().toISOString(),
+                  },
+                }),
+              { id, sessionId, kind }
+            )
+            if (!emitted) throw new Error("Notification socket was not ready")
+          }
+          await emit("qa-visible-completion", "sim-history-long")
+          // A positive control on the same transport establishes delivery before
+          // checking the absent alert; do not pass on an unconnected socket.
+          await emit("qa-other-completion", "unattended-thread")
+          await page
+            .locator("[data-sonner-toast]")
+            .filter({ hasText: "qa-other-completion" })
+            .waitFor()
+          if (
+            await page
+              .locator("[data-sonner-toast]")
+              .filter({ hasText: "qa-visible-completion" })
+              .count()
+          ) {
+            throw new Error("Visible chat completion raised a toast")
+          }
+          await emit(
+            "qa-background-task",
+            "sim-history-long",
+            "agent_job_completed"
+          )
+          await page
+            .locator("[data-sonner-toast]")
+            .filter({ hasText: "qa-background-task" })
+            .waitFor()
+          assertAnchorPreserved(before, await readScroll(page))
+          return {
+            visibleChatQuiet: true,
+            otherChatNotifies: true,
+            backgroundTaskNotifies: true,
+            anchorPreserved: true,
+          }
+        },
+      },
+      {
         id: "v2-android-keyboard-keeps-composer-visible",
         android: true,
         run: async () => {

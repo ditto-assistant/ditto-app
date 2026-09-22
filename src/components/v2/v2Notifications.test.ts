@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   fileSuggestionTargetFromNotification,
   ingestV2SocketNotification,
@@ -356,6 +356,19 @@ describe("turn_completed presence suppression", () => {
     setV2VisibleThread("graph-a", "thread-1")
     upsertV2Notification(reply("graph-a:thread-2"))
     expect(v2UnreadNotificationCount()).toBe(1)
+  })
+
+  it("a reply on a hidden browser tab stays unread", () => {
+    setV2VisibleThread("graph-a", "thread-1")
+    const visibility = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden")
+    try {
+      upsertV2Notification(reply("graph-a:thread-1"))
+      expect(v2UnreadNotificationCount()).toBe(1)
+    } finally {
+      visibility.mockRestore()
+    }
   })
 
   it("a reply that lands while you are off a conversation is unread", () => {

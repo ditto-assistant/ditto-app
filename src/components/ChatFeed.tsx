@@ -566,6 +566,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           presentForegroundNotification({
             id: parsed.data.notificationId,
             kind: parsed.data.kind || parsed.data.type,
+            graphId: parsed.data.kgId,
+            sessionId: parsed.data.agentId,
             title: parsed.data.title || "Ditto update",
             body: parsed.data.body || "Something changed.",
             severity: parsed.data.severity,
@@ -609,6 +611,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       onAConversation ? activeAgentID() : ""
     )
   })
+  onCleanup(() => setV2VisibleThread("", ""))
 
   const returnToRegularConversation = (): void => {
     const target = showV2Chat()
