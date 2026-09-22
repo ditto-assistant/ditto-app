@@ -1,0 +1,178 @@
+#!/usr/bin/env bun
+/** Real touch-input regression for the summary dialog. Requires simulator :3001. */
+import { type CDPSession, chromium } from "playwright"
+
+const browser = await chromium.launch({ headless: true })
+const url = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/"
+const fixtures = [3, 2, 1].map((id) => ({
+  id,
+  createdAt: `2026-09-22T12:0${id}:00Z`,
+  foldedPairs: 10,
+  anchorPairID: `sim-long-${id * 10}`,
+  anchorTimestamp: `2025-01-01T12:${id * 10}:00Z`,
+  compactedState: {
+    currentObjective: `Summary ${id}: review the plan`,
+    knowledgeDiff: "Keep all the earlier decisions available.",
+    activeConstraints: "Stay within the agreed budget.",
+    summary:
+      "A long summary must remain vertically scrollable without changing the selected pass. ".repeat(
+        35
+      ),
+  },
+}))
+
+async function drag(
+  cdp: CDPSession,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number
+) {
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x, y }],
+  })
+  for (let step = 1; step <= 8; step++) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: x + (dx * step) / 8, y: y + (dy * step) / 8 }],
+    })
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  await cdp.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  })
+}
+
+try {
+  for (const width of [320, 390, 768]) {
+    const context = await browser.newContext({
+      viewport: { width, height: 900 },
+      hasTouch: true,
+      isMobile: true,
+      reducedMotion: "reduce",
+    })
+    // Fixtures only: the real component, routing, query schema and modal run unchanged.
+    await context.route(
+      "**/src/simulator/mockFetchDittoAPI.ts*",
+      async (route) => {
+        const response = await route.fetch()
+        const source = await response.text()
+        const pattern =
+          /body: \{\s*threadID: decodeURIComponent\(historyMatch\[1\]\),\s*items: \[\]\s*\}/
+        if (!pattern.test(source))
+          throw new Error("Compaction fixture insertion point changed")
+        await route.fulfill({
+          response,
+          body: source.replace(
+            pattern,
+            `body: { threadID: decodeURIComponent(historyMatch[1]), items: ${JSON.stringify(fixtures)} }`
+          ),
+        })
+      }
+    )
+    const page = await context.newPage()
+    page.setDefaultTimeout(20_000)
+    console.log(`Checking ${width}px summary dialog`)
+    await page.addInitScript(
+      (theme) => {
+        localStorage.setItem(
+          "ditto-simulator-email",
+          "summary-swipe@heyditto.ai"
+        )
+        localStorage.setItem("ditto-ui-theme", theme)
+      },
+      width === 768 ? "dark" : "light"
+    )
+    await page.goto(url, { waitUntil: "commit" })
+    await page.waitForFunction(
+      () =>
+        !!window.__dittoSimulator && !!document.querySelector("#main-content")
+    )
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (!(await page.locator('[data-slot="dialog-overlay"]').count())) break
+      await page.keyboard.press("Escape")
+      await page.waitForTimeout(150)
+    }
+    await page.evaluate(() =>
+      window.__dittoSimulator!.openThread("sim-history-long")
+    )
+    console.log("Opened simulator thread")
+    const marker = page.locator('[data-compaction-key="compaction:3"] button')
+    await marker.waitFor({ state: "attached" })
+    await marker.scrollIntoViewIfNeeded()
+    await marker.click()
+    const dialog = page.getByTestId("compaction-summary-dialog")
+    const body = page.getByTestId("compaction-summary-body")
+    const counter = page.getByTestId("compaction-index")
+    await dialog.waitFor()
+    const assertPage = async (n: number) => {
+      console.log(`Expecting summary ${n}: ${await counter.textContent()}`)
+      await page.waitForFunction(
+        (expected) =>
+          document
+            .querySelector('[data-testid="compaction-index"]')
+            ?.textContent?.includes(expected),
+        `Compaction ${n} of 3`
+      )
+    }
+    await assertPage(3)
+    const cdp = await context.newCDPSession(page)
+    const box = (await body.boundingBox())!
+    const x = box.x + box.width / 2
+    const y = box.y + Math.min(110, box.height / 2)
+    await drag(cdp, x, y, 95, 0)
+    await assertPage(2)
+    await drag(cdp, x, y, 95, 0)
+    await assertPage(1)
+    await drag(cdp, x, y, 95, 0)
+    await assertPage(1)
+    await drag(cdp, x, y, -95, 0)
+    await assertPage(2)
+    await drag(cdp, x, y, 0, -85)
+    await assertPage(2)
+    if ((await body.evaluate((el) => el.scrollTop)) < 20)
+      throw new Error("Vertical touch did not scroll the summary")
+    // Let native inertial scrolling finish before beginning a new gesture.
+    await page.waitForTimeout(700)
+    await drag(cdp, x, y, -95, 0)
+    await assertPage(3)
+    if ((await body.evaluate((el) => el.scrollTop)) !== 0)
+      throw new Error("New summary did not reset to its top")
+    const close = dialog.getByRole("button", { name: "Close", exact: true })
+    const geometry = await close.evaluate((el) => {
+      const button = el.getBoundingClientRect()
+      const modal = el.closest('[role="dialog"]')!.getBoundingClientRect()
+      const title = el
+        .parentElement!.querySelector('[data-slot="dialog-title"]')!
+        .getBoundingClientRect()
+      return {
+        width: button.width,
+        height: button.height,
+        top: button.top - modal.top,
+        right: modal.right - button.right,
+        overlaps: title.right > button.left && title.top < button.bottom,
+      }
+    })
+    if (
+      geometry.width < 44 ||
+      geometry.height < 44 ||
+      geometry.top > 16 ||
+      geometry.right > 16 ||
+      geometry.overlaps
+    )
+      throw new Error(`Bad close geometry: ${JSON.stringify(geometry)}`)
+    await page.screenshot({
+      path: `/private/tmp/ditto-summary-swipe-${width}.png`,
+    })
+    await close.tap()
+    await dialog.waitFor({ state: "hidden" })
+    console.log(
+      `PASS ${width}px: bidirectional swipes, bounds, vertical scroll, scroll reset, close ${JSON.stringify(geometry)}, counter=${await counter.count()}`
+    )
+    await context.close()
+  }
+} finally {
+  await browser.close()
+}

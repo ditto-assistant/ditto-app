@@ -1,5 +1,19 @@
-import { Check, ChevronLeft, ChevronRight, Layers, Loader2 } from "lucide-solid"
-import { type Component, createMemo, Match, Show, Switch } from "solid-js"
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  Loader2,
+  XIcon,
+} from "lucide-solid"
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import {
   compactionEntryKey,
   hasCompactedContent,
@@ -8,6 +22,7 @@ import {
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
+  DialogClose,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -95,14 +110,105 @@ export const CompactionSummaryDialog: Component<
   })
   const entry = () => props.entries[index()] ?? null
   const state = () => entry()?.compactedState ?? null
+  let summaryBody: HTMLDivElement | undefined
+  let swipe: {
+    pointerId: number
+    x: number
+    y: number
+    horizontal: boolean
+  } | null = null
+  const cancelSwipe = () => {
+    swipe = null
+  }
+  const selectedKey = createMemo(() => {
+    const current = entry()
+    return current ? compactionEntryKey(current) : null
+  })
+  createEffect(() => {
+    // A reopened dialog or externally selected pass cannot finish an old drag.
+    void props.open
+    void selectedKey()
+    cancelSwipe()
+    if (summaryBody) summaryBody.scrollTop = 0
+  })
   const step = (delta: number) => {
     const next = props.entries[index() + delta]
     if (next) props.onActiveKeyChange?.(compactionEntryKey(next))
   }
+  const startSwipe = (event: PointerEvent) => {
+    cancelSwipe()
+    if (
+      !props.open ||
+      props.entries.length < 2 ||
+      event.pointerType !== "touch" ||
+      !event.isPrimary ||
+      (event.target instanceof Element &&
+        event.target.closest(
+          "button, a, input, textarea, select, [contenteditable]"
+        ))
+    )
+      return
+    swipe = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      horizontal: false,
+    }
+    // Native vertical scrolling/pinching still wins via touch-action and
+    // pointercancel. Capture only keeps a horizontal drag inside this dialog.
+    ;(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
+  }
+  const moveSwipe = (event: PointerEvent) => {
+    if (!swipe || swipe.pointerId !== event.pointerId) return
+    const dx = Math.abs(event.clientX - swipe.x)
+    const dy = Math.abs(event.clientY - swipe.y)
+    if (!swipe.horizontal && Math.max(dx, dy) >= 12) {
+      // Lock direction once: a vertical scroll must never turn into paging.
+      if (dx < dy * 1.5) cancelSwipe()
+      else swipe.horizontal = true
+    }
+  }
+  const endSwipe = (event: PointerEvent) => {
+    if (!swipe || swipe.pointerId !== event.pointerId) return
+    const gesture = swipe
+    cancelSwipe()
+    const dx = event.clientX - gesture.x
+    const dy = event.clientY - gesture.y
+    if (
+      !gesture.horizontal ||
+      Math.abs(dx) < 56 ||
+      Math.abs(dx) < Math.abs(dy) * 1.5 ||
+      window.getSelection()?.isCollapsed === false
+    )
+      return
+    // History is newest-first, opposite to the visual chronological stepper.
+    step(dx > 0 ? 1 : -1)
+  }
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent class="max-w-lg" data-testid="compaction-summary-dialog">
-        <DialogHeader>
+      <DialogContent
+        class="max-w-lg"
+        hideCloseButton
+        data-testid="compaction-summary-dialog"
+        style={{ "touch-action": "pan-y pinch-zoom" }}
+        onPointerDown={startSwipe}
+        onPointerMove={moveSwipe}
+        onPointerUp={endSwipe}
+        onPointerCancel={cancelSwipe}
+        onLostPointerCapture={(event: PointerEvent) => {
+          // Touch starts with implicit capture on the child under the finger.
+          // Moving capture to the dialog releases that child; its bubbled loss
+          // must not cancel the gesture we just started.
+          if (event.target === event.currentTarget) cancelSwipe()
+        }}
+      >
+        <DialogClose
+          class="absolute right-3 top-3 flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground active:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={t(msg("Close"))}
+        >
+          <XIcon class="h-5 w-5" aria-hidden="true" />
+        </DialogClose>
+        <DialogHeader class="pr-12">
           <DialogTitle class="flex items-center gap-2">
             <Layers class="h-4 w-4 text-muted-foreground" />
             <T>Conversation summary</T>
@@ -147,7 +253,7 @@ export const CompactionSummaryDialog: Component<
             >
               <ChevronLeft class="h-4 w-4" />
             </Button>
-            <span>
+            <span aria-live="polite" aria-atomic="true">
               {t(msg("Compaction {{n}} of {{total}}"), {
                 n: props.entries.length - index(),
                 total: props.entries.length,
@@ -174,7 +280,13 @@ export const CompactionSummaryDialog: Component<
           }
         >
           {(current) => (
-            <div class="max-h-[60vh] space-y-4 overflow-y-auto pr-1">
+            <div
+              ref={(element) => {
+                summaryBody = element
+              }}
+              data-testid="compaction-summary-body"
+              class="max-h-[60vh] space-y-4 overflow-y-auto pr-1"
+            >
               <SummarySection
                 title={t(msg("Current objective"))}
                 body={current().currentObjective}

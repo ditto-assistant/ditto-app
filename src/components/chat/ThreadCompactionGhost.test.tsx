@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import type { JSX } from "solid-js"
+import { createSignal, type JSX } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ThreadCompactionEntry } from "@/api/threadCompaction"
 import {
@@ -83,6 +83,160 @@ describe("CompactionMarker", () => {
 })
 
 describe("CompactionSummaryDialog", () => {
+  const pointer = (
+    target: HTMLElement,
+    type: string,
+    x: number,
+    y: number,
+    extra: Record<string, unknown> = {}
+  ) => {
+    const event = new Event(type, { bubbles: true })
+    Object.assign(event, {
+      pointerType: "touch",
+      pointerId: 1,
+      isPrimary: true,
+      clientX: x,
+      clientY: y,
+      ...extra,
+    })
+    fireEvent(target, event)
+  }
+  const swipe = (target: HTMLElement, from: number, to: number) => {
+    pointer(target, "pointerdown", from, 250)
+    pointer(target, "pointermove", to, 252)
+    pointer(target, "pointerup", to, 252)
+  }
+  const renderPager = () => {
+    const [activeKey, setActiveKey] = createSignal("compaction:2")
+    const onChange = vi.fn(setActiveKey)
+    const [open, setOpen] = createSignal(true)
+    render(() => (
+      <CompactionSummaryDialog
+        open={open()}
+        onOpenChange={setOpen}
+        entries={entries}
+        activeKey={activeKey()}
+        onActiveKeyChange={onChange}
+      />
+    ))
+    return { onChange, setOpen }
+  }
+
+  it("swipes right to older and left to newer, resetting only the summary scroll", async () => {
+    const { onChange } = renderPager()
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    const body = screen.getByTestId("compaction-summary-body")
+    body.scrollTop = 150
+    swipe(body, 100, 220)
+    expect(dialog).toHaveTextContent("Compaction 1 of 2")
+    expect(dialog).toHaveTextContent("Plan the Lisbon trip")
+    expect(body.scrollTop).toBe(0)
+    swipe(body, 220, 100)
+    expect(dialog).toHaveTextContent("Compaction 2 of 2")
+    expect(onChange).toHaveBeenCalledTimes(2)
+  })
+
+  it("does not wrap at either end", async () => {
+    const { onChange } = renderPager()
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    swipe(dialog, 220, 100)
+    expect(onChange).not.toHaveBeenCalled()
+    swipe(dialog, 100, 220)
+    swipe(dialog, 100, 220)
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
+  it("survives implicit touch capture moving from a child to the dialog", async () => {
+    const { onChange } = renderPager()
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    const body = screen.getByTestId("compaction-summary-body")
+    pointer(body, "pointerdown", 100, 250)
+    pointer(body, "lostpointercapture", 100, 250)
+    pointer(dialog, "pointermove", 220, 250)
+    pointer(dialog, "pointerup", 220, 250)
+    expect(onChange).toHaveBeenCalledWith("compaction:1")
+  })
+
+  it("does not page while selecting text", async () => {
+    const { onChange } = renderPager()
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    const selection = window.getSelection()!
+    const range = document.createRange()
+    range.selectNodeContents(screen.getByTestId("compaction-summary-body"))
+    selection.addRange(range)
+    swipe(dialog, 100, 220)
+    expect(onChange).not.toHaveBeenCalled()
+    selection.removeAllRanges()
+  })
+
+  it("discards an unfinished gesture when the dialog closes", async () => {
+    const { onChange, setOpen } = renderPager()
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    pointer(dialog, "pointerdown", 100, 250)
+    pointer(dialog, "pointermove", 220, 250)
+    setOpen(false)
+    setOpen(true)
+    pointer(
+      await screen.findByTestId("compaction-summary-dialog"),
+      "pointerup",
+      220,
+      250
+    )
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    "short",
+    "vertical",
+    "diagonal",
+    "cancel",
+    "lost capture",
+    "multitouch",
+    "mouse",
+    "backtrack",
+  ])("does not navigate for a %s gesture", async (kind) => {
+    const { onChange } = renderPager()
+    const dialog = await screen.findByTestId("compaction-summary-dialog")
+    pointer(
+      dialog,
+      "pointerdown",
+      100,
+      250,
+      kind === "mouse" ? { pointerType: "mouse" } : {}
+    )
+    if (kind === "vertical") pointer(dialog, "pointermove", 104, 280)
+    if (kind === "diagonal") pointer(dialog, "pointermove", 120, 270)
+    pointer(dialog, "pointermove", kind === "short" ? 130 : 220, 252)
+    if (kind === "cancel") pointer(dialog, "pointercancel", 220, 252)
+    if (kind === "lost capture") pointer(dialog, "lostpointercapture", 220, 252)
+    if (kind === "multitouch")
+      pointer(dialog, "pointerdown", 220, 252, {
+        pointerId: 2,
+        isPrimary: false,
+      })
+    pointer(
+      dialog,
+      "pointerup",
+      ["short", "backtrack"].includes(kind) ? 130 : 220,
+      252
+    )
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("ignores gestures on controls and keeps a single large close button", async () => {
+    const { onChange } = renderPager()
+    await screen.findByTestId("compaction-summary-dialog")
+    const close = screen.getByRole("button", { name: /^Close$/ })
+    expect(close).toHaveClass("h-11", "w-11", "top-3", "right-3")
+    expect(close.style.top).toBe("")
+    swipe(close, 100, 220)
+    expect(onChange).not.toHaveBeenCalled()
+    fireEvent.click(close)
+    expect(
+      screen.queryByTestId("compaction-summary-dialog")
+    ).not.toBeInTheDocument()
+  })
+
   it("shows the requested pass and steps through the index", async () => {
     const onActiveKeyChange = vi.fn()
     render(() => (
