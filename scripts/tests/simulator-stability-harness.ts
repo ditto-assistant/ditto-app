@@ -6127,20 +6127,40 @@ async function main() {
     )
   }
 
-  const results: ScenarioResult[] = []
-  for (const scenario of scenarios) {
-    results.push(
-      await runScenario(scenario.page ?? page, scenario.id, scenario.run, {
-        allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,
-      })
-    )
-  }
+  // A page's scenarios intentionally share state and must stay ordered (the
+  // memory-map cases, for example, run last). Distinct browser.newPage()
+  // contexts are independent, so run those sequences concurrently. Keep the
+  // report in declaration order to make failures comparable across runs.
+  const results: ScenarioResult[] = new Array(scenarios.length)
+  const byPage = new Map<Page, number[]>()
+  scenarios.forEach((scenario, index) => {
+    const target = scenario.page ?? page
+    const indices = byPage.get(target) ?? []
+    indices.push(index)
+    byPage.set(target, indices)
+  })
+  await Promise.all(
+    [...byPage].map(async ([target, indices]) => {
+      for (const index of indices) {
+        const scenario = scenarios[index]
+        results[index] = await runScenario(target, scenario.id, scenario.run, {
+          allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,
+        })
+      }
+    })
+  )
 
-  await page.close().catch(() => undefined)
-  await mobilePage.close().catch(() => undefined)
-  await compactIOSPage.close().catch(() => undefined)
-  await compactPage.close().catch(() => undefined)
-  await oauthConsentPage.close().catch(() => undefined)
+  await Promise.all(
+    [
+      page,
+      accountPage,
+      friendsPage,
+      mobilePage,
+      compactIOSPage,
+      compactPage,
+      oauthConsentPage,
+    ].map((target) => target.close().catch(() => undefined))
+  )
   await browser.close()
 
   const passed = results.filter((result) => result.pass).length
