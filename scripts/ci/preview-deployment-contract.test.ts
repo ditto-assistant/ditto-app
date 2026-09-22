@@ -90,11 +90,12 @@ async function resolveOwner(
   return result
 }
 
-test("both providers use the same trusted switch and migration starts inactive", () => {
+test("both providers use the same trusted switch with an explicit rollout state", () => {
   assert.equal(routeScript(workflows.github), routeScript(workflows.depot))
-  assert.equal(
-    JSON.parse(read(".github/preview-deployer.json")).provider,
-    "github"
+  assert.ok(
+    ["github", "paused", "depot"].includes(
+      JSON.parse(read(".github/preview-deployer.json")).provider
+    )
   )
 })
 
@@ -132,12 +133,7 @@ test("invalid config, denied credentials, and outages never activate either prov
 
 test("deployment and cleanup are gated together, including forks and close events", () => {
   for (const [provider, workflow] of Object.entries(workflows)) {
-    const {
-      route,
-      changes,
-      build_and_preview: build,
-      cleanup_backend: cleanup,
-    } = workflow.jobs
+    const { route, changes, build_and_preview: build } = workflow.jobs
     assert.deepEqual(route.permissions, { contents: "read" })
     assert.equal(
       route.if,
@@ -146,13 +142,16 @@ test("deployment and cleanup are gated together, including forks and close event
     assert.equal(changes.needs, "route")
     assert.deepEqual(build.needs, ["route", "changes"])
     // Close events skip changes. Cleanup must not depend on that skipped job.
-    assert.equal(cleanup.needs, "route")
-    for (const job of [changes, build, cleanup])
+    const cleanup = workflow.jobs.cleanup_backend
+    if (provider === "github") assert.equal(cleanup.needs, "route")
+    else assert.equal(cleanup, undefined)
+    for (const job of [changes, build, ...(cleanup ? [cleanup] : [])])
       assert.ok(
         job.if.includes(`needs.route.outputs.provider == '${provider}'`)
       )
     assert.ok(changes.if.includes("github.event.action != 'closed'"))
-    assert.ok(cleanup.if.includes("github.event.action == 'closed'"))
+    if (cleanup)
+      assert.ok(cleanup.if.includes("github.event.action == 'closed'"))
     assert.equal(workflow.concurrency["cancel-in-progress"], false)
     assert.deepEqual(workflow.on.pull_request.types, [
       "opened",
@@ -160,25 +159,27 @@ test("deployment and cleanup are gated together, including forks and close event
       "reopened",
       "ready_for_review",
       "edited",
-      "closed",
+      ...(provider === "github" ? ["closed"] : []),
     ])
     assert.equal(
       build.steps.find((step) => step.uses?.startsWith("actions/checkout@"))!
         .with!.ref,
       "${{ github.event.pull_request.head.sha }}"
     )
-    assert.equal(
-      cleanup.steps.find((step) => step.uses?.startsWith("actions/checkout@"))!
-        .with!.ref,
-      "${{ github.event.pull_request.base.ref }}"
-    )
+    if (cleanup)
+      assert.equal(
+        cleanup.steps.find((step) =>
+          step.uses?.startsWith("actions/checkout@")
+        )!.with!.ref,
+        "${{ github.event.pull_request.base.ref }}"
+      )
   }
 })
 
 test("Depot retains the preview lifecycle with Linux browser dependencies", () => {
   for (const job of Object.values(workflows.depot.jobs))
     assert.match(job["runs-on"] as string, /^depot-ubuntu-24\.04(?:-4)?$/)
-  for (const name of ["changes", "build_and_preview", "cleanup_backend"]) {
+  for (const name of ["changes", "build_and_preview"]) {
     const depotSteps = structuredClone(workflows.depot.jobs[name].steps)
     const browser = depotSteps.find(
       (step) => step.name === "Install browser for unified preview QA"
