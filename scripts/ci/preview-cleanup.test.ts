@@ -203,6 +203,7 @@ test("cleanup uses trusted default-branch code and shares the deployment lock", 
     "frontend-preview-${{ matrix.pr }}"
   )
   assert.equal(workflow.jobs.cleanup.concurrency["cancel-in-progress"], false)
+  assert.equal(workflow.jobs.cleanup.strategy["max-parallel"], 1)
   for (const job of Object.values(workflow.jobs) as any[]) {
     assert.equal(job["runs-on"], "depot-ubuntu-24.04")
     assert.equal(
