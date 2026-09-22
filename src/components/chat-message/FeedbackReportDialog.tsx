@@ -118,7 +118,19 @@ export const FeedbackAttachmentList: Component<{
                 !att.included && "opacity-60"
               )}
             >
-              <Icon size={14} class="shrink-0 text-muted-foreground" />
+              <Show
+                when={att.kind === "image" && att.url}
+                fallback={
+                  <Icon size={14} class="shrink-0 text-muted-foreground" />
+                }
+              >
+                <img
+                  src={att.url}
+                  alt=""
+                  loading="lazy"
+                  class="h-12 w-12 shrink-0 rounded object-cover"
+                />
+              </Show>
               <Show
                 when={att.url}
                 fallback={

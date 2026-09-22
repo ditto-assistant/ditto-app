@@ -1,5 +1,5 @@
 import { Check, Loader2, Megaphone, Paperclip, Send, X } from "lucide-solid"
-import { Component, createMemo, createSignal, Show } from "solid-js"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import {
   FEEDBACK_CATEGORY_LABELS,
@@ -300,6 +300,31 @@ export const FeedbackApprovalCard: Component<{
               <T>Review</T>
             </button>
           </div>
+          <Show
+            when={report().attachments.some(
+              (att) => att.kind === "image" && att.url
+            )}
+          >
+            <div
+              class="mt-2 flex gap-1.5"
+              aria-label={t(msg("Attached images"))}
+            >
+              <For
+                each={report()
+                  .attachments.filter((att) => att.kind === "image" && att.url)
+                  .slice(0, 3)}
+              >
+                {(att) => (
+                  <img
+                    src={att.url}
+                    alt={att.filename || t(msg("Attached image"))}
+                    loading="lazy"
+                    class="h-12 w-12 rounded border border-border object-cover"
+                  />
+                )}
+              </For>
+            </div>
+          </Show>
           <Show when={state() === "error"}>
             <p class="mt-2 text-xs text-destructive" role="alert">
               {errorMsg()}

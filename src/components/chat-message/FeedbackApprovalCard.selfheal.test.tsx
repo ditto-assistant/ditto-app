@@ -179,6 +179,31 @@ describe("FeedbackApprovalCard", () => {
     expect(mocks.mutateAsync).not.toHaveBeenCalled()
   })
 
+  it("previews fetched images in the card and review while retaining attachment names", () => {
+    mocks.draftData = {
+      ...draftRow,
+      attachments: draftRow.attachments.map((att) =>
+        att.kind === "image"
+          ? { ...att, url: "https://example.test/shot.png" }
+          : att
+      ),
+    }
+    mocks.draftSuccess = true
+    render(withQuery(() => <FeedbackApprovalCard proposal={draftProposal} />))
+
+    expect(
+      screen.getByRole("img", { name: "shot.png" }).getAttribute("src")
+    ).toBe("https://example.test/shot.png")
+    fireEvent.click(
+      screen.getByRole("button", { name: /review feedback draft/i })
+    )
+    expect(screen.getAllByText("shot.png").length).toBeGreaterThan(0)
+    expect(
+      document.querySelectorAll('img[src="https://example.test/shot.png"]')
+        .length
+    ).toBe(2)
+  })
+
   it("a draft card renders the server's latest title and heals to sent", () => {
     mocks.draftData = { ...draftRow, title: "Settings screen crashes on open" }
     mocks.draftSuccess = true
