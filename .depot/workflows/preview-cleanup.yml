@@ -38,7 +38,8 @@ jobs:
     if: needs.discover.outputs.prs != '[]'
     strategy:
       fail-fast: false
-      max-parallel: 4
+      # Firebase Auth domains are one shared read/modify/write list.
+      max-parallel: 1
       matrix:
         pr: ${{ fromJSON(needs.discover.outputs.prs) }}
     # Same Depot lock as preview deployment, including across workflow files.
