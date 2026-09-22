@@ -418,8 +418,20 @@
   padding-inline: 12px;
 }
 .v2-studio-sidebar.is-collapsed .v2-studio-brand-row {
+  height: 76px;
+  flex-direction: column;
+  gap: 4px;
   margin-inline: 0;
   justify-content: center;
+}
+.v2-studio-sidebar.is-collapsed .v2-studio-brand-row .v2-studio-sidebar-toggle {
+  margin-left: 0;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+}
+.v2-studio-sidebar.is-collapsed .v2-studio-brand {
+  display: none;
 }
 .v2-studio-sidebar.is-collapsed .v2-studio-brand .v2-app-mark {
   display: block;
@@ -427,7 +439,6 @@
 .v2-studio-sidebar.is-collapsed
   :is(
     .v2-wordmark,
-    .v2-studio-sidebar-toggle,
     .v2-studio-create > span,
     .v2-sidebar-nav-button > span,
     .v2-studio-nav-search > span,

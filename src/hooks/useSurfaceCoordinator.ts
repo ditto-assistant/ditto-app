@@ -22,6 +22,7 @@ import {
   requestNewChat,
   requestSettings,
   requestTemporaryChats,
+  returnFromSettings,
   setFilesMemoryView,
   setFilesRouteState,
   setMainSurface,
@@ -89,6 +90,7 @@ export interface SurfaceCoordinator {
   clearFriendSelection: () => void
   openTemporaryChats: (options?: OpenTemporaryChatsOptions) => void
   openSettings: (tab?: SettingsSurfaceTab) => void
+  returnFromSettings: () => void
   openAI: (tab?: SettingsSurfaceTab) => void
   openConnections: (tab?: SettingsSurfaceTab) => void
   openArchive: () => void
@@ -359,6 +361,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     clearFriendSelection: guarded(clearFriendSelection),
     openTemporaryChats: guarded(openTemporaryChats),
     openSettings: guarded(openSettings),
+    returnFromSettings: guarded(returnFromSettings),
     openAI: guarded(openAI),
     openConnections: guarded(openConnections),
     openArchive: guarded(openArchive),

@@ -48,6 +48,7 @@ const mocks = vi.hoisted(() => ({
   openNewChat: vi.fn(),
   openChatDirectory: vi.fn(),
   openArchive: vi.fn(),
+  returnFromSettings: vi.fn(),
   openTemporaryChats: vi.fn(),
   search: vi.fn(),
   refetchThreads: vi.fn(),
@@ -56,7 +57,10 @@ const mocks = vi.hoisted(() => ({
   pending: false,
   error: false,
 }))
-vi.mock("@/hooks/useHomeScreen", () => ({ mainSurface: () => mocks.surface }))
+vi.mock("@/hooks/useHomeScreen", () => ({
+  mainSurface: () => mocks.surface,
+  returnFromSettings: mocks.returnFromSettings,
+}))
 vi.mock("@/hooks/activeGraphParam", () => ({ activeGraphAlias: () => "main" }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => mocks,
@@ -175,6 +179,23 @@ describe("Studio sidebar live navigation", () => {
       screen.getByRole("button", { name: "Open Rowan Ellis account settings" })
     )
     expect(mocks.openSettings).toHaveBeenCalledWith("general")
+  })
+  it("keeps Settings on other surfaces and turns it into Back on Settings", async () => {
+    render(() => <V2StudioSidebar />)
+    const settings = screen.getByRole("button", { name: "Settings" })
+    expect(settings).toHaveAttribute("title", "Settings")
+    await fireEvent.click(settings)
+    expect(mocks.openSettings).toHaveBeenCalledOnce()
+    expect(mocks.returnFromSettings).not.toHaveBeenCalled()
+
+    cleanup()
+    mocks.surface = "settings"
+    render(() => <V2StudioSidebar />)
+    const back = screen.getByRole("button", { name: /Back/ })
+    expect(screen.queryByRole("button", { name: "Settings" })).toBeNull()
+    await fireEvent.click(back)
+    expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
+    expect(mocks.openSettings).toHaveBeenCalledOnce()
   })
   it.each(["files", "ai", "connections", "friends", "settings"])(
     "keeps primary navigation available without unrelated chat history on %s",

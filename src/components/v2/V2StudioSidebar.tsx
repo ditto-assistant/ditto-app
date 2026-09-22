@@ -161,14 +161,23 @@ export default function V2StudioSidebar(props: {
         <button
           type="button"
           class="v2-studio-footer-settings"
-          classList={{ "is-selected": settingsActive() }}
-          aria-current={settingsActive() ? "page" : undefined}
-          title={t(msg("Settings"))}
-          onClick={() => navigate(() => surfaces.openSettings())}
+          aria-label={
+            settingsActive() ? t(msg("Back from settings")) : t(msg("Settings"))
+          }
+          title={settingsActive() ? t(msg("Back")) : t(msg("Settings"))}
+          onClick={() =>
+            navigate(() =>
+              settingsActive()
+                ? surfaces.returnFromSettings()
+                : surfaces.openSettings()
+            )
+          }
         >
-          <V2Icon name="sliders" />
+          <V2Icon name={settingsActive() ? "back" : "sliders"} />
           <span>
-            <T>Settings</T>
+            <Show when={settingsActive()} fallback={<T>Settings</T>}>
+              <T>Back</T>
+            </Show>
           </span>
         </button>
         <Suspense

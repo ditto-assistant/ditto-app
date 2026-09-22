@@ -2216,7 +2216,7 @@ async function main() {
           const draft = "Keep this draft through compact desktop shell changes"
           await textarea.fill(draft)
           await textarea.focus()
-          const expand = header.getByRole("button", {
+          const expand = sidebar.getByRole("button", {
             name: "Expand sidebar",
             exact: true,
           })

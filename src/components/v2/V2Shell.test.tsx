@@ -56,6 +56,7 @@ const mocks = vi.hoisted(() => ({
   openNewChat: vi.fn(),
   openPrimary: vi.fn(),
   openSettings: vi.fn(),
+  returnFromSettings: vi.fn(),
   openFriendSearch: vi.fn(),
   openTemporaryChats: vi.fn(),
   openShortcutsModal: vi.fn(),
@@ -457,6 +458,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openAgentTasks: mocks.openAgentTasks,
     openPrimary: mocks.openPrimary,
     openSettings: mocks.openSettings,
+    returnFromSettings: mocks.returnFromSettings,
     openFriendSearch: mocks.openFriendSearch,
     openTemporaryChats: mocks.openTemporaryChats,
   }),
@@ -637,6 +639,37 @@ describe("V2Shell desktop sidebar", () => {
       screen.getByRole("button", { name: "Collapse sidebar" })
     ).toHaveAttribute("aria-expanded", "true")
     expectDesktopPrimaryNavigation()
+  })
+
+  it("keeps the collapsed desktop sidebar expand control inside the sidebar", async () => {
+    window.localStorage.setItem("ditto.v2.desktopSidebarCollapsed", "true")
+
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+
+    const sidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+    expect(sidebar).toHaveAttribute("data-sidebar-state", "collapsed")
+    const header = document.querySelector<HTMLElement>(".v2-shell-header")!
+
+    expect(
+      within(sidebar).getByRole("button", { name: "Expand sidebar" })
+    ).toBeVisible()
+    expect(
+      within(header).queryByRole("button", { name: "Expand sidebar" })
+    ).toBeNull()
+
+    await fireEvent.click(
+      within(sidebar).getByRole("button", { name: "Expand sidebar" })
+    )
+
+    expect(sidebar).toHaveAttribute("data-sidebar-state", "expanded")
+    expect(
+      within(sidebar).getByRole("button", { name: "Collapse sidebar" })
+    ).toBeVisible()
+    expect(
+      within(header).queryByRole("button", { name: "Expand sidebar" })
+    ).toBeNull()
   })
 
   it("focuses the mobile search field during the tap before any animation frame", () => {
@@ -1481,10 +1514,9 @@ describe("V2Shell desktop sidebar", () => {
     expect(screen.getByRole("main")).toContainElement(
       screen.getByRole("region", { name: "Settings sections" })
     )
-    expect(screen.getByRole("button", { name: "Settings" })).toHaveAttribute(
-      "aria-current",
-      "page"
-    )
+    expect(
+      screen.getByRole("button", { name: "Back from settings" })
+    ).not.toHaveAttribute("aria-current")
     expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
     expectDesktopPrimaryNavigation()
   })
@@ -1599,7 +1631,9 @@ describe("V2Shell desktop sidebar", () => {
         })
       ).toHaveTextContent("Alan")
       expect(
-        within(menu).getByRole("button", { name: "Settings" })
+        within(menu).getByRole("button", {
+          name: surface === "settings" ? "Back from settings" : "Settings",
+        })
       ).toBeVisible()
       expect(within(menu).getByRole("link", { name: "Chats" })).toBeVisible()
       expect(
@@ -1651,7 +1685,10 @@ describe("V2Shell desktop sidebar", () => {
       })
     ).toBeVisible()
     expect(
-      within(footer).getByRole("button", { name: "Settings" })
+      within(footer).getByRole("button", {
+        name:
+          mocks.mainSurface === "settings" ? "Back from settings" : "Settings",
+      })
     ).toBeVisible()
     expect(
       within(footer).getByRole("button", { name: "Switch to light theme" })
@@ -2475,7 +2512,7 @@ describe("V2Shell desktop sidebar", () => {
     }
   })
 
-  it("keeps Settings selected while Chats remains directly reachable", () => {
+  it("turns the Settings control into Back while Chats remains directly reachable", () => {
     setIsDesktop(true)
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
     const sidebar = screen.getByRole("complementary", {
@@ -2489,9 +2526,14 @@ describe("V2Shell desktop sidebar", () => {
     expect(mocks.openSettings).toHaveBeenCalledOnce()
 
     setMainSurface("settings")
-    expect(settings).toHaveAttribute("aria-current", "page")
-    expect(settings).toHaveAttribute("title", "Settings")
-    expect(settings.querySelector("svg")!.innerHTML).toBe(settingsGraphic)
+    const back = within(sidebar).getByRole("button", {
+      name: "Back from settings",
+    })
+    expect(back).not.toHaveAttribute("aria-current")
+    expect(back).toHaveAttribute("title", "Back")
+    expect(settingsGraphic).not.toBe("")
+    fireEvent.click(back)
+    expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
     fireEvent.click(within(sidebar).getByRole("link", { name: "Chats" }))
     expect(mocks.openPrimary).toHaveBeenCalledWith("chats")
   })
@@ -2585,8 +2627,8 @@ describe("V2Shell desktop sidebar", () => {
       screen.getByRole("region", { name: "Settings sections" })
     )
     expect(
-      within(sidebar).getByRole("button", { name: "Settings" })
-    ).toHaveAttribute("aria-current", "page")
+      within(sidebar).getByRole("button", { name: "Back from settings" })
+    ).not.toHaveAttribute("aria-current")
   })
 
   it("keeps the shared mobile header on every surface", () => {

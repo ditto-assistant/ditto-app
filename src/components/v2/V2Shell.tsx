@@ -320,7 +320,7 @@ export default function V2Shell(props: V2ShellProps) {
         restoreChatScrollState(snapshot, { container })
       const toggle = shellRef?.querySelector<HTMLButtonElement>(
         collapsed
-          ? '.v2-studio-header-leading [aria-label="Expand sidebar"]'
+          ? '.v2-studio-sidebar [aria-label="Expand sidebar"]'
           : '.v2-studio-sidebar [aria-label="Collapse sidebar"]'
       )
       toggle?.focus({ preventScroll: true })
@@ -798,7 +798,7 @@ export default function V2Shell(props: V2ShellProps) {
             contactSurfaceOpen={!!mobileContactSurfaceId()}
             onBackToContact={setMobileContactSurfaceId}
             onBackToChats={(trigger) => openChatNavigation(trigger)}
-            showSidebarTrigger={!isDesktop() || desktopSidebarCollapsed()}
+            showSidebarTrigger={!isDesktop()}
             onToggleDesktopSidebar={toggleDesktopSidebar}
             quickSearchOpen={quickSearchOpen()}
             quickSearchChatsOnly={quickSearchChatsOnly()}

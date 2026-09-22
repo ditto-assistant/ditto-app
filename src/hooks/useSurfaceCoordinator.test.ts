@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   requestNewChat: vi.fn(),
   requestTemporaryChats: vi.fn(),
   requestSettings: vi.fn(),
+  returnFromSettings: vi.fn(),
   setMemoriesTab: vi.fn(),
   setMainSurface: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
@@ -80,6 +81,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestNewChat: mocks.requestNewChat,
   requestTemporaryChats: mocks.requestTemporaryChats,
   requestSettings: mocks.requestSettings,
+  returnFromSettings: mocks.returnFromSettings,
   setMemoriesTab: mocks.setMemoriesTab,
   setMainSurface: mocks.setMainSurface,
   setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
@@ -87,6 +89,14 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 }))
 
 describe("useSurfaceCoordinator", () => {
+  it("routes the sidebar Back action through the settings return command", () => {
+    createRoot((dispose) => {
+      useSurfaceCoordinator().returnFromSettings()
+      expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
+      dispose()
+    })
+  })
+
   it("starts new chats in the chosen agent and resets a generic new chat to Main Ditto", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
