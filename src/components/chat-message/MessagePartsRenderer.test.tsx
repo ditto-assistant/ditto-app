@@ -1503,7 +1503,7 @@ describe("MessagePartsRenderer run_code rendering", () => {
     }
   })
 
-  it("shows the code with a Code label and a labeled Output/Result/Console", () => {
+  it("shows the code with a Code label and a labeled Output/Result/Console", async () => {
     const parts: ContentV2[] = [
       {
         type: "tool_call",
@@ -1538,7 +1538,12 @@ describe("MessagePartsRenderer run_code rendering", () => {
 
     // The call renders the JS source under a "Code" label (not raw JSON args).
     expect(screen.getByText("Code")).toBeInTheDocument()
-    expect(screen.getByText(/return 6 \* 7/)).toBeInTheDocument()
+    expect(screen.getByRole("status")).toHaveTextContent("Preparing script")
+    await waitFor(() =>
+      expect(screen.getByTestId("code-mode-source")).toHaveTextContent(
+        "return 6 * 7;"
+      )
+    )
 
     const outputToggle = screen.getByRole("button", { name: "Output" })
     expect(outputToggle).toHaveAttribute("aria-expanded", "false")

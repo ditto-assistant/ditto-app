@@ -1,5 +1,12 @@
 import { Copy } from "lucide-solid"
-import { createEffect, createSignal, For, onCleanup } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -9,6 +16,8 @@ import type { CodeModeToken } from "@/lib/highlightCodeModeScript"
 /** A display-only view: the tool arguments and copied source stay untouched. */
 export function CodeModeScript(props: { source: string }) {
   const t = useT()
+  let body: HTMLDivElement | undefined
+  const [settledHeight, setSettledHeight] = createSignal<number>()
   const [formatted, setFormatted] = createSignal<{
     source: string
     tokens: CodeModeToken[]
@@ -38,12 +47,25 @@ export function CodeModeScript(props: { source: string }) {
     }
   })
 
-  const display = () => {
+  // Never expose raw/stale text while either async stage is pending. Publish
+  // the formatted text and its colors together in one ready-state update.
+  const ready = () => {
     const result = formatted()
-    return result?.source === props.source
-      ? result.tokens
-      : [{ text: props.source }]
+    return result?.source === props.source ? result : undefined
   }
+
+  // Keep a settled script's space during replacement so streaming updates do
+  // not collapse a tall block to the loader. Release that height when ready;
+  // a shorter replacement must not leave a permanently oversized blank area.
+  onMount(() => {
+    if (!body || typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver((entries) => {
+      const height = entries[0]?.contentRect.height
+      if (ready() && height && height > 0) setSettledHeight(Math.ceil(height))
+    })
+    observer.observe(body)
+    onCleanup(() => observer.disconnect())
+  })
 
   const copySource = async () => {
     if (await copyTextToClipboard(props.source)) {
@@ -72,16 +94,41 @@ export function CodeModeScript(props: { source: string }) {
           <T>Copy</T>
         </button>
       </div>
-      <pre
-        class="m-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] py-3 font-mono text-xs leading-relaxed text-foreground"
-        data-testid="code-mode-source"
+      <div
+        ref={body}
+        class="min-h-16"
+        style={{
+          "min-height":
+            !ready() && settledHeight() ? `${settledHeight()}px` : undefined,
+        }}
+        aria-busy={!ready()}
+        data-testid="code-mode-body"
       >
-        <code>
-          <For each={display()}>
-            {(token) => <span class={token.className}>{token.text}</span>}
-          </For>
-        </code>
-      </pre>
+        <Show
+          when={ready()}
+          fallback={
+            <div
+              class="flex min-h-16 items-center text-xs text-muted-foreground"
+              role="status"
+            >
+              <T>Preparing script…</T>
+            </div>
+          }
+        >
+          {(result) => (
+            <pre
+              class="m-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] py-3 font-mono text-xs leading-relaxed text-foreground"
+              data-testid="code-mode-source"
+            >
+              <code>
+                <For each={result().tokens}>
+                  {(token) => <span class={token.className}>{token.text}</span>}
+                </For>
+              </code>
+            </pre>
+          )}
+        </Show>
+      </div>
     </div>
   )
 }
