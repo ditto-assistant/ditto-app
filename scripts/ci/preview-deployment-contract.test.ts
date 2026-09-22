@@ -36,7 +36,11 @@ const routeScript = (workflow: Workflow) =>
 
 // Execute the actual inline action with a mocked GitHub API. The PR's copy of
 // the switch must never influence the owner; both providers share main's copy.
-async function resolveOwner(content: unknown, status?: number) {
+async function resolveOwner(
+  content: unknown,
+  status?: number,
+  labels: string[] = []
+) {
   const calls: unknown[] = []
   const fn = new Function(
     "github",
@@ -66,7 +70,10 @@ async function resolveOwner(content: unknown, status?: number) {
     },
     {
       repo: { owner: "ditto-assistant", repo: "ditto-app" },
-      payload: { repository: { default_branch: "trusted-default" } },
+      payload: {
+        repository: { default_branch: "trusted-default" },
+        pull_request: { labels: labels.map((name) => ({ name })) },
+      },
       ref: "untrusted-pr",
       sha: "untrusted-head",
     },
@@ -95,6 +102,25 @@ test("owner lookup handles activation, pause, and pre-migration absence", async 
   for (const provider of ["github", "depot", "paused"])
     assert.equal(await resolveOwner({ provider }), provider)
   assert.equal(await resolveOwner(null, 404), "github")
+})
+
+test("a labeled PR can test Depot before cutover but cannot override a pause", async () => {
+  assert.equal(
+    await resolveOwner({ provider: "github" }, undefined, ["depot-preview"]),
+    "depot"
+  )
+  assert.equal(await resolveOwner(null, 404, ["depot-preview"]), "depot")
+  assert.equal(
+    await resolveOwner({ provider: "paused" }, undefined, ["depot-preview"]),
+    "paused"
+  )
+  assert.equal(
+    await resolveOwner({ provider: "github" }, undefined, ["unrelated"]),
+    "github"
+  )
+  await assert.rejects(
+    resolveOwner({ provider: "invalid" }, undefined, ["depot-preview"])
+  )
 })
 
 test("invalid config, denied credentials, and outages never activate either provider", async () => {

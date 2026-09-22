@@ -47,6 +47,12 @@ jobs:
             if (!['github', 'depot', 'paused'].includes(provider)) {
               throw new Error('Invalid preview deployment owner');
             }
+            // Opt in one guarded PR before a repository-wide cutover. Labels
+            // come from the GitHub event, not PR-controlled files. A global
+            // pause always wins, including for opted-in PRs.
+            if (provider === 'github' && context.payload.pull_request.labels.some(
+              label => label.name === 'depot-preview'
+            )) provider = 'depot';
             core.info(`Preview deployment owner: ${provider}`);
             return provider;
 

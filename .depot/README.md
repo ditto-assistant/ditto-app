@@ -34,6 +34,9 @@ Both preview workflows read `.github/preview-deployer.json` **from the repositor
 default branch through the GitHub API**, not the PR checkout. The allowed values
 are `github`, `depot`, and `paused`. This migration ships with `github`, so adding
 the Depot workflow does not publish previews or delete resources from Depot.
+A same-repository PR with the `depot-preview` label instead selects Depot, allowing
+a bounded canary before the global cutover. `paused` always overrides the label.
+Both workflows use the labels in the same GitHub event, not PR-controlled code.
 Only a missing file (before this PR lands) falls back to GitHub; invalid JSON,
 unknown values, and API failures stop the route job. Never delete the switch to
 pause deployments.
@@ -64,10 +67,21 @@ workflow's contents-read, checks-write, and pull-requests-write permissions.
 The Firebase action uses the existing service-account JSON, not OIDC, so this
 migration does not change cloud federation or SSH authorization.
 
-Metadata inspection on 2026-09-22 found the preview-account seed and both
-`PREVIEW_SOURCES_APP_*` secrets missing from Depot. The other names were present;
-presence does not prove their values are current or that remote access works.
+The three previously missing `PREVIEW_*` secrets were imported on 2026-09-22
+using Depot's one-shot secrets migration (GitHub run `35778789044`); all three
+names now appear in Depot. Values were not printed or rotated. Presence does
+not prove remote access: the canary preview must still publish and mint accounts.
 Recheck with `depot ci secrets list --repo ditto-assistant/ditto-app`.
+
+### Test one PR on Depot
+
+First ensure the PR head includes **both** guarded workflows. Wait for all of
+that PR's existing GitHub/Depot preview runs to finish, add the `depot-preview`
+label, then push the tested head. Label changes alone do not deploy. Confirm
+GitHub skips its deploy and Depot publishes the preview and mints test accounts.
+Keep the label through close/merge so Depot also owns cleanup. To return an open
+PR to GitHub, drain its runs before removing the label and pushing again. Never
+label a PR that still carries the unguarded GitHub workflow.
 
 ### Reviewed cutover and rollback
 
