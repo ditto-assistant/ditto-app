@@ -149,6 +149,15 @@ describe("provider-aware model reasoning", () => {
         })
       )
     ).toEqual(["high"])
+    expect(
+      values(
+        model({
+          name: "openai/gpt-6-luna",
+          displayName: "GPT-6 Luna",
+          catalogProvider: "openai",
+        })
+      )
+    ).toEqual(["low", "medium", "high", "xhigh"])
   })
 
   it("prefers exact catalog effort metadata over provider fallbacks", () => {
