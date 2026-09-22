@@ -212,12 +212,12 @@ export const ModelPreferencesModal: Component = () => {
       data-model-preferences="true"
     >
       <section
-        class="shrink-0 border-b px-4 py-2 md:px-6 md:py-4"
+        class="shrink-0 border-b px-4 py-2 md:px-6 lg:flex lg:items-center lg:gap-6"
         aria-label={t(msg("Current model setup"))}
       >
-        <div class="flex min-w-0 items-center gap-2">
+        <div class="flex min-w-0 items-center gap-2 lg:flex-1">
           <div class="min-w-0 flex-1">
-            <SelectedModel compact={!isDesktop()} />
+            <SelectedModel compact />
           </div>
           <Show when={!isDesktop()}>
             <Button
@@ -238,31 +238,34 @@ export const ModelPreferencesModal: Component = () => {
           hidden={!isDesktop() && !setupOpen()}
           inert={!isDesktop() && !setupOpen()}
           style={{ display: !isDesktop() && !setupOpen() ? "none" : undefined }}
-          class="flex flex-wrap items-center justify-between gap-2"
+          class="flex flex-wrap items-center justify-between gap-2 lg:shrink-0"
         >
           <Show
             when={(filters().catalogProvider || "openrouter") === "openrouter"}
           >
             <FusionModeControl
+              compact
               enabled={fusion.enabled()}
               count={fusion.count()}
               onToggle={() => fusion.setEnabled(!fusion.enabled())}
-              class="w-full min-w-0 sm:max-w-lg sm:flex-1 [&>button]:min-h-11 [&>button]:min-w-11 [&_.truncate]:whitespace-normal [&_.truncate]:overflow-visible [&_.truncate]:text-clip"
+              class="min-w-0 flex-1 lg:w-56"
             />
           </Show>
-          <Button
-            type="button"
-            variant="ghost"
-            class="inline-flex h-11 min-h-11 gap-2 rounded-full"
-            onClick={() => setSettingsSurfaceTab("endpoints")}
-          >
-            <V2Icon name="connections-settings" size={18} />
-            <T>Model routing</T>
-          </Button>
+          <Show when={!isDesktop()}>
+            <Button
+              type="button"
+              variant="ghost"
+              class="inline-flex h-11 min-h-11 gap-2 rounded-full"
+              onClick={() => setSettingsSurfaceTab("endpoints")}
+            >
+              <V2Icon name="connections-settings" size={18} />
+              <T>Model routing</T>
+            </Button>
+          </Show>
         </div>
       </section>
-      <div class="shrink-0 space-y-2 border-b px-4 py-2 md:space-y-3 md:px-6 md:py-4">
-        <div class="flex min-w-0 items-center gap-2">
+      <div class="flex shrink-0 flex-col gap-2 border-b px-4 py-2 md:px-6 lg:flex-row lg:items-center">
+        <div class="flex min-w-0 items-center gap-2 lg:flex-1">
           <V2DirectorySearch
             value={filters().search || ""}
             onInput={(search) => setFilters({ ...filters(), search })}
@@ -272,7 +275,7 @@ export const ModelPreferencesModal: Component = () => {
           <Button
             type="button"
             variant="outline"
-            class="h-12 shrink-0 gap-2 rounded-full px-4"
+            class="h-11 shrink-0 gap-2 rounded-lg px-3"
             aria-expanded={filtersOpen()}
             aria-controls="model-filter-panel"
             onClick={() => {
@@ -287,7 +290,7 @@ export const ModelPreferencesModal: Component = () => {
             </Show>
           </Button>
         </div>
-        <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <div class="flex min-w-0 flex-wrap items-center justify-between gap-2 lg:shrink-0 lg:flex-nowrap">
           <Show when={catalogOptions().length > 0}>
             <DropdownMenu
               modal={false}
@@ -299,7 +302,7 @@ export const ModelPreferencesModal: Component = () => {
               <DropdownMenuTrigger
                 aria-label={t(msg("Model catalog"))}
                 aria-describedby={catalogLabelId}
-                class="flex h-11 min-w-0 max-w-60 items-center gap-2 rounded-full border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent data-[expanded]:bg-accent"
+                class="flex h-11 min-w-0 max-w-60 items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent data-[expanded]:bg-accent"
                 onKeyDown={(event) => {
                   if (event.key !== "Escape" || !catalogOpen()) return
                   event.preventDefault()
@@ -315,7 +318,7 @@ export const ModelPreferencesModal: Component = () => {
                   class="shrink-0 [&>svg]:!size-5"
                   aria-hidden="true"
                 />
-                <span class="text-muted-foreground">
+                <span class="sr-only">
                   <T>Catalog</T>
                 </span>
                 <span id={catalogLabelId} class="truncate">
@@ -395,7 +398,7 @@ export const ModelPreferencesModal: Component = () => {
           </Show>
           <div class="flex items-center gap-2">
             <div
-              class="flex shrink-0 items-center rounded-full border p-0.5"
+              class="flex shrink-0 items-center rounded-lg border"
               role="group"
               aria-label={t(msg("Model view"))}
             >
@@ -438,6 +441,7 @@ export const ModelPreferencesModal: Component = () => {
       </div>
       <div class="shrink-0 border-b px-4 py-2 md:px-6">
         <ModelBillingSource
+          compact
           provider={filters().catalogProvider || "openrouter"}
         />
       </div>

@@ -231,7 +231,13 @@ export default function V2StudioSettingsLayout(
               props.activeTab !== "apps"
             }
           >
-            <header class="v2-studio-configuration-heading">
+            <header
+              class={
+                props.activeTab === "models"
+                  ? "sr-only"
+                  : "v2-studio-configuration-heading"
+              }
+            >
               <h1>{t(settingsNavTitleForTab(props.activeTab))}</h1>
             </header>
           </Show>

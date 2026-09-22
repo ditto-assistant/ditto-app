@@ -14,6 +14,8 @@ type BillingSource = "ditto" | "key"
 
 interface ModelBillingSourceProps {
   provider: ProviderCatalogID
+  /** Keep payment choices inline on dense model settings surfaces. */
+  compact?: boolean
   class?: string
 }
 
@@ -120,15 +122,29 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
   const disabled = () => !ready() || busy() || !!currentError()?.needsRefresh
   const buttonClass = (source: BillingSource) =>
     cn(
-      "flex min-h-11 min-w-0 flex-1 flex-col items-start justify-center gap-0.5 rounded-lg border px-3 py-2 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60",
+      "flex min-h-11 min-w-0 flex-1 rounded-lg border px-3 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:cursor-not-allowed disabled:opacity-60",
+      props.compact
+        ? "flex-row flex-wrap items-center justify-start gap-x-2 gap-y-0.5 py-1.5"
+        : "flex-col items-start justify-center gap-0.5 py-2",
       selectedSource() === source
         ? "border-primary/50 bg-primary/10 text-foreground"
         : "border-border text-muted-foreground hover:bg-muted/50"
     )
 
   return (
-    <div class={cn("min-w-0 space-y-2", props.class)}>
-      <p id={labelId} class="text-xs text-muted-foreground">
+    <div
+      class={cn(
+        "min-w-0",
+        props.compact
+          ? "model-billing-source-compact flex flex-wrap items-center gap-x-3 gap-y-1"
+          : "space-y-2",
+        props.class
+      )}
+    >
+      <p
+        id={labelId}
+        class={cn("text-xs text-muted-foreground", props.compact && "shrink-0")}
+      >
         {t(msg("Payment for {{provider}}"), {
           provider: providerCatalogLabel(props.provider),
         })}
@@ -144,7 +160,10 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
         aria-labelledby={labelId}
         aria-describedby={descriptionId}
         aria-busy={busy() || loading()}
-        class="flex min-w-0 gap-2"
+        class={cn(
+          "flex min-w-0 gap-2",
+          props.compact && "flex-1 basis-80 flex-wrap"
+        )}
       >
         <button
           type="button"
@@ -153,7 +172,12 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
           disabled={disabled()}
           onClick={() => void select("ditto")}
         >
-          <span class="flex w-full min-w-0 items-center justify-between gap-2">
+          <span
+            class={cn(
+              "flex min-w-0 items-center gap-2",
+              props.compact ? "shrink-0" : "w-full justify-between"
+            )}
+          >
             <T>Ditto balance</T>
             <Show when={selectedSource() === "ditto"}>
               <Check class="size-4 shrink-0" aria-hidden="true" />
@@ -170,7 +194,12 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
           disabled={disabled() || !status()?.configured}
           onClick={() => void select("key")}
         >
-          <span class="flex w-full min-w-0 items-center justify-between gap-2">
+          <span
+            class={cn(
+              "flex min-w-0 items-center gap-2",
+              props.compact ? "shrink-0" : "w-full justify-between"
+            )}
+          >
             <T>Your key</T>
             <Show when={selectedSource() === "key"}>
               <Check class="size-4 shrink-0" aria-hidden="true" />
@@ -186,12 +215,23 @@ export const ModelBillingSource: Component<ModelBillingSourceProps> = (
         </button>
       </div>
       <Show when={loading() || busy()}>
-        <p role="status" class="text-xs text-muted-foreground">
+        <p
+          role="status"
+          class={cn(
+            "text-xs text-muted-foreground",
+            props.compact && "basis-full"
+          )}
+        >
           {busy() ? t(msg("Updating billing…")) : t(msg("Loading billing…"))}
         </p>
       </Show>
       <Show when={currentError() || loadError()}>
-        <div class="flex min-w-0 flex-wrap items-center gap-x-2 text-xs">
+        <div
+          class={cn(
+            "flex min-w-0 flex-wrap items-center gap-x-2 text-xs",
+            props.compact && "basis-full"
+          )}
+        >
           <p role="alert" class="min-w-0 flex-1 text-destructive">
             {currentError()?.message ||
               t(msg("Could not load billing settings. Try again."))}
