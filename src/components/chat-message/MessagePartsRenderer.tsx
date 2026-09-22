@@ -64,7 +64,8 @@ import { parseDittoLink } from "@/lib/ditto-links"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
-import { CodeModeScript } from "./CodeModeScript"
+import { CodeModeScript, createCodeModePreparation } from "./CodeModeScript"
+import Spinner from "@/components/ui/Spinner"
 import {
   CHAT_ATTACHMENT_IMAGE_FRAME_CLASS,
   CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
@@ -1012,15 +1013,46 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         // when completedToolCallIds memo updates during streaming
         const isStreaming = () => isToolCallStreaming(part)
         const status = () => getToolCallStatus(part)
-        // Use getter function to maintain reactivity when accessing signal
+        const isCodeMode = name === "run_code"
+        const codeSource = createMemo(() => getRunCodeSource(part))
+        const requestedOpen = () =>
+          collapsedStates()[toolCallKey] ?? (!isCodeMode && isStreaming())
+        const prepared = isCodeMode
+          ? createCodeModePreparation(
+              codeSource,
+              () => isVisible() && requestedOpen()
+            )
+          : () => undefined
+        const [rawOpened, setRawOpened] = createSignal(false)
+        const [rawSource, setRawSource] = createSignal("")
+        createEffect(() => {
+          if (!isVisible() || !requestedOpen()) setRawOpened(false)
+          else if (isCodeMode && codeSource() === null) {
+            setRawOpened(true)
+            setRawSource(getToolCallArgsText(part))
+          }
+        })
+        // Complete scripts reveal once, already formatted and colored. An
+        // explicitly opened stream stays open through argument finalization.
         const getToolCallOpen = () =>
-          collapsedStates()[toolCallKey] !== undefined
-            ? collapsedStates()[toolCallKey]
-            : isStreaming()
+          requestedOpen() &&
+          (!isCodeMode || codeSource() === null || !!prepared() || rawOpened())
+        const preparing = () =>
+          isCodeMode &&
+          isVisible() &&
+          requestedOpen() &&
+          codeSource() !== null &&
+          !prepared()
+        const incompleteStream = () =>
+          isCodeMode && isStreaming() && codeSource() === null
         return (
           <Collapsible
             open={getToolCallOpen()}
-            onOpenChange={(isOpen) => setOpenState(toolCallKey, isOpen)}
+            onOpenChange={(isOpen) =>
+              // While preparing, aria-expanded is still false. A second
+              // activation must cancel intent instead of requesting open again.
+              setOpenState(toolCallKey, isCodeMode ? !requestedOpen() : isOpen)
+            }
           >
             <div class="bg-muted/30 rounded-md border border-border">
               <CollapsibleTrigger asChild>
@@ -1068,24 +1100,51 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     />
                   </Show>
                   <Show
-                    when={getToolCallOpen()}
+                    when={!preparing()}
                     fallback={
-                      <ChevronRight
+                      <span
+                        class="h-4 w-4 shrink-0"
+                        role="status"
+                        aria-label={t(msg("Preparing script"))}
+                        data-testid="code-mode-prepare"
+                      >
+                        <Spinner size="sm" />
+                      </span>
+                    }
+                  >
+                    <Show
+                      when={getToolCallOpen()}
+                      fallback={
+                        <ChevronRight
+                          size={16}
+                          class="shrink-0 text-muted-foreground"
+                        />
+                      }
+                    >
+                      <ChevronDown
                         size={16}
                         class="shrink-0 text-muted-foreground"
                       />
-                    }
-                  >
-                    <ChevronDown
-                      size={16}
-                      class="shrink-0 text-muted-foreground"
-                    />
+                    </Show>
                   </Show>
                 </div>
               </CollapsibleTrigger>
+              <Show
+                when={isVisible() && incompleteStream() && !getToolCallOpen()}
+              >
+                <div
+                  class="flex h-10 items-end overflow-hidden px-3 pb-2 text-xs text-muted-foreground"
+                  data-testid="code-mode-stream-preview"
+                  aria-hidden="true"
+                >
+                  <div class="min-w-0 break-all font-mono">
+                    {getToolCallArgsText(part).slice(-160)}
+                  </div>
+                </div>
+              </Show>
               <CollapsibleContent class="px-3 pb-3">
                 <Show
-                  when={getRunCodeSource(part)}
+                  when={isCodeMode}
                   fallback={
                     <div class="text-xs text-muted-foreground">
                       <pre
@@ -1097,11 +1156,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     </div>
                   }
                 >
-                  {(code) => (
-                    <Show when={isVisible() && getToolCallOpen()}>
-                      <CodeModeScript source={code()} />
-                    </Show>
-                  )}
+                  <Show when={isVisible() && getToolCallOpen()}>
+                    <CodeModeScript
+                      source={codeSource() ?? getToolCallArgsText(part)}
+                      tokens={
+                        prepared()?.tokens ??
+                        (rawOpened() ? [{ text: rawSource() }] : undefined)
+                      }
+                    />
+                  </Show>
                 </Show>
               </CollapsibleContent>
             </div>

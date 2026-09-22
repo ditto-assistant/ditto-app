@@ -1,11 +1,12 @@
 import { Copy } from "lucide-solid"
 import {
+  type Accessor,
   createEffect,
+  createMemo,
   createSignal,
   For,
   onCleanup,
-  onMount,
-  Show,
+  untrack,
 } from "solid-js"
 import { toast } from "sonner-solid"
 import { msg, T, useT } from "@/i18n"
@@ -13,60 +14,59 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import { formatCodeModeScript } from "@/lib/formatCodeModeScript"
 import type { CodeModeToken } from "@/lib/highlightCodeModeScript"
 
-/** A display-only view: the tool arguments and copied source stay untouched. */
-export function CodeModeScript(props: { source: string }) {
-  const t = useT()
-  let body: HTMLDivElement | undefined
-  const [settledHeight, setSettledHeight] = createSignal<number>()
+/** Prepare only after a visible disclosure is requested; closing cancels both
+ * queued work and publication of an in-flight result. */
+export function createCodeModePreparation(
+  source: Accessor<string | null>,
+  enabled: Accessor<boolean>
+) {
   const [formatted, setFormatted] = createSignal<{
     source: string
     tokens: CodeModeToken[]
   }>()
 
+  const active = createMemo(enabled)
   createEffect(() => {
-    const source = props.source
+    if (!active()) return
+    const original = source()
+    if (original === null || untrack(formatted)?.source === original) return
     let cancelled = false
-    // Coalesce valid argument updates during streaming; unmounting a closed
-    // disclosure cancels work before loading or running either parser.
-    const timer = setTimeout(() => void prepare(), 100)
+    queueMicrotask(() => {
+      if (!cancelled) void prepare(original)
+    })
     onCleanup(() => {
       cancelled = true
-      clearTimeout(timer)
     })
-    async function prepare() {
-      const text = await formatCodeModeScript(source)
+    async function prepare(original: string) {
+      const text = await formatCodeModeScript(original)
       if (cancelled) return
       try {
         const { highlightCodeModeScript } =
           await import("@/lib/highlightCodeModeScript")
         if (!cancelled)
-          setFormatted({ source, tokens: highlightCodeModeScript(text) })
+          setFormatted({
+            source: original,
+            tokens: highlightCodeModeScript(text),
+          })
       } catch {
-        if (!cancelled) setFormatted({ source, tokens: [{ text }] })
+        if (!cancelled) setFormatted({ source: original, tokens: [{ text }] })
       }
     }
   })
 
-  // Never expose raw/stale text while either async stage is pending. Publish
-  // the formatted text and its colors together in one ready-state update.
-  const ready = () => {
+  return () => {
     const result = formatted()
-    return result?.source === props.source ? result : undefined
+    return result?.source === source() ? result : undefined
   }
+}
 
-  // Keep a settled script's space during replacement so streaming updates do
-  // not collapse a tall block to the loader. Release that height when ready;
-  // a shorter replacement must not leave a permanently oversized blank area.
-  onMount(() => {
-    if (!body || typeof ResizeObserver === "undefined") return
-    const observer = new ResizeObserver((entries) => {
-      const height = entries[0]?.contentRect.height
-      if (ready() && height && height > 0) setSettledHeight(Math.ceil(height))
-    })
-    observer.observe(body)
-    onCleanup(() => observer.disconnect())
-  })
-
+/** Display only: preparation belongs to the disclosure, so it can remain
+ * closed until text and colors are ready. Copy always uses original source. */
+export function CodeModeScript(props: {
+  source: string
+  tokens?: CodeModeToken[]
+}) {
+  const t = useT()
   const copySource = async () => {
     if (await copyTextToClipboard(props.source)) {
       toast.success(t(msg("Copied to clipboard")))
@@ -94,41 +94,16 @@ export function CodeModeScript(props: { source: string }) {
           <T>Copy</T>
         </button>
       </div>
-      <div
-        ref={body}
-        class="min-h-16"
-        style={{
-          "min-height":
-            !ready() && settledHeight() ? `${settledHeight()}px` : undefined,
-        }}
-        aria-busy={!ready()}
-        data-testid="code-mode-body"
+      <pre
+        class="m-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] py-3 font-mono text-xs leading-relaxed text-foreground"
+        data-testid="code-mode-source"
       >
-        <Show
-          when={ready()}
-          fallback={
-            <div
-              class="flex min-h-16 items-center text-xs text-muted-foreground"
-              role="status"
-            >
-              <T>Preparing script…</T>
-            </div>
-          }
-        >
-          {(result) => (
-            <pre
-              class="m-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] py-3 font-mono text-xs leading-relaxed text-foreground"
-              data-testid="code-mode-source"
-            >
-              <code>
-                <For each={result().tokens}>
-                  {(token) => <span class={token.className}>{token.text}</span>}
-                </For>
-              </code>
-            </pre>
-          )}
-        </Show>
-      </div>
+        <code>
+          <For each={props.tokens ?? [{ text: props.source }]}>
+            {(token) => <span class={token.className}>{token.text}</span>}
+          </For>
+        </code>
+      </pre>
     </div>
   )
 }
