@@ -272,9 +272,7 @@ export const mobileChatNavigationCases = [
 
 export async function runMobileChatNavigation(page: Page) {
   const composer = page.getByTestId("chat-composer-textarea")
-  await page
-    .getByRole("heading", { name: "New chat in Main Ditto", exact: true })
-    .waitFor()
+  await page.getByRole("heading", { name: "Chats", exact: true }).waitFor()
   await composer.waitFor({ state: "visible" })
   assert(
     (await page
@@ -289,7 +287,32 @@ export async function runMobileChatNavigation(page: Page) {
     "Fresh launch selected an existing chat"
   )
   await composer.fill("Keep the unsent Main draft")
-  const mainDraft = await backToContactSurface(page, "Main Ditto", null)
+  const mainDraftProbe = await retainUnderlyingChat(page)
+  const menuButton = page.getByRole("button", {
+    name: "Open app menu",
+    exact: true,
+  })
+  let mainDraftPreserved = false
+  try {
+    await menuButton.click()
+    await assertSingleDirectory(page)
+    await closeMobileAppMenu(page)
+    const mainDraft = await mainDraftProbe.evaluate((probe) => probe.snapshot())
+    assert(
+      mainDraft.connected &&
+        mainDraft.sameMain &&
+        mainDraft.sameComposer &&
+        mainDraft.removals === 0 &&
+        mainDraft.draft === "Keep the unsent Main draft" &&
+        mainDraft.active === mainDraft.before.active &&
+        mainDraft.url === mainDraft.before.url,
+      `Opening app navigation reset the Main draft: ${JSON.stringify(mainDraft)}`
+    )
+    mainDraftPreserved = true
+  } finally {
+    await mainDraftProbe.evaluate((probe) => probe.dispose())
+    await mainDraftProbe.dispose()
+  }
 
   await openAgentChatDirectory(page)
   const researchToggle = contacts(page).getByRole("button", {
@@ -522,7 +545,7 @@ export async function runMobileChatNavigation(page: Page) {
     "Back/search/Create enabled unrequested global chat lanes"
   )
   return {
-    mainDraft,
+    mainDraftPreserved,
     researchDraft,
     ownedChat,
     connectorChat,

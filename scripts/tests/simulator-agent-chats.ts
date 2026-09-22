@@ -11,7 +11,9 @@ import { handleMockChatSidebar } from "../../src/simulator/mockChatSidebar"
 import { SIMULATOR_USER_ID } from "../../src/simulator/simulatorConfig"
 
 const root = (page: Page) =>
-  page.getByRole("region", { name: "Dittos and chats", exact: true })
+  page
+    .getByRole("region", { name: "Dittos and chats", exact: true })
+    .filter({ visible: true })
 const rows = (page: Page) =>
   root(page).locator(
     ".v2-chat-contact-conversations button[data-chat-thread-id]"
@@ -49,6 +51,18 @@ async function directory(page: Page) {
   if ((page.viewportSize()?.width ?? 1440) < 1024) await openMobileAppMenu(page)
   const back = root(page).getByRole("button", { name: "Back to chat contacts" })
   if (await back.isVisible()) await back.click()
+  if ((page.viewportSize()?.width ?? 1440) >= 1024) {
+    const directory = root(page)
+    if (!(await directory.isVisible().catch(() => false))) {
+      await page
+        .getByRole("button", { name: "Chat navigation options", exact: true })
+        .first()
+        .click()
+      await page
+        .getByRole("menuitem", { name: "All chats", exact: true })
+        .click()
+    }
+  }
   await root(page)
     .getByRole("button", { name: /^Filter chats: (Dittos|Recents)$/ })
     .waitFor({ state: "visible" })
@@ -1521,13 +1535,14 @@ export async function runAgentChatReset(page: Page) {
 
 export async function runAgentChatDeepLink(page: Page) {
   await closeMobileAppMenu(page)
+  const before = await requests(page)
   await page.evaluate(() =>
     window.__dittoSimulator!.openThread("sim-agent-ops-t37")
   )
   await page.waitForFunction(
     () => window.__dittoSimulator!.activeChat().agentId === "sim-chat-agent-ops"
   )
-  const journal = await requests(page)
+  const journal = (await requests(page)).slice(before.length)
   assert(
     journal.some(({ path }) =>
       path.includes("/chat-sidebar/items/sim-agent-ops-t37")

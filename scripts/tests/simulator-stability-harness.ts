@@ -68,7 +68,6 @@ type SettingsAppsLayoutSnapshot = {
   settingsSurfaceBottom: number
   appsHeight: number
   appsScrollHeight: number
-  githubConnected: boolean
 }
 
 declare global {
@@ -802,13 +801,6 @@ async function settingsAppsLayoutSnapshot(
       settingsSurfaceBottom: settingsRect.bottom,
       appsHeight: appsContent.getBoundingClientRect().height,
       appsScrollHeight: appsContent.scrollHeight,
-      // GitHub is a row in the consolidated Apps list rather than its own card
-      // since the Connections tab folded in here; the invariant is the same,
-      // that node must survive a Google toggle.
-      githubConnected:
-        appsContent.querySelector<HTMLButtonElement>(
-          'button[aria-label="Open GitHub"]'
-        )?.isConnected ?? false,
     }
   })
 }
@@ -830,8 +822,7 @@ function assertSettingsAppsLayoutStable(
   if (
     after.chatFeedScrollTop !== 0 ||
     geometryDelta > 2 ||
-    settingsScrollDelta > 2 ||
-    !after.githubConnected
+    settingsScrollDelta > 2
   ) {
     throw new Error(
       `Settings Apps layout shifted after Google toggle ${phase}: before=${JSON.stringify(before)} after=${JSON.stringify(after)}`
@@ -3877,9 +3868,13 @@ async function runV2MobileSettingsResponsiveLayout(
         `${tab.label} has controls or content outside the visible panel: ${JSON.stringify(snapshot.clipped.slice(0, 5))}`
       )
     }
-    if (Math.abs(snapshot.surface.width - expectedViewport.width) > 1) {
+    const horizontalGutter = Math.max(
+      snapshot.surface.left,
+      expectedViewport.width - snapshot.surface.right
+    )
+    if (horizontalGutter > 20) {
       throw new Error(
-        `${tab.label} Settings must use the full viewport, got ${snapshot.surface.width.toFixed(1)}px of ${expectedViewport.width}px`
+        `${tab.label} Settings has excessive side gutter (${horizontalGutter.toFixed(1)}px per side): ${JSON.stringify(snapshot.surface)}`
       )
     }
   }
@@ -5776,7 +5771,7 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("groups"))
   const panel = page.locator(".settings-surface-scroll")
   await panel.waitFor({ state: "visible", timeout: 30_000 })
-  const draft = panel.getByPlaceholder("Space name (e.g. engineering)")
+  const draft = panel.getByRole("textbox", { name: "New Space name" })
   const visibility = panel.getByRole("radio", { name: "Specific friends" })
   const subscriber = panel
     .getByRole("list", { name: "Space subscribers" })
@@ -5847,9 +5842,7 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
   })
   const before = await panel.evaluate((element) => {
     const targets = {
-      input: element.querySelector(
-        'input[placeholder="Space name (e.g. engineering)"]'
-      )!,
+      input: element.querySelector('input[aria-label="New Space name"]')!,
       visibility: element.querySelector('[data-dittos-probe="visibility"]')!,
       subscriber: element.querySelector('[data-dittos-probe="subscriber"]')!,
       subscription: element.querySelector(

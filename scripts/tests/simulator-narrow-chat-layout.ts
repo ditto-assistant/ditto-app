@@ -423,11 +423,14 @@ export async function runNarrowChatLayout(
   await composer.fill(underlyingDraft)
   const navigation = page.locator(".v2-header-navigation")
   assert(
-    (await navigation.getByRole("button").count()) === 2 &&
+    (await navigation.getByRole("button").count()) === 1 &&
       (await navigation
         .getByRole("button", { name: "Open app menu", exact: true })
-        .count()) === 1,
-    "Pending Main draft must expose a dedicated app menu beside contextual Back"
+        .count()) === 1 &&
+      (await navigation
+        .getByRole("button", { name: "Back to chats" })
+        .count()) === 0,
+    "A fresh Main draft must expose app navigation without a redundant Back control"
   )
   const probe = await page.evaluateHandle(() => {
     const main = document.querySelector("#main-content")!

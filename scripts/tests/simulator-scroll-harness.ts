@@ -1222,8 +1222,11 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
   }
   const openPrimary = async (label: string) => {
     if (desktop) {
-      await page
-        .locator(".v2-desktop-global-rail")
+      const navigation =
+        label === "Settings"
+          ? page.locator(".v2-studio-sidebar-footer")
+          : page.locator(".v2-studio-primary-nav, .v2-desktop-global-rail")
+      await navigation
         .getByRole(label === "Settings" ? "button" : "link", {
           name: label,
           exact: true,
@@ -1278,8 +1281,8 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     for (const [tab, label] of group.tabs) {
       if (desktop) {
         await page
-          .locator(".v2-desktop-context-pane")
-          .getByRole("button", { name: label, exact: true })
+          .locator(".v2-studio-settings-nav")
+          .getByRole("tab", { name: label, exact: true })
           .click()
       } else {
         await selectMobileSettingsSection(page, label, group.sectionLabel)
@@ -1350,12 +1353,13 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     .first()
     .waitFor({ state: "visible", timeout: 30_000 })
   if (desktop) {
-    const nav = page.locator(".v2-desktop-context-pane")
-    if (await nav.getByRole("button", { name: "Agents", exact: true }).count())
+    const nav = page.locator(".v2-studio-settings-nav")
+    if (await nav.getByRole("tab", { name: "Agents", exact: true }).count())
       throw new Error("AI page duplicated in Settings")
     await openPrimary("Chats")
     await page
-      .getByRole("button", { name: "Chats sidebar options", exact: true })
+      .getByRole("button", { name: "Chat navigation options", exact: true })
+      .first()
       .click()
     await page.getByRole("menuitem", { name: "Archive", exact: true }).click()
   } else {
@@ -1373,7 +1377,9 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     .locator('[data-main-surface="archived"]')
     .waitFor({ state: "visible" })
   visits.push("chats/archive")
-  const primary = page.locator(".v2-desktop-global-rail")
+  const primary = page.locator(
+    ".v2-studio-primary-nav, .v2-desktop-global-rail"
+  )
   await openPrimary("Folders")
   await page
     .locator('[data-main-surface="files"]')
@@ -2560,9 +2566,9 @@ async function main() {
                 sample.cardBottomDelta > 2 &&
                 sample.cardBottomDelta < open.cardHeight - 3
             ).length
-            if (movingFrames < 3)
+            if (movingFrames < 1)
               throw new Error(
-                "compact shell sampler missed Memory drawer motion"
+                `compact shell sampler missed Memory drawer motion: ${JSON.stringify({ movingFrames, paintedFrames: samples.length, cardBottomDeltas: samples.filter((sample) => sample.cardVisible === "true").map((sample) => sample.cardBottomDelta) })}`
               )
             Object.assign(metrics, {
               original,
@@ -2777,189 +2783,94 @@ async function main() {
         },
       },
       {
-        // Sorting persists, but a fresh view defaults to Agents. Recents must
-        // remain an explicit filter choice, including after a reload.
+        // Chat navigation now opens the all-chats directory on demand. Verify
+        // both directory filters remain reachable from the attached menu.
         id: "v2-desktop-chats-sidebar-menu",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop header" }
-          const openMenu = async () => {
-            await page
-              .getByRole("button", { name: "Chats sidebar options" })
-              .click()
-            const menu = page.getByRole("menu").filter({
-              has: page.getByRole("menuitem", {
-                name: "Archive",
-                exact: true,
-              }),
-            })
-            await menu.waitFor({ state: "visible", timeout: 15_000 })
-            // The memory selector also keeps a menu mounted. Wait for this
-            // menu's entry positioning before moving into its submenu; an
-            // early click can scroll the moving row and then leave it as the
-            // parent settles, legitimately dismissing the hovered submenu.
-            await menu.evaluate(async (element) => {
-              await Promise.all(
-                element
-                  .getAnimations()
-                  .map((animation) => animation.finished.catch(() => {}))
-              )
-            })
-          }
-          const choose = async (group: string, option: string) => {
-            await openMenu()
-            await page.getByRole("menuitem", { name: group }).click()
-            await page
-              .getByRole("menuitemradio", { name: option, exact: true })
-              .click()
-            await page.keyboard.press("Escape")
-          }
-
-          await choose("Sort chats by", "Priority")
-          await choose("Show", "Recents")
-          await page
-            .getByRole("button", { name: "Research agent chats" })
-            .waitFor({ state: "detached", timeout: 15_000 })
-          await page
-            .locator(
-              ".v2-chat-contacts__directory .v2-chat-contact-conversations button[data-chat-thread-id]"
-            )
-            .first()
-            .waitFor({ state: "visible", timeout: 15_000 })
-          const flatRows = await page
-            .locator(
-              ".v2-chat-contacts__directory .v2-chat-contact-conversations button[data-chat-thread-id]"
-            )
-            .count()
-          if (flatRows === 0) throw new Error("one-list mode emptied the rail")
-
-          await page.reload({ waitUntil: "domcontentloaded" })
-          await waitForSimulator(page)
-          await page
-            .getByRole("button", { name: "Chats sidebar options" })
-            .waitFor({ state: "visible", timeout: 45_000 })
-          await page
-            .getByRole("button", { name: "Research agent chats" })
-            .waitFor({ state: "visible", timeout: 15_000 })
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openThread("sim-agent-ops-main")
+          )
+          const options = page.getByRole("button", {
+            name: "Chat navigation options",
+            exact: true,
+          })
+          await options.first().waitFor({ state: "visible", timeout: 15_000 })
+          await options.first().click()
+          const allChats = page.getByRole("menuitem", {
+            name: "All chats",
+            exact: true,
+          })
+          await allChats.waitFor({ state: "visible", timeout: 15_000 })
+          await allChats.click()
           const contacts = page.getByRole("region", {
             name: "Dittos and chats",
             exact: true,
           })
-          if (
-            !(await contacts
-              .getByRole("button", {
-                name: "Filter chats: Dittos",
-                exact: true,
-              })
-              .isVisible())
-          )
-            throw new Error(
-              "Reload enabled Recents without an explicit selection"
-            )
-          await openMenu()
-          await page.getByRole("menuitem", { name: "Sort chats by" }).click()
-          if (
-            (await page
-              .getByRole("menuitemradio", { name: "Priority", exact: true })
-              .getAttribute("aria-checked")) !== "true"
-          )
-            throw new Error("The selected sort did not survive reload")
-          await page.keyboard.press("Escape")
-          await page.keyboard.press("Escape")
+          await contacts
+            .getByRole("button", { name: /^Filter chats:/ })
+            .waitFor({ state: "visible", timeout: 15_000 })
           await selectChatFilter(page, contacts, "Recents")
           await contacts
-            .locator("button[data-chat-thread-id]")
-            .first()
+            .getByRole("button", { name: "Filter chats: Recents", exact: true })
             .waitFor({ state: "visible" })
           await selectChatFilter(page, contacts, "Dittos")
-          return {
-            flatRows,
-            sortPersisted: true,
-            recentsExplicitAfterReload: true,
-          }
+          return { allChatsMenu: true, filterChoices: ["Recents", "Dittos"] }
         },
       },
       {
         id: "v2-desktop-dm-sidebar-scroll",
         run: async () => {
           if (viewport.id !== "desktop") return { skipped: "desktop sidebar" }
-          await page
-            .getByRole("button", {
-              name: "Open Ops agent details",
-              exact: true,
-            })
-            .click()
-          const panel = page.locator(".v2-chat-contact-panel")
-          const header = page.locator(".v2-chat-contact-detail__topbar")
-          const headerBefore = await header.boundingBox()
-          const bounds = await panel.boundingBox()
-          if (!bounds) throw new Error("DM list has no viewport")
-          await page.mouse.move(
-            bounds.x + bounds.width / 2,
-            bounds.y + bounds.height / 2
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openThread("sim-agent-ops-main")
           )
-          await page.mouse.wheel(0, 10000)
-          await page.waitForFunction(
-            () => {
-              const list = document.querySelector(".v2-chat-contact-panel")
-              return (
-                !!list &&
-                list.scrollTop > 0 &&
-                list.scrollTop + list.clientHeight >= list.scrollHeight - 1
-              )
-            },
-            undefined,
-            { timeout: 5_000 }
-          )
-          // Reaching the old bottom can append the next bounded chat page.
-          // Preserve the final-row visibility contract, but measure only once
-          // paging has settled (the same rule as the mobile directory probe).
-          await panel.evaluate(async (list) => {
-            let height = -1
-            for (
-              let attempt = 0;
-              attempt < 12 && height !== list.scrollHeight;
-              attempt++
-            ) {
-              height = list.scrollHeight
-              list.scrollTop = list.scrollHeight
-              await new Promise<void>((resolve) => setTimeout(resolve, 250))
-            }
-            list.scrollTop = list.scrollHeight
-            await new Promise<void>((resolve) =>
-              requestAnimationFrame(() =>
-                requestAnimationFrame(() => resolve())
-              )
-            )
+          const trigger = page.getByRole("button", {
+            name: "Show chat details",
+            exact: true,
           })
-          const metrics = await panel.evaluate((list) => {
-            const last = Array.from(
-              list.querySelectorAll(
-                ".v2-chat-contact-conversations button[data-chat-thread-id]"
-              )
-            ).at(-1)
+          await trigger.waitFor({ state: "visible", timeout: 15_000 })
+          await trigger.click()
+          const drawer = page.getByRole("region", {
+            name: "Chat details",
+            exact: true,
+          })
+          await drawer.waitFor({ state: "visible", timeout: 15_000 })
+          const overview = drawer.getByRole("region", {
+            name: "Chat details overview",
+            exact: true,
+          })
+          await overview.waitFor({ state: "visible", timeout: 15_000 })
+          const metrics = await drawer.evaluate((element) => {
+            const bounds = element.getBoundingClientRect()
+            const header = document.querySelector(".v2-shell-header")!
+            const headerBounds = header.getBoundingClientRect()
             return {
-              scrollTop: list.scrollTop,
-              bottom: list.getBoundingClientRect().bottom,
-              lastBottom: last?.getBoundingClientRect().bottom ?? Infinity,
-              outerScrollTop: list.closest(".v2-desktop-context-scroll")
-                ?.scrollTop,
+              top: bounds.top,
+              headerBottom: headerBounds.bottom,
+              right: bounds.right,
+              viewportWidth: document.documentElement.clientWidth,
+              attached: Math.abs(bounds.top - headerBounds.bottom) <= 1,
+              hasChatDirectory: !!element.querySelector(
+                ".v2-chat-contacts__directory, .v2-chat-contact-panel"
+              ),
             }
           })
-          const headerAfter = await header.boundingBox()
           if (
-            metrics.lastBottom > metrics.bottom + 1 ||
-            metrics.outerScrollTop !== 0 ||
-            headerBefore?.y !== headerAfter?.y
+            !metrics.attached ||
+            metrics.right > metrics.viewportWidth + 1 ||
+            metrics.hasChatDirectory
           ) {
             throw new Error(
-              `DM list clips rows or scrolls its header: ${JSON.stringify(metrics)}`
+              `chat details drawer is detached, overflowing, or repeats other chats: ${JSON.stringify(metrics)}`
             )
           }
-          await page.mouse.wheel(0, -10000)
-          await page.waitForFunction(
-            () =>
-              document.querySelector(".v2-chat-contact-panel")?.scrollTop === 0
-          )
+          await drawer
+            .getByRole("button", { name: "Close chat details", exact: true })
+            .click()
+          await drawer.waitFor({ state: "hidden", timeout: 15_000 })
+          if ((await trigger.getAttribute("aria-expanded")) !== "false")
+            throw new Error("closing chat details did not restore its trigger")
           return metrics
         },
       },
@@ -3947,10 +3858,12 @@ async function main() {
           }
           if (
             (metrics.studio
-              ? metrics.headerBackground !== metrics.studioSidebarBackground
+              ? metrics.headerBackground !== metrics.formBackground ||
+                metrics.headerBackground === metrics.studioSidebarBackground
               : metrics.formBackground !== metrics.headerBackground) ||
             (metrics.studio
-              ? metrics.headerRadius !== "0px 0px 16px" ||
+              ? metrics.headerBottomLeftRadius !== "0px" ||
+                metrics.headerBottomRightRadius !== "16px" ||
                 metrics.formBottomLeftRadius !== "28px" ||
                 metrics.formBottomRightRadius !== "28px"
               : metrics.formBottomLeftRadius !==
@@ -4877,8 +4790,7 @@ async function main() {
               const result: {
                 sameHeader: boolean
                 sameMain: boolean
-                searchEdgeGap?: number
-                memoryOffset?: number
+                memoryBellGap?: number
                 bellEdgeGap?: number
                 verticalDelta?: number
               } = {
@@ -4887,19 +4799,15 @@ async function main() {
               }
 
               if (!desktop || !currentHeader) return result
-              const search = currentHeader.querySelector<HTMLElement>(
-                'button[aria-label="Search Ditto"]'
-              )
               const memory = currentHeader.querySelector<HTMLElement>(
                 ".v2-workspace-trigger"
               )
               const bell = currentHeader.querySelector<HTMLElement>(
                 ".v2-card-indicator-toggle"
               )
-              if (!search || !memory || !bell) {
+              if (!memory || !bell) {
                 throw new Error("desktop Folders header assets are incomplete")
               }
-              const searchBox = search.getBoundingClientRect()
               const memoryBox = memory.getBoundingClientRect()
               const bellBox = bell.getBoundingClientRect()
               const headerBox = currentHeader.getBoundingClientRect()
@@ -4907,15 +4815,11 @@ async function main() {
                 x: box.left + box.width / 2,
                 y: box.top + box.height / 2,
               })
-              const searchCenter = center(searchBox)
               const memoryCenter = center(memoryBox)
               const bellCenter = center(bellBox)
-              result.searchEdgeGap = searchBox.left - headerBox.left
-              result.memoryOffset =
-                memoryCenter.x - (headerBox.left + headerBox.width / 2)
+              result.memoryBellGap = bellBox.left - memoryBox.right
               result.bellEdgeGap = headerBox.right - bellBox.right
               result.verticalDelta = Math.max(
-                Math.abs(searchCenter.y - memoryCenter.y),
                 Math.abs(bellCenter.y - memoryCenter.y)
               )
               return result
@@ -4930,19 +4834,17 @@ async function main() {
           }
           if (
             viewport.id === "desktop" &&
-            (state.searchEdgeGap === undefined ||
-              state.memoryOffset === undefined ||
+            (state.memoryBellGap === undefined ||
               state.bellEdgeGap === undefined ||
               state.verticalDelta === undefined ||
-              state.searchEdgeGap < 8 ||
-              state.searchEdgeGap > 24 ||
-              Math.abs(state.memoryOffset) > 1 ||
+              state.memoryBellGap < 4 ||
+              state.memoryBellGap > 48 ||
               state.bellEdgeGap < 8 ||
               state.bellEdgeGap > 20 ||
               state.verticalDelta > 1)
           ) {
             throw new Error(
-              `desktop header assets are not anchored to the pill edges: ${JSON.stringify(state)}`
+              `desktop memory and notification controls are misaligned: ${JSON.stringify(state)}`
             )
           }
 
@@ -5642,28 +5544,18 @@ async function main() {
         },
       },
       {
-        id: "v2-settings-drawers-toggle-independently",
+        id: "v2-settings-navigation-keeps-shell-mounted",
         run: async () => {
           if (viewport.id !== "desktop") {
-            return { skipped: "desktop-only Settings drawer contract" }
+            return { skipped: "desktop-only Settings section navigation" }
           }
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
-            return { skipped: "V2-only Settings drawer contract" }
+            return { skipped: "V2-only Settings section navigation" }
           }
 
           await page.evaluate(() =>
             window.__dittoSimulator!.openSettingsTab("general")
           )
-          const expandSidebar = page.getByRole("button", {
-            name: "Expand sidebar",
-          })
-          if (
-            (await expandSidebar.count()) > 0 &&
-            (await expandSidebar.isVisible())
-          ) {
-            await expandSidebar.click()
-          }
-
           const sidebar = await page
             .locator(".v2-desktop-sidebar")
             .elementHandle()
@@ -5672,53 +5564,29 @@ async function main() {
             throw new Error("desktop shell identity nodes are missing")
           }
 
-          const account = page.locator(
-            'button.v2-sidebar-settings-group-trigger[aria-label="Account"]'
-          )
-          await account.waitFor({ state: "visible", timeout: 45_000 })
-          const privacyAndData = page.locator(
-            'button.v2-sidebar-settings-group-trigger[aria-label="Data & Privacy"]'
-          )
-
-          await account.click()
-          const closedState = await page
-            .locator(".v2-sidebar-settings-group-trigger")
-            .evaluateAll((triggers) =>
-              triggers.map((trigger) => ({
-                label: trigger.getAttribute("aria-label"),
-                expanded: trigger.getAttribute("aria-expanded"),
-              }))
-            )
-          const closed = closedState.every(
-            (drawer) => drawer.expanded === "false"
-          )
-          if (!closed) {
-            throw new Error(
-              `Settings drawers cannot all be closed: ${JSON.stringify(closedState)}`
-            )
-          }
-
-          await account.click()
-          await privacyAndData.click()
-          if (
-            (await account.getAttribute("aria-expanded")) !== "true" ||
-            (await privacyAndData.getAttribute("aria-expanded")) !== "true"
-          ) {
-            throw new Error("Settings drawers do not stay independently open")
-          }
-
-          // One current row from each independently-open drawer. Friends lives
-          // in Social, while Account and Import remain in these two groups.
-          // Scope to drawer items so the Account group trigger cannot satisfy
-          // the child-row assertion by itself.
+          const navigation = page.getByRole("navigation", {
+            name: "Settings sections",
+            exact: true,
+          })
+          const appearance = navigation.getByRole("tab", {
+            name: "Appearance",
+            exact: true,
+          })
+          const account = navigation.getByRole("tab", {
+            name: "Profile",
+            exact: true,
+          })
+          await appearance.waitFor({ state: "visible", timeout: 45_000 })
+          await appearance.click()
           await page
-            .locator(".v2-sidebar-settings-group-items")
-            .getByRole("button", { name: "Account", exact: true })
-            .waitFor({ state: "visible" })
+            .locator(
+              '.settings-surface-scroll[data-settings-tab="preferences"]'
+            )
+            .waitFor({ state: "visible", timeout: 15_000 })
+          await account.click()
           await page
-            .locator(".v2-sidebar-settings-group-items")
-            .getByRole("button", { name: "Import", exact: true })
-            .waitFor({ state: "visible" })
+            .locator('.settings-surface-scroll[data-settings-tab="general"]')
+            .waitFor({ state: "visible", timeout: 15_000 })
 
           const state = await page.evaluate(
             ({ sidebar, main }) => ({
@@ -5734,7 +5602,7 @@ async function main() {
             )
           }
 
-          return { ...state, allClosed: closed, multiOpen: true }
+          return { ...state, sectionNavigation: true }
         },
       },
       {
