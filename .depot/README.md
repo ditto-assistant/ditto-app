@@ -2,8 +2,8 @@
 
 These workflows run on Depot CI, not Depot GitHub Actions runners.
 The GitHub CI workflow remains available through manual dispatch for rollback.
-PR preview deployment has a gated Depot migration described below; GitHub remains
-the deployment owner until the reviewed cutover.
+Depot is the default owner for PR preview deployment and stack cleanup.
+The shared owner switch and rollback procedure are described below.
 
 Run the same checks against an uncommitted working tree:
 
@@ -23,8 +23,8 @@ Required GitHub check: `Depot CI / app-required`, posted by Depot Code Access
 
 `.depot/workflows/firebase-hosting-pull-request.yml` moves the entire PR preview
 lifecycle to Depot CI: change detection, exact-head builds, Firebase publication,
-backend selection/linking, deterministic test accounts, shared-session QA, and
-close-event cleanup. Builds use 4 CPU / 16 GB; routing, changes, and cleanup use
+backend selection/linking, deterministic test accounts, and shared-session QA.
+`.depot/workflows/preview-cleanup.yml` owns cleanup after close or stack merge. Builds use 4 CPU / 16 GB; routing, changes, and cleanup use
 2 CPU / 8 GB. Fresh Linux workers install Chromium's system dependencies.
 Production deploys and the daily orphan sweep remain on GitHub.
 
@@ -32,9 +32,8 @@ Production deploys and the daily orphan sweep remain on GitHub.
 
 Both preview workflows read `.github/preview-deployer.json` **from the repository's
 default branch through the GitHub API**, not the PR checkout. The allowed values
-are `github`, `depot`, and `paused`. This migration ships with `github`, so adding
-the Depot workflow does not publish previews or delete resources from Depot.
-A same-repository PR with the `depot-preview` label instead selects Depot, allowing
+are `github`, `depot`, and `paused`; the current default is `depot`. If the switch
+is set to `github`, a same-repository PR with the `depot-preview` label selects Depot, allowing
 a bounded canary before the global cutover. `paused` always overrides the label.
 Both workflows use the labels in the same GitHub event, not PR-controlled code.
 Only a missing file (before this PR lands) falls back to GitHub; invalid JSON,
@@ -98,7 +97,9 @@ paused ownership, old heads whose workflow is still owned by GitHub, and exact
 close receipts posted by the Depot integration. Accounts are removed first;
 Auth domain and backend teardown still run if an earlier stage fails. The job
 fails on any incomplete stage and records a receipt only after all three pass.
-No preview/deployment credentials are used by candidate discovery.
+Layers in a cleanup matrix run sequentially because Firebase Auth domains share
+a read/modify/write list. No preview/deployment credentials are used by candidate
+discovery.
 
 ### Reviewed cutover and rollback
 
