@@ -100,7 +100,7 @@ describe("CodeModeScript", () => {
     expect(screen.queryByTestId("code-mode-script")).toBeNull()
   })
 
-  it("formats for reading but copies the exact original source", async () => {
+  it("copies the formatted text shown in the block without highlighting markup", async () => {
     const source =
       'const r=mcp.search({queries:["long memory query", "another long query"],limit:30});return r;'
     render(() => <PreparedScript source={source} />)
@@ -109,10 +109,11 @@ describe("CodeModeScript", () => {
         "\nreturn r;"
       )
     )
-    fireEvent.click(
-      screen.getByRole("button", { name: "Copy original script" })
-    )
-    expect(copyTextToClipboard).toHaveBeenCalledWith(source)
+    fireEvent.click(screen.getByRole("button", { name: "Copy script" }))
+    const displayed = screen.getByTestId("code-mode-source").textContent
+    expect(displayed).not.toBe(source)
+    expect(displayed).toContain("\nreturn r;")
+    expect(copyTextToClipboard).toHaveBeenCalledWith(displayed)
   })
 
   it("renders raw streams immediately without either parser and copies exact text", () => {
@@ -128,9 +129,7 @@ describe("CodeModeScript", () => {
     expect(container.querySelector("img")).toBeNull()
     expect(format).not.toHaveBeenCalled()
     expect(highlight).not.toHaveBeenCalled()
-    fireEvent.click(
-      screen.getByRole("button", { name: "Copy original script" })
-    )
+    fireEvent.click(screen.getByRole("button", { name: "Copy script" }))
     expect(copyTextToClipboard).toHaveBeenCalledWith(source)
   })
 

@@ -61,14 +61,16 @@ export function createCodeModePreparation(
 }
 
 /** Display only: preparation belongs to the disclosure, so it can remain
- * closed until text and colors are ready. Copy always uses original source. */
+ * closed until text and colors are ready. Copy uses the displayed text, including prepared formatting. */
 export function CodeModeScript(props: {
   source: string
   tokens?: CodeModeToken[]
 }) {
   const t = useT()
   const copySource = async () => {
-    if (await copyTextToClipboard(props.source)) {
+    const text =
+      props.tokens?.map((token) => token.text).join("") ?? props.source
+    if (await copyTextToClipboard(text)) {
       toast.success(t(msg("Copied to clipboard")))
     } else {
       toast.error(t(msg("Failed to copy")))
@@ -88,7 +90,7 @@ export function CodeModeScript(props: {
           type="button"
           class="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           onClick={() => void copySource()}
-          aria-label={t(msg("Copy original script"))}
+          aria-label={t(msg("Copy script"))}
         >
           <Copy size={14} aria-hidden="true" />
           <T>Copy</T>

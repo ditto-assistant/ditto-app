@@ -1,5 +1,5 @@
 // Load the parser/formatter only when a Code Mode call is expanded. Formatting
-// changes presentation only; callers retain the original source for copying.
+// changes presentation and clipboard text, never the executed script.
 export async function formatCodeModeScript(source: string): Promise<string> {
   // Bound synchronous parser work for unusually large/historical tool payloads.
   if (!source.trim() || source.length > 64 * 1024) return source
