@@ -9,6 +9,7 @@ import {
 import type { ArtifactFileDownloadTarget } from "@/hooks/useArtifactFileDownload"
 
 export interface MediaMetadata {
+  type?: "image" | "pdf" | "audio" | "video" | "markdown" | "csv" | "file"
   contentType?: string
   filename?: string
   /**

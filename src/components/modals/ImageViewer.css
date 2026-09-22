@@ -14,7 +14,8 @@
 
 /* Documents need ordinary selection and touch scrolling, without image gestures. */
 .media-viewer-container.markdown,
-.media-viewer-container.csv {
+.media-viewer-container.csv,
+.media-viewer-container.file {
   background: var(--background);
   color: var(--foreground);
   touch-action: auto;

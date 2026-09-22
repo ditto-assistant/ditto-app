@@ -59,6 +59,16 @@ function Controls() {
       >
         Open image
       </button>
+      <button
+        onClick={() =>
+          viewer.setMediaUrl("https://storage.example/download?id=3", {
+            type: "file",
+            filename: "log.txt",
+          })
+        }
+      >
+        Open file
+      </button>
       <ImageViewer />
     </>
   )
@@ -77,6 +87,18 @@ afterEach(() => {
 })
 
 describe("URL-only document preview", () => {
+  it("keeps unsupported attachments inside the viewer with a download action", () => {
+    setup()
+    fireEvent.click(screen.getByText("Open file"))
+    expect(screen.getByText("File Preview")).toBeInTheDocument()
+    expect(
+      screen.getByText(/Preview unavailable for this file type/)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /download/i })
+    ).toBeInTheDocument()
+    expect(screen.queryByAltText("Media preview")).not.toBeInTheDocument()
+  })
   it("loads Markdown with MIME metadata and resets to an image on the next open", async () => {
     const fetch = vi.fn().mockResolvedValue(new Response("# Pasted document"))
     vi.stubGlobal("fetch", fetch)

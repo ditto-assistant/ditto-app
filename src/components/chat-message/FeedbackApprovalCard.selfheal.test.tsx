@@ -8,11 +8,17 @@ const mocks = vi.hoisted(() => ({
   mutateAsync: vi.fn(),
   submitAsync: vi.fn(),
   discard: vi.fn(),
+  handleImageClick: vi.fn(),
   byKeyData: undefined as unknown,
   byKeySuccess: false,
   draftData: undefined as unknown,
   draftSuccess: false,
   draftError: false,
+}))
+vi.mock("@/hooks/useImageViewerHandler", () => ({
+  useImageViewerHandler: () => ({
+    handleImageClick: mocks.handleImageClick,
+  }),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -121,6 +127,7 @@ describe("FeedbackApprovalCard", () => {
     mocks.mutateAsync.mockReset()
     mocks.submitAsync.mockReset()
     mocks.discard.mockReset()
+    mocks.handleImageClick.mockReset()
     mocks.byKeyData = undefined
     mocks.byKeySuccess = false
     mocks.draftData = undefined
@@ -182,11 +189,10 @@ describe("FeedbackApprovalCard", () => {
   it("previews fetched images in the card and review while retaining attachment names", () => {
     mocks.draftData = {
       ...draftRow,
-      attachments: draftRow.attachments.map((att) =>
-        att.kind === "image"
-          ? { ...att, url: "https://example.test/shot.png" }
-          : att
-      ),
+      attachments: draftRow.attachments.map((att) => ({
+        ...att,
+        url: `https://example.test/${att.filename}`,
+      })),
     }
     mocks.draftSuccess = true
     render(withQuery(() => <FeedbackApprovalCard proposal={draftProposal} />))
@@ -202,6 +208,36 @@ describe("FeedbackApprovalCard", () => {
       document.querySelectorAll('img[src="https://example.test/shot.png"]')
         .length
     ).toBe(2)
+    fireEvent.click(screen.getByRole("button", { name: "shot.png" }))
+    expect(mocks.handleImageClick).toHaveBeenLastCalledWith(
+      "https://example.test/shot.png",
+      expect.objectContaining({ type: "image", filename: "shot.png" })
+    )
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(
+      document.querySelector('a[href="https://example.test/shot.png"]')
+    ).toBeNull()
+  })
+
+  it("routes other attachment clicks through the viewer as files", () => {
+    mocks.draftData = {
+      ...draftRow,
+      attachments: draftRow.attachments.map((att) =>
+        att.kind === "file"
+          ? { ...att, url: "https://example.test/log.txt" }
+          : att
+      ),
+    }
+    mocks.draftSuccess = true
+    render(withQuery(() => <FeedbackApprovalCard proposal={draftProposal} />))
+    fireEvent.click(
+      screen.getByRole("button", { name: /review feedback draft/i })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "log.txt" }))
+    expect(mocks.handleImageClick).toHaveBeenCalledWith(
+      "https://example.test/log.txt",
+      expect.objectContaining({ type: "file", filename: "log.txt" })
+    )
   })
 
   it("a draft card renders the server's latest title and heals to sent", () => {
