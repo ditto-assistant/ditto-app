@@ -147,3 +147,21 @@ Merge the top layer once; the resulting `main` push must discover both closed PR
 numbers and complete both cleanup matrix jobs. Inspect the per-PR cleanup
 receipts and logs, including removed users and zero remaining matching Auth
 domains. A successful manual replay alone does not pass this acceptance check.
+
+### Recorded stack acceptance
+
+On 2026-09-22, [#2870](https://github.com/ditto-assistant/ditto-app/pull/2870)
+and [#2871](https://github.com/ditto-assistant/ditto-app/pull/2871) both published
+previews through Depot before a native stack merge. The automatic
+[cleanup run](https://depot.dev/orgs/4q2czr6whg/workflows/f23vx1ksc7) discovered
+both layers from the merge push and completed both cleanup jobs: seven Firebase
+users removed per PR, both Auth domains removed, and backend teardown completed.
+A separate read-only Firebase check confirmed neither PR domain remained.
+
+The owner then moved through `paused` in
+[#2873](https://github.com/ditto-assistant/ditto-app/pull/2873) and `depot` in
+[#2874](https://github.com/ditto-assistant/ditto-app/pull/2874). The drain found
+no active preview deployment jobs on either provider. Deployment events for
+#2874 and cleanup for #2873 were intentionally skipped during the pause; replay
+that closed PR cleanup and verify an unlabeled preview after activation.
+These are dated acceptance results, not a substitute for checking current runs.
