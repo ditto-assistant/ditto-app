@@ -135,3 +135,14 @@ depot ci run --workflow .depot/workflows/ci.yml --job lint
 Do not run the deployment job as a preflight: it provisions remote backends and
 publishes previews. Passing contract tests is not evidence of a live Depot
 publication; activation requires the hosted checks above.
+
+### Verify a native stack merge
+
+Use a two-layer stack containing the guarded workflows, with `depot-preview` on
+both PRs while the default owner is GitHub. If a documentation-only layer does
+not otherwise need a preview, edit its title after creation to request one.
+Wait for publication and test-account provisioning on both layers before merge.
+Merge the top layer once; the resulting `main` push must discover both closed PR
+numbers and complete both cleanup matrix jobs. Inspect the per-PR cleanup
+receipts and logs, including removed users and zero remaining matching Auth
+domains. A successful manual replay alone does not pass this acceptance check.
