@@ -83,34 +83,47 @@ Keep the label through close/merge so Depot also owns cleanup. To return an open
 PR to GitHub, drain its runs before removing the label and pushing again. Never
 label a PR that still carries the unguarded GitHub workflow.
 
+### Stack-safe cleanup on Depot
+
+`.depot/workflows/preview-cleanup.yml` runs on a push to `main`, a
+`pull_request_target: closed` event, or manual dispatch with `pr_number`.
+The push path paginates the pushed commit range and resolves associated PRs,
+covering every merged stack layer even when the upper PR's close-event workflow
+never starts. Discovery and deletion always check out the trusted default
+branch, because intermediate stack branches may already have been deleted.
+
+Cleanup shares the deployment's per-PR Depot concurrency group. After waiting,
+it re-reads the PR state and the owner switch. It skips reopened/fork PRs,
+paused ownership, old heads whose workflow is still owned by GitHub, and exact
+close receipts posted by the Depot integration. Accounts are removed first;
+Auth domain and backend teardown still run if an earlier stage fails. The job
+fails on any incomplete stage and records a receipt only after all three pass.
+No preview/deployment credentials are used by candidate discovery.
+
 ### Reviewed cutover and rollback
 
-1. Merge the migration while the switch is `github`. Ensure **every active base
-   branch (including `v2`) and open PR** has the guarded GitHub workflow before
-   switching owners. Old workflow revisions do not honor this switch. Do not
-   rerun pre-migration workflow runs after cutover.
-2. Provision and verify the credentials above. Confirm Depot has discovered the
-   preview workflow and its route job reads `github`, with deployment and cleanup
-   skipped. The [Depot compatibility guide](https://depot.dev/docs/ci/compatibility)
-   describes supported events/actions; secrets require separate provisioning in
-   [Depot](https://depot.dev/docs/ci/how-to-guides/manage-secrets-and-variables).
-3. In a separately reviewed activation change, set the default-branch switch to
-   `paused`. Drain **all queued and running preview workflows on both providers**,
-   including routes that resolved the previous owner. Record PR events that arrive
-   during the pause; skipped events are not replayed automatically.
-4. Set the switch to `depot`. Exercise a disposable same-repo PR with an actual
-   frontend change: verify default QA selection, exact served frontend assets,
-   Firebase Auth domain registration, and sign-in with the minted preview account.
-   Edit its title to select a pushed backend branch; verify backend build SHA,
-   linked console/backroom URLs, and shared-session QA. Edit its body and confirm
-   it does not deploy. Close it and verify accounts, Auth domain, backend, and
-   database cleanup. Inspect actual Depot job logs and resources, not just the
-   GitHub check summary. Replay paused open-PR deployments with a synchronize or
-   reopen event; for PRs closed during the pause, rerun their guarded close-event
-   run on the selected provider and verify cleanup before ending the cutover.
-5. Roll back with the same `paused` → drain → `github` procedure. The existing
-   GitHub implementation and secrets remain available. Do not flip directly
-   between providers while either has in-flight deployment or cleanup jobs.
+1. Validate a real labeled stack: deploy each layer on Depot, merge the stack,
+   and inspect the default-branch push's cleanup matrix, removed-account counts,
+   verified domain removal, backend teardown, and per-PR receipts.
+2. Audit open PR heads before changing owners. A head with both the Depot
+   workflow and an unguarded GitHub workflow is a blocker. A legacy head without
+   a Depot workflow continues using GitHub until rebased; do not rewrite other
+   contributors' branches just to migrate CI. Its cleanup also stays on GitHub.
+3. Set the default-branch owner to `paused` through a PR, then drain queued and
+   running preview workflows on both providers. Provider concurrency locks do
+   not span GitHub and Depot. Record events skipped while paused.
+4. In the activation PR, set the owner to `depot`. Current/updated heads use
+   Depot automatically, with no label required; older workflow revisions retain
+   their existing single owner. Verify an unlabeled preview on shared QA,
+   exact served assets, minted accounts, and automatic post-merge cleanup.
+   Replay any skipped deploy via a title edit/synchronize event and any skipped
+   cleanup via Depot manual dispatch with that closed PR's number.
+5. Roll back with `paused` → drain → `github`. Never rerun pre-migration workflow
+   revisions after updating a PR to Depot. Production deploys remain on GitHub.
+
+Depot supports these triggers and workflow syntax in its
+[compatibility guide](https://depot.dev/docs/ci/compatibility). Credential
+presence alone is not live deployment evidence.
 
 Local contract validation (no infrastructure mutations):
 
