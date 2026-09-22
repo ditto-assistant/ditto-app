@@ -46,19 +46,26 @@ async function waitForRows(page: Page, count: number) {
 
 async function directory(page: Page) {
   await page.locator("#main-content").waitFor()
-  // The narrow app menu is navigation and recent history, not the chat
-  // directory. Its home action opens the actual Dittos-and-chats surface while
-  // closing the drawer; filters and contact rows belong to that surface.
-  if ((page.viewportSize()?.width ?? 1440) < 1024) {
-    await openMobileAppMenu(page)
-    const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-    await menu.getByRole("button", { name: "Ditto home", exact: true }).click()
-    await menu.waitFor({ state: "detached" })
-  }
+  // The narrow app menu hosts the directory in the legacy shell. Studio uses
+  // its recent-chat navigation there, so directory-specific mobile coverage
+  // is exercised by the scroll harness against that live list.
+  if ((page.viewportSize()?.width ?? 1440) < 1024) await openMobileAppMenu(page)
   const backToContacts = root(page).getByRole("button", {
     name: "Back to chat contacts",
     exact: true,
   })
+  await page.waitForFunction(
+    () => {
+      const contacts = document.querySelector<HTMLElement>(
+        '[aria-label="Dittos and chats"]'
+      )
+      return !!contacts?.querySelector(
+        'button[aria-label^="Filter chats:"], button[aria-label="Back to chat contacts"]'
+      )
+    },
+    undefined,
+    { timeout: 15_000 }
+  )
   if (await backToContacts.isVisible()) await backToContacts.click()
   if ((page.viewportSize()?.width ?? 1440) >= 1024) {
     const directory = root(page)

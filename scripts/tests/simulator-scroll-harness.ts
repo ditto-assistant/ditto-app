@@ -7175,7 +7175,7 @@ async function main() {
               )
             }
             if (
-              metrics.visibleMatchingTitles !== 0 ||
+              metrics.visibleMatchingTitles !== 1 ||
               metrics.innerHeaderDisplay !== "none"
             ) {
               throw new Error(
@@ -8101,8 +8101,8 @@ async function main() {
           const mainContent = await page
             .locator("#main-content")
             .elementHandle()
-          // The narrow home keeps a draft; the directory exists only in the
-          // drawer. Probe the retained composer rather than a duplicate row.
+          // Ditto home keeps a draft beneath the revealed app menu. Probe the
+          // retained composer rather than a duplicate row.
           const stageResearch = page
             .locator(".v2-shell-stage")
             .getByTestId("chat-composer-textarea")
@@ -8113,43 +8113,38 @@ async function main() {
             throw new Error("V2 shell identity nodes are missing")
           }
 
-          // Check the real DropdownMenuTrigger as well as the three plain
-          // buttons. Shell unit tests stub this menu to null and therefore
-          // cannot catch four controls auto-placing into a three-control grid.
+          // Keep the wordmark and close action aligned in the compact Studio
+          // sidebar header at mobile widths.
           const assertHeaderGeometry = () =>
             page.evaluate(() => {
               const header = document.querySelector<HTMLElement>(
-                "#v2-mobile-sidebar .v2-mobile-app-menu__header"
+                "#v2-mobile-sidebar .v2-studio-brand-row"
               )
-              const title = header?.querySelector<HTMLElement>(
-                ".v2-mobile-app-menu__title"
-              )
+              const title =
+                header?.querySelector<HTMLElement>(".v2-studio-brand")
               if (!header || !title)
                 throw new Error("Sidebar header is missing")
               const headerBox = header.getBoundingClientRect()
               const titleBox = title.getBoundingClientRect()
-              const actions = ["Search Ditto", "Close app menu"].map(
-                (label) => {
-                  const button = header.querySelector<HTMLButtonElement>(
-                    `button[aria-label="${label}"]`
-                  )
-                  if (!button)
-                    throw new Error(`Missing sidebar action: ${label}`)
-                  const box = button.getBoundingClientRect()
-                  const style = getComputedStyle(button)
-                  if (style.display === "none" || style.visibility === "hidden")
-                    throw new Error(`Hidden sidebar action: ${label}`)
-                  return {
-                    label,
-                    left: box.left,
-                    right: box.right,
-                    top: box.top,
-                    bottom: box.bottom,
-                    width: box.width,
-                    height: box.height,
-                  }
+              const actions = ["Close app menu"].map((label) => {
+                const button = header.querySelector<HTMLButtonElement>(
+                  `button[aria-label="${label}"]`
+                )
+                if (!button) throw new Error(`Missing sidebar action: ${label}`)
+                const box = button.getBoundingClientRect()
+                const style = getComputedStyle(button)
+                if (style.display === "none" || style.visibility === "hidden")
+                  throw new Error(`Hidden sidebar action: ${label}`)
+                return {
+                  label,
+                  left: box.left,
+                  right: box.right,
+                  top: box.top,
+                  bottom: box.bottom,
+                  width: box.width,
+                  height: box.height,
                 }
-              )
+              })
               const metrics = {
                 viewportWidth: innerWidth,
                 headerLeft: headerBox.left,
@@ -8158,17 +8153,15 @@ async function main() {
                 titleRight: titleBox.right,
                 actions,
               }
+              const sidebarBox = document
+                .querySelector<HTMLElement>("#v2-mobile-sidebar")!
+                .getBoundingClientRect()
               if (
-                Math.abs(headerBox.left) > 1 ||
-                Math.abs(
-                  headerBox.width -
-                    document
-                      .querySelector("#v2-mobile-sidebar")!
-                      .getBoundingClientRect().width
-                ) > 1
+                headerBox.left < sidebarBox.left - 1 ||
+                headerBox.right > sidebarBox.right + 1
               )
                 throw new Error(
-                  `Sidebar header does not fill app menu: ${JSON.stringify(metrics)}`
+                  `Sidebar header escapes app menu: ${JSON.stringify(metrics)}`
                 )
               if (
                 titleBox.left < headerBox.left - 1 ||
@@ -8400,156 +8393,88 @@ async function main() {
         },
       },
       {
-        id: "v2-mobile-chat-directory-scrolls",
+        id: "v2-mobile-sidebar-chat-list-scrolls",
         run: async () => {
           if (viewport.id === "desktop") {
-            return { skipped: "mobile and tablet Chats directory" }
+            return { skipped: "mobile and tablet Studio chat list" }
           }
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
-            return { skipped: "V2-only Chats directory" }
+            return { skipped: "V2-only Studio chat list" }
           }
 
-          await openAgentChatDirectory(page)
-          const directory = page.locator(
-            '.v2-chat-contacts[aria-label="Dittos and chats"]'
-          )
-          await directory.waitFor({ state: "visible", timeout: 45_000 })
+          await openMobileAppMenu(page)
+          const menu = page.getByRole("dialog", {
+            name: "App menu",
+            exact: true,
+          })
+          const sidebar = menu.locator(".v2-studio-sidebar-scroll")
+          await sidebar.waitFor({ state: "visible", timeout: 15_000 })
+          const recent = sidebar.getByRole("region", {
+            name: "Recent chats",
+            exact: true,
+          })
+          await recent.waitFor({ state: "visible", timeout: 15_000 })
+          const lastChat = recent.locator(".v2-studio-recent").last()
+          await lastChat.waitFor({ state: "visible", timeout: 15_000 })
+          await lastChat.scrollIntoViewIfNeeded()
+          await lastChat.focus()
           const mainContent = await page
             .locator("#main-content")
             .elementHandle()
           if (!mainContent) throw new Error("V2 main content is missing")
-
-          // The root directory represents chat apps, not account identities.
-          // Opening Slack must reveal every Slack channel contributed by the
-          // simulator connection before we exercise the long Main Ditto list.
-          const slack = directory.getByRole("button", {
-            name: "Open Slack details",
-          })
-          await slack.waitFor({ state: "visible", timeout: 45_000 })
-          if (
-            (await directory
-              .getByRole("button", { name: "Open Omni Aura details" })
-              .count()) > 0
-          ) {
-            throw new Error("chat app directory exposed a Slack account name")
-          }
-          await slack.click()
-          await directory.waitFor({ state: "detached", timeout: 15_000 })
-          let contactSurface = page.locator(
-            '[data-main-surface="chat-contact"]'
-          )
-          await contactSurface.waitFor({ state: "visible", timeout: 15_000 })
-          const slackThreads = contactSurface.locator(
-            ".v2-chat-contact-conversations button[data-chat-thread-id]"
-          )
-          const slackThreadTitles = await slackThreads
-            .locator("strong")
-            .allTextContents()
-          if (
-            slackThreadTitles.length !== 7 ||
-            !slackThreadTitles.includes("#launch-week") ||
-            !slackThreadTitles.includes("#random")
-          ) {
-            throw new Error(
-              `Slack detail did not contain every channel: ${JSON.stringify(slackThreadTitles)}`
-            )
-          }
-          await slackThreads.first().click()
-          await contactSurface.waitFor({ state: "detached", timeout: 15_000 })
-          await openAgentChatDirectory(page)
-          const reopenedDirectory = page.locator(
-            '.v2-chat-contacts[aria-label="Dittos and chats"]'
-          )
-          await reopenedDirectory.waitFor({
-            state: "visible",
-            timeout: 15_000,
-          })
-          await reopenedDirectory
-            .getByRole("button", { name: "Open Ops agent details" })
-            .click()
-
-          await reopenedDirectory.waitFor({
-            state: "detached",
-            timeout: 15_000,
-          })
-          contactSurface = page.locator('[data-main-surface="chat-contact"]')
-          const panel = contactSurface.locator(".v2-chat-contact-panel")
-          await panel.waitFor({ state: "visible", timeout: 45_000 })
-          await panel.hover()
-          await page.mouse.wheel(0, 900)
-          await page.waitForFunction(
-            () =>
-              (document.querySelector<HTMLElement>(".v2-chat-contact-panel")
-                ?.scrollTop ?? 0) > 0,
-            undefined,
-            { timeout: 2_000 }
-          )
-
           const metrics = await page.evaluate((main) => {
-            const outer = document.querySelector<HTMLElement>(
-              '.v2-mobile-contact-surface[data-main-surface="chat-contact"]'
+            const sidebar = document.querySelector<HTMLElement>(
+              "#v2-mobile-sidebar .v2-studio-sidebar-scroll"
             )
-            const context =
-              outer?.querySelector<HTMLElement>(".v2-chat-contacts")
-            const panel = document.querySelector<HTMLElement>(
-              ".v2-chat-contact-panel"
+            const chats = sidebar?.querySelector<HTMLElement>(
+              '[aria-label="Recent chats"]'
             )
-            if (!outer || !context || !panel) {
-              throw new Error("mobile Chats scroll nodes are missing")
+            const rows =
+              chats?.querySelectorAll<HTMLElement>(".v2-studio-recent")
+            const last = rows?.item((rows.length ?? 0) - 1) ?? null
+            const stage = document.querySelector<HTMLElement>(".v2-shell-stage")
+            if (!sidebar || !chats || !last || !stage) {
+              throw new Error(
+                "mobile Studio chat-list scroll nodes are missing"
+              )
             }
-            const panelRect = panel.getBoundingClientRect()
+            const sidebarRect = sidebar.getBoundingClientRect()
+            const chatsRect = chats.getBoundingClientRect()
+            const lastRect = last.getBoundingClientRect()
             const availableBottom = main.getBoundingClientRect().bottom
             return {
               mainIdentity: document.querySelector("#main-content") === main,
-              outerOverflow: getComputedStyle(outer).overflowY,
-              outerScrollTop: outer.scrollTop,
-              outerClientHeight: outer.clientHeight,
-              outerScrollHeight: outer.scrollHeight,
-              contextHeight: context.clientHeight,
-              panelClientHeight: panel.clientHeight,
-              panelScrollHeight: panel.scrollHeight,
-              panelScrollTop: panel.scrollTop,
-              panelWithinAvailableHeight:
-                panelRect.bottom <= availableBottom + 1,
-              fullAvailableHeight:
-                Math.abs(
-                  outer.getBoundingClientRect().bottom - availableBottom
-                ) <= 1,
-              pageDirectoryCount: document.querySelectorAll(
-                ".v2-mobile-chat-directory"
-              ).length,
+              stageInert: stage.inert,
+              scrollTop: sidebar.scrollTop,
+              clientHeight: sidebar.clientHeight,
+              scrollHeight: sidebar.scrollHeight,
+              sidebarBottom: sidebarRect.bottom,
+              availableBottom,
+              recentGroupBottom: chatsRect.bottom,
+              lastRowTop: lastRect.top,
+              lastRowBottom: lastRect.bottom,
+              lastRowFocused: document.activeElement === last,
+              lastRowVisible:
+                lastRect.top >= sidebarRect.top - 1 &&
+                lastRect.bottom <= sidebarRect.bottom + 1,
             }
           }, mainContent)
 
           if (
             !metrics.mainIdentity ||
-            // Only the detail panel moves; the foreground surface itself is
-            // clipped even though its intrinsic content is taller.
-            metrics.outerOverflow !== "hidden" ||
-            metrics.outerScrollTop !== 0 ||
-            metrics.panelScrollHeight <= metrics.panelClientHeight ||
-            metrics.panelScrollTop <= 0 ||
-            !metrics.panelWithinAvailableHeight ||
-            !metrics.fullAvailableHeight ||
-            metrics.pageDirectoryCount !== 0
+            !metrics.stageInert ||
+            metrics.scrollHeight <= metrics.clientHeight ||
+            metrics.scrollTop <= 0 ||
+            metrics.sidebarBottom > metrics.availableBottom + 1 ||
+            metrics.recentGroupBottom > metrics.availableBottom + 1 ||
+            !metrics.lastRowFocused ||
+            !metrics.lastRowVisible
           ) {
             throw new Error(
-              `mobile Chats did not keep one usable scroll owner: ${JSON.stringify(metrics)}`
+              `mobile Studio chat list did not keep one usable scroll owner: ${JSON.stringify(metrics)}`
             )
           }
 
-          await panel.locator("button[data-chat-thread-id]").first().click()
-          await contactSurface.waitFor({ state: "detached", timeout: 15_000 })
-          await openAgentChatDirectory(page)
-          const finalDirectory = page.locator(
-            '.v2-chat-contacts[aria-label="Dittos and chats"]'
-          )
-          await finalDirectory
-            .getByRole("button", {
-              name: "Open Research agent details",
-              exact: true,
-            })
-            .waitFor()
           if (
             !(await mainContent.evaluate(
               (node) =>
@@ -9092,11 +9017,12 @@ async function main() {
         },
       },
       {
-        id: "mobile-chat-directory-surface-thread-scrolls-to-bottom",
+        id: "mobile-studio-recent-chat-scrolls-to-bottom",
         run: async () => {
           if (viewport.id === "desktop") {
             return {
-              skipped: "mobile chat directory is not present on desktop",
+              skipped:
+                "mobile Studio recent-chat list is not present on desktop",
             }
           }
           await setScrollFraction(page, 0.35)
@@ -9114,22 +9040,39 @@ async function main() {
             { timeout: 45_000 }
           )
           if (isV2Shell) {
-            await openAgentChatDirectory(page)
-            await page
-              .getByRole("region", { name: "Dittos and chats", exact: true })
-              .waitFor({ state: "visible", timeout: 45_000 })
-            const contacts = page.getByRole("region", {
-              name: "Dittos and chats",
+            await openMobileAppMenu(page)
+            const menu = page.getByRole("dialog", {
+              name: "App menu",
               exact: true,
             })
-            await selectChatFilter(page, contacts, "Recents")
+            await menu
+              .getByRole("navigation", {
+                name: "Primary navigation",
+                exact: true,
+              })
+              .getByRole("link", { name: "Chats", exact: true })
+              .click()
+            await menu.waitFor({ state: "detached", timeout: 15_000 })
+            await openMobileAppMenu(page)
+            const recent = page
+              .locator("#v2-mobile-sidebar")
+              .getByRole("region", { name: "Recent chats", exact: true })
+            const launchChat = recent.getByRole("button", {
+              name: /^Launch(?:\s|$)/,
+            })
+            await launchChat.waitFor({ state: "visible", timeout: 15_000 })
+            await launchChat.click()
+            await page
+              .getByRole("dialog", { name: "App menu", exact: true })
+              .waitFor({ state: "detached", timeout: 15_000 })
           } else {
             await page.locator('button[aria-label="Open menu"]').last().click()
+            const launchChat = page
+              .getByRole("button", { name: /^Launch/ })
+              .last()
+            await launchChat.waitFor({ state: "visible", timeout: 15_000 })
+            await launchChat.click()
           }
-          await page
-            .getByRole("button", { name: /^Launch/ })
-            .last()
-            .click()
           await page.locator('[data-message-id="sim-long-40"]').waitFor({
             state: "attached",
             timeout: 45_000,
@@ -9138,7 +9081,7 @@ async function main() {
           const after = await readScroll(page)
           if (!after.wasAtBottom && after.fractionFromTop < 0.85) {
             throw new Error(
-              `expected bottom after selecting thread from mobile chat directory, got fraction ${after.fractionFromTop.toFixed(3)}`
+              `expected bottom after selecting a mobile recent chat, got fraction ${after.fractionFromTop.toFixed(3)}`
             )
           }
           return {
