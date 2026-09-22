@@ -973,7 +973,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     )
   }
 
-  const renderPart = (part: ContentV2, index: number) => {
+  const renderPart = (
+    part: ContentV2,
+    index: number,
+    isVisible = () => true
+  ) => {
     const key = `${props.keyPrefix}-${index}`
 
     switch (part.type) {
@@ -1093,7 +1097,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     </div>
                   }
                 >
-                  {(code) => <CodeModeScript source={code()} />}
+                  {(code) => (
+                    <Show when={isVisible() && getToolCallOpen()}>
+                      <CodeModeScript source={code()} />
+                    </Show>
+                  )}
                 </Show>
               </CollapsibleContent>
             </div>
@@ -2559,7 +2567,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             <div class="min-h-0 overflow-hidden">
               <div class="space-y-1.5 px-3 py-2.5">
                 <For each={groupProps.items}>
-                  {(item) => renderPart(item.part, item.index)}
+                  {(item) => renderPart(item.part, item.index, getActivityOpen)}
                 </For>
               </div>
             </div>

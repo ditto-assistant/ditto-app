@@ -1,32 +1,48 @@
 import { Copy } from "lucide-solid"
-import { createEffect, createSignal, onCleanup } from "solid-js"
+import { createEffect, createSignal, For, onCleanup } from "solid-js"
 import { toast } from "sonner-solid"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { formatCodeModeScript } from "@/lib/formatCodeModeScript"
+import type { CodeModeToken } from "@/lib/highlightCodeModeScript"
 
 /** A display-only view: the tool arguments and copied source stay untouched. */
 export function CodeModeScript(props: { source: string }) {
   const t = useT()
   const [formatted, setFormatted] = createSignal<{
     source: string
-    text: string
+    tokens: CodeModeToken[]
   }>()
 
   createEffect(() => {
     const source = props.source
     let cancelled = false
+    // Coalesce valid argument updates during streaming; unmounting a closed
+    // disclosure cancels work before loading or running either parser.
+    const timer = setTimeout(() => void prepare(), 100)
     onCleanup(() => {
       cancelled = true
+      clearTimeout(timer)
     })
-    void formatCodeModeScript(source).then((text) => {
-      if (!cancelled) setFormatted({ source, text })
-    })
+    async function prepare() {
+      const text = await formatCodeModeScript(source)
+      if (cancelled) return
+      try {
+        const { highlightCodeModeScript } =
+          await import("@/lib/highlightCodeModeScript")
+        if (!cancelled)
+          setFormatted({ source, tokens: highlightCodeModeScript(text) })
+      } catch {
+        if (!cancelled) setFormatted({ source, tokens: [{ text }] })
+      }
+    }
   })
 
   const display = () => {
     const result = formatted()
-    return result?.source === props.source ? result.text : props.source
+    return result?.source === props.source
+      ? result.tokens
+      : [{ text: props.source }]
   }
 
   const copySource = async () => {
@@ -60,7 +76,11 @@ export function CodeModeScript(props: { source: string }) {
         class="m-0 max-w-full whitespace-pre-wrap break-words [overflow-wrap:anywhere] py-3 font-mono text-xs leading-relaxed text-foreground"
         data-testid="code-mode-source"
       >
-        <code>{display()}</code>
+        <code>
+          <For each={display()}>
+            {(token) => <span class={token.className}>{token.text}</span>}
+          </For>
+        </code>
       </pre>
     </div>
   )

@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ContentV2 } from "@/api/getMemories"
@@ -6,6 +12,9 @@ import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
 } from "@/lib/androidModeration"
+
+import * as scriptFormatter from "@/lib/formatCodeModeScript"
+import * as scriptHighlighter from "@/lib/highlightCodeModeScript"
 
 const mockViewArtifact = vi.fn()
 const mockHandleImageClick = vi.fn()
@@ -1419,6 +1428,81 @@ describe("MessagePartsRenderer attachments", () => {
 })
 
 describe("MessagePartsRenderer run_code rendering", () => {
+  it("does no script work while either disclosure is closed, including later updates", async () => {
+    const format = vi.spyOn(scriptFormatter, "formatCodeModeScript")
+    const highlight = vi.spyOn(scriptHighlighter, "highlightCodeModeScript")
+    const [parts, setParts] = createSignal<ContentV2[]>([
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "lazy-script",
+          name: "run_code",
+          args: JSON.stringify({ code: "return 42;" }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "lazy-script",
+          output: JSON.stringify({ return: 42 }),
+        },
+      },
+    ])
+    try {
+      render(() => (
+        <MessagePartsRenderer parts={parts()} keyPrefix="lazy-script" />
+      ))
+      expect(format).not.toHaveBeenCalled()
+      expect(highlight).not.toHaveBeenCalled()
+      openActivity()
+      expect(format).not.toHaveBeenCalled()
+      const toggle = () =>
+        screen.getAllByRole("button", { name: /Ran code/i }).at(-1)!
+      fireEvent.click(toggle())
+      await waitFor(() => expect(highlight).toHaveBeenCalledTimes(1))
+      expect(format).toHaveBeenCalledTimes(1)
+      fireEvent.click(toggle())
+      setParts((previous) => [
+        {
+          ...previous[0],
+          toolCall: {
+            ...previous[0].toolCall!,
+            args: JSON.stringify({ code: "return 43;" }),
+          },
+        },
+        previous[1],
+      ])
+      await Promise.resolve()
+      expect(format).toHaveBeenCalledTimes(1)
+      expect(highlight).toHaveBeenCalledTimes(1)
+      expect(screen.queryByTestId("code-mode-script")).toBeNull()
+      fireEvent.click(toggle())
+      await waitFor(() => expect(highlight).toHaveBeenCalledTimes(2))
+      // Activity groups retain their children after first opening. Closing the
+      // parent must still stop a previously expanded script from doing work.
+      fireEvent.click(screen.getAllByRole("button", { name: /Ran code/i })[0])
+      setParts((previous) => [
+        {
+          ...previous[0],
+          toolCall: {
+            ...previous[0].toolCall!,
+            args: JSON.stringify({ code: "return 44;" }),
+          },
+        },
+        previous[1],
+      ])
+      await Promise.resolve()
+      expect(format).toHaveBeenCalledTimes(2)
+      expect(highlight).toHaveBeenCalledTimes(2)
+      expect(screen.queryByTestId("code-mode-script")).toBeNull()
+    } finally {
+      format.mockRestore()
+      highlight.mockRestore()
+    }
+  })
+
   it("shows the code with a Code label and a labeled Output/Result/Console", () => {
     const parts: ContentV2[] = [
       {
