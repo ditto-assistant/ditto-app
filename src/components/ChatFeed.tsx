@@ -932,7 +932,9 @@ const FilesSurface: Component<{
   const [mobileFilesTab, setMobileFilesTab] = createSignal<
     "files" | "agent-tasks"
   >("files")
-  const { count: runningJobCount } = useRunningJobCount()
+  const { count: runningJobCount } = useRunningJobCount(
+    () => mobileFilesTab() === "agent-tasks"
+  )
   const hippiusStatusQuery = useHippiusStorage()
   const hippiusBuckets = createMemo(() =>
     hippiusStatusQuery.isLoading || hippiusStatusQuery.isPending

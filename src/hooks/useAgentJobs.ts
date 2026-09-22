@@ -23,7 +23,10 @@ import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 /** List agent jobs for the authenticated user, with optional status filter. */
-export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
+export function useAgentJobsList(
+  status?: () => AgentJobStatus | undefined,
+  pollWhile: () => boolean = () => true
+) {
   // The active graph ("" = main). Scopes the list to the active workspace and,
   // for a subscribed/shared graph, surfaces the OWNER's runs (read-only).
   //
@@ -48,17 +51,27 @@ export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
     },
     schema: AgentJobListResponseSchema,
     enabled: () => activeKgID() !== undefined,
-    // Poll as a FALLBACK. The realtime chat socket keeps the app live while it's
-    // healthy, so back the cadence WAY off when connected (30s safety net) and
-    // keep the tighter 15s poll only when the socket is degraded/unavailable.
-    // `chatSocketConnected` defaults to false, so a disconnected session (or an
-    // isolated test render) keeps the original 15s cadence — no regression.
-    refetchInterval: () => (chatSocketConnected() ? 30_000 : 15_000),
+    // Poll only while the consuming Tasks surface is visible. The shell badge
+    // keeps its cached count while chat/files/settings are open; the Tasks
+    // view revalidates stale data when it becomes visible again.
+    get refetchInterval() {
+      // Read pollWhile in useDittoQuery's reactive options scope so changing
+      // surfaces starts/stops the timer immediately, without another fetch.
+      return pollWhile()
+        ? () => (chatSocketConnected() ? 30_000 : 15_000)
+        : false
+    },
+    get refetchOnWindowFocus() {
+      return pollWhile()
+    },
+    get refetchOnMount() {
+      return pollWhile()
+    },
     // Was 0: every mount refetched. The app shell can remount several consumers
     // of this list (sidebar badge in ChatFeed / DesktopLayout / MenuPanel) in a
     // burst, and staleTime:0 made each remount fire its own network refetch —
     // the amplified agent/jobs flood. A short staleTime lets those remounts
-    // serve cache instead, while the poll above still keeps the list fresh.
+    // serve cache instead, while visible Tasks polling keeps the list fresh.
     staleTime: 10_000,
   })
   return query
@@ -196,12 +209,12 @@ export function useAgentJobArtifactsInfinite(
 }
 
 /** Lightweight hook returning the count of running agent jobs (for sidebar badge). */
-export function useRunningJobCount() {
+export function useRunningJobCount(pollWhile: () => boolean = () => false) {
   // Count running AND pending jobs: with background dispatch a freshly
   // approved/created job sits briefly in `pending` before flipping to
   // `running`, and the sidebar badge should reflect it immediately.
-  const running = useAgentJobsList(() => "running" as AgentJobStatus)
-  const pending = useAgentJobsList(() => "pending" as AgentJobStatus)
+  const running = useAgentJobsList(() => "running" as AgentJobStatus, pollWhile)
+  const pending = useAgentJobsList(() => "pending" as AgentJobStatus, pollWhile)
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
   const cachedTotal = (status: AgentJobStatus, query: typeof running) => {

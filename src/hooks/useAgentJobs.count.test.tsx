@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   uid: "user-1",
   kg: "kg-1",
   queries: [] as Array<Record<string, unknown>>,
+  queryOptions: [] as Array<Record<string, unknown>>,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -17,7 +18,10 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 }))
 
 vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: () => mocks.queries.shift(),
+  useDittoQuery: (options: Record<string, unknown>) => {
+    mocks.queryOptions.push(options)
+    return mocks.queries.shift()
+  },
 }))
 
 import type { AgentJobListResponse } from "@/api/agentJobs"
@@ -58,9 +62,49 @@ afterEach(() => {
   mocks.uid = "user-1"
   mocks.kg = "kg-1"
   mocks.queries = []
+  mocks.queryOptions = []
 })
 
 describe("useRunningJobCount", () => {
+  it("polls badge queries only while the Tasks surface is visible", () => {
+    createRoot((dispose) => {
+      const [tasksVisible, setTasksVisible] = createSignal(false)
+      mocks.queries = [queryState().query, queryState().query]
+      useRunningJobCount(tasksVisible)
+
+      const intervals = () =>
+        mocks.queryOptions.map((options) => options.refetchInterval)
+      expect(intervals()).toEqual([false, false])
+      expect(
+        mocks.queryOptions.every((options) => !options.refetchOnWindowFocus)
+      ).toBe(true)
+      expect(
+        mocks.queryOptions.every((options) => !options.refetchOnMount)
+      ).toBe(true)
+      setTasksVisible(true)
+      expect(
+        intervals().every(
+          (interval) => typeof interval === "function" && Number(interval()) > 0
+        )
+      ).toBe(true)
+      expect(
+        mocks.queryOptions.every((options) => options.refetchOnWindowFocus)
+      ).toBe(true)
+      expect(
+        mocks.queryOptions.every((options) => options.refetchOnMount)
+      ).toBe(true)
+      setTasksVisible(false)
+      expect(intervals()).toEqual([false, false])
+      expect(
+        mocks.queryOptions.every((options) => !options.refetchOnWindowFocus)
+      ).toBe(true)
+      expect(
+        mocks.queryOptions.every((options) => !options.refetchOnMount)
+      ).toBe(true)
+      dispose()
+    })
+  })
+
   it("tracks cache refreshes without reading query data and retains count only within scope", () => {
     createRoot((dispose) => {
       const running = queryState()
