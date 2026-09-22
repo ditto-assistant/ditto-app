@@ -213,8 +213,10 @@ export default function V2LiquidNotificationOverlay(
             }
           }}
         >
-          <V2IslandLiquidShoulders presentationMode={props.presentationMode} />
           <Show when={props.presentationMode === "physical"}>
+            <V2IslandLiquidShoulders
+              presentationMode={props.presentationMode}
+            />
             <svg
               class="v2-island-notification-compact-ink"
               viewBox="0 0 176 43"
@@ -278,6 +280,20 @@ export default function V2LiquidNotificationOverlay(
                 </button>
               </Show>
             </div>
+          </Show>
+          <Show
+            when={
+              props.presentationMode === "software" && phase() !== "expanded"
+            }
+          >
+            <button
+              type="button"
+              class="v2-island-notification-close v2-island-notification-preview-close"
+              aria-label="Dismiss notification"
+              onClick={dismissNotification}
+            >
+              <V2Icon name="close" />
+            </button>
           </Show>
         </section>
       )}

@@ -343,10 +343,18 @@ describe("V2ActivityIsland", () => {
     expect(screen.queryByText("Ada sent a friend request")).toBeNull()
     expect(screen.queryByText("Tap to review")).toBeNull()
     expect(container.querySelector(".v2-island-ripple-edge")).toBeNull()
+    expect(container.querySelector(".v2-island-liquid-shoulders")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Dismiss notification" })
+    ).toBeInTheDocument()
 
     await vi.advanceTimersByTimeAsync(2_000)
 
     expect(notification).toHaveAttribute("data-island-phase", "preview")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Dismiss notification" })
+    )
+    expect(screen.queryByText("Friend request")).toBeNull()
   })
 
   it("keeps an opened notification until the user explicitly dismisses it", async () => {
