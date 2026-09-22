@@ -24,6 +24,10 @@ import MobileSettingsSections, {
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
+import {
+  V2SettingsIntro,
+  V2SettingsPage,
+} from "@/components/v2/V2SettingsPrimitives"
 import { useV2ShellNavigation } from "@/components/v2/V2ShellNavigationContext"
 import { v2Initials } from "@/components/v2/v2DisplayIdentity"
 import { useAuth } from "@/hooks/useAuth"
@@ -95,10 +99,7 @@ export default function V2AccountSurface(props: V2AccountSurfaceProps) {
               editProfileButtonRef={(element) => {
                 editProfileButton = element
               }}
-              onOpenSettingsNavigation={() => {
-                if (isDesktop()) navigation.openSidebar()
-                else document.getElementById("settings-mobile-section")?.focus()
-              }}
+              onOpenSettingsNavigation={navigation.openSidebar}
               navigateToAccountLogin={
                 props.navigateToAccountLogin ??
                 ((path) => window.location.assign(path))
@@ -376,6 +377,7 @@ function V2AccountLanding(props: {
   navigateToAccountLogin: (path: string) => void
 }) {
   const t = useT()
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const {
     user,
     accountSessions,
@@ -676,382 +678,392 @@ function V2AccountLanding(props: {
 
   return (
     <section
-      class="v2-depth-surface v2-account-surface"
+      class="v2-depth-surface v2-account-surface v2-settings-panel-system"
       data-main-surface="account"
     >
-      <header class="v2-depth-header">
-        <button
-          type="button"
-          class="v2-header-back"
-          aria-label={t(msg("Back to {{surface}}"), { surface: returnLabel() })}
-          onClick={returnFromSettings}
-        >
-          <V2Icon name="back" />
-          <span class="v2-header-back-label">{returnLabel()}</span>
-        </button>
-        <button
-          type="button"
-          class="v2-icon-action v2-settings-nav-trigger"
-          aria-label={t(msg("Open settings navigation"))}
-          onClick={props.onOpenSettingsNavigation}
-        >
-          <V2Icon name="sliders" />
-        </button>
-      </header>
-
+      <Show when={isDesktop()}>
+        <header class="v2-depth-header">
+          <button
+            type="button"
+            class="v2-header-back"
+            aria-label={t(msg("Back to {{surface}}"), {
+              surface: returnLabel(),
+            })}
+            onClick={returnFromSettings}
+          >
+            <V2Icon name="back" />
+            <span class="v2-header-back-label">{returnLabel()}</span>
+          </button>
+          <button
+            type="button"
+            class="v2-icon-action v2-settings-nav-trigger"
+            aria-label={t(msg("Open settings navigation"))}
+            onClick={props.onOpenSettingsNavigation}
+          >
+            <V2Icon name="sliders" />
+          </button>
+        </header>
+      </Show>
       <div class="v2-depth-scroll v2-account-scroll">
-        <section class="v2-profile-card" aria-labelledby="v2-profile-name">
-          <div class="v2-profile-cover" aria-hidden="true" />
-          <div class="v2-profile-identity">
-            <span class="v2-profile-avatar">
-              <Show
-                when={avatarURL() && !avatarFailed()}
-                fallback={v2Initials(name() || user()?.email, "D")}
-              >
-                <img
-                  src={avatarURL()}
-                  alt=""
-                  onError={() => setAvatarFailed(true)}
-                />
+        <V2SettingsPage class="v2-account-page">
+          <Show when={!isDesktop()}>
+            <V2SettingsIntro title={t(msg("Account"))} />
+          </Show>
+          <section class="v2-profile-card" aria-labelledby="v2-profile-name">
+            <Show when={isDesktop()}>
+              <div class="v2-profile-cover" aria-hidden="true" />
+            </Show>
+            <div class="v2-profile-identity">
+              <span class="v2-profile-avatar">
+                <Show
+                  when={avatarURL() && !avatarFailed()}
+                  fallback={v2Initials(name() || user()?.email, "D")}
+                >
+                  <img
+                    src={avatarURL()}
+                    alt=""
+                    onError={() => setAvatarFailed(true)}
+                  />
+                </Show>
+              </span>
+              <div class="v2-profile-heading-row">
+                <h1 id="v2-profile-name">{name()}</h1>
+                <Show when={activeAccount()}>
+                  {(account) => (
+                    <button
+                      ref={(element) => {
+                        accountSwitcherTrigger = element
+                      }}
+                      type="button"
+                      class="v2-account-switcher-trigger"
+                      aria-label={t(
+                        msg("Switch account. Current account: {{account}}"),
+                        { account: accountLabel(account(), accountFallback()) }
+                      )}
+                      aria-haspopup="menu"
+                      aria-expanded={accountSwitcherOpen()}
+                      aria-controls="v2-account-switcher"
+                      onClick={toggleAccountSwitcher}
+                    >
+                      <span>
+                        {account().email ||
+                          accountLabel(account(), accountFallback())}
+                      </span>
+                      <V2Icon
+                        name="down"
+                        class={accountSwitcherOpen() ? "is-open" : ""}
+                      />
+                    </button>
+                  )}
+                </Show>
+              </div>
+              <Show when={handle()}>
+                <p class="v2-profile-handle">@{handle()}</p>
               </Show>
-            </span>
-            <div class="v2-profile-heading-row">
-              <h1 id="v2-profile-name">{name()}</h1>
-              <Show when={activeAccount()}>
-                {(account) => (
-                  <button
-                    ref={(element) => {
-                      accountSwitcherTrigger = element
-                    }}
-                    type="button"
-                    class="v2-account-switcher-trigger"
-                    aria-label={t(
-                      msg("Switch account. Current account: {{account}}"),
-                      { account: accountLabel(account(), accountFallback()) }
+              <Show when={description()}>
+                <p class="v2-profile-description">{description()}</p>
+              </Show>
+              <button
+                ref={props.editProfileButtonRef}
+                type="button"
+                class="v2-account-edit-profile mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--v2-line)] bg-[var(--v2-raised)] px-3 text-sm font-semibold text-[var(--v2-ink)] hover:bg-[var(--v2-control-hover)]"
+                onClick={props.onEditProfile}
+              >
+                <V2Icon name="edit" />
+                <span>{t(msg("Edit profile"))}</span>
+              </button>
+              <Show when={profileLinks().length > 0}>
+                <div
+                  class="v2-profile-links"
+                  aria-label={t(msg("Profile links"))}
+                >
+                  <For each={profileLinks()}>
+                    {(link) => (
+                      <a href={link.url} target="_blank" rel="noreferrer">
+                        {link.title}
+                      </a>
                     )}
-                    aria-haspopup="menu"
-                    aria-expanded={accountSwitcherOpen()}
-                    aria-controls="v2-account-switcher"
-                    onClick={toggleAccountSwitcher}
+                  </For>
+                </div>
+              </Show>
+
+              <Show when={accountSwitcherOpen()}>
+                <div class="v2-account-switcher">
+                  <div
+                    id="v2-account-switcher"
+                    class="v2-account-switcher-list"
+                    role="menu"
+                    aria-label={t(msg("Signed in accounts"))}
+                    onKeyDown={handleAccountSwitcherKeyDown}
                   >
-                    <span>
-                      {account().email ||
-                        accountLabel(account(), accountFallback())}
-                    </span>
-                    <V2Icon
-                      name="down"
-                      class={accountSwitcherOpen() ? "is-open" : ""}
-                    />
-                  </button>
-                )}
+                    <For each={accountSessions()}>
+                      {(account) => {
+                        const isActive = () => account.id === activeAccountID()
+                        const detail = () =>
+                          accountDetail(account, accountFallback())
+                        return (
+                          <button
+                            ref={(element) => {
+                              if (!isActive() && !firstSwitchTarget) {
+                                firstSwitchTarget = element
+                              }
+                            }}
+                            type="button"
+                            role="menuitem"
+                            class="v2-account-switcher-row"
+                            classList={{ "is-active": isActive() }}
+                            aria-label={
+                              isActive()
+                                ? t(msg("Current account: {{account}}"), {
+                                    account: accountLabel(
+                                      account,
+                                      accountFallback()
+                                    ),
+                                  })
+                                : t(msg("Switch to {{account}}, {{detail}}"), {
+                                    account: accountLabel(
+                                      account,
+                                      accountFallback()
+                                    ),
+                                    detail: account.email || account.uid,
+                                  })
+                            }
+                            aria-current={isActive() ? "true" : undefined}
+                            aria-busy={
+                              switchingAccountID() === account.id
+                                ? "true"
+                                : undefined
+                            }
+                            disabled={accountChangePending() || isActive()}
+                            onClick={() => void changeAccount(account.id)}
+                          >
+                            <span
+                              class="v2-account-switcher-avatar"
+                              aria-hidden="true"
+                            >
+                              <Show
+                                when={account.photoURL}
+                                fallback={accountInitial(
+                                  account,
+                                  accountFallback()
+                                )}
+                              >
+                                {(photoURL) => <img src={photoURL()} alt="" />}
+                              </Show>
+                            </span>
+                            <span class="v2-account-switcher-copy">
+                              <strong>
+                                {accountLabel(account, accountFallback())}
+                              </strong>
+                              <Show when={detail()}>
+                                {(value) => <small>{value()}</small>}
+                              </Show>
+                            </span>
+                            <span class="v2-account-switcher-state">
+                              {switchingAccountID() === account.id
+                                ? t(msg("Switching…"))
+                                : isActive()
+                                  ? t(msg("Current"))
+                                  : t(msg("Switch"))}
+                            </span>
+                          </button>
+                        )
+                      }}
+                    </For>
+
+                    <button
+                      ref={(element) => {
+                        addAccountTarget = element
+                      }}
+                      type="button"
+                      role="menuitem"
+                      class="v2-account-switcher-add"
+                      aria-busy={addingAccount() ? "true" : undefined}
+                      disabled={accountChangePending()}
+                      onClick={() => void useAnotherAccount()}
+                    >
+                      <V2Icon name="plus" />
+                      <span>
+                        {addingAccount()
+                          ? t(msg("Opening sign-in…"))
+                          : t(msg("Add another account"))}
+                      </span>
+                    </button>
+                  </div>
+
+                  <Show when={accountError()}>
+                    <p class="v2-account-switcher-error" role="alert">
+                      {accountError()}
+                    </p>
+                  </Show>
+                </div>
               </Show>
             </div>
-            <Show when={handle()}>
-              <p class="v2-profile-handle">@{handle()}</p>
-            </Show>
-            <Show when={description()}>
-              <p class="v2-profile-description">{description()}</p>
-            </Show>
-            <button
-              ref={props.editProfileButtonRef}
-              type="button"
-              class="v2-account-edit-profile mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--v2-line)] bg-[var(--v2-raised)] px-3 text-sm font-semibold text-[var(--v2-ink)] hover:bg-[var(--v2-control-hover)]"
-              onClick={props.onEditProfile}
+          </section>
+
+          <section
+            class="v2-profile-section v2-profile-connections"
+            aria-labelledby="v2-connected-services"
+          >
+            <header class="v2-profile-section-heading">
+              <h2 id="v2-connected-services">{t(msg("Connected services"))}</h2>
+              <button type="button" onClick={() => openSettingsTab("apps")}>
+                {t(msg("Manage"))}
+              </button>
+            </header>
+            <Show
+              when={connectedServices().length > 0}
+              fallback={
+                <p class="v2-profile-section-empty">
+                  {t(msg("No connected services."))}
+                </p>
+              }
             >
-              <V2Icon name="edit" />
-              <span>{t(msg("Edit profile"))}</span>
-            </button>
-            <Show when={profileLinks().length > 0}>
-              <div
-                class="v2-profile-links"
-                aria-label={t(msg("Profile links"))}
-              >
-                <For each={profileLinks()}>
-                  {(link) => (
-                    <a href={link.url} target="_blank" rel="noreferrer">
-                      {link.title}
-                    </a>
+              <div class="v2-profile-service-list">
+                <For each={connectedServices()}>
+                  {(service) => (
+                    <button
+                      type="button"
+                      class="v2-profile-service-row"
+                      onClick={() => openSettingsTab("apps")}
+                    >
+                      <ConnectedServiceMark service={service} />
+                      <span class="v2-person-copy">
+                        <strong>{service.label}</strong>
+                        <small>{service.detail}</small>
+                      </span>
+                      <V2Icon name="forward" />
+                    </button>
                   )}
                 </For>
               </div>
             </Show>
+          </section>
 
-            <Show when={accountSwitcherOpen()}>
-              <div class="v2-account-switcher">
-                <div
-                  id="v2-account-switcher"
-                  class="v2-account-switcher-list"
-                  role="menu"
-                  aria-label={t(msg("Signed in accounts"))}
-                  onKeyDown={handleAccountSwitcherKeyDown}
-                >
-                  <For each={accountSessions()}>
-                    {(account) => {
-                      const isActive = () => account.id === activeAccountID()
-                      const detail = () =>
-                        accountDetail(account, accountFallback())
-                      return (
-                        <button
-                          ref={(element) => {
-                            if (!isActive() && !firstSwitchTarget) {
-                              firstSwitchTarget = element
-                            }
-                          }}
-                          type="button"
-                          role="menuitem"
-                          class="v2-account-switcher-row"
-                          classList={{ "is-active": isActive() }}
-                          aria-label={
-                            isActive()
-                              ? t(msg("Current account: {{account}}"), {
-                                  account: accountLabel(
-                                    account,
-                                    accountFallback()
-                                  ),
-                                })
-                              : t(msg("Switch to {{account}}, {{detail}}"), {
-                                  account: accountLabel(
-                                    account,
-                                    accountFallback()
-                                  ),
-                                  detail: account.email || account.uid,
-                                })
-                          }
-                          aria-current={isActive() ? "true" : undefined}
-                          aria-busy={
-                            switchingAccountID() === account.id
-                              ? "true"
-                              : undefined
-                          }
-                          disabled={accountChangePending() || isActive()}
-                          onClick={() => void changeAccount(account.id)}
-                        >
-                          <span
-                            class="v2-account-switcher-avatar"
-                            aria-hidden="true"
-                          >
-                            <Show
-                              when={account.photoURL}
-                              fallback={accountInitial(
-                                account,
-                                accountFallback()
-                              )}
-                            >
-                              {(photoURL) => <img src={photoURL()} alt="" />}
-                            </Show>
-                          </span>
-                          <span class="v2-account-switcher-copy">
-                            <strong>
-                              {accountLabel(account, accountFallback())}
-                            </strong>
-                            <Show when={detail()}>
-                              {(value) => <small>{value()}</small>}
-                            </Show>
-                          </span>
-                          <span class="v2-account-switcher-state">
-                            {switchingAccountID() === account.id
-                              ? t(msg("Switching…"))
-                              : isActive()
-                                ? t(msg("Current"))
-                                : t(msg("Switch"))}
-                          </span>
-                        </button>
-                      )
-                    }}
-                  </For>
-
-                  <button
-                    ref={(element) => {
-                      addAccountTarget = element
-                    }}
-                    type="button"
-                    role="menuitem"
-                    class="v2-account-switcher-add"
-                    aria-busy={addingAccount() ? "true" : undefined}
-                    disabled={accountChangePending()}
-                    onClick={() => void useAnotherAccount()}
-                  >
-                    <V2Icon name="plus" />
-                    <span>
-                      {addingAccount()
-                        ? t(msg("Opening sign-in…"))
-                        : t(msg("Add another account"))}
-                    </span>
-                  </button>
-                </div>
-
-                <Show when={accountError()}>
-                  <p class="v2-account-switcher-error" role="alert">
-                    {accountError()}
-                  </p>
-                </Show>
+          <Show when={connectedAgents().length > 0}>
+            <section
+              class="v2-profile-section v2-profile-agents"
+              aria-labelledby="v2-connected-agents"
+            >
+              <header class="v2-profile-section-heading">
+                <h2 id="v2-connected-agents">{t(msg("Connected agents"))}</h2>
+                <button type="button" onClick={() => openSettingsTab("agents")}>
+                  {t(msg("Manage"))}
+                </button>
+              </header>
+              <div class="v2-profile-service-list">
+                <For each={connectedAgents()}>
+                  {(agent) => (
+                    <button
+                      type="button"
+                      class="v2-profile-service-row"
+                      onClick={() => openSettingsTab("agents")}
+                    >
+                      <span class="v2-profile-service-mark" aria-hidden="true">
+                        {v2Initials(getAgentDisplayName(agent), "D")}
+                      </span>
+                      <span class="v2-person-copy">
+                        <strong>{getAgentDisplayName(agent)}</strong>
+                        <small>{agent.status}</small>
+                      </span>
+                      <V2Icon name="forward" />
+                    </button>
+                  )}
+                </For>
               </div>
-            </Show>
-          </div>
-        </section>
-
-        <section
-          class="v2-profile-section v2-profile-connections"
-          aria-labelledby="v2-connected-services"
-        >
-          <header class="v2-profile-section-heading">
-            <h2 id="v2-connected-services">{t(msg("Connected services"))}</h2>
-            <button type="button" onClick={() => openSettingsTab("apps")}>
-              {t(msg("Manage"))}
-            </button>
-          </header>
-          <Show
-            when={connectedServices().length > 0}
-            fallback={
-              <p class="v2-profile-section-empty">
-                {t(msg("No connected services."))}
-              </p>
-            }
-          >
-            <div class="v2-profile-service-list">
-              <For each={connectedServices()}>
-                {(service) => (
-                  <button
-                    type="button"
-                    class="v2-profile-service-row"
-                    onClick={() => openSettingsTab("apps")}
-                  >
-                    <ConnectedServiceMark service={service} />
-                    <span class="v2-person-copy">
-                      <strong>{service.label}</strong>
-                      <small>{service.detail}</small>
-                    </span>
-                    <V2Icon name="forward" />
-                  </button>
-                )}
-              </For>
-            </div>
+            </section>
           </Show>
-        </section>
 
-        <Show when={connectedAgents().length > 0}>
-          <section
-            class="v2-profile-section v2-profile-agents"
-            aria-labelledby="v2-connected-agents"
+          <Show when={sharedArtifacts().length > 0}>
+            <section
+              class="v2-profile-section v2-profile-shared"
+              aria-labelledby="v2-shared-objects"
+            >
+              <header class="v2-profile-section-heading">
+                <h2 id="v2-shared-objects">{t(msg("Shared with you"))}</h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    files.selectSourceFilter("shared-with-me")
+                    surfaces.openFiles({ workspaceId: null })
+                  }}
+                >
+                  {t(msg("View all"))}
+                </button>
+              </header>
+              <div class="v2-profile-shared-grid">
+                <For each={sharedArtifacts()}>
+                  {(artifact) => (
+                    <button
+                      type="button"
+                      class="v2-profile-shared-object"
+                      onClick={() => files.openArtifact(artifact)}
+                    >
+                      <V2Icon name="doc" />
+                      <span>
+                        {artifact.title ||
+                          artifact.originalFilename ||
+                          artifact.path}
+                      </span>
+                    </button>
+                  )}
+                </For>
+              </div>
+            </section>
+          </Show>
+
+          <button
+            type="button"
+            class="v2-account-plan"
+            onClick={() => openSettingsTab("storage")}
           >
-            <header class="v2-profile-section-heading">
-              <h2 id="v2-connected-agents">{t(msg("Connected agents"))}</h2>
-              <button type="button" onClick={() => openSettingsTab("agents")}>
-                {t(msg("Manage"))}
-              </button>
-            </header>
-            <div class="v2-profile-service-list">
-              <For each={connectedAgents()}>
-                {(agent) => (
-                  <button
-                    type="button"
-                    class="v2-profile-service-row"
-                    onClick={() => openSettingsTab("agents")}
-                  >
-                    <span class="v2-profile-service-mark" aria-hidden="true">
-                      {v2Initials(getAgentDisplayName(agent), "D")}
-                    </span>
-                    <span class="v2-person-copy">
-                      <strong>{getAgentDisplayName(agent)}</strong>
-                      <small>{agent.status}</small>
-                    </span>
-                    <V2Icon name="forward" />
-                  </button>
-                )}
-              </For>
-            </div>
-          </section>
-        </Show>
-
-        <Show when={sharedArtifacts().length > 0}>
-          <section
-            class="v2-profile-section v2-profile-shared"
-            aria-labelledby="v2-shared-objects"
-          >
-            <header class="v2-profile-section-heading">
-              <h2 id="v2-shared-objects">{t(msg("Shared with you"))}</h2>
-              <button
-                type="button"
-                onClick={() => {
-                  files.selectSourceFilter("shared-with-me")
-                  surfaces.openFiles({ workspaceId: null })
-                }}
-              >
-                {t(msg("View all"))}
-              </button>
-            </header>
-            <div class="v2-profile-shared-grid">
-              <For each={sharedArtifacts()}>
-                {(artifact) => (
-                  <button
-                    type="button"
-                    class="v2-profile-shared-object"
-                    onClick={() => files.openArtifact(artifact)}
-                  >
-                    <V2Icon name="doc" />
-                    <span>
-                      {artifact.title ||
-                        artifact.originalFilename ||
-                        artifact.path}
-                    </span>
-                  </button>
-                )}
-              </For>
-            </div>
-          </section>
-        </Show>
-
-        <button
-          type="button"
-          class="v2-account-plan"
-          onClick={() => openSettingsTab("storage")}
-        >
-          <span class="v2-person-copy">
-            <strong>DittoStorage</strong>
-            <small>{storageDetail()}</small>
-          </span>
-          <span>{storageState()}</span>
-        </button>
-
-        <button
-          type="button"
-          class="v2-account-plan"
-          onClick={() => openSettingsTab("usage")}
-        >
-          <span class="v2-person-copy">
-            <strong>
-              {hasPaidPlan() ? t(msg("Manage plan")) : t(msg("Ditto Pro"))}
-            </strong>
-            <small>
-              {hasPaidPlan()
-                ? plan()
-                : t(msg("More storage and managed inference"))}
-            </small>
-          </span>
-          <span>
-            {profile.isPending || profile.isLoading
-              ? "…"
-              : hasPaidPlan()
-                ? t(msg("Active"))
-                : t(msg("Plans"))}
-          </span>
-        </button>
-
-        <div class="v2-account-links">
-          <V2AccountLanguageRow />
-          <For each={settingsRows}>
-            {(row) => (
-              <button type="button" onClick={() => openSettingsTab(row.tab)}>
-                <span>{t(row.label)}</span>
-                <V2Icon name="forward" />
-              </button>
-            )}
-          </For>
-          <button type="button" onClick={() => void signOut()}>
-            <span>{t(msg("Log out"))}</span>
-            <V2Icon name="forward" />
+            <span class="v2-person-copy">
+              <strong>DittoStorage</strong>
+              <small>{storageDetail()}</small>
+            </span>
+            <span>{storageState()}</span>
           </button>
-        </div>
+
+          <button
+            type="button"
+            class="v2-account-plan"
+            onClick={() => openSettingsTab("usage")}
+          >
+            <span class="v2-person-copy">
+              <strong>
+                {hasPaidPlan() ? t(msg("Manage plan")) : t(msg("Ditto Pro"))}
+              </strong>
+              <small>
+                {hasPaidPlan()
+                  ? plan()
+                  : t(msg("More storage and managed inference"))}
+              </small>
+            </span>
+            <span>
+              {profile.isPending || profile.isLoading
+                ? "…"
+                : hasPaidPlan()
+                  ? t(msg("Active"))
+                  : t(msg("Plans"))}
+            </span>
+          </button>
+
+          <div class="v2-account-links">
+            <V2AccountLanguageRow />
+            <For each={settingsRows}>
+              {(row) => (
+                <button type="button" onClick={() => openSettingsTab(row.tab)}>
+                  <span>{t(row.label)}</span>
+                  <V2Icon name="forward" />
+                </button>
+              )}
+            </For>
+            <button type="button" onClick={() => void signOut()}>
+              <span>{t(msg("Log out"))}</span>
+              <V2Icon name="forward" />
+            </button>
+          </div>
+        </V2SettingsPage>
       </div>
     </section>
   )

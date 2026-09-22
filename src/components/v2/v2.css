@@ -15938,6 +15938,32 @@ html:has(.v2-product-shell) .solid-grab-badge {
   grid-auto-rows: max-content;
 }
 
+.v2-account-page {
+  display: contents;
+}
+
+@media (max-width: 1023px) {
+  /* The shell already owns the safe area and section picker. Account uses
+     the same page gutter/title rhythm as the other mobile settings tabs. */
+  .v2-account-surface .v2-account-scroll {
+    display: block;
+    padding: 0 0 calc(96px + env(safe-area-inset-bottom));
+    overscroll-behavior-y: contain;
+  }
+
+  .v2-account-page {
+    display: grid;
+  }
+
+  .v2-account-page .v2-profile-card .v2-profile-identity {
+    padding: 16px;
+  }
+
+  .v2-account-page .v2-profile-avatar {
+    margin: 0;
+  }
+}
+
 .v2-profile-card {
   height: max-content;
   align-self: start;

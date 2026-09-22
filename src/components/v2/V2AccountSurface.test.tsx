@@ -492,38 +492,61 @@ describe("V2AccountSurface", () => {
     expect(mocks.openSidebar).not.toHaveBeenCalled()
   })
 
-  it.each([false, true])(
-    "routes Account's settings-navigation action to its local mobile picker or desktop sidebar (desktop=%s)",
-    async (desktop) => {
-      mocks.isDesktop = desktop
-      mocks.settingsTab = "general"
-      render(() => (
-        <V2ShellNavigationContext.Provider
-          value={{
-            openSidebar: mocks.openSidebar,
-            sidebarOpen: () => false,
-            openQuickSearch: vi.fn(),
-          }}
-        >
-          <V2AccountSurface settingsSurface={<div>Settings detail</div>} />
-        </V2ShellNavigationContext.Provider>
-      ))
-      await fireEvent.click(
-        screen.getByRole("button", { name: "Open settings navigation" })
-      )
-      if (desktop) {
-        expect(mocks.openSidebar).toHaveBeenCalledOnce()
-        expect(
-          screen.queryByRole("button", { name: "Settings section" })
-        ).toBeNull()
-      } else {
-        expect(
-          screen.getByRole("button", { name: "Settings section" })
-        ).toHaveFocus()
-        expect(mocks.openSidebar).not.toHaveBeenCalled()
-      }
-    }
-  )
+  it("routes Account's desktop settings-navigation action to the sidebar", async () => {
+    mocks.isDesktop = true
+    mocks.settingsTab = "general"
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <V2AccountSurface settingsSurface={<div>Settings detail</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open settings navigation" })
+    )
+    expect(mocks.openSidebar).toHaveBeenCalledOnce()
+    expect(
+      screen.queryByRole("button", { name: "Settings section" })
+    ).toBeNull()
+  })
+
+  it("uses the shared mobile settings heading without standalone navigation", async () => {
+    mocks.isDesktop = false
+    mocks.settingsTab = "general"
+    const { container } = render(() => (
+      <V2AccountSurface settingsSurface={<div>Profile editor</div>} />
+    ))
+
+    expect(
+      container.querySelector(".v2-account-surface > .v2-depth-header")
+    ).toBeNull()
+    expect(
+      screen
+        .getByRole("heading", { name: "Account" })
+        .closest(".v2-settings-intro")
+    ).not.toBeNull()
+    expect(container.querySelector(".v2-profile-cover")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Settings section" })
+    ).toHaveTextContent("Account")
+    expect(
+      screen.getByRole("button", { name: /Switch account\. Current account:/ })
+    ).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    expect(screen.getByText("Profile editor")).toBeInTheDocument()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to Account" })
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Edit profile" })).toHaveFocus()
+    )
+  })
 
   it("shows only the settings page's own header on mobile", () => {
     mocks.isDesktop = false
