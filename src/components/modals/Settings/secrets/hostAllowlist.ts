@@ -86,6 +86,7 @@ export type HostAllowlistIssue =
   | { code: "empty" }
   | { code: "wildcard_entry" }
   | { code: "invalid"; host: string }
+  | { code: "wildcard_over_ip"; host: string }
   | { code: "public_suffix"; host: string; suffix: string }
 
 export type HostAllowlistResult =
@@ -99,14 +100,121 @@ function isPublicSuffix(bare: string): boolean {
 }
 
 /**
- * Drops a port so `api.stripe.com:443` and `api.stripe.com` are one host. The
- * bracketed branch keeps an IPv6 literal's own colons out of it.
+ * True for a port, or for the empty string after a bare trailing colon. Mirrors
+ * the server's `isPort`, which is deliberately loose about the value and strict
+ * about the shape: what matters is that a port is what follows the colon, not
+ * that the number is reachable.
  */
-function stripPort(host: string): string {
-  const bracketed = /^\[([^\]]*)\](?::\d*)?$/.exec(host)
-  if (bracketed) return bracketed[1]
-  const parts = host.split(":")
-  if (parts.length === 2 && /^\d*$/.test(parts[1])) return parts[0]
+function isPort(part: string): boolean {
+  return part.length <= 5 && /^\d*$/.test(part)
+}
+
+/** Nothing, or a ":port", after a bracketed IPv6 literal. */
+function isPortSuffix(rest: string): boolean {
+  if (rest === "") return true
+  return rest.startsWith(":") && isPort(rest.slice(1))
+}
+
+/**
+ * An IPv4 literal in its canonical spelling, or undefined.
+ *
+ * Four decimal octets, no leading zeros — the same shape Go's `netip.ParseAddr`
+ * takes, so the mirror does not accept a form the server will turn down. The
+ * canonical spelling of a dotted quad is the quad itself.
+ */
+function parseIPv4(host: string): string | undefined {
+  const octets = host.split(".")
+  if (octets.length !== 4) return undefined
+  for (const octet of octets) {
+    if (!/^\d{1,3}$/.test(octet)) return undefined
+    if (octet.length > 1 && octet.startsWith("0")) return undefined
+    if (Number(octet) > 255) return undefined
+  }
+  return host
+}
+
+/**
+ * An IPv6 literal in its canonical spelling, or undefined.
+ *
+ * The URL parser does the work, because it serializes to RFC 5952 — the same
+ * zero-compressed spelling `netip.Addr.String()` produces — and hand-rolling
+ * that is a lot of code to get subtly wrong. So "[::1]", "::1" and
+ * "0:0:0:0:0:0:0:1" end up as one entry rather than three that each match a
+ * different URL.
+ */
+function parseIPv6(host: string): string | undefined {
+  if (!host.includes(":")) return undefined
+  let address: string
+  try {
+    const hostname = new URL(`http://[${host}]`).hostname
+    if (!hostname.startsWith("[") || !hostname.endsWith("]")) return undefined
+    address = hostname.slice(1, -1)
+  } catch {
+    return undefined
+  }
+  // The one place the two serializers part company: Go writes an IPv4-mapped
+  // address in its dotted form ("::ffff:1.2.3.4") and the URL parser writes the
+  // hex groups ("::ffff:102:304"). One address, and it must not read as two
+  // entries in the field.
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(address)
+  if (!mapped) return address
+  const high = Number.parseInt(mapped[1], 16)
+  const low = Number.parseInt(mapped[2], 16)
+  return `::ffff:${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`
+}
+
+/** An IP literal in its canonical spelling, or undefined for a name. */
+function parseIPLiteral(host: string): string | undefined {
+  return host.includes(":") ? parseIPv6(host) : parseIPv4(host)
+}
+
+/** Whether a bare host is an address rather than a name. */
+function isIPLiteral(host: string): boolean {
+  return parseIPLiteral(host) !== undefined
+}
+
+/**
+ * Reduces a URL authority to its bare hostname, or undefined when what is left
+ * is not a hostname at all. Mirrors the server's `parseHostAuthority`.
+ *
+ * The rule it exists to enforce is that a wrong entry is a REFUSAL, not a
+ * value. Splitting an authority at a colon without checking either side is what
+ * turned a pasted "admin:pass@api.stripe.com" into the destination "admin"
+ * (backend #2843): an allowlist that can never match the site the user meant,
+ * and a stored row naming one they never typed.
+ */
+function parseHostAuthority(authority: string): string | undefined {
+  // Userinfo runs to the LAST "@": RFC 3986 allows one inside the password, so
+  // taking the first would leave the rest of the credential in the host.
+  const at = authority.lastIndexOf("@")
+  if (at >= 0) authority = authority.slice(at + 1)
+
+  let host = authority
+  if (authority.startsWith("[")) {
+    // The bracketed form is reserved for an IPv6 literal. Anything else inside
+    // brackets is malformed rather than a host worth guessing at.
+    const end = authority.indexOf("]")
+    if (end < 0 || !isPortSuffix(authority.slice(end + 1))) return undefined
+    return parseIPv6(authority.slice(1, end))
+  }
+  const colon = authority.indexOf(":")
+  if (colon >= 0 && colon === authority.lastIndexOf(":")) {
+    // Exactly one colon is host:port — but only when the right side really is a
+    // port. "admin:pass" is userinfo someone pasted without a host.
+    if (!isPort(authority.slice(colon + 1))) return undefined
+    host = authority.slice(0, colon)
+  }
+  // A trailing dot is the fully qualified form of the same name, so
+  // "github.com." and "github.com" must not be two different hosts.
+  host = host.replace(/\.$/, "")
+  if (host === "") return undefined
+
+  const address = parseIPLiteral(host)
+  if (address !== undefined) return address
+  // Two or more colons that are not an address, a wildcard in the middle of a
+  // name, whitespace, a stray bracket: not a hostname, and not something to
+  // keep a fragment of.
+  if (/[*:@[\]/?#\s]/.test(host)) return undefined
   return host
 }
 
@@ -133,42 +241,49 @@ function echoEntry(entry: string): string {
 type NormalizedHost = { host: string } | { issue: HostAllowlistIssue }
 
 /**
- * Canonicalizes one entry: lowercased, with any scheme, path and port dropped,
- * so the stored value is the bare hostname the egress check compares against.
- * A pasted URL is accepted, because that is what people have on the clipboard.
+ * Canonicalizes one entry: lowercased, with any scheme, path, userinfo and port
+ * dropped, so the stored value is the bare hostname the egress check compares
+ * against. A pasted URL is accepted, because that is what people have on the
+ * clipboard — including one with credentials in it, whose host is the part that
+ * was meant.
  */
-function normalizeHost(entry: string): NormalizedHost {
-  const original = entry.trim()
-  let host = original.toLowerCase()
-  if (host === "") return { issue: { code: "invalid", host: original } }
+function normalizeHost(raw: string): NormalizedHost {
+  let host = raw.trim().toLowerCase()
+  if (host === "") return { issue: { code: "invalid", host: "" } }
   if (host === ANY_HOST) return { host: ANY_HOST }
 
   const scheme = host.indexOf("://")
   if (scheme >= 0) host = host.slice(scheme + 3)
   const pathStart = host.search(/[/?#]/)
   if (pathStart >= 0) host = host.slice(0, pathStart)
-  // Userinfo is never part of a hostname, and it has to be dealt with BEFORE
-  // the port is split off: "admin:pass@host" otherwise reads as the host
-  // "admin" on the port "pass@host", and the entry that gets stored is a
-  // fragment of the password field. Whatever was meant by an entry carrying
-  // credentials, it is refused rather than silently reinterpreted as one of its
-  // halves.
-  if (host.includes("@")) {
-    return { issue: { code: "invalid", host: echoEntry(original) } }
-  }
-  host = stripPort(host)
 
-  // A leading dot is how people write "this domain and its subdomains".
-  if (host.startsWith(".")) host = `*${host}`
-  const wildcard = host.startsWith("*.")
-  // A trailing dot is the fully qualified form of the same name, so
-  // "github.com." and "github.com" must not be two different hosts.
-  const bare = (wildcard ? host.slice(2) : host).replace(/\.$/, "")
+  // What a refusal echoes back: the authority as the user wrote it, before the
+  // wildcard marker comes off, so the message names the thing they typed.
+  const entry = host
 
-  if (bare === "" || /[*:\s]/.test(bare)) {
-    return { issue: { code: "invalid", host: echoEntry(original) } }
+  // A leading dot and a "*." are both how people write "this domain and its
+  // subdomains". The marker comes off before the parse, because it is not part
+  // of any hostname, and goes back on in the "*." spelling the matcher expects.
+  let wildcard = false
+  if (host.startsWith("*.")) {
+    wildcard = true
+    host = host.slice(2)
+  } else if (host.startsWith(".")) {
+    wildcard = true
+    host = host.slice(1)
   }
-  if (wildcard && isPublicSuffix(bare)) {
+
+  const bare = parseHostAuthority(host)
+  if (bare === undefined) {
+    return { issue: { code: "invalid", host: echoEntry(entry) } }
+  }
+  if (!wildcard) return { host: bare }
+  // A wildcard needs labels to wildcard over. Anchored at an address it can
+  // never match anything, because the match asks for a name ENDING in the entry.
+  if (isIPLiteral(bare)) {
+    return { issue: { code: "wildcard_over_ip", host: echoEntry(entry) } }
+  }
+  if (isPublicSuffix(bare)) {
     return {
       issue: {
         code: "public_suffix",
@@ -177,7 +292,7 @@ function normalizeHost(entry: string): NormalizedHost {
       },
     }
   }
-  return { host: wildcard ? `*.${bare}` : bare }
+  return { host: `*.${bare}` }
 }
 
 /**

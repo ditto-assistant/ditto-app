@@ -102,16 +102,26 @@ describe("resolveHostAllowlist", () => {
     })
   })
 
-  it("refuses a pasted URL that carries credentials", () => {
-    // Userinfo has to go before the port split. "admin:pass@host" otherwise
-    // reads as the host "admin" on the port "pass@host", and what gets stored
-    // is a piece of the username — a destination nobody named.
-    const result = resolveHostAllowlist(
-      "named",
-      "https://admin:hunter2@api.example.com/v1"
-    )
-    expect(result).toMatchObject({ ok: false, issue: { code: "invalid" } })
-    expect(result).not.toMatchObject({ ok: true, hosts: ["admin"] })
+  it("keeps the host out of a pasted URL that carries credentials", () => {
+    // Userinfo has to come off before the port is split, and it runs to the
+    // LAST "@" because RFC 3986 allows one inside the password. Splitting at
+    // the colon first read "admin:hunter2@api.example.com" as the host "admin"
+    // on the port "hunter2@api.example.com" — a destination nobody typed.
+    expect(
+      resolveHostAllowlist("named", "https://admin:hunter2@api.example.com/v1")
+    ).toEqual({ ok: true, hosts: ["api.example.com"] })
+    expect(
+      resolveHostAllowlist("named", "https://token@api.stripe.com")
+    ).toEqual({ ok: true, hosts: ["api.stripe.com"] })
+  })
+
+  it("refuses userinfo pasted without a host", () => {
+    // "admin:pass" has the shape of host:port, and the old split took it as
+    // one. Nothing follows the colon that could be a port, so it is not a host.
+    expect(resolveHostAllowlist("named", "admin:pass")).toMatchObject({
+      ok: false,
+      issue: { code: "invalid" },
+    })
   })
 
   it("does not echo a password back out of a refused entry", () => {
@@ -120,22 +130,14 @@ describe("resolveHostAllowlist", () => {
     // reason before it puts an entry in a response body or a log.
     const result = resolveHostAllowlist(
       "named",
-      "https://admin:hunter2@api.example.com/v1"
+      "https://admin:hunter2@api.*.com/v1"
     )
     if (result.ok) throw new Error("expected a refusal")
     const issue = result.issue
     if (issue.code !== "invalid") throw new Error("expected an invalid host")
     expect(issue.host).not.toContain("hunter2")
     expect(issue.host).not.toContain("admin")
-    expect(issue.host).toContain("api.example.com")
-  })
-
-  it("refuses a bare username on a host rather than storing it", () => {
-    // No port to split here, so nothing catches this one later: "admin@host"
-    // would sail through as a hostname with an "@" in it.
-    expect(
-      resolveHostAllowlist("named", "admin@api.example.com")
-    ).toMatchObject({ ok: false, issue: { code: "invalid" } })
+    expect(issue.host).toContain("api.*.com")
   })
 
   it("caps how much of an overlong entry a refusal repeats back", () => {
@@ -144,6 +146,55 @@ describe("resolveHostAllowlist", () => {
     const issue = result.issue
     if (issue.code !== "invalid") throw new Error("expected an invalid host")
     expect(issue.host.length).toBeLessThan(100)
+  })
+
+  it("keeps a port off a host without eating an address's colons", () => {
+    expect(resolveHostAllowlist("named", "api.stripe.com:443")).toEqual({
+      ok: true,
+      hosts: ["api.stripe.com"],
+    })
+    expect(resolveHostAllowlist("named", "127.0.0.1:8080")).toEqual({
+      ok: true,
+      hosts: ["127.0.0.1"],
+    })
+  })
+
+  it("treats every spelling of one IPv6 address as one entry", () => {
+    // Otherwise three entries that look different match three different URLs,
+    // and the one the user's tool actually sends is whichever they did not add.
+    expect(
+      resolveHostAllowlist("named", "[::1], ::1, [0:0:0:0:0:0:0:1]:443")
+    ).toEqual({ ok: true, hosts: ["::1"] })
+  })
+
+  it("writes an IPv4-mapped address the way the server stores it", () => {
+    // The URL parser serializes this one as hex groups ("::ffff:102:304") and
+    // Go writes the dotted form. Same address, and the field must not show a
+    // spelling the stored row does not have.
+    expect(resolveHostAllowlist("named", "[::FFFF:1.2.3.4]")).toEqual({
+      ok: true,
+      hosts: ["::ffff:1.2.3.4"],
+    })
+  })
+
+  it("refuses a bracketed literal that is not an IPv6 address", () => {
+    expect(resolveHostAllowlist("named", "[example.com]")).toMatchObject({
+      ok: false,
+      issue: { code: "invalid" },
+    })
+    expect(resolveHostAllowlist("named", "[::1")).toMatchObject({
+      ok: false,
+      issue: { code: "invalid" },
+    })
+  })
+
+  it("refuses a wildcard anchored at an address", () => {
+    // A wildcard matches names ENDING in the entry, so "*.127.0.0.1" can never
+    // match anything — an allowlist entry that reads like a grant and is not.
+    expect(resolveHostAllowlist("named", "*.127.0.0.1")).toMatchObject({
+      ok: false,
+      issue: { code: "wildcard_over_ip" },
+    })
   })
 })
 

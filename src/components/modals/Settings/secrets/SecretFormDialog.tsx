@@ -207,6 +207,13 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
           ),
           { host: issue.host, suffix: issue.suffix }
         )
+      case "wildcard_over_ip":
+        return t(
+          msg(
+            '"{{host}}" is an address, not a domain. A wildcard needs a domain under it.'
+          ),
+          { host: issue.host }
+        )
       case "invalid":
         return t(msg('"{{host}}" is not a hostname Ditto can check.'), {
           host: issue.host,
