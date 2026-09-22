@@ -1049,7 +1049,7 @@
     height: 44px;
   }
   .v2-studio-shell .v2-shell-header > .v2-card-indicator-anchor {
-    width: 40px;
+    width: 44px;
     height: 44px;
   }
   .v2-studio-shell .v2-shell-header .v2-workspace-trigger {
@@ -1061,7 +1061,7 @@
     max-width: 120px;
   }
   .v2-studio-shell .v2-studio-header-leading {
-    gap: 3px;
+    gap: 0;
   }
   .v2-studio-shell .v2-studio-breadcrumbs > :not(h1) {
     display: none;
@@ -1095,9 +1095,6 @@
   .v2-studio-shell .v2-header-memory-drawer-body {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
-  }
-  .v2-studio-shell .v2-studio-back {
-    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

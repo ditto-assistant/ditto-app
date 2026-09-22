@@ -55,6 +55,11 @@ async function directory(page: Page) {
     await menu.getByRole("button", { name: "Ditto home", exact: true }).click()
     await menu.waitFor({ state: "detached" })
   }
+  const backToContacts = root(page).getByRole("button", {
+    name: "Back to chat contacts",
+    exact: true,
+  })
+  if (await backToContacts.isVisible()) await backToContacts.click()
   if ((page.viewportSize()?.width ?? 1440) >= 1024) {
     const directory = root(page)
     if (!(await directory.isVisible().catch(() => false))) {

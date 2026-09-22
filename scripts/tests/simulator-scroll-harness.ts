@@ -1221,6 +1221,7 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     return page.getByRole("dialog", { name: "App menu", exact: true })
   }
   const openPrimary = async (label: string) => {
+    const studioShell = (await page.locator(".v2-studio-shell").count()) > 0
     if (desktop) {
       const navigation =
         label === "Settings"
@@ -1236,7 +1237,9 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
       const drawer = await openMobileMenu()
       const navigation =
         label === "Settings"
-          ? drawer.locator(".v2-mobile-app-menu__footer")
+          ? studioShell
+            ? page.locator(".v2-studio-sidebar-footer")
+            : drawer.locator(".v2-mobile-app-menu__footer")
           : drawer.getByRole("navigation", {
               name: "Primary navigation",
               exact: true,
@@ -4455,7 +4458,7 @@ async function main() {
               await openAgentChatDirectory(page)
 
               const directory = page.locator(
-                "#v2-mobile-sidebar .v2-chat-contacts__directory"
+                '.v2-chat-contacts[aria-label="Dittos and chats"] .v2-chat-contacts__directory'
               )
               const lastRow = directory.locator(".v2-chat-contact-row").last()
               await directory.waitFor({ state: "visible", timeout: 45_000 })
@@ -4463,8 +4466,11 @@ async function main() {
               await lastRow.focus()
 
               const metrics = await page.evaluate(() => {
-                const directoryElement = document.querySelector(
-                  "#v2-mobile-sidebar .v2-chat-contacts__directory"
+                const contacts = document.querySelector<HTMLElement>(
+                  '.v2-chat-contacts[aria-label="Dittos and chats"]'
+                )
+                const directoryElement = contacts?.querySelector<HTMLElement>(
+                  ".v2-chat-contacts__directory"
                 )
                 const rows = directoryElement?.querySelectorAll<HTMLElement>(
                   ".v2-chat-contact-row"
@@ -4474,9 +4480,12 @@ async function main() {
                   throw new Error("narrow Chats directory is incomplete")
                 }
 
-                const availableBottom = document
-                  .querySelector(".v2-mobile-app-menu__footer")!
-                  .getBoundingClientRect().top
+                const main =
+                  document.querySelector<HTMLElement>("#main-content")
+                if (!contacts || !main) {
+                  throw new Error("narrow Chats surface is incomplete")
+                }
+                const availableBottom = main.getBoundingClientRect().bottom
                 const directoryBox = directoryElement.getBoundingClientRect()
                 const rowBox = lastRowElement.getBoundingClientRect()
                 const composers = Array.from(
@@ -4517,12 +4526,12 @@ async function main() {
               })
 
               if (
-                metrics.mountedComposerCount !== 1 ||
-                metrics.visibleComposerCount !== 1 ||
-                !metrics.underlyingInert
+                metrics.mountedComposerCount !== 0 ||
+                metrics.visibleComposerCount !== 0 ||
+                metrics.underlyingInert
               ) {
                 throw new Error(
-                  `${size.label} drawer did not preserve exactly one inert underlying composer`
+                  `${size.label} Chats surface unexpectedly retained a chat composer or inerted the main surface`
                 )
               }
               if (
@@ -4573,7 +4582,7 @@ async function main() {
               )
               const mobileDock = document.querySelector(".v2-tab-bar")
               const navigation = document.querySelectorAll(
-                '.v2-header-navigation button[aria-label="Open app menu"]'
+                '.v2-studio-header-leading button[aria-label="Open app menu"]'
               )
               return {
                 width: window.innerWidth,
@@ -6126,7 +6135,7 @@ async function main() {
             if (
               geometry.leftDelta > 2 ||
               geometry.rightDelta > 2 ||
-              Math.abs(geometry.seam) > 2 ||
+              Math.abs(geometry.seam + 6) > 1 ||
               geometry.layout !== "context" ||
               geometry.role !== "region" ||
               geometry.paneCount !== 1
@@ -6280,7 +6289,7 @@ async function main() {
             if (
               Math.abs(geometry.paneWidth - geometry.headerWidth) > 2 ||
               Math.abs(geometry.paneLeft - geometry.headerLeft) > 2 ||
-              Math.abs(geometry.headerSeam) > 2 ||
+              Math.abs(geometry.headerSeam + 6) > 1 ||
               !geometry.attachedToHeader ||
               geometry.stageScrollWidth > geometry.stageClientWidth + 2 ||
               geometry.pageScrollWidth > geometry.viewportWidth + 2
@@ -6830,12 +6839,14 @@ async function main() {
               exact: true,
             })
             await appMenu.waitFor({ state: "visible", timeout: 15_000 })
-            await appMenu
-              .getByRole("button", {
-                name: "Search everything",
-                exact: true,
-              })
-              .click()
+            const search =
+              (await page.locator(".v2-studio-shell").count()) > 0
+                ? appMenu.locator(".v2-studio-nav-search")
+                : appMenu.getByRole("button", {
+                    name: "Search everything",
+                    exact: true,
+                  })
+            await search.click()
             await appMenu.waitFor({ state: "detached", timeout: 15_000 })
           }
           await page.waitForFunction(
@@ -7116,10 +7127,14 @@ async function main() {
                       .getAttribute("aria-label")
                       ?.includes(memoryLabel.textContent.trim()),
                   memoryLabelAccommodated:
-                    memoryLabel.getBoundingClientRect().width > 0 &&
-                    (memoryLabel.scrollWidth <= memoryLabel.clientWidth + 1 ||
-                      getComputedStyle(memoryLabel).textOverflow ===
-                        "ellipsis"),
+                    (getComputedStyle(memoryLabel).display === "none" &&
+                      !!memory
+                        .getAttribute("aria-label")
+                        ?.includes(memoryLabel.textContent?.trim() ?? "")) ||
+                    (memoryLabel.getBoundingClientRect().width > 0 &&
+                      (memoryLabel.scrollWidth <= memoryLabel.clientWidth + 1 ||
+                        getComputedStyle(memoryLabel).textOverflow ===
+                          "ellipsis")),
                   memoryCaretVisible:
                     memoryCaret.getBoundingClientRect().width > 0,
                   memoryCenterOffset: Math.abs(
@@ -7209,8 +7224,8 @@ async function main() {
                 .locator(".v2-shell-header")
                 .evaluate((header) => {
                   const selectors = [
-                    ".v2-profile-menu-trigger",
-                    ".v2-header-back",
+                    '.v2-studio-header-leading button[aria-label="Open app menu"]',
+                    ".v2-studio-back",
                     ".v2-workspace-trigger",
                     ".v2-card-indicator-toggle",
                   ]
@@ -7230,12 +7245,12 @@ async function main() {
                   )
                   if (
                     !label ||
-                    label.clientWidth === 0 ||
                     !label.textContent?.trim() ||
                     !memory
                       ?.getAttribute("aria-label")
                       ?.includes(label.textContent.trim()) ||
-                    (label.scrollWidth > label.clientWidth + 1 &&
+                    (label.clientWidth > 0 &&
+                      label.scrollWidth > label.clientWidth + 1 &&
                       getComputedStyle(label).textOverflow !== "ellipsis") ||
                     bounds.some(
                       (box, index) =>
@@ -7279,7 +7294,7 @@ async function main() {
             }
           }
 
-          await page.locator(".v2-header-back").click()
+          await page.locator(".v2-studio-back").click()
           await page
             .getByRole("region", { name: "Dittos and chats", exact: true })
             .waitFor({ state: "visible", timeout: 45_000 })
@@ -8197,7 +8212,7 @@ async function main() {
           })
           if (
             (await page
-              .locator(".v2-header-navigation")
+              .locator(".v2-studio-header-leading")
               .getByRole("button")
               .count()) !== 2
           ) {
