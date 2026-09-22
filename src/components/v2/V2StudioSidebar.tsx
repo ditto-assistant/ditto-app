@@ -309,6 +309,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
               <button
                 type="button"
                 class="v2-studio-recent"
+                data-chat-thread-id={session().id}
                 title={title(session())}
                 aria-label={`${title(session())}${session().metadata?.provider ? ` on ${session().metadata?.provider}` : ""}${threads.isThreadUnread(session()) ? ", unread" : ""}`}
                 aria-current={

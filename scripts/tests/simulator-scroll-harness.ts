@@ -7143,7 +7143,7 @@ async function main() {
                       (header.getBoundingClientRect().left +
                         header.getBoundingClientRect().width / 2)
                   ),
-                  memoryShouldBeCentered: window.innerWidth >= 640,
+                  memoryShouldBeCentered: window.innerWidth >= 1024,
                   visibleMatchingTitles,
                   innerHeaderDisplay: getComputedStyle(innerHeader).display,
                   controlsInsideViewport: controlRects.every(
@@ -8246,6 +8246,7 @@ async function main() {
               sidebarLeft: sidebarRect.left,
               sidebarWidth: sidebarRect.width,
               viewportWidth: window.innerWidth,
+              viewportHeight: window.innerHeight,
             }
           }, mainContent)
 
@@ -8259,32 +8260,29 @@ async function main() {
               `foreground stage stayed interactive: ${JSON.stringify(openState)}`
             )
           }
-          if (Math.abs(openState.stageLeft - openState.sidebarWidth) > 2) {
+          if (Math.abs(openState.stageLeft) > 2) {
             throw new Error(
-              `stage and sidebar do not meet: ${JSON.stringify(openState)}`
+              `mobile drawer moved the fixed app stage: ${JSON.stringify(openState)}`
+            )
+          }
+          if (Math.abs(openState.stageWidth - openState.viewportWidth) > 2) {
+            throw new Error(
+              `mobile drawer changed the app stage width: ${JSON.stringify(openState)}`
             )
           }
           if (
-            Math.abs(openState.stageWidth - openState.viewportWidth * 0.72) > 2
+            Math.abs(openState.stageHeight - openState.viewportHeight) > 2 ||
+            Math.abs(openState.stageTop) > 2
           ) {
             throw new Error(
-              `foreground stage did not use the reference scale: ${JSON.stringify(openState)}`
-            )
-          }
-          const viewportHeight = viewport.height
-          if (
-            Math.abs(openState.stageHeight - viewportHeight * 0.72) > 2 ||
-            Math.abs(openState.stageTop - viewportHeight * 0.14) > 2
-          ) {
-            throw new Error(
-              `foreground stage was not centered vertically: ${JSON.stringify(openState)}`
+              `mobile drawer changed the app stage height: ${JSON.stringify(openState)}`
             )
           }
           if (
             openState.sidebarLeft !== 0 ||
             Math.abs(
               openState.sidebarWidth -
-                Math.min(openState.viewportWidth * 0.84, 720)
+                Math.min(280, openState.viewportWidth - 48)
             ) > 2
           ) {
             throw new Error(
@@ -9057,9 +9055,9 @@ async function main() {
             const recent = page
               .locator("#v2-mobile-sidebar")
               .getByRole("region", { name: "Recent chats", exact: true })
-            const launchChat = recent.getByRole("button", {
-              name: /^Launch(?:\s|$)/,
-            })
+            const launchChat = recent.locator(
+              'button[data-chat-thread-id="sim-history-long"]'
+            )
             await launchChat.waitFor({ state: "visible", timeout: 15_000 })
             await launchChat.click()
             await page
