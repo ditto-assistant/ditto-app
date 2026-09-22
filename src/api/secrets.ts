@@ -143,11 +143,18 @@ export interface PutSecretInput {
   passphrase: string
   name: string
   value: string
+  /**
+   * REQUIRED, and required by the server too: a write with no allowlist is a
+   * 400. A blank field used to mean "send this anywhere", so the permissive
+   * answer now has to be written down as `["*"]`, which stores verbatim and
+   * shows up in the listing as "any destination" rather than as an empty list
+   * that reads like a restriction.
+   */
+  allowedHosts: string[]
   scope?: string
   description?: string
   tier?: string
   accessMode?: string
-  allowedHosts?: string[]
   allowedSurfaces?: string[]
 }
 
@@ -170,6 +177,10 @@ export interface PatchSecretInput {
   scope?: string
   description?: string
   accessMode?: string
+  /**
+   * Omitted leaves the stored list alone; `[]` is a 400, or it would be the one
+   * remaining way to mint a secret with no egress limit. Send hosts or `["*"]`.
+   */
   allowedHosts?: string[]
   allowedSurfaces?: string[]
   /**

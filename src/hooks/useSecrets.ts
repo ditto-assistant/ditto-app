@@ -32,6 +32,7 @@ import { toast } from "sonner-solid"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { getErrorStatus } from "@/types/errors"
 import { z } from "zod"
 
 /**
@@ -217,6 +218,21 @@ export function useDestroyVault() {
 
 // --- Secret mutations -------------------------------------------------------
 
+/**
+ * A rejected secret write is the one vault failure that does NOT belong in a
+ * toast.
+ *
+ * The other failures name themselves ("incorrect secrets passphrase", "this
+ * secret is sealed"), but a 400 from this endpoint arrives as "invalid secrets
+ * request" and nothing else: the validator's message goes to the backend's log,
+ * not the response body. Only the form knows which field it was about, so the
+ * form renders it there, and a toast alongside would repeat it in the vaguer of
+ * the two places.
+ */
+function isValidationRejection(error: Error): boolean {
+  return getErrorStatus(error) === 400
+}
+
 export function usePutSecret() {
   const t = useT()
   const invalidate = useInvalidateSecrets()
@@ -230,8 +246,10 @@ export function usePutSecret() {
       invalidate()
       toast.success(t(msg("Secret saved")))
     },
-    onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't save that secret"))),
+    onError: (error: Error) => {
+      if (isValidationRejection(error)) return
+      toast.error(error.message || t(msg("Couldn't save that secret")))
+    },
   }))
 }
 
@@ -248,8 +266,10 @@ export function usePatchSecret() {
       invalidate()
       toast.success(t(msg("Secret updated")))
     },
-    onError: (error: Error) =>
-      toast.error(error.message || t(msg("Couldn't update that secret"))),
+    onError: (error: Error) => {
+      if (isValidationRejection(error)) return
+      toast.error(error.message || t(msg("Couldn't update that secret")))
+    },
   }))
 }
 
