@@ -27,12 +27,13 @@ try {
       )
       await page.goto(process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001")
       await page.waitForFunction(() => !!window.__dittoSimulator)
-      await page.evaluate(() =>
-        window.__dittoSimulator!.openSettingsTab("friends")
-      )
-      const search = page.getByRole("combobox", { name: "Add a friend" })
+      await page.evaluate(() => window.__dittoSimulator!.openFriendsSurface())
+      await page.getByRole("button", { name: "Add friend" }).click()
+      const search = page.getByRole("searchbox", {
+        name: "Search Ditto profiles",
+      })
       await search.fill("river")
-      const result = page.getByRole("option", { name: /rivertan/ })
+      const result = page.getByRole("group", { name: /rivertan.*profile/i })
       await result.waitFor()
       const reachable = await result.evaluate((element) => {
         const rect = element.getBoundingClientRect()
@@ -49,13 +50,11 @@ try {
         reachable,
         `Search result is clipped at ${viewport.width}x${viewport.height}`
       )
-      // A real touch must select the local fixture, not the section behind it.
-      await result.tap()
-      await page.waitForFunction(() => {
-        const input = document.getElementById("friend-search-input")
-        return input instanceof HTMLInputElement && input.value === ""
-      })
-      await page.getByText("@rivertan", { exact: true }).waitFor()
+      // A real touch must activate the result action, not the section behind it.
+      await result.getByRole("button", { name: /Connect with River Tan/ }).tap()
+      await page
+        .getByRole("button", { name: /Friend request sent to River Tan/ })
+        .waitFor()
       console.log(
         `PASS ${browserType.name()} ${viewport.width}x${viewport.height}`
       )

@@ -11,6 +11,7 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
+import type { DraftMeta } from "@/lib/composerDrafts"
 import type { ConnectorPrivateResult as ConnectorPrivateExchange } from "@/lib/connectorPrivateOutcome"
 import {
   recordConnectorTyping,
@@ -92,7 +93,7 @@ const draftMocks = vi.hoisted(() => ({
   clock: 1_000,
   server: {} as Record<
     string,
-    { prompt: string; updatedAt: number } | undefined
+    { prompt: string; updatedAt: number; meta?: DraftMeta } | undefined
   >,
   save: vi.fn(
     async (..._args: unknown[]) => ({ ok: {} }) as { ok?: unknown; err?: Error }
@@ -2018,6 +2019,49 @@ describe("V2ConnectorChatSurface draft durability", () => {
 
     render(() => <V2ConnectorChatSurface session={open} />)
     await waitFor(() => expect(field().value).toBe("the newest thing I typed"))
+  })
+
+  it("keeps an explicit destination change when the same reply draft has stale server metadata", async () => {
+    const open = session()
+    mocks.messages = [platformMessage]
+    draftMocks.server[open.id] = {
+      prompt: "Keep this reply draft",
+      updatedAt: 1,
+      meta: {
+        composerMode: "ditto",
+        replyTo: {
+          messageId: platformMessage.messageId,
+          preview: platformMessage.text,
+          author: platformMessage.senderName,
+        },
+      },
+    }
+    render(() => <V2ConnectorChatSurface session={open} />)
+    await waitFor(() => {
+      expect(field()).toHaveValue("Keep this reply draft")
+      expect(composer()).toHaveAttribute("data-mode", "ditto")
+      expect(screen.getByTestId("composer-context")).toHaveTextContent(
+        platformMessage.text
+      )
+    })
+
+    // The pending PATCH leaves the old server metadata in place while the
+    // local mirror saves the same text with the user's new destination.
+    fireEvent.click(screen.getByTestId("composer-mode-thread"))
+
+    await waitFor(() => {
+      expect(composer()).toHaveAttribute("data-mode", "thread")
+      expect(screen.getByTestId("composer-mode-thread")).toHaveAttribute(
+        "aria-pressed",
+        "true"
+      )
+    })
+    expect(field()).toHaveValue("Keep this reply draft")
+    expect(screen.getByTestId("composer-context")).toHaveTextContent(
+      platformMessage.text
+    )
+    expect(mocks.threadSend).not.toHaveBeenCalled()
+    expect(mocks.dittoSend).not.toHaveBeenCalled()
   })
 
   it("clears the draft only after the send is confirmed", async () => {

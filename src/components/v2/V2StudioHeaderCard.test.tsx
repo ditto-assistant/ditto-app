@@ -307,6 +307,17 @@ afterEach(() => {
 })
 
 describe("shared header card motion lifecycle", () => {
+  it("keeps delayed content animations valid for short motion preferences", async () => {
+    const view = fixture()
+    view.header.style.setProperty("--v2-motion-surface", "40ms")
+    await flush()
+
+    await view.activate("memory")
+
+    expect(animations.length).toBeGreaterThan(0)
+    expect(animations.every((animation) => animation.duration >= 0)).toBe(true)
+  })
+
   it.each<DrawerName>([
     "memory",
     "notifications",

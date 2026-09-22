@@ -5997,8 +5997,9 @@ async function main() {
           for (const backwards of [false, true]) {
             await openLongThread(page)
             const before = await page.evaluate(async (backwards) => {
-              const moduleURL = "/src/lib/scroll-preservation.ts"
-              const { withScrollPreservationSync } = await import(moduleURL)
+              const simulator = window.__dittoSimulator
+              if (!simulator)
+                throw new Error("Simulator scroll controls are unavailable")
               const scroll = document.querySelector<HTMLElement>(
                 ".messages-scroll-view"
               )
@@ -6059,7 +6060,7 @@ async function main() {
               const top = scroll.scrollTop
               // Exercise the actual browser module against real transcript
               // controls, without adding a product-only testing hook.
-              withScrollPreservationSync(() => {}, { durationMs: 800 })
+              simulator.holdScrollPreservationForTabReveal(800)
               return { top, backwards }
             }, backwards)
             await page.keyboard.press(backwards ? "Shift+Tab" : "Tab")

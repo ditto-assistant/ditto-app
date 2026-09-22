@@ -126,6 +126,13 @@ vi.mock("@/hooks/useThreads", () => ({
   }),
 }))
 
+// These ownership tests render the shell without FullApp's conversation
+// provider. Streaming badges are outside the ownership contract, so keep the
+// sidebar's stream indicator inert instead of mounting the whole chat context.
+vi.mock("@/hooks/useThreadStreaming", () => ({
+  useThreadStreaming: () => ({ isThreadStreaming: () => false }),
+}))
+
 vi.mock("@/hooks/useHippiusStorage", () => ({
   useHippiusStorage: () => ({
     data: { configured: false, enabled: false },

@@ -18365,7 +18365,9 @@ html:is(.dark, :not(.dark))
 :is(.v2-header-memory-drawer, .v2-header-notifications-drawer) {
   position: absolute;
   z-index: 2;
-  top: calc(100% - 6px);
+  /* The positioned header's containing block includes its 4px border/padding
+     edge. Account for that so the visible overlap stays 6px at every height. */
+  top: calc(100% - 10px);
   right: 0;
   left: 0;
   display: block;
@@ -20835,6 +20837,17 @@ html.dark
 
 .v2-quick-search.is-header .v2-quick-search-close {
   color: var(--v2-ink);
+}
+
+@media (min-width: 1024px) {
+  /* Studio headers can be shorter than the generic 64px search row. Keep the
+     field and its 44px close target inside the actual header bounds. */
+  .v2-shell-header[data-device="desktop"]
+    .v2-quick-search.is-header
+    .v2-quick-search-header {
+    height: 100%;
+    padding-block: 1px;
+  }
 }
 
 .v2-shell-header

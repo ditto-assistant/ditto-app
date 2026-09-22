@@ -187,12 +187,19 @@ export default function V2StudioHeaderCard() {
         // Match the bottom shelf: give the card a short head start, then reveal
         // its contents as a group. Existing content stays visible on resize.
         const delay =
-          entering && panel !== previouslyActive && startOpacity < 0.01 ? 60 : 0
+          entering &&
+          panel !== previouslyActive &&
+          startOpacity < 0.01 &&
+          duration > 60
+            ? 60
+            : 0
         animate(
           panel,
           [{ opacity: startOpacity }, { opacity: entering ? 1 : 0 }],
           {
-            duration: entering ? Math.min(130, duration - delay) : 90,
+            duration: entering
+              ? Math.max(0, Math.min(130, duration - delay))
+              : 90,
             delay,
             fill: "backwards",
             easing,

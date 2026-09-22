@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   closeSettingsModal: vi.fn(),
   returnFromSettings: vi.fn(),
   requestSettings: vi.fn(),
+  setSettingsSurfaceTab: vi.fn(),
   track: vi.fn(),
   state: {
     mainSurface: "new-chat",
@@ -49,6 +50,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => mocks.state.mainSurface,
   returnFromSettings: mocks.returnFromSettings,
   requestSettings: mocks.requestSettings,
+  setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
 }))
 
 vi.mock("@/hooks/useModal", () => ({
@@ -69,6 +71,7 @@ describe("AgentIntegrationsTabContent", () => {
     vi.clearAllMocks()
     mocks.state.mainSurface = "new-chat"
     mocks.state.settingsModalOpen = false
+    mocks.setSettingsSurfaceTab.mockClear()
   })
 
   it("closes the settings modal before opening a connector route", () => {
@@ -102,7 +105,7 @@ describe("AgentIntegrationsTabContent", () => {
 
     fireEvent.click(screen.getByRole("link", { name: /mcp server/i }))
 
-    expect(mocks.requestSettings).toHaveBeenCalledWith("mcp")
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("mcp")
     expect(mocks.closeSettingsModal).not.toHaveBeenCalled()
     expect(mocks.returnFromSettings).not.toHaveBeenCalled()
   })

@@ -614,7 +614,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     for (let i = 0; i < 3; i++) {
       setParts((previous) => [...previous, result(`search-${i}`)])
-      expect(screen.getByRole("button", { name: /Working|Worked/ })).toBe(
+      expect(screen.getByRole("button", { name: /Working|Details/ })).toBe(
         toggle
       )
       expect(toggle).toHaveAttribute("aria-expanded", "true")
@@ -633,6 +633,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(document.getElementById(contentId)).toBe(content)
     setStreaming(false)
     expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByRole("button", { name: /Details/ })).toBe(toggle)
   })
 
   it("collapses automatic activity only when the response finishes", () => {
@@ -661,7 +662,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     ])
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     setStreaming(false)
-    expect(screen.getByRole("button", { name: /Worked/ })).toBe(toggle)
+    expect(screen.getByRole("button", { name: /Details/ })).toBe(toggle)
     expect(toggle).toHaveAttribute("aria-expanded", "false")
   })
 

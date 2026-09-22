@@ -194,9 +194,7 @@ describe("graph switch routing", () => {
       </QueryClientProvider>
     ))
 
-    await waitFor(() =>
-      expect(window.location.pathname).toBe("/settings/dittos")
-    )
+    await waitFor(() => expect(window.location.pathname).toBe("/ai/groups"))
     expect(window.location.search).toBe("?graph=main")
   })
 })
