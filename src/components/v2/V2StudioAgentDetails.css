@@ -5,17 +5,31 @@
   gap: 8px;
 }
 .v2-agent-filter-tabs {
+  /* These are underlined filters, not the shared Settings pill controls. */
+  --v2-settings-selection-radius: 0;
+  --v2-control-selected: transparent;
+  --v2-control-selected-ink: var(--v2-ink);
   display: flex;
-  gap: 20px;
+  gap: 8px;
+  overflow-x: auto;
   border-bottom: 1px solid var(--v2-line);
 }
 .v2-agent-filter-tabs button {
   position: relative;
+  flex: 0 0 auto;
+  min-width: 52px;
   min-height: 44px;
-  padding: 10px 0;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--v2-muted);
   font-size: 13px;
+  font-weight: 600;
   white-space: nowrap;
+}
+.v2-agent-filter-tabs button:hover {
+  color: var(--v2-ink);
 }
 .v2-agent-filter-tabs button[aria-pressed="true"] {
   color: var(--v2-ink);
@@ -24,11 +38,18 @@
 .v2-agent-filter-tabs button[aria-pressed="true"]::after {
   content: "";
   position: absolute;
-  inset: auto 0 -1px;
+  inset: auto 0 0;
   height: 2px;
   background: currentColor;
 }
-.v2-agent-filter-tabs button:focus-visible,
+html
+  .v2-product-shell.v2-studio-shell
+  .v2-agent-filter-tabs
+  > button:focus-visible {
+  outline: 2px solid var(--v2-ink) !important;
+  outline-offset: -3px !important;
+}
+
 .v2-agent-add-purpose:focus-visible,
 .v2-agent-detail-retry:focus-visible {
   outline: 2px solid var(--v2-ink);
@@ -190,9 +211,6 @@
   transform: rotate(45deg);
 }
 @media (max-width: 540px) {
-  .v2-agent-filter-tabs {
-    gap: 16px;
-  }
   .v2-agent-filter-tabs button {
     font-size: 12px;
   }
@@ -200,9 +218,4 @@
     font-size: 12px;
     padding-inline: 10px;
   }
-}
-
-.v2-agent-filter-tabs button {
-  background: transparent !important;
-  border-radius: 0;
 }
