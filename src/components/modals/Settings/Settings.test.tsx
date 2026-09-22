@@ -126,7 +126,7 @@ vi.mock("@solidjs/router", () => ({
   useNavigate: () => mocks.navigate,
 }))
 
-vi.mock("@/components/modals/Settings/AgentIntegrationsTabContent", () => ({
+vi.mock("@/components/v2/V2AgentsSurface", () => ({
   default: () => <div>Agents settings content</div>,
 }))
 
@@ -278,6 +278,7 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 vi.mock("@/hooks/useHomeScreen", () => ({
   settingsSurfaceTab: () => mocks.settingsTab,
   setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
+  requestSettings: mocks.setSettingsSurfaceTab,
 }))
 
 vi.mock("@/lib/analytics", () => ({
@@ -312,7 +313,7 @@ describe("SettingsSurfaceContent", () => {
     }
   })
 
-  it("keeps all visible sections reachable from the mobile Settings page", async () => {
+  it("keeps personal sections reachable from the mobile Settings page", async () => {
     const [activeTab, setActiveTab] =
       createSignal<SettingsSurfaceTab>("general")
     render(() => (
@@ -323,12 +324,11 @@ describe("SettingsSurfaceContent", () => {
       />
     ))
     const selector = screen.getByRole("button", { name: "Settings section" })
-    expect(selector).toHaveTextContent("Account")
+    expect(selector).toHaveTextContent("Profile")
     for (const [value, label, content] of [
-      ["apps", "Apps", "Apps settings content"],
       ["companies", "Companies", "Companies settings content"],
-      ["models", "Models", "Models settings content"],
-      ["preferences", "Personalization", "Preferences settings content"],
+      ["preferences", "Appearance", "Preferences settings content"],
+      ["usage", "Plans & usage", "Usage settings content"],
     ]) {
       await press(selector)
       await press(await screen.findByRole("menuitemradio", { name: label }))
@@ -348,8 +348,8 @@ describe("SettingsSurfaceContent", () => {
     await press(screen.getByRole("button", { name: "Settings section" }))
     const selector = within(await screen.findByRole("menu"))
     expect(
-      selector.getByRole("menuitemradio", { name: "Apps" })
-    ).toBeInTheDocument()
+      selector.queryByRole("menuitemradio", { name: "Apps & services" })
+    ).toBeNull()
     expect(
       selector.queryByRole("menuitemradio", { name: "Companies" })
     ).toBeNull()
@@ -366,8 +366,7 @@ describe("SettingsSurfaceContent", () => {
     mocks.appsPending = new Promise((done) => {
       resolve = done
     })
-    const [activeTab, setActiveTab] =
-      createSignal<SettingsSurfaceTab>("general")
+    const [activeTab, setActiveTab] = createSignal<SettingsSurfaceTab>("mcp")
     const { container } = render(() => (
       <Suspense fallback={<div>Outer loading</div>}>
         <main id="main-content">
@@ -380,10 +379,12 @@ describe("SettingsSurfaceContent", () => {
       </Suspense>
     ))
     const main = container.querySelector("#main-content")!
-    const selector = screen.getByRole("button", { name: "Settings section" })
+    const selector = screen.getByRole("button", { name: "Connections section" })
     selector.focus()
     await press(selector)
-    await press(await screen.findByRole("menuitemradio", { name: "Apps" }))
+    await press(
+      await screen.findByRole("menuitemradio", { name: "Apps & services" })
+    )
     await waitFor(() => expect(selector).toHaveFocus())
     expect(
       screen.getByRole("status", { name: "Loading settings" })
@@ -396,7 +397,7 @@ describe("SettingsSurfaceContent", () => {
       expect(screen.getByText(/Apps settings content/)).toBeVisible()
     )
     expect(container.querySelector("#main-content")).toBe(main)
-    expect(screen.getByRole("button", { name: "Settings section" })).toBe(
+    expect(screen.getByRole("button", { name: "Connections section" })).toBe(
       selector
     )
     expect(selector).toHaveFocus()
@@ -414,8 +415,8 @@ describe("SettingsSurfaceContent", () => {
       screen.queryByRole("button", { name: "Settings section" })
     ).toBeNull()
     expect(screen.getByText("Account settings content")).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Account" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Apps" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Profile" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Apps & services" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Agents" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Archived" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Models" })).toBeNull()
@@ -424,9 +425,12 @@ describe("SettingsSurfaceContent", () => {
   it("shows Apps for connector-only users and keeps unrelated tabs gated", () => {
     mocks.featureFlags = { chat_connectors: true }
 
-    render(() => <SettingsSurfaceContent />)
+    mocks.settingsTab = "apps"
+    render(() => <SettingsSurfaceContent space="connections" />)
 
-    expect(screen.getByRole("tab", { name: "Apps" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("tab", { name: "Apps & services" })
+    ).toBeInTheDocument()
     expect(
       screen.queryByRole("tab", { name: "Notifications" })
     ).not.toBeInTheDocument()
@@ -589,9 +593,9 @@ describe("SettingsSurfaceContent", () => {
     const tablist = screen.getByRole("tablist", {
       name: "Settings sections",
     })
-    const accountTab = screen.getByRole("tab", { name: "Account" })
+    const accountTab = screen.getByRole("tab", { name: "Profile" })
     const preferencesTab = screen.getByRole("tab", {
-      name: "Personalization",
+      name: "Appearance",
     })
 
     expect(accountTab).toHaveAttribute("aria-selected", "true")
@@ -606,7 +610,7 @@ describe("SettingsSurfaceContent", () => {
 
     fireEvent.keyDown(tablist, { key: "ArrowDown" })
 
-    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("companies")
     expect(preferencesTab).toHaveAttribute("tabindex", "-1")
   })
 
@@ -625,6 +629,26 @@ describe("SettingsSurfaceContent", () => {
     const rootGuard =
       mocks.installScrollResetGuard.mock.results[rootGuardIndex].value
     expect(rootGuard.remember).toHaveBeenCalledWith(240)
+  })
+
+  it("starts an unvisited section at the top while restoring a revisited section", () => {
+    sessionStorage.setItem("settings:scrollTop:preferences", "420")
+    const [tab, setTab] = createSignal<SettingsSurfaceTab>("preferences")
+    const { container } = render(() => (
+      <SettingsSurfaceContent activeTab={tab} showDesktopSidebar={false} />
+    ))
+    const panel = container.querySelector<HTMLElement>(
+      ".settings-surface-scroll"
+    )!
+    expect(panel.scrollTop).toBe(420)
+
+    setTab("voice")
+    expect(panel.scrollTop).toBe(0)
+    expect(panel.dataset.settingsTab).toBe("voice")
+
+    panel.scrollTop = 180
+    setTab("preferences")
+    expect(panel.scrollTop).toBe(420)
   })
 
   it("persists guard-reported scroll positions per tab in sessionStorage", () => {
@@ -680,5 +704,170 @@ describe("SettingsSurfaceContent", () => {
     expect(
       sessionStorage.getItem("settings:nestedScrollTop:apps:apps-list")
     ).toBe("512")
+  })
+})
+
+describe("Studio settings navigation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    sessionStorage.clear()
+    mocks.settingsTab = "general"
+    mocks.isDesktop = true
+    mocks.appsPending = undefined
+    mocks.featureFlags = {
+      companies: true,
+      dedicated_graphs: true,
+      apps: true,
+      chat_connectors: true,
+      notifications: true,
+    }
+  })
+
+  it("keeps every AI section reachable after the primary sidebar is simplified", async () => {
+    const [activeTab, setActiveTab] = createSignal<SettingsSurfaceTab>("agents")
+    render(() => (
+      <SettingsSurfaceContent
+        studioNavigation
+        showDesktopSidebar={false}
+        space="ai"
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+      />
+    ))
+    const navigation = screen.getByRole("tablist", {
+      name: "Agents & AI sections",
+    })
+    expect(navigation).toHaveAttribute("aria-orientation", "horizontal")
+    for (const label of [
+      "Agents",
+      "Memory settings",
+      "Workflows",
+      "Models",
+      "Model routing",
+    ]) {
+      expect(
+        within(navigation).getByRole("tab", { name: label })
+      ).toBeInTheDocument()
+    }
+    await press(within(navigation).getByRole("tab", { name: "Models" }))
+    expect(activeTab()).toBe("models")
+    expect(
+      within(navigation).getByRole("tab", { name: "Models" })
+    ).toHaveAttribute("aria-selected", "true")
+    await fireEvent.keyDown(navigation, { key: "Home" })
+    expect(activeTab()).toBe("agents")
+    await waitFor(() =>
+      expect(
+        within(navigation).getByRole("tab", { name: "Agents" })
+      ).toHaveFocus()
+    )
+  })
+
+  it("keeps the grouped Settings rail separate from AI and connection configuration", () => {
+    render(() => (
+      <SettingsSurfaceContent
+        studioNavigation
+        showDesktopSidebar={false}
+        space="settings"
+      />
+    ))
+    const navigation = screen.getByRole("tablist", {
+      name: "Settings sections",
+    })
+    expect(navigation).toHaveAttribute("aria-orientation", "vertical")
+    expect(
+      within(navigation).getByRole("tab", { name: "Profile" })
+    ).toBeInTheDocument()
+    expect(
+      within(navigation).getByRole("tab", { name: "Companies" })
+    ).toBeInTheDocument()
+    expect(
+      within(navigation).getByRole("tab", { name: "Plans & usage" })
+    ).toBeInTheDocument()
+    expect(within(navigation).queryByRole("tab", { name: "Models" })).toBeNull()
+    expect(
+      within(navigation).queryByRole("tab", { name: "Apps & services" })
+    ).toBeNull()
+  })
+
+  it("moves through the grouped Settings rail in visible order", async () => {
+    const [activeTab, setActiveTab] =
+      createSignal<SettingsSurfaceTab>("companies")
+    render(() => (
+      <SettingsSurfaceContent
+        studioNavigation
+        showDesktopSidebar={false}
+        space="settings"
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+      />
+    ))
+    const navigation = screen.getByRole("tablist", {
+      name: "Settings sections",
+    })
+    const companies = within(navigation).getByRole("tab", { name: "Companies" })
+    companies.focus()
+    await fireEvent.keyDown(companies, { key: "ArrowDown" })
+    expect(activeTab()).toBe("usage")
+    await waitFor(() =>
+      expect(
+        within(navigation).getByRole("tab", { name: "Plans & usage" })
+      ).toHaveFocus()
+    )
+    await fireEvent.keyDown(navigation, { key: "ArrowDown" })
+    expect(activeTab()).toBe("preferences")
+    await waitFor(() =>
+      expect(
+        within(navigation).getByRole("tab", {
+          name: "Appearance",
+        })
+      ).toHaveFocus()
+    )
+  })
+
+  it("preserves local navigation and the main element while a cold section suspends", async () => {
+    let resolve!: (value: string) => void
+    mocks.appsPending = new Promise((done) => {
+      resolve = done
+    })
+    const [activeTab, setActiveTab] = createSignal<SettingsSurfaceTab>("mcp")
+    const { container } = render(() => (
+      <Suspense fallback={<div>Outer loading</div>}>
+        <main id="main-content">
+          <SettingsSurfaceContent
+            studioNavigation
+            showDesktopSidebar={false}
+            space="connections"
+            activeTab={activeTab}
+            onTabChange={setActiveTab}
+          />
+        </main>
+      </Suspense>
+    ))
+    const main = container.querySelector("#main-content")!
+    const navigation = screen.getByRole("tablist", {
+      name: "Connections sections",
+    })
+    const trigger = within(navigation).getByRole("tab", {
+      name: "Apps & services",
+    })
+    trigger.focus()
+    await press(trigger)
+    expect(
+      await screen.findByRole("status", { name: "Loading settings" })
+    ).toBeVisible()
+    expect(screen.queryByText("Outer loading")).toBeNull()
+    expect(main.isConnected).toBe(true)
+    expect(navigation.isConnected).toBe(true)
+    expect(trigger).toHaveFocus()
+    resolve("ready")
+    await waitFor(() =>
+      expect(screen.getByText(/Apps settings content/)).toBeVisible()
+    )
+    expect(container.querySelector("#main-content")).toBe(main)
+    expect(screen.getByRole("tablist", { name: "Connections sections" })).toBe(
+      navigation
+    )
+    expect(trigger).toHaveFocus()
   })
 })

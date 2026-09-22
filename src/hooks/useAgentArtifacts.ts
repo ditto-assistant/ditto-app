@@ -293,30 +293,66 @@ const removeArtifactFromPage = (
   return { ...page, items, total: Math.max(0, page.total - removedCount) }
 }
 
+interface ArtifactListScope {
+  uid: string
+  kg: string
+}
+
+const artifactListMatchesScope = (
+  key: readonly unknown[],
+  scope: ArtifactListScope
+): boolean => {
+  if (key[0] !== "agent-artifacts") return false
+  if (key[1] === "recent") return key[2] === scope.uid && key[3] === scope.kg
+  if (key[1] === "mentions") return key[3] === scope.uid && key[4] === scope.kg
+  if (key[2] === "infinite") {
+    const encodedScope = key.at(-1)
+    return (
+      key[3] === scope.uid &&
+      typeof encodedScope === "string" &&
+      (encodedScope === scope.kg || encodedScope.endsWith(`::${scope.kg}`))
+    )
+  }
+  return key.length > 3 && key[2] === scope.uid && key.at(-1) === scope.kg
+}
+
 const updateArtifactListCaches = (
   queryClient: QueryClient,
-  artifact: AgentArtifact
+  artifact: AgentArtifact,
+  scope?: ArtifactListScope
 ) => {
   queryClient.setQueriesData<
     AgentArtifactListResult | InfiniteData<AgentArtifactListResult>
-  >({ queryKey: ["agent-artifacts"], exact: false }, (current) => {
-    if (!current) return current
-    // Not every cache entry under this prefix is a list page — the @mention
-    // catalog is a bare array — and dereferencing a non-page as one throws
-    // inside setQueriesData, which has no try/catch. That surfaced as a file
-    // open or a save FAILING after the server write had already succeeded.
-    if (Array.isArray(current)) return current
-    if ("pages" in current) {
-      return {
-        ...current,
-        pages: current.pages.map((page) =>
-          replaceArtifactInPage(page, artifact)
-        ),
+  >(
+    {
+      queryKey: ["agent-artifacts"],
+      exact: false,
+      ...(scope
+        ? {
+            predicate: (query) =>
+              artifactListMatchesScope(query.queryKey, scope),
+          }
+        : {}),
+    },
+    (current) => {
+      if (!current) return current
+      // Not every cache entry under this prefix is a list page — the @mention
+      // catalog is a bare array — and dereferencing a non-page as one throws
+      // inside setQueriesData, which has no try/catch. That surfaced as a file
+      // open or a save FAILING after the server write had already succeeded.
+      if (Array.isArray(current)) return current
+      if ("pages" in current) {
+        return {
+          ...current,
+          pages: current.pages.map((page) =>
+            replaceArtifactInPage(page, artifact)
+          ),
+        }
       }
+      if (!("items" in current)) return current
+      return replaceArtifactInPage(current, artifact)
     }
-    if (!("items" in current)) return current
-    return replaceArtifactInPage(current, artifact)
-  })
+  )
 }
 
 export const acknowledgeAgentArtifactSave = (
@@ -324,7 +360,8 @@ export const acknowledgeAgentArtifactSave = (
   artifact: AgentArtifact,
   userId: string | undefined,
   kg: string,
-  content?: string
+  content?: string,
+  listScope?: ArtifactListScope
 ): AgentArtifact => {
   const acknowledged =
     content === undefined
@@ -351,7 +388,7 @@ export const acknowledgeAgentArtifactSave = (
         : readResultFromArtifact(acknowledged, content)
     }
   )
-  updateArtifactListCaches(queryClient, acknowledged)
+  updateArtifactListCaches(queryClient, acknowledged, listScope)
   return acknowledged
 }
 
@@ -988,40 +1025,65 @@ export function useCreateAgentArtifact() {
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
   const activeKgID = useActiveGraphKgID()
+  const principals = new WeakMap<
+    object,
+    {
+      user: NonNullable<ReturnType<typeof authUser>>
+      kg: string
+    }
+  >()
 
   return createMutation(() => ({
-    mutationFn: ({
-      suppressErrorToast: _suppressErrorToast,
-      ...input
-    }: CreateAgentArtifactInput & { suppressErrorToast?: boolean }) =>
-      createAgentArtifact({
-        ...input,
+    mutationFn: (
+      input: CreateAgentArtifactInput & { suppressErrorToast?: boolean }
+    ) => {
+      const principal = principals.get(input)
+      if (!principal || authUser()?.uid !== principal.user.uid)
+        throw new Error("The account changed before the file could be created")
+      const { suppressErrorToast: _suppressErrorToast, ...data } = input
+      return createAgentArtifact(
+        { ...data, kg: principal.kg },
+        { user: principal.user }
+      )
+    },
+    onMutate: (input) => {
+      const user = authUser()
+      if (!user) throw new Error("Sign in to create a file")
+      const context = {
+        user,
         kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
-      }),
-    onMutate: (input) => ({
-      kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
-    }),
+      }
+      principals.set(input, context)
+      return context
+    },
     onSuccess: (artifact, input, context) => {
-      const kg =
-        context?.kg ?? resolvedArtifactMutationKG(input.kg, activeKgID())
+      if (!context || authUser()?.uid !== context.user.uid) return
+      const kg = context.kg
       queryClient.setQueryData(
         agentArtifactDetailQueryKey(
           artifact.agentId,
           artifact.id,
-          authUser()?.uid,
+          context.user.uid,
           kg
         ),
         readResultFromArtifact(artifact)
       )
       queryClient.invalidateQueries({
         queryKey: ["agent-artifacts"],
+        predicate: (query) =>
+          artifactListMatchesScope(query.queryKey, {
+            uid: context.user.uid,
+            kg,
+          }),
       })
     },
     onError: (
       error,
-      input: CreateAgentArtifactInput & { suppressErrorToast?: boolean }
+      input: CreateAgentArtifactInput & { suppressErrorToast?: boolean },
+      context
     ) => {
       console.error("Failed to create artifact:", error)
+      if (context && authUser()?.uid !== context.user.uid) return
       if (!input.suppressErrorToast)
         toast.error(t(msg("Failed to create artifact")))
     },
@@ -1033,48 +1095,79 @@ export function useUpdateAgentArtifactContent() {
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
   const activeKgID = useActiveGraphKgID()
+  const principals = new WeakMap<
+    object,
+    {
+      user: NonNullable<ReturnType<typeof authUser>>
+      kg: string
+    }
+  >()
 
   return createMutation(() => ({
     // Scope writes to the active graph like reads, so saves in a
     // shared/subscribed graph resolve to the owner's artifact rows.
-    mutationFn: (input: UpdateAgentArtifactContentInput) =>
-      updateAgentArtifactContent({
-        ...input,
+    mutationFn: (input: UpdateAgentArtifactContentInput) => {
+      const principal = principals.get(input)
+      if (!principal || authUser()?.uid !== principal.user.uid)
+        throw new Error("The account changed before the file could be saved")
+      return updateAgentArtifactContent(
+        { ...input, kg: principal.kg },
+        { user: principal.user }
+      )
+    },
+    onMutate: (input) => {
+      const user = authUser()
+      if (!user) throw new Error("Sign in to save a file")
+      const context = {
+        user,
         kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
-      }),
-    onMutate: (input) => ({
-      kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
-    }),
+      }
+      principals.set(input, context)
+      return context
+    },
     onSuccess: (artifact, input, context) => {
-      const kg =
-        context?.kg ?? resolvedArtifactMutationKG(input.kg, activeKgID())
+      if (!context || authUser()?.uid !== context.user.uid) return
+      const kg = context.kg
       const artifactForContent = acknowledgeAgentArtifactSave(
         queryClient,
         artifact,
-        authUser()?.uid,
+        context.user.uid,
         kg,
-        input.content
+        input.content,
+        { uid: context.user.uid, kg }
       )
 
-      if (input.silent) {
+      if (input.silent || activeKgID() !== kg) {
         return
       }
 
       queryClient.invalidateQueries({
         queryKey: ["agent-artifacts"],
+        predicate: (query) =>
+          artifactListMatchesScope(query.queryKey, {
+            uid: context.user.uid,
+            kg,
+          }),
       })
       queryClient.invalidateQueries({
-        queryKey: agentArtifactKeys.detail(
+        queryKey: agentArtifactDetailQueryKey(
           artifactForContent.agentId,
-          artifactForContent.id
+          artifactForContent.id,
+          context.user.uid,
+          kg
         ),
       })
       if (!input.silent) {
         toast.success(t(msg("Artifact saved")))
       }
     },
-    onError: (error, input) => {
+    onError: (error, input, context) => {
       console.error("Failed to save artifact:", error)
+      if (
+        context &&
+        (authUser()?.uid !== context.user.uid || activeKgID() !== context.kg)
+      )
+        return
       if (hasErrorStatus(error, 409)) {
         // Revision conflict: someone else saved a newer version. Silent
         // (autosave) callers surface their own conflict UI; manual saves get

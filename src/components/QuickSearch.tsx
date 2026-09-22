@@ -1,4 +1,4 @@
-import { Loader2 } from "lucide-solid"
+import { FileText, Loader2 } from "lucide-solid"
 import {
   Bot,
   Hash,
@@ -44,23 +44,33 @@ import {
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
+import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
 import { cn } from "@/lib/utils"
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Memory } from "@/api/memories"
 import { isSearchCardSession, type Session } from "@/api/sessions"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import type { Subject } from "@/types/common"
-import { getMemoryText } from "@/lib/memory-utils"
+import { useRecentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import type { AgentArtifact } from "@/api/agentArtifacts"
+import { memorySearchDisplay } from "@/lib/memory-display"
 
 // The kinds of result this palette can show. One component, configured by
 // props — the global ⌘K search shows all of them; the agent/thread picker
 // (the new-chat center tap) passes sections={["agents", "settings"]}.
-export type QuickSearchSection = "agents" | "settings" | "subjects" | "memories"
+export type QuickSearchSection =
+  | "agents"
+  | "settings"
+  | "subjects"
+  | "memories"
+  | "files"
 const ALL_SECTIONS: QuickSearchSection[] = [
   "agents",
   "settings",
   "subjects",
   "memories",
+  "files",
 ]
 
 interface QuickSearchProps {
@@ -103,6 +113,7 @@ type QuickSearchThreadResult = Pick<Session, "title" | "type" | "updatedAt"> & {
 }
 
 type QuickSearchNavigationResult =
+  | { key: string; type: "file"; artifact: AgentArtifact }
   | {
       key: string
       type: "thread"
@@ -176,8 +187,20 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const [selectedResultIndex, setSelectedResultIndex] = createSignal(-1)
   const [memoryContentSearchEnabled, setMemoryContentSearchEnabled] =
     createSignal(false)
-  let panelRef: HTMLDivElement | undefined
+  const [panelRef, setPanelRef] = createSignal<HTMLDivElement>()
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
+  let headerExitTimer: ReturnType<typeof setTimeout> | undefined
+  const [presentedOpen, setPresentedOpen] = createSignal(props.isOpen)
+  const isHeaderClosing = () => isHeader() && !props.isOpen && presentedOpen()
+
+  // The attached header card owns the exit animation. Retain its real results
+  // until that edge retracts; the closed palette is immediately inert.
+  const displayed = <T,>(read: () => T) => {
+    const current = createMemo(read)
+    return createMemo<T>((previous) =>
+      isHeaderClosing() && previous !== undefined ? previous : current()
+    )
+  }
 
   const sections = createMemo(() => props.sections ?? ALL_SECTIONS)
   const hasSection = (s: QuickSearchSection) => sections().includes(s)
@@ -198,11 +221,49 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       !!inputValue().trim() &&
       !memoryContentSearchEnabled()
   )
+  const { viewArtifact } = useArtifactViewer()
+  const [fileQuery, setFileQuery] = createSignal(
+    props.initialQuery?.trim() ?? ""
+  )
+  createEffect(() => {
+    const value = inputValue().trim()
+    const timer = setTimeout(() => setFileQuery(value), 250)
+    onCleanup(() => clearTimeout(timer))
+  })
+  const filesEnabled = () =>
+    props.isOpen && hasSection("files") && fileQuery().length >= 2
+  const fileSearch = useRecentArtifactsInfinite({
+    enabled: filesEnabled,
+    query: fileQuery,
+    pageSize: () => 5,
+  })
+  const fileResults = displayed(() =>
+    !presentedOpen() ||
+    !hasSection("files") ||
+    fileQuery().length < 2 ||
+    fileQuery() !== inputValue().trim() ||
+    fileSearch.isPending
+      ? []
+      : (fileSearch.data?.pages.flatMap((page) => page.items).slice(0, 5) ?? [])
+  )
+  const filesLoading = displayed(
+    () =>
+      presentedOpen() &&
+      hasSection("files") &&
+      inputValue().trim().length >= 2 &&
+      (fileSearch.isPending || fileQuery() !== inputValue().trim())
+  )
+  const fileResultKey = (file: AgentArtifact) =>
+    `file-${encodeURIComponent(file.agentId)}-${encodeURIComponent(file.id)}`
+  const handleFileClick = (file: AgentArtifact) => {
+    props.onClose()
+    viewArtifact(file.id, file.agentId)
+  }
   const serverThreadSearch = useThreadSearch(() =>
     hasSection("agents") ? inputValue() : ""
   )
 
-  const threadResults = createMemo(() => {
+  const threadResults = displayed(() => {
     if (!hasSection("agents")) return []
     const term = inputValue().trim().toLowerCase()
     // The picker (showAgentsWhenEmpty) lists agents before any typing; the
@@ -276,7 +337,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   // Show every agent — the results container scrolls (max-h-[60vh]).
   const visibleThreadResults = createMemo(() => threadResults())
 
-  const settingsResults = createMemo(() => {
+  const settingsResults = displayed(() => {
     if (!hasSection("settings")) return []
     const term = inputValue().trim().toLowerCase()
     if (!term) return [] // settings only surface once you type
@@ -304,7 +365,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   // Settings-tab capabilities are dropped here because the "Settings" group
   // above already covers them; this group surfaces the additive capabilities
   // (image generation, web search, code tasks, the memory map…).
-  const featureResults = createMemo(() => {
+  const featureResults = displayed(() => {
+    // Explicit section pickers must not offer unrelated global actions.
+    if (props.sections !== undefined) return []
     const term = inputValue().trim()
     if (!term) return []
     // Filter BEFORE capping so dropped settings-tab matches don't eat result
@@ -314,14 +377,20 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       .slice(0, 5)
   })
 
-  const visibleSubjectResults = createMemo(() =>
-    hasSection("subjects")
+  const memoryResultsCurrent = () =>
+    memorySearchEnabled() &&
+    !unifiedSearch.isSearching &&
+    !!inputValue().trim() &&
+    unifiedSearch.searchTerm?.trim() === inputValue().trim()
+
+  const visibleSubjectResults = displayed(() =>
+    memoryResultsCurrent() && hasSection("subjects")
       ? unifiedSearch.subjects.filter((s) => s.id && s.subjectText).slice(0, 5)
       : []
   )
 
-  const visibleMemoryResults = createMemo(() =>
-    hasSection("memories")
+  const visibleMemoryResults = displayed(() =>
+    memoryResultsCurrent() && hasSection("memories")
       ? [...unifiedSearch.memories]
           .sort(
             (a, b) =>
@@ -352,6 +421,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       type: "subject" as const,
       subject,
     })),
+    ...fileResults().map((artifact) => ({
+      key: fileResultKey(artifact),
+      type: "file" as const,
+      artifact,
+    })),
     ...visibleMemoryResults().map((memory) => ({
       key: getMemoryResultKey(memory),
       type: "memory" as const,
@@ -359,27 +433,66 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     })),
   ])
 
-  // Focus input when opened
+  const finishHeaderExit = () => {
+    clearTimeout(headerExitTimer)
+    headerExitTimer = undefined
+    setPresentedOpen(false)
+    setInputValue("")
+    setMemoryContentSearchEnabled(false)
+    setSelectedResultIndex(-1)
+    unifiedSearch.clear()
+  }
+
+  // Focus follows the actual open state. Only header presentation survives a
+  // pointer close, and reopening cancels the pending removal without a remount.
   createEffect(
     on(
       () => props.isOpen,
       (open) => {
+        clearTimeout(headerExitTimer)
+        headerExitTimer = undefined
         if (open) {
+          setPresentedOpen(true)
           requestAnimationFrame(() => {
             if (props.isOpen) inputRef()?.focus({ preventScroll: true })
           })
+          return
+        }
+        clearTimeout(debounceTimer)
+        const panel = panelRef()
+        if (
+          isHeader() &&
+          panel?.isConnected &&
+          interfaceSpatialMotionAllowed()
+        ) {
+          const owner = panel.closest(".v2-shell-header") ?? panel
+          const duration =
+            parseFloat(
+              getComputedStyle(owner).getPropertyValue("--v2-motion-state")
+            ) || 190
+          headerExitTimer = setTimeout(finishHeaderExit, duration)
         } else {
-          setInputValue("")
-          setMemoryContentSearchEnabled(false)
-          setSelectedResultIndex(-1)
-          unifiedSearch.clear()
+          finishHeaderExit()
         }
       }
     )
   )
 
   createEffect(() => {
-    if (!props.isOpen || !panelRef || !isDialog()) return
+    if (!isHeaderClosing()) return
+    const observer = new MutationObserver(() => {
+      if (!interfaceSpatialMotionAllowed()) finishHeaderExit()
+    })
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-interface-motion", "data-interface-input"],
+    })
+    onCleanup(() => observer.disconnect())
+  })
+
+  createEffect(() => {
+    const panel = panelRef()
+    if (!props.isOpen || !panel || !isDialog()) return
 
     const activeElement = document.activeElement
     const returnFocusTo =
@@ -392,7 +505,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
     const releaseFocusTrap = activateModalFocusTrap({
       initialFocusTarget: inputRef(),
-      modalElement: panelRef,
+      modalElement: panel,
       onClose: dismiss,
       returnFocusTo,
     })
@@ -403,8 +516,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   })
 
   createEffect(() => {
-    if (!props.isOpen || !isHeader() || !panelRef) return
-    const panel = panelRef
+    // Header presence may mount after the open-state effect. Tracking the DOM
+    // ref enrolls first-open and replacement nodes in dismissal handling.
+    const panel = panelRef()
+    if (!props.isOpen || !isHeader() || !panel) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing) return
       event.preventDefault()
@@ -430,8 +545,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   // the layout viewport. Keep attached results above it, with their own scroll
   // area, while the header and the underlying page keep their geometry.
   createEffect(() => {
-    if (!props.isOpen || !isHeader() || !inputRef() || !panelRef) return
-    const panel = panelRef
+    const panel = panelRef()
+    if (!props.isOpen || !isHeader() || !inputRef() || !panel) return
     const viewport = window.visualViewport
     const updateAvailableHeight = () => {
       const bottom = viewport
@@ -476,7 +591,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     if (!selectedResult) return
 
     requestAnimationFrame(() => {
-      const selectedElement = panelRef?.querySelector<HTMLElement>(
+      const selectedElement = panelRef()?.querySelector<HTMLElement>(
         "[data-quick-search-result][data-selected='true']"
       )
 
@@ -486,6 +601,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   onCleanup(() => {
     clearTimeout(debounceTimer)
+    clearTimeout(headerExitTimer)
   })
 
   // A seeded term arrives already typed, so run it immediately instead of
@@ -625,6 +741,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       return
     }
 
+    if (selectedResult.type === "file") {
+      handleFileClick(selectedResult.artifact)
+      return
+    }
     if (selectedResult.type === "subject") {
       handleSubjectClick(selectedResult.subject)
       return
@@ -679,11 +799,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   )
 
   return (
-    <Show when={props.isOpen}>
+    <Show when={presentedOpen()}>
       <div
-        ref={(dialog) => {
-          panelRef = dialog
-        }}
+        ref={setPanelRef}
+        data-closing={isHeaderClosing() ? "true" : undefined}
+        inert={!props.isOpen}
+        aria-hidden={!props.isOpen ? "true" : undefined}
         data-modal-root={isDialog() ? "true" : undefined}
         data-modal-z-index={isDialog() ? "130" : undefined}
         class={cn(
@@ -745,10 +866,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                   "placeholder:text-muted-foreground",
                   "focus:outline-none"
                 )}
-                aria-label={
-                  props.placeholder ??
-                  t(msg("Search agents, settings, and features"))
-                }
+                aria-label={props.placeholder ?? t(msg("Search Ditto"))}
                 aria-activedescendant={
                   navigationResults()[selectedResultIndex()]?.key
                 }
@@ -792,7 +910,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 {props.placeholder ??
                   t(
                     msg(
-                      "Search agents, settings, and features. Use Search memories for saved content."
+                      "Find Dittos, chats, files, settings, and features. Choose Search memories to look inside saved conversations."
                     )
                   )}
               </div>
@@ -828,6 +946,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               when={
                 inputValue().trim() &&
                 !unifiedSearch.isSearching &&
+                !filesLoading() &&
+                !(filesEnabled() && fileSearch.isError) &&
                 !hasResults()
               }
             >
@@ -1157,6 +1277,77 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               </div>
             </Show>
 
+            <Show when={filesLoading()}>
+              <p class="px-4 py-3 text-xs text-muted-foreground" role="status">
+                <T>Searching files…</T>
+              </p>
+            </Show>
+            <Show
+              when={
+                filesEnabled() && fileSearch.isError && !fileResults().length
+              }
+            >
+              <div class="px-4 py-3 text-xs text-muted-foreground">
+                <T>Files could not be searched.</T>{" "}
+                <button
+                  type="button"
+                  class="underline min-h-11"
+                  onClick={() => void fileSearch.refetch()}
+                >
+                  <T>Retry files</T>
+                </button>
+              </div>
+            </Show>
+            <Show when={fileResults().length > 0}>
+              <section class="px-3 pt-3 pb-1" aria-label={t(msg("Files"))}>
+                <div class={cn(SECTION_HEADER_BASE, ACCENTS.green.header)}>
+                  <T>Files</T>
+                </div>
+                <div class="space-y-0.5">
+                  <For each={fileResults()}>
+                    {(file) => {
+                      const key = fileResultKey(file)
+                      const selected = () => isSelectedResult(key)
+                      return (
+                        <button
+                          type="button"
+                          id={key}
+                          aria-label={`${file.title || file.originalFilename || file.path || t(msg("Untitled file"))} ${file.path || file.fileType}`}
+                          data-quick-search-result="true"
+                          data-selected={selected() ? "true" : undefined}
+                          onClick={() => handleFileClick(file)}
+                          onMouseEnter={() => selectResultByKey(key)}
+                          class={cn(
+                            ROW_BASE,
+                            selected()
+                              ? ACCENTS.green.rowSelected
+                              : ACCENTS.green.rowHover
+                          )}
+                        >
+                          <span
+                            class={cn(CHIP_BASE, ACCENTS.green.chip)}
+                            aria-hidden="true"
+                          >
+                            <FileText />
+                          </span>
+                          <span class="min-w-0 flex-1">
+                            <span class="block truncate text-sm text-foreground">
+                              {file.title ||
+                                file.originalFilename ||
+                                file.path ||
+                                t(msg("Untitled file"))}
+                            </span>
+                            <span class="block truncate text-xs text-muted-foreground">
+                              {file.path || file.fileType}
+                            </span>
+                          </span>
+                        </button>
+                      )
+                    }}
+                  </For>
+                </div>
+              </section>
+            </Show>
             {/* Memories */}
             <Show when={visibleMemoryResults().length > 0}>
               <div class="px-3 pt-3 pb-3">
@@ -1170,9 +1361,9 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                     {(memory) => {
                       const resultKey = getMemoryResultKey(memory)
                       const selected = () => isSelectedResult(resultKey)
-                      const { prompt: promptText } = getMemoryText(memory)
-                      const prompt =
-                        promptText?.substring(0, 100) || t(msg("Memory"))
+                      const display = createMemo(() =>
+                        memorySearchDisplay(memory, inputValue())
+                      )
                       return (
                         <button
                           id={resultKey}
@@ -1203,9 +1394,17 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                                   : "text-foreground"
                               )}
                             >
-                              {prompt}
+                              {display().excerpt || t(msg("Memory"))}
                             </div>
-                            <div class="flex items-center gap-1.5 mt-0.5">
+                            <Show when={display().metadata}>
+                              <div
+                                class="v2-quick-search-result-detail text-xs text-muted-foreground truncate"
+                                title={display().metadata}
+                              >
+                                {display().metadata}
+                              </div>
+                            </Show>
+                            <div class="flex flex-wrap items-center gap-1.5 mt-0.5">
                               <Show when={memory.timestamp}>
                                 <span class="v2-quick-search-result-detail text-[10px] text-muted-foreground">
                                   {formatTimestamp(

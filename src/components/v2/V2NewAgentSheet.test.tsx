@@ -108,6 +108,34 @@ describe("V2NewAgentSheet", () => {
     expect(mocks.onClose).toHaveBeenCalledOnce()
   })
 
+  it("saves a purpose and instructions through the actual session/context fields", async () => {
+    render(() => <V2NewAgentSheet onClose={mocks.onClose} />)
+    typeInto(screen.getByTestId("v2-new-agent-name"), "Research")
+    typeInto(
+      screen.getByRole("textbox", { name: "Purpose" }),
+      "Compare primary sources"
+    )
+    typeInto(
+      screen.getByRole("textbox", { name: "Instructions" }),
+      "Cite evidence and show uncertainty"
+    )
+    fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
+    await waitFor(() => expect(mocks.createThread).toHaveBeenCalledOnce())
+    expect(mocks.createThread).toHaveBeenCalledWith({
+      title: "Research",
+      metadata: { description: "Compare primary sources" },
+      thoughtTrainItems: [
+        {
+          type: "note",
+          referenceId: "ditto-instructions",
+          label: "Instructions",
+          content: "Cite evidence and show uncertainty",
+        },
+      ],
+    })
+    expect(mocks.createAgent).not.toHaveBeenCalled()
+  })
+
   it("creates a bare agent and opens it", async () => {
     const onCreated = vi.fn()
     render(() => (
@@ -140,7 +168,7 @@ describe("V2NewAgentSheet", () => {
     fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
     expect(mocks.createAgent).not.toHaveBeenCalled()
     expect(mocks.toastError).toHaveBeenCalledWith(
-      "Wait for this Space to finish loading"
+      "Wait for this memory to finish loading"
     )
   })
 

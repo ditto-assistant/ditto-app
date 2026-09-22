@@ -632,7 +632,7 @@ export default function ImportTabContent() {
                 </label>
                 <textarea
                   id="passport-paste-json"
-                  class="min-h-32 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  class="min-h-32 w-full rounded-md border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground placeholder:opacity-100"
                   placeholder='{"vendor":"paste","memories":[{"prompt":"...","response":"..."}]}'
                   value={pasteJSON()}
                   onInput={(e) => setPasteJSON(e.currentTarget.value)}

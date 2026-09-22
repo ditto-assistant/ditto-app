@@ -55,7 +55,9 @@ describe("Settings → Apps rows", () => {
     )
     expect(styles).not.toContain(".v2-settings-row-open::after")
     expect(shell).toContain("<V2SettingsActionRow")
-    expect(shell).toContain('ariaLabel={t(msg("Open {{name}}")')
+    expect(shell).toMatch(
+      /ariaLabel=\{\s*props\.ariaLabel \?\? t\(msg\("Open \{\{name\}\}"\), \{ name: props\.name \}\)/
+    )
     // Only the inline action is lifted above the overlay. Lifting the whole
     // cluster would turn the status pill and chevron into dead spots.
     expect(shell).toContain("action={props.action}")
@@ -91,9 +93,21 @@ describe("Settings → Apps rows", () => {
   })
 
   it("keeps connected status pills visibly green", () => {
-    expect(shell).toContain(
-      "border-[var(--status-positive)]/30 bg-[var(--status-positive)]/10 text-[var(--status-positive)]"
+    expect(shell).toMatch(
+      /case "connected":\s*return "var\(--v2-positive, var\(--status-positive\)\)"/
     )
+    expect(shell).toContain("color: foreground()")
+    expect(shell).toContain(
+      '"border-color": `color-mix(in oklch, ${foreground()} 30%, transparent)`'
+    )
+    expect(shell).toContain('props.compact\n          ? "transparent"')
+    expect(shell).toContain(
+      "`color-mix(in oklch, ${foreground()} 8%, var(--v2-surface, var(--card)))`"
+    )
+    expect(shell).toContain(
+      '<CheckCircle2 class="h-3 w-3" aria-hidden="true" />'
+    )
+    expect(shell).toContain("<T>Connected</T>")
   })
 
   it("keeps chat history automatic instead of exposing manual sync", () => {

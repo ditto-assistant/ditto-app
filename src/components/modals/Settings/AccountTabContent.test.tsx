@@ -9,7 +9,7 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { User } from "@/api/getUser"
-import AccountTabContent from "./AccountTabContent"
+import AccountTabContent, { AccountProfileEditor } from "./AccountTabContent"
 
 const mocks = vi.hoisted(() => ({
   authUser: {
@@ -207,6 +207,37 @@ describe("AccountTabContent", () => {
       </QueryClientProvider>
     ))
   }
+
+  it("opens the profile form directly with visible labels and first-name focus", async () => {
+    const onClose = vi.fn()
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor onClose={onClose} />
+      </QueryClientProvider>
+    ))
+    const firstName = screen.getByRole("textbox", {
+      name: "First name",
+    }) as HTMLInputElement
+    const lastName = screen.getByRole("textbox", {
+      name: "Last name",
+    }) as HTMLInputElement
+    expect(firstName).toHaveValue("Test")
+    expect(lastName).toHaveValue("User")
+    expect(firstName.labels).toHaveLength(1)
+    expect(lastName.labels).toHaveLength(1)
+    expect(firstName.labels?.[0]).toBeVisible()
+    expect(lastName.labels?.[0]).toBeVisible()
+    await waitFor(() => expect(firstName).toHaveFocus())
+    expect(
+      screen.queryByRole("button", { name: "Edit profile" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText("AI data sharing")).not.toBeInTheDocument()
+    fireEvent.input(firstName, { target: { value: "Unsaved draft" } })
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(onClose).toHaveBeenCalledOnce()
+    expect(mocks.updateUserName).not.toHaveBeenCalled()
+    expect(mocks.updateProfileDetails).not.toHaveBeenCalled()
+  })
 
   it("keeps profile controls read-only until display-name edit mode is active", () => {
     renderAccount()
@@ -468,4 +499,48 @@ describe("AccountTabContent", () => {
       profileLinks: [{ title: "Website", url: "https://example.com" }],
     })
   })
+  it.each([false, true])(
+    "defers account switching and its success toast until leaving is allowed (%s)",
+    async (allowed) => {
+      const { registerSurfaceLeaveGuard } =
+        await import("@/lib/surfaceLeaveGuard")
+      const { toast } = await import("sonner-solid")
+      mocks.accountSessions = [
+        ...mocks.accountSessions,
+        {
+          id: "backup",
+          uid: "other",
+          email: "backup@example.com",
+          displayName: "Backup User",
+          photoURL: null,
+          lastActiveAt: 0,
+        },
+      ]
+      mocks.switchAccount.mockClear()
+      vi.mocked(toast.success).mockClear()
+      renderAccount()
+      let resolve!: (value: boolean) => void
+      const pending = new Promise<boolean>((done) => {
+        resolve = done
+      })
+      const unregister = registerSurfaceLeaveGuard({
+        shouldBlock: () => true,
+        beforeLeave: () => pending,
+      })
+      try {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Switch to Backup User" })
+        )
+        expect(mocks.switchAccount).not.toHaveBeenCalled()
+        expect(toast.success).not.toHaveBeenCalled()
+        resolve(allowed)
+        await pending
+        await Promise.resolve()
+        expect(mocks.switchAccount).toHaveBeenCalledTimes(allowed ? 1 : 0)
+        expect(toast.success).toHaveBeenCalledTimes(allowed ? 1 : 0)
+      } finally {
+        unregister()
+      }
+    }
+  )
 })

@@ -141,7 +141,7 @@ export default function DevTabContent() {
             <p class="text-sm font-medium">
               <T>Current endpoint</T>
             </p>
-            <p class="truncate font-mono text-xs text-muted-foreground">
+            <p class="break-words font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
               {getAPIBaseURL()}
             </p>
           </div>
@@ -157,7 +157,7 @@ export default function DevTabContent() {
           <p class="text-xs font-medium uppercase text-muted-foreground">
             <T>Build default</T>
           </p>
-          <p class="truncate font-mono text-xs text-muted-foreground">
+          <p class="break-words font-mono text-xs text-muted-foreground [overflow-wrap:anywhere]">
             {buildDefaultBaseURL()}
           </p>
         </div>
@@ -211,7 +211,7 @@ export default function DevTabContent() {
                           it takes the full foreground there. */}
                       <span
                         class={cn(
-                          "block truncate font-mono text-xs",
+                          "block break-words font-mono text-xs [overflow-wrap:anywhere]",
                           isSelected()
                             ? "text-foreground"
                             : "text-muted-foreground"
@@ -231,6 +231,7 @@ export default function DevTabContent() {
           <div class="flex flex-col gap-3 sm:flex-row sm:items-center">
             <Input
               value={shareURL()}
+              aria-label={t(msg("Backend link"))}
               readOnly
               class="font-mono text-xs"
               onFocus={(event) => event.currentTarget.select()}

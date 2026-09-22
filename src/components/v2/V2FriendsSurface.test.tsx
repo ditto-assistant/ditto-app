@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -10,10 +11,15 @@ const tokens = readFileSync(resolve("src/components/v2/v2-tokens.css"), "utf8")
 const mocks = vi.hoisted(() => ({
   selectedFriendshipId: null as number | null,
   isDesktop: false,
-  friendsView: "contacts" as "contacts" | "explore",
+  friendshipSelection: null as null | (() => number | null),
+  requestsPending: false,
+  requestsError: false,
+  retryRequests: vi.fn(),
+  friendSearchOpen: false,
   friendsSearchQuery: "",
   openFriend: vi.fn(),
-  openFriends: vi.fn(),
+  openFriendSearch: vi.fn(),
+  closeFriendSearch: vi.fn(),
   openTemporaryChats: vi.fn(),
   clearFriendSelection: vi.fn(),
   openSettings: vi.fn(),
@@ -22,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   acceptMutate: vi.fn(),
   removeMutate: vi.fn(),
   removeMutateAsync: vi.fn(),
+  myProfileAvatarURL: "https://cdn.example.com/profiles/alan.png",
+  myAuthPhotoURL: "https://cdn.example.com/auth/alan.png",
   friendAvatarURLs: {
     maya: "https://cdn.example.com/friends/maya.png",
     noa: "https://cdn.example.com/friends/noa.png",
@@ -67,14 +75,14 @@ vi.mock("@/hooks/useAuth", () => ({
     user: () => ({
       displayName: "Alan Gothard",
       email: "alan@example.com",
-      photoURL: "https://cdn.example.com/auth/alan.png",
+      photoURL: mocks.myAuthPhotoURL,
     }),
   }),
 }))
 
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
-    data: { avatarURL: "https://cdn.example.com/profiles/alan.png" },
+    data: { avatarURL: mocks.myProfileAvatarURL },
     isLoading: false,
     isPending: false,
   }),
@@ -82,11 +90,15 @@ vi.mock("@/hooks/useUser", () => ({
 
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
-    friendsView: () => mocks.friendsView,
+    friendSearchOpen: () => mocks.friendSearchOpen,
     friendsSearchQuery: () => mocks.friendsSearchQuery,
-    selectedFriendshipId: () => mocks.selectedFriendshipId,
+    selectedFriendshipId: () =>
+      mocks.friendshipSelection
+        ? mocks.friendshipSelection()
+        : mocks.selectedFriendshipId,
     openFriend: mocks.openFriend,
-    openFriends: mocks.openFriends,
+    openFriendSearch: mocks.openFriendSearch,
+    closeFriendSearch: mocks.closeFriendSearch,
     openTemporaryChats: mocks.openTemporaryChats,
     clearFriendSelection: mocks.clearFriendSelection,
     openSettings: mocks.openSettings,
@@ -103,9 +115,10 @@ vi.mock("@/hooks/useFriends", () => ({
   }),
   useFriendRequests: () => ({
     data: mocks.friendRequests,
-    isError: false,
-    isLoading: false,
-    isPending: false,
+    isError: mocks.requestsError,
+    isLoading: mocks.requestsPending,
+    isPending: mocks.requestsPending,
+    refetch: mocks.retryRequests,
   }),
   useAcceptFriendRequest: () => ({ mutate: mocks.acceptMutate }),
   useRemoveFriend: () => ({
@@ -135,14 +148,46 @@ describe("V2FriendsSurface", () => {
   afterEach(() => {
     mocks.selectedFriendshipId = null
     mocks.isDesktop = false
-    mocks.friendsView = "contacts"
+    mocks.friendshipSelection = null
+    mocks.requestsPending = false
+    mocks.requestsError = false
+    mocks.friendSearchOpen = false
     mocks.friendsSearchQuery = ""
     mocks.friendRequests = []
     mocks.userSearchResults = []
+    mocks.myProfileAvatarURL = "https://cdn.example.com/profiles/alan.png"
+    mocks.myAuthPhotoURL = "https://cdn.example.com/auth/alan.png"
+    mocks.friendAvatarURLs.maya = "https://cdn.example.com/friends/maya.png"
     vi.clearAllMocks()
   })
 
-  it("keeps discovery inside the Friends surface", async () => {
+  it("uses initials for people whose saved image is a bundled Ditto face or logo", () => {
+    mocks.myProfileAvatarURL = "/assets/brand-kit/svg/ditto-face.svg"
+    mocks.myAuthPhotoURL = "/assets/brand-kit/svg/ditto-app-icon-dark.svg"
+    mocks.friendAvatarURLs.maya =
+      "https://heydittobot.com/assets/brand-kit/svg/ditto-face.svg?cached=1"
+    const { container } = render(() => <V2FriendsSurface />)
+
+    const mine = container.querySelector(".v2-my-card-row .v2-person-avatar")
+    const friend = container.querySelector(
+      ".v2-all-friends .v2-person-row .v2-person-avatar"
+    )
+    expect(mine?.querySelector("img")).toBeNull()
+    expect(mine).toHaveTextContent("AG")
+    expect(friend?.querySelector("img")).toBeNull()
+    expect(friend).toHaveTextContent("MR")
+  })
+
+  it("uses a real auth photo when a stale profile image points to Ditto's face", () => {
+    mocks.myProfileAvatarURL = "/assets/brand-kit/svg/ditto-face.svg"
+    const { container } = render(() => <V2FriendsSurface />)
+
+    expect(
+      container.querySelector(".v2-my-card-row .v2-person-avatar img")
+    ).toHaveAttribute("src", "https://cdn.example.com/auth/alan.png")
+  })
+
+  it("shows one Friends page without the For You tab", async () => {
     const { container } = render(() => <V2FriendsSurface />)
 
     expect(screen.getByRole("heading", { name: "My Card" })).toBeInTheDocument()
@@ -163,25 +208,18 @@ describe("V2FriendsSurface", () => {
     await fireEvent.error(friendAvatarImage!)
     expect(friendAvatar?.querySelector("img")).toBeNull()
     expect(friendAvatar).toHaveTextContent("MR")
+    expect(screen.queryByRole("tablist")).toBeNull()
+    expect(screen.queryByRole("tab", { name: "For You" })).toBeNull()
+    expect(screen.queryByRole("tabpanel")).toBeNull()
     expect(
-      screen.getByRole("tablist", { name: "Friends views" })
-    ).toBeInTheDocument()
-    expect(
-      container
-        .querySelector(".v2-friends-header")
-        ?.querySelector('[role="tablist"]')
-    ).not.toBeNull()
-    expect(container.querySelector(".v2-friends-header-title")).toBeNull()
+      screen.queryByRole("searchbox", { name: "Search Ditto profiles" })
+    ).toBeNull()
+    expect(screen.getByRole("heading", { name: "Friends" })).toBeVisible()
     expect(
       screen
         .getByRole("button", { name: "Add friend" })
         .querySelector('[data-v2-icon="plus"]')
     ).not.toBeNull()
-    expect(screen.getByRole("tab", { name: "Friends" })).toHaveAttribute(
-      "aria-selected",
-      "true"
-    )
-    expect(screen.getByRole("tab", { name: "For You" })).toBeInTheDocument()
     const sortButton = screen.getByRole("button", { name: "Sort descending" })
     expect(
       sortButton.querySelector('[data-v2-icon="friends-sort-ascending"]')
@@ -195,8 +233,8 @@ describe("V2FriendsSurface", () => {
       sortButton.querySelector('[data-v2-icon="friends-sort-descending"]')
     ).toHaveAttribute("data-v2-provided-icon", "friends-sort-z-to-a")
 
-    await fireEvent.click(screen.getByRole("tab", { name: "For You" }))
-    expect(mocks.openFriends).toHaveBeenCalledWith("explore")
+    await fireEvent.click(screen.getByRole("button", { name: "Add friend" }))
+    expect(mocks.openFriendSearch).toHaveBeenCalled()
 
     await fireEvent.click(
       screen.getByRole("button", { name: "Open Alan Gothard profile" })
@@ -212,7 +250,7 @@ describe("V2FriendsSurface", () => {
 
     expect(screen.getByText("People you know")).toBeInTheDocument()
     await fireEvent.click(screen.getByRole("button", { name: "Find friends" }))
-    expect(mocks.openFriends).toHaveBeenCalledWith("explore")
+    expect(mocks.openFriendSearch).toHaveBeenCalled()
   })
 
   it("opens a real friend detail surface instead of dead action buttons", () => {
@@ -236,24 +274,79 @@ describe("V2FriendsSurface", () => {
     expect(screen.queryByRole("button", { name: /Video/ })).toBeNull()
   })
 
-  it("keeps the directory in the desktop sidebar until a friend is selected", () => {
+  it("keeps the desktop directory and Add friend available through profile selection", async () => {
     mocks.isDesktop = true
+    const [selected, setSelected] = createSignal<number | null>(null)
+    mocks.friendshipSelection = selected
+    mocks.openFriend.mockImplementation(setSelected)
+    mocks.clearFriendSelection.mockImplementation(() => setSelected(null))
+    const { container } = render(() => <V2FriendsSurface />)
+    const directory = container.querySelector(".v2-friends-surface")
+    const scrollOwner = directory?.querySelector(".v2-depth-scroll")
+    const addFriend = screen.getByRole("button", { name: "Add friend" })
+    const friend = screen.getByRole("button", { name: /Maya Rivera/ })
 
-    render(() => <V2FriendsSurface />)
-
-    expect(
-      screen.getByRole("heading", { name: "Friend details" })
-    ).toBeInTheDocument()
     expect(
       screen.getByRole("heading", { name: "Choose a friend" })
-    ).toBeInTheDocument()
+    ).toBeVisible()
     expect(
-      screen.getByText("Select someone in the sidebar to view their profile.")
-    ).toBeInTheDocument()
+      screen.getByText("Select a friend to view their profile.")
+    ).toBeVisible()
+    await fireEvent.click(addFriend)
+    expect(mocks.openFriendSearch).toHaveBeenCalledOnce()
+    await fireEvent.click(friend)
+    expect(screen.getByRole("heading", { name: "Maya Rivera" })).toBeVisible()
+    expect(container.querySelector(".v2-friends-surface")).toBe(directory)
+    expect(directory?.querySelector(".v2-depth-scroll")).toBe(scrollOwner)
+    expect(screen.getByRole("button", { name: "Add friend" })).toBe(addFriend)
+    expect(friend).toBeVisible()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to Friends" })
+    )
     expect(
-      screen.queryByRole("searchbox", { name: "Search friends" })
-    ).not.toBeInTheDocument()
-    expect(screen.queryByRole("heading", { name: "My Card" })).toBeNull()
+      screen.getByRole("heading", { name: "Choose a friend" })
+    ).toBeVisible()
+    expect(container.querySelector(".v2-friends-surface")).toBe(directory)
+  })
+
+  it("keeps mobile profile navigation as one surface at a time", async () => {
+    const [selected, setSelected] = createSignal<number | null>(null)
+    mocks.friendshipSelection = selected
+    mocks.openFriend.mockImplementation(setSelected)
+    mocks.clearFriendSelection.mockImplementation(() => setSelected(null))
+    render(() => <V2FriendsSurface />)
+    await fireEvent.click(screen.getByRole("button", { name: /Maya Rivera/ }))
+    expect(screen.getByRole("heading", { name: "Maya Rivera" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Add friend" })).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Back to Friends" })
+    )
+    expect(screen.getByRole("button", { name: "Add friend" })).toBeVisible()
+    expect(screen.queryByRole("heading", { name: "Maya Rivera" })).toBeNull()
+  })
+
+  it("keeps accepted friends available when friend requests fail", async () => {
+    mocks.requestsError = true
+    render(() => <V2FriendsSurface />)
+    expect(screen.getByRole("button", { name: /Maya Rivera/ })).toBeVisible()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Friend requests could not be loaded."
+    )
+    expect(screen.queryByText("Friends could not be loaded.")).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Retry friend requests" })
+    )
+    expect(mocks.retryRequests).toHaveBeenCalledOnce()
+  })
+
+  it("keeps accepted friends available while friend requests are loading", () => {
+    mocks.requestsPending = true
+    render(() => <V2FriendsSurface />)
+    expect(screen.getByRole("button", { name: /Maya Rivera/ })).toBeVisible()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Loading friend requests…"
+    )
   })
 
   it("renders the mobile Friends hierarchy and wires real request actions", async () => {
@@ -297,7 +390,7 @@ describe("V2FriendsSurface", () => {
       screen.queryByRole("searchbox", { name: "Search friends" })
     ).not.toBeInTheDocument()
     expect(container.querySelectorAll(".v2-person-source-badge")).toHaveLength(
-      1
+      0
     )
 
     expect(screen.queryByRole("button", { name: "Accept" })).toBeNull()
@@ -305,7 +398,7 @@ describe("V2FriendsSurface", () => {
     await fireEvent.click(requestsToggle)
     expect(requestsToggle).toHaveAttribute("aria-expanded", "true")
     expect(container.querySelectorAll(".v2-person-source-badge")).toHaveLength(
-      2
+      0
     )
 
     await fireEvent.click(requestsToggle)
@@ -329,11 +422,11 @@ describe("V2FriendsSurface", () => {
     })
 
     await fireEvent.click(screen.getByRole("button", { name: "Add friend" }))
-    expect(mocks.openFriends).toHaveBeenCalledWith("explore")
+    expect(mocks.openFriendSearch).toHaveBeenCalled()
   })
 
-  it("identifies each profile in For You Connect actions", async () => {
-    mocks.friendsView = "explore"
+  it("identifies each profile in the Add friend dialog", async () => {
+    mocks.friendSearchOpen = true
     mocks.friendsSearchQuery = "sam"
     mocks.userSearchResults = [
       {
@@ -360,6 +453,9 @@ describe("V2FriendsSurface", () => {
         name: "Samantha Rivera (@samrivera) profile",
       })
     ).toBeInTheDocument()
+
+    expect(screen.getByRole("dialog", { name: "Add friend" })).toBeVisible()
+    expect(screen.queryByRole("tab", { name: "For You" })).toBeNull()
 
     const samConnect = screen.getByRole("button", {
       name: "Connect with Sam Patel (@sampatel)",
@@ -389,8 +485,18 @@ describe("V2FriendsSurface", () => {
     expect(samConnect).toHaveTextContent("Connect")
   })
 
+  it("closes Add friend without switching to another Friends page", async () => {
+    mocks.friendSearchOpen = true
+    render(() => <V2FriendsSurface />)
+
+    expect(screen.getByRole("dialog", { name: "Add friend" })).toBeVisible()
+    await fireEvent.click(screen.getByRole("button", { name: /^Dismiss$/ }))
+    expect(mocks.closeFriendSearch).toHaveBeenCalled()
+    expect(mocks.openFriendSearch).not.toHaveBeenCalled()
+  })
+
   it("restores Sent for an existing outgoing friend request", () => {
-    mocks.friendsView = "explore"
+    mocks.friendSearchOpen = true
     mocks.friendsSearchQuery = "sam"
     mocks.userSearchResults = [
       {

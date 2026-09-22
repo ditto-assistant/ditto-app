@@ -989,9 +989,9 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
   await content.waitFor({ state: "visible", timeout: 30_000 })
   const search = content.getByRole("searchbox")
   await search.fill("Gmail")
-  const gmail = content.locator("article").filter({ hasText: "Gmail" })
+  const gmail = content.getByRole("button", { name: "Open Gmail", exact: true })
   await gmail.waitFor()
-  await gmail.getByRole("button", { name: "Manage" }).click()
+  await gmail.click()
   const dialog = page.getByRole("dialog", { name: "Manage Gmail accounts" })
   await dialog.waitFor()
   await dialog.getByRole("button", { name: "Edit label" }).click()
@@ -1005,9 +1005,11 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
     await document.fonts.ready
     const apps = document.querySelector(".settings-apps-content")!
     const search = apps.querySelector<HTMLInputElement>('input[type="search"]')!
-    const gmail = [...apps.querySelectorAll("article")].find((article) =>
-      article.textContent?.includes("Gmail")
-    )!
+    const gmail = apps
+      .querySelector<HTMLButtonElement>(
+        '.v2-settings-row-open[aria-label="Open Gmail"]'
+      )!
+      .closest(".v2-connection-row")!
     const dialog = [
       ...document.querySelectorAll<HTMLElement>('[role="dialog"]'),
     ].find((candidate) =>
@@ -1190,8 +1192,12 @@ async function runSettingsAccountQueryStability(page: Page) {
     name: "Public profile",
     exact: true,
   })
-  await accountCard.getByRole("button", { name: "Edit profile" }).click()
   const firstName = accountCard.getByRole("textbox", { name: "First name" })
+  if (
+    !(await firstName.evaluate((element) => element === document.activeElement))
+  ) {
+    throw new Error("Edit profile did not focus the profile form directly")
+  }
   await firstName.fill("Unsaved account draft")
   await firstName.focus()
 
@@ -1394,6 +1400,27 @@ async function runSettingsAccountQueryStability(page: Page) {
     ).__dittoAccountProbe
     probe?.dispose()
   })
+  await accountCard.getByRole("button", { name: "Cancel", exact: true }).click()
+  await page.waitForFunction(() =>
+    document.activeElement?.matches(".v2-account-edit-profile")
+  )
+  // A microtask focus can be lost when Suspense swaps the overview back in.
+  // Verify it remains focused after that handoff has painted.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+  )
+  if (
+    !(await account
+      .getByRole("button", { name: "Edit profile", exact: true })
+      .evaluate((element) => element === document.activeElement))
+  ) {
+    throw new Error(
+      "Cancel lost Edit profile focus after the overview returned"
+    )
+  }
   return { before, minScrollTop, idle, subcases, refetched }
 }
 
@@ -3657,19 +3684,32 @@ const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
 ]
 
 async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
+  const destination =
+    tab.id === "models"
+      ? "Agents & AI"
+      : tab.id === "apps"
+        ? "Connections"
+        : "Settings"
+  const sectionLabel =
+    tab.id === "models"
+      ? "Agents & AI section"
+      : tab.id === "apps"
+        ? "Connections section"
+        : "Settings section"
   await openMobileAppMenu(page)
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
   await menu
-    .locator(".v2-mobile-app-menu__footer")
-    .getByRole("button", { name: "Settings", exact: true })
+    .getByRole(destination === "Settings" ? "button" : "link", {
+      name: destination,
+      exact: true,
+    })
     .click()
   await menu.waitFor({
     state: "detached",
     timeout: 30_000,
   })
-  // App-level Settings opens the real surface; sections belong to that
-  // surface, never to a second Settings directory inside the app menu.
-  await selectMobileSettingsSection(page, tab.label)
+  // Each destination owns its section picker; the app menu remains global.
+  await selectMobileSettingsSection(page, tab.label, sectionLabel)
   try {
     await page
       .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)
@@ -5463,6 +5503,116 @@ async function runSettingsModelsResetPreservesScroll(page: Page) {
   }
 }
 
+/** Mobile filters must share the available height with the model list. */
+async function runMobileModelsFiltersPreserveListHeight(page: Page) {
+  const originalViewport = page.viewportSize()
+  const checks: Record<string, unknown>[] = []
+  try {
+    await page.evaluate(() =>
+      window.__dittoSimulator!.openSettingsTab("models")
+    )
+    const list = page.locator("[data-model-list-scroll='true']")
+    const search = page.getByPlaceholder("Search models", { exact: true })
+    const filters = page.getByRole("button", { name: /^Filters(?:\s|$)/ })
+    const panel = page.locator("#model-filter-panel")
+    await list.waitFor({ state: "visible", timeout: 30_000 })
+    await list.locator("button[aria-label^='Select ']").first().waitFor({
+      state: "visible",
+      timeout: 30_000,
+    })
+    await search.fill("gpt")
+
+    const snapshot = () =>
+      list.evaluate((element) => {
+        const rect = element.getBoundingClientRect()
+        const input = document.querySelector<HTMLInputElement>(
+          '[data-model-preferences="true"] input[type="search"]'
+        )
+        return {
+          top: rect.top,
+          bottom: rect.bottom,
+          height: rect.height,
+          visibleHeight:
+            Math.min(innerHeight, rect.bottom) - Math.max(0, rect.top),
+          viewportHeight: innerHeight,
+          viewportWidth: innerWidth,
+          horizontalOverflow:
+            document.documentElement.scrollWidth > innerWidth + 1,
+          sameList:
+            element.getAttribute("data-mobile-models-height-probe") === "true",
+          sameSearch:
+            input?.getAttribute("data-mobile-models-height-probe") === "true",
+          search: input?.value,
+        }
+      })
+    const settleLayout = () =>
+      page.evaluate(async () => {
+        await document.fonts.ready
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+      })
+
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 320, height: 740 },
+    ]) {
+      await page.setViewportSize(viewport)
+      if ((await filters.getAttribute("aria-expanded")) === "true")
+        await filters.click()
+      await panel.waitFor({ state: "hidden" })
+      await settleLayout()
+      for (const locator of [list, search])
+        await locator.evaluate((element) =>
+          element.setAttribute("data-mobile-models-height-probe", "true")
+        )
+      const before = await snapshot()
+
+      await filters.click()
+      await panel.waitFor({ state: "visible" })
+      await settleLayout()
+      const opened = await snapshot()
+      const filterHeight = await panel.evaluate(
+        (element) => element.getBoundingClientRect().height
+      )
+      if (
+        opened.visibleHeight < 127.5 ||
+        opened.top < -0.5 ||
+        opened.bottom > viewport.height + 0.5 ||
+        opened.horizontalOverflow ||
+        !opened.sameList ||
+        !opened.sameSearch ||
+        opened.search !== "gpt" ||
+        filterHeight < 44
+      )
+        throw new Error(
+          `Opening mobile Models filters clipped or replaced the list/search: ${JSON.stringify({ viewport, before, opened, filterHeight })}`
+        )
+
+      await filters.click()
+      await panel.waitFor({ state: "hidden" })
+      await settleLayout()
+      const closed = await snapshot()
+      if (
+        Math.abs(closed.height - before.height) > 2 ||
+        closed.height <= opened.height ||
+        closed.bottom > viewport.height + 0.5 ||
+        closed.horizontalOverflow ||
+        !closed.sameList ||
+        !closed.sameSearch ||
+        closed.search !== "gpt"
+      )
+        throw new Error(
+          `Closing mobile Models filters did not restore the list: ${JSON.stringify({ viewport, before, opened, closed })}`
+        )
+      checks.push({ viewport, before, opened, closed, filterHeight })
+    }
+    return { checks }
+  } finally {
+    if (originalViewport) await page.setViewportSize(originalViewport)
+  }
+}
+
 async function runSettingsVoiceResetPreservesSelection(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("voice"))
   const panel = page.locator(".settings-surface-scroll")
@@ -5947,6 +6097,9 @@ async function runSettingsAgentsResetPreservesEditors(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("agents"))
   const panel = page.locator(".settings-surface-scroll")
   await panel.waitFor({ state: "visible", timeout: 30_000 })
+  // Integrations now lives inside the directory's native disclosure; a
+  // <summary> is not exposed as a button in every browser accessibility tree.
+  await panel.locator(".v2-agent-integrations-disclosure > summary").click()
   const connectionRow = panel
     .getByTestId("agent-connection-row")
     .filter({ hasText: "Claude Desktop" })
@@ -6198,7 +6351,9 @@ async function runSettingsArchivedResetPreservesRows(page: Page) {
   await page.evaluate(() =>
     window.__dittoSimulator!.openSettingsTab("archived")
   )
-  const panel = page.locator(".settings-surface-scroll")
+  const panel = page.locator(
+    '[data-main-surface="archived"] .v2-settings-detail'
+  )
   await panel.waitFor({ state: "visible", timeout: 30_000 })
   await page.evaluate(() =>
     window.__dittoSimulator!.selectDittosGraph("omniaura")
@@ -7850,6 +8005,12 @@ async function main() {
     {
       id: "settings-models-reset-preserves-nested-scroll",
       run: () => runSettingsModelsResetPreservesScroll(page),
+    },
+    {
+      id: "v2-mobile-models-filters-preserve-list-height",
+      page: mobilePage,
+      shell: "v2" as const,
+      run: () => runMobileModelsFiltersPreserveListHeight(mobilePage),
     },
     {
       id: "settings-voice-reset-refetch-preserves-selection-focus-scroll",

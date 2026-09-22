@@ -69,6 +69,13 @@ vi.mock("@/hooks/useKeyStorage", () => ({
           docsUrl: "https://platform.openai.com/api-keys",
           params: [],
         },
+        {
+          id: "google",
+          displayName: "Gemini",
+          category: "llm",
+          docsUrl: "https://aistudio.google.com/apikey",
+          params: [],
+        },
       ],
     },
     isLoading: false,
@@ -135,9 +142,28 @@ describe("APIKeysTabContent", () => {
     expect(group).toHaveClass("v2-settings-group")
     expect(group).not.toHaveClass("rounded-lg", "shadow-sm")
     expect(group.querySelector(".v2-settings-group-body")).toHaveClass(
-      "min-h-[560px]"
+      "min-h-0"
     )
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
     expect(screen.getByPlaceholderText("Paste API key")).toBeInTheDocument()
+  })
+
+  it("retains the selected provider and unsaved key when its category is clicked again", async () => {
+    render(() => <APIKeysTabContent embedded />)
+    const providers = await screen.findByRole("region", {
+      name: "Available providers",
+    })
+    await fireEvent.click(
+      within(providers).getByRole("button", { name: /Gemini/ })
+    )
+    const input = screen.getByPlaceholderText("Paste API key")
+    await fireEvent.input(input, { target: { value: "unsaved-dummy-key" } })
+    await fireEvent.click(screen.getByRole("button", { name: "Models" }))
+
+    expect(screen.getByRole("heading", { name: "Gemini" })).toBeInTheDocument()
+    expect(input).toHaveValue("unsaved-dummy-key")
+    expect(mocks.upsertMutateAsync).not.toHaveBeenCalled()
+    expect(mocks.updateMutateAsync).not.toHaveBeenCalled()
+    expect(mocks.deleteMutateAsync).not.toHaveBeenCalled()
   })
 })

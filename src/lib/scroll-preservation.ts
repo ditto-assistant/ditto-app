@@ -103,14 +103,13 @@ function clearTransitionTimeout() {
   }
 }
 
+const activeSyncPreservations = new WeakMap<HTMLElement, () => void>()
+
 /**
- * Like withScrollPreservation but captures the snapshot synchronously (before
- * the action fires) and continuously guards the scroll position on every frame
- * until the CSS transition settles. This prevents the chat from jumping to
- * top during the 300ms sidebar width transition.
- *
- * Uses a simple scrollTop guard instead of ratio-based restore — ratio mode
- * can set scrollTop to 0 when scrollHeight fluctuates during reflow.
+ * Capture before a width-changing mutation and hold the visible message at its
+ * original viewport offset while wrapping settles. Native scroll anchoring can
+ * choose a descendant within that row and drift even when scrollTop never resets.
+ * User scroll intent always releases the temporary layout guard.
  */
 export function withScrollPreservationSync(
   action: () => void,
@@ -128,36 +127,96 @@ export function withScrollPreservationSync(
     return
   }
 
-  // Capture raw scrollTop before anything changes — this is the simplest
-  // reliable value that doesn't depend on scrollHeight staying stable.
+  activeSyncPreservations.get(container)?.()
+  const snapshot = captureChatScrollState(container)
   const savedScrollTop = container.scrollTop
   const wasAtBottom =
     container.scrollHeight - container.scrollTop - container.clientHeight < 40
 
   action()
 
-  // Guard: on every frame, if scrollTop was yanked to 0 (or near 0) but it
-  // shouldn't have been, restore it. This covers both CSS-transition reflows
-  // and Solid <Show> mount/unmount layout thrashing.
   const start = performance.now()
   let rafId = 0
+  let timeoutId: ReturnType<typeof setTimeout> | undefined
+  let stopped = false
+  const cleanup = () => {
+    if (stopped) return
+    stopped = true
+    cancelAnimationFrame(rafId)
+    clearTimeout(timeoutId)
+    container.removeEventListener("wheel", cleanup)
+    container.removeEventListener("touchstart", cleanup)
+    container.removeEventListener("pointerdown", cleanup)
+    document.removeEventListener("keydown", onKeyDown)
+    document.removeEventListener("ditto:resume-follow", cleanup)
+    if (activeSyncPreservations.get(container) === cleanup) {
+      activeSyncPreservations.delete(container)
+    }
+  }
+  const onKeyDown = (event: KeyboardEvent) => {
+    // Tab can scroll to reveal the newly focused control, even when it starts
+    // in the composer. Never restore over the browser's focus navigation.
+    if (event.key === "Tab") {
+      cleanup()
+      return
+    }
+    const target = event.target as HTMLElement | null
+    if (
+      target?.isContentEditable ||
+      target?.tagName === "INPUT" ||
+      target?.tagName === "TEXTAREA"
+    )
+      return
+    if (
+      [
+        "ArrowUp",
+        "ArrowDown",
+        "PageUp",
+        "PageDown",
+        "Home",
+        "End",
+        " ",
+      ].includes(event.key)
+    )
+      cleanup()
+  }
 
   const guard = () => {
+    if (stopped) return
+    if (!container.isConnected) {
+      cleanup()
+      return
+    }
     if (wasAtBottom) {
-      // Pin to bottom
       container.scrollTop = container.scrollHeight - container.clientHeight
+    } else if (snapshot?.anchor) {
+      if (
+        !restoreChatScrollState(snapshot, {
+          container,
+          mode: "anchor-only",
+        })
+      ) {
+        // Navigation removed the captured row. Do not move the next chat.
+        cleanup()
+        return
+      }
     } else if (container.scrollTop < 2 && savedScrollTop > 2) {
-      // Something reset us to top — fight it
       container.scrollTop = savedScrollTop
     }
 
     if (performance.now() - start < durationMs) {
       rafId = requestAnimationFrame(guard)
+    } else {
+      cleanup()
     }
   }
 
+  activeSyncPreservations.set(container, cleanup)
+  container.addEventListener("wheel", cleanup, { passive: true })
+  container.addEventListener("touchstart", cleanup, { passive: true })
+  container.addEventListener("pointerdown", cleanup, { passive: true })
+  document.addEventListener("keydown", onKeyDown)
+  document.addEventListener("ditto:resume-follow", cleanup)
   rafId = requestAnimationFrame(guard)
-
-  // Safety cleanup
-  setTimeout(() => cancelAnimationFrame(rafId), durationMs + 50)
+  timeoutId = setTimeout(cleanup, durationMs + 50)
 }

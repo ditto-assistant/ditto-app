@@ -118,9 +118,14 @@ afterEach(() => {
 })
 
 describe("useAllServices query resets", () => {
-  it.each(["openrouter", "openai"] as const)(
-    "retains stable %s model rows through real resets and fresh metadata",
-    async (catalog) => {
+  it.each([
+    ["merged", "openrouter"],
+    ["merged", "openai"],
+    ["catalog-only", "openrouter"],
+    ["catalog-only", "openai"],
+  ] as const)(
+    "retains stable %s %s rows through real resets and fresh metadata",
+    async (mode, catalog) => {
       const name = catalog === "openrouter" ? "OpenRouter Alpha" : "GPT Direct"
       const id = catalog === "openrouter" ? "openrouter/alpha" : "gpt-direct"
       client = new QueryClient({
@@ -128,7 +133,10 @@ describe("useAllServices query resets", () => {
       })
       let services!: ReturnType<typeof useAllServices>
       const Harness = () => {
-        services = useAllServices()
+        services = useAllServices({
+          openRouterOnly: mode === "catalog-only",
+          fallbackPromptCatalog: mode === "catalog-only",
+        })
         services.setPromptFilters({
           ...services.promptFilters(),
           search: "alpha",

@@ -1,12 +1,20 @@
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { type JSX } from "solid-js"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@solidjs/testing-library"
+import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LLMModel } from "@/api/services"
 
 const mocks = vi.hoisted(() => ({
   promptModels: [] as LLMModel[],
   updatePreferences: vi.fn(),
+  hasNextPromptModels: false,
+  fetchNextPromptModels: vi.fn(),
   maybeWarnBeforeModelSelect: vi.fn((_model: LLMModel, select: () => void) =>
     select()
   ),
@@ -36,6 +44,7 @@ vi.mock("lucide-solid", () => {
     RefreshCw: Icon,
     Search: Icon,
     Star: Icon,
+    X: Icon,
   }
 })
 
@@ -58,7 +67,9 @@ vi.mock("@/components/ui/button", () => ({
 }))
 
 vi.mock("@/components/ui/dialog", () => ({
-  Dialog: (props: { children: JSX.Element }) => <div>{props.children}</div>,
+  Dialog: (props: { children: JSX.Element }) => (
+    <div data-testid="model-picker-dialog">{props.children}</div>
+  ),
   DialogContent: (props: {
     children: JSX.Element
     class?: string
@@ -90,15 +101,21 @@ vi.mock("@/components/ui/tooltip", () => ({
   TooltipTrigger: (props: { children: JSX.Element }) => <>{props.children}</>,
 }))
 
+vi.mock("@/components/model-preferences/ModelBillingSource", () => ({
+  ModelBillingSource: (props: { provider: string }) => (
+    <div data-testid="billing-source" data-provider={props.provider} />
+  ),
+}))
+
 vi.mock("@/hooks/useAllServices", () => ({
   useAllServices: () => ({
     promptModels: () => mocks.promptModels,
     isLoadingPromptModels: () => false,
     isErrorPromptModels: () => false,
     refetchPromptModels: vi.fn(),
-    hasNextPromptModels: () => false,
+    hasNextPromptModels: () => mocks.hasNextPromptModels,
     isFetchingNextPromptModels: () => false,
-    fetchNextPromptModels: vi.fn(),
+    fetchNextPromptModels: mocks.fetchNextPromptModels,
   }),
 }))
 
@@ -227,6 +244,7 @@ function highlightedRow(container: HTMLElement) {
 describe("ModelSwitchModal keyboard search navigation", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.hasNextPromptModels = false
     Object.assign(mocks.platformInfo, { isMobile: false, isTablet: false })
     Object.assign(mocks.preferences, {
       mainModel: "openrouter/current-model",
@@ -245,6 +263,122 @@ describe("ModelSwitchModal keyboard search navigation", () => {
   afterEach(() => {
     cleanup()
     vi.restoreAllMocks()
+  })
+
+  it.each(["dialog", "drawer"] as const)(
+    "keeps the %s payment source tied to the provider being browsed",
+    (presentation) => {
+      mocks.promptModels.push({
+        ...model("claude-direct", "Claude Direct", 3),
+        name: "anthropic/claude-direct",
+        catalogProvider: "anthropic",
+        provider: "anthropic",
+      })
+      render(() => (
+        <ModelSwitchModal
+          isOpen
+          onClose={vi.fn()}
+          presentation={presentation}
+        />
+      ))
+      expect(screen.getByTestId("billing-source")).toHaveAttribute(
+        "data-provider",
+        "openrouter"
+      )
+      fireEvent.click(screen.getByRole("button", { name: /Anthropic/ }))
+      expect(screen.getByTestId("billing-source")).toHaveAttribute(
+        "data-provider",
+        "anthropic"
+      )
+      expect(mocks.updatePreferences).not.toHaveBeenCalled()
+    }
+  )
+
+  it("keeps the full drawer inline without taking focus or managing its closing presence", async () => {
+    mocks.platformInfo.isMobile = true
+    const triggerView = render(() => <button>Open models</button>)
+    const trigger = triggerView.getByRole("button", { name: "Open models" })
+    trigger.focus()
+    const [isOpen, setIsOpen] = createSignal(true)
+    const onClose = vi.fn()
+    const { container } = render(() => (
+      <div data-testid="composer-drawer">
+        <ModelSwitchModal
+          isOpen={isOpen()}
+          onClose={onClose}
+          presentation="drawer"
+        />
+      </div>
+    ))
+    const picker = within(container).getByRole("region", { name: "Models" })
+    const input = within(picker).getByPlaceholderText("Search models")
+    expect(screen.getByTestId("composer-drawer")).toContainElement(picker)
+    expect(screen.queryByTestId("model-picker-dialog")).not.toBeInTheDocument()
+    expect(within(picker).getByTestId("billing-source")).toBeInTheDocument()
+    expect(
+      within(picker).getByTestId("fusion-mode-control")
+    ).toBeInTheDocument()
+    expect(
+      within(picker).getByRole("button", { name: "Select Model Alpha" })
+    ).toBeInTheDocument()
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(trigger).toHaveFocus()
+    expect(input).not.toHaveAttribute("autofocus")
+
+    fireEvent.click(
+      within(picker).getByRole("button", { name: "Close model picker" })
+    )
+    expect(onClose).toHaveBeenCalledOnce()
+    setIsOpen(false)
+    expect(within(container).getByRole("region", { name: "Models" })).toBe(
+      picker
+    )
+    expect(within(picker).getByPlaceholderText("Search models")).toBe(input)
+  })
+
+  it("searches and selects from the inline mobile catalog through existing safeguards", () => {
+    mocks.platformInfo.isMobile = true
+    render(() => (
+      <ModelSwitchModal isOpen onClose={vi.fn()} presentation="drawer" />
+    ))
+    const picker = screen.getByRole("region", { name: "Models" })
+    const input = within(picker).getByPlaceholderText("Search models")
+    fireEvent.input(input, { target: { value: "Beta" } })
+    expect(
+      within(picker).queryByRole("button", { name: "Select Model Alpha" })
+    ).not.toBeInTheDocument()
+    fireEvent.click(
+      within(picker).getByRole("button", { name: "Select Model Beta" })
+    )
+    expect(mocks.maybeWarnBeforeModelSelect).toHaveBeenCalledWith(
+      mocks.promptModels[1],
+      expect.any(Function)
+    )
+    expect(mocks.updatePreferences).toHaveBeenCalledWith({
+      mainModel: "openrouter/model-beta",
+      reasoningEffort: "",
+    })
+    expect(within(picker).getByPlaceholderText("Search models")).toBe(input)
+    expect(input).toHaveValue("Beta")
+  })
+
+  it("paginates from the drawer's outer scroll area", () => {
+    mocks.platformInfo.isMobile = true
+    mocks.hasNextPromptModels = true
+    render(() => (
+      <ModelSwitchModal isOpen onClose={vi.fn()} presentation="drawer" />
+    ))
+    mocks.fetchNextPromptModels.mockClear()
+    const picker = screen.getByRole("region", { name: "Models" })
+    Object.defineProperties(picker, {
+      scrollHeight: { configurable: true, value: 900 },
+      clientHeight: { configurable: true, value: 400 },
+      scrollTop: { configurable: true, value: 480 },
+    })
+    fireEvent.scroll(picker)
+    expect(mocks.fetchNextPromptModels).toHaveBeenCalledOnce()
+    fireEvent.scroll(picker)
+    expect(mocks.fetchNextPromptModels).toHaveBeenCalledOnce()
   })
 
   it("moves the highlight with arrow keys without moving input focus and selects with Enter", () => {

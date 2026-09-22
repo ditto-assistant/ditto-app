@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs"
-import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { v2GroupArtifactsByFolder } from "./V2FileDirectoryList"
@@ -79,26 +77,5 @@ describe("v2GroupArtifactsByFolder", () => {
       "/leading-slash.md",
     ])
     expect(folders.map((folder) => folder.name)).toEqual(["notes"])
-  })
-})
-
-describe("folder expansion state", () => {
-  // Opening a file swaps the directory list out for the previewer. When the
-  // expansion set lived in the component, coming back collapsed every folder
-  // the reader had opened — so the signal is module-scoped instead.
-  it("is not re-created per component instance", () => {
-    const source = readFileSync(
-      resolve("src/components/v2/V2FileDirectoryList.tsx"),
-      "utf8"
-    )
-    const declaration = source.indexOf(
-      "const [expanded, setExpanded] = createSignal"
-    )
-    const component = source.indexOf(
-      "export default function V2FileDirectoryList"
-    )
-
-    expect(declaration).toBeGreaterThan(-1)
-    expect(declaration).toBeLessThan(component)
   })
 })

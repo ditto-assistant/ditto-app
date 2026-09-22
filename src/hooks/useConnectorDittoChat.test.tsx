@@ -270,4 +270,190 @@ describe("useConnectorDittoChat", () => {
     expect(mocks.uploadPromptAttachments).not.toHaveBeenCalled()
     expect(chat.result.isSending()).toBe(false)
   })
+  it("settles a live empty answer without leaving an optimistic thinking row", async () => {
+    let finish: (value: string) => void = () => {}
+    mocks.prompt.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          finish = resolve
+        })
+    )
+    const [id] = createSignal<string | null>("external:empty-terminal")
+    const chat = renderHook(() => useConnectorDittoChat(id), { wrapper })
+    chat.result.send("Please answer")
+    const rowID = chat.result.pendingExchange()?.id
+    finish("")
+    await flush()
+    expect(chat.result.isSending()).toBe(false)
+    expect(chat.result.pendingExchange()).toBeNull()
+    expect(chat.result.exchanges()).toEqual([
+      expect.objectContaining({
+        id: rowID,
+        prompt: "Please answer",
+        response: "",
+        pending: false,
+        outcome: "empty",
+      }),
+    ])
+  })
+
+  it("retains a completed reply when history refresh fails without restoring its prompt", async () => {
+    mocks.prompt.mockResolvedValue("A useful final answer")
+    vi.spyOn(queryClient, "invalidateQueries").mockRejectedValue(
+      new Error("history unavailable")
+    )
+    const onSendError = vi.fn()
+    const [id] = createSignal<string | null>("external:history-failure")
+    const chat = renderHook(() => useConnectorDittoChat(id, { onSendError }), {
+      wrapper,
+    })
+    chat.result.send("Answer once")
+    await flush()
+    expect(chat.result.exchanges()[0]).toMatchObject({
+      response: "A useful final answer",
+      outcome: "answer",
+    })
+    expect(chat.result.isSending()).toBe(false)
+    expect(onSendError).not.toHaveBeenCalled()
+    expect(mocks.toastError).not.toHaveBeenCalled()
+  })
+
+  it("retains a failed partial reply and original attachments for deliberate recovery", async () => {
+    let fail: (error: Error) => void = () => {}
+    mocks.prompt.mockImplementation(
+      () =>
+        new Promise<string>((_resolve, reject) => {
+          fail = reject
+        })
+    )
+    const onSendError = vi.fn()
+    const [id] = createSignal<string | null>("external:partial-failure")
+    const file = new File(["context"], "context.txt", { type: "text/plain" })
+    const chat = renderHook(() => useConnectorDittoChat(id, { onSendError }), {
+      wrapper,
+    })
+    chat.result.send("Analyze this", [file])
+    await flush()
+    mocks.prompt.mock.calls[0]?.[0].textCallback("The first observation")
+    fail(new Error("Connection lost"))
+    await flush()
+    const result = chat.result.exchanges()[0]!
+    expect(result).toMatchObject({
+      response: "The first observation",
+      outcome: "failed",
+      errorMessage: "Connection lost",
+      pending: false,
+    })
+    expect(chat.result.isSending()).toBe(false)
+    expect(chat.result.recoveryDraft(result.id)).toEqual({
+      text: "Analyze this",
+      files: [file],
+    })
+    expect(onSendError).toHaveBeenCalledWith("Analyze this", id(), [file])
+    expect(mocks.prompt).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not start a prompt when the account changes during attachment upload", async () => {
+    let finishUpload: (value: never[]) => void = () => {}
+    mocks.uploadPromptAttachments.mockImplementation(
+      () =>
+        new Promise<never[]>((resolve) => {
+          finishUpload = resolve
+        })
+    )
+    const [id] = createSignal<string | null>("external:upload-account-switch")
+    const onSendError = vi.fn()
+    const chat = renderHook(() => useConnectorDittoChat(id, { onSendError }), {
+      wrapper,
+    })
+    chat.result.send("private file", [new File(["x"], "a.txt")])
+    mocks.currentUser = { uid: "u2" }
+    finishUpload([])
+    await flush()
+    expect(mocks.prompt).not.toHaveBeenCalled()
+    expect(chat.result.exchanges()).toEqual([])
+    expect(onSendError).not.toHaveBeenCalled()
+    expect(mocks.toastError).not.toHaveBeenCalled()
+    mocks.currentUser = { uid: "u1" }
+    expect(chat.result.isSending()).toBe(false)
+    expect(chat.result.exchanges()[0]).toMatchObject({
+      outcome: "failed",
+      errorMessage: "Not sent: the account changed during upload.",
+    })
+  })
+
+  it("keeps late completion on the originating connector session", async () => {
+    let finish: (value: string) => void = () => {}
+    mocks.prompt.mockImplementation(
+      () =>
+        new Promise<string>((resolve) => {
+          finish = resolve
+        })
+    )
+    const [id, setID] = createSignal<string | null>("external:origin-session")
+    const chat = renderHook(() => useConnectorDittoChat(id), { wrapper })
+    chat.result.send("origin context")
+    setID("external:new-session")
+    finish("origin answer")
+    await flush()
+    expect(chat.result.exchanges()).toEqual([])
+    setID("external:origin-session")
+    expect(chat.result.exchanges()[0]).toMatchObject({
+      prompt: "origin context",
+      response: "origin answer",
+    })
+  })
+
+  it("reconciles a late pair ID without duplicating or replacing the visible result identity", async () => {
+    mocks.prompt.mockResolvedValue("Final answer")
+    const [id] = createSignal<string | null>("external:late-pair")
+    const chat = renderHook(() => useConnectorDittoChat(id), { wrapper })
+    chat.result.send("Question")
+    await flush()
+    const rowID = chat.result.exchanges()[0]?.id
+    queryClient.setQueryData(
+      ["connector-ditto-pairs", id(), "u1"],
+      [
+        {
+          id: "saved-pair",
+          prompt: "Question",
+          response: "Final answer",
+          sentAt: new Date(),
+        },
+      ]
+    )
+    mocks.prompt.mock.calls[0]?.[0].onPairID("saved-pair")
+    await flush()
+    expect(chat.result.exchanges()).toHaveLength(1)
+    expect(chat.result.exchanges()[0]?.id).toBe(rowID)
+  })
+  it("replaces a live empty outcome when readable durable history arrives later", async () => {
+    mocks.prompt.mockResolvedValue("")
+    const [id] = createSignal<string | null>("external:late-durable-answer")
+    const chat = renderHook(() => useConnectorDittoChat(id), { wrapper })
+    chat.result.send("Question")
+    const rowID = chat.result.pendingExchange()?.id
+    mocks.prompt.mock.calls[0]?.[0].onPairID("late-answer")
+    await flush()
+    expect(chat.result.exchanges()[0]?.outcome).toBe("empty")
+    queryClient.setQueryData(
+      ["connector-ditto-pairs", id(), "u1"],
+      [
+        {
+          id: "late-answer",
+          prompt: "Question",
+          response: "A later saved answer",
+          sentAt: new Date(),
+        },
+      ]
+    )
+    await flush()
+    expect(chat.result.exchanges()).toEqual([
+      expect.objectContaining({
+        id: rowID,
+        response: "A later saved answer",
+        outcome: "answer",
+      }),
+    ])
+  })
 })

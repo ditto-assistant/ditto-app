@@ -26,20 +26,9 @@ const CodeModeToggle: Component = () => {
   const codeMode = useCodeModePreference()
   return (
     <div class="rounded-lg border bg-muted/30 p-4">
-      <div class="flex items-start justify-between gap-4">
-        <div class="min-w-0 space-y-1">
-          <div class="text-sm font-medium">
-            <T>Use Code Mode for tools</T>
-          </div>
-          <p class="text-xs leading-relaxed text-muted-foreground">
-            <T>
-              Have the agent discover and call tools by writing code in a
-              sandbox instead of receiving every tool's schema. Scales to many
-              connected tools and apps. When off, Ditto turns this on
-              automatically once you have more than{" "}
-              <Var>{CODE_MODE_AUTO_THRESHOLD}</Var> connected tools.
-            </T>
-          </p>
+      <div class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-3">
+        <div class="text-sm font-medium">
+          <T>Use Code Mode for tools</T>
         </div>
         <div class="flex shrink-0 flex-col items-end gap-1.5">
           <Switch
@@ -54,6 +43,15 @@ const CodeModeToggle: Component = () => {
             {codeMode.codeMode() ? <T>On</T> : <T>Off</T>}
           </span>
         </div>
+        <p class="col-span-2 text-xs leading-relaxed text-muted-foreground">
+          <T>
+            Have the agent discover and call tools by writing code in a sandbox
+            instead of receiving every tool's schema. Scales to many connected
+            tools and apps. When off, Ditto turns this on automatically once you
+            have more than <Var>{CODE_MODE_AUTO_THRESHOLD}</Var> connected
+            tools.
+          </T>
+        </p>
       </div>
     </div>
   )
@@ -113,13 +111,8 @@ export const CodeModeDocsSurface: Component = () => {
           </div>
           <p class="text-sm text-muted-foreground">
             <T>
-              Code Mode calls your Ditto tools directly in JavaScript for fast,
-              deterministic execution without per-call model costs. It powers
-              script steps in workflows, and it&apos;s also how the chat agent
-              scales to many connected tools: discovering what it needs and
-              calling them in one script instead of being handed every
-              tool&apos;s schema. This page documents the runtime and lists
-              every tool available to you with its exact call signature.
+              Use JavaScript to call Ditto tools in workflows and chat. Explore
+              the runtime, available tools, and exact call signatures below.
             </T>
           </p>
           <CodeModeToggle />

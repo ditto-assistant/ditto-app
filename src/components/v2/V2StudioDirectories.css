@@ -1,0 +1,1071 @@
+/* Approved design-studio directory treatment, applied to the real data surfaces. */
+.v2-studio-shell .v2-agent-directory,
+.v2-studio-shell .settings-apps-content {
+  width: 100%;
+  max-width: 1100px;
+  margin-inline: auto;
+  gap: 26px;
+}
+.v2-studio-shell .v2-directory-intro {
+  padding: 0;
+  margin: 0 0 2px;
+  border: 0;
+  background: transparent;
+}
+.v2-studio-shell .v2-directory-intro h1,
+.v2-studio-shell .v2-studio-files-heading h1,
+.v2-studio-shell .v2-friends-header h1 {
+  margin: 0;
+  font-size: 28px;
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+.v2-studio-shell .v2-directory-search,
+.v2-studio-shell .v2-agent-directory-sort {
+  height: 42px;
+  min-height: 42px;
+  border-radius: 9px;
+  background: var(--v2-surface);
+  box-shadow: none;
+}
+.v2-studio-shell .v2-directory-search input {
+  height: 100%;
+  font-size: 13px;
+  font-weight: 400;
+}
+.v2-studio-shell .v2-directory-search > .v2-icon {
+  width: 18px;
+  height: 18px;
+}
+.v2-studio-shell .v2-agent-directory-sort {
+  font-size: 12px;
+  font-weight: 500;
+}
+.v2-studio-shell .v2-agent-directory-toolbar {
+  max-width: 590px;
+  gap: 10px;
+}
+.v2-studio-shell .v2-studio-agent-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 338px);
+  align-items: start;
+  gap: 30px;
+  min-width: 0;
+}
+.v2-studio-shell .v2-studio-agent-list {
+  display: grid;
+  gap: 30px;
+  min-width: 0;
+}
+.v2-studio-shell .v2-agent-directory .v2-settings-group,
+.v2-studio-shell .v2-agent-directory .v2-settings-group-body {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+}
+.v2-studio-shell .v2-agent-directory .v2-settings-group-heading {
+  padding: 0 0 13px;
+  border: 0;
+  background: transparent;
+}
+.v2-studio-shell .v2-agent-directory .v2-settings-group-heading h3 {
+  font-size: 13px;
+  font-weight: 600;
+}
+.v2-studio-shell .v2-agent-directory .v2-settings-group-heading p {
+  max-width: 34em;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.v2-studio-shell .v2-agent-directory-list {
+  gap: 7px;
+}
+.v2-studio-shell .v2-agent-directory-row {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  transition:
+    background 150ms ease,
+    border-color 150ms ease;
+}
+.v2-studio-shell .v2-agent-directory-row.is-selected {
+  background: var(--v2-surface);
+  border-color: var(--v2-line);
+}
+.v2-studio-shell .v2-agent-directory-select {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  width: 100%;
+  padding: 17px 15px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--v2-ink);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.v2-studio-shell .v2-agent-directory-select > .v2-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--v2-muted);
+}
+.v2-studio-shell .v2-agent-directory-avatar {
+  width: 43px;
+  height: 43px;
+  flex: 0 0 auto;
+  border: 0;
+  border-radius: 12px;
+  background: var(--v2-raised);
+}
+.v2-studio-shell .v2-agent-directory-copy {
+  flex: 1;
+  gap: 4px;
+}
+.v2-studio-shell .v2-agent-directory-copy strong {
+  font-size: 15px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+.v2-studio-shell .v2-agent-directory-copy > span {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.v2-studio-shell .v2-agent-directory-actions {
+  grid-column: 1;
+  gap: 10px;
+  padding: 0 14px 12px 72px;
+}
+.v2-studio-shell .v2-agent-directory-actions button {
+  min-height: 32px;
+  height: auto;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--v2-muted);
+  box-shadow: none;
+  font-size: 11px;
+}
+.v2-studio-shell .v2-agent-directory-actions .v2-icon {
+  width: 14px;
+  height: 14px;
+}
+.v2-studio-shell .v2-agent-directory-source h4 {
+  padding: 14px 0 9px;
+  border: 0;
+  color: var(--v2-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.v2-studio-shell .v2-studio-agent-detail {
+  position: sticky;
+  top: 0;
+  min-width: 0;
+  padding: 24px;
+  border: 1px solid var(--v2-line);
+  border-radius: 14px;
+  background: var(--v2-surface);
+}
+.v2-studio-shell .v2-studio-agent-detail-top {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  margin-bottom: 17px;
+}
+.v2-studio-shell .v2-studio-agent-detail-top .v2-agent-directory-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 15px;
+}
+.v2-studio-shell .v2-studio-agent-detail-top .v2-icon-action {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  background: transparent;
+  border: 0;
+  color: var(--v2-muted);
+}
+.v2-studio-shell .v2-studio-agent-detail h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+.v2-studio-shell .v2-studio-agent-detail-kind {
+  margin: 7px 0 20px;
+  color: var(--v2-muted);
+  font-size: 13px;
+}
+.v2-studio-shell .v2-studio-agent-open {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  gap: 8px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+.v2-studio-shell .v2-studio-agent-open .v2-icon {
+  width: 17px;
+  height: 17px;
+}
+.v2-studio-shell .v2-studio-agent-open .v2-icon:last-child {
+  margin-left: auto;
+}
+.v2-studio-shell .v2-studio-agent-facts {
+  margin: 22px 0;
+}
+.v2-studio-shell .v2-studio-agent-facts > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--v2-line);
+  font-size: 12px;
+}
+.v2-studio-shell .v2-studio-agent-facts dt {
+  color: var(--v2-muted);
+}
+.v2-studio-shell .v2-studio-agent-facts dd {
+  margin: 0;
+}
+.v2-studio-shell .v2-studio-agent-connections {
+  margin-bottom: 22px;
+}
+.v2-studio-shell .v2-studio-agent-connections h3 {
+  margin: 0 0 9px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.v2-studio-shell .v2-studio-agent-connections > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 0;
+  color: var(--v2-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.v2-studio-shell .v2-studio-agent-connections .v2-icon {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+.v2-studio-shell .v2-studio-agent-configure {
+  width: 100%;
+  min-height: 44px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+.v2-studio-shell .v2-studio-agent-configure .v2-icon {
+  width: 17px;
+  height: 17px;
+}
+.v2-studio-shell .v2-studio-agent-detail-empty {
+  padding: 30px 0;
+  color: var(--v2-muted);
+  text-align: center;
+}
+.v2-studio-shell .v2-studio-agent-detail-empty > .v2-icon {
+  width: 28px;
+  height: 28px;
+  margin: 0 auto 14px;
+}
+.v2-studio-shell .v2-studio-agent-detail-empty h2 {
+  font-size: 16px;
+  color: var(--v2-ink);
+}
+.v2-studio-shell .v2-studio-agent-detail-empty p {
+  max-width: 22em;
+  margin: 9px auto 0;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.v2-studio-shell .v2-agent-integrations-disclosure > summary {
+  min-height: 66px;
+  padding-inline: 0;
+}
+.v2-studio-shell .v2-agent-integrations-disclosure strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.v2-studio-shell .v2-agent-integrations-disclosure small {
+  font-size: 12px;
+}
+/* Folders have a visible category rail on desktop as well as the existing touch carousel. */
+.v2-studio-shell .v2-storage-overview {
+  width: 100%;
+  max-width: 1180px;
+  min-height: 0;
+  height: 100%;
+  padding: 38px 38px 32px;
+  gap: 28px;
+}
+.v2-studio-shell .v2-studio-files-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.v2-studio-shell .v2-studio-files-heading p {
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: var(--v2-muted);
+}
+.v2-studio-shell .v2-storage-overview-actions button {
+  border-radius: 8px;
+  min-height: 40px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.v2-studio-shell .v2-storage-overview-actions button:first-child {
+  background: var(--v2-action);
+  color: var(--v2-action-ink);
+  border-color: transparent;
+}
+.v2-studio-shell .v2-storage-overview .v2-storage-folders > header {
+  display: none;
+}
+.v2-studio-shell .v2-storage-folder-grid {
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(132px, 1fr);
+  gap: 12px;
+  padding: 1px 1px 9px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.v2-studio-shell .v2-storage-folder-grid .v2-storage-folder {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: auto;
+  min-width: 0;
+  padding: 0;
+  border: 1px solid var(--v2-line);
+  border-radius: 11px;
+  background: var(--v2-surface);
+}
+.v2-studio-shell .v2-storage-folder-grid .v2-storage-folder.is-selected {
+  border-color: color-mix(in srgb, var(--v2-action) 45%, var(--v2-line));
+  background: var(--v2-studio-accent-soft, var(--v2-raised));
+}
+.v2-studio-shell .v2-storage-folder-grid .v2-storage-folder-portrait {
+  display: none;
+}
+.v2-studio-shell .v2-storage-folder-grid .v2-storage-folder-label {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 117px;
+  margin: 0;
+  padding: 17px 15px 15px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--v2-ink);
+  gap: 16px;
+}
+.v2-studio-shell .v2-storage-folder-grid .v2-storage-folder-label::before {
+  display: none;
+}
+.v2-studio-shell .v2-storage-folder-grid .v2-storage-folder-label > .v2-icon {
+  width: 22px;
+  height: 22px;
+  color: var(--v2-action);
+}
+.v2-studio-shell .v2-storage-folder-grid .v2-storage-folder-label > span {
+  display: grid;
+  gap: 4px;
+}
+.v2-studio-shell .v2-storage-folder-grid .v2-storage-folder-label strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.v2-studio-shell .v2-storage-folder-grid .v2-storage-folder-label small {
+  font-size: 11px;
+  color: var(--v2-muted);
+  line-height: 1.4;
+  white-space: normal;
+}
+.v2-studio-shell .v2-storage-overview > .v2-storage-files-tray {
+  display: flex;
+  flex-direction: column;
+  flex: 1 0 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.v2-studio-shell .v2-storage-file-heading.is-desktop {
+  display: grid;
+  grid-template-columns: 1fr;
+  align-items: start;
+  gap: 18px;
+  padding: 0 0 16px;
+}
+.v2-studio-shell .v2-storage-file-heading h2 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.v2-studio-shell .v2-files-directory-tools {
+  width: 100%;
+  gap: 10px;
+}
+.v2-studio-shell .v2-files-search {
+  max-width: 360px;
+  height: 40px;
+  min-height: 40px;
+  border-radius: 8px;
+  background: var(--v2-surface);
+}
+.v2-studio-shell .v2-files-search input {
+  font-size: 12px;
+}
+.v2-studio-shell .v2-storage-files-tray .v2-file-list {
+  padding: 0;
+  gap: 0;
+  border-top: 1px solid var(--v2-line);
+}
+.v2-studio-shell .v2-files-surface .v2-file-row {
+  min-height: 77px;
+  gap: 14px;
+  padding-block: 12px;
+  border-radius: 0;
+  background: transparent;
+}
+.v2-studio-shell .v2-files-surface .v2-file-row .v2-person-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.v2-studio-shell .v2-files-surface .v2-file-row .v2-person-copy small {
+  margin-top: 5px;
+  color: var(--v2-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.v2-studio-shell .v2-files-surface .v2-file-kind {
+  width: 36px;
+  height: 42px;
+  flex: 0 0 auto;
+  border: 1px solid var(--v2-line);
+  border-radius: 6px;
+  background: var(--v2-surface);
+}
+/* Connection actions remain the existing account/OAuth handlers; only their presentation changes. */
+.v2-studio-shell .v2-studio-catalog[data-directory] {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+.v2-studio-shell .v2-studio-catalog[data-directory] > * {
+  margin-block: 0;
+}
+.v2-studio-shell .v2-studio-catalog[data-directory] .v2-connection-views {
+  display: flex;
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  gap: 26px;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--v2-line);
+  border-radius: 0;
+  background: transparent;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-directory]
+  .v2-connection-views
+  > button {
+  position: relative;
+  flex: 0 1 auto;
+  min-height: 44px;
+  padding: 0 0 13px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--v2-muted);
+  font-size: 13px;
+  font-weight: 500;
+  box-shadow: none;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-directory]
+  .v2-connection-views
+  > button[aria-pressed="true"] {
+  color: var(--v2-ink);
+  background: transparent;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-directory]
+  .v2-connection-views
+  > button[aria-pressed="true"]::after {
+  position: absolute;
+  content: "";
+  bottom: -1px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--v2-ink);
+}
+.v2-studio-shell .v2-connection-filters {
+  align-items: center;
+  gap: 10px;
+}
+.v2-studio-shell .v2-connection-filters .v2-directory-search {
+  max-width: 360px;
+}
+.v2-studio-shell .v2-connection-filters > button {
+  height: 42px;
+  min-height: 42px;
+  border-radius: 9px;
+  background: var(--v2-surface);
+  font-size: 12px;
+  font-weight: 500;
+}
+.v2-studio-shell .v2-studio-catalog-results {
+  border: 1px solid var(--v2-line);
+  border-radius: 12px;
+  background: var(--v2-surface);
+}
+.v2-studio-shell .v2-studio-catalog .v2-connection-row {
+  min-height: 100px;
+  gap: 18px;
+  padding: 20px 24px;
+  border-radius: 0;
+  background: transparent;
+}
+.v2-studio-shell .v2-studio-catalog .v2-connection-row .v2-settings-row-icon {
+  width: 43px;
+  height: 43px;
+}
+.v2-studio-shell
+  .v2-studio-catalog
+  .v2-connection-row
+  .v2-settings-row-icon
+  > * {
+  max-width: 43px;
+  max-height: 43px;
+}
+.v2-studio-shell .v2-studio-catalog .v2-connection-row .v2-settings-row-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+.v2-studio-shell
+  .v2-studio-catalog
+  .v2-connection-row
+  .v2-settings-row-description {
+  max-width: 46em;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.v2-studio-shell .v2-studio-catalog .v2-connection-action-label {
+  font-size: 11px;
+  font-weight: 500;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-view="browse"]
+  .v2-studio-catalog-results {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+.v2-studio-shell .v2-studio-catalog[data-view="browse"] .v2-connection-row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  min-height: 228px;
+  gap: 14px;
+  padding: 22px;
+  border: 1px solid var(--v2-line);
+  border-radius: 12px;
+  background: var(--v2-surface);
+}
+.v2-studio-shell .v2-studio-catalog[data-view="browse"] .v2-settings-row-copy {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-view="browse"]
+  .v2-settings-row-description {
+  display: block;
+  margin-top: 7px;
+}
+.v2-studio-shell .v2-studio-catalog[data-view="browse"] .v2-settings-row-meta {
+  width: 100%;
+  margin: 0;
+  justify-content: space-between;
+}
+.v2-studio-shell .v2-studio-catalog[data-view="browse"] .v2-settings-row-title {
+  font-size: 15px;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-view="browse"]
+  .v2-settings-row-trailing {
+  margin-left: auto;
+}
+.v2-studio-shell
+  .v2-studio-catalog[data-view="browse"]
+  .v2-settings-row-trailing
+  > svg:last-child {
+  width: 14px;
+  height: 14px;
+}
+/* Friends use the same directory rhythm, with real account identities. */
+.v2-studio-shell .v2-friends-layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.9fr) minmax(0, 1fr);
+  width: min(100%, 1120px);
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  margin-inline: auto;
+}
+.v2-studio-shell .v2-friends-layout > .v2-depth-surface {
+  min-width: 0;
+  width: 100%;
+}
+.v2-studio-shell
+  .v2-friends-layout
+  > .v2-friends-surface:not(.is-sidebar-directory) {
+  padding: 28px 24px 24px;
+}
+.v2-studio-shell .v2-friends-layout > .v2-friend-detail,
+.v2-studio-shell .v2-friends-layout > .v2-friend-selection-state {
+  border-inline-start: 1px solid var(--v2-line);
+}
+.v2-studio-shell .v2-friends-layout .v2-friend-profile-hero {
+  overflow-wrap: anywhere;
+}
+
+.v2-studio-shell .v2-friends-surface:not(.is-sidebar-directory) {
+  width: 100%;
+  max-width: 1080px;
+  margin-inline: auto;
+  padding: 38px 38px 24px;
+}
+.v2-studio-shell
+  .v2-friends-surface:not(.is-sidebar-directory)
+  .v2-friends-header {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 0 0 30px;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+}
+.v2-studio-shell .v2-friends-header-title {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+}
+.v2-studio-shell .v2-friends-header > .v2-directory-primary-action {
+  width: max-content;
+  min-height: 44px;
+  white-space: nowrap;
+}
+.v2-studio-shell .v2-friends-header > .v2-directory-primary-action > .v2-icon {
+  flex: none;
+}
+.v2-studio-shell .v2-friends-header-title p {
+  margin: 6px 0 0;
+  font-size: 14px;
+}
+.v2-studio-shell
+  .v2-friends-surface:not(.is-sidebar-directory)
+  > .v2-depth-scroll {
+  padding: 0;
+}
+.v2-studio-shell .v2-friends-surface:not(.is-sidebar-directory) .v2-person-row {
+  min-height: 76px;
+  border-radius: 8px;
+  padding: 12px 8px;
+}
+.v2-studio-shell
+  .v2-friends-surface:not(.is-sidebar-directory)
+  .v2-person-copy
+  strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.v2-studio-shell
+  .v2-friends-surface:not(.is-sidebar-directory)
+  .v2-person-copy
+  small {
+  font-size: 12px;
+}
+.v2-studio-shell
+  .v2-friends-surface:not(.is-sidebar-directory)
+  .v2-directory-letter {
+  padding-inline: 8px;
+  color: var(--v2-muted);
+  font-size: 12px;
+}
+.v2-studio-shell .v2-directory-primary-action {
+  min-height: 40px;
+  border-radius: 8px;
+  padding-inline: 14px;
+  font-size: 12px;
+}
+.v2-studio-shell
+  :is(
+    .v2-agent-directory-select,
+    .v2-storage-folder,
+    .v2-connection-views > button
+  ):focus-visible {
+  outline: 2px solid var(--v2-action);
+  outline-offset: 3px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .v2-studio-shell .v2-agent-directory-row:hover,
+  .v2-studio-shell .v2-files-surface .v2-file-row:hover {
+    background: var(--v2-raised);
+  }
+  .v2-studio-shell .v2-agent-directory-actions button:hover {
+    color: var(--v2-ink);
+  }
+  .v2-studio-shell
+    .v2-studio-catalog[data-view="browse"]
+    .v2-connection-row:hover {
+    border-color: var(--v2-muted);
+  }
+}
+@media (max-width: 1199px) {
+  .v2-studio-shell .v2-studio-agent-columns {
+    grid-template-columns: minmax(0, 1fr) 290px;
+    gap: 22px;
+  }
+  .v2-studio-shell .v2-studio-agent-detail {
+    padding: 21px;
+  }
+  .v2-studio-shell
+    .v2-studio-catalog[data-view="browse"]
+    .v2-studio-catalog-results {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 900px) {
+  .v2-studio-shell .v2-studio-agent-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .v2-studio-shell .v2-studio-agent-detail {
+    position: static;
+  }
+  .v2-studio-shell .v2-studio-agent-detail:has(.v2-studio-agent-detail-empty) {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .v2-studio-shell .v2-agent-directory,
+  .v2-studio-shell .settings-apps-content {
+    gap: 22px;
+  }
+  .v2-studio-shell .v2-directory-intro h1,
+  .v2-studio-shell .v2-friends-header h1 {
+    font-size: 25px;
+  }
+  .v2-studio-shell .v2-directory-search,
+  .v2-studio-shell .v2-agent-directory-sort,
+  .v2-studio-shell .v2-directory-primary-action {
+    min-height: 44px;
+  }
+  .v2-studio-shell .v2-agent-directory-actions {
+    padding-left: 72px;
+    gap: 14px;
+  }
+  .v2-studio-shell .v2-agent-directory-actions button {
+    min-height: 44px;
+    font-size: 12px;
+  }
+  .v2-studio-shell .v2-studio-agent-detail-top .v2-icon-action {
+    width: 44px;
+    height: 44px;
+  }
+  .v2-studio-shell .v2-files-surface > .v2-depth-scroll {
+    padding: 22px 18px 24px;
+  }
+  .v2-studio-shell .v2-storage-files-tray {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+  }
+  .v2-studio-shell .v2-files-search {
+    min-height: 44px;
+    max-width: none;
+  }
+  .v2-studio-shell .v2-files-directory-tools {
+    flex-wrap: wrap;
+  }
+  .v2-studio-shell .v2-storage-files-tray .v2-file-list {
+    margin: 0;
+    padding: 0;
+  }
+  .v2-studio-shell .v2-studio-catalog[data-directory] .v2-connection-views {
+    gap: 21px;
+  }
+  .v2-studio-shell
+    .v2-studio-catalog[data-directory]
+    .v2-connection-views
+    > button {
+    font-size: 12px;
+  }
+  .v2-studio-shell .v2-connection-filters {
+    align-items: stretch;
+  }
+  .v2-studio-shell .v2-connection-filters .v2-directory-search {
+    max-width: none;
+  }
+  .v2-studio-shell .v2-studio-catalog .v2-connection-row {
+    padding: 18px 16px;
+    gap: 13px;
+  }
+  .v2-studio-shell
+    .v2-studio-catalog[data-view="browse"]
+    .v2-studio-catalog-results {
+    gap: 12px;
+  }
+  .v2-studio-shell .v2-studio-catalog[data-view="browse"] .v2-connection-row {
+    padding: 17px;
+    gap: 12px;
+    min-height: 230px;
+  }
+  .v2-studio-shell
+    .v2-studio-catalog[data-view="browse"]
+    .v2-settings-row-description {
+    font-size: 11px;
+  }
+  .v2-studio-shell
+    .v2-studio-catalog[data-view="browse"]
+    .v2-settings-row-meta {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .v2-studio-shell
+    .v2-studio-catalog[data-view="browse"]
+    .v2-settings-row-trailing {
+    margin-left: 0;
+  }
+  .v2-studio-shell .v2-friends-surface:not(.is-sidebar-directory) {
+    padding: 24px 18px;
+  }
+  .v2-studio-shell .v2-friends-header-title p {
+    font-size: 12px;
+  }
+}
+@media (max-width: 370px) {
+  .v2-studio-shell
+    .v2-studio-catalog[data-view="browse"]
+    .v2-studio-catalog-results {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-studio-shell .v2-agent-directory-row {
+    transition: none;
+  }
+}
+
+/* Keep the legacy shared pill tokens from re-rounding the underlined tabs. */
+.v2-studio-shell .v2-studio-catalog[data-directory] .v2-connection-views {
+  --v2-radius-pill: 0;
+  --v2-settings-selection-radius: 0;
+  --v2-control-selected: transparent;
+  --v2-control-rest: transparent;
+}
+.v2-studio-shell .v2-storage-overview.is-memory-graph-open {
+  overflow-y: auto;
+}
+.v2-studio-shell .v2-studio-catalog .v2-connection-row .v2-settings-row-icon {
+  border-radius: 11px;
+  background: var(--v2-surface);
+}
+
+/* Keep desktop rows to one reading line; chat/configuration stay directly available. */
+@media (min-width: 701px) {
+  .v2-studio-shell .v2-agent-directory-select {
+    min-height: 83px;
+    padding: 17px 96px 17px 15px;
+  }
+  .v2-studio-shell .v2-agent-directory-select > .v2-icon {
+    display: none;
+  }
+  .v2-studio-shell .v2-agent-directory-actions {
+    position: absolute;
+    top: 50%;
+    right: 12px;
+    gap: 4px;
+    padding: 0;
+    transform: translateY(-50%);
+  }
+  .v2-studio-shell .v2-agent-directory-actions button {
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    min-height: 34px;
+    padding: 0;
+  }
+  .v2-studio-shell .v2-agent-directory-action-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (max-width: 700px) {
+  .v2-studio-shell .v2-connection-filters > button {
+    height: 44px;
+    min-height: 44px;
+  }
+}
+
+/* Use the mockup's folder cards inside the existing swipe/keyboard orbit.
+   The outer button retains its motion; its icon and copy move as one card. */
+@media (max-width: 1023px) {
+  .v2-studio-shell .v2-files-surface .v2-storage-folder-rail.is-circular {
+    --v2-mobile-folder-size: clamp(143px, 30vw, 168px);
+    height: 146px;
+    /* The orbit owns scrolling; native focus scrolling would shift its center. */
+    overflow: clip;
+  }
+  .v2-studio-shell
+    .v2-files-surface
+    .v2-storage-folder-rail.is-circular
+    .v2-storage-folder {
+    min-height: 126px;
+    padding: 0;
+    border: 1px solid var(--v2-line);
+    border-radius: 11px;
+    background: var(--v2-surface);
+    text-align: left;
+  }
+  .v2-studio-shell
+    .v2-files-surface
+    .v2-storage-folder-rail.is-circular
+    .v2-storage-folder.is-selected {
+    border-color: color-mix(in srgb, var(--v2-action) 45%, var(--v2-line));
+    background: var(--v2-studio-accent-soft, var(--v2-raised));
+  }
+  .v2-studio-shell
+    .v2-files-surface
+    .v2-storage-folder-rail.is-circular
+    .v2-storage-folder-portrait {
+    display: none;
+  }
+  .v2-studio-shell
+    .v2-files-surface
+    .v2-storage-folder-rail.is-circular
+    .v2-storage-folder
+    .v2-storage-folder-label {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+    min-height: 124px;
+    gap: 13px;
+    margin: 0;
+    padding: 16px 14px 15px;
+    border: 0;
+    border-radius: inherit;
+    background: transparent !important;
+    color: var(--v2-ink) !important;
+    box-shadow: none !important;
+    text-align: left;
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .v2-studio-shell
+    .v2-files-surface
+    .v2-storage-folder-rail.is-circular
+    .v2-storage-folder-label::before {
+    display: none;
+  }
+  .v2-studio-shell
+    .v2-files-surface
+    .v2-storage-folder-rail.is-circular
+    .v2-storage-folder-label
+    > .v2-icon {
+    display: block;
+    width: 25px;
+    height: 25px;
+    flex-shrink: 0;
+    color: var(--v2-action);
+  }
+  .v2-studio-shell
+    .v2-files-surface
+    .v2-storage-folder-rail.is-circular
+    .v2-storage-folder-label
+    > span {
+    width: 100%;
+    gap: 3px;
+  }
+  .v2-studio-shell
+    .v2-files-surface
+    .v2-storage-folder-rail.is-circular
+    .v2-storage-folder-label
+    strong {
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .v2-studio-shell
+    .v2-files-surface
+    .v2-storage-folder-rail.is-circular
+    .v2-storage-folder-label
+    small {
+    display: block;
+    overflow: visible;
+    white-space: normal;
+    font-size: 11px;
+    line-height: 1.45;
+    color: var(--v2-muted);
+  }
+  .v2-studio-shell
+    .v2-files-surface
+    .v2-storage-folder-rail.is-circular
+    .v2-storage-folder:focus-visible {
+    outline: 2px solid var(--v2-action);
+    outline-offset: 3px;
+  }
+  /* Expanded is only set for directory rows, never for file-type rows. */
+  .v2-studio-shell
+    .v2-files-surface
+    .v2-file-row[aria-expanded]
+    .v2-file-kind
+    small {
+    display: none;
+  }
+}

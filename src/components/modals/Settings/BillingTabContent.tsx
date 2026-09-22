@@ -1,3 +1,4 @@
+import "./V2UsageSettings.css"
 import { useQuery } from "@tanstack/solid-query"
 import {
   Check,
@@ -220,8 +221,8 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     <div
       class={
         props.embedded
-          ? "flex w-full flex-col"
-          : "mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 md:p-6"
+          ? "v2-billing-settings flex min-w-0 w-full flex-col"
+          : "v2-billing-settings mx-auto flex min-w-0 w-full max-w-5xl flex-col gap-4 p-4 md:p-6"
       }
     >
       <CreditTopUpCard embedded={props.embedded} />
@@ -359,7 +360,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                           <V2SettingsRow
                             as="li"
                             class={cn(
-                              "relative transition-colors",
+                              "v2-billing-plan-row relative transition-colors",
                               !isSelected() && "hover:bg-muted/45"
                             )}
                             tone={isSelected() ? "positive" : "neutral"}

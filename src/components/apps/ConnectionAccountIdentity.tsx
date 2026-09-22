@@ -1,7 +1,7 @@
 import { Eye, EyeOff, Users } from "lucide-solid"
 import { createEffect, createSignal, type JSX, Show } from "solid-js"
 import type { ComposioConnection } from "@/api/composio"
-import { msg, T, useT } from "@/i18n"
+import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 export const maskEmail = (email: string): string => {
@@ -50,6 +50,22 @@ export default function ConnectionAccountIdentity(props: {
   const accountName = () =>
     connectionAccountName(props.connection, props.fallbackLabel)
   const active = () => props.connection.status === "ACTIVE"
+  const statusLabel = () => {
+    switch (props.connection.status) {
+      case "ACTIVE":
+        return t(msg("Ready to use"))
+      case "EXPIRED":
+        return t(msg("Access expired"))
+      case "REVOKED":
+        return t(msg("Access revoked"))
+      case "FAILED":
+        return t(msg("Connection failed"))
+      case "INACTIVE":
+        return t(msg("Account unavailable"))
+      default:
+        return t(msg("Waiting for authorization"))
+    }
+  }
   const privateEmail = () => (emailRevealed() ? email() : maskEmail(email()))
   // A replacement account or identity must not inherit a previous reveal.
   createEffect(() => {
@@ -68,8 +84,8 @@ export default function ConnectionAccountIdentity(props: {
         <Users class="h-4 w-4" aria-hidden="true" />
       </span>
       <div class="min-w-0 flex-1">
-        <div class="flex min-h-6 items-center gap-1.5">
-          <span class="truncate text-sm font-medium text-foreground">
+        <div class="flex min-h-6 min-w-0 items-center gap-1.5">
+          <span class="min-w-0 break-words text-sm font-medium text-foreground [overflow-wrap:anywhere]">
             {accountName()}
           </span>
         </div>
@@ -93,7 +109,7 @@ export default function ConnectionAccountIdentity(props: {
             }
             onClick={() => setEmailRevealed((value) => !value)}
           >
-            <span class="truncate">{privateEmail()}</span>
+            <span class="min-w-0 truncate">{privateEmail()}</span>
             <Show
               when={emailRevealed()}
               fallback={<Eye class="h-3.5 w-3.5 shrink-0" />}
@@ -102,9 +118,7 @@ export default function ConnectionAccountIdentity(props: {
             </Show>
           </button>
         </Show>
-        <p class="mt-1 text-[11px] text-muted-foreground">
-          {active() ? <T>Ready to use</T> : props.connection.status}
-        </p>
+        <p class="mt-1 text-[11px] text-muted-foreground">{statusLabel()}</p>
         {props.children}
       </div>
     </div>

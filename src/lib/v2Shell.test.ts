@@ -26,7 +26,7 @@ describe("V2 shell destination registry", () => {
   it("keeps the approved mobile information architecture in order", () => {
     expect(
       V2_PRIMARY_DESTINATIONS.map((destination) => destination.id)
-    ).toEqual(["chats", "files", "friends", "temporary"])
+    ).toEqual(["chats", "files", "ai", "connections", "friends"])
     expect(V2_DOCK_DESTINATIONS.map((destination) => destination.id)).toEqual([
       "chats",
       "files",
@@ -34,7 +34,7 @@ describe("V2 shell destination registry", () => {
     ])
     expect(
       V2_PRIMARY_DESTINATIONS.map((destination) => destination.label)
-    ).toEqual(["Chats", "Folders", "Social", "Temporary"])
+    ).toEqual(["Chats", "Folders", "Agents & AI", "Connections", "Friends"])
     expect(
       V2_PRIMARY_DESTINATIONS.some(
         (destination) => destination.label === "Storage"
@@ -56,22 +56,15 @@ describe("V2 shell destination registry", () => {
     expect(v2DestinationForSurface("memories")).toBe("files")
   })
 
-  it("keeps Settings aligned to its return destination", () => {
-    setMainSurface("files")
-    requestSettings()
-    expect(v2DestinationForSurface("settings")).toBe("files")
-
-    returnFromSettings()
-    setMainSurface("friends")
-    requestSettings()
-    expect(v2DestinationForSurface("settings")).toBe("friends")
+  it("gives AI and Connections their own selected destinations", () => {
+    expect(v2DestinationForSurface("ai")).toBe("ai")
+    expect(v2DestinationForSurface("connections")).toBe("connections")
+    expect(v2DestinationForSurface("settings")).toBeNull()
   })
 
-  it("keeps Tasks and its Settings return path inside Folders", () => {
-    setMainSurface("agent-tasks")
-    requestSettings()
-    expect(v2DestinationForSurface("settings")).toBe("files")
+  it("keeps Tasks in Folders and Archive in Chats", () => {
     expect(v2DestinationForSurface("agent-tasks")).toBe("files")
+    expect(v2DestinationForSurface("archived")).toBe("chats")
   })
 
   it("keeps the canonical dock present throughout every main surface", () => {
@@ -101,6 +94,9 @@ describe("V2 shell destination registry", () => {
   it("removes the composer from every browsing surface", () => {
     for (const surface of [
       "settings",
+      "ai",
+      "connections",
+      "archived",
       "friends",
       "memories",
       "agent-tasks",

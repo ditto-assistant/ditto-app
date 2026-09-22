@@ -9,6 +9,8 @@ import {
 import { ModalId, useModal } from "@/hooks/useModal"
 import { msg, T, useT } from "@/i18n"
 import { getMemoryText } from "@/lib/memory-utils"
+import { connectorMemoryDisplay } from "@/lib/memory-display"
+import { parseConnectorSource } from "@/lib/connectorTranscript"
 import ChatMessage from "../chat-message/ChatMessage"
 import { Button } from "../ui/button"
 import Modal from "./Modal"
@@ -25,6 +27,10 @@ export default function MemoryNodeModal() {
   // Store is used for memory links from MarkdownRenderer
   const nodeData = createMemo(() => viewer.nodeData() || store.nodeData)
   const isRootNode = () => nodeData()?.depth === 0
+  const connector = createMemo(() => {
+    const memory = nodeData()
+    return memory ? connectorMemoryDisplay(memory) : null
+  })
 
   const handleDelete = () => {
     try {
@@ -46,7 +52,11 @@ export default function MemoryNodeModal() {
   return (
     <Modal
       id={ModalId.memoryNodeViewer}
-      title={isRootNode() ? t(msg("Your Prompt")) : t(msg("Memory"))}
+      title={
+        isRootNode() && !parseConnectorSource(nodeData()?.source)
+          ? t(msg("Your Prompt"))
+          : t(msg("Memory"))
+      }
     >
       <div class="flex flex-col h-full w-full overflow-hidden relative">
         <Show
@@ -71,41 +81,75 @@ export default function MemoryNodeModal() {
                       <span class="font-medium text-foreground/70">
                         <T>Source</T>
                       </span>
-                      <span class="break-all">{data().source}</span>
-                      <Show when={data().sourceContext}>
+                      <span class="break-all">
+                        {connector()?.provider ?? data().source}
+                      </span>
+                      <Show
+                        when={connector()?.conversation || data().sourceContext}
+                      >
                         <span class="opacity-50">·</span>
-                        <span class="break-all">{data().sourceContext}</span>
+                        <span class="break-all">
+                          {connector()?.conversation ?? data().sourceContext}
+                        </span>
+                      </Show>
+                      <Show when={connector()?.timestamp}>
+                        <span class="opacity-50">·</span>
+                        <span>{connector()?.timestamp}</span>
                       </Show>
                     </div>
                   </Show>
-                  {(() => {
-                    const { prompt, response } = getMemoryText(data())
-                    return (
-                      <>
-                        {/* User prompt message - use v2 input array */}
-                        <ChatMessage
-                          content={prompt}
-                          inputParts={data().input}
-                          timestamp={data().timestamp}
-                          isUser={true}
-                          menuProps={{
-                            id: data().id,
-                          }}
-                        />
+                  <Show
+                    when={connector()}
+                    fallback={(() => {
+                      const { prompt, response } = getMemoryText(data())
+                      return (
+                        <>
+                          {/* User prompt message - use v2 input array */}
+                          <ChatMessage
+                            content={prompt}
+                            inputParts={data().input}
+                            timestamp={data().timestamp}
+                            source={data().source}
+                            sourceContext={data().sourceContext}
+                            isUser={true}
+                            menuProps={{
+                              id: data().id,
+                            }}
+                          />
 
-                        {/* Response message - use v2 output array */}
-                        <ChatMessage
-                          content={response}
-                          outputParts={data().output}
-                          timestamp={data().timestamp}
-                          isUser={false}
-                          menuProps={{
-                            id: data().id,
-                          }}
-                        />
-                      </>
-                    )
-                  })()}
+                          {/* Response message - use v2 output array */}
+                          <ChatMessage
+                            content={response}
+                            outputParts={data().output}
+                            timestamp={data().timestamp}
+                            source={data().source}
+                            sourceContext={data().sourceContext}
+                            isUser={false}
+                            menuProps={{
+                              id: data().id,
+                            }}
+                          />
+                        </>
+                      )
+                    })()}
+                  >
+                    {(imported) => (
+                      <ChatMessage
+                        outputParts={[
+                          ...(data().input ?? []),
+                          ...(data().output ?? []),
+                        ]}
+                        connectorMessages={imported().messages}
+                        connectorAttachments={imported().attachments}
+                        source={data().source}
+                        sourceContext={imported().conversation}
+                        timestamp={data().timestamp}
+                        isUser={false}
+                        hideActions={{ feedback: true }}
+                        menuProps={{ id: data().id }}
+                      />
+                    )}
+                  </Show>
                 </div>
               </div>
               <Show when={viewer.onDelete()}>

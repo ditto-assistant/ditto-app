@@ -244,7 +244,7 @@ const VoiceSettingsContent: Component = () => {
                 role="radio"
                 aria-checked={isSelected()}
                 class={cn(
-                  "relative flex min-h-28 w-full flex-col items-start gap-2 rounded-xl border p-4 text-left transition-colors",
+                  "v2-voice-choice relative flex min-h-28 w-full flex-col items-start gap-2 rounded-xl border p-4 text-left transition-colors",
                   "hover:border-primary/50 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   isSelected()
                     ? "border-primary bg-primary/5"
@@ -272,20 +272,20 @@ const VoiceSettingsContent: Component = () => {
                     <span class="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
                       {t(option.name)}
                       <Show when={option.recommended}>
-                        <span class="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
+                        <span class="v2-voice-choice-recommended rounded-full px-2 py-0.5 text-[10px] font-medium">
                           <T>Recommended</T>
                         </span>
                       </Show>
                     </span>
-                    <span class="mt-0.5 block text-xs text-muted-foreground">
+                    <span class="v2-voice-choice-detail mt-0.5 block text-xs">
                       {option.model}
                     </span>
                   </span>
                   <Show when={isSelected()}>
-                    <Check class="h-4 w-4 shrink-0 text-primary" />
+                    <Check class="h-4 w-4 shrink-0" />
                   </Show>
                 </span>
-                <span class="text-xs leading-relaxed text-muted-foreground">
+                <span class="v2-voice-choice-detail text-xs leading-relaxed">
                   {t(option.description)}
                 </span>
               </button>
@@ -361,7 +361,7 @@ const VoiceSettingsContent: Component = () => {
                             )}
                           >
                             <button
-                              class="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left"
+                              class="v2-voice-choice flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left"
                               onClick={() => setVoice(v.name)}
                               aria-pressed={isSelected()}
                             >
@@ -384,7 +384,7 @@ const VoiceSettingsContent: Component = () => {
                                 <div class="text-sm font-medium truncate">
                                   {meta?.label ?? name}
                                 </div>
-                                <div class="text-[11px] text-muted-foreground truncate">
+                                <div class="v2-voice-choice-detail text-[11px] truncate">
                                   {t(
                                     meta?.description ??
                                       genderLabel(v.ssmlGender)

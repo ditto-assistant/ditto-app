@@ -3,9 +3,11 @@ import {
   AgentsSettings,
   ArchivedSettings,
   Bell,
+  BrainCircuit,
   CalendarClock,
   Code2,
   CompaniesSettings,
+  ConnectionsSettings,
   DangerZoneSettings,
   DeveloperSettings,
   DevSettings,
@@ -22,7 +24,6 @@ import {
   Megaphone,
   Models,
   Rocket,
-  Server,
   UsageSettings,
   Users,
   VoiceSettings,
@@ -34,23 +35,25 @@ import {
   FLAG_DEDICATED_GRAPHS,
   FLAG_NOTIFICATIONS,
 } from "@/api/features"
-import { V2AppMark } from "@/components/v2/V2Brand"
 import { JSX } from "solid-js"
 import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
+import {
+  NAVIGATION_SPACE_TABS,
+  type NavigationSpace,
+} from "@/lib/navigationSpaces"
 
-// Presentational grouping for the settings nav. Purely cosmetic — it does NOT
-// change tab ids/routes, so deep links keep working. Consumers that want a flat
-// list (Settings.tsx, QuickSearch) ignore `section` entirely.
+// Shared searchable registry. Each primary destination selects its own pages
+// with visibleNavigationSpaceItems; QuickSearch may search the complete registry.
 export const SETTINGS_SECTION_ORDER = [
   "Account",
   "Preferences",
   "Agents & AI",
   "Connections",
   "Data & Privacy",
-  "Developer tools",
-  "Help & About",
+  "Advanced",
+  "Support",
 ] as const
 
 export type SettingsSection = (typeof SETTINGS_SECTION_ORDER)[number]
@@ -85,16 +88,16 @@ const SETTINGS_TAB_FEATURE_FLAGS: Partial<
 export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "general",
-    label: msg("Account"),
-    pageTitle: msg("Account Controls"),
+    label: msg("Profile"),
+    pageTitle: msg("Profile"),
     icon: <AccountSettings size={16} />,
     section: "Account",
     aliases: ["profile", "user", "email", "password", "name"],
   },
   {
     id: "preferences",
-    label: msg("Personalization"),
-    pageTitle: msg("Personalization"),
+    label: msg("Appearance"),
+    pageTitle: msg("Appearance"),
     icon: <InterfaceSettings size={16} />,
     section: "Preferences",
     aliases: [
@@ -155,21 +158,23 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "groups",
-    label: msg("Spaces"),
-    icon: <V2AppMark size={16} class="v2-settings-ditto-smile" />,
-    section: "Account",
+    label: msg("Memory settings"),
+    icon: <BrainCircuit size={16} />,
+    section: "Agents & AI",
     aliases: [
       "spaces",
       "dittos",
       "groups",
       "graphs",
       "knowledge graphs",
+      "memory",
+      "memories",
       "workspace",
     ],
   },
   {
     id: "usage",
-    label: msg("Usage"),
+    label: msg("Plans & usage"),
     icon: <UsageSettings size={16} />,
     section: "Account",
     aliases: [
@@ -187,7 +192,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "feedback",
     label: msg("Feedback"),
     icon: <Megaphone size={16} />,
-    section: "Help & About",
+    section: "Support",
     aliases: [
       "feedback",
       "bug report",
@@ -203,7 +208,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     // separate "Connections" tab folded into this one, so its aliases have to
     // keep resolving or search stops finding Slack/Telegram/etc.
     id: "apps",
-    label: msg("Apps"),
+    label: msg("Apps & services"),
     icon: <LayoutGrid size={16} />,
     section: "Connections",
     aliases: [
@@ -260,7 +265,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("Code Mode"),
     pageTitle: msg("Code Mode"),
     icon: <Code2 size={16} />,
-    section: "Developer tools",
+    section: "Advanced",
     aliases: [
       "script",
       "scripting",
@@ -303,7 +308,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "voice",
-    label: msg("Voice"),
+    label: msg("Voice & audio"),
     icon: <VoiceSettings size={16} />,
     section: "Preferences",
     aliases: [
@@ -353,8 +358,8 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "mcp",
-    label: msg("Agent tools"),
-    pageTitle: msg("MCP"),
+    label: msg("MCP servers & tools"),
+    pageTitle: msg("MCP servers & tools"),
     icon: <McpSettings size={16} />,
     section: "Connections",
     aliases: ["mcp", "api keys", "agent tools", "tools", "connections"],
@@ -383,9 +388,9 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "endpoints",
-    label: msg("Router"),
-    pageTitle: msg("Router"),
-    icon: <Server size={16} />,
+    label: msg("Model routing"),
+    pageTitle: msg("Model routing"),
+    icon: <ConnectionsSettings size={16} />,
     section: "Agents & AI",
     aliases: [
       "router",
@@ -403,7 +408,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("App development"),
     pageTitle: msg("Developer"),
     icon: <DeveloperSettings size={16} />,
-    section: "Developer tools",
+    section: "Advanced",
     aliases: ["api keys", "apps", "publish", "developer"],
   },
   {
@@ -415,8 +420,8 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "passport",
-    label: msg("Export & Backup"),
-    pageTitle: msg("Passport"),
+    label: msg("Export & backup"),
+    pageTitle: msg("Export & backup"),
     icon: <ExportBackupSettings size={16} />,
     section: "Data & Privacy",
     aliases: ["passport", "export", "backup"],
@@ -427,7 +432,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
           id: "dev" as const,
           label: msg("Dev"),
           icon: <DevSettings size={16} />,
-          section: "Developer tools" as const,
+          section: "Advanced" as const,
           aliases: ["development", "debug", "api base", "staging"],
         },
       ]
@@ -437,15 +442,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: msg("About"),
     pageTitle: msg("About Ditto"),
     icon: <Info size={16} />,
-    section: "Help & About",
+    section: "Support",
     aliases: ["version", "info", "credits", "build"],
   },
   {
     id: "danger",
-    label: msg("Danger Zone"),
+    label: msg("Privacy & account"),
     icon: <DangerZoneSettings size={16} />,
     section: "Data & Privacy",
-    customClass: "danger",
     aliases: ["delete account"],
   },
 ]
@@ -473,6 +477,18 @@ export const visibleSettingsNavItems = (
     return !flags || flags.some(featureOn)
   })
 
+/** One ordered contextual nav per primary space, preserving every feature gate. */
+export const visibleNavigationSpaceItems = (
+  space: NavigationSpace,
+  featureOn: (flag: string) => boolean
+): SettingsNavItem[] => {
+  const visible = visibleSettingsNavItems(featureOn)
+  return NAVIGATION_SPACE_TABS[space].flatMap((id) => {
+    const item = visible.find((candidate) => candidate.id === id)
+    return item ? [item] : []
+  })
+}
+
 /**
  * Display label for a nav section heading. The `SettingsSection` union values
  * double as ids, so the heading needs its own msg()-marked string rather than
@@ -490,10 +506,10 @@ export const settingsSectionLabel = (section: SettingsSection): string => {
       return msg("Connections")
     case "Data & Privacy":
       return msg("Data & Privacy")
-    case "Developer tools":
-      return msg("Developer tools")
-    case "Help & About":
-      return msg("Help & About")
+    case "Advanced":
+      return msg("Advanced")
+    case "Support":
+      return msg("Support")
   }
 }
 

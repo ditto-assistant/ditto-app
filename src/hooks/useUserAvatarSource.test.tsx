@@ -98,5 +98,21 @@ describe("useUserAvatarSource", () => {
     client.setQueryData(userQueryKey("b"), { avatarURL: "" }, { updatedAt: 4 })
     expect(await screen.findByText("auth-b")).toBe(original)
     expect(screen.queryByText("Suspended")).toBeNull()
+
+    // Old bundled defaults may remain in persisted profiles. They must not
+    // override an actual auth photo or suspend the always-mounted chat shell.
+    client.setQueryData(
+      userQueryKey("b"),
+      {
+        avatarURL: "/assets/brand-kit/svg/ditto-face.svg",
+      },
+      { updatedAt: 5 }
+    )
+    expect(await screen.findByText("auth-b")).toBe(original)
+    state.photo = "/icons/round/ditto-avatar-192x192.png"
+    setRevision(2)
+    await waitFor(() => expect(original.textContent).toBe(""))
+    expect(original.isConnected).toBe(true)
+    expect(screen.queryByText("Suspended")).toBeNull()
   })
 })

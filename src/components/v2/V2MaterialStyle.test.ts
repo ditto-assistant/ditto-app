@@ -155,7 +155,7 @@ describe("V2 material style contract", () => {
     )
   })
 
-  it("matches the desktop composer pill to the header and seats Temporary beside Send", () => {
+  it("aligns the desktop composer to the chat rail and seats Temporary beside Send", () => {
     const start = styles.indexOf("/* Desktop composer card")
     const end = styles.indexOf("/* End desktop composer card. */", start)
     const desktopComposer = styles.slice(start, end)
@@ -164,10 +164,10 @@ describe("V2 material style contract", () => {
     expect(end).toBeGreaterThan(start)
     expect(desktopComposer).toContain("@media (min-width: 1024px)")
     expect(desktopComposer).toMatch(
-      /\.composer-form-body,[\s\S]*?width: min\(calc\(100% - 24px\), var\(--v2-command-rail-max\)\) !important;[\s\S]*?border-radius: 28px;[\s\S]*?background: var\(--v2-surface\) !important;/
+      /\.composer-form-body,[\s\S]*?width: min\(calc\(100% - 24px\), var\(--v2-chat-rail\)\) !important;[\s\S]*?border-radius: 28px;[\s\S]*?background: var\(--v2-surface\) !important;/
     )
     expect(desktopComposer).toMatch(
-      /grid-template-columns:[\s\S]*?var\(--v2-composer-control\) minmax\(0, 1fr\)[\s\S]*?var\(--v2-composer-control\);/
+      /grid-template-columns:[\s\S]*?var\(--v2-composer-control\) minmax\(0, 1fr\)[\s\S]*?var\(--v2-composer-control\)\s+auto;/
     )
     expect(desktopComposer).toMatch(
       /\.v2-composer-temporary-slot \{[\s\S]*?grid-column: 3;[\s\S]*?display: block !important;/
@@ -254,8 +254,9 @@ describe("V2 material style contract", () => {
     expect(exceptionStart).toBeGreaterThan(-1)
     expect(exceptionEnd).toBeGreaterThan(exceptionStart)
     expect(exception).toContain("@media (max-width: 1023px)")
+    expect(styles).toContain("--v2-composer-control: 48px;")
     expect(exception).toMatch(
-      /\.v2-composer-plus-slot button,[\s\S]*?\.v2-composer-send-slot:not\(\[data-composer-mode="stop"\]\) button[\s\S]*?background: var\(--v2-raised\) !important;/
+      /\.v2-composer-plus-slot button,[\s\S]*?\.v2-composer-send-slot:not\(\[data-composer-mode="stop"\]\)\s+button:not\(\.v2-composer-stop-button\)[\s\S]*?background: var\(--v2-raised\) !important;/
     )
     expect(exception).toMatch(
       /:is\(\.v2-composer-plus-slot, \.v2-composer-send-slot\)[\s\S]*?> svg \{[\s\S]*?width: 28px !important;[\s\S]*?height: 28px !important;/

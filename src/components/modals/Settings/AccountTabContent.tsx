@@ -1,3 +1,4 @@
+import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   Camera,
@@ -14,7 +15,17 @@ import {
   UserPlus,
   X,
 } from "@/components/v2/V2AppIcons"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  onMount,
+  Show,
+  untrack,
+} from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import {
@@ -51,6 +62,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
 import { userQueryKey, useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
+import { userAvatarSrc } from "@/lib/userAvatar"
 import { isNativeIOSPlatform } from "@/lib/platform"
 import { getErrorMessage } from "@/types/errors"
 
@@ -151,6 +163,8 @@ const ProfileReadOnly: Component<ProfileReadOnlyProps> = (props) => {
 }
 
 interface AccountEditFormProps {
+  autoFocus?: boolean
+  embedded?: boolean
   user: User & { uid: string }
   avatar: () => string | null
   currentAvatarURL: () => string | undefined
@@ -162,6 +176,13 @@ interface AccountEditFormProps {
 const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   const t = useT()
   const queryClient = useQueryClient()
+  const firstNameId = createUniqueId()
+  const lastNameId = createUniqueId()
+  let firstNameInput: HTMLInputElement | undefined
+  onMount(() => {
+    if (props.autoFocus !== false)
+      firstNameInput?.focus({ preventScroll: true })
+  })
   const [pending, setPending] = createSignal(false)
   const [profileForm, setProfileForm] = createStore<{
     firstName: string
@@ -301,7 +322,11 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   }
 
   return (
-    <form onSubmit={saveProfile} class="space-y-5">
+    <form
+      onSubmit={saveProfile}
+      class="space-y-5"
+      classList={{ "v2-studio-profile-form": !!props.embedded }}
+    >
       <div class="flex min-w-0 items-start gap-3">
         <img
           src={props.avatar() || undefined}
@@ -310,28 +335,43 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
         />
         <div class="min-w-0 flex-1 space-y-3">
           <div class="grid gap-3 sm:grid-cols-2">
-            <Input
-              name="firstName"
-              placeholder={t(msg("First name"))}
-              aria-label={t(msg("First name"))}
-              value={profileForm.firstName}
-              required
-              class="h-9"
-              onInput={(event) =>
-                setProfileForm("firstName", event.currentTarget.value)
-              }
-            />
-            <Input
-              name="lastName"
-              placeholder={t(msg("Last name"))}
-              aria-label={t(msg("Last name"))}
-              value={profileForm.lastName}
-              required
-              class="h-9"
-              onInput={(event) =>
-                setProfileForm("lastName", event.currentTarget.value)
-              }
-            />
+            <div class="space-y-2">
+              <Label for={firstNameId}>
+                <T>First name</T>
+              </Label>
+              <Input
+                ref={(element) => {
+                  firstNameInput = element
+                }}
+                id={firstNameId}
+                name="firstName"
+                autocomplete="given-name"
+                placeholder={t(msg("First name"))}
+                value={profileForm.firstName}
+                required
+                class="h-9"
+                onInput={(event) =>
+                  setProfileForm("firstName", event.currentTarget.value)
+                }
+              />
+            </div>
+            <div class="space-y-2">
+              <Label for={lastNameId}>
+                <T>Last name</T>
+              </Label>
+              <Input
+                id={lastNameId}
+                name="lastName"
+                autocomplete="family-name"
+                placeholder={t(msg("Last name"))}
+                value={profileForm.lastName}
+                required
+                class="h-9"
+                onInput={(event) =>
+                  setProfileForm("lastName", event.currentTarget.value)
+                }
+              />
+            </div>
           </div>
           <AvatarControls
             user={props.user}
@@ -365,6 +405,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               autocapitalize="none"
               autocomplete="off"
               spellcheck={false}
+              name="handle"
               aria-label={t(msg("Ditto handle"))}
               placeholder={t(msg("yourname"))}
             />
@@ -507,7 +548,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           onClick={props.onCancel}
         >
           <X class="h-4 w-4" />
-          <T>Cancel</T>
+          <Show when={props.embedded} fallback={<T>Cancel</T>}>
+            <T>Reset changes</T>
+          </Show>
         </Button>
       </div>
     </form>
@@ -628,6 +671,110 @@ interface EditingProfile {
   authDisplayName: string | null
 }
 
+/** The Account overview's Edit profile action opens the form, not the hub. */
+export const AccountProfileEditor: Component<{
+  onClose?: () => void
+  embedded?: boolean
+}> = (props) => {
+  const { user: authUser } = useAuth()
+  const userQuery = useUser()
+  const authAvatar = useUserAvatar()
+  const [editingProfile, setEditingProfile] =
+    createSignal<EditingProfile | null>(null)
+  const currentProfile = createMemo(() => {
+    void userQuery.dataUpdatedAt
+    return userQuery.isPending ? undefined : untrack(() => userQuery.data)
+  })
+  const avatarSource = createMemo(() =>
+    userAvatarSrc(currentProfile()?.avatarURL, authAvatar())
+  )
+  const avatar = usePersistentAvatarSrc(avatarSource)
+
+  // Take one edit snapshot. Background profile refetches must not replace a
+  // draft or unmount its focused input while the user is making changes.
+  createEffect(() => {
+    const profile = currentProfile()
+    const auth = authUser()
+    if (editingProfile() || !profile || !auth) return
+    setEditingProfile({
+      user: { ...profile, uid: auth.uid },
+      authDisplayName: auth.displayName,
+    })
+  })
+
+  return (
+    <div
+      class="v2-settings-panel-system"
+      classList={{
+        "h-full min-h-0": !props.embedded,
+        "v2-studio-profile-editor": !!props.embedded,
+      }}
+    >
+      <div
+        class={
+          props.embedded
+            ? "v2-studio-profile-editor-content"
+            : "settings-surface-scroll native-bottom-reachability-scroll h-full min-h-0 overflow-auto"
+        }
+        data-settings-tab="general"
+      >
+        <V2SettingsPage>
+          <V2SettingsGroup title={<T>Public profile</T>}>
+            <div class="p-4">
+              <Show
+                when={editingProfile()}
+                keyed
+                fallback={
+                  <Show
+                    when={userQuery.isError}
+                    fallback={
+                      <p role="status">
+                        <T>Loading profile…</T>
+                      </p>
+                    }
+                  >
+                    <div class="space-y-3" role="alert">
+                      <p>
+                        <T>Profile could not be loaded.</T>
+                      </p>
+                      <Button
+                        variant="outline"
+                        onClick={() => void userQuery.refetch()}
+                      >
+                        <T>Try again</T>
+                      </Button>
+                    </div>
+                  </Show>
+                }
+              >
+                {(editing) => (
+                  <AccountEditForm
+                    user={editing.user}
+                    embedded={props.embedded}
+                    autoFocus={!props.embedded}
+                    avatar={avatar}
+                    currentAvatarURL={() =>
+                      userAvatarSrc(currentProfile()?.avatarURL)
+                    }
+                    authDisplayName={editing.authDisplayName}
+                    onCancel={() => {
+                      if (props.embedded) setEditingProfile(null)
+                      else props.onClose?.()
+                    }}
+                    onSuccess={() => {
+                      if (!props.embedded) props.onClose?.()
+                    }}
+                  />
+                )}
+              </Show>
+            </div>
+          </V2SettingsGroup>
+        </V2SettingsPage>
+      </div>
+    </div>
+  )
+}
+
 const AccountTabContent: Component<AccountTabContentProps> = (props) => {
   const t = useT()
   const {
@@ -651,7 +798,9 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
     string | null
   >(null)
   const user = () => (userQuery.isPending ? undefined : userQuery.data)
-  const userAvatarSource = createMemo(() => user()?.avatarURL || authAvatar())
+  const userAvatarSource = createMemo(() =>
+    userAvatarSrc(user()?.avatarURL, authAvatar())
+  )
   const userAvatar = usePersistentAvatarSrc(userAvatarSource)
   const username = () => user()?.handle || user()?.username || ""
   const showNativeIOSLegalLinks = isNativeIOSPlatform()
@@ -716,6 +865,12 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
   }
 
   const handleSwitchAccount = async (accountID: string) => {
+    if (
+      deferSurfaceLeave(() => {
+        void handleSwitchAccount(accountID)
+      })
+    )
+      return
     setAccountAction({ accountID, kind: "switch" })
     setAccountActionError(null)
     try {
@@ -810,7 +965,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                 iconStyle="bare"
                 icon={
                   <Show
-                    when={account.photoURL}
+                    when={userAvatarSrc(account.photoURL)}
                     fallback={
                       <span class="flex h-9 w-9 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
                         {accountInitial(account)}
@@ -939,7 +1094,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
               <AccountEditForm
                 user={editing().user}
                 avatar={userAvatar}
-                currentAvatarURL={() => user()?.avatarURL}
+                currentAvatarURL={() => userAvatarSrc(user()?.avatarURL)}
                 authDisplayName={editing().authDisplayName}
                 onCancel={stopEditingProfile}
                 onSuccess={stopEditingProfile}

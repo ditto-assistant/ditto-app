@@ -48,14 +48,21 @@ async function assertSingleDirectory(page: Page) {
     exact: true,
   })
   assert(
-    (await primary.getByRole("button").count()) === 4 &&
+    (await primary.getByRole("link").count()) === 6 &&
       (await primary
-        .getByRole("button", { name: "Chats", exact: true })
-        .count()) === 0,
-    "Footer navigation must contain four destinations without a Chats tile"
+        .getByRole("link", { name: "Chats", exact: true })
+        .count()) === 1,
+    "Primary navigation must contain six destination links including Chats"
   )
-  for (const name of ["Folders", "Social", "Temporary", "Settings"])
-    await primary.getByRole("button", { name, exact: true }).waitFor()
+  for (const name of [
+    "Chats",
+    "Folders",
+    "Agents & AI",
+    "Connections",
+    "Friends",
+    "Temporary",
+  ])
+    await primary.getByRole("link", { name, exact: true }).waitFor()
   assert(
     (await menu(page)
       .locator(
@@ -67,7 +74,7 @@ async function assertSingleDirectory(page: Page) {
         .count()) === 0 &&
       (await menu(page)
         .locator(
-          '.v2-mobile-app-menu__spaces, [aria-label="Spaces"], [aria-label^="Space:"]'
+          '.v2-mobile-app-menu__spaces, [aria-label="Spaces"], [aria-label^="Memory:"]'
         )
         .count()) === 0,
     "Drawer must pin primary navigation below its directory without a Space switcher"

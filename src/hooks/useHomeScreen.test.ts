@@ -5,11 +5,15 @@ import {
   browserOpen,
   closeBrowser,
   filesReturnSurface,
+  getLastNavigationSpaceTab,
   mainSurface,
   normalizeSettingsSurfaceTab,
   rearmBrowserAutoOpen,
   requestAgentTasks,
+  requestAI,
+  requestArchive,
   requestBrowser,
+  requestConnections,
   requestedFilesNavigation,
   requestedFilesWorkspaceId,
   requestFiles,
@@ -23,10 +27,13 @@ import {
   returnFromFiles,
   returnFromSettings,
   setMainSurface,
+  setSettingsSurfaceTab,
+  settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 
 const resetHomeScreen = () => {
   setMainSurface("new-chat")
+  setSettingsSurfaceTab("general")
   requestSettings()
   returnFromSettings()
   requestFiles()
@@ -294,5 +301,60 @@ describe("useHomeScreen browser auto-open", () => {
     closeBrowser()
     requestBrowser()
     expect(browserOpen()).toBe(true)
+  })
+})
+
+describe("configuration destination ownership", () => {
+  beforeEach(() => {
+    localStorage.clear()
+    resetHomeScreen()
+  })
+
+  it.each([
+    ["agents", "ai"],
+    ["workflows", "ai"],
+    ["models", "ai"],
+    ["apps", "connections"],
+    ["mcp", "connections"],
+    ["storage", "connections"],
+    ["general", "settings"],
+    ["preferences", "settings"],
+    ["friends", "friends"],
+    ["archived", "archived"],
+  ] as const)("opens legacy %s requests in %s", (tab, surface) => {
+    setSettingsSurfaceTab(tab)
+    requestSettings()
+    expect(mainSurface()).toBe(surface)
+  })
+
+  it("remembers each space independently", () => {
+    requestSettings("preferences")
+    requestAI("models")
+    requestConnections("storage")
+    expect(getLastNavigationSpaceTab("settings")).toBe("preferences")
+    expect(getLastNavigationSpaceTab("ai")).toBe("models")
+    expect(getLastNavigationSpaceTab("connections")).toBe("storage")
+    requestAI()
+    expect(settingsSurfaceTab()).toBe("models")
+  })
+
+  it("rejects obsolete stored Settings ownership and cross-space requests", () => {
+    localStorage.setItem("settings:lastTab", "apps")
+    expect(getLastNavigationSpaceTab("settings")).toBe("general")
+    requestAI("storage")
+    expect(settingsSurfaceTab()).toBe("agents")
+    expect(mainSurface()).toBe("ai")
+  })
+
+  it("returns to the preceding configuration space and its selected tab", () => {
+    requestFiles()
+    requestAI()
+    requestConnections("mcp")
+    requestSettings("general")
+    returnFromSettings()
+    expect(mainSurface()).toBe("connections")
+    expect(settingsSurfaceTab()).toBe("mcp")
+    requestArchive()
+    expect(mainSurface()).toBe("archived")
   })
 })

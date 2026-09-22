@@ -298,21 +298,6 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
         return openRouterModelsQuery
     }
   }
-  const hasLoadedAnyPromptModels = createMemo(() => {
-    if (onlyOpenRouter) {
-      return hasPageModels(settledQueryData(activeCatalogQuery()))
-    }
-    return (
-      hasPageItems(settledQueryData(modelsQuery)) ||
-      hasPageModels(settledQueryData(openRouterModelsQuery)) ||
-      hasPageModels(settledQueryData(gmModelsQuery)) ||
-      hasPageModels(settledQueryData(openAIModelsQuery)) ||
-      hasPageModels(settledQueryData(anthropicModelsQuery)) ||
-      hasPageModels(settledQueryData(chutesModelsQuery)) ||
-      hasPageModels(settledQueryData(engyModelsQuery)) ||
-      hasPageModels(settledQueryData(googleAIModelsQuery))
-    )
-  })
   // Declared before isLoadingPromptModels/isErrorPromptModels: createMemo
   // evaluates eagerly at creation, and both memos call
   // fallbackPromptModelsForActiveCatalog() on the cold openRouterOnly path —
@@ -331,9 +316,40 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       }))
   })
 
-  const fallbackPromptModelsForActiveCatalog = createMemo(() => {
-    if (!onlyOpenRouter || activeCatalog() !== "openrouter") return []
-    return fallbackPromptModels()
+  // A settled provider response owns its catalog, including a valid empty
+  // result. Cached rows from another provider must not suppress this fallback.
+  const canUseFallbackPromptCatalog = createMemo(
+    () =>
+      onlyOpenRouter &&
+      useFallbackPromptCatalog &&
+      activeCatalog() === "openrouter" &&
+      settledQueryData(openRouterModelsQuery) === undefined
+  )
+  const fallbackPromptModelsForActiveCatalog = createMemo(() =>
+    canUseFallbackPromptCatalog() ? fallbackPromptModels() : []
+  )
+  const activePageQuery = () =>
+    canUseFallbackPromptCatalog() && settledQueryData(modelsQuery) !== undefined
+      ? modelsQuery
+      : activeCatalogQuery()
+
+  const hasLoadedAnyPromptModels = createMemo(() => {
+    if (onlyOpenRouter) {
+      return (
+        hasPageModels(settledQueryData(activeCatalogQuery())) ||
+        fallbackPromptModelsForActiveCatalog().length > 0
+      )
+    }
+    return (
+      hasPageItems(settledQueryData(modelsQuery)) ||
+      hasPageModels(settledQueryData(openRouterModelsQuery)) ||
+      hasPageModels(settledQueryData(gmModelsQuery)) ||
+      hasPageModels(settledQueryData(openAIModelsQuery)) ||
+      hasPageModels(settledQueryData(anthropicModelsQuery)) ||
+      hasPageModels(settledQueryData(chutesModelsQuery)) ||
+      hasPageModels(settledQueryData(engyModelsQuery)) ||
+      hasPageModels(settledQueryData(googleAIModelsQuery))
+    )
   })
 
   // Only true while genuinely fetching — `!data` would stay true after a
@@ -341,11 +357,9 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   const isLoadingPromptModels = createMemo(() => {
     if (hasLoadedAnyPromptModels()) return false
     if (onlyOpenRouter) {
-      const query = activeCatalogQuery()
       return (
-        query.isLoading &&
-        !settledQueryData(query) &&
-        fallbackPromptModelsForActiveCatalog().length === 0
+        activeCatalogQuery().isLoading ||
+        (canUseFallbackPromptCatalog() && modelsQuery.isLoading)
       )
     }
     return (
@@ -358,11 +372,10 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   const isErrorPromptModels = createMemo(() => {
     if (hasLoadedAnyPromptModels()) return false
     if (onlyOpenRouter) {
-      const query = activeCatalogQuery()
       return (
-        query.isError &&
-        !settledQueryData(query) &&
-        fallbackPromptModelsForActiveCatalog().length === 0
+        !isLoadingPromptModels() &&
+        (activeCatalogQuery().isError ||
+          (canUseFallbackPromptCatalog() && modelsQuery.isError))
       )
     }
     return (
@@ -374,7 +387,9 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
 
   const refetchPromptModels = () => {
     if (onlyOpenRouter) {
+      const retryFallback = canUseFallbackPromptCatalog()
       activeCatalogQuery().refetch()
+      if (retryFallback) modelsQuery.refetch()
       return
     }
     modelsQuery.refetch()
@@ -388,7 +403,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   }
 
   const hasNextPromptModels = createMemo(() => {
-    if (onlyOpenRouter) return !!activeCatalogQuery().hasNextPage
+    if (onlyOpenRouter) return !!activePageQuery().hasNextPage
     return (
       !!modelsQuery.hasNextPage ||
       !!openRouterModelsQuery.hasNextPage ||
@@ -402,7 +417,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   })
 
   const isFetchingNextPromptModels = createMemo(() => {
-    if (onlyOpenRouter) return activeCatalogQuery().isFetchingNextPage
+    if (onlyOpenRouter) return activePageQuery().isFetchingNextPage
     return (
       modelsQuery.isFetchingNextPage ||
       openRouterModelsQuery.isFetchingNextPage ||
@@ -418,7 +433,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
 
   const fetchNextPromptModels = async () => {
     if (onlyOpenRouter) {
-      const query = activeCatalogQuery()
+      const query = activePageQuery()
       if (query.hasNextPage) await query.fetchNextPage()
       return
     }
@@ -488,17 +503,17 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       ...gmModels,
       ...directProviderModels,
     ]
-    // Provider-catalog-only mode: surface OpenRouter and GM models verbatim,
-    // in the order each backend returned it (already sorted by `releaseSort`).
-    // The curated catalog query still runs in the background for other
-    // consumers, but we don't merge it here.
-    if (opts?.openRouterOnly) {
-      if (providerCatalogModels.length > 0) {
-        return providerCatalogModels.map(normalizeLLMModelDisplay)
-      }
-      return fallbackPromptModelsForActiveCatalog().map(
-        normalizeLLMModelDisplay
-      )
+    // Keep each provider's returned order and cached rows, but choose the
+    // OpenRouter source independently of other loaded catalogs. This also
+    // preserves fallback row identity while switching to and from a provider.
+    if (onlyOpenRouter) {
+      return [
+        ...(openRouterData === undefined
+          ? fallbackPromptModels()
+          : openRouterModels),
+        ...gmModels,
+        ...directProviderModels,
+      ].map(normalizeLLMModelDisplay)
     }
     const catalogData = settledQueryData(modelsQuery)
     const catalogModels = !catalogData
@@ -552,25 +567,39 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   })
 
   const filterOptions = createMemo<ModelFilterOptions>(() => {
-    const models = allPromptModels()
-    const openRouterData = settledQueryData(openRouterModelsQuery)
+    const models = onlyOpenRouter
+      ? allPromptModels().filter(
+          (model) => (model.catalogProvider || "openrouter") === activeCatalog()
+        )
+      : allPromptModels()
+    const catalogFilterData = <D,>(
+      id: ProviderCatalogID,
+      query: QueryDataGuard<D>
+    ) =>
+      onlyOpenRouter && activeCatalog() !== id
+        ? undefined
+        : settledQueryData(query)
+    const openRouterData = catalogFilterData(
+      "openrouter",
+      openRouterModelsQuery
+    )
     const gmData = isCatalogEnabled("gm")
-      ? settledQueryData(gmModelsQuery)
+      ? catalogFilterData("gm", gmModelsQuery)
       : undefined
     const openAIData = isCatalogEnabled("openai")
-      ? settledQueryData(openAIModelsQuery)
+      ? catalogFilterData("openai", openAIModelsQuery)
       : undefined
     const anthropicData = isCatalogEnabled("anthropic")
-      ? settledQueryData(anthropicModelsQuery)
+      ? catalogFilterData("anthropic", anthropicModelsQuery)
       : undefined
     const chutesData = isCatalogEnabled("chutes")
-      ? settledQueryData(chutesModelsQuery)
+      ? catalogFilterData("chutes", chutesModelsQuery)
       : undefined
     const engyData = isCatalogEnabled("engy")
-      ? settledQueryData(engyModelsQuery)
+      ? catalogFilterData("engy", engyModelsQuery)
       : undefined
     const googleAIData = isCatalogEnabled("google-ai")
-      ? settledQueryData(googleAIModelsQuery)
+      ? catalogFilterData("google-ai", googleAIModelsQuery)
       : undefined
     const openRouterOptions = !openRouterData
       ? undefined

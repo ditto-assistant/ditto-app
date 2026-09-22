@@ -17,6 +17,7 @@ import {
 } from "@/api/userPreferences"
 import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { userAvatarSrc } from "@/lib/userAvatar"
 import { isPaymentRequiredError } from "@/types/errors"
 import { useAuth } from "@/hooks/useAuth"
 import { createMemo } from "solid-js"
@@ -69,9 +70,9 @@ export function useUserAvatarSource() {
   return createMemo(() => {
     const uid = authUser()?.uid
     void userQuery.dataUpdatedAt
-    if (!uid) return authUser()?.photoURL
-    return (
-      queryClient.getQueryData<User>(userQueryKey(uid))?.avatarURL ||
+    if (!uid) return userAvatarSrc(authUser()?.photoURL)
+    return userAvatarSrc(
+      queryClient.getQueryData<User>(userQueryKey(uid))?.avatarURL,
       authUser()?.photoURL
     )
   })

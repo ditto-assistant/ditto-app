@@ -83,11 +83,13 @@ export async function openMobileAppMenu(page: Page) {
       return
     await menu.waitFor({ state: "detached" })
   }
-  const navigation = page.locator(".v2-header-navigation")
-  const trigger = navigation.getByRole("button", {
-    name: "Open app menu",
-    exact: true,
+  const navigation = page.locator(
+    ".v2-header-navigation, .v2-studio-header-leading"
+  )
+  const menuTrigger = navigation.getByRole("button", {
+    name: /^(Open navigation|Open app menu)$/,
   })
+  const trigger = menuTrigger
   await trigger.waitFor({ state: "visible" })
   assert(
     (await trigger.count()) === 1,
@@ -99,15 +101,28 @@ export async function openMobileAppMenu(page: Page) {
 
 export async function navigateMobilePrimary(
   page: Page,
-  destination: "Folders" | "Social" | "Temporary"
+  destination: "Folders" | "Friends" | "Temporary"
 ) {
   await openMobileAppMenu(page)
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
   await menu
     .getByRole("navigation", { name: "Primary navigation", exact: true })
-    .getByRole("button", { name: destination, exact: true })
+    .getByRole("link", {
+      name: destination === "Temporary" ? "Chats" : destination,
+      exact: true,
+    })
     .click()
   await menu.waitFor({ state: "detached" })
+  if (destination === "Temporary") {
+    await openMobileAppMenu(page)
+    await menu
+      .getByRole("button", { name: "Chat navigation options", exact: true })
+      .click()
+    await page
+      .getByRole("menuitem", { name: "Temporary chat", exact: true })
+      .click()
+    await menu.waitFor({ state: "detached" })
+  }
 }
 
 /** Desktop keeps its direct action; mobile exposes the complete Create sheet. */
@@ -134,12 +149,16 @@ export async function openNewDittoSheet(page: Page) {
 }
 
 /** Themed section picker: selection, selected radio, dismissal and return focus. */
-export async function selectMobileSettingsSection(page: Page, label: string) {
+export async function selectMobileSettingsSection(
+  page: Page,
+  label: string,
+  sectionLabel = "Settings section"
+) {
   const trigger = page.getByRole("button", {
-    name: "Settings section",
+    name: sectionLabel,
     exact: true,
   })
-  const menu = page.getByRole("menu", { name: "Settings section", exact: true })
+  const menu = page.getByRole("menu", { name: sectionLabel, exact: true })
   const previousTrigger = await trigger.elementHandle()
   assert(previousTrigger, "Settings section trigger is missing")
   await trigger.click()
@@ -572,7 +591,7 @@ export async function runAgentSettings(page: Page) {
       .getByRole("button", { name: `Open ${agentName} details`, exact: true })
       .click()
     await root(page)
-      .getByRole("button", { name: "Customize", exact: true })
+      .getByRole("button", { name: "Configure", exact: true })
       .click()
     await page
       .getByRole("heading", { name: "Edit Ditto", exact: true })
@@ -1566,15 +1585,15 @@ export async function runSpaceMainAgentChat(page: Page) {
     if (mobile) await closeMobileAppMenu(page)
     const scope = mobile ? page.locator(".v2-shell-header") : page
     const trigger = scope.getByRole("button", {
-      name: /^Space: .*Activate to switch Spaces\.$/,
+      name: /^Memory: .*Activate to switch memories\.$/,
     })
     if (
-      (await trigger.getAttribute("aria-label"))?.includes(`Space: ${label}.`)
+      (await trigger.getAttribute("aria-label"))?.includes(`Memory: ${label}.`)
     )
       return
     await trigger.click()
     const choice = page
-      .getByRole("menu", { name: "Choose Space", exact: true })
+      .getByRole("menu", { name: "Choose memory", exact: true })
       .getByRole("menuitemradio", {
         name: new RegExp(`^${label}`),
       })
@@ -1582,7 +1601,7 @@ export async function runSpaceMainAgentChat(page: Page) {
     try {
       await scope
         .getByRole("button", {
-          name: `Space: ${label}. Activate to switch Spaces.`,
+          name: `Memory: ${label}. Activate to switch memories.`,
           exact: true,
         })
         .waitFor({ timeout: 5000 })
@@ -1594,7 +1613,7 @@ export async function runSpaceMainAgentChat(page: Page) {
     } catch (error) {
       const state = await page.evaluate(() => ({
         url: location.href,
-        triggers: [...document.querySelectorAll('[aria-label^="Space:"]')].map(
+        triggers: [...document.querySelectorAll('[aria-label^="Memory:"]')].map(
           (node) => ({
             label: node.getAttribute("aria-label"),
             visible: !!node.getClientRects().length,
@@ -1615,7 +1634,7 @@ export async function runSpaceMainAgentChat(page: Page) {
       .getByRole("button", { name: `Open ${agentName} details`, exact: true })
       .click()
     await root(page)
-      .getByRole("button", { name: "Customize", exact: true })
+      .getByRole("button", { name: "Configure", exact: true })
       .click()
     await page
       .getByRole("heading", { name: "Edit Ditto", exact: true })

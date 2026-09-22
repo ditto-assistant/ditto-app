@@ -24,26 +24,12 @@ import {
   providerCatalogLabel,
 } from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
-import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
+import { getModelIcon } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
+import "./ModelCard.css"
 
 const LONG_PRESS_DURATION = 400
 const EXPENSIVE_OUTPUT_COST_THRESHOLD = 50
-
-function providerIconClass(provider: string): string {
-  const color = VENDOR_COLORS[provider]
-  if (!color) return "text-foreground"
-  const channels = color
-    .slice(1)
-    .match(/.{2}/g)!
-    .map((channel) => {
-      const value = Number.parseInt(channel, 16) / 255
-      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
-    })
-  const luminance =
-    channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
-  return luminance > 0.179 ? "text-black" : "text-white"
-}
 
 export interface ModelFamilyRowProps {
   id?: string
@@ -66,6 +52,11 @@ export interface ModelFamilyRowProps {
   onSelectDefault: () => void
   onLongPress: (model: LLMModel, returnFocusTo: HTMLElement | null) => void
   onShowDetails?: (model: LLMModel) => void
+  /** Gallery callers retain their existing default-flavor policy. */
+  displayModelOverride?: LLMModel
+  showReasoningControls?: boolean
+  inaccessibleHint?: string
+  presentation?: "list" | "card"
 }
 
 export function isExpensiveModel(model: LLMModel): boolean {
@@ -135,6 +126,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
   }
 
   const displayModel = () =>
+    props.displayModelOverride ||
     activeFlavor() ||
     getBestAccessibleFlavor(
       props.family,
@@ -200,18 +192,11 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
       role="group"
       aria-label={t(msg("{{name}} model options"), { name: props.family.name })}
       data-keyboard-highlighted={props.keyboardHighlighted ? "true" : undefined}
-      class={cn(
-        "model-family-row rounded-lg border border-transparent transition-all",
-        props.keyboardHighlighted
-          ? "border-primary/60 bg-accent ring-2 ring-inset ring-primary/50"
-          : isHighlighted()
-            ? props.fusionEnabled
-              ? "border-primary/50 bg-accent ring-1 ring-inset ring-primary/40"
-              : "border-primary/20 bg-accent"
-            : "hover:border-border hover:bg-accent/25"
-      )}
+      data-selected={isHighlighted() ? "true" : undefined}
+      data-presentation={props.presentation || "list"}
+      class="model-family-row"
     >
-      <div class="flex items-center">
+      <div class="model-family-main">
         <button
           type="button"
           onClick={handleClick}
@@ -219,9 +204,11 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
           onPointerUp={clearLongPress}
           onPointerLeave={clearLongPress}
           onPointerCancel={clearLongPress}
-          class="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-3 py-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          class="model-family-select"
           role={props.fusionEnabled ? "checkbox" : undefined}
           aria-checked={props.fusionEnabled ? isFusedFamily() : undefined}
+          aria-pressed={props.fusionEnabled ? undefined : isActiveFamily()}
+          aria-busy={isPendingInFamily() || undefined}
           aria-label={
             props.fusionEnabled
               ? isFusedFamily()
@@ -232,50 +219,43 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
               : t(msg("Select {{name}}"), { name: props.family.name })
           }
         >
-          <div
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md p-1.5 shadow-sm"
-            aria-hidden="true"
-            style={{
-              "background-color": VENDOR_COLORS[provider()] || "var(--muted)",
-            }}
-          >
+          <div class="model-family-provider-icon" aria-hidden="true">
             {getModelIcon(
               props.family.flavors[0].displayName,
               provider(),
-              providerIconClass(provider())
+              "text-foreground"
             )}
           </div>
 
           <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-2 pr-1 md:flex-nowrap">
-              <span class="min-w-0 basis-full truncate font-medium md:basis-auto">
-                {props.family.name}
-              </span>
+            <div class="model-family-heading">
+              <span class="model-family-name">{props.family.name}</span>
               <Show when={isRecommendedFamily()}>
-                <span class="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                <span class="model-family-recommendation">
                   <T>Recommended</T>
                 </span>
               </Show>
               <Show when={isExpensiveModel(displayModel())}>
-                <span class="shrink-0 rounded bg-[color-mix(in_oklch,var(--v2-danger,var(--destructive))_8%,var(--v2-surface,var(--card)))] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--v2-danger,var(--destructive))]">
+                <span class="model-family-cost-warning">
                   <T>High cost</T>
                 </span>
               </Show>
             </div>
-            <div
-              class={cn(
-                "mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[11px]",
-                isHighlighted() || props.keyboardHighlighted
-                  ? "text-foreground"
-                  : "text-muted-foreground"
-              )}
-            >
+            <Show when={props.presentation === "card"}>
+              <div class="model-family-subtitle">
+                <span>{displayModel().provider}</span>
+                <Show when={activeFlavor()}>
+                  {(flavor) => (
+                    <span>
+                      {modelFamilyFlavorLabel(props.family, flavor())}
+                    </span>
+                  )}
+                </Show>
+              </div>
+            </Show>
+            <div class="model-family-metadata">
               <For each={modelBadges(displayModel())}>
-                {(badge) => (
-                  <span class="rounded bg-muted px-1.5 py-0.5 leading-none">
-                    {t(badge)}
-                  </span>
-                )}
+                {(badge) => <span>{t(badge)}</span>}
               </For>
               <Show when={modelCostLabel(displayModel(), t)}>
                 {(costLabel) => <span class="tabular-nums">{costLabel()}</span>}
@@ -283,16 +263,20 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
             </div>
 
             <Show
-              when={!hasFlavors() && !props.isModelAccessible(displayModel())}
+              when={
+                props.presentation === "card"
+                  ? !props.family.flavors.some(props.isModelAccessible)
+                  : !hasFlavors() && !props.isModelAccessible(displayModel())
+              }
             >
               <div class="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
                 <Lock class="h-3 w-3" />
-                <T>Add credits to unlock</T>
+                {props.inaccessibleHint || t(msg("Add credits to unlock"))}
               </div>
             </Show>
           </div>
 
-          <div class="h-5 w-5 flex-shrink-0">
+          <div class="model-family-state h-5 w-5 flex-shrink-0">
             <Show
               when={props.fusionEnabled}
               fallback={
@@ -324,7 +308,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
         <Show when={props.onShowDetails}>
           <button
             type="button"
-            class="flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            class="model-family-secondary-action"
             aria-label={t(msg("View details for {{name}}"), {
               name: displayModel().displayName,
             })}
@@ -338,7 +322,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
         </Show>
         <button
           type="button"
-          class="mr-2 flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          class="model-family-secondary-action"
           aria-pressed={props.isStarred(displayModel())}
           aria-label={
             props.isStarred(displayModel())
@@ -366,7 +350,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
 
       <Show when={hasFlavors()}>
         <div
-          class="-mt-0.5 flex flex-wrap items-center gap-1.5 px-3 pb-2.5"
+          class="model-family-options"
           role="group"
           aria-label={t(msg("{{name}} variants"), { name: props.family.name })}
         >
@@ -420,18 +404,16 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                       props.onSelectPill(targetFlavor().name)
                     }}
                     class={cn(
-                      "flex items-center whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium",
-                      "transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                      isJustSelected() &&
-                        "scale-110 shadow-md motion-reduce:scale-100 motion-reduce:shadow-none",
+                      "model-family-option flex items-center whitespace-nowrap text-xs font-medium",
+                      isJustSelected() && "is-just-selected",
                       expensive() && !isSelected()
                         ? accessible()
                           ? "border border-destructive/20 bg-destructive/10 text-destructive hover:bg-destructive/20"
                           : "border border-destructive/10 bg-destructive/5 text-destructive/50"
                         : isSelected()
                           ? expensive() && !props.fusionEnabled
-                            ? "bg-destructive text-destructive-foreground shadow-sm"
-                            : "bg-primary text-primary-foreground shadow-sm ring-1 ring-primary/60"
+                            ? "bg-destructive text-destructive-foreground"
+                            : "bg-primary text-primary-foreground"
                           : accessible()
                             ? "bg-muted text-foreground hover:bg-muted-foreground/20"
                             : "bg-muted/50 text-muted-foreground/50"
@@ -466,8 +448,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                 toggleProMode()
               }}
               class={cn(
-                "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors",
-                "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                "model-family-option inline-flex items-center gap-1.5 text-xs font-medium",
                 isProSelected()
                   ? "bg-primary/10 text-primary ring-1 ring-inset ring-primary/40"
                   : "bg-muted text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"
@@ -498,23 +479,22 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
       <Show
         when={
           !props.fusionEnabled &&
+          props.showReasoningControls !== false &&
           isActiveFamily() &&
           reasoningLevels().length > 0
         }
       >
-        <div class="-mt-0.5 flex items-center gap-2 px-3 pb-2.5">
+        <div class="model-family-options model-family-reasoning">
           <span class="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
             <T>Reasoning</T>
             <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={t(msg("What is reasoning effort?"))}
-                  class="flex items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                  onClick={(event) => event.stopPropagation()}
-                >
-                  <Info class="h-3 w-3" />
-                </button>
+              <TooltipTrigger
+                type="button"
+                aria-label={t(msg("What is reasoning effort?"))}
+                class="model-family-secondary-action"
+                onClick={(event) => event.stopPropagation()}
+              >
+                <Info class="h-3 w-3" />
               </TooltipTrigger>
               <TooltipContent class="max-w-[220px]">
                 <T>
@@ -524,7 +504,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
               </TooltipContent>
             </Tooltip>
           </span>
-          <div class="flex gap-1.5 sm:gap-0.5">
+          <div class="flex flex-wrap gap-1.5">
             <For each={reasoningLevels()}>
               {(level) => (
                 <button
@@ -536,9 +516,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                     )
                   }}
                   class={cn(
-                    "rounded font-medium transition-all",
-                    "px-3 py-1.5 text-xs sm:px-2 sm:py-0.5 sm:text-[10px]",
-                    "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                    "model-family-option font-medium text-xs",
                     props.reasoningEffort === level.value
                       ? "bg-primary text-primary-foreground"
                       : "bg-muted text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"

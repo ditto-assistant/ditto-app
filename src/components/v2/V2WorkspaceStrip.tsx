@@ -111,9 +111,20 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
       triggerRef?.focus({ preventScroll: true })
     }
 
+    const closeFromFocus = (event: FocusEvent): void => {
+      if (
+        event.target instanceof Node &&
+        !contextRef?.closest(".v2-shell-header")?.contains(event.target) &&
+        !contextRef?.contains(event.target)
+      ) {
+        props.onDrawerOpenChange?.(false)
+      }
+    }
+    document.addEventListener("focusin", closeFromFocus)
     document.addEventListener("pointerdown", closeFromOutside)
     document.addEventListener("keydown", closeFromKeyboard)
     onCleanup(() => {
+      document.removeEventListener("focusin", closeFromFocus)
       document.removeEventListener("pointerdown", closeFromOutside)
       document.removeEventListener("keydown", closeFromKeyboard)
     })
@@ -180,8 +191,8 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
             <DropdownMenuTrigger
               ref={triggerRef}
               class="v2-workspace-trigger"
-              aria-label={`Space: ${activeLabel()}. Activate to switch Spaces.`}
-              title="Switch Space"
+              aria-label={`Memory: ${activeLabel()}. Activate to switch memories.`}
+              title="Switch memory"
             >
               <span
                 class="v2-workspace-trigger-icon"
@@ -235,7 +246,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
                             <V2Icon
                               name="check"
                               class="v2-workspace-menu-check"
-                              label="Current Space"
+                              label="Current memory"
                             />
                           </Show>
                         </DropdownMenuItem>
@@ -252,10 +263,10 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
           ref={triggerRef}
           type="button"
           class="v2-workspace-trigger"
-          aria-label={`Space: ${activeLabel()}. Activate to switch Spaces.`}
+          aria-label={`Memory: ${activeLabel()}. Activate to switch memories.`}
           aria-expanded={isDrawerOpen()}
           aria-controls="v2-header-memory-drawer"
-          title="Switch Space"
+          title="Switch memory"
           onClick={() => props.onDrawerOpenChange?.(!isDrawerOpen())}
         >
           <span
@@ -276,11 +287,63 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
           id="v2-header-memory-drawer"
           class="v2-header-memory-drawer"
           data-active={isDrawerOpen() ? "true" : "false"}
-          role="menu"
-          aria-label="Choose Space"
+          role="region"
+          aria-label="Memory"
+          onKeyDown={(event) => {
+            const keys = [
+              "ArrowDown",
+              "ArrowUp",
+              "ArrowLeft",
+              "ArrowRight",
+              "Home",
+              "End",
+            ]
+            if (!keys.includes(event.key)) return
+            const items = Array.from(
+              event.currentTarget.querySelectorAll<HTMLButtonElement>(
+                '[role="menuitemradio"]'
+              )
+            )
+            if (!items.length) return
+            event.preventDefault()
+            const index = items.indexOf(
+              document.activeElement as HTMLButtonElement
+            )
+            const next =
+              event.key === "Home"
+                ? 0
+                : event.key === "End"
+                  ? items.length - 1
+                  : (index +
+                      (["ArrowDown", "ArrowRight"].includes(event.key)
+                        ? 1
+                        : -1) +
+                      items.length) %
+                    items.length
+            items[next]?.focus({ preventScroll: true })
+          }}
+          inert={!isDrawerOpen()}
           aria-hidden={isDrawerOpen() ? undefined : "true"}
         >
-          <div class="v2-header-memory-drawer-body">
+          <header class="v2-studio-drawer-heading">
+            <h2>Memory</h2>
+            <button
+              type="button"
+              aria-label="Close memory"
+              class="v2-studio-drawer-close"
+              onClick={() => {
+                props.onDrawerOpenChange?.(false)
+                triggerRef?.focus({ preventScroll: true })
+              }}
+            >
+              <V2Icon name="close" />
+            </button>
+          </header>
+          <div
+            class="v2-header-memory-drawer-body"
+            role="menu"
+            aria-label="Choose memory"
+          >
             <DirectoryStatus />
             <Key each={groups()} by="key">
               {(group) => (
@@ -302,6 +365,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
                         }}
                         onClick={() => {
                           props.onDrawerOpenChange?.(false)
+                          triggerRef?.focus({ preventScroll: true })
                           choose(graph())
                         }}
                       >
@@ -321,7 +385,7 @@ export default function V2WorkspaceStrip(props: V2WorkspaceStripProps) {
                           <V2Icon
                             name="check"
                             class="v2-workspace-menu-check"
-                            label="Current Space"
+                            label="Current memory"
                           />
                         </Show>
                       </button>

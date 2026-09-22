@@ -19,6 +19,28 @@
 
 import manifest from "@/capabilities/manifest.generated.json"
 import type { GenUICardValue } from "@/components/chat-message/genUIProtocol"
+import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import {
+  NAVIGATION_SPACE_TABS,
+  navigationPathForTab,
+} from "@/lib/navigationSpaces"
+
+// Pure navigation data keeps this provider usable from the prompt pipeline:
+// importing settings components here would pull auth/platform UI into LLM.ts.
+const tabsByCapabilityPath = new Map<string, SettingsSurfaceTab>(
+  Object.values(NAVIGATION_SPACE_TABS).flatMap((tabs) =>
+    tabs.flatMap((tab) => [
+      [navigationPathForTab(tab), tab] as const,
+      [`/settings/${tab}`, tab] as const,
+    ])
+  )
+)
+
+export function tabForCapabilityLink(
+  path: string | undefined
+): SettingsSurfaceTab | undefined {
+  return path ? tabsByCapabilityPath.get(path) : undefined
+}
 
 interface ManifestEntry {
   id: string
@@ -54,9 +76,7 @@ interface Topic {
 function topics(): Topic[] {
   return (manifest.capabilities as ManifestEntry[]).map((entry) => ({
     id: entry.id,
-    tab: entry.deepLink?.startsWith("/settings/")
-      ? entry.deepLink.slice("/settings/".length)
-      : undefined,
+    tab: tabForCapabilityLink(entry.deepLink),
     title: entry.title,
     summary: entry.summary,
     howTo: entry.howTo ?? [],

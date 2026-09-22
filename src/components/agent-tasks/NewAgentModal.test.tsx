@@ -170,6 +170,28 @@ describe("NewAgentModal", () => {
     })
   })
 
+  it("keeps unique persistent labels associated with task and workflow fields", () => {
+    render(() => (
+      <>
+        <SingleAgentTab close={vi.fn()} userId="user-123" />
+        <SingleAgentTab close={vi.fn()} userId="user-123" />
+        <WorkflowTab close={vi.fn()} userId="user-123" />
+      </>
+    ))
+    const tasks = screen.getAllByRole("textbox", { name: "Task" })
+    const goal = screen.getByRole("textbox", {
+      name: "Goal",
+    }) as HTMLTextAreaElement
+    expect(tasks).toHaveLength(2)
+    expect(new Set([...tasks, goal].map((field) => field.id)).size).toBe(3)
+    for (const field of [...tasks, goal] as HTMLTextAreaElement[]) {
+      expect(field.labels).toHaveLength(1)
+      expect(field.labels?.[0]).toBeVisible()
+      fireEvent.input(field, { target: { value: "A detailed task" } })
+      expect(field).toHaveAccessibleName(field === goal ? "Goal" : "Task")
+    }
+  })
+
   it("preserves chat scroll when Cancel dismisses the modal", () => {
     render(() => <NewAgentModal />)
 

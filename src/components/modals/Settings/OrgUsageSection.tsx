@@ -1,3 +1,4 @@
+import "./V2UsageSettings.css"
 import { ArrowRightLeft, Building2, Loader2 } from "lucide-solid"
 import {
   Component,
@@ -103,11 +104,11 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
 
   return (
     <div
-      class="rounded-md border bg-background/60 p-4"
+      class="v2-org-usage-card min-w-0 rounded-md border bg-background/60 p-4"
       data-testid={`org-usage-${props.company.id}`}
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex items-center gap-2 font-medium">
+        <div class="flex min-w-0 flex-wrap items-center gap-2 font-medium">
           <Building2 class="h-4 w-4 text-primary" />
           <span>{props.company.name}</span>
           <span class="text-xs text-muted-foreground">
@@ -158,7 +159,7 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
         </p>
       </Show>
       <Show when={retainedUsage() && rows().length > 0}>
-        <table class="mt-3 w-full text-left text-xs">
+        <table class="v2-org-usage-table mt-3 w-full text-left text-xs">
           <thead class="text-muted-foreground">
             <tr>
               <th class="py-1 font-medium">
@@ -189,9 +190,13 @@ const OrgUsageCard: Component<{ company: Company }> = (props) => {
                       </span>
                     </Show>
                   </td>
-                  <td class="py-1">{fmt(row.calls)}</td>
-                  <td class="py-1">{fmt(row.dittoTokens)}</td>
-                  <td class="py-1">
+                  <td class="py-1" data-label={t(msg("Calls"))}>
+                    {fmt(row.calls)}
+                  </td>
+                  <td class="py-1" data-label={t(msg("Ditto tokens"))}>
+                    {fmt(row.dittoTokens)}
+                  </td>
+                  <td class="py-1" data-label={t(msg("List price (tokens)"))}>
                     {fmt(row.listPriceTokens + row.byokListPriceTokens)}
                   </td>
                 </tr>
@@ -273,7 +278,7 @@ const OrgUsageSection: Component = () => {
   const orgs = createMemo(() => retained.orgs)
   return (
     <Show when={orgs().length > 0}>
-      <section class="rounded-lg border bg-card/80 p-5 shadow-sm">
+      <section class="v2-org-usage-settings min-w-0 rounded-lg border bg-card/80 p-5 shadow-sm">
         <h3 class="flex items-center gap-2 text-base font-semibold tracking-tight">
           <Building2 class="h-4 w-4 text-primary" />
           <T>Organizations</T>

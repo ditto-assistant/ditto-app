@@ -14,8 +14,16 @@ interface MessageActionsMockProps {
   canEdit?: boolean
   canDelete?: boolean
   canCopyUnformatted?: boolean
+  canCopy?: boolean
+  canEvaluate?: boolean
+  compact?: boolean
+  compactUser?: boolean
+  menuOnlyDocumentAction?: boolean
+  modelLabel?: string
+  timestampLabel?: string
   onEdit?: () => void
   onDelete?: () => void
+  copyUnformattedSource?: string
 }
 
 vi.mock("@/components/ui/avatar", () => ({
@@ -67,7 +75,15 @@ vi.mock("./MessageActions", () => ({
   default: (props: MessageActionsMockProps) => (
     <div
       data-testid="message-actions"
+      data-can-copy={String(props.canCopy !== false)}
+      data-can-evaluate={String(props.canEvaluate !== false)}
+      data-compact={String(props.compact === true)}
+      data-compact-user={String(props.compactUser === true)}
+      data-menu-only-document={String(props.menuOnlyDocumentAction === true)}
+      data-model-label={props.modelLabel}
+      data-timestamp-label={props.timestampLabel}
       data-can-copy-unformatted={String(props.canCopyUnformatted === true)}
+      data-copy-source={props.copyUnformattedSource}
     >
       {props.canEdit && (
         <button data-testid="edit-button" onClick={() => props.onEdit?.()}>
@@ -84,7 +100,21 @@ vi.mock("./MessageActions", () => ({
 }))
 
 vi.mock("./MessagePartsRenderer", () => ({
-  default: () => <div data-testid="message-parts" />,
+  isGenUIPart: () => false,
+  default: (props: {
+    parts?: Array<{ type: string; content: string }>
+    footer?: JSX.Element
+  }) => (
+    <div data-testid="message-parts">
+      <span>
+        {props.parts
+          ?.filter((part) => part.type === "text")
+          .map((part) => part.content)
+          .join("\n")}
+      </span>
+      {props.footer}
+    </div>
+  ),
 }))
 
 describe("ChatMessage", () => {
@@ -120,6 +150,9 @@ describe("ChatMessage", () => {
     expect(container.querySelectorAll(".connector-bubble")).toHaveLength(3)
     // Jordan speaks twice in a row: named once, second bubble is a continuation.
     expect(container.querySelectorAll(".is-continuation")).toHaveLength(1)
+    expect(
+      screen.queryByRole("img", { name: "Ditto assistant message" })
+    ).not.toBeInTheDocument()
   })
 
   it("renders the connector provenance header as a chip, not bracket text", () => {
@@ -142,6 +175,65 @@ describe("ChatMessage", () => {
     expect(chip).not.toBeNull()
     expect(chip?.textContent).toContain("#frontend")
     expect(chip?.textContent).not.toContain("[")
+  })
+
+  it("preserves decoded sender boundaries, attachment rendering and message actions", () => {
+    const raw =
+      'author="Maya" | provider_user_id="1" | direction=peer | message="Status: ready"'
+    const { container } = render(() => (
+      <ChatMessage
+        outputParts={[
+          { type: "text", content: raw },
+          { type: "image", content: "/image.png" },
+        ]}
+        connectorMessages={[
+          { speaker: "Maya", text: "Status: ready", continuation: false },
+        ]}
+        connectorAttachments={[{ type: "image", content: "/image.png" }]}
+        source="chat:telegram:group"
+        sourceContext="Launch crew"
+        timestamp={new Date("2026-09-19T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "decoded-memory" }}
+      />
+    ))
+    expect(container.querySelectorAll(".connector-bubble")).toHaveLength(1)
+    expect(container.querySelector(".connector-speaker")).toHaveTextContent(
+      "Maya"
+    )
+    expect(
+      container.querySelector(".connector-bubble .sr-only")
+    ).toHaveTextContent("Maya:")
+    expect(screen.getByText("Status: ready")).toBeInTheDocument()
+    expect(screen.getByTestId("message-parts")).toBeInTheDocument()
+    expect(screen.getByTestId("message-actions")).toBeInTheDocument()
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-copy-source",
+      raw
+    )
+    expect(
+      screen.queryByRole("img", { name: "Ditto assistant message" })
+    ).not.toBeInTheDocument()
+    expect(container.textContent).not.toContain("provider_user_id")
+  })
+
+  it("renders attachment-only imports without revealing the transport header", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        outputParts={[
+          { type: "text", content: "[slack · #pricing · 2026-09-19 12:00]" },
+          { type: "image", content: "/image.png" },
+        ]}
+        connectorMessages={[]}
+        connectorAttachments={[{ type: "image", content: "/image.png" }]}
+        source="chat:slack:channel"
+        timestamp={new Date()}
+        isUser={false}
+        menuProps={{ id: "attachment-memory" }}
+      />
+    ))
+    expect(screen.getByTestId("message-parts")).toBeInTheDocument()
+    expect(container.textContent).not.toContain("[slack")
   })
 
   it("leaves a non-connector source on the normal markdown path", () => {
@@ -563,4 +655,204 @@ describe("gen UI provenance chip", () => {
     ))
     expect(container.querySelector(".v2-gen-ui-provenance")).toBeNull()
   })
+})
+
+describe("assistant outcome and action presentation", () => {
+  afterEach(cleanup)
+
+  it("labels metadata-only saved history as unknown and removes empty copy/ratings", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={[{ type: "seed_memories", content: '{"memories":[]}' }]}
+        timestamp={new Date("2026-09-19T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "metadata-only" }}
+      />
+    ))
+    expect(screen.getByTestId("response-outcome-unknown")).toHaveTextContent(
+      "No reply was saved."
+    )
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-can-copy",
+      "false"
+    )
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-can-evaluate",
+      "false"
+    )
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-compact",
+      "true"
+    )
+  })
+
+  it("does not announce an unavailable historical answer during streaming", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={[
+          { type: "reasoning", content: "Considering", isStreaming: true },
+        ]}
+        timestamp={new Date()}
+        isUser={false}
+        isOptimistic
+        menuProps={{ id: "pending" }}
+      />
+    ))
+    expect(
+      screen.queryByTestId("response-outcome-unknown")
+    ).not.toBeInTheDocument()
+    expect(screen.queryByTestId("message-actions")).not.toBeInTheDocument()
+  })
+
+  it("keeps textless artifacts evaluable without offering empty text copy", () => {
+    render(() => (
+      <ChatMessage
+        outputParts={[
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: "file-result",
+              output: '{"artifact_id":"file-1"}',
+            },
+          },
+        ]}
+        timestamp={new Date()}
+        isUser={false}
+        menuProps={{ id: "artifact-only" }}
+      />
+    ))
+    expect(
+      screen.queryByTestId("response-outcome-unknown")
+    ).not.toBeInTheDocument()
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-can-copy",
+      "false"
+    )
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-can-evaluate",
+      "true"
+    )
+  })
+})
+
+describe("compact conversation metadata", () => {
+  afterEach(cleanup)
+
+  it("keeps ordinary prompt metadata in More without a separate timestamp", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        content="Hello"
+        timestamp={new Date("2026-09-21T12:00:00Z")}
+        isUser
+        isLatestMessagePair
+        menuProps={{ id: "compact-prompt" }}
+      />
+    ))
+    expect(container.querySelector(".chat-message-row")).toHaveClass(
+      "has-compact-message-meta"
+    )
+    expect(container.querySelector(".chat-message-timestamp")).toBeNull()
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-compact-user",
+      "true"
+    )
+    expect(
+      screen.getByTestId("message-actions").getAttribute("data-timestamp-label")
+    ).toBeTruthy()
+  })
+
+  it("places one compact action footer after a legacy answer with empty output parts", () => {
+    render(() => (
+      <ChatMessage
+        content="legacy answer"
+        outputParts={[]}
+        timestamp={new Date("2026-09-21T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "legacy-empty-parts" }}
+      />
+    ))
+
+    const answer = screen.getByText("legacy answer")
+    const actions = screen.getAllByTestId("message-actions")
+    expect(actions).toHaveLength(1)
+    expect(actions[0]).toHaveAttribute("data-can-copy", "true")
+    expect(actions[0]).toHaveAttribute("data-compact", "true")
+    expect(actions[0]).toHaveAttribute("data-compact-user", "false")
+    expect(
+      answer.compareDocumentPosition(actions[0]!) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).not.toBe(0)
+  })
+
+  it("keeps the answer without a Ditto byline and puts the exact model in menu metadata", () => {
+    const model = "moonshotai/kimi-k2.6"
+    const { container } = render(() => (
+      <ChatMessage
+        outputParts={[
+          { type: "text", content: "Hello back." },
+          { type: "token_usage", content: JSON.stringify({ model }) },
+        ]}
+        timestamp={new Date("2026-09-21T12:00:00Z")}
+        isUser={false}
+        menuProps={{ id: "compact-answer" }}
+      />
+    ))
+    expect(container.querySelector(".v2-response-byline")).toBeNull()
+    expect(screen.getByText("Hello back.")).toBeVisible()
+    expect(container.querySelector(".chat-message-timestamp")).toBeNull()
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-model-label",
+      model
+    )
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-menu-only-document",
+      "true"
+    )
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-compact",
+      "true"
+    )
+  })
+
+  it("preserves shared sender attribution and timestamp", () => {
+    const { container } = render(() => (
+      <ChatMessage
+        content="Shared update"
+        timestamp={new Date("2026-09-21T12:00:00Z")}
+        isUser
+        senderTag={{ uid: "peer", label: "@maya", resolved: true }}
+        menuProps={{ id: "shared-update" }}
+      />
+    ))
+    expect(screen.getByTestId("sender-tag")).toHaveTextContent("@maya")
+    expect(container.querySelector(".chat-message-timestamp")).not.toBeNull()
+    expect(screen.getByTestId("message-actions")).toHaveAttribute(
+      "data-compact-user",
+      "false"
+    )
+    expect(container.querySelector(".chat-message-row")).not.toHaveClass(
+      "has-compact-message-meta"
+    )
+  })
+
+  it.each(["chat:slack:channel", "realtime", "artifact_edit", "onboarding"])(
+    "preserves the existing metadata mode for %s",
+    (source) => {
+      const { container } = render(() => (
+        <ChatMessage
+          content="Special message"
+          timestamp={new Date("2026-09-21T12:00:00Z")}
+          isUser
+          source={source}
+          menuProps={{ id: `special-${source}` }}
+        />
+      ))
+      expect(container.querySelector(".chat-message-timestamp")).not.toBeNull()
+      expect(screen.getByTestId("message-actions")).toHaveAttribute(
+        "data-compact-user",
+        "false"
+      )
+    }
+  )
 })

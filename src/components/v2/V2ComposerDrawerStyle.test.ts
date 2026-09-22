@@ -33,12 +33,12 @@ describe("V2 mobile composer drawer styles", () => {
     )
   })
 
-  it("keeps the Add control compact without dropping below 44px", () => {
+  it("keeps Add compact and lets the trailing column fit Stop plus Queue", () => {
     expect(styles).toMatch(
-      /\.v2-mobile-command-region \{[\s\S]*?--v2-composer-plus-control: 44px;/
+      /\.v2-mobile-command-region \{[\s\S]*?--v2-composer-plus-control: 48px;/
     )
     expect(styles).toMatch(
-      /\.v2-mobile-command-region \.composer-form-body \{[\s\S]*?grid-template-columns: var\(--v2-composer-plus-control\) minmax\(0, 1fr\) var\(\s*--v2-composer-control\s*\);/
+      /\.v2-mobile-command-region \.composer-form-body \{[\s\S]*?grid-template-columns: var\(--v2-composer-plus-control\) minmax\(0, 1fr\) auto;/
     )
     expect(styles).toMatch(
       /\.v2-mobile-command-region \.v2-composer-plus-slot button \{[\s\S]*?width: var\(--v2-composer-plus-control\) !important;[\s\S]*?min-height: var\(--v2-composer-plus-control\) !important;/

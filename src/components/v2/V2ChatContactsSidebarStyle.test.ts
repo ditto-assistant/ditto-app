@@ -10,13 +10,13 @@ const styles = readFileSync(
 describe("Chat directory layout", () => {
   it("uses the same avatar/name columns for agents and apps with a separate trailing touch disclosure", () => {
     expect(styles).toMatch(
-      /\.v2-chat-contact-row \{[^}]*grid-template-columns: 36px minmax\(0, 1fr\) 44px;/
+      /\.v2-chat-contact-row \{[^}]*grid-template-columns: 28px minmax\(0, 1fr\) 44px;/
     )
     expect(styles).toMatch(
       /\.v2-chat-contact-group__head \{[^}]*grid-template-columns: minmax\(0, 1fr\) 44px;/
     )
     expect(styles).toMatch(
-      /\.v2-chat-contact-group__head \.v2-chat-contact-row \{[^}]*grid-template-columns: 36px minmax\(0, 1fr\);/
+      /\.v2-chat-contact-group__head \.v2-chat-contact-row \{[^}]*grid-template-columns: 28px minmax\(0, 1fr\);/
     )
     expect(styles).toMatch(
       /\.v2-chat-contact-group__toggle \{[^}]*width: 44px;[^}]*height: 44px;/

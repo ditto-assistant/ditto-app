@@ -70,3 +70,45 @@ export function resetV2FilePreviewRequests(): void {
   setPreviewRequest(null)
   nextRequestId = 0
 }
+
+/** Only ids are persisted; content and authorization are re-read in the current scope. */
+export interface V2FileSelection {
+  artifactId: string
+  agentId: string | null
+}
+
+const selectionKey = (uid: string, kgID: string): string =>
+  `ditto:v2:file-selection:${JSON.stringify([uid, kgID])}`
+
+export function readV2FileSelection(
+  uid: string,
+  kgID: string
+): V2FileSelection | null {
+  try {
+    const raw = localStorage.getItem(selectionKey(uid, kgID))
+    if (!raw) return null
+    const value: unknown = JSON.parse(raw)
+    if (!value || typeof value !== "object") return null
+    const item = value as Record<string, unknown>
+    if (typeof item.artifactId !== "string" || !item.artifactId.trim())
+      return null
+    if (item.agentId !== null && typeof item.agentId !== "string") return null
+    return { artifactId: item.artifactId, agentId: item.agentId }
+  } catch {
+    return null
+  }
+}
+
+export function persistV2FileSelection(
+  uid: string,
+  kgID: string,
+  selection: V2FileSelection | null
+): void {
+  try {
+    const key = selectionKey(uid, kgID)
+    if (selection) localStorage.setItem(key, JSON.stringify(selection))
+    else localStorage.removeItem(key)
+  } catch {
+    /* Selection recovery is optional; the editor reports draft backup failures separately. */
+  }
+}

@@ -7,7 +7,7 @@ import AgentIntegrationsTabContent from "./AgentIntegrationsTabContent"
 const mocks = vi.hoisted(() => ({
   closeSettingsModal: vi.fn(),
   returnFromSettings: vi.fn(),
-  setSettingsSurfaceTab: vi.fn(),
+  requestSettings: vi.fn(),
   track: vi.fn(),
   state: {
     mainSurface: "new-chat",
@@ -48,7 +48,7 @@ vi.mock("@/components/agents/AgentConnectionsCard", () => ({
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => mocks.state.mainSurface,
   returnFromSettings: mocks.returnFromSettings,
-  setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
+  requestSettings: mocks.requestSettings,
 }))
 
 vi.mock("@/hooks/useModal", () => ({
@@ -95,14 +95,14 @@ describe("AgentIntegrationsTabContent", () => {
     expect(mocks.returnFromSettings).toHaveBeenCalledTimes(1)
   })
 
-  it("keeps MCP navigation inside settings", () => {
+  it("uses the shared navigation command to reach Connections MCP", () => {
     mocks.state.settingsModalOpen = true
     mocks.state.mainSurface = "settings"
     render(() => <AgentIntegrationsTabContent />)
 
     fireEvent.click(screen.getByRole("link", { name: /mcp server/i }))
 
-    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("mcp")
+    expect(mocks.requestSettings).toHaveBeenCalledWith("mcp")
     expect(mocks.closeSettingsModal).not.toHaveBeenCalled()
     expect(mocks.returnFromSettings).not.toHaveBeenCalled()
   })

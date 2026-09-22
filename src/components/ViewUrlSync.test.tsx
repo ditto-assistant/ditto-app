@@ -8,6 +8,8 @@ import {
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import type { BeforeLeaveEventArgs } from "@solidjs/router"
+import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import ViewUrlSync from "./ViewUrlSync"
 import { shouldActivateV2Onboarding } from "@/components/v2/v2OnboardingState"
 import {
@@ -24,6 +26,7 @@ const [signedIn, setSignedIn] = createSignal(true)
 const [emailVerified, setEmailVerified] = createSignal(true)
 const [tokenRevision, setTokenRevision] = createSignal(0)
 const [threadId, setThreadId] = createSignal<string | null>(null)
+let beforeLeave: (event: BeforeLeaveEventArgs) => void
 const navigate = vi.fn((path: string) => setPathname(path.split("?")[0]))
 
 vi.mock("@solidjs/router", () => ({
@@ -39,6 +42,9 @@ vi.mock("@solidjs/router", () => ({
     },
   }),
   useNavigate: () => navigate,
+  useBeforeLeave: (listener: typeof beforeLeave) => {
+    beforeLeave = listener
+  },
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -216,9 +222,9 @@ describe("ViewUrlSync", () => {
   it.each([
     ["/chat/existing", "chat", "existing"],
     ["/chat/main", "chat", "main"],
-    ["/settings/models", "settings", null],
+    ["/settings/models", "ai", null],
     ["/files", "files", null],
-    ["/files/graph", "memories", null],
+    ["/files/graph", "files", null],
     ["/temporary", "temporary", null],
   ])("preserves explicit launch %s", (path, surface, id) => {
     setPathname(path!)
@@ -244,7 +250,7 @@ describe("ViewUrlSync", () => {
       agentName: "Research",
     })
     expect(navigate).toHaveBeenLastCalledWith("/?graph=team-space", {
-      replace: true,
+      replace: false,
     })
     expect(mainSurface()).toBe("new-chat")
   })
@@ -296,5 +302,98 @@ describe("ViewUrlSync", () => {
     surfaces.openPrimary("chats")
     expect(mainSurface()).toBe("new-chat")
     expect(pendingAgentThread()).toBeNull()
+  })
+})
+
+describe("guarded router history", () => {
+  it.each([false, true])(
+    "keeps URL and thread stable until browser Back is allowed (%s)",
+    async (allowed) => {
+      render(() => <ViewUrlSync />)
+      let resolve!: (value: boolean) => void
+      const pending = new Promise<boolean>((done) => {
+        resolve = done
+      })
+      const unregister = registerSurfaceLeaveGuard({
+        shouldBlock: () => true,
+        beforeLeave: () => pending,
+      })
+      const retry = vi.fn(() => setPathname("/files"))
+      const preventDefault = vi.fn()
+      try {
+        beforeLeave({
+          to: -1,
+          from: {
+            pathname: pathname(),
+            search: search(),
+            hash: "",
+            state: null,
+            key: "old",
+            query: {},
+          },
+          options: {},
+          defaultPrevented: false,
+          preventDefault,
+          retry,
+        })
+        expect(preventDefault).toHaveBeenCalledOnce()
+        expect(pathname()).toBe("/chat/research-main")
+        expect(threadId()).toBe("research-main")
+        expect(navigate).not.toHaveBeenCalled()
+        resolve(allowed)
+        await pending
+        expect(retry).toHaveBeenCalledTimes(allowed ? 1 : 0)
+        if (allowed) {
+          expect(retry).toHaveBeenCalledWith(true)
+          expect(pathname()).toBe("/files")
+          expect(mainSurface()).toBe("files")
+        } else {
+          expect(pathname()).toBe("/chat/research-main")
+          expect(threadId()).toBe("research-main")
+          expect(navigate).not.toHaveBeenCalled()
+        }
+      } finally {
+        unregister()
+      }
+    }
+  )
+
+  it("replays only the latest Back or link intent after a pending save", async () => {
+    render(() => <ViewUrlSync />)
+    let resolve!: (value: boolean) => void
+    const pending = new Promise<boolean>((done) => {
+      resolve = done
+    })
+    const before = vi.fn(() => pending)
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: before,
+    })
+    const first = vi.fn()
+    const latest = vi.fn()
+    const event = {
+      from: {
+        pathname: pathname(),
+        search: search(),
+        hash: "",
+        state: null,
+        key: "old",
+        query: {},
+      },
+      options: {},
+      defaultPrevented: false,
+      preventDefault: vi.fn(),
+    }
+    try {
+      beforeLeave({ ...event, to: -1, retry: first })
+      beforeLeave({ ...event, to: "/connections/apps", retry: latest })
+      expect(before).toHaveBeenCalledOnce()
+      resolve(true)
+      await pending
+      expect(first).not.toHaveBeenCalled()
+      expect(latest).toHaveBeenCalledWith(true)
+    } finally {
+      unregister()
+    }
   })
 })

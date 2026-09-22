@@ -1,5 +1,16 @@
+import {
+  applyApprovedSurfaceNavigation,
+  deferSurfaceLeave,
+} from "@/lib/surfaceLeaveGuard"
 import { useLocation, useNavigate, useSearchParams } from "@solidjs/router"
-import { createEffect, createSignal, type JSX, on } from "solid-js"
+import {
+  batch,
+  createEffect,
+  createSignal,
+  type JSX,
+  on,
+  onCleanup,
+} from "solid-js"
 
 // The active knowledge graph alias lives in the URL as `?graph=` (absent or
 // `?graph=main` = the user's main KG, for backward compat). The URL is the SINGLE
@@ -12,7 +23,7 @@ import { createEffect, createSignal, type JSX, on } from "solid-js"
 // ConversationProvider and other providers — are mounted ABOVE the <Router> and
 // therefore cannot call useSearchParams; they still need to read the active graph
 // reactively. The projection is one-directional (URL -> signal); writes go through
-// setActiveGraphAlias -> setSearchParams, and the effect then updates the signal.
+// setActiveGraphAlias -> navigate, and the effect then updates the signal.
 function currentLocationGraphAlias(): string {
   if (typeof window === "undefined") return "main"
   try {
@@ -27,6 +38,24 @@ const [aliasSignal, setAliasSignal] = createSignal<string>(
   currentLocationGraphAlias()
 )
 let writeParam: (alias: string) => void = () => {}
+let canonicalDestination: string | undefined
+
+export function consumeCanonicalGraphNavigation(destination: string): boolean {
+  if (canonicalDestination !== destination) return false
+  canonicalDestination = undefined
+  return true
+}
+
+let projectLocation: ((search: string) => void) | undefined
+let canonicalizeParam: (alias: string, expectedAlias: string) => void = () => {}
+
+/** The route adapter and provider share one idempotent projection transaction.
+ * Whichever runs first resets old graph state before applying a destination;
+ * the other cannot reset the freshly hydrated thread afterward. */
+export function projectActiveGraphLocation(search: string): void {
+  projectLocation?.(search)
+}
+
 let resetGraphScopedState: () => void = () => {}
 
 export function registerGraphScopedStateReset(reset: () => void): () => void {
@@ -45,7 +74,9 @@ export function registerGraphScopedStateReset(reset: () => void): () => void {
  */
 export function graphSwitchPathname(pathname: string): string {
   const normalized = pathname.replace(/\/+$/, "") || "/"
-  return normalized.startsWith("/chat/") ? "/chat" : pathname
+  return normalized.startsWith("/chat/") && normalized !== "/chat/archive"
+    ? "/chat"
+    : pathname
 }
 
 export function buildGraphSwitchLocation(args: {
@@ -60,6 +91,8 @@ export function buildGraphSwitchLocation(args: {
   } else {
     params.set("graph", args.alias)
   }
+  params.delete("artifact")
+  params.delete("owner")
   const search = params.toString()
   return `${graphSwitchPathname(args.pathname)}${search ? `?${search}` : ""}${args.hash}`
 }
@@ -70,30 +103,64 @@ export function GraphParamProvider(props: {
   const [params] = useSearchParams()
   const location = useLocation()
   const navigate = useNavigate()
-  // URL -> signal projection. Runs on first paint and on every ?graph= change
-  // (switch, deep link, back/forward), so consumers above the Router stay in sync.
-  createEffect(
-    on(
-      () => String(params.graph ?? ""),
-      (rawAlias, previousRawAlias) => {
-        const alias = rawAlias || "main"
-        if (
-          previousRawAlias !== undefined &&
-          !graphAliasMatches(previousRawAlias || "main", alias)
-        ) {
-          resetGraphScopedState()
-        }
-        setAliasSignal(alias)
+  let projectedAlias: string | undefined
+  const project = (search: string): void => {
+    const nextAlias = new URLSearchParams(search).get("graph") || "main"
+    if (projectedAlias === nextAlias) return
+    const previousAlias = projectedAlias
+    // Set the transaction marker before notifying reactive consumers.
+    projectedAlias = nextAlias
+    batch(() => {
+      if (
+        previousAlias !== undefined &&
+        !graphAliasMatches(previousAlias, nextAlias)
+      ) {
+        resetGraphScopedState()
       }
+      setAliasSignal(nextAlias)
+    })
+  }
+  projectLocation = project
+  createEffect(on(() => location.search, project))
+  canonicalizeParam = (alias, expectedAlias) => {
+    const current = String(params.graph || "main")
+    if (
+      !graphAliasMatches(current, expectedAlias) ||
+      graphAliasMatches(current, alias)
     )
-  )
+      return
+    const query = new URLSearchParams(location.search)
+    if (!alias || alias === "main") query.delete("graph")
+    else query.set("graph", alias)
+    const search = query.toString()
+    // Authorized rename: the backend resolved the same graph. This is not a
+    // graph switch and must preserve its selected thread, file and drafts.
+    projectedAlias = alias || "main"
+    canonicalDestination = `${location.pathname}${search ? `?${search}` : ""}`
+    applyApprovedSurfaceNavigation(() =>
+      batch(() => {
+        setAliasSignal(projectedAlias!)
+        navigate(
+          `${location.pathname}${search ? `?${search}` : ""}${location.hash}`,
+          { replace: true }
+        )
+      })
+    )
+  }
+  onCleanup(() => {
+    if (projectLocation === project) {
+      projectLocation = undefined
+      canonicalDestination = undefined
+      writeParam = () => {}
+      canonicalizeParam = () => {}
+    }
+  })
   writeParam = (alias: string) => {
     const currentAlias = params.graph ? String(params.graph) : "main"
     if (graphAliasMatches(currentAlias, alias || "main")) return
-    // Clear graph-scoped state before navigation effects run. Otherwise
-    // ViewUrlSync can reflect the stale id back into `/chat/:threadId` while
-    // the router is still applying the graph switch.
-    resetGraphScopedState()
+    if (deferSurfaceLeave(() => writeParam(alias))) return
+    // The accepted URL is projected with the destination as one transaction.
+    // Do not clear state before Router has accepted the navigation.
     navigate(
       buildGraphSwitchLocation({
         pathname: location.pathname,
@@ -101,7 +168,7 @@ export function GraphParamProvider(props: {
         hash: location.hash,
         alias,
       }),
-      { replace: true }
+      { replace: false }
     )
   }
   return props.children
@@ -128,3 +195,9 @@ export function graphAliasMatches(
     normalizeGraphAliasForCompare(requested)
   )
 }
+
+/** Replace an API-authorized alias rename without leaving the current graph. */
+export const canonicalizeActiveGraphAlias = (
+  alias: string,
+  expectedAlias: string
+): void => canonicalizeParam(alias, expectedAlias)

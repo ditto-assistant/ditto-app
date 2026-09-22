@@ -1,3 +1,4 @@
+import "./V2UsageSettings.css"
 import {
   ExternalLink,
   KeyRound,
@@ -82,7 +83,7 @@ const ProviderRow: Component<{
       type="button"
       onClick={props.onSelect}
       class={cn(
-        "flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
+        "v2-usage-provider-option flex w-full min-w-0 items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
         props.selected
           ? "border-primary/60 bg-accent text-foreground"
           : "border-border bg-card/70 hover:bg-muted/60"
@@ -91,10 +92,15 @@ const ProviderRow: Component<{
       <div class="flex min-w-0 items-center gap-3">
         <ProviderMark providerID={props.provider.id} />
         <div class="min-w-0">
-          <div class="truncate text-sm font-medium">
+          <div class="min-w-0 text-sm font-medium wrap-anywhere">
             {props.provider.displayName}
           </div>
-          <div class="mt-0.5 truncate text-xs text-muted-foreground">
+          <div
+            class={cn(
+              "mt-0.5 truncate text-xs",
+              props.selected ? "text-foreground" : "text-muted-foreground"
+            )}
+          >
             {props.status?.keyHint ||
               t(CATEGORY_LABELS[props.provider.category])}
           </div>
@@ -104,7 +110,7 @@ const ProviderRow: Component<{
         class={cn(
           "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium",
           props.status?.enabled
-            ? "border-[var(--status-positive)]/30 bg-[var(--status-positive)]/10 text-[var(--status-positive)]"
+            ? "border-[var(--v2-positive,var(--status-positive))]/30 bg-card text-[var(--v2-positive,var(--status-positive))]"
             : "border-border bg-muted text-muted-foreground"
         )}
       >
@@ -286,6 +292,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   )
 
   const selectCategory = (category: APIKeyCategory) => {
+    if (category === activeCategory()) return
     setActiveCategory(category)
     const first = providers().find((provider) => provider.category === category)
     if (first) setSelectedProviderID(first.id)
@@ -375,10 +382,10 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
 
   return (
     <V2SettingsGroup
-      class="min-w-0"
+      class="v2-api-keys-settings min-w-0"
       bodyClass={cn(
-        "flex flex-col overflow-hidden",
-        props.embedded ? "min-h-[560px]" : "h-full min-h-0"
+        "flex min-w-0 flex-col overflow-hidden",
+        props.embedded ? "min-h-0" : "h-full min-h-0"
       )}
       title={
         <span class="flex items-center gap-2">
@@ -403,9 +410,9 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
         )
       }
     >
-      <div class="v2-settings-toolbar overflow-x-auto">
+      <div class="v2-usage-provider-toolbar v2-settings-toolbar min-w-0 overflow-x-auto">
         <div
-          class="flex w-max min-w-full rounded-md border bg-muted/30 p-1"
+          class="v2-usage-provider-categories flex min-w-0 rounded-md border bg-muted/30 p-1"
           role="group"
           aria-label={t(msg("Provider category"))}
         >
@@ -437,7 +444,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
             ((keysQuery.isLoading || keysQuery.isPending) && !keysLoaded())
           }
         >
-          <div class="grid gap-4 p-4 md:grid-cols-[300px_1fr] md:p-6">
+          <div class="v2-usage-provider-layout grid min-w-0 gap-4 p-4 md:p-6">
             <Skeleton class="h-80 rounded-lg" />
             <Skeleton class="h-80 rounded-lg" />
           </div>
@@ -455,8 +462,14 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
           />
         </Match>
         <Match when={true}>
-          <div class="grid min-h-0 flex-1 gap-4 overflow-hidden p-4 md:grid-cols-[300px_1fr] md:p-6">
-            <div class="min-h-0 overflow-y-auto" data-scroll-reset-guard>
+          <div class="v2-usage-provider-layout grid min-h-0 min-w-0 flex-1 gap-4 p-4 md:p-6">
+            <div
+              class="v2-usage-provider-list min-h-0 min-w-0 overflow-y-auto"
+              role="region"
+              aria-label={t(msg("Available providers"))}
+              tabIndex={0}
+              data-scroll-reset-guard
+            >
               <div class="flex flex-col gap-2">
                 <For each={visibleProviders()}>
                   {(provider) => (
@@ -474,12 +487,12 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
             <Show when={selectedProvider()}>
               {(provider) => (
                 <div
-                  class="min-h-0 overflow-y-auto rounded-lg border bg-card/70"
+                  class="v2-usage-provider-detail min-h-0 min-w-0 overflow-y-auto rounded-lg border bg-card/70"
                   data-scroll-reset-guard
                 >
-                  <div class="flex items-start justify-between gap-4 border-b p-4">
+                  <div class="v2-usage-provider-heading flex min-w-0 items-start justify-between gap-3 border-b p-4">
                     <div class="min-w-0">
-                      <div class="flex items-center gap-2">
+                      <div class="flex min-w-0 flex-wrap items-center gap-2">
                         <ProviderMark providerID={provider().id} />
                         <h3 class="truncate text-base font-semibold">
                           {provider().displayName}
@@ -488,7 +501,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                           class={cn(
                             "rounded-full border px-2 py-0.5 text-[11px] font-medium",
                             selectedStatus()?.enabled
-                              ? "border-[var(--status-positive)]/30 bg-[var(--status-positive)]/10 text-[var(--status-positive)]"
+                              ? "border-[var(--v2-positive,var(--status-positive))]/30 bg-card text-[var(--v2-positive,var(--status-positive))]"
                               : "border-border bg-muted text-muted-foreground"
                           )}
                         >

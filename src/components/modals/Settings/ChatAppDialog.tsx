@@ -305,7 +305,8 @@ const ConnectPanel: Component<{
           <ConnectionDiagnostics connection={conn()} />
           <Show when={conn().lastError}>
             <p
-              class="flex items-start gap-1.5 text-xs text-destructive"
+              class="flex items-start gap-1.5 text-xs"
+              style={{ color: "var(--v2-danger, var(--destructive))" }}
               role="alert"
             >
               <AlertTriangle
