@@ -2003,7 +2003,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           // a page title leaves the session in the backend's `browser` field
           // (ditto-assistant/backend#2659).
           const runBrowserSession = findBrowserSessionInToolResult(parsedOutput)
-          const getRunOpen = () => collapsedStates()[toolResultKey] ?? true
+          const getRunOpen = () => collapsedStates()[toolResultKey] ?? false
           return (
             <div class="space-y-3">
               <Show when={runBrowserSession} keyed>
