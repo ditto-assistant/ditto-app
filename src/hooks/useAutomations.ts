@@ -59,10 +59,10 @@ export function useAutomationsList() {
       queryFn: async () =>
         unwrap(await listAutomations(userId as string, kgID)),
       enabled: graph.ready && !!userId,
-      // Serve cached data instantly on (re)navigation; refresh in the background.
-      staleTime: 15_000,
-      refetchInterval: 30_000,
-      refetchOnWindowFocus: false,
+      // Keep the list while it goes stale. Revalidate on return/focus rather
+      // than polling an idle Workflows page; mutations invalidate this key.
+      staleTime: 30_000,
+      refetchOnWindowFocus: true,
     }
   })
 }

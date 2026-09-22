@@ -45,9 +45,10 @@ export function useRecipesList() {
     queryKey: ["recipes"],
     url: (userId) => `/api/v2/users/${userId}/recipes`,
     schema: RecipeListResponseSchema,
-    staleTime: 15_000,
-    refetchInterval: 30_000,
-    refetchOnWindowFocus: false,
+    // Retain the cached list on an idle Workflows page. A stale list refreshes
+    // on remount or window focus, and local mutations invalidate it directly.
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
   })
 }
 
