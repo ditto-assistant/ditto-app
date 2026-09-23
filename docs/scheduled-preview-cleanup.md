@@ -1,6 +1,6 @@
 # Scheduled preview cleanup on Depot
 
-Depot runs the scheduled-preview-cleanup workflow hourly on the default branch.
+Depot runs the scheduled-preview-cleanup workflow daily on the default branch.
 It uses this repository's GITHUB_TOKEN to confirm PR state and the existing
 preview SSH credential to call the trusted controller on prod-2. No additional
 GitHub App permissions or cross-repository token are needed.
@@ -22,12 +22,14 @@ mirrored in backend/scripts/dittobox and ditto-app/scripts/ci so each repository
 can use its own token; keep those copies in sync.
 
 The host's daily report timer may remain read-only: Depot now owns the actual
-scheduled deletion. This workflow is separate from the Firebase channel/account
-sweep and does not delete Firebase test identities or Hosting channels. Existing
-close-event cleanup continues to handle those resources. It also does not cover
+scheduled deletion. This workflow handles backend resources. Depot Preview Cleanup separately deletes
+Firebase Hosting channels, test accounts, and Auth domains on close/merge. Its daily
+02:00 UTC reconciliation inventories Hosting channels and Auth domains, rechecks PR
+closure, and retries URL removal even if a prior cleanup receipt exists. This replaces
+the old GitHub daily Firebase sweep. Production/live and open PR URLs are preserved. It also does not cover
 Backroom-only br-N previews.
 
-Activation: merging this PR enables the hourly schedule with real deletion.
+Activation: merging this PR enables the daily schedule with real deletion.
 No host controller rollout or extra secret is required. PR CI runs only the
 unit tests; discovery and cleanup require main and schedule/manual dispatch.
 A manual workflow dispatch on main performs the same real cleanup. To stop
