@@ -35,6 +35,10 @@ import {
   ungroupedConnectorSessions,
 } from "@/lib/connectorFolders"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
+import {
+  isChatSidebarConnectorProvider,
+  normalizeChatSidebarProvider,
+} from "@/lib/chatSidebarProviders"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
@@ -177,7 +181,7 @@ export default function V2ThreadList(props: {
   // too; neither belongs in the Chat apps total.
   const connectorProviderCounts = () =>
     sidebarCounts()?.providers.filter((row) =>
-      isConnectorProviderCount(row.provider)
+      isChatSidebarConnectorProvider(row.provider)
     )
   const connectorThreadCount = createMemo(
     () =>
@@ -210,7 +214,9 @@ export default function V2ThreadList(props: {
   )
   const folderUnreadCount = (items: Session[]): number =>
     sidebarCounts()?.providers.find(
-      (row) => row.provider === sidebarProvider(items[0]?.metadata?.provider)
+      (row) =>
+        normalizeChatSidebarProvider(row.provider) ===
+        normalizeChatSidebarProvider(items[0]?.metadata?.provider)
     )?.unread ?? items.filter(isThreadUnread).length
   const toggleChatApps = (): void => {
     const next = !chatAppsOpen()
@@ -556,8 +562,8 @@ export default function V2ThreadList(props: {
                         <span class="v2-connector-folder-count">
                           {sidebarCounts()?.providers.find(
                             (row) =>
-                              row.provider ===
-                              sidebarProvider(
+                              normalizeChatSidebarProvider(row.provider) ===
+                              normalizeChatSidebarProvider(
                                 folder.sessions[0]?.metadata?.provider
                               )
                           )?.total ?? folder.sessions.length}
@@ -901,22 +907,6 @@ function sortSessionsForDirectory(
       Number(isUnread(b)) - Number(isUnread(a)) ||
       sessionUpdatedAtTime(b) - sessionUpdatedAtTime(a)
   )
-}
-
-const CONNECTOR_PROVIDERS = new Set([
-  "telegram",
-  "whatsapp",
-  "slack",
-  "discord",
-  "googlemessages",
-])
-
-function sidebarProvider(provider: string | undefined): string {
-  return (provider ?? "").trim().toLowerCase().replace(/[ _-]/g, "")
-}
-
-function isConnectorProviderCount(provider: string): boolean {
-  return CONNECTOR_PROVIDERS.has(sidebarProvider(provider))
 }
 
 function sortSessionsByRecency(items: Session[]): Session[] {

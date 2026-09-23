@@ -9,6 +9,10 @@ import { sessionAgentId } from "@/components/threads/agentFolders"
 import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
 import {
+  isChatSidebarConnectorProvider,
+  normalizeChatSidebarProvider,
+} from "@/lib/chatSidebarProviders"
+import {
   buildV2ChatContacts,
   type ThreadActivityLookup,
   type V2ChatContact,
@@ -334,16 +338,10 @@ export function buildV2SidebarHierarchy(
   // provider visible even when all of its threads are beyond the first page
   // and its connection/agent directory has not loaded yet. These counts are
   // already scoped by the sidebar API to the selected Space.
-  const chatProviders = new Set([
-    "telegram",
-    "whatsapp",
-    "slack",
-    "discord",
-    "googlemessages",
-  ])
   for (const count of providerCounts) {
-    const provider = count.provider.trim().toLowerCase().replace(/[ _-]/g, "")
-    if (count.total > 0 && chatProviders.has(provider)) providerGroup(provider)
+    const provider = normalizeChatSidebarProvider(count.provider)
+    if (count.total > 0 && isChatSidebarConnectorProvider(provider))
+      providerGroup(provider)
   }
   for (const agent of agents.values()) {
     for (const link of agent.connections.filter((value) =>

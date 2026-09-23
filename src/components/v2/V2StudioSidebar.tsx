@@ -31,6 +31,10 @@ import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
+import {
+  isChatSidebarConnectorProvider,
+  normalizeChatSidebarProvider,
+} from "@/lib/chatSidebarProviders"
 import { V2_PRIMARY_DESTINATIONS } from "@/lib/v2Shell"
 import { msg, T, useT } from "@/i18n"
 
@@ -247,19 +251,48 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   const appGroups = createMemo(() => {
     const groups = new Map<
       string,
-      { id: string; label: string; provider?: string; rows: Session[] }
+      {
+        id: string
+        label: string
+        provider?: string
+        rows: Session[]
+        total: number
+      }
     >()
     for (const session of rows().filter((row) => !row.pinned)) {
-      const provider = session.metadata?.provider?.trim().toLowerCase() || ""
+      const provider = normalizeChatSidebarProvider(session.metadata?.provider)
       const id = provider || "ditto"
       const group = groups.get(id) ?? {
         id,
         label: provider ? appLabel(provider) : "Ditto",
         provider: provider || undefined,
         rows: [],
+        total: 0,
       }
       group.rows.push(session)
+      group.total = group.rows.length
       groups.set(id, group)
+    }
+    // The recent lane stops at one page, while provider totals cover the whole
+    // selected Space. Keep an app visible even when none of its conversations
+    // have reached the client yet and no connection row is available.
+    const providerCounts =
+      typeof threads.sidebarCounts === "function"
+        ? (threads.sidebarCounts()?.providers ?? [])
+        : []
+    for (const count of providerCounts) {
+      const provider = normalizeChatSidebarProvider(count.provider)
+      if (count.total <= 0 || !isChatSidebarConnectorProvider(provider))
+        continue
+      const group = groups.get(provider) ?? {
+        id: provider,
+        label: appLabel(provider),
+        provider,
+        rows: [],
+        total: 0,
+      }
+      group.total = Math.max(group.total, count.total)
+      groups.set(provider, group)
     }
     return [...groups.values()].sort(
       (left, right) =>
@@ -344,6 +377,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     provider?: string
     id?: string
     collapsible?: boolean
+    total?: number
   }) => {
     const isCollapsed = () =>
       !!group.collapsible && !!group.id && !expandedApps().has(group.id)
@@ -356,7 +390,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         </Show>
         <span>{group.label}</span>
         <Show when={group.collapsible && !group.pinned}>
-          <small>{group.rows.length}</small>
+          <small>{group.total ?? group.rows.length}</small>
         </Show>
         <Show when={group.collapsible}>
           <V2Icon
@@ -368,7 +402,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       </>
     )
     return (
-      <Show when={group.rows.length > 0}>
+      <Show when={group.rows.length > 0 || (group.total ?? 0) > 0}>
         <section class="v2-studio-chat-group" aria-label={group.label}>
           <div class="v2-studio-group-label">
             <Show
@@ -514,6 +548,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
               provider={group().provider}
               id={group().id}
               collapsible
+              total={group().total}
               options={!pinned().length && group().id === appGroups()[0]?.id}
             />
           )}
