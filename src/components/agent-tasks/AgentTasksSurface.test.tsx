@@ -13,6 +13,16 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 }))
 
 vi.mock("@/components/v2/V2FilesSurface", () => ({
+  V2FilesDesktopActions: (props: { tasksSelected?: boolean }) => (
+    <div
+      role="group"
+      aria-label="File actions"
+      data-tasks-selected={props.tasksSelected}
+    >
+      <button type="button">New file</button>
+      <button type="button">Upload</button>
+    </div>
+  ),
   V2FilesFolderBrowser: (props: {
     layout: "carousel" | "grid"
     tasksSelected?: boolean
@@ -56,37 +66,58 @@ describe("Tasks folder surface", () => {
     expect(screen.queryByText("Agent Tasks")).not.toBeInTheDocument()
   })
 
-  it.each([
-    { desktop: false, layout: "carousel", wrapper: "v2-depth-scroll" },
-    { desktop: true, layout: "grid", wrapper: "v2-storage-overview" },
-  ])("keeps the selected Tasks folder in the $layout browser", (viewport) => {
-    mocks.isDesktop = () => viewport.desktop
+  it("keeps the selected Tasks folder in the mobile carousel", () => {
     render(() => <AgentTasksSurface />)
 
     const browser = screen.getByRole("group", { name: "File folders" })
-    expect(browser).toHaveAttribute("data-layout", viewport.layout)
-    expect(browser.parentElement).toHaveClass(viewport.wrapper)
+    expect(browser).toHaveAttribute("data-layout", "carousel")
+    expect(browser.parentElement).toHaveClass("v2-depth-scroll")
     expect(
       screen.getByRole("button", { name: "Open Tasks folder" })
     ).toHaveAttribute("aria-pressed", "true")
     expect(
       screen.queryByRole("button", { name: "Back to folders" })
     ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("group", { name: "File actions" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("keeps desktop file actions while leaving folder navigation to the app sidebar", () => {
+    mocks.isDesktop = () => true
+    render(() => <AgentTasksSurface />)
+
+    expect(
+      screen.queryByRole("group", { name: "File folders" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("group", { name: "File actions" })).toHaveAttribute(
+      "data-tasks-selected",
+      "true"
+    )
+    expect(screen.getByRole("button", { name: "New file" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Upload" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "New Task" })).toBeInTheDocument()
   })
 
   it("preserves the mounted task content when the viewport changes", () => {
-    const [isDesktop, setIsDesktop] = createSignal(false)
+    const [isDesktop, setIsDesktop] = createSignal(true)
     mocks.isDesktop = isDesktop
     render(() => <AgentTasksSurface />)
     const taskAction = screen.getByRole("button", { name: "New Task" })
 
-    setIsDesktop(true)
+    setIsDesktop(false)
 
     expect(screen.getByRole("group", { name: "File folders" })).toHaveAttribute(
       "data-layout",
-      "grid"
+      "carousel"
     )
     expect(screen.getByRole("button", { name: "New Task" })).toBe(taskAction)
-    expect(taskAction.closest(".v2-storage-overview")).not.toBeNull()
+
+    setIsDesktop(true)
+
+    expect(
+      screen.queryByRole("group", { name: "File folders" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "New Task" })).toBe(taskAction)
   })
 })

@@ -5451,6 +5451,7 @@ async function main() {
           if (
             (await page.locator(".v2-storage-folders").count()) > 0 ||
             (await page
+              .locator("#main-content")
               .getByRole("heading", { name: "Browse your library" })
               .count()) > 0 ||
             (await page.getByRole("button", { name: "Add files" }).count()) > 0
@@ -5458,6 +5459,12 @@ async function main() {
             throw new Error(
               "Library browsing controls remain in the graph workspace"
             )
+          }
+          if (viewport.id === "desktop") {
+            await page
+              .locator(".v2-desktop-sidebar")
+              .getByRole("navigation", { name: "File folders" })
+              .waitFor({ state: "visible" })
           }
           for (const name of ["Zoom in", "Zoom out", "Reset view"]) {
             if (
@@ -5625,7 +5632,7 @@ async function main() {
             .getByRole("heading", { name: "Browse your library" })
             .waitFor({ state: "visible" })
           await page
-            .getByRole(viewport.id === "desktop" ? "group" : "region", {
+            .getByRole(viewport.id === "desktop" ? "navigation" : "region", {
               name:
                 viewport.id === "desktop" ? "File folders" : "Folders carousel",
             })
@@ -6310,7 +6317,33 @@ async function main() {
             .locator('[data-main-surface="files"]')
             .waitFor({ state: "visible" })
           const main = await page.locator("#main-content").elementHandle()
-          const folders = page.locator(".v2-storage-folders")
+          const folders = page.locator(
+            viewport.id === "desktop"
+              ? ".v2-desktop-sidebar .v2-files-sidebar-directory"
+              : ".v2-storage-folders"
+          )
+          if (viewport.id === "desktop") {
+            if (
+              (await page
+                .getByRole("navigation", { name: "File folders" })
+                .count()) !== 1 ||
+              (await page
+                .locator("#main-content .v2-storage-folders")
+                .count()) !== 0
+            ) {
+              throw new Error(
+                "Desktop Files must have one folder directory in the sidebar"
+              )
+            }
+            await page
+              .locator("#main-content")
+              .getByRole("button", { name: "New file" })
+              .waitFor({ state: "visible" })
+            await page
+              .locator("#main-content")
+              .getByRole("button", { name: "Upload" })
+              .waitFor({ state: "visible" })
+          }
           const openFolder = async (name: string) => {
             const folder = folders.getByRole("button", {
               name: `Open ${name} folder`,

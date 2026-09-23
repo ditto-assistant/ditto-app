@@ -57,6 +57,7 @@ import { shouldShowV2ChatHistory, V2_PRIMARY_DESTINATIONS } from "@/lib/v2Shell"
 import { msg, T, useT } from "@/i18n"
 import { useStudioSettingsItems } from "./V2StudioSettingsLayout"
 import V2StudioSettingsNav from "./V2StudioSettingsNav"
+import { V2FilesSidebarDirectory } from "./V2FilesSurface"
 import "./V2StudioSidebar.css"
 
 /** One persistent hierarchy, backed by the same paginated sessions as chat. */
@@ -71,6 +72,8 @@ export default function V2StudioSidebar(props: {
   const navigation = useV2ShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
   const desktopSettingsActive = () => settingsActive() && !props.mobile
+  const desktopFilesActive = () =>
+    !props.mobile && v2DestinationForSurface(mainSurface()) === "files"
   const showChatHistory = () => shouldShowV2ChatHistory(mainSurface())
   const navigate = (action: () => void) => {
     action()
@@ -164,6 +167,17 @@ export default function V2StudioSidebar(props: {
           props.collapsed || desktopSettingsActive() ? "true" : undefined
         }
       >
+        <Show when={desktopFilesActive()}>
+          <Suspense
+            fallback={
+              <p class="v2-studio-sidebar-status" role="status">
+                <T>Loading folders…</T>
+              </p>
+            }
+          >
+            <V2FilesSidebarDirectory />
+          </Suspense>
+        </Show>
         <V2PinnedFolders onNavigate={props.onNavigate} />
         <div hidden={!showChatHistory()}>
           <Suspense

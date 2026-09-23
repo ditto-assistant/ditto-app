@@ -1,4 +1,8 @@
-import { V2FilesFolderBrowser } from "@/components/v2/V2FilesSurface"
+import { Show } from "solid-js"
+import {
+  V2FilesDesktopActions,
+  V2FilesFolderBrowser,
+} from "@/components/v2/V2FilesSurface"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
@@ -23,10 +27,12 @@ export function AgentTasksSurface() {
               "v2-depth-scroll": !isDesktop(),
             }}
           >
-            <V2FilesFolderBrowser
-              layout={isDesktop() ? "grid" : "carousel"}
-              tasksSelected
-            />
+            <Show
+              when={!isDesktop()}
+              fallback={<V2FilesDesktopActions tasksSelected />}
+            >
+              <V2FilesFolderBrowser layout="carousel" tasksSelected />
+            </Show>
             <div class="v2-storage-files-tray v2-tasks-files-tray">
               <header
                 class="v2-storage-file-heading"

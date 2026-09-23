@@ -54,6 +54,10 @@ import {
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
 import {
+  deferSurfaceLeave,
+  runAfterSurfaceLeave,
+} from "@/lib/surfaceLeaveGuard"
+import {
   v2ArtifactMatchesCategory,
   type V2FileCategory,
 } from "@/components/v2/v2FilesState"
@@ -367,7 +371,7 @@ function V2FilesDesktopLanding(props: {
       </Show>
 
       <Show when={!props.memoryGraphOpen}>
-        <V2FilesFolderBrowser layout="grid" />
+        <V2FilesDesktopActions />
       </Show>
       <V2SelectedFilesTray
         desktop
@@ -376,6 +380,34 @@ function V2FilesDesktopLanding(props: {
         onOpenMemoryGraph={props.onOpenMemoryGraph}
         onCloseMemoryGraph={props.onCloseMemoryGraph}
       />
+    </div>
+  )
+}
+
+/** File creation stays with the content when desktop folder navigation moves. */
+export function V2FilesDesktopActions(props: { tasksSelected?: boolean }) {
+  const t = useT()
+  const directory = useV2FilesDirectory()
+  const runAction = (action: () => void) =>
+    runAfterSurfaceLeave(() => {
+      if (props.tasksSelected) {
+        requestFiles({ view: "list", navigation: "browse", workspaceId: null })
+      }
+      action()
+    })
+  return (
+    <div class="v2-files-desktop-actions v2-storage-overview-actions">
+      <button type="button" onClick={() => runAction(directory.showCreate)}>
+        <V2Icon name="plus" />
+        <span>{t(msg("New file"))}</span>
+      </button>
+      <button
+        type="button"
+        onClick={() => runAction(directory.openUploadPicker)}
+      >
+        <V2Icon name="send" />
+        <span>{t(msg("Upload"))}</span>
+      </button>
     </div>
   )
 }
@@ -564,6 +596,7 @@ export function V2FilesSidebarDirectory() {
   }
 
   const openFolder = (id: V2StorageFolderId): void => {
+    if (deferSurfaceLeave(() => openFolder(id))) return
     if (id === "tasks") {
       requestAgentTasks()
       return
@@ -584,6 +617,7 @@ export function V2FilesSidebarDirectory() {
       class="v2-files-sidebar-directory"
       aria-label={t(msg("Files sidebar"))}
     >
+      <h2>{t(msg("Browse your library"))}</h2>
       <nav class="v2-files-sidebar-list" aria-label={t(msg("File folders"))}>
         <For each={V2_STORAGE_FOLDERS}>
           {(folder) => (
