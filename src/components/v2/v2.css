@@ -15533,6 +15533,14 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     line-height: 22px !important;
   }
 
+  .v2-product-shell
+    .v2-mobile-command-region
+    .composer-message-box-row
+    .composer-mention-overlay {
+    padding: 12px 16px 10px;
+    line-height: 22px;
+  }
+
   .v2-product-shell .v2-mobile-command-region .v2-tab-bar,
   html:not(.dark) .v2-product-shell .v2-mobile-command-region .v2-tab-bar {
     width: 100%;
