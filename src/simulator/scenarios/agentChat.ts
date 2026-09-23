@@ -69,7 +69,25 @@ interface Timing {
   failStream: boolean
 }
 
+/** What the backend's queue worker emits when a running turn is cancelled. */
+export const AGENT_CHAT_NO_PAIR_ERROR =
+  "response ended before a durable assistant message was created"
+
+interface SimTurn {
+  topic: string
+  threadID: string
+  messageID: string
+  content: string
+  streamID: string
+  /** Chunks published so far; > 0 means the turn is running. */
+  seq: number
+  started: boolean
+  finished: boolean
+  canceled: boolean
+}
+
 function agentChatStreams(timing: Timing) {
+  const turns = new Map<string, SimTurn>()
   return [
     ws(AGENT_CHAT_WS_PATH, {
       protocols: ["ditto-agent-chat"],
@@ -214,6 +232,20 @@ function agentChatStreams(timing: Timing) {
                 | undefined) ?? {}
             const payload =
               (frame.payload as Record<string, unknown> | undefined) ?? {}
+            if (name === "turn.cancel") {
+              const topic = threadTopic(
+                SIMULATOR_USER_ID,
+                String(target.threadID ?? "main")
+              )
+              cancelTurn(
+                ctx,
+                socket,
+                topic,
+                commandID,
+                turns.get(String(payload.turnID ?? ""))
+              )
+              return
+            }
             if (name !== "turn.submit") {
               socket.send({
                 type: "command.nack",
@@ -228,8 +260,9 @@ function agentChatStreams(timing: Timing) {
             const topic = threadTopic(SIMULATOR_USER_ID, threadID)
             if (!socket.subscriptions.has(topic))
               socket.subscribe(topic, { since: null })
+            // The backend uses one id for the queue row and its turn.
             const messageID = ctx.rng.id("msg")
-            const turnID = ctx.rng.id("turn")
+            const turnID = messageID
             const message = {
               type: "message",
               id: messageID,
@@ -261,6 +294,18 @@ function agentChatStreams(timing: Timing) {
                 message: { ...message, topic, eventID: published.eventID },
               },
             })
+            const turn: SimTurn = {
+              topic,
+              threadID,
+              messageID,
+              content: String(payload.content ?? ""),
+              streamID: "",
+              seq: 0,
+              started: false,
+              finished: false,
+              canceled: false,
+            }
+            turns.set(turnID, turn)
             reply(
               ctx,
               socket,
@@ -268,7 +313,8 @@ function agentChatStreams(timing: Timing) {
               threadID,
               String(payload.content ?? ""),
               timing,
-              turnID
+              turnID,
+              turn
             )
             return
           }
@@ -301,10 +347,14 @@ function reply(
   threadID: string,
   prompt: string,
   timing: Timing,
-  turnIDOverride?: string
+  turnIDOverride?: string,
+  turn?: SimTurn
 ) {
   const streamID = ctx.rng.id("stream")
   const turnID = turnIDOverride ?? ctx.rng.id("turn")
+  if (turn) turn.streamID = streamID
+  // A cancelled turn's pending frames must never publish.
+  const live = () => !turn?.canceled
   const words = [
     ...REPLY_WORDS,
     ...prompt
@@ -316,6 +366,11 @@ function reply(
   ctx.clock.after(
     timing.startMs,
     () => {
+      if (!live()) return
+      if (turn) {
+        turn.started = true
+        turn.seq = 1
+      }
       ctx.streams.publish(topic, {
         type: "stream.start",
         streamID,
@@ -327,7 +382,9 @@ function reply(
       if (timing.failStream) {
         ctx.clock.after(
           timing.chunkMs,
-          () =>
+          () => {
+            if (!live()) return
+            if (turn) turn.finished = true
             ctx.streams.publish(topic, {
               type: "stream.error",
               streamID,
@@ -337,7 +394,8 @@ function reply(
               seq: 2,
               error: "simulated upstream failure",
               retryable: true,
-            }),
+            })
+          },
           "stream.error"
         )
         return
@@ -346,6 +404,8 @@ function reply(
         ctx.clock.after(
           timing.chunkMs * (i + 1),
           () => {
+            if (!live()) return
+            if (turn) turn.seq = i + 2
             ctx.streams.publish(topic, {
               type: "chat.content",
               streamID,
@@ -372,6 +432,8 @@ function reply(
       ctx.clock.after(
         timing.chunkMs * (words.length + 1),
         () => {
+          if (!live()) return
+          if (turn) turn.finished = true
           const messageID = ctx.rng.id("msg")
           ctx.streams.publish(topic, {
             type: "stream.done",
@@ -398,6 +460,87 @@ function reply(
       )
     },
     "stream.start"
+  )
+}
+
+/**
+ * Mirrors backend `turn.cancel`: a queued turn is cancelled outright (the ack
+ * carries status `canceled`); a running turn only has cancellation requested
+ * (the ack still says `running`), after which the worker's cancelled prompt
+ * closes the stream with the generic no-pair `stream.error` and finalizes the
+ * row as `canceled`.
+ */
+function cancelTurn(
+  ctx: {
+    clock: { after(ms: number, fn: () => void, label?: string): unknown }
+    streams: {
+      publish(
+        topic: string,
+        data: Record<string, unknown>
+      ): { eventID: string } | unknown
+    }
+  },
+  socket: SimSocket,
+  topic: string,
+  commandID: string,
+  turn: SimTurn | undefined
+) {
+  if (!turn || turn.finished || turn.canceled) {
+    socket.send({
+      type: "command.nack",
+      commandID,
+      error: "turn is missing or no longer editable",
+      code: "turn_not_editable",
+      retryable: false,
+    })
+    return
+  }
+  turn.canceled = true
+  const running = turn.started
+  const message = (status: string) => ({
+    type: "message",
+    id: turn.messageID,
+    messageID: turn.messageID,
+    turnID: turn.messageID,
+    threadID: turn.threadID,
+    graphID: "",
+    role: "user",
+    status,
+    content: turn.content,
+  })
+  const ackMessage = message(running ? "running" : "canceled")
+  const published = ctx.streams.publish(topic, ackMessage) as {
+    eventID?: string
+  }
+  socket.send({
+    type: "command.ack",
+    commandID,
+    topic,
+    threadID: turn.threadID,
+    data: {
+      turnID: turn.messageID,
+      messageID: turn.messageID,
+      disposition: "",
+      revision: 2,
+      message: { ...ackMessage, topic, eventID: published?.eventID ?? "" },
+    },
+  })
+  if (!running) return
+  ctx.clock.after(
+    60,
+    () => {
+      ctx.streams.publish(topic, {
+        type: "stream.error",
+        streamID: turn.streamID,
+        turnID: turn.messageID,
+        threadID: turn.threadID,
+        graphID: "",
+        seq: turn.seq + 1,
+        error: AGENT_CHAT_NO_PAIR_ERROR,
+      })
+      ctx.streams.publish(topic, message("canceled"))
+    },
+    "turn.cancel terminal"
   )
 }
 

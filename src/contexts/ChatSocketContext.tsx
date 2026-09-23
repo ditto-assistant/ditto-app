@@ -88,6 +88,7 @@ import { mergeConnectorMessagePages } from "@/lib/connectorChat"
 import { reconcileConnectorReactionMessage } from "@/lib/connectorReactionReconciliation"
 import { recordConnectorTyping } from "@/lib/connectorTyping"
 import { shouldToastFailedMessage } from "@/lib/chatTimeline"
+import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
 
 interface ChatSocketContextValue {
   /** Live connection status (idle when signed out). */
@@ -581,6 +582,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         isLocalEcho: (sessionId, clientMessageID, graphID) =>
           conversation.isLocalEcho(sessionId, clientMessageID, graphID),
         activeSessionId: activeThreadId() ?? MAIN_SESSION_ID,
+        wasStopRequested: wasTurnStopRequested,
       })
       if (streamPlan.kind === "suppress" || streamPlan.kind === "ignore") {
         return

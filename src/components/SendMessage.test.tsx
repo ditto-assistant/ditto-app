@@ -1369,6 +1369,7 @@ vi.mock("lucide-solid", () => ({
 
 import { toast } from "sonner-solid"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
+import { STOPPED_REPLY_MESSAGE } from "@/lib/chatSocketBridge"
 import {
   DittoBackendError,
   ErrorPaymentRequired,
@@ -6873,9 +6874,13 @@ describe("SendMessage", () => {
         )
         expect(mockCancelPrompt).not.toHaveBeenCalled()
         await waitFor(() =>
-          expect(mockFinishRemoteStream).toHaveBeenCalledWith("main", "", "", {
-            turnID: "turn-command-stop",
-          })
+          expect(mockFinishRemoteStream).toHaveBeenCalledWith(
+            "main",
+            "",
+            "",
+            { turnID: "turn-command-stop" },
+            STOPPED_REPLY_MESSAGE
+          )
         )
         expect(mockClearRemoteStream).not.toHaveBeenCalled()
         expect(mockMessage[0]()).toBe(
@@ -6946,7 +6951,8 @@ describe("SendMessage", () => {
               "main",
               "",
               "",
-              { turnID: "owned-turn" }
+              { turnID: "owned-turn" },
+              STOPPED_REPLY_MESSAGE
             )
           )
           expect(mockIsWaitingForResponse[0]()).toBe(false)

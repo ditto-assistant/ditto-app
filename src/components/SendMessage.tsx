@@ -176,7 +176,12 @@ import {
   planQueueMessage,
   promptStatusComposerIntent,
   promptStatusThreadWaiting,
+  STOPPED_REPLY_MESSAGE,
 } from "@/lib/chatSocketBridge"
+import {
+  clearTurnStopRequested,
+  markTurnStopRequested,
+} from "@/lib/stopRequestedTurns"
 import {
   beginChatQueueEdit,
   cancelChatQueueMessage,
@@ -3208,14 +3213,23 @@ export default function SendMessage(props: SendMessageProps) {
         const agentID = activeAgentId()
         const graphID = activeKgID()
         const rollback = commandRollbackDataByTurnID.get(turnID)
-        const result = await cancelChatQueueMessage({
-          client: chatSocket.client(),
-          topic,
-          agentID,
-          graphID,
-          messageID: turnID,
-          allowRestFallback: true,
-        })
+        // Mark before sending: the worker can close the stream before the
+        // cancel ack arrives, and that terminal must read as a stop.
+        markTurnStopRequested(turnID)
+        let result: Awaited<ReturnType<typeof cancelChatQueueMessage>>
+        try {
+          result = await cancelChatQueueMessage({
+            client: chatSocket.client(),
+            topic,
+            agentID,
+            graphID,
+            messageID: turnID,
+            allowRestFallback: true,
+          })
+        } catch (error) {
+          clearTurnStopRequested(turnID)
+          throw error
+        }
         if (!sameAccount()) return
         applyQueueCommandEvent(result.event)
         if (!cancellationWasConfirmed(result)) {
@@ -3228,7 +3242,13 @@ export default function SendMessage(props: SendMessageProps) {
           return
         }
         // Finalize the matching turn rather than deleting its partial output.
-        finishRemoteStream(agentID, "", graphID, { turnID })
+        finishRemoteStream(
+          agentID,
+          "",
+          graphID,
+          { turnID },
+          STOPPED_REPLY_MESSAGE
+        )
         commandRollbackDataByTurnID.delete(turnID)
         setThreadWaiting(agentID, isSessionStreaming(agentID, graphID))
         if (stillVisible()) {
