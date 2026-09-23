@@ -1959,6 +1959,66 @@ describe("compact assistant transcript", () => {
     }),
   }
 
+  it.each([true, false])(
+    "keeps Code Mode output inside activity while streaming=%s",
+    (isMessageStreaming) => {
+      const parts: ContentV2[] = [
+        ...[1, 2].flatMap((number): ContentV2[] => [
+          {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: `code-${number}`,
+              name: "run_code",
+              args: JSON.stringify({ code: `return ${number};` }),
+            },
+          },
+          {
+            type: "tool_result",
+            content: "",
+            toolCallResponse: {
+              id: `code-${number}`,
+              output: JSON.stringify({ return: number, console: "" }),
+            },
+          },
+        ]),
+        ...(isMessageStreaming
+          ? [
+              {
+                type: "tool_call" as const,
+                content: "",
+                toolCall: {
+                  id: "code-3",
+                  name: "run_code",
+                  args: JSON.stringify({ code: "return 3;" }),
+                },
+              },
+            ]
+          : []),
+      ]
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts}
+          keyPrefix="compact-code"
+          compactAssistant
+          isMessageStreaming={isMessageStreaming}
+        />
+      ))
+
+      const details = screen.getByRole("button", {
+        name: isMessageStreaming ? /^Working(?:\s|$)/ : /^Details(?:\s|$)/,
+      })
+      expect(details).toHaveAttribute("aria-expanded", "false")
+      expect(screen.queryByRole("button", { name: "Output" })).toBeNull()
+      fireEvent.click(details)
+      const outputs = screen.getAllByRole("button", { name: "Output" })
+      expect(outputs).toHaveLength(2)
+      for (const output of outputs) {
+        expect(output.closest(".chat-response-details")).not.toBeNull()
+      }
+    }
+  )
+
   it("puts the answer before one closed Details disclosure containing activity and usage", async () => {
     const { container } = render(() => (
       <MessagePartsRenderer
