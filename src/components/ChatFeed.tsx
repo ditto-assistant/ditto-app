@@ -1482,7 +1482,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       if (nativeContent) nativeHeight = nativeContent
       if (privateContent) privateHeight = privateContent
       const reserved = Math.max(
-        isDesktop() ? 84 : 64,
+        isDesktop() ? 86 : 64,
         nativeHeight,
         privateHeight
       )

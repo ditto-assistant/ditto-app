@@ -10,7 +10,7 @@
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  min-height: calc(var(--connector-composer-space, 84px) + 52px);
+  min-height: calc(var(--connector-composer-space, 86px) + 52px);
   box-sizing: border-box;
 }
 
@@ -18,7 +18,7 @@
   position: absolute;
   z-index: 30;
   left: 20px;
-  bottom: var(--connector-composer-space, 84px);
+  bottom: var(--connector-composer-space, 86px);
 }
 
 .connector-destination-shelf .v2-connector-mode-option[aria-pressed] {
