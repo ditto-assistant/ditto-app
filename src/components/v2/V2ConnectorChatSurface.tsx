@@ -2423,11 +2423,16 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     const privateItems = (props.privateMessages ?? []).map((memory) => ({
       kind: "private" as const,
       id: JSON.stringify([props.session.id, "private", memory.id]),
-      sentAt: memory.timestamp,
+      // Persisted query history can contain JSON timestamps before schema
+      // coercion. Normalize at the timeline boundary, as ChatFeed does.
+      sentAt:
+        memory.timestamp instanceof Date
+          ? memory.timestamp
+          : new Date(memory.timestamp),
       memory,
     }))
     const timeline = [...next, ...privateItems].sort(
-      (a, b) => a.sentAt.getTime() - b.sentAt.getTime()
+      (a, b) => (a.sentAt.getTime() || 0) - (b.sentAt.getTime() || 0)
     )
     for (let index = 0; index < timeline.length; index++) {
       const item = timeline[index]

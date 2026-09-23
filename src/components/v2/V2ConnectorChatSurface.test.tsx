@@ -697,54 +697,65 @@ describe("V2ConnectorChatSurface mode toggle is always visible", () => {
 })
 
 describe("V2ConnectorChatSurface Ditto ChatFeed handoff", () => {
-  it("keeps platform rows mounted while selecting Ditto and inserts one standard pair inline", async () => {
-    const [privateMode, setPrivateMode] = createSignal(false)
-    const [pairs, setPairs] = createSignal<Memory[]>([])
-    render(() => (
-      <V2ConnectorChatSurface
-        session={session()}
-        privateMode={privateMode()}
-        onOpenDittoChat={() => setPrivateMode(true)}
-        onCloseDittoChat={() => setPrivateMode(false)}
-        privateMessages={pairs()}
-        renderPrivateMessage={(pair) => (
-          <div data-testid="standard-pair">
-            {pair.input?.[0]?.content} {pair.output?.[0]?.content}
-          </div>
-        )}
-      />
-    ))
-    type("unsent platform draft")
-    const row = document.querySelector(
-      `[data-message-id="${platformMessage.messageId}"]`
-    )
-    fireEvent.click(screen.getByTestId("composer-mode-ditto"))
-    expect(composer()).not.toBeVisible()
-    expect(
-      document.querySelector(`[data-message-id="${platformMessage.messageId}"]`)
-    ).toBe(row)
-    setPairs([
-      {
-        id: "private-1",
-        score: 0,
-        vector_distance: 0,
-        depth: 0,
-        timestamp: new Date(),
-        input: [{ type: "text", content: "Summarize this thread" }],
-        output: [{ type: "text", content: "Here is the summary" }],
-      },
-    ])
-    await waitFor(() =>
+  it.each([
+    new Date("2026-09-23T03:00:00Z"),
+    "2026-09-23T03:00:00Z",
+    1790132400000,
+    "invalid-timestamp",
+  ])(
+    "keeps platform rows mounted and inserts a private pair with timestamp %s",
+    async (timestamp) => {
+      const [privateMode, setPrivateMode] = createSignal(false)
+      const [pairs, setPairs] = createSignal<Memory[]>([])
+      render(() => (
+        <V2ConnectorChatSurface
+          session={session()}
+          privateMode={privateMode()}
+          onOpenDittoChat={() => setPrivateMode(true)}
+          onCloseDittoChat={() => setPrivateMode(false)}
+          privateMessages={pairs()}
+          renderPrivateMessage={(pair) => (
+            <div data-testid="standard-pair">
+              {pair.input?.[0]?.content} {pair.output?.[0]?.content}
+            </div>
+          )}
+        />
+      ))
+      type("unsent platform draft")
+      const row = document.querySelector(
+        `[data-message-id="${platformMessage.messageId}"]`
+      )
+      fireEvent.click(screen.getByTestId("composer-mode-ditto"))
+      expect(composer()).not.toBeVisible()
+      expect(
+        document.querySelector(
+          `[data-message-id="${platformMessage.messageId}"]`
+        )
+      ).toBe(row)
+      setPairs([
+        {
+          id: "private-1",
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+          // JSON-restored history can bypass the API schema's Date coercion.
+          timestamp: timestamp as Date,
+          input: [{ type: "text", content: "Summarize this thread" }],
+          output: [{ type: "text", content: "Here is the summary" }],
+        },
+      ])
+      await waitFor(() =>
+        expect(screen.getAllByTestId("standard-pair")).toHaveLength(1)
+      )
+      expect(screen.getByTestId("standard-pair")).toHaveTextContent(
+        "Summarize this thread Here is the summary"
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Message thread" }))
+      expect(field()).toHaveValue("unsent platform draft")
       expect(screen.getAllByTestId("standard-pair")).toHaveLength(1)
-    )
-    expect(screen.getByTestId("standard-pair")).toHaveTextContent(
-      "Summarize this thread Here is the summary"
-    )
-    fireEvent.click(screen.getByRole("button", { name: "Message thread" }))
-    expect(field()).toHaveValue("unsent platform draft")
-    expect(screen.getAllByTestId("standard-pair")).toHaveLength(1)
-    expect(mocks.threadSend).not.toHaveBeenCalled()
-  })
+      expect(mocks.threadSend).not.toHaveBeenCalled()
+    }
+  )
 
   it("opens the regular Ditto ChatFeed without changing the platform composer", () => {
     const onOpenDittoChat = vi.fn()
