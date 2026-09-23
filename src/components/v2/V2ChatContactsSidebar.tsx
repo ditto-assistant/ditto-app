@@ -161,6 +161,7 @@ export default function V2ChatContactsSidebar(props: {
     registerThreadMetadata,
     setEditingSession,
     sidebarAgents,
+    sidebarCounts,
     sessions,
     threadActivityAt,
   } = useThreads()
@@ -259,7 +260,8 @@ export default function V2ChatContactsSidebar(props: {
       connections(),
       threadActivityAt,
       displayAgents(),
-      activeKgID()
+      activeKgID(),
+      sidebarCounts()?.providers
     )
     const projections = [
       hierarchy.main,
