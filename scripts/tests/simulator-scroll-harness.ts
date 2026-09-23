@@ -9802,6 +9802,91 @@ async function main() {
          * zeroes scrollTop and blurs the focused textarea. Measured before the
          * fix: scroller 1390 → 0, activeElement → body, two swaps 2ms apart.
          */
+        id: "v2-connector-private-pair-stays-inline",
+        run: async () => {
+          await connectorResetBetweenScenarios(page)
+          await openConnectorThread(page, CONNECTOR_TELEGRAM_A)
+          const native = page.locator(CONNECTOR_SCROLLER)
+          await native.evaluate((element) =>
+            element.setAttribute("data-inline-identity", "original")
+          )
+          const rows = await native.locator("[data-message-id]").count()
+          await page.getByTestId("composer-mode-ditto").click()
+          await page
+            .getByTestId("chat-composer-textarea")
+            .waitFor({ state: "visible" })
+          if (
+            (await native.getAttribute("data-inline-identity")) !== "original"
+          )
+            throw new Error("Ditto toggle replaced connector feed")
+          if ((await native.locator("[data-message-id]").count()) !== rows)
+            throw new Error("Ditto toggle changed the transcript")
+          const prompt = `inline private summary ${viewport.id}`
+          await parkConnectorReader(page, 0.35)
+          await page.getByTestId("chat-composer-textarea").fill(prompt)
+          await page
+            .getByRole("button", { name: "Send message", exact: true })
+            .click()
+          const pair = native
+            .getByTestId("connector-private-pair")
+            .filter({ hasText: prompt })
+          await pair.waitFor({ state: "visible", timeout: 30_000 })
+          await page
+            .getByRole("button", { name: "Stop generation", exact: true })
+            .waitFor({ state: "hidden", timeout: 45_000 })
+          await page.waitForFunction(
+            () => {
+              const pair = document.querySelector(
+                '[data-testid="connector-private-pair"] .message-pair'
+              )
+              return (
+                pair &&
+                pair.getAttribute("data-streaming") !== "true" &&
+                pair.textContent!.length > 80
+              )
+            },
+            undefined,
+            { timeout: 45_000 }
+          )
+          if ((await pair.locator(".message-pair").count()) !== 1)
+            throw new Error(
+              "Private turn must use exactly one regular message pair"
+            )
+          if (process.env.SCROLL_HARNESS_SCREENSHOTS) {
+            await page.screenshot({
+              path: `${process.env.SCROLL_HARNESS_SCREENSHOTS}/ditto-completed-${viewport.id}.png`,
+            })
+          }
+          await page.waitForFunction(() => {
+            const scroller = document.querySelector(
+              ".v2-connector-chat-scroll"
+            )!
+            return (
+              scroller.scrollHeight -
+                scroller.scrollTop -
+                scroller.clientHeight <
+              100
+            )
+          })
+          if (process.env.SCROLL_HARNESS_SCREENSHOTS) {
+            await page.screenshot({
+              path: `${process.env.SCROLL_HARNESS_SCREENSHOTS}/ditto-inline-${viewport.id}.png`,
+            })
+          }
+          await page
+            .getByRole("button", { name: "Message thread", exact: true })
+            .click()
+          await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
+          if (
+            (await native.getAttribute("data-inline-identity")) !== "original"
+          )
+            throw new Error("Returning to provider replaced the timeline")
+          if ((await pair.count()) !== 1)
+            throw new Error("Private pair disappeared on provider toggle")
+          return { platformRows: rows, privatePairs: await pair.count() }
+        },
+      },
+      {
         id: "v2-connector-refetch-keeps-focus-and-place",
         run: async () => {
           if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {

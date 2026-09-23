@@ -163,6 +163,7 @@ import {
   openConnectorDittoChat,
 } from "@/components/v2/v2ConnectorDittoChatState"
 import { connectorThreadQualifiers } from "@/lib/connectorThreadTitles"
+import { isConnectorBatchPair } from "@/lib/connectorChat"
 import type { Session } from "@/api/sessions"
 import {
   useConnectorAutoSync,
@@ -331,7 +332,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // open. The same external session already contains the synced transcript,
   // so the regular prompt pipeline receives that context without a second
   // private-history or streaming implementation.
-  useConnectorAutoSync(connectorDittoSession)
+  useConnectorAutoSync(() =>
+    connectorDecision() === "legacy" ? connectorDittoSession() : null
+  )
   // Session to hand the native surface: non-null while the decision is
   // "native" (render it) or still "pending" (hold a skeleton rather than
   // flashing the legacy cards and swapping). "legacy" — including flag off,
@@ -339,7 +342,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const connectorChatSession = createMemo(() => {
     const session = activeConnectorSession()
     if (!session || !chatConnectorsEnabled()) return null
-    if (connectorDittoSession()) return null
     return connectorDecision() === "legacy" ? null : session
   })
   // The session the mounted surface reads: the last non-null one. A non-keyed
@@ -377,7 +379,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     ) &&
     // The native connector chat surface brings its own platform composer;
     // the Ditto composer would send to the Ditto agent, not the platform.
-    !connectorChatSession() &&
+    (!connectorChatSession() || !!connectorDittoSession()) &&
     // Full-screen Notifications owns the pane without a composer.
     v2CardSurfaceView() !== "cards"
   const keepComposerMounted = () =>
@@ -1560,6 +1562,30 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   onOpenDittoChat={() =>
                     openConnectorDittoChat(mountedConnectorSession().id)
                   }
+                  privateMode={!!connectorDittoSession()}
+                  privatePendingMessageId={
+                    streamingAssistant()?.pendingMessageId
+                  }
+                  onCloseDittoChat={closeConnectorDittoChat}
+                  hasOlderPrivateMessages={conversationHistory.hasNextPage()}
+                  isLoadingOlderPrivateMessages={conversationHistory.isFetchingNextPage()}
+                  onLoadOlderPrivateMessages={fetchNextPage}
+                  privateMessages={chatDisplayMessages().filter(
+                    (message) => !isConnectorBatchPair(message)
+                  )}
+                  renderPrivateMessage={(message) => (
+                    <MessageRow
+                      message={message}
+                      streamingAssistant={streamingAssistant()}
+                      userAvatarSrc={userAvatarSrc()}
+                      resolveSender={resolveSenderTag()}
+                      actorUID={authUser()?.uid}
+                      kgID={activeKgID()}
+                      canModerate={canModerateActiveGraph()}
+                      genUIEnabled={genUIEnabled()}
+                      latestMessageId={chatDisplayMessages().at(-1)?.id}
+                    />
+                  )}
                 />
               </Show>
             </Suspense>

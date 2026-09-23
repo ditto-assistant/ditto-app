@@ -20,6 +20,7 @@ import {
   createMemo,
   createSignal,
   For,
+  type JSX,
   Match,
   on,
   onCleanup,
@@ -42,6 +43,7 @@ import {
   setConnectorTyping,
 } from "@/api/connectors"
 import type { Session } from "@/api/sessions"
+import type { Memory } from "@/api/memories"
 import { withConnectorTitleQualifier } from "@/lib/connectorThreadTitles"
 import { FLAG_CHAT_CONNECTORS, FLAG_CHAT_CONNECTORS_SEND } from "@/api/features"
 import {
@@ -346,8 +348,16 @@ export const V2ConnectorChatSkeleton: Component = () => (
 
 interface V2ConnectorChatSurfaceProps {
   session: Session
-  /** Opens this connector session in the regular private Ditto ChatFeed. */
+  /** Selects the regular Ditto composer without replacing the connector feed. */
   onOpenDittoChat?: () => void
+  privateMode?: boolean
+  privatePendingMessageId?: string | null
+  hasOlderPrivateMessages?: boolean
+  isLoadingOlderPrivateMessages?: boolean
+  onLoadOlderPrivateMessages?: () => Promise<unknown>
+  onCloseDittoChat?: () => void
+  privateMessages?: Memory[]
+  renderPrivateMessage?: (message: Memory) => JSX.Element
   /**
    * Short qualifier ("Group", "Channel", a short id suffix) appended to the
    * header title when this thread shares its name with another in the same
@@ -2395,7 +2405,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // reconcile them by durable identity to preserve focus and open menus while
   // still updating edited messages, reactions, and sender-run decoration.
   const [stableItems, setStableItems] = createStore<
-    Array<ConnectorPlatformItem & { id: string }>
+    Array<
+      | (ConnectorPlatformItem & { id: string })
+      | { kind: "private"; id: string; sentAt: Date; memory: Memory }
+    >
   >([])
   createEffect(() => {
     const next = buildConnectorChatItems(thread.messages()).map((item) => ({
@@ -2407,7 +2420,22 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       ]),
     }))
     // Reconciliation mutates its owned graph; never adopt query-cache objects.
-    setStableItems(reconcile(structuredClone(unwrap(next)), { key: "id" }))
+    const privateItems = (props.privateMessages ?? []).map((memory) => ({
+      kind: "private" as const,
+      id: JSON.stringify([props.session.id, "private", memory.id]),
+      sentAt: memory.timestamp,
+      memory,
+    }))
+    const timeline = [...next, ...privateItems].sort(
+      (a, b) => a.sentAt.getTime() - b.sentAt.getTime()
+    )
+    for (let index = 0; index < timeline.length; index++) {
+      const item = timeline[index]
+      if (item.kind !== "platform") continue
+      if (timeline[index - 1]?.kind === "private") item.continuation = false
+      if (timeline[index + 1]?.kind === "private") item.endOfRun = true
+    }
+    setStableItems(reconcile(structuredClone(unwrap(timeline)), { key: "id" }))
   })
   const items = () => stableItems
 
@@ -2426,6 +2454,29 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * looking at the top of the thing they just sent.
    */
   let followSendUntil = 0
+  let followingPrivateTurn = false
+  createEffect(
+    on(
+      () => props.privatePendingMessageId,
+      (id) => {
+        if (!id && followingPrivateTurn) {
+          followingPrivateTurn = false
+          followSendUntil = Date.now() + SEND_FOLLOW_MS
+          setPinned(true)
+          requestAnimationFrame(scrollToBottom)
+          return
+        }
+        if (!id || id.startsWith("remote-") || !props.privateMode) return
+        followingPrivateTurn = true
+        setPinned(true)
+        rememberConnectorScrollAnchor(readerKey(), null)
+        anchorRestorePending = false
+        followSendUntil = Date.now() + SEND_FOLLOW_MS
+        requestAnimationFrame(scrollToBottom)
+      },
+      { defer: true }
+    )
+  )
 
   const isAtBottom = (el: HTMLElement): boolean =>
     el.scrollHeight - el.scrollTop - el.clientHeight <= PIN_THRESHOLD_PX
@@ -2447,6 +2498,8 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   let lastUserScrollIntentAt = Number.NEGATIVE_INFINITY
   const noteUserScrollIntent = (): void => {
     lastUserScrollIntentAt = Date.now()
+    followingPrivateTurn = false
+    followSendUntil = 0
   }
   /** Suppresses one restore after a scroll this surface performed on purpose. */
   const declareIntentionalScroll = (): void => {
@@ -2630,6 +2683,9 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // status too, or it lingers for its full six seconds on someone else's
   // screen after the user has gone.
   onCleanup(cancelTyping)
+  createEffect(() => {
+    if (props.privateMode) cancelTyping()
+  })
 
   onMount(() => {
     // Where the reader lands — newest message, or their remembered place — is
@@ -2779,13 +2835,19 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
 
   const loadOlder = (): void => {
     const el = scrollRef
-    if (!el || thread.isFetchingOlder()) return
+    if (!el || thread.isFetchingOlder() || props.isLoadingOlderPrivateMessages)
+      return
     // Preserve the reader's anchor while the older page prepends: keep the
     // distance from the BOTTOM constant across the height change.
     const fromBottom = el.scrollHeight - el.scrollTop
     // Paging back puts the reader at the top of the newly prepended page.
     declareIntentionalScroll()
-    void thread.fetchOlder().then(() => {
+    void Promise.all([
+      thread.hasMore() ? thread.fetchOlder() : undefined,
+      props.hasOlderPrivateMessages
+        ? props.onLoadOlderPrivateMessages?.()
+        : undefined,
+    ]).then(() => {
       requestAnimationFrame(() => {
         el.scrollTop = el.scrollHeight - fromBottom
       })
@@ -2978,7 +3040,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const submit = (): void => {
-    if (!composer().enabled || thread.isSending()) return
+    if (props.privateMode || !composer().enabled || thread.isSending()) return
     const text = draft().trim()
     const target = editing()
     if (target) {
@@ -3106,11 +3168,43 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         </div>
       </header>
 
+      <Show when={props.privateMode}>
+        <div
+          class="flex shrink-0 items-center gap-2 px-4 text-xs text-muted-foreground"
+          data-testid="connector-private-composer-mode"
+        >
+          <button
+            type="button"
+            class="min-h-11 px-3 rounded-full hover:bg-muted"
+            onClick={() => props.onCloseDittoChat?.()}
+            aria-label={t(msg("Message thread"))}
+          >
+            <ConnectorLogo
+              provider={props.session.metadata?.provider}
+              size={18}
+            />
+          </button>
+          <V2Glyph size={20} />
+          <span>
+            {t(
+              msg(
+                "Message Ditto privately · this thread is included as context"
+              )
+            )}
+          </span>
+        </div>
+      </Show>
+
       <div
         ref={setScrollRef}
         class="v2-connector-chat-scroll"
         onScroll={(event) => {
           const el = event.currentTarget
+          if (followingPrivateTurn || Date.now() < followSendUntil) {
+            setPinned(true)
+            requestAnimationFrame(scrollToBottom)
+            return
+          }
           if (recoverFromUnconsentedReset(el)) {
             setPinned(isAtBottom(el))
             return
@@ -3121,16 +3215,21 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         tabindex="0"
         aria-label={t(msg("Message history"))}
       >
-        <Show when={thread.hasMore()}>
+        <Show when={thread.hasMore() || props.hasOlderPrivateMessages}>
           <div class="v2-connector-load-older">
             <button
               type="button"
               onClick={loadOlder}
-              disabled={thread.isFetchingOlder()}
+              disabled={
+                thread.isFetchingOlder() || props.isLoadingOlderPrivateMessages
+              }
               aria-label={t(msg("Load older messages"))}
             >
               <Show
-                when={thread.isFetchingOlder()}
+                when={
+                  thread.isFetchingOlder() ||
+                  props.isLoadingOlderPrivateMessages
+                }
                 fallback={<span>{t(msg("Load older messages"))}</span>}
               >
                 <Loader2 size={14} class="animate-spin" aria-hidden="true" />
@@ -3163,20 +3262,39 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           <For each={items()}>
             {(item) => (
               <li>
-                <Show when={item.daySeparator}>
-                  <div class="v2-connector-day" role="separator">
-                    {item.daySeparator}
-                  </div>
-                </Show>
-                <PlatformMessageRow
-                  item={item}
-                  parent={connectorReplyParent(
-                    thread.messages(),
-                    item.message.replyToMessageId
+                <Show when={item.kind === "platform" ? item : null}>
+                  {(item) => (
+                    <>
+                      <Show when={item().daySeparator}>
+                        <div class="v2-connector-day" role="separator">
+                          {item().daySeparator}
+                        </div>
+                      </Show>
+                      <PlatformMessageRow
+                        item={item()}
+                        parent={connectorReplyParent(
+                          thread.messages(),
+                          item().message.replyToMessageId
+                        )}
+                        actions={messageActions}
+                        onJumpToParent={jumpToMessage}
+                      />
+                    </>
                   )}
-                  actions={messageActions}
-                  onJumpToParent={jumpToMessage}
-                />
+                </Show>
+                <Show when={item.kind === "private" ? item : null}>
+                  {(privateItem) => (
+                    <div
+                      class="py-3 min-w-0"
+                      data-testid="connector-private-pair"
+                    >
+                      <p class="text-xs text-muted-foreground mb-2">
+                        {t(msg("Only you and Ditto"))}
+                      </p>
+                      {props.renderPrivateMessage?.(privateItem().memory)}
+                    </div>
+                  )}
+                </Show>
               </li>
             )}
           </For>
@@ -3202,6 +3320,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       </Show>
       <div
         class="v2-connector-composer"
+        style={props.privateMode ? { display: "none" } : undefined}
         data-platform={platform()}
         data-mode="thread"
         data-testid="v2-connector-composer"

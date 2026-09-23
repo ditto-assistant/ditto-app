@@ -22,6 +22,27 @@ import type {
   ConnectorSendMode,
 } from "@/api/connectors"
 import type { ConnectorPlatform } from "@/lib/connectorTranscript"
+import {
+  parseConnectorSource,
+  parseTranscriptHeader,
+} from "@/lib/connectorTranscript"
+import type { Memory } from "@/api/memories"
+
+/** Imported transcript batches are context, not private prompt/response turns. */
+export function isConnectorBatchPair(
+  pair: Pick<Memory, "source" | "input">
+): boolean {
+  if (parseConnectorSource(pair.source)) return true
+  const text = (pair.input ?? [])
+    .filter((part) => part.type === "text")
+    .map((part) => part.content ?? "")
+    .join("\n")
+  const firstLine = text.split("\n", 1)[0]?.trim() ?? ""
+  if (parseTranscriptHeader(firstLine)?.channel) return true
+  return /^(?:Telegram|Slack|Discord) Conversation="[^"\n]*"\s+\d{4}-\d{2}-\d{2}/i.test(
+    firstLine
+  )
+}
 
 /** Same sender within this window renders as a continuation (no name/avatar). */
 export const CONNECTOR_CONTINUATION_WINDOW_MS = 5 * 60 * 1000
