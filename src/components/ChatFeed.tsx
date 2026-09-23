@@ -1793,6 +1793,19 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               >
                 {props.sendMessage}
               </Suspense>
+              <Show when={connectorDittoSession()}>
+                <div class="relative z-30 flex justify-start px-3">
+                  <button
+                    type="button"
+                    class="inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+                    onClick={closeConnectorDittoChat}
+                    data-testid="connector-back-to-thread"
+                  >
+                    <ArrowLeft size={16} aria-hidden="true" />
+                    {t(msg("Back to thread"))}
+                  </button>
+                </div>
+              </Show>
             </div>
           </Show>
         </footer>

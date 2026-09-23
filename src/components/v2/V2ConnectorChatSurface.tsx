@@ -2605,6 +2605,21 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
         anchorRestorePending = false
         return
       }
+      // A pending history read can keep the surface detached on the first
+      // landing pass. Once it is laid out, a missing row is an orphaned
+      // anchor, not a reason to paint at the top for the whole retry budget.
+      if (
+        scrollRef &&
+        scrollRef.clientHeight > 0 &&
+        scrollRef.querySelector("[data-message-id]") &&
+        !anchorRowLoaded()
+      ) {
+        anchorRestorePending = false
+        rememberConnectorScrollAnchor(readerKey(), null)
+        setPinned(true)
+        scrollToBottom()
+        return
+      }
       if (anchorRestoreFramesLeft <= 0) {
         // The anchor row never arrived — the transcript has not paged back
         // that far, or the message is gone. Stop owing a restore so the

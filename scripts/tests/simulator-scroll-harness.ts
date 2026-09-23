@@ -9821,6 +9821,11 @@ async function main() {
             throw new Error("Ditto toggle replaced connector feed")
           if ((await native.locator("[data-message-id]").count()) !== rows)
             throw new Error("Ditto toggle changed the transcript")
+          // The return control is next to the composer and works even before
+          // sending a private turn, without needing to find the thread header.
+          await page.getByTestId("connector-back-to-thread").click()
+          await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
+          await page.getByTestId("composer-mode-ditto").click()
           const prompt = `inline private summary ${viewport.id}`
           await parkConnectorReader(page, 0.35)
           await page.getByTestId("chat-composer-textarea").fill(prompt)
@@ -9874,7 +9879,7 @@ async function main() {
             })
           }
           await page
-            .getByRole("button", { name: "Message thread", exact: true })
+            .getByRole("button", { name: "Back to thread", exact: true })
             .click()
           await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
           if (
