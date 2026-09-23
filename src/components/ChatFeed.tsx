@@ -1445,6 +1445,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     const root = feedRoot
     let nativeHeight = 0
     let privateHeight = 0
+    let nativeInputHeight = 0
+    let privateInputHeight = 0
     const measured = new Set<Element>()
     const measure = () => {
       const bottom = root.getBoundingClientRect().bottom
@@ -1487,6 +1489,23 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         privateHeight
       )
       root.style.setProperty("--connector-composer-space", `${reserved}px`)
+      const input = root.querySelector<HTMLTextAreaElement>(
+        connectorDittoSession()
+          ? ".v2-primary-compose-shell textarea"
+          : ".v2-connector-composer textarea"
+      )
+      if (input && input.getBoundingClientRect().height) {
+        observer.observe(input)
+        const clearance = Math.ceil(
+          bottom - input.getBoundingClientRect().top + 8
+        )
+        if (connectorDittoSession()) privateInputHeight = clearance
+        else nativeInputHeight = clearance
+      }
+      root.style.setProperty(
+        "--connector-toggle-space",
+        `${Math.max(isDesktop() ? 86 : 72, nativeInputHeight, privateInputHeight)}px`
+      )
     }
     const observer = new ResizeObserver(measure)
     const mutations = new MutationObserver(measure)
@@ -1496,6 +1515,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       observer.disconnect()
       mutations.disconnect()
       root.style.removeProperty("--connector-composer-space")
+      root.style.removeProperty("--connector-toggle-space")
     })
   })
 

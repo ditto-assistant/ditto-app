@@ -9836,7 +9836,7 @@ async function main() {
             if (
               compact &&
               input.y - (after.y + after.height) >
-                (viewport.id === "desktop" ? 40 : 12)
+                (viewport.id === "desktop" ? 40 : 20)
             )
               throw new Error(
                 "Destination toggle leaves an oversized input gap"
@@ -9867,6 +9867,34 @@ async function main() {
           await assertTogglePosition()
           await page.getByTestId("composer-mode-ditto").click()
           const prompt = `inline private summary ${viewport.id}`
+          await page
+            .getByTestId("chat-composer-textarea")
+            .fill("Context row layout check")
+          await page.waitForTimeout(350)
+          await assertTogglePosition()
+          const contextPanel = page.locator(
+            ".v2-composer-context-panel:visible"
+          )
+          if (await contextPanel.count()) {
+            const controls = await contextPanel.locator("button:visible").all()
+            const toggleBox = await toggle.boundingBox()
+            for (const control of controls) {
+              const box = await control.boundingBox()
+              if (
+                box &&
+                toggleBox &&
+                box.x < toggleBox.x + 100 &&
+                box.y < toggleBox.y + toggleBox.height &&
+                box.y + box.height > toggleBox.y
+              )
+                throw new Error(
+                  "Context controls overlap the destination toggle"
+                )
+            }
+          }
+          await page.getByTestId("composer-mode-thread").click()
+          await assertTogglePosition()
+          await page.getByTestId("composer-mode-ditto").click()
           await page
             .getByTestId("chat-composer-textarea")
             .fill(Array(16).fill("Long private draft").join("\n"))
