@@ -47,6 +47,31 @@ beforeEach(() => vi.spyOn(Date, "now").mockReturnValue(Date.parse(at)))
 afterEach(() => vi.restoreAllMocks())
 
 describe("buildV2SidebarHierarchy", () => {
+  it("uses scoped provider totals to retain apps beyond the recent page", () => {
+    const recent = session("telegram-recent", {
+      type: "external",
+      metadata: { provider: "telegram" },
+    })
+    const result = buildV2SidebarHierarchy(
+      [recent],
+      [],
+      undefined,
+      [],
+      "app_design_owner",
+      [
+        { provider: "telegram", total: 25 },
+        { provider: "slack", total: 18 },
+        { provider: "discord", total: 2 },
+        { provider: "ditto", total: 6 },
+        { provider: "whatsapp", total: 0 },
+      ]
+    )
+    expect(result.connectionGroups.map((group) => group.id).sort()).toEqual([
+      "app:discord",
+      "app:slack",
+      "app:telegram",
+    ])
+  })
   it("keeps a Space main identity in Main rather than inventing a personal main", () => {
     const kgID = "app_design_owner"
     const id = `main:${kgID}`
