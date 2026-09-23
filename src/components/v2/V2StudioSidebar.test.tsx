@@ -55,6 +55,8 @@ const mocks = vi.hoisted(() => ({
   openTemporaryChats: vi.fn(),
   search: vi.fn(),
   refetchThreads: vi.fn(),
+  fetchNextPinnedPage: vi.fn(),
+  hasPinnedNextPage: false,
   rows: (() => []) as () => Session[],
   surface: "chat",
   readSurface: undefined as (() => string) | undefined,
@@ -115,7 +117,8 @@ vi.mock("@/hooks/useThreads", () => ({
     isError: () => mocks.error,
     refetchThreads: mocks.refetchThreads,
     hasNextPage: () => false,
-    hasPinnedNextPage: () => false,
+    hasPinnedNextPage: () => mocks.hasPinnedNextPage,
+    fetchNextPinnedPage: mocks.fetchNextPinnedPage,
     isFetchingNextPage: () => false,
     isFetchingPinnedNextPage: () => false,
   }),
@@ -158,6 +161,7 @@ beforeEach(() => {
   resetTemporaryChatsForTests()
   mocks.pending = false
   mocks.error = false
+  mocks.hasPinnedNextPage = false
   mocks.rows = () => [
     session("pinned", { pinned: true }),
     session("recent"),
@@ -202,6 +206,57 @@ describe("Studio sidebar live navigation", () => {
     await fireEvent.click(connected)
     expect(mocks.openThread).toHaveBeenCalledWith("connected")
     expect(navigate).toHaveBeenCalledOnce()
+  })
+  it("collapses Pinned independently while preserving rows, options, and pagination", async () => {
+    mocks.hasPinnedNextPage = true
+    render(() => <V2StudioSidebar />)
+    const pinned = screen.getByRole("region", { name: "Pinned" })
+    const toggle = within(pinned).getByRole("button", {
+      name: "Collapse Pinned chats",
+    })
+    const row = within(pinned).getByRole("button", { name: "pinned" })
+    const rowContainer = row.closest(".v2-studio-recent-row")
+    const options = within(pinned).getByRole("button", {
+      name: "Chat navigation options",
+    })
+    const ditto = screen.getByRole("button", { name: "Expand Ditto chats" })
+    const slack = screen.getByRole("button", { name: "Expand Slack chats" })
+    const pagination = () =>
+      screen.queryByRole("button", { name: "Load older pinned chats" })
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(toggle).toHaveAttribute(
+      "aria-controls",
+      "v2-studio-app-group-pinned"
+    )
+    expect(toggle).not.toContainElement(options)
+    expect(pagination()).toBeInTheDocument()
+    await fireEvent.click(ditto)
+    await fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-label", "Expand Pinned chats")
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(row).toBeInTheDocument()
+    expect(row).not.toBeVisible()
+    expect(pagination()).toBeNull()
+    expect(ditto).toHaveAttribute("aria-expanded", "true")
+    expect(slack).toHaveAttribute("aria-expanded", "false")
+    await fireEvent.pointerDown(options, { pointerType: "mouse", button: 0 })
+    const allChats = await screen.findByRole("menuitem", { name: "All chats" })
+    await fireEvent.pointerDown(allChats, { pointerType: "mouse", button: 0 })
+    await fireEvent.pointerUp(allChats, { pointerType: "mouse", button: 0 })
+    await fireEvent.click(allChats)
+    expect(mocks.openChatDirectory).toHaveBeenCalledOnce()
+    expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(mocks.fetchNextPinnedPage).not.toHaveBeenCalled()
+    await fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute("aria-expanded", "true")
+    expect(within(pinned).getByRole("button", { name: "pinned" })).toBe(row)
+    expect(row.closest(".v2-studio-recent-row")).toBe(rowContainer)
+    expect(row).toBeVisible()
+    expect(ditto).toHaveAttribute("aria-expanded", "true")
+    expect(slack).toHaveAttribute("aria-expanded", "false")
+    expect(pagination()).toBeInTheDocument()
+    await fireEvent.click(pagination()!)
+    expect(mocks.fetchNextPinnedPage).toHaveBeenCalledOnce()
   })
   it("shows app groups collapsed by default and expands each independently", async () => {
     mocks.rows = () => [

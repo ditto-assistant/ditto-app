@@ -265,6 +265,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   const { isThreadStreaming } = useThreadStreaming()
   const surfaces = useSurfaceCoordinator()
   const [view, setView] = createSignal<"recent" | "apps">("apps")
+  const [pinnedExpanded, setPinnedExpanded] = createSignal(true)
   const [expandedApps, setExpandedApps] = createSignal<ReadonlySet<string>>(
     new Set()
   )
@@ -385,11 +386,16 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     collapsible?: boolean
   }) => {
     const isCollapsed = () =>
-      !!group.collapsible && !!group.id && !expandedApps().has(group.id)
+      group.pinned
+        ? !pinnedExpanded()
+        : !!group.collapsible && !!group.id && !expandedApps().has(group.id)
     const contentId = () =>
       group.id ? `v2-studio-app-group-${group.id}` : undefined
     const GroupName = () => (
       <>
+        <Show when={group.pinned}>
+          <V2Icon name="pin" size={18} />
+        </Show>
         <Show
           when={group.provider}
           fallback={
@@ -401,7 +407,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
           {(provider) => <ConnectorLogo provider={provider()} size={18} />}
         </Show>
         <span class="v2-studio-group-title">{group.label}</span>
-        <Show when={group.collapsible && !group.pinned}>
+        <Show when={group.collapsible}>
           <small>{group.rows.length}</small>
         </Show>
         <Show when={group.collapsible}>
@@ -423,19 +429,24 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
             >
               <button
                 type="button"
-                class="v2-studio-group-name v2-studio-app-group-toggle"
+                class="v2-studio-group-name v2-studio-group-toggle"
+                classList={{
+                  "v2-studio-app-group-toggle": !group.pinned,
+                  "v2-studio-pinned-group-toggle": !!group.pinned,
+                }}
                 aria-label={`${isCollapsed() ? "Expand" : "Collapse"} ${group.label} chats`}
                 aria-expanded={!isCollapsed()}
                 aria-controls={contentId()}
-                onClick={() => toggleAppGroup(group.id!)}
+                onClick={() =>
+                  group.pinned
+                    ? setPinnedExpanded((expanded) => !expanded)
+                    : toggleAppGroup(group.id!)
+                }
               >
                 <GroupName />
               </button>
             </Show>
             <span class="v2-studio-group-actions">
-              <Show when={group.pinned}>
-                <V2Icon name="pin" size={12} />
-              </Show>
               <Show when={group.options}>
                 <ChatOptions />
               </Show>
@@ -521,8 +532,15 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
           </button>
         </Show>
       </Show>
-      <Group label="Pinned" rows={pinned()} pinned options />
-      <Show when={threads.hasPinnedNextPage()}>
+      <Group
+        id="pinned"
+        label="Pinned"
+        rows={pinned()}
+        pinned
+        collapsible
+        options
+      />
+      <Show when={pinnedExpanded() && threads.hasPinnedNextPage()}>
         <InfiniteListSentinel
           hasMore={threads.hasPinnedNextPage}
           isFetching={threads.isFetchingPinnedNextPage}
