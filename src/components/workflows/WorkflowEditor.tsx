@@ -65,13 +65,15 @@ interface WFStep {
   // scheduled workflow from parking on its first gated tool call; without model
   // a save quietly moves a step the author pinned to a model back onto the
   // default one; without outputKey a save renames the variable later steps read
-  // this step's result by.
+  // this step's result by; without inputMapping the step forgets which earlier
+  // results it reads.
   backendId?: string
   name?: string
   autoApproveTools?: string[]
   allowedTools?: string[]
   model?: string
   outputKey?: string
+  inputMapping?: unknown
 }
 
 type RunMode = "manual" | "once" | "cron"
@@ -126,6 +128,7 @@ export const WorkflowEditor: Component<{
     allowedTools?: string[]
     model?: string
     outputKey?: string
+    inputMapping?: unknown
   }[]
   seedSchedule?: {
     runMode: RunMode
@@ -160,6 +163,7 @@ export const WorkflowEditor: Component<{
         allowedTools: s.allowedTools,
         model: s.model,
         outputKey: s.outputKey,
+        inputMapping: s.inputMapping,
       }))
     return [blankStep()]
   }
@@ -311,6 +315,11 @@ export const WorkflowEditor: Component<{
           type: s.kind === "script" ? "script" : "agentic",
           goal: s.goal ?? "",
           script: s.script ?? "",
+          // A drafted linear flow threads data through these, so keep them.
+          name: s.name,
+          allowedTools: s.allowedTools,
+          outputKey: s.outputKey,
+          inputMapping: s.inputMapping ?? undefined,
         }))
       )
     } catch {
@@ -347,7 +356,7 @@ export const WorkflowEditor: Component<{
     // Identity and the settings this editor does not expose are carried
     // through by simpleStepsToSpec, so a simple edit cannot recreate a step,
     // strip its pre-authorized tools, reset its pinned model, or rename its
-    // outputKey.
+    // outputKey or drop its inputMapping.
     steps: simpleStepsToSpec(f.steps),
     edges: [],
     inputSchema: [],

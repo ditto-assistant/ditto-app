@@ -15,6 +15,7 @@ export interface SimpleStep {
   allowedTools?: string[]
   model?: string
   outputKey?: string
+  inputMapping?: unknown
 }
 
 /**
@@ -28,7 +29,8 @@ export interface SimpleStep {
  * to a model back onto the default one; without `outputKey` it renamed the
  * variable later steps read this step's result by (`context.<outputKey>`,
  * inputMapping, condition keys, fanout sourceKey), so they silently read
- * `undefined` or, after a reorder, another step's output.
+ * `undefined` or, after a reorder, another step's output; without
+ * `inputMapping` a step lost the names it reads earlier results by.
  */
 export function simpleStepsToSpec(
   steps: SimpleStep[]
@@ -52,6 +54,7 @@ export function simpleStepsToSpec(
     // outputKey is the name later steps read this result by, so keep the
     // step's own; only a genuinely new step gets a positional default.
     outputKey: s.outputKey || defaultKey(i),
+    inputMapping: s.inputMapping ?? undefined,
     onError: "stop" as const,
     autoApproveTools: s.autoApproveTools,
     allowedTools: s.allowedTools,

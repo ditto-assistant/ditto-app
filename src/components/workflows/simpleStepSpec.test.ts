@@ -44,6 +44,26 @@ describe("simpleStepsToSpec", () => {
     expect(spec.map((s) => s.outputKey)).toEqual(["summary", "pages"])
   })
 
+  it("keeps the inputMapping a step reads earlier results through", () => {
+    const [, step] = simpleStepsToSpec([
+      {
+        type: "agentic",
+        goal: "Fetch prices",
+        script: "",
+        outputKey: "prices",
+      },
+      {
+        type: "script",
+        goal: "",
+        script: "return JSON.parse(context.quotes)",
+        outputKey: "summary",
+        inputMapping: { quotes: "prices" },
+      },
+    ])
+    // Dropping this on save left the script reading context.quotes as undefined.
+    expect(step.inputMapping).toEqual({ quotes: "prices" })
+  })
+
   it("gives a new step a default key no surviving step already uses", () => {
     // step1 was deleted; step2 and step3 kept their keys, then a step was added.
     const spec = simpleStepsToSpec([
