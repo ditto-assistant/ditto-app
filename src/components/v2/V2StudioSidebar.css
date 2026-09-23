@@ -28,9 +28,9 @@
 
 .v2-studio-shell .v2-studio-sidebar-settings-nav .v2-studio-settings-nav-label {
   margin: 0 10px;
-  font-size: 12px;
-  font-weight: 400;
-  line-height: 16px;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
   letter-spacing: 0;
 }
 
@@ -55,7 +55,13 @@
   padding-inline: 0;
 }
 
-@media (max-height: 820px) {
+@media (max-height: 860px) {
+  .v2-studio-shell
+    .v2-studio-sidebar-settings-nav
+    .v2-studio-settings-nav-label {
+    line-height: 16px;
+  }
+
   .v2-studio-shell .v2-studio-sidebar > .v2-studio-sidebar-settings-nav {
     gap: 2px;
   }
