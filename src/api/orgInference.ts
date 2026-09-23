@@ -61,7 +61,9 @@ export const CompanyPurchaseSchema = z.object({
 
 export const CompanyCreditsSchema = z.object({
   balanceTokens: z.number().int().default(0),
-  balanceMillicents: z.number().int().default(0),
+  // The backend converts token balances to float64 millicents; the result can
+  // have a fractional part even though the underlying token count is integral.
+  balanceMillicents: z.number().default(0),
   allowances: z.array(CompanyAllowanceSchema).default([]),
   purchases: z.array(CompanyPurchaseSchema).default([]),
   canManage: z.boolean().default(false),
