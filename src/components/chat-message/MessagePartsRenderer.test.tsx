@@ -1673,7 +1673,7 @@ describe("MessagePartsRenderer attachments", () => {
 })
 
 describe("MessagePartsRenderer run_code rendering", () => {
-  it("shows the code with a Code label and a labeled Output/Result/Console", () => {
+  it("shows the code with a Code label and a labeled Output/Result/Console", async () => {
     const parts: ContentV2[] = [
       {
         type: "tool_call",
@@ -1707,8 +1707,9 @@ describe("MessagePartsRenderer run_code rendering", () => {
     fireEvent.click(ranCodeButtons[ranCodeButtons.length - 1])
 
     // The call renders the JS source under a "Code" label (not raw JSON args).
-    expect(screen.getByText("Code")).toBeInTheDocument()
-    expect(screen.getByText(/return 6 \* 7/)).toBeInTheDocument()
+    expect(await screen.findByText("Code")).toBeInTheDocument()
+    const renderedCode = await screen.findByTestId("code-mode-source")
+    expect(renderedCode.textContent).toContain("return 6 * 7;")
 
     const outputToggle = screen.getByRole("button", { name: "Output" })
     expect(outputToggle).toHaveAttribute("aria-expanded", "false")
@@ -1718,7 +1719,7 @@ describe("MessagePartsRenderer run_code rendering", () => {
     // Opening the result distinguishes Output / Result / Console.
     expect(screen.getByText("Output")).toBeInTheDocument()
     expect(screen.getByText("Result")).toBeInTheDocument()
-    expect(screen.getByText("42")).toBeInTheDocument()
+    expect(await screen.findByText("42")).toBeInTheDocument()
     expect(screen.getByText("Console")).toBeInTheDocument()
     expect(screen.getByText("hello from console")).toBeInTheDocument()
   })
