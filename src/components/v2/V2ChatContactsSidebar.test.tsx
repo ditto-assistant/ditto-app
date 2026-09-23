@@ -73,6 +73,7 @@ const mocks = vi.hoisted(() => ({
   viewArtifact: vi.fn(),
   streamingSessionIDs: [] as string[],
   unreadSessionIDs: [] as string[],
+  providerCounts: [] as { provider: string; total: number }[],
   agents: undefined as ChatAgent[] | undefined,
   agentRows: undefined as (() => ChatAgent[]) | undefined,
   organize: "by-agent" as "by-agent" | "by-app" | "one-list",
@@ -164,7 +165,7 @@ vi.mock("@/hooks/useThreads", () => ({
       unreadTotal: mocks.unreadSessionIDs.length,
       unreadMessages: mocks.unreadSessionIDs.length,
       agentsTotal: mocks.agents?.length ?? 0,
-      providers: [],
+      providers: mocks.providerCounts,
     }),
     sessions: () => mocks.sessionRows?.() ?? sessions,
   }),
@@ -367,6 +368,7 @@ describe("V2ChatContactsSidebar", () => {
     mocks.viewArtifact.mockReset()
     mocks.streamingSessionIDs = []
     mocks.unreadSessionIDs = []
+    mocks.providerCounts = []
     mocks.agents = undefined
     mocks.agentRows = undefined
     mocks.organize = "by-agent"
@@ -632,6 +634,29 @@ describe("V2ChatContactsSidebar", () => {
     )
     expect(mocks.scopedProvider).toBe("telegram")
     expect(screen.getByRole("button", { name: /^Mom/ })).toBeVisible()
+  })
+
+  it("keeps apps with older chats visible before their thread page loads", async () => {
+    mocks.organize = "by-app"
+    mocks.providerCounts = [
+      { provider: "telegram", total: 25 },
+      { provider: "whatsapp", total: 48 },
+      { provider: "slack", total: 18 },
+      { provider: "discord", total: 2 },
+      { provider: "ditto", total: 6 },
+    ]
+    render(() => <V2ChatContactsSidebar />)
+
+    for (const provider of ["Telegram", "WhatsApp", "Slack", "Discord"])
+      expect(
+        screen.getByRole("button", { name: `Open ${provider} details` })
+      ).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "Open Ditto details" })
+    ).toBeNull()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Slack chats" }))
+    expect(mocks.scopedProvider).toBe("slack")
   })
 
   it("keeps manual reordering within the visible agent section", async () => {

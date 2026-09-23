@@ -73,7 +73,8 @@ export function buildV2SidebarHierarchy(
   connections: readonly Connection[] = [],
   activityAt?: ThreadActivityLookup,
   chatAgents: readonly ChatAgent[] = [],
-  kgID?: string
+  kgID?: string,
+  providerCounts: readonly { provider: string; total: number }[] = []
 ): V2SidebarHierarchy {
   const mainIdentity = resolveMainAgentIdentity(kgID, chatAgents, sessions)
   const mainAgentID = mainIdentity.agentId
@@ -328,6 +329,21 @@ export function buildV2SidebarHierarchy(
       connection.status === "error" || group.status === "error"
         ? "error"
         : "active"
+  }
+  // Recent conversations are paged independently of provider totals. Keep a
+  // provider visible even when all of its threads are beyond the first page
+  // and its connection/agent directory has not loaded yet. These counts are
+  // already scoped by the sidebar API to the selected Space.
+  const chatProviders = new Set([
+    "telegram",
+    "whatsapp",
+    "slack",
+    "discord",
+    "googlemessages",
+  ])
+  for (const count of providerCounts) {
+    const provider = count.provider.trim().toLowerCase().replace(/[ _-]/g, "")
+    if (count.total > 0 && chatProviders.has(provider)) providerGroup(provider)
   }
   for (const agent of agents.values()) {
     for (const link of agent.connections.filter((value) =>
