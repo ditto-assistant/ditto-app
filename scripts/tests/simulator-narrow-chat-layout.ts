@@ -408,6 +408,62 @@ export async function runNarrowChatLayout(
   testCase: NarrowChatCase,
   artifactDirectory?: string
 ) {
+  if (await page.locator(".v2-studio-shell").count()) {
+    const composer = page.getByTestId("chat-composer-textarea")
+    await composer.waitFor({ state: "visible" })
+    const draft = `Retained narrow draft ${testCase.id}`
+    await composer.fill(draft)
+    const menuButton = page.getByRole("button", {
+      name: "Open app menu",
+      exact: true,
+    })
+    await menuButton.waitFor({ state: "visible" })
+    assert(
+      (await page.getByRole("button", { name: /Back to .* chats/ }).count()) ===
+        0,
+      "A fresh Main draft has a redundant Back control"
+    )
+    const originalComposer = await composer.elementHandle()
+    assert(originalComposer, "Studio narrow composer is missing")
+    try {
+      await openMobileAppMenu(page)
+      const menu = page.getByRole("dialog", { name: "App menu", exact: true })
+      const layout = await menu.evaluate((element) => {
+        const box = element.getBoundingClientRect()
+        const links = Array.from(
+          element.querySelectorAll<HTMLElement>(
+            ".v2-studio-primary-nav a[aria-label]"
+          )
+        ).map((link) => link.getBoundingClientRect())
+        return {
+          left: box.left,
+          right: box.right,
+          width: box.width,
+          links: links.length,
+          smallTargets: links.filter(
+            (link) => link.width < 44 || link.height < 44
+          ).length,
+        }
+      })
+      assert(
+        layout.left >= -1 &&
+          layout.right <= testCase.viewport.width &&
+          layout.width > 0 &&
+          layout.links === 5 &&
+          layout.smallTargets === 0,
+        `Studio mobile navigation is clipped: ${JSON.stringify(layout)}`
+      )
+      await closeMobileAppMenu(page)
+      assert(
+        (await composer.inputValue()) === draft &&
+          (await originalComposer.evaluate((node) => node.isConnected)),
+        "Studio mobile navigation lost the narrow draft"
+      )
+      return { ...layout, draftPreserved: true }
+    } finally {
+      await originalComposer.dispose()
+    }
+  }
   await closeMobileAppMenu(page)
   const composer = page.getByTestId("chat-composer-textarea")
   await composer.waitFor({ state: "visible" })

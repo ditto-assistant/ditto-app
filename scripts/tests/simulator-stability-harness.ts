@@ -3496,13 +3496,27 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
   }
 
   await textarea.fill("ux-leak-test")
-  await openAgentChatDirectory(page)
-  const contacts = page.getByRole("region", {
-    name: "Dittos and chats",
-    exact: true,
-  })
-  await selectChatFilter(page, contacts, "Recents")
-  await contacts.locator(`[data-chat-thread-id="${threadId}"]`).click()
+  if (await page.locator(".v2-studio-shell").count()) {
+    await openMobileAppMenu(page)
+    await page
+      .getByRole("dialog", { name: "App menu", exact: true })
+      .getByRole("navigation", { name: "Primary navigation", exact: true })
+      .getByRole("link", { name: "Chats", exact: true })
+      .click()
+    await openMobileAppMenu(page)
+    await page
+      .getByRole("dialog", { name: "App menu", exact: true })
+      .locator(`[data-chat-thread-id="${threadId}"]`)
+      .click()
+  } else {
+    await openAgentChatDirectory(page)
+    const contacts = page.getByRole("region", {
+      name: "Dittos and chats",
+      exact: true,
+    })
+    await selectChatFilter(page, contacts, "Recents")
+    await contacts.locator(`[data-chat-thread-id="${threadId}"]`).click()
+  }
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   const restoredChatDraft = await textarea.inputValue()
   if (restoredChatDraft !== "private chat draft") {
@@ -7760,6 +7774,11 @@ async function main() {
   const deepLinkMobilePage = await browser.newPage({
     viewport: { width: 390, height: 844 },
   })
+  // The connector composer persists its own draft. Keep parity independent of
+  // the preceding remount test, which deliberately leaves a draft behind.
+  const connectorParityPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
+  })
   // Expanding without ever opening Details must fetch its own bounded lane.
   // Separate contexts prevent earlier detail tests/registered rows masking it.
   const inlineDesktopPage = await browser.newPage({
@@ -7832,6 +7851,7 @@ async function main() {
     mobilePage,
     deepLinkDesktopPage,
     deepLinkMobilePage,
+    connectorParityPage,
     inlineDesktopPage,
     inlineMobilePage,
     agentSettingsDesktopPage,
@@ -8115,8 +8135,9 @@ async function main() {
     },
     {
       id: "v2-connector-message-parity",
+      page: connectorParityPage,
       shell: "v2" as const,
-      run: () => runV2ConnectorMessageParity(page),
+      run: () => runV2ConnectorMessageParity(connectorParityPage),
     },
     {
       /**
@@ -8235,6 +8256,7 @@ async function main() {
   await mobilePage.close().catch(() => undefined)
   await deepLinkDesktopPage.close().catch(() => undefined)
   await deepLinkMobilePage.close().catch(() => undefined)
+  await connectorParityPage.close().catch(() => undefined)
   await inlineDesktopPage.close().catch(() => undefined)
   await inlineMobilePage.close().catch(() => undefined)
   await agentSettingsDesktopPage.close().catch(() => undefined)

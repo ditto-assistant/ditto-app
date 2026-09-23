@@ -1084,6 +1084,13 @@
   }
 }
 @media (max-width: 700px) {
+  .v2-studio-shell
+    .v2-shell-header:has(.v2-card-indicator-toggle.has-count)
+    > .v2-card-indicator-anchor {
+    width: 68px;
+    min-width: 68px;
+    flex: none;
+  }
   .v2-studio-shell .v2-shell-header .v2-workspace-trigger-label {
     display: none;
   }

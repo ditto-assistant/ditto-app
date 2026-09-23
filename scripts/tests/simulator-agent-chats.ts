@@ -127,6 +127,10 @@ export async function openMobileAppMenu(page: Page) {
   )
   await trigger.click()
   await menu.waitFor()
+  await page.waitForFunction(() => {
+    const drawer = document.querySelector<HTMLElement>("#v2-mobile-sidebar")
+    return !!drawer && drawer.getBoundingClientRect().left >= -0.1
+  })
 }
 
 export async function navigateMobilePrimary(
@@ -1552,16 +1556,17 @@ export async function runAgentChatReset(page: Page) {
 export async function runAgentChatDeepLink(page: Page) {
   await closeMobileAppMenu(page)
   const before = await requests(page)
-  await page.evaluate(() =>
-    window.__dittoSimulator!.openThread("sim-agent-ops-t37")
-  )
+  // Studio preloads 50 recent chats, so the newest Ops chat is already in its
+  // directory. Use the oldest fixture to exercise a genuine by-id cold read.
+  const threadId = "sim-agent-ops-t1"
+  await page.evaluate((id) => window.__dittoSimulator!.openThread(id), threadId)
   await page.waitForFunction(
     () => window.__dittoSimulator!.activeChat().agentId === "sim-chat-agent-ops"
   )
   const journal = (await requests(page)).slice(before.length)
   assert(
     journal.some(({ path }) =>
-      path.includes("/chat-sidebar/items/sim-agent-ops-t37")
+      path.includes(`/chat-sidebar/items/${threadId}`)
     ),
     "A chat outside the directory did not hydrate its metadata by id"
   )
