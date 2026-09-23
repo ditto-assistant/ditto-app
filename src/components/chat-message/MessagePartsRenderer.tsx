@@ -786,14 +786,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   candidate.toolCall?.id === part.toolCallResponse?.id
               )?.toolCall?.name
             : undefined
-        // Artifact and code outputs expose Open/result actions. Even when
-        // followed by prose, don't bury the thing the user came to make.
+        // Artifact results expose an Open action. Code execution output is
+        // activity detail, including when it is the only output in the turn.
         const isDeliverable =
-          part.type === "tool_result" &&
-          (toolName === "artifacts" || toolName === "run_code")
+          part.type === "tool_result" && toolName === "artifacts"
+        const isCodeExecution =
+          (part.type === "tool_call" && part.toolCall?.name === "run_code") ||
+          (part.type === "tool_result" && toolName === "run_code")
         const isOnlyToolOutput =
           !props.isMessageStreaming &&
           !hasAnswer &&
+          !isCodeExecution &&
           (part.type === "tool_call" || part.type === "tool_result")
         if (isQuestion || isAction || isDeliverable || isOnlyToolOutput) {
           primary.push({
