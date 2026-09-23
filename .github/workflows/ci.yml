@@ -350,7 +350,6 @@ jobs:
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
 
-
       # Idempotent: no-op when the host already has the matching browser cached.
       - name: Ensure Chromium is installed
         run: bunx playwright install chromium
