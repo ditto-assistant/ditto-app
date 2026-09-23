@@ -222,8 +222,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   const threads = useThreads()
   const { isThreadStreaming } = useThreadStreaming()
   const surfaces = useSurfaceCoordinator()
-  const [view, setView] = createSignal<"recent" | "apps">("recent")
-  const [collapsedApps, setCollapsedApps] = createSignal<ReadonlySet<string>>(
+  const [expandedApps, setExpandedApps] = createSignal<ReadonlySet<string>>(
     new Set()
   )
   const rows = createMemo(() =>
@@ -235,12 +234,6 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       )
   )
   const pinned = createMemo(() => rows().filter((session) => session.pinned))
-  const recent = createMemo(() =>
-    rows().filter((session) => !session.pinned && !session.metadata?.provider)
-  )
-  const connected = createMemo(() =>
-    rows().filter((session) => !session.pinned && !!session.metadata?.provider)
-  )
   const appGroups = createMemo(() => {
     const groups = new Map<
       string,
@@ -278,7 +271,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     props.onNavigate?.()
   }
   const toggleAppGroup = (id: string) => {
-    setCollapsedApps((current) => {
+    setExpandedApps((current) => {
       const next = new Set(current)
       if (next.has(id)) next.delete(id)
       else next.add(id)
@@ -331,7 +324,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     collapsible?: boolean
   }) => {
     const isCollapsed = () =>
-      !!group.collapsible && !!group.id && collapsedApps().has(group.id)
+      !!group.collapsible && !!group.id && !expandedApps().has(group.id)
     const contentId = () =>
       group.id ? `v2-studio-app-group-${group.id}` : undefined
     const GroupName = () => (
@@ -340,7 +333,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
           {(provider) => <ConnectorLogo provider={provider()} size={14} />}
         </Show>
         <span>{group.label}</span>
-        <Show when={view() === "apps" && !group.pinned}>
+        <Show when={group.collapsible && !group.pinned}>
           <small>{group.rows.length}</small>
         </Show>
         <Show when={group.collapsible}>
@@ -443,22 +436,6 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   }
   return (
     <>
-      <div class="v2-studio-chat-view-tabs" role="group" aria-label="Chat view">
-        <button
-          type="button"
-          aria-pressed={view() === "recent"}
-          onClick={() => setView("recent")}
-        >
-          <T>Recent</T>
-        </button>
-        <button
-          type="button"
-          aria-pressed={view() === "apps"}
-          onClick={() => setView("apps")}
-        >
-          <T>Apps</T>
-        </button>
-      </div>
       <Show when={!rows().length}>
         <div class="v2-studio-chats-tools">
           <ChatOptions />
@@ -490,36 +467,18 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
           quiet
         />
       </Show>
-      <Show
-        when={view() === "apps"}
-        fallback={
-          <>
-            <Group
-              label="Recent chats"
-              rows={recent()}
-              options={!pinned().length}
-            />
-            <Group
-              label="Connected conversations"
-              rows={connected()}
-              options={!pinned().length && !recent().length}
-            />
-          </>
-        }
-      >
-        <For each={appGroups()}>
-          {(group) => (
-            <Group
-              label={group.label}
-              rows={group.rows}
-              provider={group.provider}
-              id={group.id}
-              collapsible
-              options={!pinned().length && group.id === appGroups()[0]?.id}
-            />
-          )}
-        </For>
-      </Show>
+      <Key each={appGroups()} by="id">
+        {(group) => (
+          <Group
+            label={group().label}
+            rows={group().rows}
+            provider={group().provider}
+            id={group().id}
+            collapsible
+            options={!pinned().length && group().id === appGroups()[0]?.id}
+          />
+        )}
+      </Key>
       <InfiniteListSentinel
         hasMore={threads.hasNextPage}
         isFetching={threads.isFetchingNextPage}
