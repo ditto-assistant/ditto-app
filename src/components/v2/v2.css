@@ -9270,100 +9270,13 @@ button.v2-search-result {
   background-clip: padding-box;
 }
 
-.v2-usage-overview {
-  display: grid;
-  width: min(100%, 760px);
-  margin-inline: auto;
-  border-block: 1px solid var(--v2-line);
-}
-
-.v2-usage-overview > header {
-  display: flex;
-  min-height: 64px;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 8px 2px 14px;
-}
-
-.v2-usage-overview > header div {
-  display: grid;
-  gap: 3px;
-}
-
-.v2-usage-overview > header p,
-.v2-usage-overview > header h2,
-.v2-usage-summary-row p {
-  margin: 0;
-}
-
-.v2-usage-overview > header p {
-  color: var(--v2-muted);
-  font-size: 10px;
-  font-weight: 760;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.v2-usage-overview > header h2 {
-  font-size: 21px;
-  line-height: 1.08;
-  letter-spacing: -0.03em;
-}
-
-.v2-usage-overview > header > span {
-  color: var(--v2-muted);
-  font-size: 11px;
-}
-
-.v2-usage-summary-row {
-  display: grid;
-  gap: 8px;
-  padding: 16px 2px;
-  border-top: 1px solid var(--v2-line);
-}
-
-.v2-usage-card-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-}
-
-.v2-usage-card-heading > span {
-  display: grid;
-  gap: 3px;
-}
-
-.v2-usage-card-heading strong {
-  font-size: 17px;
-}
-
-.v2-usage-card-heading small,
-.v2-usage-summary-row p {
-  color: var(--v2-muted);
-  font-size: 11px;
-}
-
-.v2-usage-card-heading b {
-  max-width: 46%;
-  overflow: hidden;
-  font-size: 14px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .v2-usage-settings {
   width: min(100%, 980px);
-  margin: 18px auto 0;
-  border-top: 1px solid var(--v2-line);
-  padding-top: 2px;
+  margin-inline: auto;
 }
 
-/* Basecoat Luma keeps one height-constrained native scroll area per settings
-   page. Usage composes its overview above the shared Settings surface, so the
-   outer page owns scrolling and the embedded panel participates in document
-   flow instead of becoming an unconstrained, non-scrolling nested viewport. */
+/* Usage owns one native scroll area; the embedded settings panel participates
+   in its document flow rather than creating a second viewport. */
 .v2-usage-settings
   :is(
     .settings-surface-content,
@@ -9373,25 +9286,6 @@ button.v2-search-result {
   height: auto !important;
   min-height: 0 !important;
   overflow: visible !important;
-}
-
-@media (min-width: 760px) {
-  .v2-usage-overview {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .v2-usage-overview > header {
-    grid-column: 1 / -1;
-  }
-
-  .v2-usage-summary-row + .v2-usage-summary-row {
-    border-left: 1px solid var(--v2-line);
-    padding-left: 18px;
-  }
-
-  .v2-usage-summary-row:first-of-type {
-    padding-right: 18px;
-  }
 }
 
 .v2-navigation-space-header {
