@@ -390,7 +390,14 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       group.id ? `v2-studio-app-group-${group.id}` : undefined
     const GroupName = () => (
       <>
-        <Show when={group.provider}>
+        <Show
+          when={group.provider}
+          fallback={
+            <Show when={group.id === "ditto"}>
+              <V2AppMark size={14} />
+            </Show>
+          }
+        >
           {(provider) => <ConnectorLogo provider={provider()} size={14} />}
         </Show>
         <span>{group.label}</span>
