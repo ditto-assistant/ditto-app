@@ -96,7 +96,12 @@ export async function selectChatFilter(
     .getByRole("button", { name: /^Filter chats: (Dittos|Recents)$/ })
     .click()
   const menu = page.getByRole("menu", { name: "Filter chats", exact: true })
-  await menu.getByRole("menuitemradio", { name: value, exact: true }).click()
+  // The portaled menu enters with a scale animation. A pointer click can
+  // chase the moving radio item until Kobalte removes that render; keyboard
+  // activation exercises the same selection contract without that race.
+  await menu
+    .getByRole("menuitemradio", { name: value, exact: true })
+    .press("Enter")
   await menu.waitFor({ state: "detached" })
   await contacts
     .getByRole("button", { name: `Filter chats: ${value}`, exact: true })
