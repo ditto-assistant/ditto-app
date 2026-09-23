@@ -21,6 +21,9 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { mainSurface } from "@/hooks/useHomeScreen"
@@ -222,6 +225,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   const threads = useThreads()
   const { isThreadStreaming } = useThreadStreaming()
   const surfaces = useSurfaceCoordinator()
+  const [view, setView] = createSignal<"recent" | "apps">("apps")
   const [expandedApps, setExpandedApps] = createSignal<ReadonlySet<string>>(
     new Set()
   )
@@ -234,6 +238,12 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
       )
   )
   const pinned = createMemo(() => rows().filter((session) => session.pinned))
+  const recent = createMemo(() =>
+    rows().filter((session) => !session.pinned && !session.metadata?.provider)
+  )
+  const connected = createMemo(() =>
+    rows().filter((session) => !session.pinned && !!session.metadata?.provider)
+  )
   const appGroups = createMemo(() => {
     const groups = new Map<
       string,
@@ -287,6 +297,18 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         <V2Icon name="more" />
       </DropdownMenuTrigger>
       <DropdownMenuContent class="v2-floating-menu v2-portal-scope">
+        <DropdownMenuRadioGroup
+          value={view()}
+          onChange={(value) => setView(value as "recent" | "apps")}
+        >
+          <DropdownMenuRadioItem value="recent" closeOnSelect>
+            <T>Recents</T>
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="apps" closeOnSelect>
+            <T>Apps</T>
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={() => {
             surfaces.openChatDirectory()
@@ -467,18 +489,36 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
           quiet
         />
       </Show>
-      <Key each={appGroups()} by="id">
-        {(group) => (
-          <Group
-            label={group().label}
-            rows={group().rows}
-            provider={group().provider}
-            id={group().id}
-            collapsible
-            options={!pinned().length && group().id === appGroups()[0]?.id}
-          />
-        )}
-      </Key>
+      <Show
+        when={view() === "apps"}
+        fallback={
+          <>
+            <Group
+              label="Recent chats"
+              rows={recent()}
+              options={!pinned().length}
+            />
+            <Group
+              label="Connected conversations"
+              rows={connected()}
+              options={!pinned().length && !recent().length}
+            />
+          </>
+        }
+      >
+        <Key each={appGroups()} by="id">
+          {(group) => (
+            <Group
+              label={group().label}
+              rows={group().rows}
+              provider={group().provider}
+              id={group().id}
+              collapsible
+              options={!pinned().length && group().id === appGroups()[0]?.id}
+            />
+          )}
+        </Key>
+      </Show>
       <InfiniteListSentinel
         hasMore={threads.hasNextPage}
         isFetching={threads.isFetchingNextPage}

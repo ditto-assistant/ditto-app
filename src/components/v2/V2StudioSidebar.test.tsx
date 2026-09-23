@@ -212,6 +212,28 @@ describe("Studio sidebar live navigation", () => {
     expect(
       within(telegram).queryByRole("button", { name: /telegram on telegram/ })
     ).toBeNull()
+
+    await fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Chat navigation options" }),
+      { pointerType: "mouse", button: 0 }
+    )
+    const recentsView = await screen.findByRole("menuitemradio", {
+      name: "Recents",
+    })
+    await fireEvent.pointerDown(recentsView, {
+      pointerType: "mouse",
+      button: 0,
+    })
+    await fireEvent.pointerUp(recentsView, {
+      pointerType: "mouse",
+      button: 0,
+    })
+    await fireEvent.click(recentsView)
+    expect(screen.getByRole("region", { name: "Recent chats" })).toBeVisible()
+    expect(
+      screen.getByRole("region", { name: "Connected conversations" })
+    ).toBeVisible()
+    expect(screen.queryByRole("region", { name: "Slack" })).toBeNull()
   })
   it("keeps all primary destinations plus working create, search and account controls", async () => {
     render(() => <V2StudioSidebar />)
