@@ -236,18 +236,12 @@ jobs:
   simulator-scroll:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    # Runs directly on the self-hosted runners (no container). Chromium and its
-    # system libs are provisioned once on the host (`playwright install-deps` +
-    # `playwright install chromium`); the browsers live in the shared, persistent
-    # PLAYWRIGHT_BROWSERS_PATH below. So we neither pull the Playwright image nor
-    # re-download the browser each run. Running on the host (not a root container)
-    # also avoids leaving root-owned files in the runner workspace, which
-    # previously broke later jobs' checkout ("cannot lock ref ...: Permission denied").
-    runs-on: depot-ubuntu-24.04-4
+    # Three viewport processes share one simulator build. Try 8 vCPUs for the
+    # focused browser suite, and compare wall time and vCPU minutes with 4.
+    runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 30
     env:
-      # All runners share the github-runner HOME, so one cache serves them all.
-      PLAYWRIGHT_BROWSERS_PATH: /opt/github-runners/.playwright-browsers
+      PLAYWRIGHT_BROWSERS_PATH: /tmp/ditto-playwright-browsers
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -263,10 +257,13 @@ jobs:
         run: |
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
-      # Idempotent: no-op when the host already has the matching browser cached
-      # (the normal case). Only downloads if the pinned playwright version bumps.
+      - name: Mount Playwright browser cache
+        uses: depot/cache-mount@38d61fd25163e9ef3a3eff8a61676994d306e549 # v1.2.2
+        with:
+          name: ditto-app-simulator-scroll-playwright
+          path: /tmp/ditto-playwright-browsers
       - name: Ensure Chromium is installed
-        run: bunx playwright install chromium
+        run: bunx playwright install --only-shell chromium
       - name: Run ChatFeed simulator scroll regression harness
         run: bun run test:simulator-scroll:ci
       - name: Upload simulator scroll evidence
@@ -279,21 +276,20 @@ jobs:
   # Shell stability harness (#main-content remount / scroll+focus loss
   # regressions). Runs as its own job — parallel with simulator-scroll — so
   # total CI wall-clock stays max(scroll, stability) instead of their sum;
-  # both jobs reuse the shared host-level Playwright browser cache.
+  # each job reuses its own durable Playwright browser cache across PRs.
   simulator-stability:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    # Same host setup as simulator-scroll: Chromium + system libs are
-    # provisioned once on the self-hosted runners and shared via the
-    # persistent PLAYWRIGHT_BROWSERS_PATH below.
-    runs-on: depot-ubuntu-24.04-4
+    # Independent page contexts run concurrently. Trial 8 vCPUs for the V2
+    # suite; retain it only if measured vCPU cost justifies the larger sandbox.
+    runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         simulator_mode: [production, development]
     env:
-      PLAYWRIGHT_BROWSERS_PATH: /opt/github-runners/.playwright-browsers
+      PLAYWRIGHT_BROWSERS_PATH: /tmp/ditto-playwright-browsers
       SIMULATOR_BUILD_MODE: ${{ matrix.simulator_mode }}
     steps:
       - name: Checkout
@@ -319,9 +315,13 @@ jobs:
         with:
           path: node_modules/.vite-simulator
           key: simulator-vite-optimizer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'package.json', 'vite.config.ts', 'tsconfig.json') }}
-      # Idempotent: no-op when the host already has the matching browser cached.
+      - name: Mount Playwright browser cache
+        uses: depot/cache-mount@38d61fd25163e9ef3a3eff8a61676994d306e549 # v1.2.2
+        with:
+          name: ditto-app-simulator-stability-${{ matrix.simulator_mode }}-playwright
+          path: /tmp/ditto-playwright-browsers
       - name: Ensure Chromium is installed
-        run: bunx playwright install chromium
+        run: bunx playwright install --only-shell chromium
       - name: Run shell stability regression harness
         run: bun run test:simulator-stability:ci
       - name: Upload simulator stability evidence

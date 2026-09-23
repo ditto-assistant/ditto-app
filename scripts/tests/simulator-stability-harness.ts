@@ -7707,25 +7707,31 @@ async function runScenario(
 async function main() {
   const browser = await chromium.launch({ headless: true })
   const mobileNavigationPages = await Promise.all(
-    mobileChatNavigationCases.map(async (testCase) => ({
-      testCase,
-      page: await browser.newPage({
-        viewport: testCase.viewport,
-        hasTouch: true,
-      }),
-    }))
+    mobileChatNavigationCases
+      .filter((testCase) =>
+        selected(`v2-mobile-chat-navigation-${testCase.id}`)
+      )
+      .map(async (testCase) => ({
+        testCase,
+        page: await browser.newPage({
+          viewport: testCase.viewport,
+          hasTouch: true,
+        }),
+      }))
   )
   // Theme and directory membership are cold-start contracts. Each narrow
   // case owns a context so edits/search/persisted queries cannot mask them.
   const narrowChatPages = await Promise.all(
-    narrowChatCases.map(async (testCase) => {
-      const page = await browser.newPage({
-        viewport: testCase.viewport,
-        hasTouch: true,
+    narrowChatCases
+      .filter((testCase) => selected(`v2-narrow-chat-layout-${testCase.id}`))
+      .map(async (testCase) => {
+        const page = await browser.newPage({
+          viewport: testCase.viewport,
+          hasTouch: true,
+        })
+        await prepareNarrowChatLayout(page, testCase)
+        return { testCase, page }
       })
-      await prepareNarrowChatLayout(page, testCase)
-      return { testCase, page }
-    })
   )
   const page = await browser.newPage({
     viewport: { width: 1440, height: 900 },
@@ -8180,42 +8186,48 @@ async function main() {
     },
   ].filter((scenario) => selected(scenario.id))
 
+  if (SCENARIO_FILTER.size && scenarios.length !== SCENARIO_FILTER.size) {
+    const missing = [...SCENARIO_FILTER].filter(
+      (id) => !scenarios.some((scenario) => scenario.id === id)
+    )
+    throw new Error(`Unknown stability scenario(s): ${missing.join(", ")}`)
+  }
+
   if (scenarios.length === 0) {
     throw new Error(
       `No matching scenarios for STABILITY_HARNESS_SCENARIOS=${process.env.STABILITY_HARNESS_SCENARIOS}`
     )
   }
 
-  const results: ScenarioResult[] = []
-  for (const scenario of scenarios) {
-    // Composer drafts are durable, and these scenarios share one browser
-    // profile: without this, a scenario that types into a composer leaves its
-    // text for whatever opens that thread next, and the failure lands on the
-    // innocent scenario. (Measured: v2-connector-typing-indicators passes in
-    // isolation and failed in sequence for exactly this reason.)
-    for (const target of [
-      page,
-      mobilePage,
-      narrowPhonePage,
-      narrowPhonePage,
-      compactIOSPage,
-      touchPortraitPage,
-      touchLandscapePage,
-      compactPage,
-    ]) {
-      await target
-        .evaluate(() => window.__dittoSimulator?.clearComposerDrafts?.())
-        .catch(() => undefined)
-    }
-    results.push({
-      ...(await runScenario(scenario.page ?? page, scenario.id, scenario.run, {
-        allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,
-        shell: scenario.shell,
-        initialPath: scenario.initialPath,
-      })),
-      knownFailing: scenario.knownFailing,
+  // Each page is an independent browser context. Run separate page sequences
+  // concurrently, but retain declaration order and draft isolation within a
+  // page; scenarios sharing a page can mutate the same simulator state.
+  const results: ScenarioResult[] = new Array(scenarios.length)
+  const byPage = new Map<Page, number[]>()
+  scenarios.forEach((scenario, index) => {
+    const target = scenario.page ?? page
+    const indices = byPage.get(target) ?? []
+    indices.push(index)
+    byPage.set(target, indices)
+  })
+  await Promise.all(
+    [...byPage].map(async ([target, indices]) => {
+      for (const index of indices) {
+        const scenario = scenarios[index]
+        await target
+          .evaluate(() => window.__dittoSimulator?.clearComposerDrafts?.())
+          .catch(() => undefined)
+        results[index] = {
+          ...(await runScenario(target, scenario.id, scenario.run, {
+            allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,
+            shell: scenario.shell,
+            initialPath: scenario.initialPath,
+          })),
+          knownFailing: scenario.knownFailing,
+        }
+      }
     })
-  }
+  )
 
   for (const { page } of narrowChatPages) await page.close()
   for (const { page } of mobileNavigationPages) await page.close()
