@@ -2522,7 +2522,20 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     if (Date.now() - lastUserScrollIntentAt <= USER_SCROLL_GRACE_MS)
       return false
     const anchor = connectorScrollAnchor(readerKey())
-    if (!anchor) return false
+    if (!anchor) {
+      // A cold-open reader has no saved anchor. Layout can still reset the
+      // scroller to zero while the dock settles; do not record that reset as
+      // user intent and disable the initial bottom pin.
+      if (
+        pinned() &&
+        el.clientHeight > 0 &&
+        el.scrollHeight > el.clientHeight + PIN_THRESHOLD_PX
+      ) {
+        scrollToBottom()
+        return true
+      }
+      return false
+    }
     // One recovery per burst: a reset that repeats every frame must not turn
     // into a fight that never settles.
     if (Date.now() - lastUnconsentedRecoveryAt < USER_SCROLL_GRACE_MS) {

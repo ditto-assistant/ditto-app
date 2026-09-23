@@ -10373,6 +10373,10 @@ async function main() {
           }
           // Cold remount (no remembered place): the first painted frame with
           // rows is already the bottom.
+          // Earlier scenarios deliberately leave a remembered reading place.
+          // Return to the newest message to clear that anchor before testing
+          // a cold remount; clearing composer drafts does not clear anchors.
+          await parkConnectorReader(page, 1)
           await page.evaluate(() => window.__dittoSimulator!.openThread("main"))
           await page.waitForTimeout(800)
           const cold = await sampleConnectorPaints(page, 90, {
