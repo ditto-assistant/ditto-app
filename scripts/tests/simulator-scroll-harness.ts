@@ -9921,36 +9921,33 @@ async function main() {
             throw new Error("Composer must still grow for multiline drafts")
           }
           await field.fill("")
-          // Exercise both selected-icon orders while enforcing the persistent
-          // two-destination control before the draft/refetch stability checks.
-          for (const next of ["ditto", "thread"]) {
-            await field.focus()
-            await field.press("Tab")
-            await page.mouse.move(0, 0)
-            if ((await visibleChoices.count()) !== 2) {
-              throw new Error(
-                "Both destination choices must remain visible at rest"
-              )
-            }
-            await page.getByTestId(`composer-mode-${next}`).click()
-            if ((await visibleChoices.count()) !== 2) {
-              throw new Error(
-                "Both destination choices must remain visible during interaction"
-              )
-            }
-            if (
-              (await page
-                .getByTestId("v2-connector-composer")
-                .getAttribute("data-mode")) !== next ||
-              !(await toggle.isVisible()) ||
-              (await field.evaluate(
-                (element) => element === document.activeElement
-              ))
-            ) {
-              throw new Error(
-                "Destination selection must keep the toggle available without activating the composer"
-              )
-            }
+          // The provider surface owns only provider sends now. Its Ditto
+          // choice hands off to the ordinary ChatFeed, so do not click it in a
+          // test whose remaining assertions intentionally stay on this
+          // surface. Keep both choices visible and verify the provider choice
+          // remains a focus-safe, explicit destination.
+          await field.focus()
+          await field.press("Tab")
+          await page.mouse.move(0, 0)
+          if ((await visibleChoices.count()) !== 2) {
+            throw new Error(
+              "Both destination choices must remain visible at rest"
+            )
+          }
+          await page.getByTestId("composer-mode-thread").click()
+          if (
+            (await visibleChoices.count()) !== 2 ||
+            (await page
+              .getByTestId("v2-connector-composer")
+              .getAttribute("data-mode")) !== "thread" ||
+            !(await toggle.isVisible()) ||
+            (await field.evaluate(
+              (element) => element === document.activeElement
+            ))
+          ) {
+            throw new Error(
+              "Provider destination must keep both choices available without activating the composer"
+            )
           }
           await field.click()
           await field.pressSequentially("kept through every refetch", {
