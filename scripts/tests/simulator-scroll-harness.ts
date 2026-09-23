@@ -9833,7 +9833,11 @@ async function main() {
               throw new Error(
                 "Destination toggle is not above the message input"
               )
-            if (compact && input.y - (after.y + after.height) > 40)
+            if (
+              compact &&
+              input.y - (after.y + after.height) >
+                (viewport.id === "desktop" ? 40 : 12)
+            )
               throw new Error(
                 "Destination toggle leaves an oversized input gap"
               )

@@ -1481,7 +1481,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       // ever typed. Clearing a draft can reclaim space without mode jumps.
       if (nativeContent) nativeHeight = nativeContent
       if (privateContent) privateHeight = privateContent
-      const reserved = Math.max(84, nativeHeight, privateHeight)
+      const reserved = Math.max(
+        isDesktop() ? 84 : 64,
+        nativeHeight,
+        privateHeight
+      )
       root.style.setProperty("--connector-composer-space", `${reserved}px`)
     }
     const observer = new ResizeObserver(measure)

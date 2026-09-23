@@ -25,6 +25,12 @@
   order: 0;
 }
 
+@media (max-width: 1023px) {
+  .v2-product-shell .has-inline-connector .v2-connector-composer {
+    padding-bottom: 8px;
+  }
+}
+
 .chat-feed-container {
   display: flex;
   flex-direction: column;
