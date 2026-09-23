@@ -13,6 +13,7 @@ import {
   resolveV2ChatsSidebarPrefs,
   V2_CHATS_SIDEBAR_DEVICE_KEY,
   V2_CHATS_SIDEBAR_SYNCED_KEY,
+  v2ChatsOrganizeLabel,
   type V2ChatSortable,
 } from "./v2ChatsSidebarPrefs"
 
@@ -51,12 +52,23 @@ describe("parseV2ChatsSidebarPrefs", () => {
     expect(
       parseV2ChatsSidebarPrefs({ organize: "one-list", sort: "priority" })
     ).toEqual({ organize: "one-list", sort: "priority" })
+    expect(parseV2ChatsSidebarPrefs({ organize: "by-app" })).toEqual({
+      organize: "by-app",
+    })
     // A value from a newer build must degrade, not poison the whole record.
     expect(
       parseV2ChatsSidebarPrefs({ organize: "by-project", sort: "manual" })
     ).toEqual({ sort: "manual" })
     expect(parseV2ChatsSidebarPrefs(null)).toEqual({})
     expect(parseV2ChatsSidebarPrefs("by-agent")).toEqual({})
+  })
+})
+
+describe("v2ChatsOrganizeLabel", () => {
+  it("names each explicit directory view", () => {
+    expect(v2ChatsOrganizeLabel("by-agent")).toBe("Dittos")
+    expect(v2ChatsOrganizeLabel("by-app")).toBe("Apps")
+    expect(v2ChatsOrganizeLabel("one-list")).toBe("Recents")
   })
 })
 

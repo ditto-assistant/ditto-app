@@ -155,6 +155,58 @@ describe("Studio sidebar live navigation", () => {
     expect(mocks.openThread).toHaveBeenCalledWith("connected")
     expect(navigate).toHaveBeenCalledOnce()
   })
+  it("switches from recency to app-grouped chat navigation", async () => {
+    mocks.rows = () => [
+      session("pinned", { pinned: true }),
+      session("recent"),
+      session("slack-one", {
+        type: "external",
+        metadata: { provider: "slack" },
+      }),
+      session("slack-two", {
+        type: "external",
+        metadata: { provider: "slack" },
+      }),
+      session("telegram", {
+        type: "external",
+        metadata: { provider: "telegram" },
+      }),
+    ]
+    render(() => <V2StudioSidebar />)
+
+    expect(screen.getByRole("button", { name: "Recent" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Apps" }))
+
+    expect(screen.queryByRole("region", { name: "Recent chats" })).toBeNull()
+    expect(
+      screen.queryByRole("region", { name: "Connected conversations" })
+    ).toBeNull()
+    expect(
+      within(screen.getByRole("region", { name: "Ditto" })).getByRole(
+        "button",
+        { name: "recent" }
+      )
+    ).toBeVisible()
+    expect(
+      within(screen.getByRole("region", { name: "Slack" })).getAllByRole(
+        "button"
+      )
+    ).toHaveLength(4)
+    expect(
+      within(screen.getByRole("region", { name: "Telegram" })).getByRole(
+        "button",
+        { name: /telegram on telegram/ }
+      )
+    ).toBeVisible()
+    expect(screen.getByRole("button", { name: "Apps" })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+    expect(screen.getByRole("region", { name: "Pinned" })).toBeVisible()
+  })
   it("keeps all primary destinations plus working create, search and account controls", async () => {
     render(() => <V2StudioSidebar />)
     const nav = screen.getByRole("navigation", { name: "Primary navigation" })

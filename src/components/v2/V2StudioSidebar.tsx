@@ -6,7 +6,7 @@ import { usePinnedFolders } from "./usePinnedFolders"
 import { useV2FilesDirectory } from "./V2FilesDirectory"
 import { V2_FILE_CATEGORIES } from "./v2FilesState"
 import { Key } from "@solid-primitives/keyed"
-import { createMemo, For, Show, Suspense } from "solid-js"
+import { createMemo, createSignal, For, Show, Suspense } from "solid-js"
 import type { Session } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
@@ -222,6 +222,7 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   const threads = useThreads()
   const { isThreadStreaming } = useThreadStreaming()
   const surfaces = useSurfaceCoordinator()
+  const [view, setView] = createSignal<"recent" | "apps">("recent")
   const rows = createMemo(() =>
     threads
       .sessions()
@@ -237,6 +238,29 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   const connected = createMemo(() =>
     rows().filter((session) => !session.pinned && !!session.metadata?.provider)
   )
+  const appGroups = createMemo(() => {
+    const groups = new Map<
+      string,
+      { id: string; label: string; provider?: string; rows: Session[] }
+    >()
+    for (const session of rows().filter((row) => !row.pinned)) {
+      const provider = session.metadata?.provider?.trim().toLowerCase() || ""
+      const id = provider || "ditto"
+      const group = groups.get(id) ?? {
+        id,
+        label: provider ? appLabel(provider) : "Ditto",
+        provider: provider || undefined,
+        rows: [],
+      }
+      group.rows.push(session)
+      groups.set(id, group)
+    }
+    return [...groups.values()].sort(
+      (left, right) =>
+        Number(right.id === "ditto") - Number(left.id === "ditto") ||
+        left.label.localeCompare(right.label)
+    )
+  })
   const connectorLabels = createMemo(() =>
     disambiguateConnectorTitles(
       rows().filter((session) => session.type === "external")
@@ -291,11 +315,20 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     rows: Session[]
     pinned?: boolean
     options?: boolean
+    provider?: string
   }) => (
     <Show when={group.rows.length > 0}>
       <section class="v2-studio-chat-group" aria-label={group.label}>
         <div class="v2-studio-group-label">
-          <span>{group.label}</span>
+          <span class="v2-studio-group-name">
+            <Show when={group.provider}>
+              {(provider) => <ConnectorLogo provider={provider()} size={14} />}
+            </Show>
+            <span>{group.label}</span>
+            <Show when={view() === "apps" && !group.pinned}>
+              <small>{group.rows.length}</small>
+            </Show>
+          </span>
           <span class="v2-studio-group-actions">
             <Show when={group.pinned}>
               <V2Icon name="pin" size={12} />
@@ -361,6 +394,22 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   )
   return (
     <>
+      <div class="v2-studio-chat-view-tabs" role="group" aria-label="Chat view">
+        <button
+          type="button"
+          aria-pressed={view() === "recent"}
+          onClick={() => setView("recent")}
+        >
+          <T>Recent</T>
+        </button>
+        <button
+          type="button"
+          aria-pressed={view() === "apps"}
+          onClick={() => setView("apps")}
+        >
+          <T>Apps</T>
+        </button>
+      </div>
       <Show when={!rows().length}>
         <div class="v2-studio-chats-tools">
           <ChatOptions />
@@ -392,12 +441,34 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
           quiet
         />
       </Show>
-      <Group label="Recent chats" rows={recent()} options={!pinned().length} />
-      <Group
-        label="Connected conversations"
-        rows={connected()}
-        options={!pinned().length && !recent().length}
-      />
+      <Show
+        when={view() === "apps"}
+        fallback={
+          <>
+            <Group
+              label="Recent chats"
+              rows={recent()}
+              options={!pinned().length}
+            />
+            <Group
+              label="Connected conversations"
+              rows={connected()}
+              options={!pinned().length && !recent().length}
+            />
+          </>
+        }
+      >
+        <For each={appGroups()}>
+          {(group) => (
+            <Group
+              label={group.label}
+              rows={group.rows}
+              provider={group.provider}
+              options={!pinned().length && group.id === appGroups()[0]?.id}
+            />
+          )}
+        </For>
+      </Show>
       <InfiniteListSentinel
         hasMore={threads.hasNextPage}
         isFetching={threads.isFetchingNextPage}
@@ -407,6 +478,26 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         quiet
       />
     </>
+  )
+}
+
+function appLabel(provider: string): string {
+  const known: Record<string, string> = {
+    discord: "Discord",
+    googlemessages: "Google Messages",
+    messenger: "Messenger",
+    signal: "Signal",
+    slack: "Slack",
+    telegram: "Telegram",
+    whatsapp: "WhatsApp",
+  }
+  return (
+    known[provider.replace(/[^a-z0-9]/g, "")] ||
+    provider.replace(
+      /(^|[-_\s]+)(\w)/g,
+      (_, gap: string, letter: string) =>
+        `${gap ? " " : ""}${letter.toUpperCase()}`
+    )
   )
 }
 
