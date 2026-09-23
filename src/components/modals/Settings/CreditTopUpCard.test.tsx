@@ -215,6 +215,14 @@ describe("CreditTopUpCard", () => {
     })
   })
 
+  it("keeps checkout available when the page owns the balance display", () => {
+    render(() => <CreditTopUpCard showBalance={false} />)
+
+    expect(screen.queryByText("Current balance")).toBeNull()
+    expect(screen.getByLabelText("Amount")).toHaveValue(5)
+    expect(screen.getByRole("button", { name: /Buy credits/i })).toBeEnabled()
+  })
+
   it("blocks web checkout below the minimum top-up amount", () => {
     render(() => <CreditTopUpCard />)
 

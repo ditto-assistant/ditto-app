@@ -100,7 +100,8 @@ describe("V2 shared settings panel styles", () => {
     expect(styles).toMatch(
       /\.v2-settings-panel-system \.settings-surface-scroll \{[\s\S]*?overscroll-behavior-y: contain;[\s\S]*?scrollbar-width: thin;/
     )
-    expect(styles).toContain(".v2-usage-summary-row")
+    expect(styles).toContain(".v2-usage-settings")
+    expect(styles).not.toContain(".v2-usage-summary-row")
     expect(styles).not.toContain(".v2-usage-rail")
   })
 

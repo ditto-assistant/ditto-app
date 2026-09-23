@@ -1,5 +1,15 @@
 /* These controls also appear outside the Studio shell. Size them to their
    available settings column rather than the window or their longest label. */
+.v2-usage-balance {
+  color: var(--v2-ink);
+  font-size: 1.5rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
 .v2-api-keys-settings {
   container: usage-providers / inline-size;
 }

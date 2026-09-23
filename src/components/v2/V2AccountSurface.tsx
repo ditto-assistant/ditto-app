@@ -11,7 +11,6 @@ import {
   onMount,
   Show,
   Suspense,
-  untrack,
 } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
@@ -45,7 +44,6 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useUser } from "@/hooks/useUser"
 import { localeEndonym, msg, useAppLocale, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
-import { formatDollarBalance } from "@/lib/billingFormat"
 import type { DittoAccountSession } from "@/lib/firebase"
 import { planTierDisplayName } from "@/lib/planTierNames"
 import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
@@ -221,100 +219,17 @@ function V2SettingsDetail(props: {
           when={settingsSurfaceTab() === "usage"}
           fallback={props.settingsSurface}
         >
-          <V2UsageOverview settingsSurface={props.settingsSurface} />
+          <div class="v2-usage-page">
+            <section
+              class="v2-usage-settings"
+              aria-label={t(msg("Usage settings"))}
+            >
+              {props.settingsSurface}
+            </section>
+          </div>
         </Show>
       </div>
     </section>
-  )
-}
-
-function V2UsageOverview(props: { settingsSurface: JSX.Element }) {
-  const t = useT()
-  const profile = useUser()
-  const storage = useHippiusStorage()
-  // These `.data` reads are UNTRACKED on purpose; reactivity comes from
-  // `dataUpdatedAt`, a plain store prop. An `isPending` guard alone is not
-  // enough here (see AGENTS.md): with data already present the guard passes and
-  // a *tracked* read goes through the solid-query resource's `read()`, which
-  // registers this memo with the nearest <Suspense>. That boundary is the one
-  // ChatFeed puts around the whole Account surface, so every later refetch of
-  // `user` or the storage query — `refetchUsage()` does exactly this — left its
-  // promise unresolved for a microtask, flipped the boundary to
-  // <SettingsSkeleton/>, and tore down the entire Settings panel behind this
-  // overview, losing scroll position, focus and any half-typed key.
-  const balance = createMemo(() => {
-    if (profile.isPending || profile.isLoading) return "—"
-    void profile.dataUpdatedAt
-    return formatDollarBalance(untrack(() => profile.data)?.balance)
-  })
-  const storageState = createMemo(() => {
-    if (storage.isPending || storage.isLoading) return "loading"
-    if (storage.isError) return "error"
-    void storage.dataUpdatedAt
-    const data = untrack(() => storage.data)
-    if (!data?.configured) return "off"
-    if (!data.enabled) return "paused"
-    if (data.credentialState === "reconnect_required") return "reconnect"
-    return "connected"
-  })
-  const storageLabel = createMemo(() => {
-    switch (storageState()) {
-      case "loading":
-        return t(msg("Loading…"))
-      case "error":
-        return t(msg("Unavailable"))
-      case "off":
-        return t(msg("Not connected"))
-      case "reconnect":
-        return t(msg("Reconnect required"))
-      case "paused":
-        return t(msg("Connected · Paused"))
-      case "connected":
-        // A bucket name is user data, never a translatable string. Untracked
-        // for the same reason as `storageState` above.
-        return untrack(() => storage.data)?.bucket || t(msg("Connected"))
-    }
-  })
-  return (
-    <div class="v2-usage-page">
-      <section class="v2-usage-overview" aria-labelledby="v2-usage-title">
-        <header>
-          <div>
-            <p>{t(msg("Account"))}</p>
-            <h2 id="v2-usage-title">{t(msg("Usage overview"))}</h2>
-          </div>
-          <span>{t(msg("Live account state"))}</span>
-        </header>
-
-        <article class="v2-usage-summary-row">
-          <div class="v2-usage-card-heading">
-            <span>
-              <strong>{t(msg("Inference"))}</strong>
-              <small>{t(msg("Ditto-managed model balance"))}</small>
-            </span>
-            <b>{balance()}</b>
-          </div>
-          <p>{t(msg("Detailed usage history isn’t available yet."))}</p>
-        </article>
-
-        <article class="v2-usage-summary-row">
-          <div class="v2-usage-card-heading">
-            <span>
-              <strong>{t(msg("Storage"))}</strong>
-              <small>{t(msg("Private DittoStorage connection"))}</small>
-            </span>
-            <b>{storageLabel()}</b>
-          </div>
-          <p>
-            {t(msg("Storage totals aren’t available for this connection yet."))}
-          </p>
-        </article>
-      </section>
-
-      <section class="v2-usage-settings" aria-label={t(msg("Usage settings"))}>
-        {props.settingsSurface}
-      </section>
-    </div>
   )
 }
 

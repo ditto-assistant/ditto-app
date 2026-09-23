@@ -620,7 +620,7 @@ describe("V2AccountSurface", () => {
     expect(mocks.requestSettings).not.toHaveBeenCalled()
   })
 
-  it("renders truthful usage summaries without inventing missing totals", () => {
+  it("keeps usage controls in one scroll area without an extra overview", () => {
     mocks.settingsTab = "usage"
 
     render(() => (
@@ -635,64 +635,9 @@ describe("V2AccountSurface", () => {
       </V2ShellNavigationContext.Provider>
     ))
 
-    expect(
-      screen.getByRole("heading", { name: "Usage overview" })
-    ).toBeInTheDocument()
-    expect(screen.getAllByText("$2.50").length).toBeGreaterThan(0)
-    expect(screen.getByText("private-files")).toBeInTheDocument()
-    expect(
-      screen.getByText("Detailed usage history isn’t available yet.")
-    ).toBeInTheDocument()
+    expect(document.querySelectorAll(".v2-usage-page")).toHaveLength(1)
     expect(screen.getByText("Billing controls")).toBeInTheDocument()
-  })
-
-  it("surfaces storage credentials that must be reconnected", () => {
-    mocks.settingsTab = "usage"
-    mocks.storageStatus = {
-      configured: true,
-      enabled: true,
-      bucket: "private-files",
-      credentialState: "reconnect_required",
-    }
-
-    render(() => (
-      <V2ShellNavigationContext.Provider
-        value={{
-          openSidebar: mocks.openSidebar,
-          sidebarOpen: () => false,
-          openQuickSearch: vi.fn(),
-        }}
-      >
-        <V2AccountSurface settingsSurface={<div>Billing controls</div>} />
-      </V2ShellNavigationContext.Provider>
-    ))
-
-    expect(screen.getByText("Reconnect required")).toBeInTheDocument()
-  })
-
-  it("shows disabled storage as paused even when its credentials are stale", () => {
-    mocks.settingsTab = "usage"
-    mocks.storageStatus = {
-      configured: true,
-      enabled: false,
-      bucket: "private-files",
-      credentialState: "reconnect_required",
-    }
-
-    render(() => (
-      <V2ShellNavigationContext.Provider
-        value={{
-          openSidebar: mocks.openSidebar,
-          sidebarOpen: () => false,
-          openQuickSearch: vi.fn(),
-        }}
-      >
-        <V2AccountSurface settingsSurface={<div>Billing controls</div>} />
-      </V2ShellNavigationContext.Provider>
-    ))
-
-    expect(screen.getByText("Connected · Paused")).toBeInTheDocument()
-    expect(screen.queryByText("Reconnect required")).not.toBeInTheDocument()
+    expect(screen.queryByText("private-files")).not.toBeInTheDocument()
   })
 
   it("returns Account to the surface that opened Settings", async () => {
