@@ -56,6 +56,14 @@ const mocks = vi.hoisted(() => ({
   surface: "chat",
   pending: false,
   error: false,
+  counts: (() => null) as () => null | {
+    total: number
+    pinnedTotal: number
+    unreadTotal: number
+    unreadMessages: number
+    agentsTotal: number
+    providers: { provider: string; total: number }[]
+  },
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => mocks.surface,
@@ -78,6 +86,7 @@ vi.mock("./V2ProfileMenu", () => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     sessions: () => mocks.rows(),
+    sidebarCounts: () => mocks.counts(),
     activeThreadId: () => "pinned",
     isThreadUnread: (row: Session) => row.id === "connected",
     isPending: () => mocks.pending,
@@ -118,6 +127,7 @@ beforeEach(() => {
   resetTemporaryChatsForTests()
   mocks.pending = false
   mocks.error = false
+  mocks.counts = () => null
   mocks.rows = () => [
     session("pinned", { pinned: true }),
     session("recent"),
@@ -234,6 +244,43 @@ describe("Studio sidebar live navigation", () => {
       screen.getByRole("region", { name: "Connected conversations" })
     ).toBeVisible()
     expect(screen.queryByRole("region", { name: "Slack" })).toBeNull()
+  })
+  it("keeps apps beyond the recent page visible from provider totals", () => {
+    mocks.rows = () => [session("recent")]
+    const [counts, setCounts] =
+      createSignal<ReturnType<typeof mocks.counts>>(null)
+    mocks.counts = counts
+    render(() => <V2StudioSidebar />)
+
+    expect(screen.queryByRole("region", { name: "Slack" })).toBeNull()
+
+    setCounts({
+      total: 87,
+      pinnedTotal: 0,
+      unreadTotal: 0,
+      unreadMessages: 0,
+      agentsTotal: 0,
+      providers: [
+        { provider: "ditto", total: 67 },
+        { provider: "inference", total: 4 },
+        { provider: "slack", total: 14 },
+        { provider: "google_messages", total: 2 },
+      ],
+    })
+
+    expect(
+      within(screen.getByRole("region", { name: "Slack" })).getByRole(
+        "button",
+        { name: "Expand Slack chats" }
+      )
+    ).toHaveTextContent("14")
+    expect(
+      within(screen.getByRole("region", { name: "Google Messages" })).getByRole(
+        "button",
+        { name: "Expand Google Messages chats" }
+      )
+    ).toHaveTextContent("2")
+    expect(screen.queryByRole("region", { name: "Inference" })).toBeNull()
   })
   it("keeps all primary destinations plus working create, search and account controls", async () => {
     render(() => <V2StudioSidebar />)

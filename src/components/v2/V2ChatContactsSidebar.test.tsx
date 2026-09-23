@@ -74,6 +74,9 @@ const mocks = vi.hoisted(() => ({
   streamingSessionIDs: [] as string[],
   unreadSessionIDs: [] as string[],
   providerCounts: [] as { provider: string; total: number }[],
+  providerCountRows: undefined as
+    | (() => { provider: string; total: number }[])
+    | undefined,
   agents: undefined as ChatAgent[] | undefined,
   agentRows: undefined as (() => ChatAgent[]) | undefined,
   organize: "by-agent" as "by-agent" | "by-app" | "one-list",
@@ -165,7 +168,7 @@ vi.mock("@/hooks/useThreads", () => ({
       unreadTotal: mocks.unreadSessionIDs.length,
       unreadMessages: mocks.unreadSessionIDs.length,
       agentsTotal: mocks.agents?.length ?? 0,
-      providers: mocks.providerCounts,
+      providers: mocks.providerCountRows?.() ?? mocks.providerCounts,
     }),
     sessions: () => mocks.sessionRows?.() ?? sessions,
   }),
@@ -369,6 +372,7 @@ describe("V2ChatContactsSidebar", () => {
     mocks.streamingSessionIDs = []
     mocks.unreadSessionIDs = []
     mocks.providerCounts = []
+    mocks.providerCountRows = undefined
     mocks.agents = undefined
     mocks.agentRows = undefined
     mocks.organize = "by-agent"
@@ -657,6 +661,27 @@ describe("V2ChatContactsSidebar", () => {
 
     await fireEvent.click(screen.getByRole("button", { name: "Slack chats" }))
     expect(mocks.scopedProvider).toBe("slack")
+  })
+
+  it("adds older-chat apps when provider totals arrive after first render", async () => {
+    mocks.organize = "by-app"
+    const [providerCounts, setProviderCounts] = createSignal<
+      { provider: string; total: number }[]
+    >([])
+    mocks.providerCountRows = providerCounts
+    render(() => <V2ChatContactsSidebar />)
+
+    expect(
+      screen.queryByRole("button", { name: "Open Slack details" })
+    ).toBeNull()
+
+    setProviderCounts([{ provider: "slack", total: 18 }])
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Open Slack details" })
+      ).toBeVisible()
+    )
   })
 
   it("keeps manual reordering within the visible agent section", async () => {
