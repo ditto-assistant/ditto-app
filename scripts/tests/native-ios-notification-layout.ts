@@ -7,7 +7,7 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { readFile } from "node:fs/promises"
-import { webkit } from "playwright"
+import { type Page, webkit } from "playwright"
 
 const path = "src/components/v2/v2.css"
 const baselineRef =
@@ -22,6 +22,22 @@ const css = (
       })
     : await readFile(path, "utf8")
 ).replace(/@import\s+[^;]+;/g, "")
+
+const settleLayout = async (page: Page) => {
+  await page.evaluate(async () => {
+    // Shipped reduced-motion CSS still gives every descendant a 1ms transition
+    // (including width). Flush style, then await those real transitions before
+    // comparing drawer states; otherwise an expanded alert can measure at its
+    // preview width in the first sample and its final width in the second.
+    void document.body.getBoundingClientRect()
+    await Promise.all(
+      document
+        .getAnimations()
+        .map((animation) => animation.finished.catch(() => {}))
+    )
+  })
+}
+
 const browser = await webkit.launch({ headless: true })
 try {
   for (const width of [320, 390, 768]) {
@@ -54,6 +70,7 @@ try {
               '<div class="v2-island-notification-detail"><div class="v2-island-notification-heading"><span><strong>Ditto replied in another chat</strong></span><button class="v2-island-notification-close" aria-label="Dismiss notification">×</button></div><p>Your reply is ready. Open the conversation to read it.</p><button class="v2-island-notification-action">Open chat</button></div>'
           })
         }
+        await settleLayout(page)
         const geometry = await page
           .locator(".v2-island-notification")
           .evaluate((node) => {
@@ -83,6 +100,11 @@ try {
           `${width} ${physical ? "physical" : "software"} ${phase} must fit: ${JSON.stringify(geometry)}`
         )
         if (physical) {
+          assert.equal(
+            geometry.right - geometry.left,
+            phase === "expanded" ? Math.min(348, width - 28) : 176,
+            "Physical alert reaches the requested phase width before comparison"
+          )
           assert(
             Math.abs((geometry.left + geometry.right) / 2 - width / 2) < 1,
             "Physical island stays viewport-centered"
@@ -110,6 +132,7 @@ try {
         await page.locator(".v2-island-anchor").evaluate((node) => {
           node.classList.add("has-notification-drawer")
         })
+        await settleLayout(page)
         const drawerGeometry = await page
           .locator(".v2-island-notification")
           .evaluate((node) => {
@@ -136,6 +159,7 @@ try {
         await page.locator(".v2-island-anchor").evaluate((node) => {
           node.classList.remove("has-notification-drawer")
         })
+        await settleLayout(page)
         assert(
           await page.locator(".v2-island-notification").isVisible(),
           "Closing the drawer restores any unexpired banner"
