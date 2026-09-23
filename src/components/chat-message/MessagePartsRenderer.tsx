@@ -66,6 +66,8 @@ import { parseDittoLink } from "@/lib/ditto-links"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
+import { CodeModeScript, createCodeModePreparation } from "./CodeModeScript"
+import Spinner from "@/components/ui/Spinner"
 import {
   CHAT_ATTACHMENT_IMAGE_FRAME_CLASS,
   CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
@@ -1103,7 +1105,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     )
   }
 
-  const renderPart = (part: ContentV2, index: number) => {
+  const renderPart = (
+    part: ContentV2,
+    index: number,
+    isVisible = () => true
+  ) => {
     const key = `${props.keyPrefix}-${index}`
 
     switch (part.type) {
@@ -1137,6 +1143,36 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         // re-evaluates as tool_result parts stream into props.parts.
         const status = () => getToolCallStatus(part)
         const isStreaming = () => status() === "running"
+        const isCodeMode = name === "run_code"
+        const codeSource = createMemo(() => getRunCodeSource(part))
+        const requestedOpen = () =>
+          collapsedStates()[toolCallKey] ?? isStreaming()
+        const prepared = isCodeMode
+          ? createCodeModePreparation(
+              codeSource,
+              () => isVisible() && requestedOpen()
+            )
+          : () => undefined
+        const [rawOpened, setRawOpened] = createSignal(false)
+        const [rawSource, setRawSource] = createSignal("")
+        createEffect(() => {
+          if (!isVisible() || !requestedOpen()) setRawOpened(false)
+          else if (isCodeMode && codeSource() === null) {
+            setRawOpened(true)
+            setRawSource(getToolCallArgsText(part))
+          }
+        })
+        const getToolCallOpen = () =>
+          requestedOpen() &&
+          (!isCodeMode || codeSource() === null || !!prepared() || rawOpened())
+        const preparing = () =>
+          isCodeMode &&
+          isVisible() &&
+          requestedOpen() &&
+          codeSource() !== null &&
+          !prepared()
+        const incompleteStream = () =>
+          isCodeMode && isStreaming() && codeSource() === null
         // The matching generic/error result renders INSIDE this row (see
         // isAbsorbedToolResult) so a tool call reads as one unit: status on
         // the row, input + result in the disclosure.
@@ -1187,14 +1223,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           return ""
         }
         // Use getter function to maintain reactivity when accessing signal
-        const getToolCallOpen = () =>
-          collapsedStates()[toolCallKey] !== undefined
-            ? collapsedStates()[toolCallKey]
-            : isStreaming()
         return (
           <Collapsible
             open={getToolCallOpen()}
-            onOpenChange={(isOpen) => setOpenState(toolCallKey, isOpen)}
+            onOpenChange={(isOpen) =>
+              setOpenState(toolCallKey, isCodeMode ? !requestedOpen() : isOpen)
+            }
           >
             <div
               class={cn(
@@ -1267,25 +1301,52 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     />
                   </Show>
                   <Show
-                    when={getToolCallOpen()}
+                    when={!preparing()}
                     fallback={
-                      <ChevronRight
+                      <span
+                        class="h-4 w-4 shrink-0"
+                        role="status"
+                        aria-label={t(msg("Preparing script"))}
+                        data-testid="code-mode-prepare"
+                      >
+                        <Spinner size="sm" />
+                      </span>
+                    }
+                  >
+                    <Show
+                      when={getToolCallOpen()}
+                      fallback={
+                        <ChevronRight
+                          size={16}
+                          class="shrink-0 text-muted-foreground"
+                        />
+                      }
+                    >
+                      <ChevronDown
                         size={16}
                         class="shrink-0 text-muted-foreground"
                       />
-                    }
-                  >
-                    <ChevronDown
-                      size={16}
-                      class="shrink-0 text-muted-foreground"
-                    />
+                    </Show>
                   </Show>
                 </div>
               </CollapsibleTrigger>
+              <Show
+                when={isVisible() && incompleteStream() && !getToolCallOpen()}
+              >
+                <div
+                  class="flex h-10 items-end overflow-hidden px-3 pb-2 text-xs text-muted-foreground"
+                  data-testid="code-mode-stream-preview"
+                  aria-hidden="true"
+                >
+                  <div class="min-w-0 break-all font-mono">
+                    {getToolCallArgsText(part).slice(-160)}
+                  </div>
+                </div>
+              </Show>
               <CollapsibleContent class="px-3 pb-3">
                 <div class="space-y-2">
                   <Show
-                    when={getRunCodeSource(part)}
+                    when={isCodeMode}
                     fallback={
                       <Show when={getToolCallArgsText(part)}>
                         <div class="space-y-1">
@@ -1302,16 +1363,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       </Show>
                     }
                   >
-                    {(code) => (
-                      <div class="space-y-1">
-                        <div class="text-xs font-medium text-muted-foreground">
-                          <T>Code</T>
-                        </div>
-                        <MarkdownRenderer>
-                          {"```js\n" + code() + "\n```"}
-                        </MarkdownRenderer>
-                      </div>
-                    )}
+                    <Show when={isVisible() && getToolCallOpen()}>
+                      <CodeModeScript
+                        source={codeSource() ?? getToolCallArgsText(part)}
+                        tokens={
+                          prepared()?.tokens ??
+                          (rawOpened() ? [{ text: rawSource() }] : undefined)
+                        }
+                      />
+                    </Show>
                   </Show>
                   <Show when={resultError()}>
                     {(error) => (
@@ -2186,6 +2246,23 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           // (ditto-assistant/backend#2659).
           const runBrowserSession = findBrowserSessionInToolResult(parsedOutput)
           const getRunOpen = () => collapsedStates()[toolResultKey] ?? false
+          const jsonOutputText = () => {
+            if (!hasReturn) return null
+            try {
+              const value = typeof ret === "string" ? JSON.parse(ret) : ret
+              const serialized = JSON.stringify(value, null, 2)
+              if (serialized === undefined) return null
+              JSON.parse(serialized)
+              return serialized
+            } catch {
+              return null
+            }
+          }
+          const preparedJsonOutput = createCodeModePreparation(
+            jsonOutputText,
+            getRunOpen,
+            "json"
+          )
           return (
             <div class="space-y-3">
               <Show when={runBrowserSession} keyed>
@@ -2233,9 +2310,36 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         <div class="text-xs font-medium text-muted-foreground">
                           <T>Result</T>
                         </div>
-                        <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
-                          {retText}
-                        </pre>
+                        <Show
+                          when={jsonOutputText()}
+                          fallback={
+                            <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
+                              {retText}
+                            </pre>
+                          }
+                        >
+                          {(json) => (
+                            <Show
+                              when={preparedJsonOutput()}
+                              fallback={
+                                <div
+                                  class="flex min-h-12 items-center gap-2 rounded bg-muted/50 px-3 text-xs text-muted-foreground"
+                                  role="status"
+                                  data-testid="code-mode-output-prepare"
+                                >
+                                  <Spinner size="sm" />
+                                  <T>Preparing output</T>
+                                </div>
+                              }
+                            >
+                              <CodeModeScript
+                                source={json()}
+                                language="JSON"
+                                tokens={preparedJsonOutput()?.tokens}
+                              />
+                            </Show>
+                          )}
+                        </Show>
                       </div>
                     </Show>
                     <Show when={consoleText}>
@@ -2808,7 +2912,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               <div class="space-y-1.5 px-3 py-2.5">
                 <For each={groupProps.items}>
                   {(item) => (
-                    <RenderedPart part={item.part} index={item.index} />
+                    <RenderedPart
+                      part={item.part}
+                      index={item.index}
+                      isVisible={getActivityOpen}
+                    />
                   )}
                 </For>
               </div>
@@ -2821,8 +2929,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
   // A component boundary keeps derived tool maps from subscribing the parent
   // list's JSX fallback and recreating a focused approval as other parts append.
-  const RenderedPart = (partProps: { part: ContentV2; index: number }) =>
-    renderPart(partProps.part, partProps.index)
+  const RenderedPart = (partProps: {
+    part: ContentV2
+    index: number
+    isVisible?: () => boolean
+  }) =>
+    renderPart(
+      partProps.part,
+      partProps.index,
+      partProps.isVisible ?? (() => true)
+    )
 
   return (
     <>

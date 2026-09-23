@@ -18,7 +18,8 @@ import type { CodeModeToken } from "@/lib/highlightCodeModeScript"
  * queued work and publication of an in-flight result. */
 export function createCodeModePreparation(
   source: Accessor<string | null>,
-  enabled: Accessor<boolean>
+  enabled: Accessor<boolean>,
+  formatAs: "javascript" | "json" = "javascript"
 ) {
   const [formatted, setFormatted] = createSignal<{
     source: string
@@ -38,15 +39,27 @@ export function createCodeModePreparation(
       cancelled = true
     })
     async function prepare(original: string) {
-      const text = await formatCodeModeScript(original)
+      const text =
+        formatAs === "json"
+          ? (() => {
+              try {
+                return JSON.stringify(JSON.parse(original), null, 2)
+              } catch {
+                return original
+              }
+            })()
+          : await formatCodeModeScript(original)
       if (cancelled) return
       try {
-        const { highlightCodeModeScript } =
+        const { highlightCodeModeScript, highlightJsonOutput } =
           await import("@/lib/highlightCodeModeScript")
         if (!cancelled)
           setFormatted({
             source: original,
-            tokens: highlightCodeModeScript(text),
+            tokens:
+              formatAs === "json"
+                ? highlightJsonOutput(text)
+                : highlightCodeModeScript(text),
           })
       } catch {
         if (!cancelled) setFormatted({ source: original, tokens: [{ text }] })
@@ -65,6 +78,7 @@ export function createCodeModePreparation(
 export function CodeModeScript(props: {
   source: string
   tokens?: CodeModeToken[]
+  language?: "JavaScript" | "JSON"
 }) {
   const t = useT()
   const copySource = async () => {
@@ -84,7 +98,7 @@ export function CodeModeScript(props: {
           <span class="font-medium">
             <T>Code</T>
           </span>
-          <span>JavaScript</span>
+          <span>{props.language ?? "JavaScript"}</span>
         </div>
         <button
           type="button"
