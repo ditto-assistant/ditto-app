@@ -20,6 +20,11 @@ try {
         <button id="thread" class="v2-chat-conversation-button">Another chat</button>
       </div></div>
       <button id="new" class="v2-chat-contact-group__new">New chat</button>
+      <div class="v2-chat-contact-detail is-embedded">
+        <div class="v2-chat-contact-profile__actions">
+          <button id="profile-action">Profile action</button>
+        </div>
+      </div>
     `)
     await page.addStyleTag({ content: css })
     const protocol = await page.context().newCDPSession(page)
@@ -34,7 +39,7 @@ try {
       page
         .locator(`#${id}`)
         .evaluate((node) => getComputedStyle(node).backgroundColor)
-    for (const id of ["other", "thread", "new"]) {
+    for (const id of ["other", "thread", "new", "profile-action"]) {
       // Force the browser's pseudo-state so the regression does not depend on
       // a desktop runner synthesizing iOS's long-press/drag behavior. Keep
       // :hover set after ending :active, as the device does after release.

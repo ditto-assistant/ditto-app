@@ -1081,8 +1081,15 @@
 }
 .v2-chat-contact-detail.is-embedded
   .v2-chat-contact-profile__actions
-  button:hover {
+  button:active {
   background: var(--v2-control-hover);
+}
+@media (hover: hover) {
+  .v2-chat-contact-detail.is-embedded
+    .v2-chat-contact-profile__actions
+    button:hover {
+    background: var(--v2-control-hover);
+  }
 }
 .v2-chat-contact-detail.is-embedded .v2-chat-contact-tabs {
   grid-template-columns: repeat(3, minmax(0, 1fr));
