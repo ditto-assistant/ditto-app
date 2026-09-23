@@ -172,10 +172,16 @@ describe("sticky comment", () => {
       ],
     })
     expect(body.startsWith("<!-- preview-test-accounts -->")).toBe(true)
-    expect(decodeCommentState(body)).toEqual({
+    expect(decodeCommentState(body)).toMatchObject({
       pr: 7,
       scope: "pr7",
+      backendBranch: "feat/thing",
+      apiURL: "https://pr-7-api.heyditto.ai",
       uids: ["preview-pr7-hero", "preview-pr7-free"],
+      outcomes: [
+        { handle: "hero", status: "ready" },
+        { handle: "free", status: "unsupported" },
+      ],
     })
     expect(body).toContain("Pv-secret")
     expect(body).toContain("50B")
@@ -256,10 +262,13 @@ describe("backend-only preview scope", () => {
     )
     expect(body).toContain("must be present on the first load")
     expect(body).not.toContain("shared compatibility lane")
-    expect(decodeCommentState(body)).toEqual({
+    expect(decodeCommentState(body)).toMatchObject({
       pr: 2443,
       scope: "be2443",
+      backendBranch: "feat/backend-only-previews",
+      apiURL: "https://be-2443-api.heyditto.ai",
       uids: ["preview-be2443-free"],
+      outcomes: [{ handle: "free", status: "ready" }],
     })
   })
 })

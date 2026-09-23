@@ -83,6 +83,7 @@ import {
   rosterCleanupUIDs,
   type RosterLookup,
 } from "./preview-test-accounts"
+import { provisionConcurrently } from "./preview-account-provisioner"
 
 const LOCAL = process.argv.includes("--local")
 const DEFAULT_LOCAL_API = "http://localhost:3400"
@@ -532,7 +533,8 @@ async function provision(
   idToken: string,
   uid: string,
   account: DerivedAccount,
-  scope: string
+  scope: string,
+  signal: AbortSignal
 ): Promise<ProvisionResponse | "unsupported"> {
   const body: Record<string, unknown> = {
     planTier: account.planTier,
@@ -568,7 +570,7 @@ async function provision(
         "X-Platform": "ci",
       },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(10 * 60_000),
+      signal,
     }
   )
   const text = await response.text()
@@ -793,28 +795,70 @@ async function seed() {
   )
   const apiKey = required("FIREBASE_WEB_API_KEY")
   const admin = await adminClient()
-  const outcomes: ProvisionOutcome[] = []
-  for (const account of accounts) {
-    const outcome: ProvisionOutcome = {
-      handle: account.handle,
-      email: account.email,
-      uid: account.uid,
-      planTier: account.planTier,
-      status: "failed",
-    }
-    outcomes.push(outcome)
+  const target = commentTarget()
+  let priorOutcomes = new Map<string, ProvisionOutcome>()
+  if (target) {
     try {
+      const previous = await findStickyComment(
+        target.token,
+        target.repo,
+        target.pr
+      )
+      const state = previous?.body ? decodeCommentState(previous.body) : null
+      if (
+        state?.pr === pr &&
+        state.scope === scope &&
+        state.backendBranch === backendBranch &&
+        state.apiURL === apiURL
+      ) {
+        priorOutcomes = new Map(
+          (state.outcomes ?? [])
+            .filter((outcome) => outcome.status !== "failed")
+            .map((outcome) => [outcome.handle, outcome])
+        )
+      }
+    } catch (error) {
+      if (!isAccessDenied(error)) throw error
+      log(
+        "preview-accounts: cannot read prior state; provisioning every persona"
+      )
+    }
+  }
+  const pending = accounts.filter(
+    (account) => !priorOutcomes.has(account.handle)
+  )
+  for (const account of accounts) {
+    if (priorOutcomes.has(account.handle))
+      log(account.handle + ": reusing ready result from this backend revision")
+  }
+  const attempts = await provisionConcurrently(
+    pending,
+    async (account, signal) => {
+      const outcome: ProvisionOutcome = {
+        handle: account.handle,
+        email: account.email,
+        uid: account.uid,
+        planTier: account.planTier,
+        status: "failed",
+      }
       const uid = await ensureFirebaseUser(admin, account)
       outcome.uid = uid
       const idToken = await signIn(apiKey, account.email, account.password)
-      const result = await provision(apiURL, idToken, uid, account, scope)
+      const result = await provision(
+        apiURL,
+        idToken,
+        uid,
+        account,
+        scope,
+        signal
+      )
       if (result === "unsupported") {
         outcome.status = "unsupported"
         log(
           account.handle +
             ": Firebase login ready; backend branch has no preview-test-account endpoint"
         )
-        continue
+        return outcome
       }
       outcome.balance = result.balance
       if (account.memories) {
@@ -855,11 +899,35 @@ async function seed() {
           " with balance " +
           result.balance
       )
-    } catch (error) {
-      outcome.error = error instanceof Error ? error.message : String(error)
-      log(account.handle + ": " + outcome.error)
+      return outcome
+    },
+    {
+      concurrency: Number(process.env.PREVIEW_ACCOUNT_CONCURRENCY ?? 3),
+      attempts: Number(process.env.PREVIEW_ACCOUNT_ATTEMPTS ?? 2),
+      timeoutMs: Number(process.env.PREVIEW_ACCOUNT_TIMEOUT_MS ?? 75_000),
+    }
+  )
+  const freshOutcomes = new Map<string, ProvisionOutcome>()
+  for (const attempt of attempts) {
+    if (attempt.value) {
+      freshOutcomes.set(attempt.item.handle, attempt.value)
+    } else {
+      const outcome: ProvisionOutcome = {
+        handle: attempt.item.handle,
+        email: attempt.item.email,
+        uid: attempt.item.uid,
+        planTier: attempt.item.planTier,
+        status: "failed",
+        error: attempt.error?.message ?? "unknown provisioning error",
+      }
+      freshOutcomes.set(attempt.item.handle, outcome)
+      log(attempt.item.handle + ": " + outcome.error)
     }
   }
+  const outcomes = accounts.map(
+    (account) =>
+      priorOutcomes.get(account.handle) ?? freshOutcomes.get(account.handle)!
+  )
   const comment = renderComment({
     pr,
     scope,
@@ -872,7 +940,6 @@ async function seed() {
     rosterSource,
     databaseMode,
   })
-  const target = commentTarget()
   if (!target) {
     writeCommentFallback(comment, "no token for the target PR")
   } else {

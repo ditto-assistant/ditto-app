@@ -536,6 +536,9 @@ export interface CommentState {
   pr: number
   uids: string[]
   scope?: string
+  backendBranch?: string
+  apiURL?: string
+  outcomes?: ProvisionOutcome[]
 }
 
 export function encodeCommentState(state: CommentState): string {
@@ -557,6 +560,23 @@ export function decodeCommentState(comment: string): CommentState | null {
       pr: rec.pr as number,
       uids: rec.uids.filter((uid): uid is string => typeof uid === "string"),
       ...(typeof rec.scope === "string" ? { scope: rec.scope } : {}),
+      ...(typeof rec.backendBranch === "string"
+        ? { backendBranch: rec.backendBranch }
+        : {}),
+      ...(typeof rec.apiURL === "string" ? { apiURL: rec.apiURL } : {}),
+      ...(Array.isArray(rec.outcomes)
+        ? {
+            outcomes: rec.outcomes.filter(
+              (outcome): outcome is ProvisionOutcome =>
+                typeof outcome === "object" &&
+                outcome !== null &&
+                typeof (outcome as ProvisionOutcome).handle === "string" &&
+                ["ready", "failed", "unsupported"].includes(
+                  (outcome as ProvisionOutcome).status
+                )
+            ),
+          }
+        : {}),
     }
   } catch {
     return null
@@ -695,6 +715,12 @@ export function renderComment(input: CommentInput): string {
       pr: input.pr,
       scope: input.scope,
       uids: input.outcomes.map((o) => o.uid),
+      backendBranch: input.backendBranch,
+      apiURL: input.apiURL,
+      // Persist only reusable success state. Failure diagnostics stay in the
+      // visible table and are retried on the next run; omitting them also keeps
+      // arbitrary backend error text out of the hidden HTML comment.
+      outcomes: input.outcomes.filter((outcome) => outcome.status !== "failed"),
     }),
     "## Preview test accounts",
     "",
