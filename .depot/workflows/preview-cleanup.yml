@@ -1,5 +1,7 @@
 name: Depot Preview Cleanup
 on:
+  schedule:
+    - cron: "0 2 * * *"
   # A native stack merge can omit an upper layer's closed-event run. The push
   # contains every landed commit, whose associated PRs are resolved via GitHub.
   push:
@@ -33,6 +35,7 @@ jobs:
         run: bun scripts/ci/preview-cleanup.ts discover
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_DITTO_APP_DEV }}
   cleanup:
     needs: discover
     if: needs.discover.outputs.prs != '[]'

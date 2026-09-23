@@ -132,7 +132,6 @@ test("reopened, foreign, paused, and legacy PRs cannot execute cleanup", async (
     fixture({}, "paused"),
     fixture({}, "github", false),
     fixture({ labels: [] }, "github"),
-    fixture({}, "depot", false),
   ]) {
     const stages: string[] = []
     assert.equal(
@@ -158,7 +157,7 @@ test("cleanup preserves roster ordering, attempts teardown on failure, and never
     }),
     /accounts/
   )
-  assert.deepEqual(stages, ["accounts", "domain", "backend"])
+  assert.deepEqual(stages, ["accounts", "channel", "domain", "backend"])
   assert.equal(f.calls.filter((c) => c.body).length, 0)
   const pass = fixture()
   assert.equal(await cleanupPreview(123, pass.api, async () => {}), true)
@@ -166,7 +165,7 @@ test("cleanup preserves roster ordering, attempts teardown on failure, and never
 })
 
 test("only a Depot receipt for this exact close suppresses duplicate work", async () => {
-  const body = `<!-- depot-preview-cleanup -->\n${sha} ${pr.closed_at}\n\nDone`
+  const body = `<!-- depot-preview-cleanup-v2 -->\n${sha} ${pr.closed_at}\n\nDone`
   assert.equal(
     await eligibleCleanupPR(
       123,
@@ -212,4 +211,26 @@ test("cleanup uses trusted default-branch code and shares the deployment lock", 
     )
     assert.equal(job.steps[0].with["persist-credentials"], false)
   }
+})
+
+test("daily reconciliation ignores old receipts and legacy heads after Depot cutover", async () => {
+  assert.ok(await eligibleCleanupPR(123, fixture({}, "depot", false).api, true))
+  const body = `<!-- depot-preview-cleanup-v2 -->\n${sha} ${pr.closed_at}\n\nDone`
+  assert.ok(
+    await eligibleCleanupPR(
+      123,
+      fixture({}, "depot", true, [
+        { body, performed_via_github_app: { id: 219785 } },
+      ]).api,
+      true
+    )
+  )
+  const f = fixture()
+  await assert.rejects(
+    cleanupPreview(123, f.api, async (_, stage) => {
+      if (stage === "channel") throw new Error("denied")
+    }),
+    /channel/
+  )
+  assert.equal(f.calls.filter((c) => c.body).length, 0)
 })
