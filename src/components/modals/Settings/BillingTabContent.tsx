@@ -15,6 +15,7 @@ import {
   For,
   onMount,
   Show,
+  untrack,
 } from "solid-js"
 import { toast } from "sonner-solid"
 import {
@@ -109,14 +110,15 @@ const WebBillingTabContent: Component<{
     getInitialBillingStoreEnvironment()
   )
 
-  const user = () =>
-    userQuery.isError
-      ? undefined
-      : userQuery.isLoading || userQuery.isPending
-        ? retainedUserID === authUser()?.uid
-          ? retainedUser()
-          : undefined
-        : userQuery.data
+  const user = () => {
+    if (userQuery.isError) return undefined
+    if (userQuery.isLoading || userQuery.isPending)
+      return retainedUserID === authUser()?.uid ? retainedUser() : undefined
+    // Keep refreshes reactive without subscribing the Settings boundary to
+    // Solid Query's resource, which can suspend the whole surface on reset.
+    void userQuery.dataUpdatedAt
+    return untrack(() => userQuery.data)
+  }
   const isUserReady = (): boolean =>
     !userQuery.isPending && !userQuery.isError && !!user()
 

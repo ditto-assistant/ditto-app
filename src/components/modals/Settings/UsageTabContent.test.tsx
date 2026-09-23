@@ -3,6 +3,16 @@ import { render, screen } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import UsageTabContent from "./UsageTabContent"
 
+const mocks = vi.hoisted(() => ({
+  userQuery: {
+    data: { balance: 2_500_000_000 } as { balance?: number } | undefined,
+    dataUpdatedAt: 1,
+    fetchStatus: "idle" as "idle" | "fetching",
+    isError: false,
+    isPending: false,
+  },
+}))
+
 vi.mock("@/components/modals/Settings/APIKeysTabContent", () => ({
   default: () => <div>API keys content</div>,
 }))
@@ -16,12 +26,7 @@ vi.mock("@/components/modals/Settings/BillingTabContent", () => ({
 }))
 
 vi.mock("@/hooks/useUser", () => ({
-  useUser: () => ({
-    data: { balance: 2_500_000_000 },
-    dataUpdatedAt: 1,
-    isError: false,
-    isPending: false,
-  }),
+  useUser: () => mocks.userQuery,
 }))
 
 vi.mock("@/components/modals/Settings/OrgUsageSection", () => ({
@@ -33,7 +38,13 @@ vi.mock("@/components/modals/Settings/ReceiptsSection", () => ({
 }))
 
 describe("UsageTabContent", () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.userQuery.data = { balance: 2_500_000_000 }
+    mocks.userQuery.isPending = false
+    mocks.userQuery.isError = false
+    mocks.userQuery.fetchStatus = "idle"
+  })
 
   it("shows usage controls and billing content", () => {
     render(() => <UsageTabContent />)
@@ -58,5 +69,22 @@ describe("UsageTabContent", () => {
     expect(
       screen.getByText(/available fallbacks.*standard 15% service markup/i)
     ).toBeInTheDocument()
+  })
+
+  it("does not present an unavailable balance as zero", () => {
+    mocks.userQuery.data = undefined
+    render(() => <UsageTabContent />)
+
+    expect(screen.getByText("—")).toBeInTheDocument()
+    expect(screen.queryByText("$0.00")).toBeNull()
+  })
+
+  it("shows a settled fallback when the user query is idle and pending", () => {
+    mocks.userQuery.data = undefined
+    mocks.userQuery.isPending = true
+    render(() => <UsageTabContent />)
+
+    expect(screen.getByText("—")).toBeInTheDocument()
+    expect(screen.queryByText("$0.00")).toBeNull()
   })
 })

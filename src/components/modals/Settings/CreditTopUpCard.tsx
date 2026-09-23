@@ -16,6 +16,7 @@ import {
   Match,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 import { toast } from "sonner-solid"
 import {
@@ -463,7 +464,7 @@ export const NativeCreditTopUpSection: Component<{
                 !selectedPack() ||
                 userQuery.isPending ||
                 userQuery.isError ||
-                !userQuery.data
+                !untrack(() => userQuery.data)
               }
               onClick={() => {
                 const pack = selectedPack()
@@ -516,13 +517,17 @@ const CreditTopUpCard: Component<{ showBalance?: boolean }> = (props) => {
   const isNativeIOS = isNativeIOSPlatform()
   const isOtherNative = isNativePlatform() && !isNativeIOS
 
-  const balance = createMemo(() =>
-    userQuery.isLoading || userQuery.isPending || userQuery.isError
-      ? undefined
-      : userQuery.data?.balance
-  )
-  const isUserReady = (): boolean =>
-    !userQuery.isPending && !userQuery.isError && !!userQuery.data
+  const balance = createMemo(() => {
+    if (userQuery.isLoading || userQuery.isPending || userQuery.isError)
+      return undefined
+    void userQuery.dataUpdatedAt
+    return untrack(() => userQuery.data)?.balance
+  })
+  const isUserReady = (): boolean => {
+    if (userQuery.isPending || userQuery.isError) return false
+    void userQuery.dataUpdatedAt
+    return !!untrack(() => userQuery.data)
+  }
   const webTopUpUsd = createMemo(() => {
     const value = webTopUpUsdInput().trim()
     if (!/^\d+$/.test(value)) return null

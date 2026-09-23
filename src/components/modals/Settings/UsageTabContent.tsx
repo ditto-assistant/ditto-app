@@ -19,10 +19,12 @@ const UsageTabContent: Component = () => {
   // A tracked query.data read here can resuspend the entire Settings surface
   // during a balance refresh, so track the update timestamp instead.
   const balance = createMemo(() => {
-    if (userQuery.isPending) return null
+    if (userQuery.isPending)
+      return userQuery.fetchStatus === "idle" ? "—" : null
     if (userQuery.isError) return t(msg("Unavailable"))
     void userQuery.dataUpdatedAt
-    return formatDollarBalance(untrack(() => userQuery.data)?.balance)
+    const amount = untrack(() => userQuery.data)?.balance
+    return amount == null ? "—" : formatDollarBalance(amount)
   })
 
   return (
@@ -32,7 +34,7 @@ const UsageTabContent: Component = () => {
           class="v2-usage-balance-intro"
           title={<T>Balance</T>}
           action={
-            <span class="v2-usage-balance" role="status" aria-live="polite">
+            <span class="v2-usage-balance">
               <Show
                 when={balance() !== null}
                 fallback={<Skeleton class="h-6 w-20 rounded" />}
@@ -44,7 +46,8 @@ const UsageTabContent: Component = () => {
         />
       </Show>
 
-      <BillingTabContent embedded showBalance={isNativePlatform()} />
+      {/* The native billing surface renders its own balance. */}
+      <BillingTabContent embedded showBalance={false} />
       <OrgUsageSection />
       <ReceiptsSection />
       <details class="v2-usage-provider-disclosure">
