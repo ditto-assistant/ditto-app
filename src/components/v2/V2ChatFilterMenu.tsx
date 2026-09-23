@@ -22,7 +22,13 @@ export default function V2ChatFilterMenu(props: {
   const id = createUniqueId()
   const label = () =>
     t(msg("Filter chats: {{filter}}"), {
-      filter: t(props.value === "by-agent" ? msg("Dittos") : msg("Recents")),
+      filter: t(
+        props.value === "by-agent"
+          ? msg("Dittos")
+          : props.value === "by-app"
+            ? msg("Apps")
+            : msg("Recents")
+      ),
     })
 
   return (
@@ -38,7 +44,7 @@ export default function V2ChatFilterMenu(props: {
         title={label()}
       >
         <ListFilter size={18} aria-hidden="true" />
-        <Show when={props.value === "one-list"}>
+        <Show when={props.value !== "by-agent"}>
           <span class="v2-chat-contacts__filter-dot" aria-hidden="true" />
         </Show>
       </DropdownMenuTrigger>
@@ -56,7 +62,11 @@ export default function V2ChatFilterMenu(props: {
         <DropdownMenuRadioGroup
           value={props.value}
           onChange={(value) => {
-            if (value === "by-agent" || value === "one-list")
+            if (
+              value === "by-agent" ||
+              value === "by-app" ||
+              value === "one-list"
+            )
               props.onChange(value)
           }}
         >
@@ -74,6 +84,23 @@ export default function V2ChatFilterMenu(props: {
               </span>
               <small id={`${id}-agents-description`}>
                 <T>Chats grouped by Ditto</T>
+              </small>
+            </span>
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem
+            value="by-app"
+            closeOnSelect
+            class="v2-chat-contacts__filter-option"
+            aria-labelledby={`${id}-apps`}
+            aria-describedby={`${id}-apps-description`}
+            textValue={t(msg("Apps"))}
+          >
+            <span>
+              <span id={`${id}-apps`}>
+                <T>Apps</T>
+              </span>
+              <small id={`${id}-apps-description`}>
+                <T>Chats grouped by app</T>
               </small>
             </span>
           </DropdownMenuRadioItem>

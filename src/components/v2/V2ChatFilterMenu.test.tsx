@@ -58,6 +58,9 @@ describe("compact chat filter", () => {
         "Dittos & chats",
         "Search Dittos",
         "Chats grouped by Ditto",
+        "Apps",
+        "Search app chats",
+        "Chats grouped by app",
         "New Ditto",
         "Ditto name",
         "Create Ditto",
@@ -106,6 +109,17 @@ describe("compact chat filter", () => {
         dictionary["Chats grouped by Ditto"]
       )
       expect(dittos).toHaveAttribute("aria-checked", "true")
+      const apps = screen.getByRole("menuitemradio", {
+        name: dictionary.Apps,
+      })
+      expect(apps).toHaveAccessibleDescription(
+        dictionary["Chats grouped by app"]
+      )
+      await press(apps)
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+      expect(trigger).toHaveAccessibleName(label("Apps"))
+      expect(value()).toBe("by-app")
+      await press(trigger)
       await press(
         screen.getByRole("menuitemradio", { name: dictionary.Recents })
       )
@@ -187,23 +201,30 @@ describe("compact chat filter", () => {
     const agents = await screen.findByRole("menuitemradio", {
       name: "Dittos",
     })
+    const apps = screen.getByRole("menuitemradio", { name: "Apps" })
     expect(screen.queryByRole("menuitem", { name: "Archive" })).toBeNull()
     const recents = screen.getByRole("menuitemradio", {
       name: "Recents",
     })
     expect(agents).toHaveAttribute("aria-checked", "true")
     expect(agents).toHaveAccessibleDescription("Chats grouped by Ditto")
+    expect(apps).toHaveAttribute("aria-checked", "false")
+    expect(apps).toHaveAccessibleDescription("Chats grouped by app")
     expect(recents).toHaveAttribute("aria-checked", "false")
     expect(recents).toHaveAccessibleDescription("Recent chats in one list")
-    await press(recents)
-    expect(change).toHaveBeenCalledExactlyOnceWith("one-list")
+    await press(apps)
+    expect(change).toHaveBeenCalledExactlyOnceWith("by-app")
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
-    expect(screen.getByRole("button", { name: "Filter chats: Recents" })).toBe(
+    expect(screen.getByRole("button", { name: "Filter chats: Apps" })).toBe(
       trigger
     )
     expect(
       trigger.querySelector(".v2-chat-contacts__filter-dot")
     ).not.toBeNull()
+    await press(trigger)
+    await press(screen.getByRole("menuitemradio", { name: "Recents" }))
+    expect(change).toHaveBeenLastCalledWith("one-list")
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
     await press(trigger)
     expect(
       await screen.findByRole("menuitemradio", { name: "Recents" })

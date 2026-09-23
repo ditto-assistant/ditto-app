@@ -189,11 +189,21 @@ export default function V2ChatContactsSidebar(props: {
       : (untrack(() => connectionsQuery.data)?.connections ?? [])
   })
   const prefs = useV2ChatsSidebarPrefs()
-  const grouped = () => prefs.organize() === "by-agent"
+  const groupedByDitto = () => prefs.organize() === "by-agent"
+  const groupedByApp = () => prefs.organize() === "by-app"
+  const grouped = () => prefs.organize() !== "one-list"
   const [searchQuery, setSearchQuery] = createSignal("")
   const normalizedSearchQuery = createMemo(() => searchQuery().trim())
   const isSearching = createMemo(() => normalizedSearchQuery().length > 0)
-  const directory = useChatAgentDirectory(grouped, normalizedSearchQuery)
+  const searchLabel = () =>
+    groupedByDitto()
+      ? t(msg("Search Dittos"))
+      : groupedByApp()
+        ? t(msg("Search app chats"))
+        : t(msg("Search chats"))
+  const directory = useChatAgentDirectory(grouped, () =>
+    groupedByDitto() ? normalizedSearchQuery() : ""
+  )
   const [newAgentOpen, setNewAgentOpen] = createSignal(false)
   let newAgentTrigger: HTMLButtonElement | undefined
   const closeNewAgent = (): void => {
@@ -203,11 +213,11 @@ export default function V2ChatContactsSidebar(props: {
     restoreFocusAfterModalClose(newAgentTrigger)
   }
   const serverThreadSearch = useThreadSearch(() =>
-    grouped() ? "" : normalizedSearchQuery()
+    groupedByDitto() ? "" : normalizedSearchQuery()
   )
   const displaySessions = createMemo(() => {
     const rows = isSearching()
-      ? grouped()
+      ? groupedByDitto()
         ? []
         : serverThreadSearch.sessions()
       : sessions()
@@ -231,9 +241,9 @@ export default function V2ChatContactsSidebar(props: {
   })
   const displayAgents = createMemo(() =>
     isSearching()
-      ? grouped()
+      ? groupedByDitto()
         ? directory.agents()
-        : serverThreadSearch.agents()
+        : dedupeAgents([...directory.agents(), ...serverThreadSearch.agents()])
       : dedupeAgents([...directory.agents(), ...sidebarAgents()])
   )
   const modelContacts = createMemo(() => {
@@ -327,9 +337,10 @@ export default function V2ChatContactsSidebar(props: {
         anchoredOrder(prefs.sort())
           .filter(
             (contact) =>
-              !isSearching() ||
-              contact.kind !== "ditto" ||
-              contact.conversations.some((chat) => chat.id !== null)
+              (!groupedByApp() || contact.kind === "app") &&
+              (!isSearching() ||
+                contact.kind !== "ditto" ||
+                contact.conversations.some((chat) => chat.id !== null))
           )
           .sort((a, b) => Number(b.kind === "app") - Number(a.kind === "app")),
         { key: "id" }
@@ -337,7 +348,10 @@ export default function V2ChatContactsSidebar(props: {
     )
   })
   const contacts = () => contactRows
-  const directorySections = ["messaging", "agents"] as const
+  const directorySections = () =>
+    groupedByApp()
+      ? (["messaging"] as const)
+      : (["messaging", "agents"] as const)
   const contactsInSection = (section: "agents" | "messaging") =>
     contacts().filter(
       (contact) => (contact.kind === "app") === (section === "messaging")
@@ -1044,9 +1058,7 @@ export default function V2ChatContactsSidebar(props: {
               <div class="v2-chat-contacts__tools">
                 <div class="v2-chat-contacts__toolbar">
                   <label class="sr-only" for={searchInputId}>
-                    {grouped()
-                      ? t(msg("Search Dittos"))
-                      : t(msg("Search chats"))}
+                    {searchLabel()}
                   </label>
                   <div class="v2-chat-contacts__search">
                     <Search size={16} aria-hidden="true" />
@@ -1055,11 +1067,7 @@ export default function V2ChatContactsSidebar(props: {
                       data-v2-agent-search
                       type="search"
                       value={searchQuery()}
-                      placeholder={
-                        grouped()
-                          ? t(msg("Search Dittos"))
-                          : t(msg("Search chats"))
-                      }
+                      placeholder={searchLabel()}
                       onInput={(event) =>
                         setSearchQuery(event.currentTarget.value)
                       }
@@ -1125,7 +1133,9 @@ export default function V2ChatContactsSidebar(props: {
               <Show
                 when={
                   isSearching() &&
-                  !serverThreadSearch.isFetching() &&
+                  !(groupedByDitto()
+                    ? directory.isFetching()
+                    : serverThreadSearch.isFetching()) &&
                   contacts().length === 0
                 }
               >
@@ -1133,7 +1143,7 @@ export default function V2ChatContactsSidebar(props: {
                   No chats found for "{normalizedSearchQuery()}".
                 </div>
               </Show>
-              <Show when={grouped() && directory.isError()}>
+              <Show when={groupedByDitto() && directory.isError()}>
                 <div class="v2-chat-contacts__state" role="status">
                   <T>Dittos could not be refreshed.</T>{" "}
                   <button
@@ -1171,7 +1181,7 @@ export default function V2ChatContactsSidebar(props: {
                 />
               </Show>
               <Show when={grouped()}>
-                <For each={directorySections}>
+                <For each={directorySections()}>
                   {(section) => (
                     <Show when={contactsInSection(section).length > 0}>
                       <section
@@ -1272,7 +1282,13 @@ export default function V2ChatContactsSidebar(props: {
                               </button>
                             )
                             return (
-                              <Show when={threads().length > 0} fallback={row}>
+                              <Show
+                                when={
+                                  threads().length > 0 ||
+                                  (groupedByApp() && contact.kind === "app")
+                                }
+                                fallback={row}
+                              >
                                 <div
                                   class="v2-chat-contact-group"
                                   data-chat-contact-kind={contact.kind}
@@ -1336,7 +1352,11 @@ export default function V2ChatContactsSidebar(props: {
                                         )}
                                       </Show>
                                       <Show
-                                        when={contact.agentId}
+                                        when={
+                                          contact.agentId ||
+                                          contact.kind === "app" ||
+                                          contact.kind === "router"
+                                        }
                                         fallback={
                                           <ConversationList
                                             containerClass="v2-chat-contact-group__list"
@@ -1354,6 +1374,11 @@ export default function V2ChatContactsSidebar(props: {
                                         <ScopedChatsPanel
                                           compact
                                           contact={contact}
+                                          search={
+                                            groupedByApp()
+                                              ? normalizedSearchQuery
+                                              : undefined
+                                          }
                                           activeThreadId={activeThreadId()}
                                           isStreaming={isConversationStreaming}
                                           onOpen={(id) =>
@@ -1593,13 +1618,16 @@ function ScopedChatsPanel(props: {
   prominentEmptyState?: boolean
   /** Mount only for expanded groups; share the same bounded cache as details. */
   compact?: boolean
+  /** The app-group directory supplies its shared search; details own a local one. */
+  search?: () => string
   contact: V2ChatContact
   activeThreadId: string | null
   isStreaming: (conversation: { id: string | null }) => boolean
   onOpen: (id: string | null) => void
 }) {
   const { registerThreadMetadata } = useThreads()
-  const [search, setSearch] = createSignal("")
+  const [localSearch, setLocalSearch] = createSignal("")
+  const search = () => props.search?.() ?? localSearch()
   const lane = useAppScopedThreads({
     provider: () =>
       props.contact.kind === "app" ? (props.contact.provider ?? "") : "",
@@ -1651,13 +1679,13 @@ function ScopedChatsPanel(props: {
             value={search()}
             placeholder={`Search ${props.contact.name}`}
             aria-label={`Search ${props.contact.name}`}
-            onInput={(event) => setSearch(event.currentTarget.value)}
+            onInput={(event) => setLocalSearch(event.currentTarget.value)}
           />
           <Show when={search().trim()}>
             <button
               type="button"
               aria-label={`Clear ${props.contact.name} search`}
-              onClick={() => setSearch("")}
+              onClick={() => setLocalSearch("")}
             >
               <X size={15} />
             </button>

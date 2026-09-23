@@ -74,6 +74,9 @@ export const V2ChatsSidebarMenu: Component<{
               <DropdownMenuRadioItem value="by-agent">
                 <T>Dittos</T>
               </DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="by-app">
+                <T>Apps</T>
+              </DropdownMenuRadioItem>
               <DropdownMenuRadioItem value="one-list">
                 <T>Recents</T>
               </DropdownMenuRadioItem>

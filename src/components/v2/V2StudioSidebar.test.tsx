@@ -140,20 +140,100 @@ describe("Studio sidebar live navigation", () => {
         { name: "pinned" }
       )
     ).toHaveAttribute("aria-current", "page")
+    expect(screen.queryByRole("button", { name: "Recent" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Apps" })).toBeNull()
+    const ditto = screen.getByRole("region", { name: "Ditto" })
+    const slack = screen.getByRole("region", { name: "Slack" })
     expect(
-      within(screen.getByRole("region", { name: "Recent chats" })).getByRole(
-        "button",
-        { name: "recent" }
-      )
-    ).toBeVisible()
-    const connected = within(
-      screen.getByRole("region", { name: "Connected conversations" })
-    ).getByRole("button", { name: /connected on slack, unread$/ })
+      within(ditto).getByRole("button", { name: "Expand Ditto chats" })
+    ).toHaveAttribute("aria-expanded", "false")
+    expect(
+      within(slack).getByRole("button", { name: "Expand Slack chats" })
+    ).toHaveAttribute("aria-expanded", "false")
+    expect(within(ditto).queryByRole("button", { name: "recent" })).toBeNull()
+    await fireEvent.click(
+      within(slack).getByRole("button", { name: "Expand Slack chats" })
+    )
+    const connected = within(slack).getByRole("button", {
+      name: /connected on slack, unread$/,
+    })
     expect(connected).toHaveTextContent("Unread")
     expect(screen.queryByRole("button", { name: "archived" })).toBeNull()
     await fireEvent.click(connected)
     expect(mocks.openThread).toHaveBeenCalledWith("connected")
     expect(navigate).toHaveBeenCalledOnce()
+  })
+  it("shows app groups collapsed by default and expands each independently", async () => {
+    mocks.rows = () => [
+      session("pinned", { pinned: true }),
+      session("recent"),
+      session("slack-one", {
+        type: "external",
+        metadata: { provider: "slack" },
+      }),
+      session("slack-two", {
+        type: "external",
+        metadata: { provider: "slack" },
+      }),
+      session("telegram", {
+        type: "external",
+        metadata: { provider: "telegram" },
+      }),
+    ]
+    render(() => <V2StudioSidebar />)
+
+    expect(screen.queryByRole("button", { name: "Recent" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Apps" })).toBeNull()
+    const ditto = screen.getByRole("region", { name: "Ditto" })
+    const slack = screen.getByRole("region", { name: "Slack" })
+    const telegram = screen.getByRole("region", { name: "Telegram" })
+    expect(
+      within(ditto).getByRole("button", { name: "Expand Ditto chats" })
+    ).toHaveAttribute("aria-expanded", "false")
+    expect(
+      within(slack).getByRole("button", { name: "Expand Slack chats" })
+    ).toHaveAttribute("aria-expanded", "false")
+    expect(
+      within(telegram).getByRole("button", { name: "Expand Telegram chats" })
+    ).toHaveAttribute("aria-expanded", "false")
+    expect(screen.getByRole("region", { name: "Pinned" })).toBeVisible()
+    expect(
+      within(slack).queryByRole("button", { name: "slack-one on slack" })
+    ).toBeNull()
+    expect(
+      within(telegram).queryByRole("button", { name: /telegram on telegram/ })
+    ).toBeNull()
+    await fireEvent.click(
+      within(slack).getByRole("button", { name: "Expand Slack chats" })
+    )
+    expect(
+      within(slack).getByRole("button", { name: "slack-one on slack" })
+    ).toBeVisible()
+    expect(
+      within(telegram).queryByRole("button", { name: /telegram on telegram/ })
+    ).toBeNull()
+
+    await fireEvent.pointerDown(
+      screen.getByRole("button", { name: "Chat navigation options" }),
+      { pointerType: "mouse", button: 0 }
+    )
+    const recentsView = await screen.findByRole("menuitemradio", {
+      name: "Recents",
+    })
+    await fireEvent.pointerDown(recentsView, {
+      pointerType: "mouse",
+      button: 0,
+    })
+    await fireEvent.pointerUp(recentsView, {
+      pointerType: "mouse",
+      button: 0,
+    })
+    await fireEvent.click(recentsView)
+    expect(screen.getByRole("region", { name: "Recent chats" })).toBeVisible()
+    expect(
+      screen.getByRole("region", { name: "Connected conversations" })
+    ).toBeVisible()
+    expect(screen.queryByRole("region", { name: "Slack" })).toBeNull()
   })
   it("keeps all primary destinations plus working create, search and account controls", async () => {
     render(() => <V2StudioSidebar />)
@@ -212,10 +292,13 @@ describe("Studio sidebar live navigation", () => {
       expect(screen.getByRole("link", { name: "Chats" })).toBeVisible()
     }
   )
-  it("retains row nodes and focused actions when a background refresh replaces session objects", () => {
+  it("retains row nodes and focused actions when a background refresh replaces session objects", async () => {
     const [rows, setRows] = createSignal(mocks.rows())
     mocks.rows = rows
     render(() => <V2StudioSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Expand Ditto chats" })
+    )
     const row = screen.getByRole("button", { name: "recent" })
     row.focus()
     setRows(
@@ -224,13 +307,16 @@ describe("Studio sidebar live navigation", () => {
     expect(screen.getByRole("button", { name: "recent" })).toBe(row)
     expect(row).toHaveFocus()
   })
-  it("shows pending titles and resolves them without replacing the focused row", () => {
+  it("shows pending titles and resolves them without replacing the focused row", async () => {
     const [rows, setRows] = createSignal([
       session("naming", { title: "New Thread" }),
     ])
     mocks.rows = rows
     markThreadTitlePending("naming", "Help plan the launch")
     render(() => <V2StudioSidebar />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Expand Ditto chats" })
+    )
     const row = screen.getByRole("button", { name: "New Thread" })
     row.focus()
     expect(within(row).getByLabelText("Naming this chat…")).toHaveAttribute(
