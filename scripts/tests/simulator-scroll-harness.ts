@@ -9813,7 +9813,7 @@ async function main() {
           const rows = await native.locator("[data-message-id]").count()
           const toggle = page.getByTestId("composer-mode-thread")
           let toggleBefore = await toggle.boundingBox()
-          const assertTogglePosition = async () => {
+          const assertTogglePosition = async (compact = true) => {
             const after = await toggle.boundingBox()
             if (
               !toggleBefore ||
@@ -9832,6 +9832,10 @@ async function main() {
             if (!input || after.y + after.height > input.y)
               throw new Error(
                 "Destination toggle is not above the message input"
+              )
+            if (compact && input.y - (after.y + after.height) > 40)
+              throw new Error(
+                "Destination toggle leaves an oversized input gap"
               )
           }
           await assertTogglePosition()
@@ -9864,10 +9868,10 @@ async function main() {
             .fill(Array(16).fill("Long private draft").join("\n"))
           await page.waitForTimeout(300)
           toggleBefore = await toggle.boundingBox()
-          await assertTogglePosition()
+          await assertTogglePosition(false)
           await page.getByTestId("composer-mode-thread").click()
           await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
-          await assertTogglePosition()
+          await assertTogglePosition(false)
           await page.getByTestId("composer-mode-ditto").click()
           await parkConnectorReader(page, 0.35)
           await page.getByTestId("chat-composer-textarea").fill(prompt)

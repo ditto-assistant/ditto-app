@@ -1464,10 +1464,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         if (!rect.width || !rect.height) continue
         const position = getComputedStyle(region).position
         if (position === "absolute" || position === "fixed") continue
-        // The standard composer can extend its context deck above its body.
+        // Only reserve the context deck when it actually has content. The idle
+        // deck is invisible and must not leave a blank shelf above the input.
+        const deck = region.querySelector<HTMLElement>(
+          '.v2-composer-context-deck[data-layout="context"], .v2-composer-context-deck[data-layout="model"]'
+        )
         const deckSpace =
-          isDesktop() && region.classList.contains("composer-form-body")
-            ? 48
+          isDesktop() && deck && getComputedStyle(deck).visibility !== "hidden"
+            ? deck.getBoundingClientRect().height + 8
             : 8
         const height = Math.ceil(bottom - rect.top + deckSpace)
         if (isPrivate) privateContent = height
@@ -1477,7 +1481,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       // ever typed. Clearing a draft can reclaim space without mode jumps.
       if (nativeContent) nativeHeight = nativeContent
       if (privateContent) privateHeight = privateContent
-      const reserved = Math.max(140, nativeHeight, privateHeight)
+      const reserved = Math.max(84, nativeHeight, privateHeight)
       root.style.setProperty("--connector-composer-space", `${reserved}px`)
     }
     const observer = new ResizeObserver(measure)
