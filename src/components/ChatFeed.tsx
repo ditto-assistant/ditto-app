@@ -157,6 +157,7 @@ import { v2TemporaryChatScrollControl } from "@/components/v2/v2TemporaryChatCom
 import V2ConnectorChatSurface, {
   V2ConnectorChatSkeleton,
 } from "@/components/v2/V2ConnectorChatSurface"
+import ConnectorDestinationToggle from "@/components/v2/ConnectorDestinationToggle"
 import {
   closeConnectorDittoChat,
   connectorDittoChatSessionID,
@@ -1794,17 +1795,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 {props.sendMessage}
               </Suspense>
               <Show when={connectorDittoSession()}>
-                <div class="relative z-30 flex justify-start px-3">
-                  <button
-                    type="button"
-                    class="inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-                    onClick={closeConnectorDittoChat}
-                    data-testid="connector-back-to-thread"
-                  >
-                    <ArrowLeft size={16} aria-hidden="true" />
-                    {t(msg("Back to thread"))}
-                  </button>
-                </div>
+                {(session) => (
+                  <div class="relative z-30 flex justify-start px-3">
+                    <ConnectorDestinationToggle
+                      session={session()}
+                      privateMode
+                      onThread={closeConnectorDittoChat}
+                    />
+                  </div>
+                )}
               </Show>
             </div>
           </Show>

@@ -76,6 +76,7 @@ import {
 } from "@/components/v2/v2ConnectorScrollMemory"
 import type { DraftAttachmentRef, DraftMeta } from "@/lib/composerDrafts"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import ConnectorDestinationToggle from "@/components/v2/ConnectorDestinationToggle"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
@@ -3121,40 +3122,14 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   }
 
   const DestinationToggle = () => (
-    <div
-      class="v2-connector-mode-toggle"
-      role="group"
-      aria-label={t(msg("Send to"))}
-    >
-      <button
-        type="button"
-        class="v2-connector-mode-option"
-        aria-pressed="true"
-        disabled={!composer().enabled}
-        title={composer().enabled ? t(msg("Thread")) : composer().hint}
-        aria-label={t(msg("Thread"))}
-        onClick={(event) => event.currentTarget.focus()}
-        data-testid="composer-mode-thread"
-      >
-        <ConnectorLogo
-          logoKey={props.session.metadata?.logoKey}
-          provider={props.session.metadata?.provider}
-          size={18}
-          aria-hidden="true"
-        />
-      </button>
-      <button
-        type="button"
-        class="v2-connector-mode-option"
-        aria-pressed="false"
-        onClick={() => props.onOpenDittoChat?.()}
-        data-testid="composer-mode-ditto"
-        aria-label={t(msg("Ask Ditto privately"))}
-        title={t(msg("Ask Ditto privately"))}
-      >
-        <V2Glyph size={24} />
-      </button>
-    </div>
+    <Show when={!props.privateMode}>
+      <ConnectorDestinationToggle
+        session={props.session}
+        threadDisabled={!composer().enabled}
+        threadHint={composer().hint}
+        onDitto={props.onOpenDittoChat}
+      />
+    </Show>
   )
 
   return (

@@ -9823,7 +9823,13 @@ async function main() {
             throw new Error("Ditto toggle changed the transcript")
           // The return control is next to the composer and works even before
           // sending a private turn, without needing to find the thread header.
-          await page.getByTestId("connector-back-to-thread").click()
+          if (
+            (await page
+              .getByTestId("composer-mode-ditto")
+              .getAttribute("aria-pressed")) !== "true"
+          )
+            throw new Error("Ditto destination toggle is not selected")
+          await page.getByTestId("composer-mode-thread").click()
           await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
           await page.getByTestId("composer-mode-ditto").click()
           const prompt = `inline private summary ${viewport.id}`
@@ -9879,7 +9885,7 @@ async function main() {
             })
           }
           await page
-            .getByRole("button", { name: "Back to thread", exact: true })
+            .getByRole("button", { name: "Thread", exact: true })
             .click()
           await page.locator(CONNECTOR_FIELD).waitFor({ state: "visible" })
           if (
