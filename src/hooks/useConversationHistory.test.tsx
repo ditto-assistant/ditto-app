@@ -400,6 +400,47 @@ describe("memory deletion cache scope", () => {
 })
 
 describe("remote stream ingestion", () => {
+  it("keeps ordered immutable compaction parts and rejects stale stream identities", () => {
+    const get = renderProvider()
+    const identity = { streamID: "stream-1", turnID: "turn-1" }
+    get().startRemoteStream("main", "Question", undefined, identity)
+    const snapshot = {
+      id: "fold-1",
+      createdAt: "2026-09-17T20:00:00Z",
+      stage: "fold",
+      turn: 4,
+      foldedMessages: 8,
+      charsBefore: 9000,
+      charsAfter: 1000,
+      summary: "First",
+    }
+    get().addRemoteCompaction("main", snapshot, undefined, identity)
+    get().appendRemoteStream("main", "Between", undefined, identity)
+    get().addRemoteCompaction(
+      "main",
+      { ...snapshot, id: "fold-2", summary: "Second" },
+      undefined,
+      identity
+    )
+    get().addRemoteCompaction(
+      "main",
+      { ...snapshot, summary: "Replay changed" },
+      undefined,
+      identity
+    )
+    get().addRemoteCompaction("main", { ...snapshot, id: "wrong" }, undefined, {
+      streamID: "stale",
+      turnID: "stale",
+    })
+    expect(
+      get()
+        .streamingAssistant()!
+        .output.map((p) => p.type)
+    ).toEqual(["compaction", "text", "compaction"])
+    expect(get().streamingAssistant()!.output[0].content).toContain(
+      '"summary":"First"'
+    )
+  })
   it("opens a live slot on start, appends deltas, and clears on terminal", async () => {
     const get = renderProvider()
     const scrollSnapshot = { anchor: { messageId: "pair-visible" } }
@@ -904,6 +945,39 @@ describe("remote stream ingestion", () => {
     expect(get().isSessionStreaming("main")).toBe(true)
     expect(get().hasActivePendingMessage()).toBe(true)
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("retains compactions when a saved interrupted turn is finalized", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "failed-stream", turnID: "failed-turn" }
+    get().startRemoteStream("main", "question", "", identity)
+    const snapshot = {
+      id: "failed-fold",
+      createdAt: "2026-09-17T20:00:00Z",
+      stage: "fold",
+      turn: 4,
+      foldedMessages: 8,
+      charsBefore: 9000,
+      charsAfter: 1000,
+      summary: "Preserved before provider failure",
+    }
+    get().addRemoteCompaction("main", snapshot, "", identity)
+    get().setRemotePairID("main", "failed-pair", "", identity)
+    // stream.error uses the same finalization path, with no explicit pair ID.
+    get().finishRemoteStream("main", undefined, "", identity)
+    expect(get().streamingAssistant()).toBeNull()
+    expect(
+      get()
+        .messages()
+        .some((message) =>
+          message.output?.some(
+            (part) =>
+              part.type === "compaction" &&
+              JSON.parse(part.content).id === snapshot.id
+          )
+        )
+    ).toBe(true)
   })
 
   it("does not append to a session with no live slot", () => {

@@ -437,6 +437,7 @@ export async function prompt(opts: {
   onReasoningComplete?: () => void
   onOpen?: () => void
   onUsage?: (usage: TokenUsage) => void
+  onCompaction?: (snapshot: unknown) => void
   onSeedMemories?: (seedMemories: {
     memories: Array<{
       pairID: string
@@ -897,6 +898,10 @@ export async function prompt(opts: {
               }
               break
             }
+
+            case "chat.compaction":
+              opts.onCompaction?.(eventData?.data)
+              break
 
             case "chat.done":
               break

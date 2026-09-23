@@ -484,6 +484,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             streamPlan.graphId,
             streamPlan.identity
           )
+        } else if (streamPlan.phase === "compaction") {
+          conversation.addRemoteCompaction(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
         } else if (streamPlan.phase === "seed-memories") {
           conversation.addRemoteSeedMemories(
             streamPlan.sessionId,
