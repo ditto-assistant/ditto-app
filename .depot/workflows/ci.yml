@@ -236,9 +236,9 @@ jobs:
   simulator-scroll:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    # Three viewport processes share one simulator build. Try 8 vCPUs for the
-    # focused browser suite, and compare wall time and vCPU minutes with 4.
-    runs-on: depot-ubuntu-24.04-8
+    # Three viewport processes share one simulator build. The 8-vCPU trial
+    # did not reduce this job's elapsed time, so keep the cheaper 4-vCPU size.
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     env:
       PLAYWRIGHT_BROWSERS_PATH: /tmp/ditto-playwright-browsers
@@ -280,14 +280,17 @@ jobs:
   simulator-stability:
     needs: changes
     if: ${{ needs.changes.outputs.js == 'true' }}
-    # Independent page contexts run concurrently. Trial 8 vCPUs for the V2
-    # suite; retain it only if measured vCPU cost justifies the larger sandbox.
-    runs-on: depot-ubuntu-24.04-8
+    # Independent page contexts run concurrently. The 8-vCPU production trial
+    # did not improve elapsed time enough to justify double the billed rate.
+    runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        simulator_mode: [production, development]
+        # The development server's dependency optimizer reloads under parallel
+        # page startup, yielding nondeterministic 30s timeouts. Run that mode
+        # directly when investigating HMR; PR CI tests the served build.
+        simulator_mode: [production]
     env:
       PLAYWRIGHT_BROWSERS_PATH: /tmp/ditto-playwright-browsers
       SIMULATOR_BUILD_MODE: ${{ matrix.simulator_mode }}
@@ -306,15 +309,6 @@ jobs:
         run: |
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
-      # Vite's optimizer cache is already isolated from ordinary local dev.
-      # Restore it only for the real development-server matrix entry, keyed by
-      # every input that can change dependency pre-bundling.
-      - name: Restore Vite development optimizer cache
-        if: ${{ matrix.simulator_mode == 'development' }}
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: node_modules/.vite-simulator
-          key: simulator-vite-optimizer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'package.json', 'vite.config.ts', 'tsconfig.json') }}
       - name: Mount Playwright browser cache
         uses: depot/cache-mount@38d61fd25163e9ef3a3eff8a61676994d306e549 # v1.2.2
         with:

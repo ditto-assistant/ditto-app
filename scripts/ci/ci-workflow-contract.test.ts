@@ -91,18 +91,9 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
     }
     assert.deepEqual(
       config.jobs["simulator-stability"].strategy?.matrix.simulator_mode,
-      ["production", "development"],
+      ["production"],
       name
     )
-    const viteCache = config.jobs["simulator-stability"].steps.find((step) =>
-      step.uses?.startsWith("actions/cache@")
-    )
-    assert.equal(
-      viteCache?.if,
-      "${{ matrix.simulator_mode == 'development' }}",
-      name
-    )
-    assert.equal(viteCache?.with?.path, "node_modules/.vite-simulator", name)
   }
   const config = parseWorkflow(workflow)
   assert.ok(
