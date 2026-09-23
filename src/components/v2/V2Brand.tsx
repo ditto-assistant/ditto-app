@@ -232,10 +232,10 @@ export function V2AppMark(props: {
       aria-hidden={props.label ? undefined : true}
       data-v2-app-mark="sculptural-d"
     >
-      <rect
-        width="1024"
-        height="1024"
-        rx="184"
+      <circle
+        cx="512"
+        cy="512"
+        r="512"
         fill="var(--ditto-paper, var(--v2-ink))"
       />
       <g transform="translate(203.24865460092354 184.32) scale(7.502535928286919) translate(-11.861496430176308 -6.8)">
