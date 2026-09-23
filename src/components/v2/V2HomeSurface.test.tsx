@@ -13,6 +13,18 @@ import {
   skipRemainingV2OnboardingCards,
 } from "./v2OnboardingState"
 
+const composeMocks = vi.hoisted(() => ({
+  setMessage: vi.fn(),
+  focusMainInput: vi.fn(),
+  draft: "",
+}))
+vi.mock("@/contexts/ComposeContext", () => ({
+  useComposeContext: () => ({
+    message: () => composeMocks.draft,
+    setMessage: composeMocks.setMessage,
+    focusMainInput: composeMocks.focusMainInput,
+  }),
+}))
 const mocks = vi.hoisted(() => ({
   desktop: true,
   requestAgentTasksContextual: vi.fn(),
@@ -58,7 +70,7 @@ describe("V2ThreadEmptyState", () => {
     render(() => <V2ThreadEmptyState />)
 
     expect(
-      screen.getByRole("heading", { name: "Start with what you need" })
+      screen.getByRole("heading", { name: "What can I help with?" })
     ).toBeInTheDocument()
     expect(
       screen.queryByTestId("ditto-pixel-water-grid")
@@ -117,31 +129,25 @@ describe("V2HomeSurface task navigation", () => {
       startNewAgentThread({ agentId: "research", agentName: "Research agent" })
       render(() => <V2HomeSurface />)
       const heading = screen.getByRole("heading", {
-        name: "New chat in Research agent",
+        name: "Message Research agent",
       })
-      const avatar = heading.previousElementSibling
-      expect(avatar).toHaveClass("v2-thread-zero-avatar")
-      expect(avatar).toHaveAttribute("aria-hidden", "true")
+      expect(heading).toBeVisible()
+      expect(screen.queryByRole("img")).not.toBeInTheDocument()
       expect(
-        avatar?.querySelector('.v2-glyph[data-ditto-mark="live-mode-avatar"]')
-      ).toBeInTheDocument()
-      expect(
-        screen.queryByRole("button", { name: /What’s next/ })
+        screen.queryByRole("button", { name: /View tasks/ })
       ).not.toBeInTheDocument()
       startNewAgentThread({ agentId: "main", agentName: "Main Ditto" })
       expect(
-        screen.getByRole("heading", { name: "New chat in Main Ditto" })
+        screen.getByRole("heading", { name: "What can I help with?" })
       ).toBeInTheDocument()
-      expect(
-        screen.getByRole("heading", { name: "New chat in Main Ditto" })
-          .previousElementSibling
-      ).toBe(avatar)
     }
   )
   it("opens running Tasks contextually from the desktop chat home", async () => {
     render(() => <V2HomeSurface />)
 
-    await fireEvent.click(screen.getByRole("button", { name: /What’s next/ }))
+    const taskLink = screen.getByRole("button", { name: /View tasks/ })
+    expect(taskLink).toHaveTextContent("2 tasks in progress")
+    await fireEvent.click(taskLink)
 
     expect(mocks.requestAgentTasksContextual).toHaveBeenCalledOnce()
   })
@@ -152,7 +158,7 @@ describe("V2HomeSurface task navigation", () => {
     expect(mocks.openNewChat).toHaveBeenCalledOnce()
     expect(pendingAgentThread()?.agentId).toBe("main")
     expect(
-      screen.getByRole("heading", { name: "New chat in Main Ditto" })
+      screen.getByRole("heading", { name: "What can I help with?" })
     ).toBeVisible()
     expect(container.querySelector(".v2-mobile-chat-directory")).toBeNull()
     startNewAgentThread({ agentId: "research", agentName: "Research" })
@@ -179,4 +185,14 @@ describe("V2HomeSurface task navigation", () => {
     setLoading(false)
     expect(mocks.openNewChat).toHaveBeenCalledOnce()
   })
+})
+
+it("prepares a starter without submitting or replacing an existing draft", async () => {
+  composeMocks.draft = ""
+  render(() => <V2ThreadEmptyState />)
+  await fireEvent.click(
+    screen.getByRole("button", { name: "Think it through" })
+  )
+  expect(composeMocks.setMessage).toHaveBeenCalledWith("Help me think through ")
+  expect(composeMocks.focusMainInput).toHaveBeenCalled()
 })

@@ -116,6 +116,14 @@ export function resolveVisibleMessagePages(
 }
 
 // Data needed to restore user input when stopping a stream
+export interface OptimisticRollbackOwner {
+  uid: string
+  accountVersion: number
+  sessionId: string
+  graphID: string
+  pendingMessageID: string
+}
+
 export interface RollbackData {
   messageText: string
   images: Array<string | File>
@@ -233,7 +241,9 @@ interface ConversationContextType {
   revealPendingModerationResponse: (responseText: string) => void
   flagOptimisticInputForAndroidModeration: (payload: unknown) => void
   finalizeOptimisticMessage: (finalizedPairId: string) => void
-  rollbackOptimisticMessage: () => RollbackData | null
+  rollbackOptimisticMessage: (
+    owner?: OptimisticRollbackOwner
+  ) => RollbackData | null
   setImagePartial: (toolCallId: string, index: number, b64: string) => void
   setImageCompleted: (
     toolCallId: string,
@@ -1583,12 +1593,27 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }
 
   // Roll back pending message and return user input data for restoration
-  const rollbackOptimisticMessage = (): RollbackData | null => {
-    resetModerationRevealState()
-    const rollbackData = streamingStore.rollbackData
-    const key = activeStreamKey()
+  const rollbackOptimisticMessage = (
+    owner?: OptimisticRollbackOwner
+  ): RollbackData | null => {
+    if (
+      owner &&
+      (owner.uid !== user()?.uid ||
+        owner.accountVersion !== accountScopedStateVersion() ||
+        !owner.pendingMessageID)
+    )
+      return null
+    const key = owner
+      ? getConversationStreamKey(owner.sessionId, owner.graphID)
+      : activeStreamKey()
     const slot = key == null ? undefined : streamingStore.bySession[key]
     const pendingId = slot?.pendingMessageId ?? null
+    // A late failure can arrive after another turn took this slot. Neither its
+    // partial response nor its composer rollback payload belongs to that failure.
+    if (owner && pendingId !== owner.pendingMessageID) return null
+    const ownsActiveStream = key === activeStreamKey()
+    if (ownsActiveStream) resetModerationRevealState()
+    const rollbackData = ownsActiveStream ? streamingStore.rollbackData : null
 
     // Remove pending message from cache. Removing the pending pair shrinks the
     // feed, so preserve the reader's anchor across the layout change — exactly
@@ -1613,7 +1638,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     // Clear streaming state
     if (key != null) clearSessionStream(key)
-    setStreamingStore("rollbackData", null)
+    if (ownsActiveStream) setStreamingStore("rollbackData", null)
 
     return rollbackData
   }

@@ -14,6 +14,7 @@ import {
   createMemo,
   createSignal,
   For,
+  on,
   Show,
 } from "solid-js"
 import type { Automation, AutomationWriteSpec } from "@/api/automations"
@@ -65,6 +66,8 @@ import type { WorkflowTemplate } from "./workflowTemplates"
 import { WorkflowEditor } from "./WorkflowEditor"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import "./workflows-surface.css"
 
 /**
  * WorkflowsSurface is the unified management surface for "Workflows" — a
@@ -336,12 +339,29 @@ const WorkflowsSurface: Component = () => {
   // bodies), so we fetch them, then seed the editor — unless the flow branches
   // (has edges or control nodes), in which case it opens the advanced canvas.
   const [editLoad, setEditLoad] = createSignal<{
+    rowKey: string
+    userId: string | undefined
     automationId?: string
     keepAutomation?: AutomationWriteSpec
     recipeId: string
     name: string
     schedule: EditorSchedule
   } | null>(null)
+  const rowKey = (row: WorkflowRow) =>
+    row.kind === "automation"
+      ? `automation:${row.automation.id}`
+      : `recipe:${row.recipe.id}`
+  createEffect(
+    on(
+      () => authUser()?.uid,
+      () => {
+        setEditLoad(null)
+        setCreatingNew(false)
+        setEditorSeed(null)
+      },
+      { defer: true }
+    )
+  )
 
   // The existing schedule row's full spec, so a simple-editor save preserves its
   // budget/tools/limits (fields the editor doesn't surface).
@@ -373,7 +393,7 @@ const WorkflowsSurface: Component = () => {
   const editRecipeQ = useRecipe(() => editLoad()?.recipeId)
   createEffect(() => {
     const el = editLoad()
-    if (!el || !editRecipeQ.isSuccess) return
+    if (!el || el.userId !== authUser()?.uid || !editRecipeQ.isSuccess) return
     const r = editRecipeQ.data
     if (!r || r.id !== el.recipeId) return
     const linear =
@@ -435,10 +455,15 @@ const WorkflowsSurface: Component = () => {
   // Open a workflow in the single-page editor. Simple automations seed directly;
   // multi-step workflows load their steps first (see editLoad effect).
   const editWorkflow = (row: WorkflowRow) => {
+    // Every selection supersedes the previous fetch, including legacy rows
+    // that seed synchronously and never need a recipe request of their own.
+    setEditLoad(null)
     if (row.kind === "automation") {
       const a = row.automation
       if (a.executionMode === "recipe" && a.recipeId) {
         setEditLoad({
+          rowKey: rowKey(row),
+          userId: authUser()?.uid,
           automationId: a.id,
           keepAutomation: automationToSpec(a),
           recipeId: a.recipeId,
@@ -463,6 +488,8 @@ const WorkflowsSurface: Component = () => {
       }
     } else {
       setEditLoad({
+        rowKey: rowKey(row),
+        userId: authUser()?.uid,
         recipeId: row.recipe.id,
         name: row.recipe.name,
         schedule: { runMode: "manual" },
@@ -480,39 +507,43 @@ const WorkflowsSurface: Component = () => {
   }
 
   const openNew = () => {
+    setEditLoad(null)
     setEditorSeed(null)
     setCreatingNew(true)
   }
   const closeEditor = () => {
+    setEditLoad(null)
     setCreatingNew(false)
     setEditorSeed(null)
   }
   // A one-step ("simple") template seeds the editor's step list. A multi-step
   // ("graph") template is inherently a graph (branches/loops), so it opens the
   // editor straight into its inline graph editor, pre-built.
-  const pickTemplate = (t: WorkflowTemplate) => {
-    if (t.kind === "graph") {
-      setEditorSeed({
-        name: t.spec.name,
-        advancedSpec: t.spec,
-        n: ++seedNonce,
-      })
-      setCreatingNew(true)
-    } else {
-      setEditorSeed({
-        name: t.spec.name,
-        steps: [
-          {
-            type: t.spec.executionMode === "script" ? "script" : "agentic",
-            goal: t.spec.goal,
-            script: t.spec.script,
-          },
-        ],
-        n: ++seedNonce,
-      })
-      setCreatingNew(true)
-    }
-  }
+  const pickTemplate = (t: WorkflowTemplate) =>
+    runAfterSurfaceLeave(() => {
+      setEditLoad(null)
+      if (t.kind === "graph") {
+        setEditorSeed({
+          name: t.spec.name,
+          advancedSpec: t.spec,
+          n: ++seedNonce,
+        })
+        setCreatingNew(true)
+      } else {
+        setEditorSeed({
+          name: t.spec.name,
+          steps: [
+            {
+              type: t.spec.executionMode === "script" ? "script" : "agentic",
+              goal: t.spec.goal,
+              script: t.spec.script,
+            },
+          ],
+          n: ++seedNonce,
+        })
+        setCreatingNew(true)
+      }
+    })
 
   // Selection derives from the retained, UID-scoped projections. They already
   // bridge same-user resets and clear immediately across account boundaries.
@@ -631,17 +662,13 @@ const WorkflowsSurface: Component = () => {
                           <div class="min-w-0">
                             <p class="text-sm text-muted-foreground">
                               <T>
-                                Workflows are units of work Ditto runs for you —
-                                a quick goal, a deterministic script, or a
-                                multi-step flow — one time or on a schedule.
-                                Build one here, or ask in chat: "every morning,
-                                summarize what I saved yesterday." Destructive
-                                actions wait for your approval unless
-                                pre-authorized.
+                                Configure reusable work here. Run it when needed
+                                or set a schedule. Actions that need approval
+                                stay paused until you decide.
                               </T>
                             </p>
                             <Show when={cap() > 0 && activeAutomations() > 0}>
-                              <p class="mt-1 text-xs text-muted-foreground/70">
+                              <p class="mt-1 text-xs text-muted-foreground">
                                 <T>
                                   <Var>{activeAutomations()}</Var> of{" "}
                                   <Var>{cap()}</Var> scheduled workflows used
@@ -655,7 +682,7 @@ const WorkflowsSurface: Component = () => {
                               class="shrink-0"
                               onClick={openNew}
                             >
-                              <Plus size={15} /> <T>New</T>
+                              <Plus size={15} /> <T>New workflow</T>
                             </Button>
                           </Show>
                         </div>
@@ -788,47 +815,100 @@ const WorkflowsSurface: Component = () => {
                               <div class="flex flex-col gap-2">
                                 <For each={rows()}>
                                   {(row) => (
-                                    <Show
-                                      when={row.kind === "automation"}
-                                      fallback={
-                                        <RecipeRow
-                                          recipe={
-                                            (row as { recipe: Recipe }).recipe
-                                          }
-                                          onOpen={() => editWorkflow(row)}
-                                          onCollectInputs={openRecipe}
-                                          onRun={(id) =>
-                                            runRecipe.mutate({
-                                              id,
-                                              kgId: PERSONAL_MAIN_RECIPE_KG_ID,
-                                            })
-                                          }
-                                          onDelete={(id) =>
-                                            delRecipe.mutate(id)
-                                          }
-                                        />
+                                    <div
+                                      aria-busy={
+                                        editLoad()?.rowKey === rowKey(row) &&
+                                        editRecipeQ.isFetching
                                       }
                                     >
-                                      <AutomationRow
-                                        automation={
-                                          (row as { automation: Automation })
-                                            .automation
+                                      <Show
+                                        when={row.kind === "automation"}
+                                        fallback={
+                                          <RecipeRow
+                                            recipe={
+                                              (row as { recipe: Recipe }).recipe
+                                            }
+                                            onOpen={() => editWorkflow(row)}
+                                            onCollectInputs={openRecipe}
+                                            onRun={(id) =>
+                                              runRecipe.mutate({
+                                                id,
+                                                kgId: PERSONAL_MAIN_RECIPE_KG_ID,
+                                              })
+                                            }
+                                            onDelete={(id) =>
+                                              delRecipe.mutate(id)
+                                            }
+                                          />
                                         }
-                                        recipe={
-                                          (row as { recipe?: Recipe }).recipe
+                                      >
+                                        <AutomationRow
+                                          automation={
+                                            (row as { automation: Automation })
+                                              .automation
+                                          }
+                                          recipe={
+                                            (row as { recipe?: Recipe }).recipe
+                                          }
+                                          scheduleLabel={scheduleLabel}
+                                          usage={automationUsage}
+                                          onOpen={() => editWorkflow(row)}
+                                          onRun={(id) =>
+                                            runAutomation.mutate(id)
+                                          }
+                                          onToggle={(id, enabled) =>
+                                            setEnabled.mutate({ id, enabled })
+                                          }
+                                          onDelete={(id) =>
+                                            delAutomation.mutate(id)
+                                          }
+                                        />
+                                      </Show>
+                                      <Show
+                                        when={
+                                          editLoad()?.rowKey === rowKey(row)
                                         }
-                                        scheduleLabel={scheduleLabel}
-                                        usage={automationUsage}
-                                        onOpen={() => editWorkflow(row)}
-                                        onRun={(id) => runAutomation.mutate(id)}
-                                        onToggle={(id, enabled) =>
-                                          setEnabled.mutate({ id, enabled })
-                                        }
-                                        onDelete={(id) =>
-                                          delAutomation.mutate(id)
-                                        }
-                                      />
-                                    </Show>
+                                      >
+                                        <div class="mt-1 flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+                                          <Show
+                                            when={editRecipeQ.isError}
+                                            fallback={
+                                              <span
+                                                role="status"
+                                                class="text-muted-foreground"
+                                              >
+                                                <T>Loading workflow…</T>
+                                              </span>
+                                            }
+                                          >
+                                            <span
+                                              role="alert"
+                                              class="text-[var(--v2-danger,var(--destructive))]"
+                                            >
+                                              <T>
+                                                Couldn't open this workflow.
+                                              </T>
+                                            </span>
+                                            <Button
+                                              size="sm"
+                                              variant="outline"
+                                              onClick={() =>
+                                                void editRecipeQ.refetch()
+                                              }
+                                            >
+                                              <T>Retry opening workflow</T>
+                                            </Button>
+                                          </Show>
+                                          <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            onClick={() => setEditLoad(null)}
+                                          >
+                                            <T>Cancel opening</T>
+                                          </Button>
+                                        </div>
+                                      </Show>
+                                    </div>
                                   )}
                                 </For>
                               </div>
@@ -899,6 +979,12 @@ const NeedsApprovalChip: Component<{ count: number }> = (props) => (
   </span>
 )
 
+function validRunDate(value: string | null): string {
+  if (!value) return ""
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString()
+}
+
 const AutomationRow: Component<{
   automation: Automation
   recipe?: Recipe
@@ -915,13 +1001,13 @@ const AutomationRow: Component<{
   // the automation row is only the ~25ms dispatch and always reads "completed".
   const runState = () => runStateForAutomation(props.automation, props.recipe)
   return (
-    <div class="flex items-start justify-between gap-3 rounded-lg border border-border p-3 transition-colors hover:border-primary/40 hover:bg-muted/30">
+    <div class="workflow-directory-row">
       <button
         type="button"
-        class="min-w-0 flex-1 text-left"
+        class="workflow-directory-open min-w-0 flex-1 text-left"
         onClick={props.onOpen}
       >
-        <div class="flex items-center gap-2">
+        <div class="workflow-directory-title flex items-center gap-2">
           <CalendarClock size={15} class="text-muted-foreground" />
           <span class="truncate font-medium">
             {a().name || <T>Untitled draft</T>}
@@ -951,8 +1037,10 @@ const AutomationRow: Component<{
           </Show>
           <ChevronRight size={14} class="text-muted-foreground" />
         </div>
-        <Show when={a().description}>
-          <p class="text-sm text-muted-foreground">{a().description}</p>
+        <Show when={a().description || a().goal}>
+          <p class="workflow-directory-purpose text-sm text-muted-foreground">
+            {a().description || a().goal}
+          </p>
         </Show>
         <Show
           when={a().status === "draft"}
@@ -971,8 +1059,16 @@ const AutomationRow: Component<{
                 </Show>
               </p>
               <Show when={runState().status}>
-                <div class="mt-1">
+                <div class="workflow-directory-result">
+                  <span>
+                    <T>Last run</T>
+                  </span>
                   <StatusBadge status={runState().status} />
+                  <Show when={validRunDate(runState().lastRunAt)}>
+                    {(date) => (
+                      <time dateTime={runState().lastRunAt!}>{date()}</time>
+                    )}
+                  </Show>
                 </div>
               </Show>
               <Show when={props.usage(a())}>
@@ -987,8 +1083,12 @@ const AutomationRow: Component<{
             <T>Continue editing</T>
           </p>
         </Show>
+        <span class="workflow-directory-configure">
+          <T>Configure</T>
+          <ChevronRight size={14} />
+        </span>
       </button>
-      <div class="flex shrink-0 gap-1">
+      <div class="workflow-directory-actions flex shrink-0 gap-1">
         <Show when={a().status !== "draft"}>
           <Button
             size="sm"
@@ -997,7 +1097,7 @@ const AutomationRow: Component<{
             aria-label={t(msg("Run now"))}
             onClick={() => props.onRun(a().id)}
           >
-            <Play size={15} />
+            <Play size={15} /> <T>Run now</T>
           </Button>
           {/* One-time workflows fire once — pause/resume is meaningless. */}
           <Show when={a().triggerType !== "once"}>
@@ -1036,7 +1136,10 @@ const AutomationRow: Component<{
               props.onDelete(a().id)
           }}
         >
-          <Trash2 size={15} class="text-destructive" />
+          <Trash2
+            size={15}
+            class="text-[var(--v2-danger,var(--destructive))]"
+          />
         </Button>
       </div>
     </div>
@@ -1056,13 +1159,13 @@ const RecipeRow: Component<{
   // looked identical to an idle one.
   const recipeRunState = () => runStateForRecipe(props.recipe)
   return (
-    <div class="flex items-start justify-between gap-3 rounded-lg border border-border p-3 transition-colors hover:border-primary/40 hover:bg-muted/30">
+    <div class="workflow-directory-row">
       <button
         type="button"
-        class="min-w-0 flex-1 text-left"
+        class="workflow-directory-open min-w-0 flex-1 text-left"
         onClick={props.onOpen}
       >
-        <div class="flex items-center gap-2">
+        <div class="workflow-directory-title flex items-center gap-2">
           <CalendarClock size={15} class="text-muted-foreground" />
           <span class="truncate font-medium">
             {r().name || <T>Untitled draft</T>}
@@ -1077,7 +1180,9 @@ const RecipeRow: Component<{
           <ChevronRight size={14} class="text-muted-foreground" />
         </div>
         <Show when={r().description}>
-          <p class="text-sm text-muted-foreground">{r().description}</p>
+          <p class="workflow-directory-purpose text-sm text-muted-foreground">
+            {r().description}
+          </p>
         </Show>
         <p class="mt-0.5 text-xs text-muted-foreground">
           {r().status === "draft" ? (
@@ -1089,8 +1194,25 @@ const RecipeRow: Component<{
             </>
           )}
         </p>
+        <Show when={recipeRunState().status}>
+          <div class="workflow-directory-result">
+            <span>
+              <T>Last run</T>
+            </span>
+            <StatusBadge status={recipeRunState().status} />
+            <Show when={validRunDate(recipeRunState().lastRunAt)}>
+              {(date) => (
+                <time dateTime={recipeRunState().lastRunAt!}>{date()}</time>
+              )}
+            </Show>
+          </div>
+        </Show>
+        <span class="workflow-directory-configure">
+          <T>Configure</T>
+          <ChevronRight size={14} />
+        </span>
       </button>
-      <div class="flex shrink-0 gap-1">
+      <div class="workflow-directory-actions flex shrink-0 gap-1">
         <Show when={r().status !== "draft"}>
           <Button
             size="sm"
@@ -1104,7 +1226,7 @@ const RecipeRow: Component<{
               })
             }
           >
-            <Play size={15} />
+            <Play size={15} /> <T>Run now</T>
           </Button>
         </Show>
         <Button
@@ -1122,7 +1244,10 @@ const RecipeRow: Component<{
               props.onDelete(r().id)
           }}
         >
-          <Trash2 size={15} class="text-destructive" />
+          <Trash2
+            size={15}
+            class="text-[var(--v2-danger,var(--destructive))]"
+          />
         </Button>
       </div>
     </div>

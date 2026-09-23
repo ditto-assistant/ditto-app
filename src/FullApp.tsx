@@ -46,7 +46,6 @@ import {
 import { ReadAloudProvider } from "@/hooks/useReadAloud"
 import { SettingsSidebarProvider } from "@/hooks/useSettingsSidebar"
 import { ThreadProvider, useThreads } from "@/hooks/useThreads"
-import { v2ChatsExplicitView } from "@/hooks/useV2ChatsSidebarPrefs"
 import { NewThreadModal } from "@/components/threads/NewThreadModal"
 import { NewAgentModal } from "@/components/agent-tasks/NewAgentModal"
 import { msg, useT } from "@/i18n"
@@ -319,7 +318,7 @@ const FullApp = () => {
   return (
     <ImageViewerProvider>
       <SettingsSidebarProvider>
-        <ThreadProvider directoryOnly={v2ChatsExplicitView() === "by-agent"}>
+        <ThreadProvider>
           <ConversationProvider>
             <AIDataConsentProvider>
               <ChatSocketProvider>

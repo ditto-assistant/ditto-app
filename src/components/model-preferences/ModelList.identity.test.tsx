@@ -126,6 +126,56 @@ const baseProps = {
 }
 
 describe("ModelList identity", () => {
+  it("can page shorter search results after paging a taller catalog without reloading on refetch", () => {
+    const [models, setModels] = createSignal<LLMModel[]>([
+      model("gpt-5.6-luna", "GPT-5.6 Luna", "Initial"),
+    ])
+    const [requestKey, setRequestKey] = createSignal("openrouter:all")
+    const [fetching, setFetching] = createSignal(false)
+    const loadMore = vi.fn()
+    const { container } = render(() => (
+      <ModelList
+        {...baseProps}
+        models={models()}
+        paginationKey={requestKey()}
+        hasMore
+        isFetchingMore={fetching()}
+        onLoadMore={loadMore}
+      />
+    ))
+    const scroller = container.querySelector("[data-model-list-scroll]")!
+    let height = 2000
+    Object.defineProperties(scroller, {
+      scrollHeight: { get: () => height },
+      clientHeight: { get: () => 400 },
+      scrollTop: { get: () => height - 400 },
+    })
+
+    fireEvent.scroll(scroller)
+    fireEvent.scroll(scroller)
+    expect(loadMore).toHaveBeenCalledTimes(1)
+
+    height = 900
+    setModels([model("gpt-5.6-luna", "GPT-5.6 Luna refreshed", "Fresh")])
+    setRequestKey("openrouter:search-luna")
+    fireEvent.scroll(scroller)
+    expect(loadMore).toHaveBeenCalledTimes(2)
+
+    setModels([model("gpt-5.6-luna", "GPT-5.6 Luna refetched", "New")])
+    fireEvent.scroll(scroller)
+    expect(loadMore).toHaveBeenCalledTimes(2)
+    expect(container.querySelector("[data-model-list-scroll]")).toBe(scroller)
+
+    height = 1300
+    setFetching(true)
+    fireEvent.scroll(scroller)
+    expect(loadMore).toHaveBeenCalledTimes(2)
+    setFetching(false)
+    fireEvent.scroll(scroller)
+    fireEvent.scroll(scroller)
+    expect(loadMore).toHaveBeenCalledTimes(3)
+  })
+
   it("retains open details through a cold catalog and adopts fresh metadata", async () => {
     const initial = model("gpt-5.6-luna", "GPT-5.6 Luna", "Initial")
     const [models, setModels] = createSignal<LLMModel[]>([initial])

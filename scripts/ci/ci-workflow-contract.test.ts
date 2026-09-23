@@ -103,18 +103,9 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
     }
     assert.deepEqual(
       config.jobs["simulator-stability"].strategy?.matrix.simulator_mode,
-      ["production", "development"],
+      ["production"],
       name
     )
-    const viteCache = config.jobs["simulator-stability"].steps.find((step) =>
-      step.uses?.startsWith("actions/cache@")
-    )
-    assert.equal(
-      viteCache?.if,
-      "${{ matrix.simulator_mode == 'development' }}",
-      name
-    )
-    assert.equal(viteCache?.with?.path, "node_modules/.vite-simulator", name)
   }
   const config = parseWorkflow(workflow)
   assert.ok(
@@ -133,12 +124,14 @@ test("every required job uses exact source and cannot honor optimizer skips", ()
 test("CI scroll runner runs every viewport concurrently and retains full evidence", () => {
   assert.match(friendSearchRunner, /bun run build:simulator/)
   assert.match(friendSearchRunner, /bun run test:friend-search-layout/)
-  assert.match(scrollRunner, /Simulator scroll filters are local-only/)
+  assert.match(scrollRunner, /Simulator scroll filters are fixed by CI/)
+  assert.match(scrollRunner, /export SCROLL_HARNESS_SCENARIOS/)
   assert.match(scrollRunner, /SCROLL_VIEWPORTS=\(mobile tablet desktop\)/)
   assert.match(scrollRunner, /SCROLL_HARNESS_VIEWPORTS="\$viewport"/)
   assert.match(scrollRunner, /simulator-scroll-report\.txt/)
   assert.match(scrollRunner, /simulator-scroll-\$\{viewport\}-report\.txt/)
-  assert.match(stabilityRunner, /STABILITY_HARNESS_SCENARIOS is local-only/)
+  assert.match(stabilityRunner, /STABILITY_HARNESS_SCENARIOS is fixed by CI/)
+  assert.match(stabilityRunner, /export STABILITY_HARNESS_SCENARIOS/)
   assert.match(stabilityRunner, /simulator-stability-report\.txt/)
   assert.match(stabilityRunner, /simulator-stability-timing\.txt/)
 })

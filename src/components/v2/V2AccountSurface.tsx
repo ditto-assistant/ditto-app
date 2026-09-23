@@ -1,3 +1,4 @@
+import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import {
   createEffect,
   createMemo,
@@ -6,6 +7,8 @@ import {
   For,
   type JSX,
   on,
+  onCleanup,
+  onMount,
   Show,
   Suspense,
   untrack,
@@ -17,10 +20,12 @@ import {
 } from "@/hooks/useAgentAccounts"
 import { useRecentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
+import { AccountProfileEditor } from "@/components/modals/Settings/AccountTabContent"
 import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
-import MobileSettingsSections, {
-  MobileSettingsSectionOwnerContext,
-} from "@/components/modals/Settings/MobileSettingsSections"
+import { MobileSettingsSectionOwnerContext } from "@/components/modals/Settings/MobileSettingsSections"
+import V2StudioSettingsLayout, {
+  useStudioSettingsItems,
+} from "./V2StudioSettingsLayout"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
@@ -45,6 +50,7 @@ import type { DittoAccountSession } from "@/lib/firebase"
 import { planTierDisplayName } from "@/lib/planTierNames"
 import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { userAvatarSrc } from "@/lib/userAvatar"
 
 interface V2AccountSurfaceProps {
   settingsSurface: JSX.Element
@@ -55,58 +61,105 @@ export default function V2AccountSurface(props: V2AccountSurfaceProps) {
   const t = useT()
   const navigation = useV2ShellNavigation()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const surfaces = useSurfaceCoordinator()
+  const settingsItems = useStudioSettingsItems(() => "settings")
 
   const { user } = useAuth()
-  const [profileEditorOpen, setProfileEditorOpen] = createSignal(false)
+  const [accountDetail, setAccountDetail] = createSignal<
+    "profile" | "account" | null
+  >(null)
   let editProfileButton: HTMLButtonElement | undefined
+  let accountSettingsButton: HTMLButtonElement | undefined
+  let returnFocusTo: "profile" | "account" | null = null
   createEffect(
     on(
       [settingsSurfaceTab, () => user()?.uid],
-      () => setProfileEditorOpen(false),
+      () => {
+        returnFocusTo = null
+        setAccountDetail(null)
+      },
       { defer: true }
     )
   )
-  const closeProfileEditor = () => {
-    setProfileEditorOpen(false)
-    queueMicrotask(() => editProfileButton?.focus())
+  const restoreAccountTriggerFocus = () => {
+    const target =
+      returnFocusTo === "profile"
+        ? editProfileButton
+        : returnFocusTo === "account"
+          ? accountSettingsButton
+          : undefined
+    if (!target?.isConnected) return
+    target.focus({ preventScroll: true })
+    returnFocusTo = null
+  }
+  const closeAccountDetail = () => {
+    returnFocusTo = accountDetail()
+    setAccountDetail(null)
   }
 
   return (
     <MobileSettingsSectionOwnerContext.Provider value={true}>
-      <div class="v2-mobile-account-settings-owner">
-        <Show when={!isDesktop()}>
-          <MobileSettingsSections />
-        </Show>
-        <Show
-          when={settingsSurfaceTab() === "general" && !profileEditorOpen()}
-          fallback={
-            <V2SettingsDetail
-              settingsSurface={props.settingsSurface}
-              onOpenSettingsNavigation={navigation.openSidebar}
-              title={profileEditorOpen() ? t(msg("Edit profile")) : undefined}
-              onBack={profileEditorOpen() ? closeProfileEditor : undefined}
-              showBackOnMobile={profileEditorOpen()}
-            />
-          }
+      <V2StudioSettingsLayout
+        enabled
+        space="settings"
+        activeTab={settingsSurfaceTab()}
+        items={settingsItems()}
+        onSelect={(tab) => surfaces.openSettings(tab)}
+      >
+        <div
+          class="v2-mobile-account-settings-owner"
+          data-account-detail={accountDetail() ?? "overview"}
         >
-          <Suspense fallback={<SettingsSkeleton />}>
-            <V2AccountLanding
-              onEditProfile={() => setProfileEditorOpen(true)}
-              editProfileButtonRef={(element) => {
-                editProfileButton = element
-              }}
-              onOpenSettingsNavigation={() => {
-                if (isDesktop()) navigation.openSidebar()
-                else document.getElementById("settings-mobile-section")?.focus()
-              }}
-              navigateToAccountLogin={
-                props.navigateToAccountLogin ??
-                ((path) => window.location.assign(path))
-              }
-            />
-          </Suspense>
-        </Show>
-      </div>
+          <Show
+            when={settingsSurfaceTab() === "general" && !accountDetail()}
+            fallback={
+              <V2SettingsDetail
+                settingsSurface={
+                  <Show
+                    when={accountDetail() === "profile"}
+                    fallback={props.settingsSurface}
+                  >
+                    <AccountProfileEditor onClose={closeAccountDetail} />
+                  </Show>
+                }
+                onOpenSettingsNavigation={navigation.openSidebar}
+                title={
+                  accountDetail() === "profile"
+                    ? t(msg("Edit profile"))
+                    : accountDetail() === "account"
+                      ? t(msg("Account settings"))
+                      : undefined
+                }
+                onBack={accountDetail() ? closeAccountDetail : undefined}
+                showBackOnMobile={!!accountDetail()}
+              />
+            }
+          >
+            <Suspense fallback={<SettingsSkeleton />}>
+              <V2AccountLanding
+                onReady={restoreAccountTriggerFocus}
+                onEditProfile={() => setAccountDetail("profile")}
+                onOpenAccountSettings={() => setAccountDetail("account")}
+                accountSettingsButtonRef={(element) => {
+                  accountSettingsButton = element
+                }}
+                editProfileButtonRef={(element) => {
+                  editProfileButton = element
+                }}
+                onOpenSettingsNavigation={() => {
+                  if (isDesktop()) navigation.openSidebar()
+                  else
+                    document.getElementById("settings-mobile-section")?.focus()
+                }}
+                navigateToAccountLogin={
+                  props.navigateToAccountLogin ??
+                  ((path) => window.location.assign(path))
+                }
+              />
+            </Suspense>
+          </Show>
+        </div>
+      </V2StudioSettingsLayout>
     </MobileSettingsSectionOwnerContext.Provider>
   )
 }
@@ -151,14 +204,16 @@ function V2SettingsDetail(props: {
             <span class="v2-header-back-label">{t(msg("Account"))}</span>
           </button>
           <h1 class="v2-settings-depth-title">{title()}</h1>
-          <button
-            type="button"
-            class="v2-icon-action v2-settings-nav-trigger"
-            aria-label={t(msg("Open settings navigation"))}
-            onClick={props.onOpenSettingsNavigation}
-          >
-            <V2Icon name="sliders" />
-          </button>
+          <Show when={isDesktop()}>
+            <button
+              type="button"
+              class="v2-icon-action v2-settings-nav-trigger"
+              aria-label={t(msg("Open settings navigation"))}
+              onClick={props.onOpenSettingsNavigation}
+            >
+              <V2Icon name="sliders" />
+            </button>
+          </Show>
         </header>
       </Show>
       <div class="v2-settings-detail">
@@ -370,12 +425,16 @@ function V2AccountLanguageRow() {
 }
 
 function V2AccountLanding(props: {
+  onReady: () => void
   onOpenSettingsNavigation: () => void
   onEditProfile: () => void
+  onOpenAccountSettings: () => void
+  accountSettingsButtonRef: (element: HTMLButtonElement) => void
   editProfileButtonRef: (element: HTMLButtonElement) => void
   navigateToAccountLogin: (path: string) => void
 }) {
   const t = useT()
+  const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const {
     user,
     accountSessions,
@@ -399,6 +458,16 @@ function V2AccountLanding(props: {
     pageSize: () => 100,
     enabled: () => surfaces.surface() === "settings",
   })
+  // This mount can be deferred by Suspense while Account queries warm up.
+  // Wait for its next paint: focusing in the closing microtask races the
+  // overview's DOM handoff and the button immediately loses focus again.
+  let readyFrame: number | undefined
+  onMount(() => {
+    readyFrame = requestAnimationFrame(props.onReady)
+  })
+  onCleanup(() => {
+    if (readyFrame !== undefined) cancelAnimationFrame(readyFrame)
+  })
   const accountFallback = (): string => t(msg("Ditto account"))
   const name = createMemo(() =>
     profileName(profile, user()?.displayName, t(msg("Your account")))
@@ -409,8 +478,9 @@ function V2AccountLanding(props: {
       : profile.data?.handle || profile.data?.username || ""
   )
   const avatarURL = createMemo(() => {
-    if (profile.isPending || profile.isLoading) return user()?.photoURL || ""
-    return profile.data?.avatarURL || user()?.photoURL || ""
+    if (profile.isPending || profile.isLoading)
+      return userAvatarSrc(user()?.photoURL)
+    return userAvatarSrc(profile.data?.avatarURL, user()?.photoURL)
   })
   const [avatarFailed, setAvatarFailed] = createSignal(false)
   const [accountSwitcherOpen, setAccountSwitcherOpen] = createSignal(false)
@@ -531,6 +601,12 @@ function V2AccountLanding(props: {
   })
   const returnLabel = createMemo(() => {
     switch (settingsReturnSurface()) {
+      case "ai":
+        return t(msg("Agents & AI"))
+      case "connections":
+        return t(msg("Connections"))
+      case "archived":
+        return t(msg("Archived chats"))
       case "friends":
         return t(msg("Friends"))
       case "files":
@@ -567,6 +643,12 @@ function V2AccountLanding(props: {
       return
     }
 
+    if (
+      deferSurfaceLeave(() => {
+        void changeAccount(accountID)
+      })
+    )
+      return
     setAccountError("")
     setSwitchingAccountID(accountID)
     try {
@@ -665,15 +747,6 @@ function V2AccountLanding(props: {
     surfaces.openSettings(tab)
   }
 
-  const settingsRows: Array<{
-    label: string
-    tab: SettingsSurfaceTab
-  }> = [
-    { label: msg("Personalization"), tab: "preferences" },
-    { label: msg("Workflows"), tab: "workflows" },
-    { label: msg("Connectors"), tab: "apps" },
-  ]
-
   return (
     <section
       class="v2-depth-surface v2-account-surface"
@@ -689,14 +762,16 @@ function V2AccountLanding(props: {
           <V2Icon name="back" />
           <span class="v2-header-back-label">{returnLabel()}</span>
         </button>
-        <button
-          type="button"
-          class="v2-icon-action v2-settings-nav-trigger"
-          aria-label={t(msg("Open settings navigation"))}
-          onClick={props.onOpenSettingsNavigation}
-        >
-          <V2Icon name="sliders" />
-        </button>
+        <Show when={isDesktop()}>
+          <button
+            type="button"
+            class="v2-icon-action v2-settings-nav-trigger"
+            aria-label={t(msg("Open settings navigation"))}
+            onClick={props.onOpenSettingsNavigation}
+          >
+            <V2Icon name="sliders" />
+          </button>
+        </Show>
       </header>
 
       <div class="v2-depth-scroll v2-account-scroll">
@@ -752,15 +827,7 @@ function V2AccountLanding(props: {
             <Show when={description()}>
               <p class="v2-profile-description">{description()}</p>
             </Show>
-            <button
-              ref={props.editProfileButtonRef}
-              type="button"
-              class="v2-account-edit-profile mt-3 inline-flex min-h-11 items-center gap-2 rounded-lg border border-[var(--v2-line)] bg-[var(--v2-raised)] px-3 text-sm font-semibold text-[var(--v2-ink)] hover:bg-[var(--v2-control-hover)]"
-              onClick={props.onEditProfile}
-            >
-              <V2Icon name="edit" />
-              <span>{t(msg("Edit profile"))}</span>
-            </button>
+
             <Show when={profileLinks().length > 0}>
               <div
                 class="v2-profile-links"
@@ -831,7 +898,7 @@ function V2AccountLanding(props: {
                             aria-hidden="true"
                           >
                             <Show
-                              when={account.photoURL}
+                              when={userAvatarSrc(account.photoURL)}
                               fallback={accountInitial(
                                 account,
                                 accountFallback()
@@ -889,6 +956,10 @@ function V2AccountLanding(props: {
             </Show>
           </div>
         </section>
+
+        <Suspense fallback={<SettingsSkeleton />}>
+          <AccountProfileEditor embedded />
+        </Suspense>
 
         <section
           class="v2-profile-section v2-profile-connections"
@@ -1038,15 +1109,15 @@ function V2AccountLanding(props: {
         </button>
 
         <div class="v2-account-links">
+          <button
+            ref={props.accountSettingsButtonRef}
+            type="button"
+            onClick={props.onOpenAccountSettings}
+          >
+            <span>{t(msg("Account settings"))}</span>
+            <V2Icon name="forward" />
+          </button>
           <V2AccountLanguageRow />
-          <For each={settingsRows}>
-            {(row) => (
-              <button type="button" onClick={() => openSettingsTab(row.tab)}>
-                <span>{t(row.label)}</span>
-                <V2Icon name="forward" />
-              </button>
-            )}
-          </For>
           <button type="button" onClick={() => void signOut()}>
             <span>{t(msg("Log out"))}</span>
             <V2Icon name="forward" />

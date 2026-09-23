@@ -1,3 +1,5 @@
+import "./V2StudioDirectories.css"
+import "./V2StudioConnections.css"
 import {
   createEffect,
   createMemo,
@@ -18,6 +20,13 @@ import {
   type SendFriendRequestInput,
 } from "@/api/friends"
 import { V2Icon } from "@/components/v2/V2Brand"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { msg, useT } from "@/i18n"
 import {
   useAcceptFriendRequest,
@@ -34,6 +43,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
 import { v2DisplayName, v2Initials } from "@/components/v2/v2DisplayIdentity"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { userAvatarSrc } from "@/lib/userAvatar"
 import { toast } from "sonner-solid"
 
 type SortDirection = "ascending" | "descending"
@@ -53,8 +63,11 @@ function V2PersonAvatar(props: {
   class?: string
 }) {
   const profile = useFriendProfile(() => props.user?.username ?? "")
-  const avatarURL = createMemo(
-    () => props.src || (profile.isSuccess ? profile.data?.avatarURL || "" : "")
+  const avatarURL = createMemo(() =>
+    userAvatarSrc(
+      props.src,
+      profile.isSuccess ? profile.data?.avatarURL : undefined
+    )
   )
   const [avatarFailed, setAvatarFailed] = createSignal(false)
 
@@ -115,18 +128,36 @@ export default function V2FriendsSurface() {
 
   return (
     <Show
-      when={surfaces.selectedFriendshipId() !== null}
+      when={isDesktop()}
       fallback={
-        <Show when={isDesktop()} fallback={<V2FriendsDirectory />}>
-          <V2FriendSelectionState />
+        <Show
+          when={surfaces.selectedFriendshipId() !== null}
+          fallback={<V2FriendsDirectory />}
+        >
+          <V2FriendDetail
+            friendship={selectedFriendship()}
+            pending={friendsQuery.isPending || friendsQuery.isLoading}
+            onBack={surfaces.clearFriendSelection}
+          />
         </Show>
       }
     >
-      <V2FriendDetail
-        friendship={selectedFriendship()}
-        pending={friendsQuery.isPending || friendsQuery.isLoading}
-        onBack={surfaces.clearFriendSelection}
-      />
+      <div class="v2-friends-layout">
+        <V2FriendsDirectory />
+        <Show
+          when={surfaces.selectedFriendshipId()}
+          keyed
+          fallback={<V2FriendSelectionState />}
+        >
+          {(_friendshipId) => (
+            <V2FriendDetail
+              friendship={selectedFriendship()}
+              pending={friendsQuery.isPending || friendsQuery.isLoading}
+              onBack={surfaces.clearFriendSelection}
+            />
+          )}
+        </Show>
+      </div>
     </Show>
   )
 }
@@ -150,9 +181,7 @@ function V2FriendSelectionState() {
             </span>
           </span>
           <h2>{t(msg("Choose a friend"))}</h2>
-          <p>
-            {t(msg("Select someone in the sidebar to view their profile."))}
-          </p>
+          <p>{t(msg("Select a friend to view their profile."))}</p>
         </div>
       </div>
     </section>
@@ -169,6 +198,7 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
   const { user } = useAuth()
   const profile = useUser()
   const directoryId = createUniqueId()
+  let addFriendTrigger: HTMLButtonElement | undefined
   const [sortDirection, setSortDirection] =
     createSignal<SortDirection>("ascending")
 
@@ -210,37 +240,10 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
     )
   )
   const myAvatarURL = createMemo(() => {
-    if (profile.isPending || profile.isLoading) return user()?.photoURL || ""
-    return profile.data?.avatarURL || user()?.photoURL || ""
+    if (profile.isPending || profile.isLoading)
+      return userAvatarSrc(user()?.photoURL) || ""
+    return userAvatarSrc(profile.data?.avatarURL, user()?.photoURL) || ""
   })
-
-  const showExplore = (): void => {
-    surfaces.openFriends("explore")
-  }
-
-  const viewTabs = () => (
-    <div
-      class="v2-segmented"
-      role="tablist"
-      aria-label={t(msg("Friends views"))}
-    >
-      <For each={["contacts", "explore"] as const}>
-        {(view) => (
-          <button
-            id={`${directoryId}-${view}-tab`}
-            type="button"
-            role="tab"
-            aria-selected={surfaces.friendsView() === view}
-            aria-controls={`${directoryId}-${view}-panel`}
-            classList={{ "is-active": surfaces.friendsView() === view }}
-            onClick={() => surfaces.openFriends(view)}
-          >
-            {view === "contacts" ? t(msg("Friends")) : t(msg("For You"))}
-          </button>
-        )}
-      </For>
-    </div>
-  )
 
   return (
     <section
@@ -256,7 +259,11 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
           </span>
           <button
             type="button"
-            onClick={showExplore}
+            ref={(element) => {
+              addFriendTrigger = element
+            }}
+            onClick={surfaces.openFriendSearch}
+            aria-haspopup="dialog"
             aria-label={t(msg("Find friends"))}
           >
             <V2Icon name="plus" />
@@ -265,80 +272,94 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
       </Show>
       <Show when={!props.sidebar}>
         <header class="v2-depth-header v2-friends-header">
-          <h1 class="sr-only">{t(msg("Friends"))}</h1>
-          {viewTabs()}
+          <div class="v2-friends-header-title">
+            <h1>{t(msg("Friends"))}</h1>
+            <p class="text-sm text-muted-foreground">
+              {t(msg("Your people and pending requests."))}
+            </p>
+          </div>
           <button
             type="button"
-            class="v2-icon-action"
-            onClick={showExplore}
+            class="v2-directory-primary-action"
+            ref={(element) => {
+              addFriendTrigger = element
+            }}
+            onClick={surfaces.openFriendSearch}
+            aria-haspopup="dialog"
             aria-label={t(msg("Add friend"))}
           >
             <V2Icon name="plus" />
+            <span>{t(msg("Add friend"))}</span>
           </button>
         </header>
       </Show>
 
       <div class="v2-depth-scroll">
-        <Show when={props.sidebar}>{viewTabs()}</Show>
-
-        <Switch>
-          <Match when={surfaces.friendsView() === "contacts"}>
-            <ContactsView
-              id={`${directoryId}-contacts-panel`}
-              labelledBy={`${directoryId}-contacts-tab`}
-              headingIdPrefix={directoryId}
-              myName={myName()}
-              myEmail={user()?.email ?? null}
-              myAvatarURL={myAvatarURL()}
-              friends={groupedFriends()}
-              requests={requests()}
-              isLoading={
-                friendsQuery.isPending ||
-                friendsQuery.isLoading ||
-                requestsQuery.isPending ||
-                requestsQuery.isLoading
-              }
-              hasError={
-                (friendsQuery.isError && friends().length === 0) ||
-                (requestsQuery.isError && requests().length === 0)
-              }
-              sortDirection={sortDirection()}
-              acceptPending={acceptRequest.isPending}
-              removePending={removeFriend.isPending}
-              onOpenMyCard={() => surfaces.openSettings("general")}
-              onToggleSort={() =>
-                setSortDirection((current) =>
-                  current === "ascending" ? "descending" : "ascending"
-                )
-              }
-              onAccept={(id) => acceptRequest.mutate(id)}
-              onRemove={(id, message) =>
-                removeFriend.mutate({
-                  friendshipId: id,
-                  successMessage: message,
-                })
-              }
-            />
-          </Match>
-          <Match when={surfaces.friendsView() === "explore"}>
-            <FriendExplore
-              id={`${directoryId}-explore-panel`}
-              labelledBy={`${directoryId}-explore-tab`}
-              requests={requests()}
-              requestsPending={
-                requestsQuery.isPending || requestsQuery.isLoading
-              }
-            />
-          </Match>
-        </Switch>
+        <ContactsView
+          headingIdPrefix={directoryId}
+          myName={myName()}
+          myEmail={user()?.email ?? null}
+          myAvatarURL={myAvatarURL()}
+          friends={groupedFriends()}
+          requests={requests()}
+          isLoading={friendsQuery.isPending || friendsQuery.isLoading}
+          hasError={friendsQuery.isError && friends().length === 0}
+          requestsLoading={requestsQuery.isPending || requestsQuery.isLoading}
+          requestsError={requestsQuery.isError && requests().length === 0}
+          onRetryRequests={() => void requestsQuery.refetch()}
+          sortDirection={sortDirection()}
+          acceptPending={acceptRequest.isPending}
+          removePending={removeFriend.isPending}
+          onOpenMyCard={() => surfaces.openSettings("general")}
+          onToggleSort={() =>
+            setSortDirection((current) =>
+              current === "ascending" ? "descending" : "ascending"
+            )
+          }
+          onAccept={(id) => acceptRequest.mutate(id)}
+          onRemove={(id, message) =>
+            removeFriend.mutate({
+              friendshipId: id,
+              successMessage: message,
+            })
+          }
+        />
       </div>
+      <Dialog
+        open={surfaces.friendSearchOpen()}
+        onOpenChange={(open) => {
+          if (!open) surfaces.closeFriendSearch()
+        }}
+      >
+        <DialogContent
+          class="v2-portal-scope max-h-[80dvh] overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            // Desktop owns this action in the shell header; the directory's
+            // duplicate header is hidden there.
+            const trigger =
+              document.getElementById("v2-desktop-add-friend") ??
+              addFriendTrigger
+            trigger?.focus({ preventScroll: true })
+          }}
+        >
+          <DialogHeader class="pr-8 text-left">
+            <DialogTitle>{t(msg("Add friend"))}</DialogTitle>
+            <DialogDescription>
+              {t(msg("Search by name, username, or exact email."))}
+            </DialogDescription>
+          </DialogHeader>
+          <FriendSearch
+            requests={requests()}
+            requestsPending={requestsQuery.isPending || requestsQuery.isLoading}
+          />
+        </DialogContent>
+      </Dialog>
     </section>
   )
 }
 
 function ContactsView(props: {
-  id: string
-  labelledBy: string
   headingIdPrefix: string
   myName: string
   myEmail: string | null
@@ -347,6 +368,9 @@ function ContactsView(props: {
   requests: Friendship[]
   isLoading: boolean
   hasError: boolean
+  requestsLoading: boolean
+  requestsError: boolean
+  onRetryRequests: () => void
   sortDirection: SortDirection
   acceptPending: boolean
   removePending: boolean
@@ -361,20 +385,12 @@ function ContactsView(props: {
   const requestsContentId = `${props.headingIdPrefix}-friend-requests-content`
 
   return (
-    <div
-      id={props.id}
-      class="v2-contact-directory"
-      role="tabpanel"
-      aria-labelledby={props.labelledBy}
-    >
+    <div class="v2-contact-directory">
       <section
         class="v2-directory-section v2-my-card-section"
         aria-labelledby={`${props.headingIdPrefix}-my-card-heading`}
       >
-        <h2
-          id={`${props.headingIdPrefix}-my-card-heading`}
-          class="v2-directory-letter"
-        >
+        <h2 id={`${props.headingIdPrefix}-my-card-heading`} class="sr-only">
           My Card
         </h2>
         <button
@@ -389,12 +405,29 @@ function ContactsView(props: {
           />
           <span class="v2-person-copy">
             <strong>{props.myName}</strong>
-            <small>{props.myEmail || "View your Ditto profile"}</small>
+            <small>{props.myEmail || "Your profile"}</small>
           </span>
           <V2Icon name="forward" />
         </button>
       </section>
 
+      <Show when={props.requestsError}>
+        <div class="v2-directory-state is-error" role="alert">
+          <p>{t(msg("Friend requests could not be loaded."))}</p>
+          <button
+            type="button"
+            class="v2-text-action"
+            onClick={props.onRetryRequests}
+          >
+            {t(msg("Retry friend requests"))}
+          </button>
+        </div>
+      </Show>
+      <Show when={props.requestsLoading && props.requests.length === 0}>
+        <div class="v2-directory-state" role="status">
+          {t(msg("Loading friend requests…"))}
+        </div>
+      </Show>
       <Show when={props.requests.length > 0}>
         <section
           class="v2-directory-section v2-friend-requests"
@@ -436,7 +469,6 @@ function ContactsView(props: {
                               ? t(msg("Sent you a request"))
                               : t(msg("Request pending"))}
                           </span>
-                          <span class="v2-person-source-badge">Ditto</span>
                         </small>
                       </span>
                       <span class="v2-inline-actions">
@@ -529,10 +561,7 @@ function ContactsView(props: {
                   {t(msg("Find someone on Ditto to start connecting."))}
                 </small>
               </span>
-              <button
-                type="button"
-                onClick={() => surfaces.openFriends("explore")}
-              >
+              <button type="button" onClick={surfaces.openFriendSearch}>
                 Find people
               </button>
             </div>
@@ -545,7 +574,14 @@ function ContactsView(props: {
                 >
                   <p
                     id={`${props.headingIdPrefix}-friend-group-${index()}`}
-                    class="v2-directory-letter"
+                    class={
+                      props.friends.reduce(
+                        (count, [, rows]) => count + rows.length,
+                        0
+                      ) > 8
+                        ? "v2-directory-letter"
+                        : "sr-only"
+                    }
                   >
                     {letter}
                   </p>
@@ -570,7 +606,6 @@ function ContactsView(props: {
                               <Show when={person()?.username}>
                                 <span>@{person()?.username}</span>
                               </Show>
-                              <span class="v2-person-source-badge">Ditto</span>
                             </small>
                           </span>
                           <V2Icon name="forward" />
@@ -588,9 +623,7 @@ function ContactsView(props: {
   )
 }
 
-function FriendExplore(props: {
-  id: string
-  labelledBy: string
+function FriendSearch(props: {
   requests: Friendship[]
   requestsPending: boolean
 }) {
@@ -648,12 +681,7 @@ function FriendExplore(props: {
     outgoingPendingUIDs().includes(profile.uid)
 
   return (
-    <div
-      id={props.id}
-      class="v2-contact-directory"
-      role="tabpanel"
-      aria-labelledby={props.labelledBy}
-    >
+    <div class="v2-contact-directory">
       <label class="v2-search-field">
         <V2Icon name="search" />
         <input
@@ -668,8 +696,7 @@ function FriendExplore(props: {
       <Switch>
         <Match when={term().length < 2}>
           <div class="v2-directory-state">
-            Suggestions will appear here as they become available. Search a
-            name, username, or exact email to connect.
+            {t(msg("Enter at least two characters to find someone on Ditto."))}
           </div>
         </Match>
         <Match when={search.isLoading || search.isPending}>

@@ -1,4 +1,8 @@
 import {
+  deferSurfaceLeave,
+  runAfterSurfaceLeave,
+} from "@/lib/surfaceLeaveGuard"
+import {
   Building2,
   Check,
   ChevronsUpDown,
@@ -296,6 +300,7 @@ export default function GraphSwitcher(props: {
   }
 
   const chooseGraph = (g: AccessibleKnowledgeGraph) => {
+    if (deferSurfaceLeave(() => chooseGraph(g))) return
     setActiveGraphAlias(g.isMain ? "main" : g.alias)
     track("graph_switcher", { action: "switch", readonly: !g.canWrite })
     toast.success(t(msg("Switched to {{name}}"), { name: graphLabel(g, t) }))
@@ -316,8 +321,10 @@ export default function GraphSwitcher(props: {
       track("graph_switcher", { action: "create_graph" })
       // A dedicated graph's alias is its appID (same string the accessible list
       // reports), so we can switch into it immediately.
-      if (res?.appID) setActiveGraphAlias(res.appID)
-      close()
+      runAfterSurfaceLeave(() => {
+        if (res?.appID) setActiveGraphAlias(res.appID)
+        close()
+      })
     } catch {
       // useCreateDedicatedGraph already toasts on error.
     }

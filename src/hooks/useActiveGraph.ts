@@ -6,8 +6,8 @@ import {
 } from "@/hooks/useAccessibleKnowledgeGraphs"
 import {
   activeGraphAlias,
+  canonicalizeActiveGraphAlias,
   graphAliasMatches,
-  setActiveGraphAlias,
 } from "@/hooks/activeGraphParam"
 
 // The active knowledge graph is identified by an ALIAS ("main", or a graph/app id
@@ -116,7 +116,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
       ? redirected.data?.alias
       : undefined
     if (canonicalAlias && !graphAliasMatches(canonicalAlias, alias())) {
-      setActiveGraphAlias(canonicalAlias)
+      canonicalizeActiveGraphAlias(canonicalAlias, alias())
     }
   })
   return createMemo<ActiveGraphState>(() => {

@@ -100,9 +100,9 @@ describe("DedicatedGraphsSection", () => {
   it("shows the empty state while pending (no error, no cards)", () => {
     render(() => <DedicatedGraphsSection />)
 
-    expect(screen.getByText(/No Spaces yet/)).toBeInTheDocument()
+    expect(screen.getByText(/No Memories yet/)).toBeInTheDocument()
     expect(
-      screen.queryByText("Couldn't load your Spaces")
+      screen.queryByText("Couldn't load your Memories")
     ).not.toBeInTheDocument()
   })
 
@@ -133,7 +133,7 @@ describe("DedicatedGraphsSection", () => {
     expect(screen.getByTestId("card-app-1")).toBe(card)
     expect(screen.getByText("Engineering")).toBeInTheDocument()
     expect(
-      screen.queryByText("Couldn't load your Spaces")
+      screen.queryByText("Couldn't load your Memories")
     ).not.toBeInTheDocument()
   })
 
@@ -147,7 +147,7 @@ describe("DedicatedGraphsSection", () => {
 
     render(() => <DedicatedGraphsSection />)
 
-    expect(screen.getByText("Couldn't load your Spaces")).toBeInTheDocument()
-    expect(screen.queryByText(/No Spaces yet/)).not.toBeInTheDocument()
+    expect(screen.getByText("Couldn't load your Memories")).toBeInTheDocument()
+    expect(screen.queryByText(/No Memories yet/)).not.toBeInTheDocument()
   })
 })

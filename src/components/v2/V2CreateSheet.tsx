@@ -99,7 +99,7 @@ export default function V2CreateControl(props: {
         files.openUploadPicker()
         break
       case "friend":
-        surfaces.openFriends("explore")
+        surfaces.openFriendSearch()
         break
       case "connection":
         surfaces.openSettings("apps")

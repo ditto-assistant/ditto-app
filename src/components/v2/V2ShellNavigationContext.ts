@@ -5,7 +5,7 @@ export interface V2ShellNavigation {
   sidebarOpen: () => boolean
   /** Open the Spotlight-style quick search palette (⌘K). */
   openQuickSearch: () => void
-  /** Mobile chat headers open contact details without reopening navigation. */
+  /** Contact directory entries can open their resources without reopening navigation. */
   openContactDetails?: (contactId: string) => void
   /** Mobile navigation opens an agent/app as a full main surface. */
   openContactSurface?: (contactId: string) => void

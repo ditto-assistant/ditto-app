@@ -1,4 +1,4 @@
-import { createRoot } from "solid-js"
+import { createComputed, createRoot } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { ChatAgentSchema } from "@/api/chatAgents"
@@ -10,6 +10,7 @@ import {
 } from "@/hooks/usePendingAgentThread"
 import {
   setV2CardSurfaceScope,
+  showV2Cards,
   v2CardSurfaceView,
 } from "@/components/v2/v2CardSurfaceState"
 
@@ -26,6 +27,10 @@ const mocks = vi.hoisted(() => ({
   kgID: "" as string | undefined,
   genUIEnabled: true,
   requestAgentTasks: vi.fn(),
+  requestAI: vi.fn(),
+  requestArchive: vi.fn(),
+  requestBrowser: vi.fn(),
+  requestConnections: vi.fn(),
   requestFiles: vi.fn(),
   requestFriends: vi.fn(),
   requestMainAgent: vi.fn(),
@@ -33,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   requestNewChat: vi.fn(),
   requestTemporaryChats: vi.fn(),
   requestSettings: vi.fn(),
+  returnFromSettings: vi.fn(),
   setMemoriesTab: vi.fn(),
   setMainSurface: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
@@ -63,6 +69,11 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => "new-chat",
   memoriesTab: () => "map",
   requestAgentTasks: mocks.requestAgentTasks,
+  requestAI: mocks.requestAI,
+  requestArchive: mocks.requestArchive,
+  requestBrowser: mocks.requestBrowser,
+  requestConnections: mocks.requestConnections,
+  getLastNavigationSpaceTab: () => "preferences",
   requestFiles: mocks.requestFiles,
   requestFriends: mocks.requestFriends,
   requestMainAgent: mocks.requestMainAgent,
@@ -70,6 +81,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestNewChat: mocks.requestNewChat,
   requestTemporaryChats: mocks.requestTemporaryChats,
   requestSettings: mocks.requestSettings,
+  returnFromSettings: mocks.returnFromSettings,
   setMemoriesTab: mocks.setMemoriesTab,
   setMainSurface: mocks.setMainSurface,
   setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
@@ -77,6 +89,14 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 }))
 
 describe("useSurfaceCoordinator", () => {
+  it("routes the sidebar Back action through the settings return command", () => {
+    createRoot((dispose) => {
+      useSurfaceCoordinator().returnFromSettings()
+      expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
+      dispose()
+    })
+  })
+
   it("starts new chats in the chosen agent and resets a generic new chat to Main Ditto", () => {
     createRoot((dispose) => {
       const surfaces = useSurfaceCoordinator()
@@ -93,6 +113,13 @@ describe("useSurfaceCoordinator", () => {
     })
   })
   afterEach(() => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      surfaces.closeFriendSearch()
+      surfaces.clearFriendSelection()
+      surfaces.setFriendsSearchQuery("")
+      dispose()
+    })
     clearPendingAgentThread()
     vi.clearAllMocks()
     mocks.activeThreadID = null
@@ -277,7 +304,7 @@ describe("useSurfaceCoordinator", () => {
         memoriesTab: "subjects",
       })
 
-      expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("storage")
+      expect(mocks.requestSettings).toHaveBeenCalledWith("storage")
       expect(mocks.requestSettings).toHaveBeenCalledOnce()
       expect(mocks.setMemoriesTab).toHaveBeenCalledWith("subjects")
       expect(mocks.requestMemories).toHaveBeenCalledOnce()
@@ -292,9 +319,94 @@ describe("useSurfaceCoordinator", () => {
 
       expect(mocks.requestFiles).toHaveBeenCalledWith({
         workspaceId: null,
-        view: "list",
+        view: "recents",
         navigation: "browse",
       })
+      dispose()
+    })
+  })
+
+  it("opens Add friend atomically over Friends and preserves the search draft", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      surfaces.setFriendsSearchQuery("sam")
+      surfaces.openFriend(42)
+      showV2Cards({ threadId: "return-thread", surface: "chat" })
+      const states: Array<[boolean, number | null, string]> = []
+      createComputed(() => {
+        states.push([
+          surfaces.friendSearchOpen(),
+          surfaces.selectedFriendshipId(),
+          v2CardSurfaceView(),
+        ])
+      })
+
+      mocks.requestFriends.mockClear()
+      surfaces.openFriendSearch()
+
+      expect(states).toEqual([
+        [false, 42, "cards"],
+        [true, null, "chat"],
+      ])
+      expect(mocks.requestFriends).toHaveBeenCalledOnce()
+      expect(surfaces.friendsSearchQuery()).toBe("sam")
+      surfaces.closeFriendSearch()
+      expect(surfaces.friendSearchOpen()).toBe(false)
+      expect(surfaces.friendsSearchQuery()).toBe("sam")
+      expect(mocks.requestFriends).toHaveBeenCalledOnce()
+      dispose()
+    })
+  })
+
+  it.each([
+    "openNewChat",
+    "openChatDirectory",
+    "openMainAgent",
+    "openFiles",
+    "openFriends",
+    "openSettings",
+    "openAI",
+    "openConnections",
+    "openArchive",
+    "openMemories",
+    "openAgentTasks",
+    "openTemporaryChats",
+  ] as const)(
+    "%s dismisses Add friend without clearing its draft",
+    (command) => {
+      createRoot((dispose) => {
+        const surfaces = useSurfaceCoordinator()
+        surfaces.setFriendsSearchQuery("sam")
+        surfaces.openFriendSearch()
+        surfaces[command]()
+        expect(surfaces.friendSearchOpen()).toBe(false)
+        expect(surfaces.friendsSearchQuery()).toBe("sam")
+        dispose()
+      })
+    }
+  )
+
+  it("dismisses Add friend when opening a thread or a selected friend", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      surfaces.openFriendSearch()
+      surfaces.openThread("thread-42")
+      expect(surfaces.friendSearchOpen()).toBe(false)
+      surfaces.openFriendSearch()
+      surfaces.openFriend(42)
+      expect(surfaces.friendSearchOpen()).toBe(false)
+      expect(surfaces.selectedFriendshipId()).toBe(42)
+      dispose()
+    })
+  })
+
+  it("keeps Add friend underneath the remote browser overlay", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      surfaces.openFriendSearch()
+      surfaces.openBrowser()
+      expect(mocks.requestBrowser).toHaveBeenCalledOnce()
+      expect(surfaces.friendSearchOpen()).toBe(true)
       dispose()
     })
   })
@@ -308,11 +420,37 @@ describe("useSurfaceCoordinator", () => {
       dispose()
     })
   })
+  it("Settings opens its own remembered page instead of the last AI page", () => {
+    createRoot((dispose) => {
+      useSurfaceCoordinator().openSettings()
+      expect(mocks.requestSettings).toHaveBeenCalledWith("preferences")
+      dispose()
+    })
+  })
+
+  it("opens first-class AI, Connections, and Archive through their owner commands", () => {
+    createRoot((dispose) => {
+      const surfaces = useSurfaceCoordinator()
+      surfaces.openPrimary("ai")
+      surfaces.openPrimary("connections")
+      surfaces.openArchive()
+      expect(mocks.requestAI).toHaveBeenCalledWith(undefined)
+      expect(mocks.requestConnections).toHaveBeenCalledWith(undefined)
+      expect(mocks.requestArchive).toHaveBeenCalledOnce()
+      expect(mocks.requestSettings).not.toHaveBeenCalled()
+      dispose()
+    })
+  })
+
   it.each([
     "openMainAgent",
     "openFiles",
     "openFriends",
+    "openFriendSearch",
     "openSettings",
+    "openAI",
+    "openConnections",
+    "openArchive",
     "openMemories",
     "openAgentTasks",
     "openTemporaryChats",
@@ -323,5 +461,119 @@ describe("useSurfaceCoordinator", () => {
       expect(pendingAgentThread()).toBeNull()
       dispose()
     })
+  })
+})
+
+describe("surface navigation transaction", () => {
+  it.each([
+    "thread",
+    "new",
+    "main",
+    "files",
+    "friend",
+    "temporary",
+    "settings",
+    "ai",
+    "connections",
+    "archive",
+    "memories",
+    "tasks",
+    "primary",
+    "view",
+  ])(
+    "leaves every previous selection intact when %s is canceled",
+    async (destination) => {
+      const { registerSurfaceLeaveGuard } =
+        await import("@/lib/surfaceLeaveGuard")
+      let resolve!: (allowed: boolean) => void
+      const pending = new Promise<boolean>((done) => {
+        resolve = done
+      })
+      const dispose = createRoot((dispose) => {
+        const surfaces = useSurfaceCoordinator()
+        surfaces.openFriendSearch()
+        startNewAgentThread({ agentId: "unsent", agentName: "Unsent" })
+        showV2Cards({ threadId: "before", surface: "chat" })
+        vi.clearAllMocks()
+        const unregister = registerSurfaceLeaveGuard({
+          shouldBlock: () => true,
+          beforeLeave: () => pending,
+        })
+        const actions: Record<string, () => void> = {
+          thread: () => surfaces.openThread("after"),
+          new: () => surfaces.openNewChat(),
+          main: () => surfaces.openMainAgent(),
+          files: () => surfaces.openFiles({ workspaceId: "after" }),
+          friend: () => surfaces.openFriend(99),
+          temporary: () => surfaces.openTemporaryChats({ focus: true }),
+          settings: () => surfaces.openSettings("general"),
+          ai: () => surfaces.openAI("agents"),
+          connections: () => surfaces.openConnections("apps"),
+          archive: () => surfaces.openArchive(),
+          memories: () => surfaces.openMemories("subjects"),
+          tasks: () => surfaces.openAgentTasks(),
+          primary: () => surfaces.openPrimary("chats"),
+          view: () =>
+            surfaces.applyView({
+              surface: "chat",
+              threadId: "after",
+              settingsTab: null,
+              memoriesTab: null,
+            }),
+        }
+        actions[destination]()
+        expect(pendingAgentThread()?.agentId).toBe("unsent")
+        expect(surfaces.friendSearchOpen()).toBe(true)
+        expect(v2CardSurfaceView()).toBe("cards")
+        expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
+        expect(mocks.requestMainAgent).not.toHaveBeenCalled()
+        return { surfaces, dispose, unregister }
+      })
+      try {
+        resolve(false)
+        await pending
+        expect(pendingAgentThread()?.agentId).toBe("unsent")
+        expect(dispose.surfaces.friendSearchOpen()).toBe(true)
+        expect(v2CardSurfaceView()).toBe("cards")
+        expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
+      } finally {
+        dispose.unregister()
+        dispose.dispose()
+        clearPendingAgentThread()
+      }
+    }
+  )
+
+  it("applies only the most recent complete destination after Save allows leaving", async () => {
+    const { registerSurfaceLeaveGuard } =
+      await import("@/lib/surfaceLeaveGuard")
+    let resolve!: (allowed: boolean) => void
+    const pending = new Promise<boolean>((done) => {
+      resolve = done
+    })
+    const root = createRoot((dispose) => ({
+      surfaces: useSurfaceCoordinator(),
+      dispose,
+    }))
+    const beforeLeave = vi.fn(() => pending)
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave,
+    })
+    try {
+      root.surfaces.openThread("discarded")
+      root.surfaces.openNewChat({ agentId: "latest", agentName: "Latest" })
+      expect(beforeLeave).toHaveBeenCalledOnce()
+      expect(mocks.setActiveThreadId).not.toHaveBeenCalled()
+      resolve(true)
+      await pending
+      expect(mocks.setActiveThreadId).toHaveBeenCalledWith(null)
+      expect(mocks.setActiveThreadId).not.toHaveBeenCalledWith("discarded")
+      expect(pendingAgentThread()?.agentId).toBe("latest")
+    } finally {
+      unregister()
+      root.dispose()
+      clearPendingAgentThread()
+    }
   })
 })

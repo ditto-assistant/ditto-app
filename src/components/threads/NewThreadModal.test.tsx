@@ -16,6 +16,7 @@ const mockFetch = vi.fn()
 const mockToolsEnabled = vi.fn()
 let mockEditingSession: Session | null = null
 let mockKgID: string | undefined = ""
+let mockOpeningContext: "agent" | undefined
 
 vi.mock("@/lib/fetch", () => ({
   fetchWithDittoHeaders: (...args: unknown[]) => mockFetch(...args),
@@ -103,6 +104,7 @@ vi.mock("@/hooks/useModal", () => ({
   ModalId: { newThread: 1 },
   useModal: () => ({
     createCloseHandler: mockCreateCloseHandler,
+    getModalState: () => ({ openingContext: mockOpeningContext }),
   }),
 }))
 
@@ -376,6 +378,7 @@ describe("NewThreadModal", () => {
     mockFocusMainInput.mockReset()
     mockEditingSession = null
     mockKgID = ""
+    mockOpeningContext = undefined
     mockFetch.mockReset()
     mockToolsEnabled.mockReset()
     vi.mocked(toast.success).mockClear()
@@ -388,6 +391,23 @@ describe("NewThreadModal", () => {
     vi.runOnlyPendingTimers()
     vi.useRealTimers()
   })
+
+  it.each([
+    ["agent", "New agent", "Agent name", "Create agent"],
+    [undefined, "New Ditto", "Ditto name", "Create Ditto"],
+  ] as const)(
+    "keeps the %s entry point terminology throughout creation",
+    (context, heading, field, action) => {
+      mockOpeningContext = context
+      render(() => <NewThreadModal />)
+      expect(screen.getByRole("heading", { name: heading })).toBeInTheDocument()
+      expect(screen.getByRole("textbox", { name: field })).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: action })).toBeInTheDocument()
+      expect(
+        screen.queryByText(context === "agent" ? "Ditto name" : "Agent name")
+      ).not.toBeInTheDocument()
+    }
+  )
 
   it.each(["normal", "subagent", undefined] as const)(
     "renames an owned %s chat without agent configuration writes",
@@ -539,7 +559,7 @@ describe("NewThreadModal", () => {
     expect(
       screen.getByLabelText("Remove subject Economics")
     ).toBeInTheDocument()
-    fireEvent.input(screen.getByRole("textbox", { name: "Details" }), {
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
       target: { value: "Review primary sources" },
     })
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
@@ -609,7 +629,7 @@ describe("NewThreadModal", () => {
   it("does not save a stale editor into a different Space", async () => {
     mockEditingSession = editableAgent()
     render(() => <NewThreadModal />)
-    fireEvent.input(screen.getByRole("textbox", { name: "Details" }), {
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
       target: { value: "Unsaved research details" },
     })
     mockKgID = "app_other_space"
@@ -633,7 +653,7 @@ describe("NewThreadModal", () => {
     expect(
       screen.queryByPlaceholderText("Search subjects or memories...")
     ).not.toBeInTheDocument()
-    fireEvent.input(screen.getByRole("textbox", { name: "Details" }), {
+    fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
       target: { value: "Shared research" },
     })
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
@@ -666,14 +686,14 @@ describe("NewThreadModal", () => {
     render(() => <NewThreadModal />)
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
     expect(screen.getByRole("textbox", { name: "Ditto name" })).toBeDisabled()
-    expect(screen.getByRole("textbox", { name: "Details" })).toBeDisabled()
+    expect(screen.getByRole("textbox", { name: "Description" })).toBeDisabled()
     expect(
       screen.getByPlaceholderText("Search subjects or memories...")
     ).toBeDisabled()
     expect(
       screen.getByPlaceholderText("e.g. Focus on my work experience in SF...")
     ).toBeDisabled()
-    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Add note" })).toBeDisabled()
     finishSave()
     await vi.waitFor(() => expect(mockCreateCloseHandler).toHaveBeenCalled())
   })
@@ -694,7 +714,7 @@ describe("NewThreadModal", () => {
       screen.getByPlaceholderText("e.g. Focus on my work experience in SF..."),
       { target: { value: "Use primary sources" } }
     )
-    fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }))
     fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalled())
     expect(mockUpdateThread).not.toHaveBeenCalled()
@@ -754,15 +774,86 @@ describe("NewThreadModal", () => {
     expect(mockFocusMainInput).toHaveBeenCalledOnce()
   })
 
-  it("saves a fixed allowlist when tools are customized", async () => {
+  it("keeps default permissions summarized until the user opens them", () => {
+    mockOpeningContext = "agent"
+    render(() => <NewThreadModal />)
+
+    expect(screen.getByText("All current and future connections")).toBeVisible()
+    expect(
+      screen.getByRole("radiogroup", { name: "Tool access" })
+    ).not.toBeVisible()
+
+    fireEvent.click(screen.getByText("Tool permissions"))
+
+    expect(screen.getByRole("radio", { name: /All tools/i })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+  })
+
+  it("adds multiline instructions without treating a normal Enter as submission", async () => {
+    mockOpeningContext = "agent"
+    mockCreateThread.mockResolvedValue({ id: "research-agent" })
+    render(() => <NewThreadModal />)
+    const input = screen.getByRole("textbox", {
+      name: "Add a note or instruction",
+    })
+    const instructions =
+      "Cite original sources.\nSeparate facts from assumptions."
+
+    fireEvent.input(input, { target: { value: instructions } })
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(input).toHaveValue(instructions)
+    expect(
+      screen.queryByRole("button", { name: /Remove note/i })
+    ).not.toBeInTheDocument()
+    expect(mockCreateThread).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(input, { key: "Enter", ctrlKey: true })
+    expect(input).toHaveValue("")
+    expect(screen.getByRole("button", { name: "Add note" })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    await vi.waitFor(() =>
+      expect(mockCreateThread).toHaveBeenCalledExactlyOnceWith({
+        title: undefined,
+        thoughtTrainItems: [
+          {
+            type: "note",
+            referenceId: expect.any(String),
+            label: instructions.slice(0, 50),
+            content: instructions,
+          },
+        ],
+        allowedTools: [],
+      })
+    )
+  })
+
+  it("retains and saves a fixed allowlist after collapsing tool permissions", async () => {
     mockCreateThread.mockResolvedValue({ id: "thread-123" })
     render(() => <NewThreadModal />)
 
+    fireEvent.click(screen.getByText("Tool permissions"))
     fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
     fireEvent.click(screen.getByRole("button", { name: /GitHub/i }))
     fireEvent.click(
       screen.getByRole("button", { name: /Disable Get File Contents/i })
     )
+    const limitedAccess = screen.getByRole("radio", {
+      name: /Limited access/i,
+    })
+    fireEvent.click(screen.getByText("Tool permissions"))
+    expect(
+      screen.getByRole("radio", { name: /Limited access/i })
+    ).not.toBeVisible()
+    fireEvent.click(screen.getByText("Tool permissions"))
+    expect(screen.getByRole("radio", { name: /Limited access/i })).toBe(
+      limitedAccess
+    )
+    expect(
+      screen.getByRole("button", { name: /Enable Get File Contents/i })
+    ).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Create Ditto" }))
     await Promise.resolve()
 
@@ -793,6 +884,7 @@ describe("NewThreadModal", () => {
   it("keeps individual tool controls behind a source disclosure", () => {
     render(() => <NewThreadModal />)
 
+    fireEvent.click(screen.getByText("Tool permissions"))
     fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
 
     expect(
@@ -811,6 +903,7 @@ describe("NewThreadModal", () => {
   it("organizes Ditto tools into capability disclosures", () => {
     render(() => <NewThreadModal />)
 
+    fireEvent.click(screen.getByText("Tool permissions"))
     fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
     fireEvent.click(screen.getByRole("button", { name: /Ditto tools/i }))
 
@@ -868,6 +961,7 @@ describe("NewThreadModal", () => {
   it("organizes connected apps into app and action controls", () => {
     render(() => <NewThreadModal />)
 
+    fireEvent.click(screen.getByText("Tool permissions"))
     fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
     expect(
       screen.getByRole("switch", { name: "Connected apps tools" })
@@ -930,6 +1024,7 @@ describe("NewThreadModal", () => {
   it("re-enables an access level only for apps that are already on", () => {
     render(() => <NewThreadModal />)
 
+    fireEvent.click(screen.getByText("Tool permissions"))
     fireEvent.click(screen.getByRole("radio", { name: /Limited access/i }))
     fireEvent.click(screen.getByRole("button", { name: /Connected apps/i }))
 

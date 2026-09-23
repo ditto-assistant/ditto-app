@@ -389,3 +389,40 @@ describe("GraphSwitcher backdrop dismissal", () => {
     )
   })
 })
+
+it.each([false, true])(
+  "changes graph and reports success only after leaving is allowed (%s)",
+  async (allowed) => {
+    const { registerSurfaceLeaveGuard } =
+      await import("@/lib/surfaceLeaveGuard")
+    const { setActiveGraphAlias } = await import("@/hooks/activeGraphParam")
+    const { toast } = await import("sonner-solid")
+    vi.mocked(setActiveGraphAlias).mockClear()
+    vi.mocked(toast.success).mockClear()
+    render(() => <GraphSwitcher />)
+    fireEvent.click(screen.getByRole("button", { name: /Space: Main Memory/i }))
+    let resolve!: (value: boolean) => void
+    const pending = new Promise<boolean>((done) => {
+      resolve = done
+    })
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () => pending,
+    })
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "ditto" }))
+      expect(setActiveGraphAlias).not.toHaveBeenCalled()
+      expect(toast.success).not.toHaveBeenCalled()
+      expect(screen.getByRole("dialog", { name: "Switch Space" })).toBeVisible()
+      resolve(allowed)
+      await pending
+      expect(setActiveGraphAlias).toHaveBeenCalledTimes(allowed ? 1 : 0)
+      expect(toast.success).toHaveBeenCalledTimes(allowed ? 1 : 0)
+      expect(
+        screen.queryByRole("dialog", { name: "Switch Space" }) !== null
+      ).toBe(!allowed)
+    } finally {
+      unregister()
+    }
+  }
+)

@@ -11,7 +11,8 @@ import { toast } from "sonner-solid"
 import type { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Card, CardContent } from "@/components/ui/card"
-import { V2Glyph } from "@/components/v2/V2Brand"
+import { conversationModel } from "@/components/v2/conversationContextData"
+import { V2AppMark } from "@/components/v2/V2Brand"
 import V2ActivitySummary from "@/components/v2/V2ActivitySummary"
 import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 
@@ -30,10 +31,13 @@ import "./ConnectorTranscript.css"
 import {
   parseConnectorSource,
   parseTranscriptHeader,
+  type TranscriptMessage,
 } from "@/lib/connectorTranscript"
 import MessageActions from "./MessageActions"
 import InferenceTurnHeader from "./InferenceTurnHeader"
-import MessagePartsRenderer from "./MessagePartsRenderer"
+import MessagePartsRenderer, { isGenUIPart } from "./MessagePartsRenderer"
+import { assistantResponsePresentation } from "@/lib/assistantResponsePresentation"
+import "./ChatResponsePresentation.css"
 import { type GenUIProvenance, genUIProvenanceFor } from "@/lib/genUIProvenance"
 import {
   genUICardTitleForUI,
@@ -63,6 +67,9 @@ interface ChatMessageProps {
   // Reading user's display name, used to right-align their own messages in an
   // ingested transcript. Optional — absent just means every bubble is incoming.
   ownerName?: string
+  /** Decoded memory imports retain their sender/body boundaries and raw parts. */
+  connectorMessages?: readonly TranscriptMessage[]
+  connectorAttachments?: ContentV2[]
   // Action visibility control
   hideActions?: {
     delete?: boolean
@@ -135,6 +142,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   )
 
   // Memoize the user avatar so streamed assistant tokens do not force image work.
+  const responseModel = createMemo(() => conversationModel(props.outputParts))
   const avatar = createMemo(() => props.userAvatarSrc ?? DEFAULT_USER_AVATAR)
   // Another member's user row in a shared-graph group chat (never self/Ditto —
   // the feed only sets senderTag for those rows, and we re-gate on isUser here).
@@ -156,13 +164,13 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   // message from whichever representation is populated (v2 parts preferred,
   // legacy content as a fallback).
   const getMessageText = (): string => {
-    if (props.inputParts) {
+    if (props.inputParts && props.inputParts.length > 0) {
       return props.inputParts
         .filter((part) => part.type === "text")
         .map((part) => part.content)
         .join("")
     }
-    if (props.outputParts) {
+    if (props.outputParts && props.outputParts.length > 0) {
       return props.outputParts
         .filter((part) => part.type === "text")
         .map((part) => part.content)
@@ -251,6 +259,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const connectorTranscript = createMemo(() => {
     const connector = connectorSource()
     if (!connector) return null
+    if (props.connectorMessages) return connector
     const parts = props.outputParts
     if (parts && !parts.every((part) => part.type === "text")) return null
     return connector
@@ -310,6 +319,23 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     isNativePlatform() &&
     getPlatformInfo().isAndroid &&
     (props.pendingModerationText?.length ?? 0) > 0
+  const responsePresentation = createMemo(() =>
+    assistantResponsePresentation({
+      parts: props.outputParts,
+      legacyText: props.content,
+      isStreaming: props.isOptimistic,
+      isHiddenPart: (part) => !props.genUIEnabled && isGenUIPart(part),
+    })
+  )
+  const showUnknownResponse = () =>
+    !props.isUser &&
+    !connectorSource() &&
+    !isOnboardingMessage() &&
+    !isArtifactEdit() &&
+    !isAndroidExplicitContentHidden() &&
+    !shouldShowPendingModerationSmoke() &&
+    responsePresentation().kind === "unknown" &&
+    (props.outputParts?.length ?? 0) > 0
   const [summaryOpen, setSummaryOpen] = createSignal(false)
   const pendingModerationLines = createMemo(() => {
     const runeCount = Array.from(props.pendingModerationText ?? "").length
@@ -343,6 +369,176 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     }
   }
 
+  const usesCompactMessageMeta = () =>
+    !parseConnectorSource(props.source) &&
+    !senderIdentity() &&
+    !props.isAgentSaved &&
+    !props.inference &&
+    !["realtime", "artifact_edit", "onboarding"].includes(props.source ?? "")
+
+  const usesRendererFooter = () =>
+    !props.isUser &&
+    (props.outputParts?.length ?? 0) > 0 &&
+    !connectorTranscript() &&
+    !structuredOutput() &&
+    !isRealtimeSummary() &&
+    !isArtifactEdit() &&
+    (hasContent() || props.isOptimistic || showUnknownResponse())
+  const MessageUtility = () => (
+    <div
+      class={cn(
+        "chat-message-meta mt-1.5 mb-1.5 flex items-center gap-2 w-full",
+        props.isUser ? "flex-row-reverse" : "flex-row",
+        usesCompactMessageMeta() && "is-compact-message-meta"
+      )}
+    >
+      {/* Avatar. Other-author rows (shared-graph group chat) get colored
+            initials — we don't have the author's photo, and showing the
+            VIEWER's avatar on someone else's message would be wrong. */}
+      <Show when={!connectorSource()}>
+        <div
+          class="shrink-0"
+          role="img"
+          aria-label={
+            !props.isUser
+              ? t(msg("Ditto assistant message"))
+              : senderIdentity()?.resolved
+                ? t(msg("Message from {{name}}"), {
+                    name: senderIdentity()!.label,
+                  })
+                : t(msg("User message"))
+          }
+        >
+          <Show
+            when={!props.isUser}
+            fallback={
+              <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-surface">
+                <Show when={!senderIdentity()}>
+                  <Show when={!!props.userAvatarSrc}>
+                    <AvatarImage
+                      src={props.isUser ? avatar() : DITTO_AVATAR}
+                      alt={
+                        props.isUser
+                          ? t(msg("User Avatar"))
+                          : t(msg("Ditto Avatar"))
+                      }
+                      class="object-cover"
+                      draggable={false}
+                    />
+                  </Show>
+                </Show>
+                <AvatarFallback
+                  aria-hidden="true"
+                  class={
+                    senderIdentity() ? "sender-avatar-fallback" : undefined
+                  }
+                  style={
+                    senderIdentity()
+                      ? { "--sender-hue": senderHue(senderIdentity()!.uid) }
+                      : undefined
+                  }
+                >
+                  {senderIdentity()
+                    ? senderInitials(senderIdentity()!)
+                    : props.isUser
+                      ? "U"
+                      : "AI"}
+                </AvatarFallback>
+              </Avatar>
+            }
+          >
+            <span class="v2-message-glyph-avatar" aria-hidden="true">
+              <V2AppMark size={20} />
+            </span>
+          </Show>
+        </div>
+      </Show>
+
+      {/* Unified flex container for both optimistic and non-optimistic states */}
+      <div
+        class={cn(
+          // min-w-0 so this wrapper can shrink below its content width on a
+          // narrow phone. Without it the automatic minimum size keeps the row
+          // at full content width and the action rail overhangs the viewport.
+          "chat-message-utility-content flex items-center gap-1.5 flex-1 min-w-0",
+          props.isUser ? "flex-row-reverse" : "flex-row"
+        )}
+      >
+        {/* Group-chat sender chip — shared-graph rows from OTHER members only */}
+        <Show when={senderIdentity()}>
+          {(identity) => <SenderTag identity={identity()} />}
+        </Show>
+        {/* No `opacity-70` here. The row already renders in muted foreground;
+              dimming muted text a second time took the timestamp to 3.9:1,
+              under the 4.5:1 floor. Muted alone is the intended weight. */}
+        <Show when={!usesCompactMessageMeta()}>
+          <div class="chat-message-timestamp text-xs min-w-0 truncate">
+            {formatChatTimestamp(props.timestamp)}
+          </div>
+        </Show>
+
+        {/* A pending assistant reply renders no placeholder at all; the row
+              stays empty until the first token arrives. */}
+        <Show when={!(props.isOptimistic && !props.isUser)}>
+          <Show when={!isOnboardingMessage()}>
+            <MessageActions
+              isUser={props.isUser}
+              timestampLabel={formatChatTimestamp(props.timestamp)}
+              canCopy={
+                !isAndroidExplicitContentHidden() &&
+                getMessageText().trim().length > 0
+              }
+              canEvaluate={responsePresentation().hasVisibleOutput}
+              compact={!props.isUser}
+              compactUser={props.isUser && usesCompactMessageMeta()}
+              menuOnlyDocumentAction={usesCompactMessageMeta()}
+              modelLabel={
+                !props.isUser && usesCompactMessageMeta()
+                  ? (responseModel() ?? undefined)
+                  : undefined
+              }
+              canCopyUnformatted={hasCopyableRenderedMarkdown()}
+              copyUnformattedSource={getMessageText()}
+              saveResponseSource={
+                !connectorSource() && hasCopyableRenderedMarkdown()
+                  ? getMessageText()
+                  : undefined
+              }
+              pairID={props.menuProps.id}
+              kgID={props.kgID}
+              hideActions={props.hideActions}
+              isOptimistic={props.isOptimistic}
+              initialFeedbackType={props.feedbackType}
+              initialFeedbackComment={props.feedbackComment}
+              onCopy={async () => {
+                triggerHaptic(HapticPattern.Light)
+                if (isAndroidExplicitContentHidden()) return false
+
+                const textToCopy = getMessageText()
+
+                // Copy to clipboard - inline feedback handled by MessageActions.
+                // copyTextToClipboard falls back to execCommand on mobile
+                // WebViews where navigator.clipboard is unavailable (#1552).
+                if (textToCopy) {
+                  const success = await copyTextToClipboard(textToCopy)
+                  if (!success) {
+                    toast.error(t(msg("Failed to copy to clipboard")))
+                  }
+                  return success
+                }
+                return false
+              }}
+              onDelete={onDelete}
+              canDelete={canDelete()}
+              canEdit={canEdit()}
+              onEdit={onEdit}
+            />
+          </Show>
+        </Show>
+      </div>
+    </div>
+  )
+
   return (
     // Outer wrapper: stack messages vertically, align left/right
     <div
@@ -352,14 +548,17 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       )}
       classList={{
         "is-user": props.isUser,
+        "has-other-author": !!senderIdentity(),
+        "has-compact-message-meta": usesCompactMessageMeta(),
         "is-assistant": !props.isUser,
         "is-agent-memory": isAgentMemory(),
         "is-onboarding-message": isOnboardingMessage(),
         "is-onboarding-card": isOnboardingCard(),
+        "has-response-layout": !props.isUser && !connectorSource(),
       }}
     >
       {/* Chat bubble - render for content OR optimistic messages without content */}
-      <Show when={hasContent() || props.isOptimistic}>
+      <Show when={hasContent() || props.isOptimistic || showUnknownResponse()}>
         <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
           <Show
             when={isRealtimeSummary()}
@@ -417,6 +616,14 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                           props.isUser ? "chat-text-user" : "chat-text-agent"
                         )}
                       >
+                        <Show when={showUnknownResponse()}>
+                          <p
+                            class="chat-response-unavailable"
+                            data-testid="response-outcome-unknown"
+                          >
+                            <T>No reply was saved.</T>
+                          </p>
+                        </Show>
                         {/* Show skeleton placeholder for optimistic messages without content */}
                         <Show when={props.isOptimistic && !hasContent()}>
                           <div class="flex flex-col gap-2 animate-pulse min-w-[120px]">
@@ -497,6 +704,12 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     streamingArgs={props.streamingArgs}
                                     genUIEnabled={props.genUIEnabled}
                                     isMessageStreaming={props.isOptimistic}
+                                    compactAssistant
+                                    footer={
+                                      usesRendererFooter() ? (
+                                        <MessageUtility />
+                                      ) : undefined
+                                    }
                                   />
                                 }
                               >
@@ -512,12 +725,21 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             }
                           >
                             {(connector) => (
-                              <ConnectorTranscript
-                                content={getMessageText()}
-                                platform={connector().platform}
-                                channel={props.sourceContext}
-                                ownerName={props.ownerName}
-                              />
+                              <>
+                                <ConnectorTranscript
+                                  content={getMessageText()}
+                                  messages={props.connectorMessages}
+                                  platform={connector().platform}
+                                  channel={props.sourceContext}
+                                  ownerName={props.ownerName}
+                                />
+                                <Show when={props.connectorAttachments?.length}>
+                                  <MessagePartsRenderer
+                                    parts={props.connectorAttachments!}
+                                    keyPrefix="connector-attachments"
+                                  />
+                                </Show>
+                              </>
                             )}
                           </Show>
                         </Show>
@@ -565,6 +787,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             {(connector) => (
                               <ConnectorTranscript
                                 content={getMessageText()}
+                                messages={props.connectorMessages}
                                 platform={connector().platform}
                                 channel={props.sourceContext}
                                 ownerName={props.ownerName}
@@ -666,6 +889,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     keyPrefix="out"
                     genUIEnabled={props.genUIEnabled}
                     isMessageStreaming={props.isOptimistic}
+                    compactAssistant
                   />
                 </Show>
                 <Show
@@ -679,135 +903,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         </div>
       </Show>
 
-      {/* Gutter area with Avatar, Action Buttons, and Timestamp */}
-      <div
-        class={cn(
-          "chat-message-meta mt-1.5 mb-1.5 flex items-center gap-2 w-full",
-          props.isUser ? "flex-row-reverse" : "flex-row"
-        )}
-      >
-        {/* Avatar. Other-author rows (shared-graph group chat) get colored
-            initials — we don't have the author's photo, and showing the
-            VIEWER's avatar on someone else's message would be wrong. */}
-        <div
-          class="shrink-0"
-          role="img"
-          aria-label={
-            !props.isUser
-              ? t(msg("Ditto assistant message"))
-              : senderIdentity()?.resolved
-                ? t(msg("Message from {{name}}"), {
-                    name: senderIdentity()!.label,
-                  })
-                : t(msg("User message"))
-          }
-        >
-          <Show
-            when={!props.isUser}
-            fallback={
-              <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-surface">
-                <Show when={!senderIdentity()}>
-                  <Show when={!!props.userAvatarSrc}>
-                    <AvatarImage
-                      src={props.isUser ? avatar() : DITTO_AVATAR}
-                      alt={
-                        props.isUser
-                          ? t(msg("User Avatar"))
-                          : t(msg("Ditto Avatar"))
-                      }
-                      class="object-cover"
-                      draggable={false}
-                    />
-                  </Show>
-                </Show>
-                <AvatarFallback
-                  aria-hidden="true"
-                  class={
-                    senderIdentity() ? "sender-avatar-fallback" : undefined
-                  }
-                  style={
-                    senderIdentity()
-                      ? { "--sender-hue": senderHue(senderIdentity()!.uid) }
-                      : undefined
-                  }
-                >
-                  {senderIdentity()
-                    ? senderInitials(senderIdentity()!)
-                    : props.isUser
-                      ? "U"
-                      : "AI"}
-                </AvatarFallback>
-              </Avatar>
-            }
-          >
-            <span class="v2-message-glyph-avatar" aria-hidden="true">
-              <V2Glyph />
-            </span>
-          </Show>
-        </div>
-
-        {/* Unified flex container for both optimistic and non-optimistic states */}
-        <div
-          class={cn(
-            // min-w-0 so this wrapper can shrink below its content width on a
-            // narrow phone. Without it the automatic minimum size keeps the row
-            // at full content width and the action rail overhangs the viewport.
-            "flex items-center gap-1.5 flex-1 min-w-0",
-            props.isUser ? "flex-row-reverse" : "flex-row"
-          )}
-        >
-          {/* Group-chat sender chip — shared-graph rows from OTHER members only */}
-          <Show when={senderIdentity()}>
-            {(identity) => <SenderTag identity={identity()} />}
-          </Show>
-          {/* No `opacity-70` here. The row already renders in muted foreground;
-              dimming muted text a second time took the timestamp to 3.9:1,
-              under the 4.5:1 floor. Muted alone is the intended weight. */}
-          <div class="text-xs min-w-0 truncate">
-            {formatChatTimestamp(props.timestamp)}
-          </div>
-
-          {/* A pending assistant reply renders no placeholder at all; the row
-              stays empty until the first token arrives. */}
-          <Show when={!(props.isOptimistic && !props.isUser)}>
-            <Show when={!isOnboardingMessage()}>
-              <MessageActions
-                isUser={props.isUser}
-                canCopyUnformatted={hasCopyableRenderedMarkdown()}
-                copyUnformattedSource={getMessageText()}
-                pairID={props.menuProps.id}
-                kgID={props.kgID}
-                hideActions={props.hideActions}
-                isOptimistic={props.isOptimistic}
-                initialFeedbackType={props.feedbackType}
-                initialFeedbackComment={props.feedbackComment}
-                onCopy={async () => {
-                  triggerHaptic(HapticPattern.Light)
-                  if (isAndroidExplicitContentHidden()) return false
-
-                  const textToCopy = getMessageText()
-
-                  // Copy to clipboard - inline feedback handled by MessageActions.
-                  // copyTextToClipboard falls back to execCommand on mobile
-                  // WebViews where navigator.clipboard is unavailable (#1552).
-                  if (textToCopy) {
-                    const success = await copyTextToClipboard(textToCopy)
-                    if (!success) {
-                      toast.error(t(msg("Failed to copy to clipboard")))
-                    }
-                    return success
-                  }
-                  return false
-                }}
-                onDelete={onDelete}
-                canDelete={canDelete()}
-                canEdit={canEdit()}
-                onEdit={onEdit}
-              />
-            </Show>
-          </Show>
-        </div>
-      </div>
+      <Show when={!usesRendererFooter()}>
+        <MessageUtility />
+      </Show>
     </div>
   )
 }

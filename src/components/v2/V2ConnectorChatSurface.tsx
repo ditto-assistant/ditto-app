@@ -59,6 +59,8 @@ import {
   X,
 } from "@/components/v2/V2AppIcons"
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
+import ConnectorRecoveryDialog from "./ConnectorRecoveryDialog"
+import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { useComposerCamera } from "@/components/composer/useComposerCamera"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
@@ -82,6 +84,10 @@ import { useFeature } from "@/hooks/useFeatures"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useConnectorDittoChat } from "@/hooks/useConnectorDittoChat"
+import {
+  connectorPrivateOutcome,
+  type ConnectorPrivateResult,
+} from "@/lib/connectorPrivateOutcome"
 import {
   useConnectorAutoSync,
   useConnectorConnections,
@@ -1919,15 +1925,20 @@ const PlatformMessageRow: Component<{
  * Ditto response carries the glyph avatar. While `pending` and the response is
  * still empty, an animated "Ditto is thinking…" placeholder holds the spot.
  */
-const PrivateExchangeCard: Component<{ item: ConnectorPrivateItem }> = (
-  props
-) => {
+const PrivateExchangeCard: Component<{
+  item: ConnectorPrivateItem
+  onRestorePrompt: (exchange: ConnectorPrivateResult) => void
+}> = (props) => {
   const t = useT()
-  const exchange = () => props.item.exchange
+  const exchange = () => props.item.exchange as ConnectorPrivateResult
+  const outcome = () => connectorPrivateOutcome(exchange())
+  const needsRecovery = () =>
+    ["empty", "failed", "unavailable"].includes(outcome())
   return (
     <article
       class="v2-connector-private"
       data-testid="private-exchange"
+      data-outcome={outcome()}
       aria-label={t(msg("Private exchange with Ditto"))}
     >
       <div class="v2-connector-private-chip">
@@ -1949,25 +1960,60 @@ const PrivateExchangeCard: Component<{ item: ConnectorPrivateItem }> = (
           />
         </span>
         <div class="v2-connector-private-answer">
-          <Show
-            when={exchange().response}
-            fallback={
-              <p class="v2-connector-private-thinking" role="status">
-                {t(msg("Ditto is thinking…"))}
-              </p>
-            }
-          >
+          <Show when={exchange().response.trim()}>
             <span class="sr-only">
               {t(msg("Ditto"))}
               {": "}
             </span>
             <MarkdownRenderer>{exchange().response}</MarkdownRenderer>
           </Show>
+          <Show when={outcome() === "streaming" && !exchange().response.trim()}>
+            <p class="v2-connector-private-thinking" role="status">
+              {t(msg("Ditto is thinking…"))}
+            </p>
+          </Show>
+          <Show when={needsRecovery()}>
+            <div class="v2-connector-private-outcome" role="status">
+              <p>
+                <Switch>
+                  <Match when={outcome() === "failed"}>
+                    {t(msg("This reply did not finish."))}
+                  </Match>
+                  <Match when={outcome() === "empty"}>
+                    {t(msg("Ditto finished without a readable answer."))}
+                  </Match>
+                  <Match when={outcome() === "unavailable"}>
+                    {t(msg("No saved answer is available for this exchange."))}
+                  </Match>
+                </Switch>
+              </p>
+              <Show when={exchange().errorMessage}>
+                {(message) => (
+                  <details class="v2-connector-private-error-details">
+                    <summary>{t(msg("Error details"))}</summary>
+                    <p>{message()}</p>
+                  </details>
+                )}
+              </Show>
+              <button
+                type="button"
+                class="v2-connector-private-recover"
+                onClick={() => props.onRestorePrompt(exchange())}
+              >
+                {t(msg("Use prompt"))}
+              </button>
+            </div>
+          </Show>
         </div>
       </div>
       <div class="v2-connector-private-meta">
         <Show when={exchange().tokenUsage}>
-          {(usage) => <TokenUsageDisplay usage={usage()} />}
+          {(usage) => (
+            <details class="v2-connector-private-details">
+              <summary>{t(msg("Details"))}</summary>
+              <TokenUsageDisplay usage={usage()} />
+            </details>
+          )}
         </Show>
         <time
           class="v2-connector-time v2-connector-private-time"
@@ -2003,6 +2049,12 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     )
   const providerLabel = () =>
     props.session.metadata?.connector || PLATFORM_LABEL[platform()]
+  const [recoveryOpen, setRecoveryOpen] = createSignal(false)
+  let recoveryTrigger: HTMLButtonElement | undefined
+  const closeRecovery = () => {
+    setRecoveryOpen(false)
+    restoreFocusAfterModalClose(recoveryTrigger)
+  }
 
   const { hasAudioInput } = useAudioInputAvailability()
   // "Camera" must open a camera on a laptop too, not a file dialog.
@@ -2142,6 +2194,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
    * nothing to key a map by from here.
    */
   let revisionAtLastSend: number | null = null
+  let privateDraftAtSend: {
+    sessionID: string
+    scopeKey: string
+    revision: number
+  } | null = null
   /** A restored reply target whose message has not been fetched yet. */
   let pendingReplyToMessageId = ""
 
@@ -2252,6 +2309,7 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
     setThreadRetry(null)
     setDiscordPermissionError(false)
     setRestoredAttachments([])
+    privateDraftAtSend = null
     if (fieldRef) fieldRef.style.height = ""
   }
 
@@ -2301,11 +2359,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       // where the tray is empty and every ref is genuinely gone.
       setRestoredAttachments((current) => {
         const known = new Set(
-          current.map((ref) => `${ref.name} ${ref.size} ${ref.type}`)
+          current.map((ref) => `${ref.name}\u0000${ref.size}\u0000${ref.type}`)
         )
         const arriving = meta?.attachments ?? []
         const fresh = arriving.filter((ref) => {
-          const key = `${ref.name} ${ref.size} ${ref.type}`
+          const key = `${ref.name}\u0000${ref.size}\u0000${ref.type}`
           if (known.has(key)) return false
           known.add(key)
           return true
@@ -2338,10 +2396,23 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   // the thread it targeted, and never over text the user has typed since.
   const restoreDraftAfterSendError = (
     text: string,
-    forSessionID: string
+    forSessionID: string,
+    failedFiles: readonly File[]
   ): boolean => {
-    if (forSessionID !== props.session.id) return false
-    if (draft().trim().length > 0) return false
+    const owner = privateDraftAtSend
+    if (
+      !owner ||
+      forSessionID !== props.session.id ||
+      owner.sessionID !== forSessionID ||
+      owner.scopeKey !== composerDraft.scopeKey() ||
+      owner.revision !== composerRevision() ||
+      mode() !== "ditto" ||
+      draft().length > 0 ||
+      files().length > 0
+    )
+      return false
+    privateDraftAtSend = null
+    setFiles([...failedFiles])
     setDraft(text)
     return true
   }
@@ -2485,6 +2556,24 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
   const dittoChat = useConnectorDittoChat(() => props.session.id, {
     onSendError: restoreDraftAfterSendError,
   })
+
+  const restorePrivatePrompt = (exchange: ConnectorPrivateResult): void => {
+    // Restoring is editing, never a retry/send. In particular, do not put an
+    // old private prompt into Thread mode or overwrite a newer follow-up.
+    if (draft().length > 0 || files().length > 0 || editing() || replyTo()) {
+      toast.info(
+        t(msg("Keep or clear your current draft before using this prompt."))
+      )
+      return
+    }
+    const recovery = dittoChat.recoveryDraft(exchange.id)
+    bumpComposerRevision()
+    chooseMode("ditto", false)
+    setFiles([...(recovery?.files ?? [])])
+    setDraft(recovery?.text ?? exchange.prompt)
+    fieldRef?.focus()
+    if (fieldRef) autoGrow(fieldRef)
+  }
 
   // <For> uses object identity. Polling rebuilds the decorated wrappers, so
   // reconcile them by durable identity to preserve focus and open menus while
@@ -3144,9 +3233,17 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
       const text = draftHasDittoPrefix(raw) ? stripDittoPrefix(raw) : raw.trim()
       const attached = files()
       if (!text && attached.length === 0) return
+      privateDraftAtSend = {
+        sessionID: props.session.id,
+        scopeKey: composerDraft.scopeKey(),
+        revision: composerRevision(),
+      }
+      if (dittoChat.send(text, attached) === false) {
+        privateDraftAtSend = null
+        return
+      }
       setThreadRetry(null)
       setFiles([])
-      dittoChat.send(text, attached)
     } else {
       if (!composer().enabled || thread.isSending()) return
       const text = raw.trim()
@@ -3318,6 +3415,20 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           </div>
         </Show>
 
+        <Show when={dittoChat.historyError()}>
+          <div class="v2-connector-private-history-error" role="status">
+            <span>
+              {t(msg("Private chat history could not be refreshed."))}
+            </span>
+            <button
+              type="button"
+              class="v2-connector-private-recover"
+              onClick={() => void dittoChat.refreshHistory()}
+            >
+              {t(msg("Retry"))}
+            </button>
+          </div>
+        </Show>
         <ol
           class="connector-transcript v2-connector-chat-stream"
           data-platform={platform()}
@@ -3333,7 +3444,10 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                   </div>
                 </Show>
                 {item.kind === "private" ? (
-                  <PrivateExchangeCard item={item} />
+                  <PrivateExchangeCard
+                    item={item}
+                    onRestorePrompt={restorePrivatePrompt}
+                  />
                 ) : (
                   <PlatformMessageRow
                     item={item}
@@ -3461,13 +3575,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
               class="v2-connector-private-note"
               role="status"
               data-testid="private-mode-note"
+              id="connector-private-recipient-note"
             >
-              {t(
-                msg(
-                  "Private — only you can see this. Nothing is sent to {{target}}."
-                ),
-                { target: chatLabel() || providerLabel() }
-              )}
+              {t(msg("Private to you. Not sent to {{target}}."), {
+                target: chatLabel() || providerLabel(),
+              })}
             </p>
             {/* When Ditto mode is the FALLBACK (platform send unavailable, not
                 a user choice), also say why — otherwise the composer silently
@@ -3480,6 +3592,19 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                 data-testid="thread-send-unavailable-hint"
               >
                 {composer().hint}
+                <Show when={props.session.metadata?.provider}>
+                  {" "}
+                  <button
+                    ref={(element) => {
+                      recoveryTrigger = element
+                    }}
+                    type="button"
+                    class="inline-flex min-h-11 items-center rounded-full px-3 font-medium underline underline-offset-4 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    onClick={() => setRecoveryOpen(true)}
+                  >
+                    {t(msg("Manage connection"))}
+                  </button>
+                </Show>
               </p>
             </Show>
           </Show>
@@ -3708,6 +3833,11 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
                     ? t(msg("Ask Ditto privately about this chat…"))
                     : connectorComposerPlaceholder(chatLabel())
                 }
+                aria-describedby={
+                  mode() === "ditto"
+                    ? "connector-private-recipient-note"
+                    : undefined
+                }
                 value={draft()}
                 onInput={(event) => {
                   // The ONLY signal of user intent for the text. Bumped here
@@ -3811,6 +3941,13 @@ const V2ConnectorChatSurface: Component<V2ConnectorChatSurfaceProps> = (
           </div>
         </Show>
       </div>
+      <Show when={recoveryOpen()}>
+        <ConnectorRecoveryDialog
+          provider={props.session.metadata?.provider ?? ""}
+          providerLabel={providerLabel()}
+          onClose={closeRecovery}
+        />
+      </Show>
     </section>
   )
 }

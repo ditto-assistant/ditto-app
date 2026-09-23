@@ -1277,3 +1277,92 @@ describe("first-send optimistic visibility (integration)", () => {
     expect(sent?.input).toEqual([{ type: "text", content: "hello" }])
   })
 })
+
+describe("scoped optimistic rollback", () => {
+  it("removes only the captured thread while another thread owns the active stream", () => {
+    const get = renderProvider()
+    const original = get().addOptimisticMessage(
+      [{ type: "text", content: "Old prompt" }],
+      "thread-a"
+    )
+    get().addOptimisticMessage(
+      [{ type: "text", content: "New prompt" }],
+      "thread-b"
+    )
+    const newerDraft = {
+      messageText: "New rollback",
+      images: [],
+      documents: [],
+      audios: [],
+    }
+    get().setRollbackData(newerDraft)
+    get().rollbackOptimisticMessage({
+      uid: "user-1",
+      accountVersion: 0,
+      sessionId: "thread-a",
+      graphID: "",
+      pendingMessageID: original,
+    })
+    expect(get().isSessionStreaming("thread-a")).toBe(false)
+    expect(get().isSessionStreaming("thread-b")).toBe(true)
+    expect(get().rollbackOptimisticMessage()).toEqual(newerDraft)
+  })
+
+  it("ignores a prior pair when a newer pair now owns the same thread", () => {
+    const get = renderProvider()
+    const clock = vi.spyOn(Date, "now")
+    clock.mockReturnValueOnce(1000)
+    const oldID = get().addOptimisticMessage(
+      [{ type: "text", content: "Old" }],
+      "main"
+    )
+    clock.mockReturnValueOnce(2000)
+    const currentID = get().addOptimisticMessage(
+      [{ type: "text", content: "Current" }],
+      "main"
+    )
+    clock.mockRestore()
+    get().rollbackOptimisticMessage({
+      uid: "user-1",
+      accountVersion: 0,
+      sessionId: "main",
+      graphID: "",
+      pendingMessageID: oldID,
+    })
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(currentID)
+  })
+
+  it.each([
+    { uid: "previous-account", accountVersion: 0, graphID: "" },
+    { uid: "user-1", accountVersion: -1, graphID: "" },
+    { uid: "user-1", accountVersion: 0, graphID: "other-graph" },
+  ])("rejects mismatched principal or graph %j", (owner) => {
+    const get = renderProvider()
+    const pendingMessageID = get().addOptimisticMessage(
+      [{ type: "text", content: "Current" }],
+      "main"
+    )
+    get().rollbackOptimisticMessage({
+      ...owner,
+      sessionId: "main",
+      pendingMessageID,
+    })
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(pendingMessageID)
+  })
+
+  it("does not clear an unrelated stream when the failing send never created a pair", () => {
+    const get = renderProvider()
+    const pendingMessageID = get().addOptimisticMessage(
+      [{ type: "text", content: "Current" }],
+      "main"
+    )
+    get().rollbackOptimisticMessage({
+      uid: "user-1",
+      accountVersion: 0,
+      sessionId: "main",
+      graphID: "",
+      pendingMessageID: "",
+    })
+    expect(get().streamingAssistant()?.pendingMessageId).toBe(pendingMessageID)
+  })
+})

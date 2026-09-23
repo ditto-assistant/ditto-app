@@ -1,5 +1,6 @@
 import {
   type Accessor,
+  batch,
   createContext,
   createEffect,
   createMemo,
@@ -9,6 +10,14 @@ import {
   onCleanup,
   useContext,
 } from "solid-js"
+import { toast } from "sonner-solid"
+import {
+  readV2FilePreferences,
+  v2FileFolder,
+  v2FileIdentity,
+  type V2FileLayout,
+  writeV2FilePreferences,
+} from "@/lib/v2FilePreferences"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
   loadV2ProjectEntrypoint,
@@ -44,8 +53,10 @@ import {
 } from "@/hooks/useArtifactViewer"
 import {
   clearRequestedFilesNavigation,
+  filesRouteState,
   mainSurface,
   requestedFilesNavigation,
+  setFilesRouteState,
 } from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
 import { useArtifactOwnerAgents, useChatAgents } from "@/hooks/useChatAgents"
@@ -53,9 +64,11 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import {
   clearV2FilePreviewRequest,
+  persistV2FileSelection,
   v2FilePreviewRequest,
 } from "@/lib/v2FilePreview"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
+import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import {
   readV2RecentFiles,
   recordV2RecentFile,
@@ -75,6 +88,17 @@ interface V2FilesDirectory {
   sourceFilter: Accessor<V2FileSourceFilter>
   sourceFilterLabel: Accessor<string>
   sort: Accessor<V2FileSort>
+  layout: Accessor<V2FileLayout>
+  selectLayout: (layout: V2FileLayout) => void
+  starredOnly: Accessor<boolean>
+  setStarredOnly: (value: boolean) => void
+  isStarred: (artifact: AgentArtifact) => boolean
+  toggleStarred: (artifact: AgentArtifact) => void
+  folderFilter: Accessor<string | null>
+  folderOptions: Accessor<string[]>
+  selectFolderFilter: (folder: string | null) => void
+  filtersActive: Accessor<boolean>
+  clearFilters: () => void
   selectedArtifact: Accessor<AgentArtifact | null>
   query: Accessor<string>
   setQuery: (value: string) => void
@@ -174,7 +198,79 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
   const surfaces = useSurfaceCoordinator()
   const activeGraphKgID = useActiveGraphKgID()
+  const [preferences, setPreferences] = createSignal(
+    readV2FilePreferences("", "")
+  )
+  const [starredOnly, setStarredOnly] = createSignal(false)
+  const [folderFilter, setFolderFilter] = createSignal<string | null>(null)
+  createEffect(
+    on([() => user()?.uid, activeGraphKgID], ([uid, kgID]) => {
+      setPreferences(
+        uid && kgID !== undefined
+          ? readV2FilePreferences(uid, kgID)
+          : { layout: "list", starred: [] }
+      )
+      setStarredOnly(false)
+      setFolderFilter(null)
+    })
+  )
+  const savePreferences = (next: ReturnType<typeof preferences>): void => {
+    const uid = user()?.uid
+    const kgID = activeGraphKgID()
+    if (!uid || kgID === undefined) return
+    if (!writeV2FilePreferences(uid, kgID, next)) {
+      toast.error("Could not save your Files preferences on this device.")
+      return
+    }
+    setPreferences(next)
+  }
+  const isStarred = (artifact: AgentArtifact): boolean =>
+    preferences().starred.includes(v2FileIdentity(artifact))
+  const toggleStarred = (artifact: AgentArtifact): void => {
+    const key = v2FileIdentity(artifact)
+    savePreferences({
+      ...preferences(),
+      starred: isStarred(artifact)
+        ? preferences().starred.filter((value) => value !== key)
+        : [...preferences().starred, key],
+    })
+  }
+  const filtersActive = (): boolean =>
+    !!query().trim() ||
+    agentFilter() !== null ||
+    sourceFilter() !== "all" ||
+    starredOnly() ||
+    folderFilter() !== null
+  const clearFilters = (): void =>
+    batch(() => {
+      setQuery("")
+      setAgentFilter(null)
+      setSourceFilter("all")
+      setStarredOnly(false)
+      setFolderFilter(null)
+    })
   const directoryActive = () => mainSurface() === "files"
+  // URL state is authoritative: a copied folder link must never open a remembered file.
+  const publishRoute = (
+    artifactId: string | null = null,
+    ownerAgentId: string | null = null
+  ): void => {
+    const next = { category: category(), artifactId, ownerAgentId }
+    const current = filesRouteState()
+    if (
+      current.category !== next.category ||
+      current.artifactId !== artifactId ||
+      current.ownerAgentId !== ownerAgentId
+    )
+      setFilesRouteState(next)
+  }
+  const persistSelection = (
+    selection: { artifactId: string; agentId: string | null } | null
+  ): void => {
+    const uid = user()?.uid
+    const kgID = activeGraphKgID()
+    if (uid && kgID !== undefined) persistV2FileSelection(uid, kgID, selection)
+  }
   const chatAgentsQuery = useChatAgents({ enabled: directoryActive })
   const invalidateProjectOpen = (): void => {
     projectOpenRevision += 1
@@ -426,6 +522,11 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
           : v2ArtifactMatchesCategory(artifact, category())
       )
       .filter((artifact) => matchesAgent(artifact.agentId))
+      .filter((artifact) => !starredOnly() || isStarred(artifact))
+      .filter(
+        (artifact) =>
+          folderFilter() === null || v2FileFolder(artifact) === folderFilter()
+      )
       .filter(
         (artifact) => !recentKeys || recentKeys.has(v2RecentFileKey(artifact))
       )
@@ -454,6 +555,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       return []
     }
     const matchingProjects = [...(projectsQuery.data ?? [])]
+      .filter(() => !starredOnly() && folderFilter() === null)
       .filter((project) => matchesAgent(project.agentId))
       .filter(() => sourceFilter() === "all" || sourceFilter() === "generated")
       .filter((project) =>
@@ -481,7 +583,10 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
    * main agent's, so they sit behind the cursor.
    */
   const clientSideFilterActive = () =>
-    agentFilter() !== null || sourceFilter() !== "all"
+    agentFilter() !== null ||
+    sourceFilter() !== "all" ||
+    starredOnly() ||
+    folderFilter() !== null
 
   // One screenful. Stopping at the first match would leave the user clicking
   // "Load older" through pages the filter has already rejected.
@@ -494,6 +599,8 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   createEffect(() => {
     void agentFilter()
     void sourceFilter()
+    void starredOnly()
+    void folderFilter()
     void category()
     void query()
     setDrainedPages(0)
@@ -523,7 +630,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       : artifactsQuery.isPending || artifactsQuery.isLoading
   const categoryError = () =>
     category() === "projects"
-      ? projectsQuery.isError && artifactsQuery.isError
+      ? projectsQuery.isError || artifactsQuery.isError
       : artifactsQuery.isError
   const categoryEmpty = () =>
     category() === "projects"
@@ -561,7 +668,10 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   }
 
   const showList = (): void => {
+    if (deferSurfaceLeave(() => showList())) return
     invalidateProjectOpen()
+    persistSelection(null)
+    publishRoute()
     const closePreview = () => {
       setRightSidebarOpen(false)
       setPreviewTarget(null)
@@ -577,26 +687,41 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   }
 
   const showCreate = (): void => {
+    if (deferSurfaceLeave(() => showCreate())) return
     invalidateProjectOpen()
+    persistSelection(null)
+    publishRoute()
     setRightSidebarOpen(false)
+    setPreviewTarget(null)
+    setSelectedArtifact(null)
     setView("create")
     surfaces.openFiles({ workspaceId: null })
   }
 
   const selectCategory = (nextCategory: V2FileCategory): void => {
+    if (deferSurfaceLeave(() => selectCategory(nextCategory))) return
     setCategory(nextCategory)
+    setFolderFilter(null)
     showList()
   }
 
   createEffect(() => {
     const request = requestedFilesNavigation()
     if (!request || !directoryActive()) return
-    clearRequestedFilesNavigation()
-    showList()
-    if (request.view === "projects") setCategory("projects")
-    if ("workspaceId" in request) setAgentFilter(request.workspaceId ?? null)
-    setSourceFilter("all")
-    setQuery("")
+    const applyRequest = () => {
+      clearRequestedFilesNavigation()
+      showList()
+      if (request.view === "projects" || request.view === "recents") {
+        setCategory(request.view)
+        publishRoute()
+      }
+      if ("workspaceId" in request) setAgentFilter(request.workspaceId ?? null)
+      setSourceFilter("all")
+      setStarredOnly(false)
+      setFolderFilter(null)
+      setQuery("")
+    }
+    if (!deferSurfaceLeave(applyRequest)) applyRequest()
   })
 
   const recentAccessedAt = (artifact: AgentArtifact): number =>
@@ -611,9 +736,12 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   }
 
   const openArtifact = (artifact: AgentArtifact): void => {
+    if (deferSurfaceLeave(() => openArtifact(artifact))) return
     invalidateProjectOpen()
     setRightSidebarOpen(false)
     noteOpenedArtifact(artifact)
+    persistSelection({ artifactId: artifact.id, agentId: artifact.agentId })
+    publishRoute(artifact.id, artifact.agentId)
     setSelectedArtifact(artifact)
     setPreviewTarget({
       artifactId: artifact.id,
@@ -632,7 +760,10 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   ): void => {
     const id = artifactId.trim()
     if (!id) return
+    if (deferSurfaceLeave(() => openArtifactById(id, agentId))) return
     invalidateProjectOpen()
+    persistSelection({ artifactId: id, agentId })
+    publishRoute(id, agentId)
     // Without an owning agent the detail read fans out across every known
     // session rather than guessing "main" and 404ing on an agent's file.
     setSelectedArtifact(null)
@@ -657,6 +788,56 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     clearV2FilePreviewRequest()
     openArtifactById(request.artifactId, request.agentId)
   })
+
+  createEffect(
+    on(
+      [() => user()?.uid, activeGraphKgID],
+      () => {
+        // Never carry a seeded file or pending selection into another principal/graph.
+        setPreviewTarget(null)
+        setSelectedArtifact(null)
+        setView("list")
+      },
+      { defer: true }
+    )
+  )
+
+  createEffect(
+    on(
+      [filesRouteState, () => user()?.uid, activeGraphKgID, mainSurface],
+      ([route, uid, kgID, surface]) => {
+        if (surface !== "files" || !uid || kgID === undefined) return
+        if (v2FilePreviewRequest() || requestedFilesNavigation()) return
+        const target = previewTarget()
+        const owner = route.ownerAgentId || ALL_AGENT_ARTIFACTS_ID
+        if (
+          category() === route.category &&
+          (route.artifactId
+            ? target?.artifactId === route.artifactId &&
+              target.agentId === owner
+            : !target)
+        )
+          return
+        const applyRoute = () =>
+          batch(() => {
+            invalidateProjectOpen()
+            setCategory(route.category)
+            setSelectedArtifact(null)
+            setPreviewTarget(
+              route.artifactId
+                ? {
+                    artifactId: route.artifactId,
+                    agentId: owner,
+                    artifact: null,
+                  }
+                : null
+            )
+            setView(route.artifactId ? "editor" : "list")
+          })
+        if (!deferSurfaceLeave(applyRoute)) applyRoute()
+      }
+    )
+  )
 
   const openProject = async (project: V2ProjectSummary): Promise<void> => {
     invalidateProjectOpen()
@@ -695,8 +876,13 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   }
 
   const createDocument = async (): Promise<void> => {
+    if (deferSurfaceLeave(() => void createDocument())) return
+    const uid = user()?.uid
+    const kgID = activeGraphKgID()
+    if (!uid || kgID === undefined) return
     const artifact = await createArtifact.mutateAsync({
       agentId: "main",
+      kg: kgID,
       title: "Untitled document",
       path: `Untitled document ${new Date().toISOString().slice(0, 10)}.md`,
       artifactType: "document",
@@ -704,11 +890,16 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       contentType: "text/markdown",
       content: "",
     })
-    openArtifact(artifact)
+    if (user()?.uid === uid && activeGraphKgID() === kgID)
+      openArtifact(artifact)
   }
 
   const uploadFiles = async (files: FileList | null): Promise<void> => {
     if (!files?.length) return
+    const uid = user()?.uid
+    const kgID = activeGraphKgID()
+    if (!uid || kgID === undefined) return
+    const sameScope = () => user()?.uid === uid && activeGraphKgID() === kgID
     let nextCategory = category()
     for (const file of Array.from(files)) {
       const extension = file.name.includes(".")
@@ -719,7 +910,12 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         ["css", "csv", "html", "js", "json", "md", "ts", "txt"].includes(
           extension?.toLowerCase() ?? ""
         )
+      const content = isTextFile
+        ? { content: await file.text() }
+        : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }
+      if (!sameScope()) return
       await createArtifact.mutateAsync({
+        kg: kgID,
         agentId: "main",
         title: file.name,
         path: file.name,
@@ -731,10 +927,9 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         fileType: extension || file.type,
         contentType: file.type || "application/octet-stream",
         originalFilename: file.name,
-        ...(isTextFile
-          ? { content: await file.text() }
-          : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }),
+        ...content,
       })
+      if (!sameScope()) return
       if (file.type.startsWith("image/")) nextCategory = "images"
       else if (file.type.startsWith("audio/")) nextCategory = "audio"
       else nextCategory = "docs"
@@ -744,9 +939,9 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   }
 
   const openUploadPicker = (): void => {
-    invalidateProjectOpen()
-    setView("create")
-    surfaces.openFiles({ workspaceId: null })
+    if (deferSurfaceLeave(() => openUploadPicker())) return
+    // Keep the library where it is if the system picker is cancelled. A
+    // successful upload chooses its real category in uploadFiles above.
     uploadInputRef?.click()
   }
 
@@ -762,6 +957,20 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         sourceFilter,
         sourceFilterLabel,
         sort,
+        layout: () => preferences().layout,
+        selectLayout: (layout) => savePreferences({ ...preferences(), layout }),
+        starredOnly,
+        setStarredOnly,
+        isStarred,
+        toggleStarred,
+        folderFilter,
+        folderOptions: () =>
+          [...new Set(fetchedArtifacts().map(v2FileFolder))].sort(
+            (left, right) => left.localeCompare(right)
+          ),
+        selectFolderFilter: setFolderFilter,
+        filtersActive,
+        clearFilters,
         selectedArtifact,
         query,
         setQuery,

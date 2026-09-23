@@ -4,7 +4,6 @@ import {
   Building2,
   Check,
   ChevronDown,
-  ChevronRight,
   Copy,
   Link2,
   Lock,
@@ -199,7 +198,11 @@ function goToUsage() {
 }
 
 // CompanyPanel manages one company's members, pending invites + domain-join.
-function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
+function CompanyPanel(props: {
+  company: Company
+  mergeTargets: Company[]
+  atCompanyLimit: boolean
+}) {
   const t = useT()
   const companyId = () => props.company.id
   const members = useCompanyMembers(companyId)
@@ -208,6 +211,9 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   const addMember = useAddCompanyMember(companyId)
   const removeMember = useRemoveCompanyMember(companyId)
   const updateMember = useUpdateCompanyMember(companyId)
+  const [pendingRoles, setPendingRoles] = createStore<Record<string, boolean>>(
+    {}
+  )
   const revokeInvite = useRevokeCompanyInvite(companyId)
   const addDomain = useAddCompanyDomain(companyId)
   const deleteDomain = useDeleteCompanyDomain(companyId)
@@ -300,8 +306,9 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   // Promotion consumes a team-company slot, so it needs the company-creating plan
   // tier or the temporary per-user whitelist.
   const canPromote = () =>
-    hasCompanyCreationWhitelist() ||
-    effectivePlanTier(profile()) >= COMPANY_TIER
+    !props.atCompanyLimit &&
+    (hasCompanyCreationWhitelist() ||
+      effectivePlanTier(profile()) >= COMPANY_TIER)
   const doPromote = async () => {
     try {
       await promote.mutateAsync()
@@ -605,7 +612,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   }
 
   return (
-    <div class="space-y-4 border-t border-border/60 pt-3">
+    <div class="min-w-0 space-y-4 border-t border-border/60 pt-3 [&>*]:min-w-0">
       {/* Editable name */}
       <div>
         <Label for={`company-name-${companyId()}`}>
@@ -620,7 +627,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                 <Button
                   variant="ghost"
                   size="sm"
-                  class="h-11 w-11 p-0"
+                  class="h-11 w-11 shrink-0 p-0"
                   onClick={beginEditName}
                   aria-label={t(msg("Edit company name"))}
                 >
@@ -633,7 +640,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
           <div class="flex items-center gap-2">
             <Input
               id={`company-name-${companyId()}`}
-              class="h-11 max-w-[16rem]"
+              class="h-11 min-w-0 flex-1 max-w-[16rem]"
               value={nameDraft()}
               autofocus
               onInput={(e) => setNameDraft(e.currentTarget.value)}
@@ -644,7 +651,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             />
             <Button
               size="sm"
-              class="h-11 w-11 p-0"
+              class="h-11 w-11 shrink-0 p-0"
               disabled={updateCompany.isPending}
               onClick={saveName}
               aria-label={t(msg("Save name"))}
@@ -654,7 +661,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             <Button
               variant="ghost"
               size="sm"
-              class="h-11 w-11 p-0"
+              class="h-11 w-11 shrink-0 p-0"
               onClick={() => setEditingName(false)}
               aria-label={t(msg("Cancel"))}
             >
@@ -683,7 +690,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                 <Button
                   variant="ghost"
                   size="sm"
-                  class="h-11 w-11 p-0"
+                  class="h-11 w-11 shrink-0 p-0"
                   onClick={beginEditHandle}
                   aria-label={t(msg("Edit company handle"))}
                 >
@@ -697,7 +704,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             <span class="text-sm text-muted-foreground">@</span>
             <Input
               id={`company-handle-${companyId()}`}
-              class="h-11 max-w-[16rem]"
+              class="h-11 min-w-0 flex-1 max-w-[16rem]"
               value={handleDraft()}
               autofocus
               onInput={(e) => setHandleDraft(e.currentTarget.value)}
@@ -709,7 +716,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             />
             <Button
               size="sm"
-              class="h-11 w-11 p-0"
+              class="h-11 w-11 shrink-0 p-0"
               disabled={updateSlug.isPending}
               onClick={saveHandle}
               aria-label={t(msg("Save handle"))}
@@ -719,7 +726,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             <Button
               variant="ghost"
               size="sm"
-              class="h-11 w-11 p-0"
+              class="h-11 w-11 shrink-0 p-0"
               disabled={updateSlug.isPending}
               onClick={() => setEditingHandle(false)}
               aria-label={t(msg("Cancel"))}
@@ -826,12 +833,17 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                       <select
                         class="h-11 rounded-md border border-input bg-background px-2 text-xs"
                         value={m.role}
+                        disabled={!!pendingRoles[m.id]}
                         aria-label={t(msg("Role for {{name}}"), {
                           name: m.name || m.handle || m.userUid,
                         })}
                         onChange={async (e) => {
-                          const role = e.currentTarget.value
-                          if (role === m.role) return
+                          const select = e.currentTarget
+                          const previousRole = m.role
+                          const role = select.value
+                          if (role === previousRole || pendingRoles[m.id])
+                            return
+                          setPendingRoles(m.id, true)
                           try {
                             await updateMember.mutateAsync({
                               memberId: m.id,
@@ -841,7 +853,10 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                               t(msg("Role updated to {{role}}"), { role })
                             )
                           } catch (err) {
+                            select.value = previousRole
                             toast.error(getErrorMessage(err))
+                          } finally {
+                            setPendingRoles(m.id, false)
                           }
                         }}
                       >
@@ -853,7 +868,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                     <Show when={isManager() && m.role !== "owner"}>
                       <button
                         type="button"
-                        class="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                         aria-label={t(msg("Remove {{name}}"), {
                           name: m.email || m.userUid,
                         })}
@@ -887,7 +902,9 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
           </Match>
           <Match
             when={
-              (members.isLoading || members.isPending) &&
+              (members.isLoading ||
+                members.isPending ||
+                members.dataUpdatedAt === 0) &&
               memberList().length === 0
             }
           >
@@ -903,7 +920,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
           <div class="space-y-2 rounded-lg border border-border bg-muted/40 p-3">
             <div class="flex items-start gap-2">
               <Building2 class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-              <div class="flex-1 space-y-1">
+              <div class="min-w-0 flex-1 space-y-1">
                 <p class="text-sm font-medium">
                   <T>Invite teammates</T>
                 </p>
@@ -924,10 +941,17 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                       class="mt-1 flex min-h-11 items-center gap-1 text-xs text-foreground hover:underline"
                     >
                       <Lock size={12} />{" "}
-                      <T>
-                        Upgrade to the <Var>{tierName()}</Var> plan to invite
-                        teammates
-                      </T>
+                      <Show
+                        when={!props.atCompanyLimit}
+                        fallback={
+                          <T>Team company limit reached. Manage your plan.</T>
+                        }
+                      >
+                        <T>
+                          Upgrade to the <Var>{tierName()}</Var> plan to invite
+                          teammates
+                        </T>
+                      </Show>
                     </button>
                   }
                 >
@@ -952,7 +976,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             requireCompanyManager). */}
         <Show when={isManager() && isTeam()}>
           <div class="flex flex-wrap items-end gap-2">
-            <div class="flex-1 space-y-1">
+            <div class="min-w-0 flex-1 basis-full space-y-1 sm:basis-0">
               <Label for={`email-${companyId()}`}>
                 <T>Invite by email</T>
               </Label>
@@ -1004,6 +1028,18 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
       </div>
 
       {/* Pending invites — manager-only (the revoke control mutates membership). */}
+      <Show when={isManager() && invites.isError}>
+        <ErrorState
+          title={t(msg("Couldn't load pending invites"))}
+          message={t(msg("Check your connection and try again."))}
+          onRetry={() => void invites.refetch()}
+        />
+      </Show>
+      <Show when={isManager() && invites.isPending && inviteList.length === 0}>
+        <p role="status" class="text-xs text-muted-foreground">
+          <T>Loading invitations…</T>
+        </p>
+      </Show>
       <Show when={isManager() && inviteList.length > 0}>
         <div class="space-y-2">
           <h4 class="text-sm font-medium">
@@ -1020,7 +1056,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                 </span>
                 <button
                   type="button"
-                  class="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                  class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                   aria-label={t(msg("Revoke invite for {{email}}"), {
                     email: inv.email,
                   })}
@@ -1301,7 +1337,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
         </Show>
         <Show when={isManager()}>
           <div class="flex items-end gap-2">
-            <div class="flex-1 space-y-1">
+            <div class="min-w-0 flex-1 space-y-1">
               <Label for={`new-graph-${companyId()}`}>
                 <T>New Space</T>
               </Label>
@@ -1356,9 +1392,9 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
           {/* Active + past links */}
           <For each={linkList}>
             {(l) => (
-              <div class="space-y-1.5 rounded-md border border-border/60 p-2">
-                <div class="flex items-center justify-between gap-2 text-sm">
-                  <span class="min-w-0 truncate">
+              <div class="min-w-0 space-y-1.5 rounded-md border border-border/60 p-2">
+                <div class="flex min-w-0 flex-col items-start justify-between gap-2 text-sm sm:flex-row sm:items-center">
+                  <span class="min-w-0 break-words">
                     {audienceSummary(l)}
                     <span class="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                       {l.role}
@@ -1379,7 +1415,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                     <Show when={l.active}>
                       <button
                         type="button"
-                        class="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+                        class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
                         aria-label={t(msg("Copy invite link"))}
                         onClick={() => copy(joinLinkFor(l))}
                       >
@@ -1387,7 +1423,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                       </button>
                       <button
                         type="button"
-                        class="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                        class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                         aria-label={t(msg("Revoke invite link"))}
                         onClick={async () => {
                           try {
@@ -1404,7 +1440,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                   </div>
                 </div>
                 <Show when={l.active}>
-                  <code class="block truncate rounded bg-muted/50 px-1.5 py-1 text-xs">
+                  <code class="block min-w-0 max-w-full truncate rounded bg-muted/50 px-1.5 py-1 text-xs">
                     {joinLinkFor(l)}
                   </code>
                 </Show>
@@ -1527,6 +1563,18 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
           <h4 class="text-sm font-medium">
             <T>Allowed email domains</T>
           </h4>
+          <Show when={domains.isError}>
+            <ErrorState
+              title={t(msg("Couldn't load email domains"))}
+              message={t(msg("Check your connection and try again."))}
+              onRetry={() => void domains.refetch()}
+            />
+          </Show>
+          <Show when={domains.isPending && domainList.length === 0}>
+            <p role="status" class="text-xs text-muted-foreground">
+              <T>Loading email domains…</T>
+            </p>
+          </Show>
           <p class="text-xs text-muted-foreground">
             <T>
               Anyone with a verified email at these domains can join this
@@ -1535,8 +1583,8 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
           </p>
           <For each={domainList}>
             {(d) => (
-              <div class="flex items-center justify-between text-sm">
-                <span>
+              <div class="flex min-w-0 items-center justify-between gap-2 text-sm">
+                <span class="min-w-0 flex-1 break-words">
                   @{d.domain}{" "}
                   <span class="text-xs text-muted-foreground">
                     <T>
@@ -1546,7 +1594,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                 </span>
                 <button
                   type="button"
-                  class="inline-flex h-11 w-11 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                  class="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                   aria-label={t(msg("Remove {{name}}"), { name: d.domain })}
                   onClick={async () => {
                     try {
@@ -1562,7 +1610,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             )}
           </For>
           <div class="flex items-end gap-2">
-            <div class="flex-1 space-y-1">
+            <div class="min-w-0 flex-1 space-y-1">
               <Label for={`domain-${companyId()}`}>
                 <T>Add domain</T>
               </Label>
@@ -1649,7 +1697,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             if (!open) setMergeConfirmation("")
           }}
         >
-          <DialogContent class="max-w-md">
+          <DialogContent class="max-h-[calc(100dvh-32px)] max-w-md overflow-y-auto overscroll-contain">
             <DialogHeader>
               <DialogTitle>
                 <T>
@@ -1758,7 +1806,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             if (!open) setDeleteConfirmation("")
           }}
         >
-          <DialogContent class="max-w-md">
+          <DialogContent class="max-h-[calc(100dvh-32px)] max-w-md overflow-y-auto overscroll-contain">
             <DialogHeader>
               <DialogTitle>
                 <T>
@@ -1971,10 +2019,11 @@ export default function CompaniesTabContent() {
   // Create normally requires Hero, with a temporary per-user whitelist, and is
   // limited to one real company (the personal dev-org doesn't count).
   const isHero = () => effectivePlanTier(profile()) >= COMPANY_TIER
-  const hasCompany = () => companyList.some((c) => c.kind === "company")
+  const ownsCompany = () =>
+    companyList.some((c) => c.kind === "company" && c.role === "owner")
   const hasCompanyCreationAccess = () =>
     isHero() || hasCompanyCreationWhitelist()
-  const canCreate = () => hasCompanyCreationAccess() && !hasCompany()
+  const canCreate = () => hasCompanyCreationAccess() && !companiesAtLimit()
 
   // Keep the resolved quota hint through a transient reset. Reading the query
   // in a render memo registers the Settings Suspense boundary even when guarded
@@ -1987,7 +2036,9 @@ export default function CompaniesTabContent() {
     (data) => usageFor(data, RESOURCE_COMPANY),
     undefined
   )
-  const companiesAtLimit = createMemo(() => atLimit(companyUsage()))
+  const companiesAtLimit = createMemo(() =>
+    companyUsage() ? atLimit(companyUsage()) : ownsCompany()
+  )
   const companyUsageLabel = createMemo(() => usageLabel(companyUsage()))
 
   const create = async () => {
@@ -2007,22 +2058,21 @@ export default function CompaniesTabContent() {
   const companyCard = (c: Company) => (
     <div
       ref={(el) => cardRefs.set(c.id, el)}
-      class="rounded-lg border border-border/60 p-3"
+      class="v2-studio-company-row min-w-0"
     >
       <button
         type="button"
-        class="flex w-full items-center gap-2 text-left"
+        class="v2-studio-company-trigger"
         onClick={() => setExpandedId(expandedId() === c.id ? "" : c.id)}
         aria-expanded={expandedId() === c.id}
       >
-        <Show
-          when={expandedId() === c.id}
-          fallback={<ChevronRight class="h-4 w-4 shrink-0" />}
-        >
-          <ChevronDown class="h-4 w-4 shrink-0" />
-        </Show>
-        <span class="font-medium">{c.name}</span>
-        <span class="text-xs text-muted-foreground">@{c.slug}</span>
+        <span class="v2-studio-company-avatar" aria-hidden="true">
+          {c.name.slice(0, 1).toUpperCase()}
+        </span>
+        <span class="min-w-0 break-words font-medium">{c.name}</span>
+        <span class="min-w-0 break-words text-xs text-muted-foreground">
+          @{c.slug}
+        </span>
         <Show when={c.kind === "personal"}>
           <span class="rounded-full border border-border px-1.5 py-0.5 text-xs text-muted-foreground">
             <T>Personal</T>
@@ -2033,10 +2083,12 @@ export default function CompaniesTabContent() {
             {c.role}
           </span>
         </Show>
+        <ChevronDown class="v2-studio-company-chevron" aria-hidden="true" />
       </button>
       <Show when={expandedId() === c.id}>
         <CompanyPanel
           company={c}
+          atCompanyLimit={companiesAtLimit()}
           mergeTargets={managedCompanies().filter(
             (target) =>
               target.id !== c.id &&
@@ -2051,13 +2103,8 @@ export default function CompaniesTabContent() {
   return (
     <V2SettingsPage class="v2-settings-companies-page">
       <V2SettingsIntro
-        title={<T>Company access</T>}
-        description={
-          <T>
-            Bring people into a company to co-manage shared Spaces and share
-            with your whole team at once.
-          </T>
-        }
+        title={<T>Companies</T>}
+        description={<T>People, roles, and shared memory.</T>}
       />
 
       {/* Handle priority note when the personal handle doubles as a company handle. */}
@@ -2074,6 +2121,18 @@ export default function CompaniesTabContent() {
       </Show>
 
       {/* Incoming invitations: "{inviter} invited you to join {company}" */}
+      <Show when={invitations.isError}>
+        <ErrorState
+          title={t(msg("Couldn't load company invitations"))}
+          message={t(msg("Check your connection and try again."))}
+          onRetry={() => void invitations.refetch()}
+        />
+      </Show>
+      <Show when={invitations.isPending && invitationList.length === 0}>
+        <p role="status" class="text-sm text-muted-foreground">
+          <T>Loading invitations…</T>
+        </p>
+      </Show>
       <Show when={invitationList.length > 0}>
         <div class="space-y-2">
           <Label>
@@ -2087,8 +2146,8 @@ export default function CompaniesTabContent() {
                   : inv.inviterEmail || t(msg("Someone"))
               const company = () => inv.companyName || `@${inv.companySlug}`
               return (
-                <div class="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
-                  <p class="text-sm">
+                <div class="flex min-w-0 flex-col items-stretch justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 sm:flex-row sm:items-center">
+                  <p class="min-w-0 break-words text-sm">
                     <span class="font-medium">{inviter()}</span>{" "}
                     <T>invited you to join</T>{" "}
                     <span class="font-medium">{company()}</span>
@@ -2128,6 +2187,13 @@ export default function CompaniesTabContent() {
       </Show>
 
       {/* Domain-allowlist discovery: "You can join @omniaura" */}
+      <Show when={joinOptions.isError}>
+        <ErrorState
+          title={t(msg("Couldn't load companies you can join"))}
+          message={t(msg("Check your connection and try again."))}
+          onRetry={() => void joinOptions.refetch()}
+        />
+      </Show>
       <Show when={joinableList().length > 0}>
         <div class="space-y-2">
           <Label>
@@ -2137,8 +2203,8 @@ export default function CompaniesTabContent() {
             {(c) => {
               const label = () => c.name || `@${c.slug}`
               return (
-                <div class="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3">
-                  <p class="text-sm">
+                <div class="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3">
+                  <p class="min-w-0 flex-1 break-words text-sm">
                     <T>You can join</T>{" "}
                     <span class="font-medium">{label()}</span>
                     <span class="text-muted-foreground">
@@ -2196,7 +2262,7 @@ export default function CompaniesTabContent() {
         }
       >
         <div class="flex items-end gap-2">
-          <div class="flex-1 space-y-1">
+          <div class="min-w-0 flex-1 space-y-1">
             <Label for="new-company">
               <T>New company</T>
             </Label>

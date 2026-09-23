@@ -1,4 +1,4 @@
-import { cleanup, render } from "@solidjs/testing-library"
+import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type {
@@ -7,16 +7,20 @@ import type {
 } from "@/api/agentArtifacts"
 import {
   agentArtifactDetailQueryKey,
+  agentArtifactKeys,
+  useCreateAgentArtifact,
   useUpdateAgentArtifactContent,
 } from "./useAgentArtifacts"
 
 const mocks = vi.hoisted(() => ({
   activeKG: "app_company_owner",
+  uid: "user-a",
+  create: vi.fn(),
   update: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "user-a" }) }),
+  useAuth: () => ({ user: () => ({ uid: mocks.uid }) }),
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
@@ -25,7 +29,11 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 
 vi.mock("@/api/agentArtifacts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/api/agentArtifacts")>()
-  return { ...actual, updateAgentArtifactContent: mocks.update }
+  return {
+    ...actual,
+    updateAgentArtifactContent: mocks.update,
+    createAgentArtifact: mocks.create,
+  }
 })
 
 const artifact = (revision: number): AgentArtifact => ({
@@ -83,6 +91,8 @@ describe("company artifact save acknowledgement", () => {
       },
     })
     mocks.activeKG = "app_company_owner"
+    mocks.uid = "user-a"
+    mocks.create.mockReset()
     mocks.update.mockReset()
   })
 
@@ -186,7 +196,8 @@ describe("company artifact save acknowledgement", () => {
     await pending
 
     expect(mocks.update).toHaveBeenCalledWith(
-      expect.objectContaining({ kg: "app_company_owner", baseRevision: 1 })
+      expect.objectContaining({ kg: "app_company_owner", baseRevision: 1 }),
+      { user: expect.objectContaining({ uid: mocks.uid }) }
     )
     expect(queryClient.getQueryData(companyKey)).toMatchObject({
       revision: 2,
@@ -202,5 +213,153 @@ describe("company artifact save acknowledgement", () => {
         )
       )
     ).toBeUndefined()
+  })
+  it("never acknowledges a pending save into a newly signed-in account", async () => {
+    let resolve!: (value: AgentArtifact) => void
+    mocks.update.mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      })
+    )
+    const mutation = renderMutation()
+    const pending = mutation().mutateAsync({
+      agentId: "main",
+      artifactId: "artifact-1",
+      content: "A edits",
+      baseRevision: 1,
+      silent: true,
+    })
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledOnce())
+    mocks.uid = "user-b"
+    resolve(artifact(2))
+    await pending
+    expect(
+      queryClient.getQueryData(
+        agentArtifactDetailQueryKey(
+          "main",
+          "artifact-1",
+          "user-b",
+          "app_company_owner"
+        )
+      )
+    ).toBeUndefined()
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.objectContaining({ kg: "app_company_owner" }),
+      { user: expect.objectContaining({ uid: "user-a" }) }
+    )
+  })
+
+  it.each([false, true])(
+    "captures create principal and source graph before completion; accountChanged=%s",
+    async (accountChanged) => {
+      let resolve!: (value: AgentArtifact) => void
+      mocks.create.mockReturnValueOnce(
+        new Promise((done) => {
+          resolve = done
+        })
+      )
+      let mutation!: ReturnType<typeof useCreateAgentArtifact>
+      const Harness = () => {
+        mutation = useCreateAgentArtifact()
+        return null
+      }
+      render(() => (
+        <QueryClientProvider client={queryClient}>
+          <Harness />
+        </QueryClientProvider>
+      ))
+      const pending = mutation.mutateAsync({
+        agentId: "main",
+        path: "answer.md",
+        content: "Answer",
+        suppressErrorToast: true,
+      })
+      await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce())
+      mocks.activeKG = "another-graph"
+      if (accountChanged) mocks.uid = "user-b"
+      resolve({ ...artifact(1), content: "Answer" })
+      await pending
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({ kg: "app_company_owner" }),
+        { user: expect.objectContaining({ uid: "user-a" }) }
+      )
+      expect(
+        queryClient.getQueryData(
+          agentArtifactDetailQueryKey(
+            "main",
+            "artifact-1",
+            mocks.uid,
+            "another-graph"
+          )
+        )
+      ).toBeUndefined()
+      const origin = queryClient.getQueryData(
+        agentArtifactDetailQueryKey(
+          "main",
+          "artifact-1",
+          "user-a",
+          "app_company_owner"
+        )
+      )
+      if (accountChanged) expect(origin).toBeUndefined()
+      else expect(origin).toMatchObject({ content: "Answer", revision: 1 })
+    }
+  )
+  it("updates matching list caches without copying content into another actor or graph", async () => {
+    const keys = [
+      ["agent-artifacts", "recent", "user-a", "app_company_owner", 20, ""],
+      ["agent-artifacts", "main", "user-a", "", 20, "app_company_owner"],
+      agentArtifactKeys.infiniteList(
+        "main",
+        "user-a",
+        {},
+        20,
+        "::app_company_owner"
+      ),
+      agentArtifactKeys.infiniteList(
+        "__all_agent_artifacts__",
+        "user-a",
+        {},
+        20,
+        "main|agent::app_company_owner"
+      ),
+      ["agent-artifacts", "recent", "user-b", "app_company_owner", 20, ""],
+      ["agent-artifacts", "recent", "user-a", "other-graph", 20, ""],
+      agentArtifactKeys.infiniteList(
+        "main",
+        "user-b",
+        {},
+        20,
+        "::app_company_owner"
+      ),
+      agentArtifactKeys.infiniteList("main", "user-a", {}, 20, "::other-graph"),
+    ]
+    keys.forEach((key) =>
+      queryClient.setQueryData(key, {
+        items: [{ ...artifact(1), content: "Before" }],
+        total: 1,
+        page: 1,
+        pageSize: 20,
+      })
+    )
+    mocks.update.mockResolvedValueOnce({ ...artifact(2), content: "After" })
+    const mutation = renderMutation()
+    await mutation().mutateAsync({
+      agentId: "main",
+      artifactId: "artifact-1",
+      content: "After",
+      baseRevision: 1,
+      silent: true,
+    })
+    keys.forEach((key, index) =>
+      expect(queryClient.getQueryData(key)).toMatchObject({
+        items: [
+          {
+            content: index < 4 ? "After" : "Before",
+            revision: index < 4 ? 2 : 1,
+          },
+        ],
+      })
+    )
   })
 })

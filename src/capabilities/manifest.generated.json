@@ -51,7 +51,7 @@
         "why is ditto writing javascript"
       ],
       "howTo": [
-        "Turn it on for chat under Settings → Apps → 'Use Code Mode for tools' (Ditto also switches automatically for large connected catalogs)",
+        "Turn it on for chat under Connections → Apps & services → 'Use Code Mode for tools' (Ditto also switches automatically for large connected catalogs)",
         "Browse the full tool reference at Settings → Code Mode",
         "Workflow script steps always run in the same sandbox — deterministic and free per run"
       ],
@@ -245,7 +245,7 @@
       ],
       "howTo": [
         "Ditto connects to many third-party models and picks per task: chat, coding, images, voice",
-        "You can override the choice per role in Settings → Models, or per chat in the model picker",
+        "You can override the choice per role in Agents & AI → Models, or per chat in the model picker",
         "Different models trade off speed, quality, and price — Ditto shows the options",
         "Each supported provider-backed operation checks its matching enabled key; your provider's rates, quotas, and charges apply when BYOK is used",
         "Ditto adds no markup or token charge to a BYOK operation, while a Ditto-handled operation or available fallback uses Ditto billing",
@@ -318,7 +318,7 @@
       ],
       "howTo": [
         "Each model has its own price; bigger or more powerful models cost more per request",
-        "On a Ditto plan, usage draws from your balance — check it in Settings → Usage",
+        "On a Ditto plan, usage draws from your balance — check it in Settings → Plans & usage",
         "Expensive actions like coding tasks show an estimate before they run",
         "Each provider-backed operation evaluates its matching enabled key separately",
         "When BYOK is used, your provider's rates, quotas, and charges apply; Ditto adds no markup or token charge to that operation",
@@ -461,7 +461,7 @@
       ],
       "howTo": [
         "Speech is transcribed to text, then processed through the normal chat and memory flow",
-        "Replies can be read aloud using a voice you pick in Settings → Voice",
+        "Replies can be read aloud using a voice you pick in Settings → Voice & audio",
         "Live voice mode does this in real time, two-way"
       ],
       "keywords": [
@@ -728,7 +728,7 @@
       ],
       "howTo": [
         "Tap the live/audio button in the message box to start a session",
-        "To change its intelligence and latency profile, choose Fast or Smart in Settings → Voice before the call",
+        "To change its intelligence and latency profile, choose Fast or Smart in Settings → Voice & audio before the call",
         "Speak naturally; mute or toggle your camera anytime; end the call to stop"
       ],
       "keywords": [
@@ -784,14 +784,14 @@
       "summary": "Change which AI model answers — per chat or per role — from 100+ options.",
       "category": "models",
       "kind": "action",
-      "deepLink": "/settings/models",
+      "deepLink": "/ai/models",
       "exampleQueries": [
         "switch the model",
         "use a different AI",
         "change to Claude"
       ],
       "howTo": [
-        "Use the model switcher in the chat, or Settings → Models"
+        "Use the model switcher in the chat, or Agents & AI → Models"
       ],
       "keywords": [
         "model",
@@ -820,7 +820,7 @@
         "text to speech"
       ],
       "howTo": [
-        "Use the read-aloud control on a message; pick a voice in Settings → Voice"
+        "Use the read-aloud control on a message; pick a voice in Settings → Voice & audio"
       ],
       "keywords": [
         "tts",
@@ -847,7 +847,7 @@
         "mention a github repo"
       ],
       "howTo": [
-        "Connect an app, MCP server, or GitHub account in Settings first",
+        "Connect an app, MCP server, or GitHub account in Connections first",
         "Type @ in the message box and pick the source you want Ditto to prioritize"
       ],
       "keywords": [
@@ -963,7 +963,7 @@
       "summary": "A workflow can run when you start it or on a schedule — a daily digest, a weekly report, a topic watch. Ask in chat and Ditto drafts the whole thing, schedule included, for you to approve with one click. Runs happen unattended; destructive actions park for your approval.",
       "category": "code",
       "kind": "agent-tool",
-      "deepLink": "/settings/workflows",
+      "deepLink": "/ai/workflows",
       "exampleQueries": [
         "every morning summarize my memories",
         "check the news for me daily",
@@ -973,7 +973,7 @@
       "howTo": [
         "Ask in chat (e.g. 'every weekday at 8, save me a briefing on X')",
         "Ditto returns one workflow card with the steps AND the schedule on it",
-        "Click Apply to create and schedule it in one go; manage runs on Settings → Workflows",
+        "Click Apply to create and schedule it in one go; manage runs on Agents & AI → Workflows",
         "Scripts run free per-run; agentic runs use a model you can pin and budget"
       ],
       "keywords": [
@@ -998,7 +998,7 @@
       "summary": "Hand Ditto a coding task and it runs an autonomous agent job — refactor a folder, build an app, add tests, or audit a repo. Ask for a one-off and it runs once, for you to approve; ask for something repeatable or scheduled and Ditto puts the same coding agent inside a workflow instead, so it can re-run, run on a timer, or fan out across several agents at once.",
       "category": "code",
       "kind": "agent-tool",
-      "deepLink": "/settings/ditto-code",
+      "deepLink": "/connections/ditto-code",
       "exampleQueries": [
         "refactor this folder",
         "build me a web app",
@@ -1096,7 +1096,7 @@
       "summary": "Ditto designs multi-step workflows from a description: cheap deterministic script steps gather and shape data, a narrow agentic step reasons, and outputs thread between steps. Flows are not limited to a straight line — Ditto can branch on a condition, run steps in parallel and merge them, loop a bounded number of times, or fan a sub-goal out over a list, and it proposes the flow as a diagram you can inspect and edit before saving.",
       "category": "code",
       "kind": "agent-tool",
-      "deepLink": "/settings/workflows",
+      "deepLink": "/ai/workflows",
       "exampleQueries": [
         "build a workflow that researches then reports",
         "gather data, summarize it, then save it",
@@ -1115,7 +1115,7 @@
         "Ask for a change in chat and Ditto revises it — before applying, or later on a saved one — and shows the updated flow to approve",
         "Say when it should run (or stop running) in the same breath — the schedule is part of the workflow, not a separate thing to manage",
         "Steps can run real code via Ditto Code, including several coding agents in parallel that merge into one report",
-        "Or open Settings → Workflows and build/edit steps by hand (templates included)",
+        "Or open Agents & AI → Workflows and build/edit steps by hand (templates included)",
         "Run it now or on a schedule — the schedule is a field on the workflow",
         "Each run shows per-step status, cost, outputs, and any skipped steps"
       ],
@@ -1245,7 +1245,7 @@
         "byok"
       ],
       "howTo": [
-        "Open Settings → Usage and add or connect your provider key",
+        "Open Settings → Plans & usage and add or connect your provider key",
         "Enable the key, then choose a model or operation that the same provider supports",
         "Ditto gives the matching key priority for that operation; other operations in the same task evaluate their own routes",
         "If a direct-provider route cannot start, Ditto may use an available billed fallback; if no route is available, reconnect the key before retrying",
@@ -1425,14 +1425,14 @@
       "summary": "Once connected, Ditto can list, create, update, and search your calendar events.",
       "category": "integrations",
       "kind": "integration",
-      "deepLink": "/settings/apps",
+      "deepLink": "/connections/apps",
       "exampleQueries": [
         "add an event to my calendar",
         "what's on my calendar",
         "schedule a meeting"
       ],
       "howTo": [
-        "Open Settings → Apps and toggle Google Calendar on",
+        "Open Connections → Apps & services and toggle Google Calendar on",
         "Approve access in the Google sign-in popup",
         "Ask Ditto things like 'what's on my calendar Friday?' or 'schedule a 3pm sync tomorrow'"
       ],
@@ -1458,13 +1458,13 @@
       "summary": "Once connected, Ditto can create, read, update, and search your Google Docs.",
       "category": "integrations",
       "kind": "integration",
-      "deepLink": "/settings/apps",
+      "deepLink": "/connections/apps",
       "exampleQueries": [
         "create a Google Doc",
         "summarize my doc"
       ],
       "howTo": [
-        "Connect Docs in Settings → Apps"
+        "Connect Docs in Connections → Apps & services"
       ],
       "keywords": [
         "documents",
@@ -1486,13 +1486,13 @@
       "summary": "Connect GitHub so Ditto Code can read your repos and run coding tasks against them.",
       "category": "integrations",
       "kind": "integration",
-      "deepLink": "/settings/agents",
+      "deepLink": "/connections/apps",
       "exampleQueries": [
         "connect my GitHub",
         "let Ditto work on my repo"
       ],
       "howTo": [
-        "Open Settings → Agents and connect GitHub",
+        "Open Connections → Apps & services and connect GitHub",
         "Authorize Ditto for the repos you want it to work on",
         "Start a Ditto Code task and pick the repo (or paste its github.com URL in chat)",
         "Review and approve the task card to let it run"
@@ -1519,13 +1519,13 @@
       "summary": "Once connected, Ditto can draft and send emails for you.",
       "category": "integrations",
       "kind": "integration",
-      "deepLink": "/settings/apps",
+      "deepLink": "/connections/apps",
       "exampleQueries": [
         "send an email",
         "can you email someone for me"
       ],
       "howTo": [
-        "Open Settings → Apps and toggle Gmail on",
+        "Open Connections → Apps & services and toggle Gmail on",
         "Approve access in the Google sign-in popup",
         "In chat, ask Ditto to draft or send an email — it'll show you before sending"
       ],
@@ -1550,13 +1550,13 @@
       "summary": "Once connected, Ditto can create, read, update, and search your spreadsheets.",
       "category": "integrations",
       "kind": "integration",
-      "deepLink": "/settings/apps",
+      "deepLink": "/connections/apps",
       "exampleQueries": [
         "make a spreadsheet",
         "update my sheet"
       ],
       "howTo": [
-        "Connect Sheets in Settings → Apps"
+        "Connect Sheets in Connections → Apps & services"
       ],
       "keywords": [
         "spreadsheets",
@@ -1774,14 +1774,14 @@
       "summary": "Connect developer agents — Claude Code, OpenClaw, Hermes, and the MCP server — and manage their API keys.",
       "category": "integrations",
       "kind": "settings-tab",
-      "deepLink": "/settings/agents",
+      "deepLink": "/ai/agents",
       "exampleQueries": [
         "connect Claude Code",
         "set up the MCP server",
         "create an API key for an agent"
       ],
       "howTo": [
-        "Open Settings → Agents",
+        "Open Agents & AI → Agents",
         "Pick an integration and follow setup"
       ],
       "keywords": [
@@ -1804,11 +1804,11 @@
     },
     {
       "id": "settings.apps",
-      "title": "Apps",
+      "title": "Apps & services",
       "summary": "Browse and connect the full app catalog, alongside chat apps whose history syncs into your memory and GitHub for Ditto Code, so Ditto can act across the services you use.",
       "category": "integrations",
       "kind": "settings-tab",
-      "deepLink": "/settings/apps",
+      "deepLink": "/connections/apps",
       "exampleQueries": [
         "connect my Gmail",
         "connect my Telegram",
@@ -1822,7 +1822,7 @@
         "how do I connect a chat app"
       ],
       "howTo": [
-        "Open Settings → Apps",
+        "Open Connections → Apps & services",
         "Search or filter the catalog and pick the app you want; its status says whether it is connected",
         "For catalog apps, approve access in Composio's hosted connection flow, then return to Ditto",
         "Open it to connect or change what Ditto can do there (chat apps sync history and can host a /ditto bot; Google exposes per-service tools; GitHub scopes to the repositories you install it on)",
@@ -1831,6 +1831,7 @@
         "Back in chat, just ask Ditto to use it — e.g. 'add lunch to my calendar tomorrow at noon'"
       ],
       "keywords": [
+        "apps & services",
         "apps",
         "applications",
         "extensions",
@@ -1870,13 +1871,13 @@
       "summary": "View, restore, or permanently delete archived conversations.",
       "category": "chat",
       "kind": "settings-tab",
-      "deepLink": "/settings/archived",
+      "deepLink": "/chat/archive",
       "exampleQueries": [
         "restore an archived chat",
         "where are my old conversations"
       ],
       "howTo": [
-        "Open Settings → Archived",
+        "Open Chats → Archive",
         "Restore or delete past conversations"
       ],
       "keywords": [
@@ -1968,7 +1969,7 @@
     },
     {
       "id": "settings.danger",
-      "title": "Danger Zone",
+      "title": "Privacy & account",
       "summary": "Danger zone — permanently delete your account.",
       "category": "account",
       "kind": "settings-tab",
@@ -1982,7 +1983,7 @@
         "Follow the deletion flow"
       ],
       "keywords": [
-        "danger zone",
+        "privacy & account",
         "danger",
         "delete account"
       ],
@@ -2028,7 +2029,7 @@
     },
     {
       "id": "settings.developer",
-      "title": "Developer",
+      "title": "App development",
       "summary": "Developer tools — API keys, app publishing, and admin controls.",
       "category": "integrations",
       "kind": "settings-tab",
@@ -2063,13 +2064,13 @@
       "summary": "Configure Ditto Code agent jobs — the model used for coding tasks and custom instructions.",
       "category": "code",
       "kind": "settings-tab",
-      "deepLink": "/settings/ditto-code",
+      "deepLink": "/connections/ditto-code",
       "exampleQueries": [
         "change the coding model",
         "set custom instructions for code tasks"
       ],
       "howTo": [
-        "Open Settings → Ditto Code",
+        "Open Connections → Ditto Code",
         "Pick a model and add instructions"
       ],
       "keywords": [
@@ -2088,24 +2089,25 @@
     },
     {
       "id": "settings.endpoints",
-      "title": "Router",
+      "title": "Model routing",
       "summary": "Ditto Router: configure the OpenAI/Anthropic-compatible API endpoints your coding tools use, and see how much Ditto saved on inference.",
       "category": "integrations",
       "kind": "settings-tab",
-      "deepLink": "/settings/endpoints",
+      "deepLink": "/ai/router",
       "exampleQueries": [
         "create an inference endpoint",
         "how much has Ditto saved me on inference",
         "what's my endpoint base URL"
       ],
       "howTo": [
-        "Open Settings → Router",
+        "Open Agents & AI → Model routing",
         "Create or pick an endpoint, then copy its base URL and key into your tool",
         "Open an endpoint's settings to see the cost-savings breakdown"
       ],
       "keywords": [
-        "router",
+        "model routing",
         "endpoints",
+        "router",
         "ditto router",
         "inference",
         "inference endpoints",
@@ -2170,13 +2172,13 @@
       "summary": "Add friends and manage who you share memory and Space access with.",
       "category": "account",
       "kind": "settings-tab",
-      "deepLink": "/settings/friends",
+      "deepLink": "/friends",
       "exampleQueries": [
         "how do I add a friend",
         "share my memories with someone"
       ],
       "howTo": [
-        "Open Settings → Friends",
+        "Open Friends",
         "Add people and manage sharing"
       ],
       "keywords": [
@@ -2195,7 +2197,7 @@
     },
     {
       "id": "settings.general",
-      "title": "Account Controls",
+      "title": "Profile",
       "summary": "Manage your Ditto account — display name, handle, email, and password.",
       "category": "account",
       "kind": "settings-tab",
@@ -2206,13 +2208,12 @@
         "change my password"
       ],
       "howTo": [
-        "Open Settings → Account",
+        "Open Settings → Profile",
         "Edit your profile fields and save"
       ],
       "keywords": [
-        "account",
-        "general",
         "profile",
+        "general",
         "user",
         "email",
         "password",
@@ -2228,11 +2229,11 @@
     },
     {
       "id": "settings.groups",
-      "title": "Spaces",
+      "title": "Memory settings",
       "summary": "Create and manage Spaces for agents, chats, and memories, with separate access controls, keys, and transfers between accounts.",
       "category": "memory",
       "kind": "settings-tab",
-      "deepLink": "/settings/dittos",
+      "deepLink": "/ai/groups",
       "exampleQueries": [
         "how do I make a second Space",
         "how do I make a second knowledge graph",
@@ -2240,15 +2241,18 @@
         "manage my graph keys"
       ],
       "howTo": [
-        "Open Settings → Spaces",
+        "Open Agents & AI → Memory settings",
         "Create or manage Spaces"
       ],
       "keywords": [
-        "spaces",
+        "memory settings",
         "groups",
+        "spaces",
         "dittos",
         "graphs",
         "knowledge graphs",
+        "memory",
+        "memories",
         "workspace"
       ],
       "requires": [],
@@ -2336,11 +2340,11 @@
     },
     {
       "id": "settings.mcp",
-      "title": "MCP",
+      "title": "MCP servers & tools",
       "summary": "Connect Ditto to MCP clients like Codex, Cursor, and Claude, and add custom MCP servers with per-key tool permissions.",
       "category": "integrations",
       "kind": "settings-tab",
-      "deepLink": "/settings/mcp",
+      "deepLink": "/connections/mcp",
       "exampleQueries": [
         "add an MCP server",
         "manage MCP tools",
@@ -2349,16 +2353,17 @@
         "how do I set up MCP"
       ],
       "howTo": [
-        "Open Settings → MCP",
+        "Open Connections → MCP servers & tools",
         "Create an MCP API key (or pick an existing one)",
         "Choose which tools that key is allowed to use",
         "To add your own server, enter its name and URL/command under MCP Servers",
         "Copy the API key into your MCP client (Cursor, Codex, or Claude) to finish connecting"
       ],
       "keywords": [
-        "agent tools",
+        "mcp servers & tools",
         "mcp",
         "api keys",
+        "agent tools",
         "tools",
         "connections",
         "model context protocol",
@@ -2383,7 +2388,7 @@
       "summary": "Choose which LLMs Ditto uses for chat, coding, and image generation across 100+ models and many vendors.",
       "category": "models",
       "kind": "settings-tab",
-      "deepLink": "/settings/models",
+      "deepLink": "/ai/models",
       "exampleQueries": [
         "switch to Claude",
         "use GPT for chat",
@@ -2391,7 +2396,7 @@
         "what models can I use"
       ],
       "howTo": [
-        "Open Settings → Models",
+        "Open Agents & AI → Models",
         "Pick models per role"
       ],
       "keywords": [
@@ -2453,7 +2458,7 @@
     },
     {
       "id": "settings.passport",
-      "title": "Passport",
+      "title": "Export & backup",
       "summary": "Export your entire memory graph as a signed, portable ZIP you can verify or move to another account.",
       "category": "memory",
       "kind": "settings-tab",
@@ -2487,8 +2492,8 @@
     },
     {
       "id": "settings.preferences",
-      "title": "Personalization",
-      "summary": "Personalize Ditto with app language; System, Light, Dark, and advanced themes; a custom palette; text size and spacing; interface density and corner shape; and Enter key behavior. Voice and model choices have dedicated Settings pages.",
+      "title": "Appearance",
+      "summary": "Personalize Ditto with app language; System, Light, Dark, and advanced themes; a custom palette; text size and spacing; interface density and corner shape; and Enter key behavior. Voice choices live in Settings; model choices live in Agents & AI.",
       "category": "account",
       "kind": "settings-tab",
       "deepLink": "/settings/preferences",
@@ -2500,17 +2505,17 @@
         "change Enter to start a new line"
       ],
       "howTo": [
-        "Open Settings → Personalization",
+        "Open Settings → Appearance",
         "Choose your app language and a theme: System, Light, Dark, Sepia, High Contrast, Midnight, or Custom",
         "Adjust text size and spacing, interface density, corner shape, and Enter key behavior",
-        "Open Settings → Voice or Settings → Models for those preferences"
+        "Open Settings → Voice & audio or Agents & AI → Models for those preferences"
       ],
       "keywords": [
-        "personalization",
+        "appearance",
         "preferences",
         "personalize",
+        "personalization",
         "customize",
-        "appearance",
         "theme",
         "dark mode",
         "light mode",
@@ -2536,7 +2541,7 @@
       "summary": "Store API keys, tokens, and website logins that Ditto can use on your behalf, encrypted with a passphrase Ditto never stores.",
       "category": "account",
       "kind": "settings-tab",
-      "deepLink": "/settings/secrets",
+      "deepLink": "/connections/secrets",
       "exampleQueries": [
         "add an API key",
         "where do I put my Stripe key",
@@ -2546,7 +2551,7 @@
         "stop Ditto from using my key"
       ],
       "howTo": [
-        "Open Settings → Secrets",
+        "Open Connections → Secrets",
         "Set a passphrase the first time, and save the recovery code it shows you once",
         "Add a secret with its name and value, then choose where Ditto may use it",
         "Restrict it to certain destinations so it can never be sent anywhere else",
@@ -2587,7 +2592,7 @@
       "summary": "Connect your own Hippius S3 bucket so new Ditto uploads and generated files are stored in private storage you control.",
       "category": "files",
       "kind": "settings-tab",
-      "deepLink": "/settings/storage",
+      "deepLink": "/connections/storage",
       "exampleQueries": [
         "set up private storage",
         "connect my Hippius bucket",
@@ -2595,7 +2600,7 @@
         "store my files privately"
       ],
       "howTo": [
-        "Open Settings → Storage",
+        "Open Connections → Private storage",
         "Create a bucket-scoped Hippius Sub Token with read, write, and delete access",
         "Enter the access key ID, secret access key, bucket, endpoint, and region",
         "Test the connection, then save and enable it for new files"
@@ -2626,7 +2631,7 @@
       "summary": "Teleport moves a coding session and its repos between your machines and Ditto Cloud: push a capsule from the CLI, resume it in a Ditto Code cloud session, mirror it to your own buckets, and offload projects from a full disk once every mirror is verified.",
       "category": "files",
       "kind": "settings-tab",
-      "deepLink": "/settings/teleport",
+      "deepLink": "/connections/teleport",
       "exampleQueries": [
         "teleport my project to the cloud",
         "resume my coding session in ditto code",
@@ -2635,7 +2640,7 @@
       ],
       "howTo": [
         "Run npx -y @heyditto/cli teleport in the project folder (Hero plan)",
-        "Open Settings → Teleport to see the capsule, its generations and mirrors",
+        "Open Connections → Teleport to see the capsule, its generations and mirrors",
         "Click Open in Ditto Code to resume the session in the cloud",
         "Run npx -y @heyditto/cli offload once every mirror shows verified"
       ],
@@ -2658,7 +2663,7 @@
     },
     {
       "id": "settings.usage",
-      "title": "Usage",
+      "title": "Plans & usage",
       "summary": "Manage your balance, plan, and provider keys. Supported BYOK operations use your provider account with no Ditto markup; Ditto-billed services use their listed price, including the standard 15% service markup.",
       "category": "account",
       "kind": "settings-tab",
@@ -2671,13 +2676,14 @@
         "why did Ditto charge tokens with my key enabled"
       ],
       "howTo": [
-        "Open Settings → Usage to review your balance, subscription, and provider keys",
+        "Open Settings → Plans & usage to review your balance, subscription, and provider keys",
         "Ditto checks the matching enabled key separately for each supported provider-backed operation",
         "When BYOK is used, your provider's rates, quotas, and charges apply; Ditto adds no markup or token charge",
         "Operations handled by Ditto, including an available fallback after a direct-provider failure, use your balance at the listed price, including the 15% service markup",
         "An unusable key or unavailable route can stop the operation until you reconnect the key; Ditto Live Mode always uses Ditto billing"
       ],
       "keywords": [
+        "plans & usage",
         "usage",
         "credits",
         "tokens",
@@ -2700,7 +2706,7 @@
     },
     {
       "id": "settings.voice",
-      "title": "Voice",
+      "title": "Voice & audio",
       "summary": "Choose Fast or Smart Gemini Live mode, then pick and preview Ditto's read-aloud voice from 30+ options.",
       "category": "voice",
       "kind": "settings-tab",
@@ -2712,11 +2718,12 @@
         "change the live voice model"
       ],
       "howTo": [
-        "Open Settings → Voice",
+        "Open Settings → Voice & audio",
         "Choose Fast or Smart for the next Live mode call",
         "Preview read-aloud voices and pick one"
       ],
       "keywords": [
+        "voice & audio",
         "voice",
         "audio",
         "speech",
@@ -2742,7 +2749,7 @@
       "summary": "Create and manage workflows — a workflow is a unit of work Ditto runs for you (a goal it pursues, a deterministic Code Mode script, or a multi-step graph of steps), one time or on a schedule, with run history, budgets, and approval controls. Start simple and 'Make it multi-step' to build a graph when you need branching, loops, or parallel steps.",
       "category": "code",
       "kind": "settings-tab",
-      "deepLink": "/settings/workflows",
+      "deepLink": "/ai/workflows",
       "exampleQueries": [
         "run something every morning",
         "schedule a daily digest",
@@ -2752,7 +2759,7 @@
         "why didn't my workflow run"
       ],
       "howTo": [
-        "Open Settings → Workflows (or just ask in chat — Ditto proposes one for you to Apply)",
+        "Open Agents & AI → Workflows (or just ask in chat — Ditto proposes one for you to Apply)",
         "Describe the job; set an optional schedule (cron or one-time), review tools and limits, then create it",
         "Need multiple steps? Click 'Make it multi-step' to build a graph — script steps are free and deterministic, agentic steps reason with a model; thread each step's output downstream and gate steps with run-only-if conditions",
         "Run it now or on its schedule; watch runs, outputs, and any pending approvals on the same page"

@@ -137,10 +137,11 @@
 
 .v2-chat-contacts__section-title {
   margin: 0;
-  padding: 8px 7px 4px;
+  padding: 8px 9px 4px;
   color: var(--v2-muted);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
 }
 
 .v2-chat-contacts__search {
@@ -218,12 +219,12 @@
 .v2-chat-contact-row {
   min-width: 0;
   width: 100%;
-  min-height: 52px;
+  min-height: 48px;
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 44px;
+  grid-template-columns: 28px minmax(0, 1fr) 44px;
   align-items: center;
   gap: 10px;
-  padding: 6px 7px;
+  padding: 2px 9px;
   border: 0;
   border-radius: 10px;
   color: inherit;
@@ -268,20 +269,10 @@
   font-weight: 600;
 }
 
-.v2-chat-contact-row.is-streaming .v2-chat-contact-mark {
-  box-shadow: 0 0 0 1.5px var(--v2-ink);
-  animation: v2-live-pulse 1.8s ease-out infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .v2-chat-contact-row.is-streaming .v2-chat-contact-mark {
-    animation: none;
-  }
-}
-
 .v2-chat-contact-row__copy strong {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
 }
 
 /* Unread indicator: a compact dot beside the row's chevron. Replaces the
@@ -306,20 +297,22 @@
 }
 
 .v2-chat-contact-mark {
-  width: 36px;
-  height: 36px;
+  width: 28px;
+  height: 28px;
   display: inline-grid;
   place-items: center;
   flex: 0 0 auto;
-  border: 1px solid var(--v2-line);
-  border-radius: 12px;
-  background: var(--v2-raised);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .v2-chat-contact-mark.is-large {
   width: 64px;
   height: 64px;
+  border: 1px solid var(--v2-line);
   border-radius: 20px;
+  background: var(--v2-raised);
 }
 
 .v2-chat-contact-detail {
@@ -825,8 +818,8 @@
   .v2-chat-conversation-row
   > button:not(.v2-thread-row-menu)
   strong {
-  font-size: 12.5px;
-  font-weight: 550;
+  font-size: 13px;
+  font-weight: 400;
 }
 
 .v2-chat-contact-group__list
@@ -838,7 +831,7 @@
 }
 
 .v2-chat-contact-group__head .v2-chat-contact-row {
-  grid-template-columns: 36px minmax(0, 1fr);
+  grid-template-columns: 28px minmax(0, 1fr);
 }
 
 .v2-chat-contact-group__head .v2-chat-contact-row > .v2-icon {
@@ -1004,4 +997,121 @@
   .v2-chat-conversation-row
   > button:has(> .v2-chat-contact-row__unread) {
   grid-template-columns: 20px minmax(0, 1fr) 8px;
+}
+
+/* The Chat details drill-in uses a compact identity, not the directory profile. */
+.v2-chat-contact-detail.is-embedded .v2-chat-contact-profile {
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: stretch;
+  gap: 8px 10px;
+  padding: 0 0 12px;
+  text-align: left;
+}
+.v2-chat-contact-mark.is-compact {
+  width: 40px;
+  height: 40px;
+}
+.v2-chat-contact-detail.is-embedded .v2-chat-contact-profile__identity {
+  min-width: 0;
+}
+.v2-chat-contact-detail.is-embedded .v2-chat-contact-profile__identity h2 {
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.v2-chat-contact-detail.is-embedded .v2-chat-contact-profile__identity p {
+  margin-top: 2px;
+  line-height: 1.4;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+.v2-chat-contact-detail.is-embedded .v2-contact-connection-badges {
+  grid-column: 2 / -1;
+  grid-row: 2;
+}
+.v2-chat-contact-detail.is-embedded .v2-chat-contact-profile__actions {
+  grid-column: 3;
+  grid-row: 1;
+}
+.v2-chat-contact-detail.is-embedded .v2-chat-contact-profile__actions button {
+  display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  font-size: 11px;
+}
+.v2-chat-contact-detail.is-embedded
+  .v2-chat-contact-profile__actions
+  button:hover {
+  background: var(--v2-control-hover);
+}
+.v2-chat-contact-detail.is-embedded .v2-chat-contact-tabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.v2-chat-contact-detail.is-embedded .v2-chat-contact-tabs button {
+  display: inline-flex;
+  justify-content: center;
+  gap: 5px;
+  font-size: 11px;
+}
+
+.v2-chat-contacts.is-embedded,
+.v2-chat-contact-detail.is-embedded {
+  height: auto;
+  min-height: 0;
+  flex: none;
+}
+.v2-chat-contact-detail.is-embedded > .v2-chat-contact-linked-agents {
+  max-height: none;
+  overflow: visible;
+}
+.v2-contact-context-slot {
+  margin: 20px 0;
+}
+.v2-contact-resource-disclosure {
+  border-top: 1px solid var(--v2-line);
+}
+.v2-contact-resource-disclosure summary {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--v2-ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+.v2-contact-resource-disclosure summary::-webkit-details-marker {
+  display: none;
+}
+.v2-contact-resource-disclosure summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-right: 3px;
+  border: solid currentColor;
+  border-width: 0 1px 1px 0;
+  transform: rotate(-45deg);
+}
+.v2-contact-resource-disclosure[open] > summary::after {
+  transform: rotate(45deg);
+}
+.v2-contact-resource-disclosure summary:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: -2px;
+}
+.v2-contact-resource-content {
+  padding: 0 0 12px;
+}
+.v2-chat-contact-detail.is-embedded .v2-chat-contact-scoped {
+  min-height: 0;
+  height: auto;
+  overflow: visible;
 }

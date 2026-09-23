@@ -120,6 +120,7 @@ function DialogContent(
         aria-modal="true"
         class={cn(
           "bg-background data-[expanded]:animate-in data-[closed]:animate-out data-[closed]:fade-out-0 data-[expanded]:fade-in-0 data-[closed]:zoom-out-95 data-[expanded]:zoom-in-95 fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border p-6 shadow-lg duration-200 sm:max-w-lg",
+          !local.hideCloseButton && "[&_[data-slot=dialog-header]]:pr-10",
           local.class
         )}
         {...rest}
@@ -127,8 +128,9 @@ function DialogContent(
         {local.children}
         {!local.hideCloseButton && (
           <DialogCloseButtonPrimitive
-            class="ring-offset-background focus:ring-ring data-[expanded]:bg-accent data-[expanded]:text-muted-foreground absolute right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 z-30"
-            style={{ top: "calc(1rem + env(safe-area-inset-top, 0px))" }}
+            data-slot="dialog-close"
+            class="ring-offset-background focus-visible:ring-ring absolute right-2 flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 z-30"
+            style={{ top: "calc(0.5rem + env(safe-area-inset-top, 0px))" }}
           >
             <XIcon />
             <span class="sr-only">
@@ -146,7 +148,10 @@ function DialogHeader(props: ComponentProps<"div">) {
   return (
     <div
       data-slot="dialog-header"
-      class={cn("flex flex-col gap-2 text-center sm:text-left", local.class)}
+      class={cn(
+        "flex min-w-0 flex-col gap-2 text-center sm:text-left",
+        local.class
+      )}
       {...rest}
     />
   )
@@ -171,7 +176,10 @@ function DialogTitle(props: ComponentProps<typeof DialogTitlePrimitive>) {
   return (
     <DialogTitlePrimitive
       data-slot="dialog-title"
-      class={cn("text-lg leading-none font-semibold", local.class)}
+      class={cn(
+        "min-w-0 flex-wrap text-lg leading-snug font-semibold",
+        local.class
+      )}
       {...rest}
     />
   )

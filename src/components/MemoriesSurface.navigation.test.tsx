@@ -149,7 +149,7 @@ describe("MemoriesSurface V2 navigation", () => {
       screen.getByRole("heading", { name: "Knowledge graphs" })
     ).toBeInTheDocument()
 
-    const graphButton = screen.getByRole("button", { name: "Open Your Graph" })
+    const graphButton = screen.getByRole("button", { name: "Open Main Memory" })
     expect(
       graphButton.querySelector(".v2-memory-file-thumbnail")
     ).toBeInTheDocument()
@@ -167,7 +167,7 @@ describe("MemoriesSurface V2 navigation", () => {
     mocks.desktop = true
     render(() => <MemoriesSurface />)
 
-    expect(screen.getByText("Your Graph")).toBeInTheDocument()
+    expect(screen.getByText("Main Memory")).toBeInTheDocument()
     expect(screen.getByText("Team Graph")).toBeInTheDocument()
     expect(screen.getByText("1 subject")).toBeInTheDocument()
 

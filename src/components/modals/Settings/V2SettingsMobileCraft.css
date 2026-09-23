@@ -2,9 +2,8 @@
   display: grid;
   flex: none;
   min-width: 0;
-  gap: 6px;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--v2-line);
+  gap: 0;
+  padding: 4px 16px;
 }
 
 .v2-settings-mobile-section label {
@@ -15,17 +14,19 @@
 .v2-settings-section-trigger {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
+  justify-content: flex-start;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
   min-width: 0;
   min-height: 44px;
-  border: 1px solid var(--v2-line);
-  border-radius: 10px;
-  padding: 8px 12px;
-  background: var(--v2-raised);
-  color: var(--v2-ink);
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 0;
+  background: transparent;
+  color: var(--v2-muted);
   font: inherit;
+  font-size: 0.875rem;
   text-align: start;
 }
 
@@ -46,6 +47,7 @@
 
 .v2-settings-section-menu {
   min-width: 0;
+  width: min(20rem, calc(100vw - 32px));
   max-width: calc(100vw - 24px);
   max-height: min(60dvh, var(--kb-popper-content-available-height, 60dvh));
   overflow-y: auto;
@@ -82,9 +84,9 @@
   }
 
   .v2-settings-panel-system .v2-settings-page {
-    gap: 30px;
-    padding: 24px var(--v2-settings-panel-gutter)
-      calc(112px + env(safe-area-inset-bottom));
+    gap: 24px;
+    padding: 20px var(--v2-settings-panel-gutter)
+      calc(32px + env(safe-area-inset-bottom));
   }
 
   .v2-settings-panel-system .v2-settings-intro {
@@ -92,7 +94,7 @@
     padding-bottom: 18px;
   }
 
-  .v2-settings-panel-system .v2-settings-intro-copy h2 {
+  .v2-settings-panel-system .v2-settings-intro-copy :is(h1, h2) {
     font-size: 1.375rem;
     line-height: 1.2;
   }
@@ -101,6 +103,23 @@
     margin-top: 7px;
     font-size: 0.875rem;
     line-height: 1.45;
+  }
+
+  .v2-settings-panel-system .v2-directory-intro {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding-bottom: 0;
+    border-bottom: 0;
+  }
+
+  .v2-settings-panel-system .v2-directory-intro .v2-settings-intro-action,
+  .v2-settings-panel-system
+    .v2-directory-intro
+    .v2-settings-intro-action
+    > :is(button, a) {
+    width: auto;
   }
 
   .v2-settings-panel-system .v2-settings-group-heading {
@@ -254,10 +273,10 @@
       [data-slot="input"],
       [data-slot="textarea"],
       [data-slot="select-trigger"],
-      input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(
-          [type="file"]
-        ),
-      select,
+      input:not(.v2-directory-search-input):not([type="checkbox"]):not(
+          [type="radio"]
+        ):not([type="range"]):not([type="file"]),
+      select:not(.v2-agent-directory-sort-input),
       textarea
     ) {
     min-height: 48px !important;
@@ -340,6 +359,9 @@
     > div {
     width: 24px !important;
     height: 24px !important;
+    /* Tailwind v4 uses the independent translate property; do not add its
+       checked offset to the mobile track's transform below. */
+    translate: none !important;
     transform: translateX(0) !important;
   }
 
@@ -529,4 +551,36 @@
     > :is(button, a, [data-slot="select-trigger"]) {
     width: 100%;
   }
+}
+
+/* Models owns its catalog scroller. Its compact section picker also supplies
+   the mobile page heading, avoiding two stacked copies of the same title. */
+.v2-settings-surface:has(.v2-settings-mobile-section.is-page-title)
+  > .v2-navigation-space-header {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.v2-settings-mobile-section.is-page-title {
+  padding: 8px 16px;
+}
+.v2-settings-mobile-section.is-page-title .v2-settings-section-trigger {
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  padding-inline: 0;
+}
+.v2-settings-mobile-section.is-page-title .v2-settings-section-trigger > span {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.v2-settings-surface .settings-surface-scroll[data-settings-tab="models"] {
+  padding-bottom: env(safe-area-inset-bottom) !important;
 }

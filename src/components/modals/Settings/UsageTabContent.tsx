@@ -1,4 +1,3 @@
-import { CreditCard } from "@/components/v2/V2AppIcons"
 import { Component } from "solid-js"
 import APIKeysTabContent from "@/components/modals/Settings/APIKeysTabContent"
 import BillingTabContent from "@/components/modals/Settings/BillingTabContent"
@@ -13,28 +12,25 @@ import { T } from "@/i18n"
 const UsageTabContent: Component = () => (
   <V2SettingsPage class="v2-usage-settings-page">
     <V2SettingsIntro
-      title={<T>Provider usage</T>}
-      description={
-        <T>
-          A matching key takes priority for each supported provider operation.
-          Your provider's rates, quotas, and charges apply; Ditto adds no markup
-          or token charge. Operations handled by Ditto, including available
-          fallbacks, use your balance at the listed price with the standard 15%
-          service markup.
-        </T>
-      }
-      action={
-        <div class="v2-settings-context-note">
-          <CreditCard class="h-4 w-4" />
-          <T>BYOK applies per provider operation.</T>
-        </div>
-      }
+      title={<T>Plans & usage</T>}
+      description={<T>Manage your plan, balance, and spending.</T>}
     />
 
-    <APIKeysTabContent embedded />
-    <OrgUsageSection />
     <BillingTabContent embedded />
+    <OrgUsageSection />
     <ReceiptsSection />
+    <details class="v2-usage-provider-disclosure">
+      <summary class="cursor-pointer py-3 text-sm font-medium">
+        <T>Your provider keys</T>
+      </summary>
+      <p class="mb-3 text-sm text-muted-foreground">
+        <T>
+          Operations handled by Ditto, including available fallbacks, use your
+          balance at the listed price with the standard 15% service markup.
+        </T>
+      </p>
+      <APIKeysTabContent embedded />
+    </details>
   </V2SettingsPage>
 )
 

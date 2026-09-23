@@ -47,7 +47,7 @@ function model(
 describe("ModelFamilyRow", () => {
   afterEach(cleanup)
 
-  it("renders a full selection ring for keyboard-highlighted rows", () => {
+  it("marks keyboard-highlighted rows independently of selected rows", () => {
     const family = groupIntoFamilies([model("GPT-5.6 Luna", 1, 6)])[0]
     const { container } = render(() => (
       <ModelFamilyRow
@@ -76,11 +76,10 @@ describe("ModelFamilyRow", () => {
       "data-keyboard-highlighted",
       "true"
     )
-    expect(container.firstElementChild).toHaveClass(
-      "border-primary/60",
-      "ring-2",
-      "ring-primary/50"
-    )
+    expect(container.firstElementChild).not.toHaveAttribute("data-selected")
+    expect(
+      screen.getByRole("button", { name: "Select GPT-5.6 Luna" })
+    ).toHaveAttribute("aria-pressed", "false")
   })
 
   it("renders price-sorted base variants and maps them through Pro mode", () => {
@@ -126,6 +125,10 @@ describe("ModelFamilyRow", () => {
     expect(
       screen.getByRole("switch", { name: "Use GPT-5.6 Pro variants" })
     ).toHaveAttribute("aria-checked", "true")
+    expect(
+      screen.getAllByRole("button", { name: "What is reasoning effort?" })
+    ).toHaveLength(1)
+    expect(document.querySelector("button button")).toBeNull()
 
     fireEvent.click(screen.getByRole("radio", { name: "GPT-5.6 Terra Pro" }))
     expect(onSelectPill).toHaveBeenLastCalledWith("gpt-5.6-terra-pro")

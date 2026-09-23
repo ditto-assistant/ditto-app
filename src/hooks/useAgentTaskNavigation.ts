@@ -1,8 +1,7 @@
 import { createSignal } from "solid-js"
-import { mainSurface, requestAgentTasks } from "@/hooks/useHomeScreen"
-import { setRightPaneTab, setRightSidebarOpen } from "@/hooks/useArtifactViewer"
-import { withScrollPreservationSync } from "@/lib/scroll-preservation"
-import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { requestAgentTasks } from "@/hooks/useHomeScreen"
+import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 
 export interface AgentTaskTarget {
   jobId: string
@@ -32,47 +31,32 @@ const dismissedTasks = new Map<string, Set<string>>()
 
 export const requestedAgentTask = requestedTask
 
-const shouldUseContextPane = (): boolean => {
-  if (
-    typeof window === "undefined" ||
-    typeof window.matchMedia !== "function" ||
-    !window.matchMedia(V2_DESKTOP_MEDIA_QUERY).matches
-  ) {
-    return false
-  }
-  const surface = mainSurface()
-  return surface === "chat" || surface === "new-chat"
-}
-
+/** Every task entry point opens the same Tasks destination in Folders. */
 export function requestAgentTasksContextual(): void {
-  if (!shouldUseContextPane()) {
-    setRightSidebarOpen(false)
+  runAfterSurfaceLeave(() => {
     requestAgentTasks()
-    return
-  }
-
-  withScrollPreservationSync(() => {
-    setRightPaneTab("agent-tasks")
-    setRightSidebarOpen(true)
+    setRightSidebarOpen(false)
   })
 }
 
 export function requestAgentTask(target: AgentTaskTarget) {
   if ((!target.jobId && !target.workflowId) || !target.userId) return
-  setRequestedTask(target)
-  if (!target.jobId) {
-    // Workflow selection is a live request only — the sessionStorage slot
-    // stays reserved for job ids, which is all the restore path understands.
+  runAfterSurfaceLeave(() => {
+    setRequestedTask(target)
+    if (target.jobId) {
+      try {
+        sessionStorage.setItem(
+          storageKey(target.userId, target.kgID),
+          target.jobId
+        )
+      } catch {
+        // The in-memory request preserves selection if storage is unavailable.
+      }
+    }
+    // Workflow requests stay in memory; persisted restoration uses job IDs.
     requestAgentTasks()
-    return
-  }
-  try {
-    sessionStorage.setItem(storageKey(target.userId, target.kgID), target.jobId)
-  } catch {
-    // Storage can be unavailable in private/embedded browser contexts. The
-    // in-memory request still provides exact selection for this session.
-  }
-  requestAgentTasksContextual()
+    setRightSidebarOpen(false)
+  })
 }
 
 export function selectedAgentTaskForScope(

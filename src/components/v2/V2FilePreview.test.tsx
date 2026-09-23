@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -10,6 +11,7 @@ import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { DittoHTTPError } from "@/types/errors"
+import { readV2FileDraft, writeV2FileDraft } from "@/lib/v2FileDrafts"
 import V2FilePreview from "./V2FilePreview"
 
 const artifact = {
@@ -35,7 +37,9 @@ const mocks = vi.hoisted(() => ({
   readArtifact: vi.fn(),
   refetch: vi.fn(),
   openImage: vi.fn(),
+  viewMemory: vi.fn(),
   activeKgIDAccessor: vi.fn<() => string | undefined>(),
+  userAccessor: vi.fn<() => { uid: string }>(),
   read: {
     data: undefined as unknown,
     isPending: false,
@@ -70,6 +74,10 @@ vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => true,
 }))
 
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: mocks.userAccessor }),
+}))
+
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => mocks.activeKgIDAccessor,
 }))
@@ -87,7 +95,7 @@ vi.mock("@/hooks/useArtifactViewer", () => ({
 }))
 
 vi.mock("@/hooks/useMemoryViewer", () => ({
-  useMemoryViewer: () => ({ viewMemory: vi.fn() }),
+  useMemoryViewer: () => ({ viewMemory: mocks.viewMemory }),
 }))
 
 vi.mock("@/hooks/useSubjectViewer", () => ({
@@ -150,6 +158,8 @@ function renderPreview(onBack = vi.fn()) {
 describe("V2FilePreview", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    localStorage.clear()
+    mocks.userAccessor.mockReturnValue({ uid: "user-1" })
     mocks.read = {
       data: { artifact, content: "# Brief", revision: 3 },
       isPending: false,
@@ -349,6 +359,8 @@ describe("V2FilePreview", () => {
       artifactId: "artifact-1",
       content: "Revised brief",
       baseRevision: 3,
+      kg: "",
+      silent: true,
     })
   })
 
@@ -404,7 +416,7 @@ describe("V2FilePreview", () => {
 
     await waitFor(() => expect(editor).toHaveTextContent("Remote revision"))
     expect(screen.queryByRole("alert")).toBeNull()
-    expect(screen.getByRole("button", { name: "Save" })).not.toBeDisabled()
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
   })
 
   it("replaces a focused editor when navigating to another file", async () => {
@@ -515,6 +527,8 @@ describe("V2FilePreview", () => {
       artifactId: "artifact-1",
       content: "My local draft",
       baseRevision: 4,
+      kg: "",
+      silent: true,
     })
     expect(mocks.refetch).toHaveBeenCalledTimes(1)
   })
@@ -824,4 +838,327 @@ describe("V2FilePreview", () => {
 
     expect(onArtifactResolved).toHaveBeenCalledWith(artifact)
   })
+  const scope = {
+    uid: "user-1",
+    kgID: "",
+    agentId: artifact.agentId,
+    artifactId: artifact.id,
+  }
+  const editDraft = async (content = "Local draft") => {
+    const editor = screen.getByRole("textbox", {
+      name: "Markdown artifact content",
+    })
+    editor.innerHTML = `<p>${content}</p>`
+    await fireEvent.input(editor)
+    return editor
+  }
+  const back = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Back to files" }))
+
+  it("keeps the draft on Stay and discards it only on explicit Discard", async () => {
+    const onBack = renderPreview()
+    await editDraft()
+    expect(readV2FileDraft(scope)?.content).toContain("Local draft")
+    await back()
+    expect(onBack).not.toHaveBeenCalled()
+    await fireEvent.click(screen.getByRole("button", { name: "Stay" }))
+    expect(
+      screen.getByRole("textbox", { name: "Markdown artifact content" })
+    ).toHaveTextContent("Local draft")
+    await back()
+    await fireEvent.click(screen.getByRole("button", { name: "Discard" }))
+    await waitFor(() => expect(onBack).toHaveBeenCalledOnce())
+    expect(readV2FileDraft(scope)).toBeNull()
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+
+  it("waits for save acknowledgement before leaving", async () => {
+    let resolve!: (value: unknown) => void
+    mocks.update.mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      })
+    )
+    const onBack = renderPreview()
+    await editDraft()
+    await back()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Save and leave" })
+    )
+    expect(onBack).not.toHaveBeenCalled()
+    expect(readV2FileDraft(scope)?.content).toContain("Local draft")
+    resolve({ ...artifact, revision: 4 })
+    await waitFor(() => expect(onBack).toHaveBeenCalledOnce())
+    expect(readV2FileDraft(scope)).toBeNull()
+  })
+
+  it("keeps failed save work and the pending leave recoverable", async () => {
+    mocks.update.mockRejectedValueOnce(new Error("offline"))
+    const onBack = renderPreview()
+    await editDraft()
+    await back()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Save and leave" })
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("dialog")).toHaveTextContent("could not be saved")
+    )
+    expect(onBack).not.toHaveBeenCalled()
+    expect(readV2FileDraft(scope)?.content).toContain("Local draft")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Save and leave" })
+    )
+    await waitFor(() => expect(onBack).toHaveBeenCalledOnce())
+  })
+
+  it("restores device edits after remount without claiming a server save", async () => {
+    renderPreview()
+    await editDraft()
+    cleanup()
+    renderPreview()
+    expect(
+      screen.getByRole("textbox", { name: "Markdown artifact content" })
+    ).toHaveTextContent("Local draft")
+    expect(
+      screen.getByText(
+        "Restored unsaved edits from this device. Save to update the file."
+      )
+    ).toBeVisible()
+    expect(screen.getByText("Unsaved changes")).toBeVisible()
+    expect(mocks.update).not.toHaveBeenCalled()
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        baseRevision: 3,
+        kg: "",
+        content: "Local draft",
+      })
+    )
+  })
+
+  it("restores a draft as a conflict when the server changed since its base", () => {
+    writeV2FileDraft(scope, {
+      content: "My edits",
+      sourceContent: "Earlier version",
+      baseRevision: 2,
+    })
+    renderPreview()
+    expect(
+      screen.getByRole("textbox", { name: "Markdown artifact content" })
+    ).toHaveTextContent("My edits")
+    expect(screen.getByText("Save conflict")).toBeVisible()
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
+    expect(mocks.update).not.toHaveBeenCalled()
+  })
+
+  it("preserves newer edits when an older save succeeds", async () => {
+    let resolve!: (value: unknown) => void
+    mocks.update.mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      })
+    )
+    renderPreview()
+    await editDraft("First edit")
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await editDraft("Newer edit")
+    resolve({ ...artifact, revision: 4 })
+    await waitFor(() =>
+      expect(screen.getByText("Unsaved changes")).toBeVisible()
+    )
+    expect(readV2FileDraft(scope)).toMatchObject({
+      content: "Newer edit",
+      sourceContent: "First edit",
+      baseRevision: 4,
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    expect(mocks.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ content: "Newer edit", baseRevision: 4 })
+    )
+  })
+
+  it("ignores an old save acknowledgement after an account change", async () => {
+    const [uid, setUID] = createSignal("user-1")
+    mocks.userAccessor.mockImplementation(() => ({ uid: uid() }))
+    let resolve!: (value: unknown) => void
+    mocks.update.mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      })
+    )
+    renderPreview()
+    await editDraft("First account edit")
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    setUID("user-2")
+    await editDraft("Second account edit")
+    resolve({ ...artifact, revision: 99 })
+    await waitFor(() =>
+      expect(readV2FileDraft({ ...scope, uid: "user-2" })).toMatchObject({
+        content: "Second account edit",
+        baseRevision: 3,
+      })
+    )
+    expect(readV2FileDraft(scope)?.content).toBe("First account edit")
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument()
+  })
+
+  it("warns on a dirty browser refresh and stops warning after discard", async () => {
+    renderPreview()
+    const clean = new Event("beforeunload", { cancelable: true })
+    window.dispatchEvent(clean)
+    expect(clean.defaultPrevented).toBe(false)
+    await editDraft()
+    const dirty = new Event("beforeunload", { cancelable: true })
+    window.dispatchEvent(dirty)
+    expect(dirty.defaultPrevented).toBe(true)
+    await back()
+    await fireEvent.click(screen.getByRole("button", { name: "Discard" }))
+    const discarded = new Event("beforeunload", { cancelable: true })
+    window.dispatchEvent(discarded)
+    expect(discarded.defaultPrevented).toBe(false)
+  })
+  it("advances a restored draft base when only remote metadata changed", async () => {
+    writeV2FileDraft(scope, {
+      content: "My edits",
+      sourceContent: "# Brief",
+      baseRevision: 2,
+    })
+    renderPreview()
+    expect(screen.queryByText("Save conflict")).not.toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.objectContaining({ content: "My edits", baseRevision: 3 })
+    )
+  })
+
+  it("does not attribute an old seeded file to a new pending account or graph", async () => {
+    const [current, setCurrent] = createSignal({
+      uid: "user-1",
+      kg: "",
+      pending: false,
+    })
+    mocks.userAccessor.mockImplementation(() => ({ uid: current().uid }))
+    mocks.activeKgIDAccessor.mockImplementation(() => current().kg)
+    mocks.readAccessor.mockImplementation(() => ({
+      ...mocks.read,
+      isPending: current().pending,
+    }))
+    renderPreview()
+    await editDraft("Original account edit")
+    setCurrent({ uid: "user-2", kg: "app_other_owner", pending: true })
+    expect(
+      screen.queryByRole("textbox", { name: "Markdown artifact content" })
+    ).not.toBeInTheDocument()
+    expect(
+      readV2FileDraft({ ...scope, uid: "user-2", kgID: "app_other_owner" })
+    ).toBeNull()
+    expect(readV2FileDraft(scope)?.content).toBe("Original account edit")
+  })
+
+  it.each(["", "other-graph"])(
+    "exposes saved response provenance only inside its source graph: %s",
+    async (sourceKgID) => {
+      mocks.read.data = {
+        artifact: {
+          ...artifact,
+          metadata: {
+            origin: "chat-response",
+            originPairID: "pair-origin",
+            sourceKgID,
+          },
+        },
+        content: "# Brief",
+        revision: 3,
+      }
+      renderPreview()
+      const trigger = screen.getByRole("button", {
+        name: "More file actions for Project brief",
+      })
+      await fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+      await fireEvent.pointerUp(trigger, { button: 0, pointerType: "mouse" })
+      await fireEvent.click(trigger)
+      const item = screen.queryByRole("menuitem", {
+        name: "View source message",
+      })
+      if (sourceKgID) expect(item).not.toBeInTheDocument()
+      else {
+        expect(item).toBeInTheDocument()
+        await fireEvent.click(item!)
+        expect(mocks.viewMemory).toHaveBeenCalledWith("pair-origin")
+      }
+    }
+  )
+  it("does not apply an old save after leaving and returning to the same scope", async () => {
+    const [uid, setUID] = createSignal("user-1")
+    mocks.userAccessor.mockImplementation(() => ({ uid: uid() }))
+    let resolve!: (value: unknown) => void
+    mocks.update.mockReturnValueOnce(
+      new Promise((done) => {
+        resolve = done
+      })
+    )
+    renderPreview()
+    await editDraft("Old edit")
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    setUID("user-2")
+    setUID("user-1")
+    await editDraft("Returned edit")
+    resolve({ ...artifact, revision: 99 })
+    await Promise.resolve()
+    expect(readV2FileDraft(scope)).toMatchObject({
+      content: "Returned edit",
+      baseRevision: 3,
+      sourceContent: "# Brief",
+    })
+    expect(screen.queryByText("Saved")).not.toBeInTheDocument()
+  })
+  it.each(["visual", "source"])(
+    "retains newer %s edits while Load latest waits for its refetch",
+    async (mode) => {
+      mocks.update.mockRejectedValueOnce(new DittoHTTPError(409, "Conflict"))
+      let resolve!: (value: unknown) => void
+      mocks.refetch.mockReturnValueOnce(
+        new Promise((done) => {
+          resolve = done
+        })
+      )
+      renderPreview()
+      await editDraft("Original local draft")
+      await fireEvent.click(screen.getByRole("button", { name: "Save" }))
+      await screen.findByRole("alert")
+      await fireEvent.click(screen.getByRole("button", { name: "Load latest" }))
+      if (mode === "source") {
+        await fireEvent.click(
+          screen.getByRole("button", { name: "Show file source" })
+        )
+        await fireEvent.input(
+          screen.getByRole("textbox", { name: "Edit Project brief" }),
+          { target: { value: "Newer local draft" } }
+        )
+      } else await editDraft("Newer local draft")
+      resolve({
+        data: { artifact, content: "Fresh remote revision", revision: 4 },
+        isSuccess: true,
+      })
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Load latest" })
+        ).toBeEnabled()
+      )
+      expect(readV2FileDraft(scope)).toMatchObject({
+        content: "Newer local draft",
+        baseRevision: 3,
+        sourceContent: "# Brief",
+      })
+      if (mode === "source")
+        expect(
+          screen.getByRole("textbox", { name: "Edit Project brief" })
+        ).toHaveValue("Newer local draft")
+      else
+        expect(
+          screen.getByRole("textbox", { name: "Markdown artifact content" })
+        ).toHaveTextContent("Newer local draft")
+      expect(screen.getByText("Save conflict")).toBeVisible()
+    }
+  )
 })

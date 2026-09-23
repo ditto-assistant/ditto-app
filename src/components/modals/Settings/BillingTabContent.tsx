@@ -1,3 +1,4 @@
+import "./V2UsageSettings.css"
 import { useQuery } from "@tanstack/solid-query"
 import {
   Check,
@@ -8,6 +9,7 @@ import {
 } from "@/components/v2/V2AppIcons"
 import {
   Component,
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -21,6 +23,7 @@ import {
   getSubscriptionTiers,
   type SubscriptionTier,
 } from "@/api/subscriptions"
+import type { User } from "@/api/getUser"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -73,6 +76,21 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   const t = useT()
   const { user: authUser } = useAuth()
   const userQuery = useUser()
+  let retainedUserID = authUser()?.uid
+  const [retainedUser, setRetainedUser] = createSignal<User | undefined>(
+    userQuery.isPending || userQuery.isError ? undefined : userQuery.data
+  )
+  createEffect(() => {
+    const nextUserID = authUser()?.uid
+    const currentUser =
+      userQuery.isPending || userQuery.isError ? undefined : userQuery.data
+    if (retainedUserID !== nextUserID) {
+      retainedUserID = nextUserID
+      setRetainedUser(currentUser)
+    } else if (currentUser) {
+      setRetainedUser(currentUser)
+    }
+  })
   const tiersQuery = useQuery(() => ({
     queryKey: ["subscriptionTiers"],
     queryFn: getSubscriptionTiers,
@@ -89,9 +107,13 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   )
 
   const user = () =>
-    userQuery.isLoading || userQuery.isPending || userQuery.isError
+    userQuery.isError
       ? undefined
-      : userQuery.data
+      : userQuery.isLoading || userQuery.isPending
+        ? retainedUserID === authUser()?.uid
+          ? retainedUser()
+          : undefined
+        : userQuery.data
   const isUserReady = (): boolean =>
     !userQuery.isPending && !userQuery.isError && !!user()
 
@@ -220,8 +242,8 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     <div
       class={
         props.embedded
-          ? "flex w-full flex-col"
-          : "mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 md:p-6"
+          ? "v2-billing-settings flex min-w-0 w-full flex-col"
+          : "v2-billing-settings mx-auto flex min-w-0 w-full max-w-5xl flex-col gap-4 p-4 md:p-6"
       }
     >
       <CreditTopUpCard embedded={props.embedded} />
@@ -344,6 +366,14 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                       }
                       tone="warning"
                       role="status"
+                      action={
+                        <Button
+                          variant="outline"
+                          onClick={() => void tiersQuery.refetch()}
+                        >
+                          <T>Try again</T>
+                        </Button>
+                      }
                     />
                   }
                 >
@@ -359,7 +389,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                           <V2SettingsRow
                             as="li"
                             class={cn(
-                              "relative transition-colors",
+                              "v2-billing-plan-row relative transition-colors",
                               !isSelected() && "hover:bg-muted/45"
                             )}
                             tone={isSelected() ? "positive" : "neutral"}
@@ -417,7 +447,12 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                                 >
                                   {formatMonthlyPrice(tier)}
                                 </span>
-                                <Show when={isSelected()}>
+                                <Show
+                                  when={
+                                    isSelected() ||
+                                    currentPlanTier() === tier.planTier
+                                  }
+                                >
                                   <span class="flex items-center gap-1 text-xs font-medium text-primary">
                                     <Check class="h-3.5 w-3.5" />
                                     {currentPlanTier() === tier.planTier ? (

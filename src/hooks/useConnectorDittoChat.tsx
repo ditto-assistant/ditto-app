@@ -17,7 +17,7 @@
  */
 
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { type Accessor, createSignal, type Setter } from "solid-js"
+import { type Accessor, batch, createSignal, type Setter } from "solid-js"
 import { toast } from "sonner-solid"
 import { z } from "zod"
 import { prompt, type PromptV2Content, type TokenUsage } from "@/api/LLM"
@@ -30,6 +30,7 @@ import {
 } from "@/lib/connectorChat"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { uploadPromptAttachments } from "@/lib/promptAttachments"
+import type { ConnectorPrivateResult } from "@/lib/connectorPrivateOutcome"
 
 /** Memory pairs fetched per page while filling the private rail; older
  *  history stays reachable through the legacy fallback view. */
@@ -56,7 +57,9 @@ const privatePairsQueryKey = (sessionID: string | null) =>
   ["connector-ditto-pairs", sessionID] as const
 
 interface ConnectorDittoRun {
+  id: string
   prompt: string
+  files: readonly File[]
   attachmentCount: number
   sentAt: Date
   streamText: Accessor<string>
@@ -80,14 +83,16 @@ const connectorDittoRunKey = (uid: string, sessionID: string): string =>
 
 const newConnectorDittoRun = (
   promptText: string,
-  attachmentCount: number
+  files: readonly File[]
 ): ConnectorDittoRun => {
   const [streamText, setStreamText] = createSignal("")
   const [tokenUsage, setTokenUsage] = createSignal<TokenUsage>()
   const [settledPairID, setSettledPairID] = createSignal<string | null>(null)
   return {
+    id: `connector-private-${crypto.randomUUID()}`,
     prompt: promptText,
-    attachmentCount,
+    files: [...files],
+    attachmentCount: files.length,
     sentAt: new Date(),
     streamText,
     setStreamText,
@@ -114,6 +119,54 @@ const setConnectorDittoRun = (
   })
 }
 
+interface SettledConnectorDittoRun {
+  exchange: ConnectorPrivateResult
+  pairID: string | null
+  prompt: string
+  files: readonly File[]
+}
+
+// A failed stream may have produced useful partial text, and a successful
+// stream may finish before history contains its pair. Retain those results in
+// this app session rather than erasing them (or continuing to say Thinking).
+// These are NOT claimed to be durable saves. History remains the durable
+// source after a page reload. Scope includes the immutable authenticated uid.
+const [settledConnectorDittoRuns, setSettledConnectorDittoRuns] = createSignal(
+  new Map<string, readonly SettledConnectorDittoRun[]>()
+)
+
+const retainConnectorDittoResult = (
+  key: string,
+  run: ConnectorDittoRun,
+  errorMessage?: string
+): void => {
+  const response = run.streamText()
+  const result: SettledConnectorDittoRun = {
+    exchange: {
+      id: run.id,
+      prompt:
+        run.prompt ||
+        (run.attachmentCount === 1
+          ? "1 attachment"
+          : `${run.attachmentCount} attachments`),
+      response,
+      sentAt: run.sentAt,
+      tokenUsage: run.tokenUsage(),
+      pending: false,
+      outcome: errorMessage ? "failed" : response.trim() ? "answer" : "empty",
+      ...(errorMessage ? { errorMessage } : {}),
+    },
+    pairID: run.settledPairID(),
+    prompt: run.prompt,
+    files: run.files,
+  }
+  setSettledConnectorDittoRuns((current) => {
+    const next = new Map(current)
+    next.set(key, [...(current.get(key) ?? []), result].slice(-20))
+    return next
+  })
+}
+
 const connectorDittoErrorMessage = (error: unknown): string => {
   const message = error instanceof Error ? error.message : ""
   if (/already (?:answering|streaming)/i.test(message)) {
@@ -124,13 +177,19 @@ const connectorDittoErrorMessage = (error: unknown): string => {
 
 export interface UseConnectorDittoChatResult {
   /** Stored private exchanges, oldest→newest. [] while loading or on error. */
-  exchanges: Accessor<ConnectorPrivateExchange[]>
+  exchanges: Accessor<ConnectorPrivateResult[]>
   /** The in-flight optimistic exchange (streaming response), or null. */
   pendingExchange: Accessor<ConnectorPrivateExchange | null>
   /** Stream a private prompt into this session, with optional files to look
    *  at. No-op while one is in flight. */
-  send: (text: string, files?: readonly File[]) => void
+  send: (text: string, files?: readonly File[]) => boolean
   isSending: Accessor<boolean>
+  historyError: Accessor<boolean>
+  refreshHistory: () => Promise<void>
+  recoveryDraft: (exchangeID: string) => {
+    text: string
+    files: readonly File[]
+  } | null
 }
 
 export function useConnectorDittoChat(
@@ -138,7 +197,11 @@ export function useConnectorDittoChat(
   opts?: {
     /** Called when a send fails, with the prompt text and the session it
      *  targeted (to restore the draft — into that thread only). */
-    onSendError?: (text: string, sessionID: string) => void
+    onSendError?: (
+      text: string,
+      sessionID: string,
+      files: readonly File[]
+    ) => void
   }
 ): UseConnectorDittoChatResult {
   const { user } = useAuth()
@@ -208,17 +271,43 @@ export function useConnectorDittoChat(
       ? []
       : (untrackedQueryData(pairsQuery) ?? [])
     const run = activeRun()
-    const duplicate = run?.settledPairID()
-    return duplicate && run
-      ? stored.filter((exchange) => exchange.id !== duplicate)
-      : stored
+    const uid = user()?.uid
+    const id = sessionID()
+    const settled =
+      uid && id
+        ? (settledConnectorDittoRuns().get(connectorDittoRunKey(uid, id)) ?? [])
+        : []
+    const representedPairIDs = new Set(
+      settled.flatMap((result) => (result.pairID ? [result.pairID] : []))
+    )
+    const pendingPairID = run?.settledPairID()
+    if (pendingPairID) representedPairIDs.add(pendingPairID)
+    return [
+      ...stored.filter((exchange) => !representedPairIDs.has(exchange.id)),
+      ...settled.map((result) => {
+        const saved = result.pairID
+          ? stored.find((exchange) => exchange.id === result.pairID)
+          : undefined
+        // History can acquire the answer after SSE closes. Prefer readable
+        // durable content while retaining the row ID used during streaming.
+        // A transport failure remains explicit even if it saved partial text.
+        return saved?.response.trim() && result.exchange.outcome !== "failed"
+          ? {
+              ...saved,
+              id: result.exchange.id,
+              pending: false,
+              outcome: "answer" as const,
+            }
+          : result.exchange
+      }),
+    ]
   }
 
   const pendingExchange = (): ConnectorPrivateExchange | null => {
     const run = activeRun()
     if (!run) return null
     return {
-      id: "connector-ditto-pending",
+      id: run.id,
       // An attachment-only ask has no words of its own; say what was sent so
       // the optimistic card is not a blank bubble.
       prompt:
@@ -233,16 +322,16 @@ export function useConnectorDittoChat(
     }
   }
 
-  const send = (text: string, files: readonly File[] = []): void => {
+  const send = (text: string, files: readonly File[] = []): boolean => {
     const trimmed = text.trim()
     // A file with no words is still a question ("what is this?"), so an
     // attachment-only ask is allowed — only an entirely empty one is a no-op.
-    if ((!trimmed && files.length === 0) || activeRun() !== null) return
+    if ((!trimmed && files.length === 0) || activeRun() !== null) return false
     const currentUser = user()
     const uid = currentUser?.uid
     const id = sessionID()
-    if (!currentUser || !uid || !id) return
-    const run = newConnectorDittoRun(trimmed, files.length)
+    if (!currentUser || !uid || !id) return false
+    const run = newConnectorDittoRun(trimmed, files)
     const key = connectorDittoRunKey(uid, id)
     setConnectorDittoRun(uid, id, run)
 
@@ -250,22 +339,53 @@ export function useConnectorDittoChat(
     // in the same tick it was submitted, not a microtask later.
     if (files.length === 0) {
       sendPrompt(currentUser, id, run, [])
-      return
+      return true
     }
 
     void uploadPromptAttachments(files, {
       user: currentUser,
-      onError: (message) => toast.error(message),
+      onError: (message) => {
+        if (user()?.uid === uid) toast.error(message)
+      },
     })
-      .then((attachments) => sendPrompt(currentUser, id, run, attachments))
-      .catch((error: unknown) => {
-        if (connectorDittoRuns().get(key) === run) {
-          setConnectorDittoRun(uid, id, null)
+      .then((attachments) => {
+        // Upload is preparation, not a submitted prompt. An account switch
+        // must not start fresh work under the principal that was just left.
+        if (user()?.uid !== uid) {
+          batch(() => {
+            retainConnectorDittoResult(
+              key,
+              run,
+              "Not sent: the account changed during upload."
+            )
+            setConnectorDittoRun(uid, id, null)
+          })
+          return
         }
-        if (user()?.uid !== uid) return
-        toast.error(connectorDittoErrorMessage(error))
-        opts?.onSendError?.(trimmed, id)
+        sendPrompt(currentUser, id, run, attachments)
       })
+      .catch((error: unknown) => failRun(currentUser, id, run, error))
+    return true
+  }
+
+  const failRun = (
+    currentUser: NonNullable<ReturnType<typeof user>>,
+    id: string,
+    run: ConnectorDittoRun,
+    error: unknown
+  ): void => {
+    const uid = currentUser.uid
+    const key = connectorDittoRunKey(uid, id)
+    if (connectorDittoRuns().get(key) !== run) return
+    const message = connectorDittoErrorMessage(error)
+    batch(() => {
+      retainConnectorDittoResult(key, run, message)
+      setConnectorDittoRun(uid, id, null)
+    })
+    // Neither a toast nor a failed draft from A belongs in B's current view.
+    if (user()?.uid !== uid) return
+    toast.error(message)
+    opts?.onSendError?.(run.prompt, id, run.files)
   }
 
   /** The streaming half, once anything attached has a URL. */
@@ -289,29 +409,45 @@ export function useConnectorDittoChat(
       source: "connector_private",
       textCallback: (chunk) => run.setStreamText((current) => current + chunk),
       revealTextCallback: (full) => run.setStreamText(full),
-      onPairID: (pairID) => run.setSettledPairID(pairID),
+      onPairID: (pairID) => {
+        run.setSettledPairID(pairID)
+        // The SSE parser can flush approved text before delivering pair ID.
+        // If that callback arrives after settlement, still reconcile the
+        // durable pair without swapping the row identity the reader is using.
+        setSettledConnectorDittoRuns((current) => {
+          const results = current.get(key)
+          if (!results?.some((entry) => entry.exchange.id === run.id))
+            return current
+          const next = new Map(current)
+          next.set(
+            key,
+            results.map((entry) =>
+              entry.exchange.id === run.id ? { ...entry, pairID } : entry
+            )
+          )
+          return next
+        })
+      },
       onUsage: (usage) => run.setTokenUsage(usage),
     })
-      .then(async () => {
-        // Refetch the durable pair BEFORE dropping the optimistic card so the
-        // exchange never blinks out of the stream.
-        await queryClient.invalidateQueries({
-          queryKey: privatePairsQueryKey(id),
+      .then((answer) => {
+        if (connectorDittoRuns().get(key) !== run) return
+        // Some transports return the final prose without another text event.
+        if (answer.trim()) run.setStreamText(answer)
+        batch(() => {
+          retainConnectorDittoResult(key, run)
+          setConnectorDittoRun(uid, id, null)
         })
-        if (connectorDittoRuns().get(key) === run) {
-          setConnectorDittoRun(uid, id, null)
-        }
+        // Finishing the stream and refreshing history are separate outcomes.
+        // A history failure must not turn a completed send into a retry (which
+        // could execute the same external effect twice).
+        void queryClient
+          .invalidateQueries({
+            queryKey: [...privatePairsQueryKey(id), uid],
+          })
+          .catch(() => {})
       })
-      .catch((error: unknown) => {
-        if (connectorDittoRuns().get(key) === run) {
-          setConnectorDittoRun(uid, id, null)
-        }
-        // Auth can change while an async request is in flight. Never surface
-        // user A's private prompt or error in user B's mounted composer.
-        if (user()?.uid !== uid) return
-        toast.error(connectorDittoErrorMessage(error))
-        opts?.onSendError?.(trimmed, id)
-      })
+      .catch((error: unknown) => failRun(currentUser, id, run, error))
   }
 
   return {
@@ -319,5 +455,18 @@ export function useConnectorDittoChat(
     pendingExchange,
     send,
     isSending: () => activeRun() !== null,
+    historyError: () => pairsQuery.isError,
+    refreshHistory: async () => {
+      await pairsQuery.refetch()
+    },
+    recoveryDraft: (exchangeID) => {
+      const uid = user()?.uid
+      const id = sessionID()
+      if (!uid || !id) return null
+      const result = settledConnectorDittoRuns()
+        .get(connectorDittoRunKey(uid, id))
+        ?.find((entry) => entry.exchange.id === exchangeID)
+      return result ? { text: result.prompt, files: result.files } : null
+    },
   }
 }

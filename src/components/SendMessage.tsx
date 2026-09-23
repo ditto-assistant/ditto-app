@@ -31,6 +31,8 @@ import {
   X,
 } from "@/components/v2/V2AppIcons"
 import {
+  batch,
+  createComputed,
   createEffect,
   createMemo,
   createSignal,
@@ -103,9 +105,6 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Textarea } from "@/components/ui/textarea"
@@ -213,6 +212,11 @@ import {
 } from "@/lib/genUIProvenance"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useComposerDraft } from "@/hooks/useComposerDraft"
+import {
+  cancellationWasConfirmed,
+  type ComposerRevision,
+  createComposerRevisionTracker,
+} from "@/lib/composerSubmissionRecovery"
 import { TEMPORARY_CHAT_DRAFT_AGENT_ID } from "@/lib/composerDrafts"
 import {
   requestV2TemporaryChatSend,
@@ -224,6 +228,7 @@ import {
   A2UIClientActionSchema,
 } from "@/components/chat-message/genUIProtocol"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
+import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import {
   keyboardShortcut,
   registerableKeyboardShortcut,
@@ -299,6 +304,21 @@ declare global {
     __dittoComposerFocusLeaseUntil?: number
   }
 }
+
+interface FailedComposerSubmission {
+  id: number
+  uid: string
+  accountVersion: number
+  scope: string
+  data: RollbackData
+  mentions: ComposerContextMention[]
+}
+// Keep File objects and failed attempts through a composer remount in this tab.
+// This is deliberately separate from the current editable/server draft.
+const [failedComposerSubmissions, setFailedComposerSubmissions] = createSignal<
+  FailedComposerSubmission[]
+>([])
+let failedComposerSubmissionID = 0
 
 const COMPOSER_FOCUS_LEASE_MS = 5_000
 
@@ -404,7 +424,7 @@ class MessageEditDeletionError extends Error {
 class WorkspaceChangedDuringSubmitError extends Error {
   constructor() {
     super(
-      "Workspace changed before the message was sent. Your draft was restored; review it and send again."
+      "Workspace changed before the message was sent. Your draft is kept with its original chat; review it before sending again."
     )
     this.name = "WorkspaceChangedDuringSubmitError"
   }
@@ -652,6 +672,7 @@ export default function SendMessage(props: SendMessageProps) {
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
   const [isV2ContextMenuOpen, setIsV2ContextMenuOpen] = createSignal(false)
   const [isV2RecallMenuOpen, setIsV2RecallMenuOpen] = createSignal(false)
+  const [isV2ContextFocused, setIsV2ContextFocused] = createSignal(false)
   const [memoryRecallEnabled, setMemoryRecallEnabled] = createSignal(
     readMemoryRecallPreference()
   )
@@ -776,6 +797,10 @@ export default function SendMessage(props: SendMessageProps) {
   )
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
     createSignal<HTMLElement | null>(null)
+  const updateModelDrawerLayout = (action: () => void): void => {
+    if (isDesktopViewport()) batch(action)
+    else withScrollPreservationSync(() => batch(action))
+  }
   const openModelSwitch = (
     entry: "inline" | "keyboard_shortcut",
     returnFocusTo: HTMLElement | null
@@ -785,12 +810,18 @@ export default function SendMessage(props: SendMessageProps) {
       context: "model",
       entry,
     })
-    setModelSwitchReturnFocusTo(returnFocusTo)
-    setIsModelSwitchOpen(true)
+    updateModelDrawerLayout(() => {
+      setModelSwitchReturnFocusTo(returnFocusTo)
+      setIsModelSwitchOpen(true)
+    })
   }
   const closeModelSwitch = () => {
-    setIsModelSwitchOpen(false)
     const target = modelSwitchReturnFocusTo()
+    updateModelDrawerLayout(() => {
+      if (target === v2ModelContextTriggerRef) setIsV2ContextFocused(true)
+      if (isMobileModelPickerOpen()) target?.focus({ preventScroll: true })
+      setIsModelSwitchOpen(false)
+    })
     requestAnimationFrame(() => {
       if (target?.isConnected) target.focus({ preventScroll: true })
       setModelSwitchReturnFocusTo(null)
@@ -816,15 +847,35 @@ export default function SendMessage(props: SendMessageProps) {
   let textAreaRef!: HTMLTextAreaElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let v2ModelContextTriggerRef!: HTMLButtonElement
+  const toggleV2ModelDrawer = (): void => {
+    if (isMobileModelPickerOpen()) {
+      closeModelSwitch()
+      return
+    }
+    updateModelDrawerLayout(() => {
+      const opening = !isV2ContextMenuOpen()
+      if (opening) setIsV2RecallMenuOpen(false)
+      setIsV2ContextMenuOpen(opening)
+    })
+  }
+  const closeV2ModelDrawer = (): void => {
+    updateModelDrawerLayout(() => {
+      setIsV2ContextFocused(true)
+      v2ModelContextTriggerRef?.focus({ preventScroll: true })
+      setIsV2ContextMenuOpen(false)
+    })
+  }
   const openV2ModelSwitch = (): void => {
     track("settings", {
       action: "view",
       context: "model",
       entry: "v2-context",
     })
-    setIsV2ContextMenuOpen(false)
-    setModelSwitchReturnFocusTo(v2ModelContextTriggerRef)
-    setIsModelSwitchOpen(true)
+    updateModelDrawerLayout(() => {
+      setIsV2ContextMenuOpen(false)
+      setModelSwitchReturnFocusTo(v2ModelContextTriggerRef)
+      setIsModelSwitchOpen(true)
+    })
   }
   let blobUrlsRef: Map<File, string> = new Map()
   let submitInFlight = false
@@ -833,7 +884,13 @@ export default function SendMessage(props: SendMessageProps) {
   let pendingGenUIMeta: GenUIProvenance | undefined
   const commandRollbackDataByTurnID = new Map<
     string,
-    { agentID: string; graphID: string; data: RollbackData }
+    {
+      agentID: string
+      graphID: string
+      data: RollbackData
+      revision: ComposerRevision
+      mentions: ComposerContextMention[]
+    }
   >()
 
   const restoreComposerData = (data: RollbackData | null): boolean => {
@@ -962,6 +1019,12 @@ export default function SendMessage(props: SendMessageProps) {
     const route = model.catalogLabel?.trim()
     return route ? `${route} · ${model.displayName}` : model.displayName
   })
+  // The prompt needs the model name; provider routing stays in its menu.
+  const currentModelDisplayName = createMemo(() =>
+    currentModelButtonState() === "ready"
+      ? (currentModelDetails()?.displayName ?? currentModelLabel())
+      : currentModelLabel()
+  )
   const availableReasoningLevels = createMemo(() => {
     const model = currentModelDetails()
     return model ? reasoningLevelsForModel(model) : []
@@ -1141,6 +1204,7 @@ export default function SendMessage(props: SendMessageProps) {
     isAnySessionStreaming,
     startRemoteStream,
     clearRemoteStream,
+    finishRemoteStream,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
   const {
@@ -1213,7 +1277,11 @@ export default function SendMessage(props: SendMessageProps) {
     setSettingsSurfaceTab("usage")
     requestSettings()
   }
-  const { user: authUser, isLoading: isAuthLoading } = useAuth()
+  const {
+    user: authUser,
+    isLoading: isAuthLoading,
+    accountScopedStateVersion,
+  } = useAuth()
   const canUseThreadQueue = () => {
     const uid = authUser()?.uid
     const graph = activeGraph()
@@ -1245,6 +1313,39 @@ export default function SendMessage(props: SendMessageProps) {
   const isNativeApp = isNativePlatform()
   const isCompactViewport = useMediaQuery("(max-width: 767px)")
   const isDesktopViewport = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
+  const isMobileModelPickerOpen = () =>
+    isModelSwitchOpen() && !isDesktopViewport()
+  const [isMobileModelPickerMounted, setIsMobileModelPickerMounted] =
+    createSignal(false)
+  const [modelPickerViewportHeight, setModelPickerViewportHeight] =
+    createSignal<number | undefined>()
+  let mobileModelPickerRef: HTMLDivElement | undefined
+  createEffect(() => {
+    if (isMobileModelPickerOpen()) {
+      setIsMobileModelPickerMounted(true)
+      const updateViewport = () =>
+        updateModelDrawerLayout(() =>
+          setModelPickerViewportHeight(
+            window.visualViewport?.height ?? window.innerHeight
+          )
+        )
+      updateViewport()
+      const frame = requestAnimationFrame(() =>
+        mobileModelPickerRef?.focus({ preventScroll: true })
+      )
+      window.visualViewport?.addEventListener("resize", updateViewport)
+      window.addEventListener("resize", updateViewport)
+      onCleanup(() => {
+        cancelAnimationFrame(frame)
+        window.visualViewport?.removeEventListener("resize", updateViewport)
+        window.removeEventListener("resize", updateViewport)
+      })
+      return
+    }
+    // Keep the outgoing content mounted until the shared card has retracted.
+    const timer = setTimeout(() => setIsMobileModelPickerMounted(false), 320)
+    onCleanup(() => clearTimeout(timer))
+  })
   const [composerWidth, setComposerWidth] = createSignal<number | null>(null)
   const isCompactComposer = createMemo(
     () =>
@@ -1703,14 +1804,17 @@ export default function SendMessage(props: SendMessageProps) {
     )
   })
 
-  const contextMentionsForMessage = (value: string) => {
-    const selected = activeComposerContextMentions(
-      value,
-      composerMentions()
-    ).map(({ mention }) => mention)
+  const contextMentionsForMessage = (
+    value: string,
+    selectedMentions = composerMentions(),
+    catalog = mentionItems()
+  ) => {
+    const selected = activeComposerContextMentions(value, selectedMentions).map(
+      ({ mention }) => mention
+    )
     const raw = activeContextMentions(
       value,
-      mentionItems().flatMap((item) =>
+      catalog.flatMap((item) =>
         item.contextMention ? [item.contextMention] : []
       )
     )
@@ -1893,6 +1997,122 @@ export default function SendMessage(props: SendMessageProps) {
   // The active thread == the active "agent" for queue purposes. The chatQueue
   // cache and the thread topic are both keyed by this id ("main" for default).
   const activeAgentId = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+  const composerScopeKey = (): string =>
+    JSON.stringify([
+      authUser()?.uid ?? "",
+      accountScopedStateVersion(),
+      activeKgID(),
+      activeAgentId(),
+      mainSurface(),
+    ])
+  const composerRevisions = createComposerRevisionTracker()
+  const observeComposerRevision = (): ComposerRevision =>
+    composerRevisions.observe(composerScopeKey(), {
+      messageText: message(),
+      images: images(),
+      documents: documents(),
+      audios: audios(),
+      mentions: composerMentions(),
+    })
+  // Computed observes synchronously: typing and then deleting still invalidates
+  // the earlier send's lease, as does leaving and returning to the same chat.
+  createComputed(observeComposerRevision)
+  createComputed(() => {
+    const uid = authUser()?.uid
+    const version = accountScopedStateVersion()
+    setFailedComposerSubmissions((items) =>
+      items.filter(
+        (item) => item.uid === uid && item.accountVersion === version
+      )
+    )
+  })
+  const failedSubmissionsHere = () =>
+    failedComposerSubmissions().filter(
+      (item) => item.scope === composerScopeKey()
+    )
+  const retainFailedSubmission = (
+    revision: ComposerRevision,
+    data: RollbackData,
+    mentions: ComposerContextMention[]
+  ): void => {
+    const [uid, accountVersion] = JSON.parse(revision.scope) as [string, number]
+    if (
+      uid !== authUser()?.uid ||
+      accountVersion !== accountScopedStateVersion()
+    )
+      return
+    setFailedComposerSubmissions((items) => [
+      ...items,
+      {
+        id: ++failedComposerSubmissionID,
+        uid,
+        accountVersion,
+        scope: revision.scope,
+        data,
+        mentions,
+      },
+    ])
+  }
+  const recoverSubmission = (
+    revision: ComposerRevision,
+    data: RollbackData,
+    mentions: ComposerContextMention[]
+  ): boolean => {
+    if (composerRevisions.owns(revision, observeComposerRevision())) {
+      batch(() => {
+        restoreComposerData(data)
+        setComposerMentions(mentions)
+      })
+      return true
+    }
+    retainFailedSubmission(revision, data, mentions)
+    return false
+  }
+  type ActiveSubmission = {
+    revision: ComposerRevision
+    data: RollbackData
+    mentions: ComposerContextMention[]
+    dispatched: boolean
+    consumed: boolean
+    cancelBeforeDispatch?: () => boolean
+    pairID: string
+  }
+  let activeSubmission: ActiveSubmission | null = null
+  const [stopRequest, setStopRequest] = createSignal<{
+    scope: string
+    state: "requesting" | "accepted" | "unconfirmed"
+    retryable: boolean
+    submission: ActiveSubmission | null
+  } | null>(null)
+  const stopRequestHere = () =>
+    stopRequest()?.scope === composerScopeKey() ? stopRequest() : null
+  const stoppingHere = () => {
+    const request = stopRequestHere()
+    // The legacy endpoint targets the user, not an identifiable turn. Never
+    // repeat that global cancellation while its outcome is still unknown.
+    return !!request && (request.state !== "unconfirmed" || !request.retryable)
+  }
+  const stopButtonLabel = () =>
+    stopRequestHere()?.state === "unconfirmed" && stoppingHere()
+      ? t(msg("Cancellation unconfirmed"))
+      : stoppingHere()
+        ? t(msg("Stopping response"))
+        : t(msg("Stop generation"))
+  createEffect(() => {
+    const request = stopRequest()
+    if (!request || request.state === "requesting") return
+    if (!isWaitingForResponse()) {
+      setStopRequest(null)
+      return
+    }
+    if (request.state !== "accepted") return
+    const timeout = setTimeout(() => {
+      if (stopRequest() === request)
+        setStopRequest({ ...request, state: "unconfirmed" })
+    }, 10_000)
+    onCleanup(() => clearTimeout(timeout))
+  })
+
   // Visible-agent streaming drives the composer queue decision. Keep this
   // scoped to the active agent: stale/background waiting flags must not turn an
   // idle visible composer into Queue mode.
@@ -1928,6 +2148,14 @@ export default function SendMessage(props: SendMessageProps) {
         isAnySessionStreaming())
   )
   const composerHasText = () => composerText().trim().length > 0
+  const composerHasContent = () =>
+    composerHasText() ||
+    (!temporaryComposerActive() &&
+      (images().length > 0 || documents().length > 0 || audios().length > 0))
+  const showStopInSendSlot = () =>
+    isVisibleAgentStreaming() && !composerHasContent()
+  const showSeparateStop = () =>
+    isVisibleAgentStreaming() && composerHasContent()
   const visibleScrollToBottomControl = () => {
     const control = props.scrollToBottomControl
     return control?.visible &&
@@ -1941,13 +2169,15 @@ export default function SendMessage(props: SendMessageProps) {
   // for a card. The other layouts size rows of one-line controls, so the card
   // needs its own layout or it inherits a cell it cannot fit in.
   const v2ComposerLayout = createMemo<
-    "idle" | "context" | "model" | "scroll" | "blocked"
+    "idle" | "context" | "model" | "picker" | "scroll" | "blocked"
   >(() => {
     if (showUsageLimitCard()) return "blocked"
     if (visibleScrollToBottomControl()) return "scroll"
-    if (isDesktopViewport() && isV2ContextMenuOpen()) return "model"
+    if (isMobileModelPickerOpen()) return "picker"
+    if (isV2ContextMenuOpen()) return "model"
     return composerHasText() ||
       isTextareaFocused() ||
+      isV2ContextFocused() ||
       isV2ContextMenuOpen() ||
       isV2RecallMenuOpen() ||
       isModelSwitchOpen()
@@ -1955,7 +2185,9 @@ export default function SendMessage(props: SendMessageProps) {
       : "idle"
   })
   const isV2ContextPanelVisible = () =>
-    v2ComposerLayout() === "context" || v2ComposerLayout() === "model"
+    v2ComposerLayout() === "context" ||
+    v2ComposerLayout() === "model" ||
+    v2ComposerLayout() === "picker"
 
   // Latches true once we know the active agent has a queue, so the fetch gate
   // can keep the panel alive between turns even if the socket briefly degrades.
@@ -2293,9 +2525,9 @@ export default function SendMessage(props: SendMessageProps) {
       (isPromptBusyForQueueing() || hasQueuedSubmitTarget())
   )
   const composerVisualMode = (): "idle" | "ready" | "queue" | "stop" => {
-    if (isVisibleAgentStreaming() && !composerHasText()) return "stop"
-    if (shouldQueueSubmit() && composerHasText()) return "queue"
-    return composerHasText() ? "ready" : "idle"
+    if (showStopInSendSlot()) return "stop"
+    if (shouldQueueSubmit() && composerHasContent()) return "queue"
+    return composerHasContent() ? "ready" : "idle"
   }
   const defaultComposerPlaceholder = (): string =>
     temporaryComposerActive() ? "Temporary message" : "Message Ditto"
@@ -2896,70 +3128,165 @@ export default function SendMessage(props: SendMessageProps) {
     )
   )
 
-  const handleStopGeneration = () => {
+  const handleStopGeneration = async () => {
     if (temporaryComposerActive()) {
       requestV2TemporaryChatStop()
       return
     }
-    if (isArtifactAssistantStreamActive()) return
+    if (isArtifactAssistantStreamActive() || stoppingHere()) return
+    const scope = composerScopeKey()
+    const stopRevision = observeComposerRevision()
+    const uid = authUser()?.uid
+    const version = accountScopedStateVersion()
+    const sameAccount = () =>
+      uid === authUser()?.uid && version === accountScopedStateVersion()
+    const submission = activeSubmission
+    const stillVisible = () =>
+      sameAccount() &&
+      (!submission || activeSubmission === submission) &&
+      composerRevisions.sameScope(stopRevision, observeComposerRevision())
+
+    // No prompt has been dispatched yet. Stop the local consent/upload path;
+    // calling the global stop endpoint here could cancel unrelated remote work.
     if (
-      usesBackendQueueScheduler() &&
-      (isSessionStreaming(activeAgentId()) || isWaitingForResponse())
+      submitInFlight &&
+      submission &&
+      !submission.dispatched &&
+      composerRevisions.sameScope(submission.revision, stopRevision)
     ) {
-      const runningRow = activeRunningMessages()[0]
-      const turnID =
-        (runningRow && queueRowID(runningRow)) || activeCommandTurnID()
-      const topic = activeThreadTopic()
-      if (!turnID || !topic) return
-      const activeAgentID = activeAgentId()
-      const activeGraphID = activeKgID()
-      const commandRollback = commandRollbackDataByTurnID.get(turnID)
-      commandRollbackDataByTurnID.delete(turnID)
-      void cancelChatQueueMessage({
-        client: chatSocket.client(),
-        topic,
-        agentID: activeAgentID,
-        graphID: activeGraphID,
-        messageID: turnID,
-        allowRestFallback: true,
-      })
-        .then((result) => applyQueueCommandEvent(result.event))
-        .catch((error) => {
-          toast.error(
-            error instanceof Error && error.message
-              ? error.message
-              : t(msg("Failed to stop response"))
+      submitCancelled = true
+      if (submission.consumed) {
+        const restored = submission.cancelBeforeDispatch?.() ?? false
+        toast.info(
+          t(
+            restored
+              ? msg("Send canceled. Your draft has been restored.")
+              : msg(
+                  "Send canceled. The original message is saved for recovery."
+                )
           )
-        })
-      clearRemoteStream(activeAgentID, activeGraphID, { turnID })
-      setThreadWaiting(activeAgentID, false)
-      setActiveCommandTurnID("")
-      setIsWaitingForResponse(false)
-      if (
-        commandRollback?.agentID === activeAgentID &&
-        commandRollback.graphID === activeGraphID &&
-        restoreComposerData(commandRollback.data)
+        )
+      } else if (
+        composerRevisions.owns(submission.revision, observeComposerRevision())
       ) {
-        toast.info(t(msg("Response stopped. Your message has been restored.")))
+        // The input was not consumed yet; there is nothing to put back.
+        toast.info(t(msg("Send canceled. Your draft has been kept.")))
       } else {
-        toast.info(t(msg("Response generation stopped")))
+        retainFailedSubmission(
+          submission.revision,
+          submission.data,
+          submission.mentions
+        )
+        toast.info(
+          t(msg("Send canceled. The original message is saved for recovery."))
+        )
       }
+      if (!submission.consumed) submission.cancelBeforeDispatch?.()
       return
     }
-    if (isWaitingForResponse()) {
-      submitCancelled = true
-      cancelPrompt()
-      const restoredData = rollbackOptimisticMessage()
-      if (restoreComposerData(restoredData)) {
-        toast.info(t(msg("Response stopped. Your message has been restored.")))
-      } else {
-        toast.info(t(msg("Response generation stopped")))
+
+    const retryable = usesBackendQueueScheduler()
+    if (!retryable && stopRequest() && !stopRequest()!.retryable) return
+    const request = {
+      scope,
+      retryable,
+      submission,
+      state: "requesting" as const,
+    }
+    setStopRequest(request)
+    try {
+      if (
+        usesBackendQueueScheduler() &&
+        (isSessionStreaming(activeAgentId()) || isWaitingForResponse())
+      ) {
+        const runningRow = activeRunningMessages()[0]
+        const turnID =
+          (runningRow && queueRowID(runningRow)) || activeCommandTurnID()
+        const topic = activeThreadTopic()
+        if (!turnID || !topic)
+          throw new Error("The running response is not available to stop yet.")
+        const agentID = activeAgentId()
+        const graphID = activeKgID()
+        const rollback = commandRollbackDataByTurnID.get(turnID)
+        const result = await cancelChatQueueMessage({
+          client: chatSocket.client(),
+          topic,
+          agentID,
+          graphID,
+          messageID: turnID,
+          allowRestFallback: true,
+        })
+        if (!sameAccount()) return
+        applyQueueCommandEvent(result.event)
+        if (!cancellationWasConfirmed(result)) {
+          if (stillVisible()) {
+            setStopRequest({ ...request, state: "unconfirmed" })
+            toast.info(
+              t(msg("Stop requested, but cancellation is not confirmed yet."))
+            )
+          }
+          return
+        }
+        // Finalize the matching turn rather than deleting its partial output.
+        finishRemoteStream(agentID, "", graphID, { turnID })
+        commandRollbackDataByTurnID.delete(turnID)
+        setThreadWaiting(agentID, isSessionStreaming(agentID, graphID))
+        if (stillVisible()) {
+          if (activeCommandTurnID() === turnID) setActiveCommandTurnID("")
+          setIsWaitingForResponse(isAnyThreadWaiting())
+          const restored =
+            rollback &&
+            recoverSubmission(
+              rollback.revision,
+              rollback.data,
+              rollback.mentions
+            )
+          toast.info(
+            t(
+              restored
+                ? msg("Response stopped. Your message has been restored.")
+                : msg("Response generation stopped")
+            )
+          )
+        } else if (rollback) {
+          retainFailedSubmission(
+            rollback.revision,
+            rollback.data,
+            rollback.mentions
+          )
+        }
+        return
       }
-      clearLocalPromptStream()
-      setIsWaitingForResponse(false)
-      if (!user.isLoading) {
-        user.refetch()
+      if (!isWaitingForResponse()) return
+      const accepted = await cancelPrompt()
+      if (!sameAccount()) return
+      if (!accepted)
+        throw new Error(
+          "Couldn't confirm cancellation. The response may still be running."
+        )
+      if (stillVisible() && isWaitingForResponse()) {
+        // This endpoint acknowledges the request, not a terminal turn. Keep
+        // partial output and real stream/waiting state until the terminal event.
+        setStopRequest({ ...request, state: "accepted" })
+        toast.info(
+          t(msg("Stop request accepted. Waiting for the response to end."))
+        )
       }
+    } catch (error) {
+      if (stillVisible()) {
+        setStopRequest({ ...request, state: "unconfirmed" })
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : t(
+                msg(
+                  "Couldn't confirm cancellation. The response may still be running."
+                )
+              )
+        )
+      }
+    } finally {
+      if (stopRequest() === request) setStopRequest(null)
     }
   }
 
@@ -2968,6 +3295,7 @@ export default function SendMessage(props: SendMessageProps) {
     documents: File[]
     audios: File[]
     sessionId?: string | null
+    user: NonNullable<ReturnType<typeof authUser>>
   }) => {
     const totalFiles =
       fileArrays.images.length +
@@ -3052,7 +3380,10 @@ export default function SendMessage(props: SendMessageProps) {
       // Create all upload promises for concurrent execution
       const imagePromises = fileArrays.images.map((img, index) =>
         runTrackedUpload(img, t(msg("Image {{n}}"), { n: index + 1 }), () =>
-          uploadImage(img, { sessionId: fileArrays.sessionId })
+          uploadImage(img, {
+            sessionId: fileArrays.sessionId,
+            user: fileArrays.user,
+          })
         )
       )
 
@@ -3061,7 +3392,9 @@ export default function SendMessage(props: SendMessageProps) {
           doc,
           t(msg("Document {{n}}"), { n: index + 1 }),
           async () => {
-            const res = await uploadFile(doc, "gallery")
+            const res = await uploadFile(doc, "gallery", {
+              user: fileArrays.user,
+            })
             if (res instanceof Error) return res
             const contentType = documentContentTypeFor(doc, res.contentType)
             if (!contentType) {
@@ -3088,7 +3421,9 @@ export default function SendMessage(props: SendMessageProps) {
           audio,
           t(msg("Audio {{n}}"), { n: index + 1 }),
           async () => {
-            const res = await uploadFile(audio, "audio")
+            const res = await uploadFile(audio, "audio", {
+              user: fileArrays.user,
+            })
             if (res instanceof Error) return res
             return {
               url: res.downloadURL,
@@ -3168,7 +3503,8 @@ export default function SendMessage(props: SendMessageProps) {
   ): Promise<ComposeSubmitReceipt> => {
     const serializedMessageText = transportMessage(messageText)
     const contextMentions = contextMentionsForMessage(messageText)
-    const userID = authUser()?.uid
+    const queuedUser = authUser()
+    const userID = queuedUser?.uid
     if (!userID) {
       toast.error(t(msg("Please log in to send a message")))
       return { status: "blocked", reason: "Please log in to send a message." }
@@ -3210,6 +3546,26 @@ export default function SendMessage(props: SendMessageProps) {
         reason: "The active workspace is still loading.",
       }
     }
+    const queueRevision = observeComposerRevision()
+    const queuedDraft: RollbackData = {
+      messageText,
+      images: [...images()],
+      documents: [...documents()],
+      audios: [...audios()],
+    }
+    const queuedMentions = [...composerMentions()]
+    const queueAccountVersion = accountScopedStateVersion()
+    const sameQueueAccount = () =>
+      authUser()?.uid === userID &&
+      accountScopedStateVersion() === queueAccountVersion
+    const queueContextChanged = () =>
+      !sameQueueAccount() ||
+      !composerRevisions.sameScope(queueRevision, observeComposerRevision()) ||
+      !activeGraphTargetMatches(target, activeGraph()) ||
+      (!pinnedThreadID &&
+        (activeAgentId() !== targetAgentID ||
+          activeThreadId() !== targetThreadID ||
+          activeThreadTopic() !== targetTopic))
     try {
       const consentGranted = await ensureAIDataConsent("chat_send")
       if (!consentGranted) {
@@ -3221,11 +3577,15 @@ export default function SendMessage(props: SendMessageProps) {
           reason: "AI processing permission is required before sending.",
         }
       }
+      // Consent may resolve after a user, graph or chat switch. Do not start
+      // uploading the original account's files in the replacement scope.
+      if (queueContextChanged()) throw new WorkspaceChangedDuringSubmitError()
       const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
         await uploadFiles({
-          images: images(),
-          documents: documents(),
-          audios: audios(),
+          user: queuedUser!,
+          images: queuedDraft.images,
+          documents: queuedDraft.documents,
+          audios: queuedDraft.audios,
           sessionId: targetThreadID ?? MAIN_SESSION_ID,
         })
       const hasAttachments =
@@ -3258,13 +3618,7 @@ export default function SendMessage(props: SendMessageProps) {
       const content =
         input.find((item) => item.type === "text")?.content ??
         serializedMessageText
-      if (
-        !activeGraphTargetMatches(target, activeGraph()) ||
-        (!pinnedThreadID &&
-          (activeAgentId() !== targetAgentID ||
-            activeThreadId() !== targetThreadID ||
-            activeThreadTopic() !== targetTopic))
-      ) {
+      if (queueContextChanged()) {
         throw new WorkspaceChangedDuringSubmitError()
       }
       const clientMessageID = newClientMessageID()
@@ -3292,15 +3646,53 @@ export default function SendMessage(props: SendMessageProps) {
       // Same rule as the main send path: consent, uploads and the enqueue
       // above are awaited, so only clear while the composer still holds the
       // text that was queued.
-      if (currentComposerMessage() === messageText) setMessage("")
-      setComposerMentions([])
-      blobUrlsRef.forEach((url) => {
-        URL.revokeObjectURL(url)
-      })
-      blobUrlsRef.clear()
-      setImages([])
-      setDocuments([])
-      setAudios([])
+      const currentRevision = observeComposerRevision()
+      if (sameQueueAccount()) {
+        batch(() => {
+          if (
+            composerRevisions.ownsField(
+              queueRevision,
+              currentRevision,
+              "messageText"
+            )
+          )
+            setMessage("")
+          if (
+            composerRevisions.ownsField(
+              queueRevision,
+              currentRevision,
+              "mentions"
+            )
+          )
+            setComposerMentions([])
+          if (
+            composerRevisions.ownsField(
+              queueRevision,
+              currentRevision,
+              "images"
+            )
+          )
+            setImages([])
+          if (
+            composerRevisions.ownsField(
+              queueRevision,
+              currentRevision,
+              "documents"
+            )
+          )
+            setDocuments([])
+          if (
+            composerRevisions.ownsField(
+              queueRevision,
+              currentRevision,
+              "audios"
+            )
+          )
+            setAudios([])
+        })
+      }
+      if (!sameQueueAccount())
+        return { status: "queued", turnID: result.command?.turnID }
       applyQueueCommandEvent(result.event)
       toast.success(t(msg("Queued for this agent")))
       return {
@@ -3312,6 +3704,13 @@ export default function SendMessage(props: SendMessageProps) {
           clientMessageID,
       }
     } catch (error) {
+      if (!sameQueueAccount())
+        return {
+          status: "failed",
+          reason: "The account changed before queueing finished.",
+        }
+      if (!composerRevisions.owns(queueRevision, observeComposerRevision()))
+        retainFailedSubmission(queueRevision, queuedDraft, queuedMentions)
       console.error("Failed to queue follow-up message:", error)
       toast.error(
         error instanceof Error && error.message
@@ -3943,7 +4342,7 @@ export default function SendMessage(props: SendMessageProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let composerBodyRef: HTMLDivElement | undefined
   createEffect(() => {
-    if (!isDesktopViewport() || !isV2ContextMenuOpen()) return
+    if (!isV2ContextMenuOpen() && !isMobileModelPickerOpen()) return
 
     const closeFromOutside = (event: PointerEvent): void => {
       if (
@@ -3951,15 +4350,17 @@ export default function SendMessage(props: SendMessageProps) {
         composerBodyRef?.contains(event.target)
       )
         return
-      setIsV2ContextMenuOpen(false)
+      if (isMobileModelPickerOpen()) {
+        if (hasActiveModalRoot()) return
+        closeModelSwitch()
+      } else updateModelDrawerLayout(() => setIsV2ContextMenuOpen(false))
     }
     const closeFromKeyboard = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape") return
+      if (event.key !== "Escape" || event.defaultPrevented) return
+      if (isMobileModelPickerOpen() && hasActiveModalRoot()) return
       event.preventDefault()
-      setIsV2ContextMenuOpen(false)
-      requestAnimationFrame(() =>
-        v2ModelContextTriggerRef?.focus({ preventScroll: true })
-      )
+      if (isMobileModelPickerOpen()) closeModelSwitch()
+      else closeV2ModelDrawer()
     }
 
     document.addEventListener("pointerdown", closeFromOutside)
@@ -4056,7 +4457,8 @@ export default function SendMessage(props: SendMessageProps) {
     ) {
       return { status: "blocked", reason: "There is no message to send." }
     }
-    const userID = authUser()?.uid
+    const submittedUser = authUser()
+    const userID = submittedUser?.uid
     if (!userID) {
       toast.error(t(msg("Please log in to send a message")))
       return { status: "blocked", reason: "Please log in to send a message." }
@@ -4122,6 +4524,42 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
+    let submissionRevision = observeComposerRevision()
+    const submittedDraft: RollbackData = {
+      messageText: submittedMessageText,
+      images: [...images()],
+      documents: [...documents()],
+      audios: [...audios()],
+    }
+    const submittedMentions = [...composerMentions()]
+    const submittedMentionCatalog = [...mentionItems()]
+    // Consent can stay open while the user edits another draft. Resolve this
+    // turn's display tokens and trusted context from its original snapshot.
+    const submittedSerializedMessageText = serializeComposerMentions(
+      submittedMessageText,
+      submittedMentions
+    )
+    const submittedContextMentions = contextMentionsForMessage(
+      submittedMessageText,
+      submittedMentions,
+      submittedMentionCatalog
+    )
+    const submissionAccountVersion = accountScopedStateVersion()
+    const sameSubmissionAccount = () =>
+      authUser()?.uid === userID &&
+      accountScopedStateVersion() === submissionAccountVersion
+    const sameSubmissionScope = () =>
+      sameSubmissionAccount() &&
+      composerRevisions.sameScope(submissionRevision, observeComposerRevision())
+    const ownedSubmission: ActiveSubmission = {
+      revision: submissionRevision,
+      data: submittedDraft,
+      mentions: submittedMentions,
+      dispatched: false,
+      consumed: false,
+      pairID: "",
+    }
+    activeSubmission = ownedSubmission
     submitInFlight = true
     submitCancelled = false
     let receipt: ComposeSubmitReceipt = {
@@ -4140,12 +4578,33 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
 
+      if (!sameSubmissionScope()) {
+        retainFailedSubmission(
+          submissionRevision,
+          submittedDraft,
+          submittedMentions
+        )
+        return {
+          status: "blocked",
+          reason:
+            "The chat changed before the message was sent. Your original draft is kept for recovery.",
+        }
+      }
       // main captures the submitted text up front so a later composer edit
       // cannot change what is sent; V2 renders that same text optimistically.
       const messageText = submittedMessageText
-      const serializedMessageText = transportMessage(messageText)
-      const contextMentions = contextMentionsForMessage(messageText)
+      const serializedMessageText = submittedSerializedMessageText
+      const contextMentions = submittedContextMentions
+      const draftOwnedBeforeNavigation = composerRevisions.owns(
+        submissionRevision,
+        observeComposerRevision()
+      )
       const pendingThreadId = pinnedTargetThreadID ?? beforeSubmit()
+      if (draftOwnedBeforeNavigation) {
+        // beforeSubmit may synchronously activate the just-created chat.
+        submissionRevision = observeComposerRevision()
+        ownedSubmission.revision = submissionRevision
+      }
       let targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
       // A thread started from an agent's write icon is created only now, on
@@ -4196,6 +4655,12 @@ export default function SendMessage(props: SendMessageProps) {
         })
       }
       const targetAgentID = targetThreadId ?? MAIN_SESSION_ID
+      const finishSubmissionWaiting = () => {
+        if (!sameSubmissionAccount()) return
+        if (localStreamAgentID() === targetAgentID) clearLocalPromptStream()
+        setThreadWaiting(targetAgentID, false)
+        setIsWaitingForResponse(isAnyThreadWaiting())
+      }
       const surfaceContext: ConversationSurfaceContext | undefined = undefined
       const shouldActivateTargetThread =
         !pinnedTargetThreadID && targetThreadId !== activeThreadId()
@@ -4211,47 +4676,61 @@ export default function SendMessage(props: SendMessageProps) {
       if (!isMobile) {
         scheduleTextareaFocusBurst()
       }
-      const restoreInputAfterError = (): "full" | "text" | "none" => {
-        const restoredData = rollbackOptimisticMessage()
-        if (restoreComposerData(restoredData)) return "full"
-
-        if (messageText.trim().length > 0) {
-          setMessage(messageText)
-          return "text"
-        }
-
-        return "none"
+      const restoreInputAfterError = (): "full" | "none" => {
+        if (!sameSubmissionAccount()) return "none"
+        // The store rollback is transcript bookkeeping only. Recovery uses this
+        // attempt's immutable snapshot, never another submission's global slot.
+        rollbackOptimisticMessage({
+          uid: userID,
+          accountVersion: submissionAccountVersion,
+          sessionId: targetAgentID,
+          graphID: target.kgID,
+          pendingMessageID: ownedSubmission.pairID,
+        })
+        return recoverSubmission(
+          submissionRevision,
+          submittedDraft,
+          submittedMentions
+        )
+          ? "full"
+          : "none"
       }
-
-      // Store rollback data IMMEDIATELY (before any async ops like upload)
-      // This enables rollback even if user stops during upload phase
-      const rollbackData: RollbackData = {
-        messageText,
-        images: [...images()],
-        documents: [...documents()],
-        audios: [...audios()],
+      ownedSubmission.cancelBeforeDispatch = () => {
+        const restored =
+          ownedSubmission.consumed && restoreInputAfterError() === "full"
+        finishSubmissionWaiting()
+        return restored
       }
+      const rollbackData = submittedDraft
       setRollbackData(rollbackData)
 
       try {
+        if (
+          !sameSubmissionScope() ||
+          !activeGraphTargetMatches(target, activeGraph())
+        )
+          throw new WorkspaceChangedDuringSubmitError()
         const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
           await uploadFiles({
-            images: images(),
-            documents: documents(),
-            audios: audios(),
+            user: submittedUser!,
+            images: submittedDraft.images,
+            documents: submittedDraft.documents,
+            audios: submittedDraft.audios,
             sessionId: targetThreadId ?? "main",
           })
 
         if (submitCancelled) {
-          clearLocalPromptStream()
-          setIsWaitingForResponse(false)
+          finishSubmissionWaiting()
           return { status: "cancelled", reason: "The send was cancelled." }
         }
 
         // Consent and uploads may take seconds. Never consult the live kgID for
         // the eventual write: either the captured target is still active, or
         // abort before deleting an edited pair / clearing the draft / sending.
-        if (!activeGraphTargetMatches(target, activeGraph())) {
+        if (
+          !sameSubmissionScope() ||
+          !activeGraphTargetMatches(target, activeGraph())
+        ) {
           throw new WorkspaceChangedDuringSubmitError()
         }
 
@@ -4295,16 +4774,59 @@ export default function SendMessage(props: SendMessageProps) {
         // live on 2026-09-12 as "lost typing, no refresh feeling". The sent
         // message is already on its way; the newer text is the only copy of
         // something the user still intends to send.
-        if (currentComposerMessage() === submittedMessageText) setMessage("")
-        setComposerMentions([])
-        // Clean up blob URLs before clearing images
-        blobUrlsRef.forEach((url) => {
-          URL.revokeObjectURL(url)
+        const consumeRevision = observeComposerRevision()
+        const wholeDraftOwned = composerRevisions.owns(
+          submissionRevision,
+          consumeRevision
+        )
+        batch(() => {
+          if (
+            composerRevisions.ownsField(
+              submissionRevision,
+              consumeRevision,
+              "messageText"
+            )
+          )
+            setMessage("")
+          if (
+            composerRevisions.ownsField(
+              submissionRevision,
+              consumeRevision,
+              "mentions"
+            )
+          )
+            setComposerMentions([])
+          if (
+            composerRevisions.ownsField(
+              submissionRevision,
+              consumeRevision,
+              "images"
+            )
+          )
+            setImages([])
+          if (
+            composerRevisions.ownsField(
+              submissionRevision,
+              consumeRevision,
+              "documents"
+            )
+          )
+            setDocuments([])
+          if (
+            composerRevisions.ownsField(
+              submissionRevision,
+              consumeRevision,
+              "audios"
+            )
+          )
+            setAudios([])
         })
-        blobUrlsRef.clear()
-        setImages([])
-        setDocuments([])
-        setAudios([])
+        ownedSubmission.consumed = true
+        // Auto-restoration is allowed only if no newer draft ever intervened.
+        if (wholeDraftOwned) {
+          submissionRevision = observeComposerRevision()
+          ownedSubmission.revision = submissionRevision
+        }
 
         // Construct complete input array for optimistic display
         const optimisticInput: PromptV2Content[] = []
@@ -4364,10 +4886,21 @@ export default function SendMessage(props: SendMessageProps) {
           }
         }
 
-        if (shouldActivateTargetThread) {
-          setActiveThreadId(targetThreadId, {
-            invalidateConversations: false,
-          })
+        ownedSubmission.pairID = optimisticPairID
+        if (
+          shouldActivateTargetThread &&
+          composerRevisions.owns(submissionRevision, observeComposerRevision())
+        ) {
+          const beforeActivation = observeComposerRevision()
+          const mayTransferDraft = composerRevisions.owns(
+            submissionRevision,
+            beforeActivation
+          )
+          setActiveThreadId(targetThreadId, { invalidateConversations: false })
+          if (mayTransferDraft) {
+            submissionRevision = observeComposerRevision()
+            ownedSubmission.revision = submissionRevision
+          }
         }
 
         // Build input array per backend types.Content
@@ -4416,11 +4949,13 @@ export default function SendMessage(props: SendMessageProps) {
             ? await provideCard(messageText)
             : null
         if (submitCancelled) {
-          clearLocalPromptStream()
-          setIsWaitingForResponse(false)
+          finishSubmissionWaiting()
           return { status: "cancelled", reason: "The send was cancelled." }
         }
-        if (!activeGraphTargetMatches(target, activeGraph())) {
+        if (
+          !sameSubmissionScope() ||
+          !activeGraphTargetMatches(target, activeGraph())
+        ) {
           throw new WorkspaceChangedDuringSubmitError()
         }
         if (providedCard) {
@@ -4459,6 +4994,7 @@ export default function SendMessage(props: SendMessageProps) {
           const content =
             input.find((part) => part.type === "text")?.content ??
             serializedMessageText
+          ownedSubmission.dispatched = true
           const result = await enqueueChatQueueMessage({
             client: chatSocket.client(),
             topic: targetTopic,
@@ -4480,6 +5016,8 @@ export default function SendMessage(props: SendMessageProps) {
               ),
             },
           })
+          if (!sameSubmissionAccount())
+            return { status: "started", turnID: result.command?.turnID }
           if (!result.command) {
             throw new Error("The server did not confirm the chat turn.")
           }
@@ -4494,6 +5032,8 @@ export default function SendMessage(props: SendMessageProps) {
               agentID: targetAgentID,
               graphID: target.kgID,
               data: rollbackData,
+              revision: submissionRevision,
+              mentions: submittedMentions,
             })
             setActiveCommandTurnID(result.command.turnID)
             setThreadWaiting(targetAgentID, true)
@@ -4520,7 +5060,10 @@ export default function SendMessage(props: SendMessageProps) {
           }
         }
 
+        ownedSubmission.dispatched = true
+        ownedSubmission.pairID = optimisticPairID
         await prompt({
+          user: submittedUser ?? undefined,
           input,
           sessionId: targetThreadId,
           kgID: target.kgID,
@@ -4531,21 +5074,27 @@ export default function SendMessage(props: SendMessageProps) {
           a2uiAction: submittedGenUIAction,
           surfaceContext,
           textCallback: (chunk) => {
+            if (!sameSubmissionAccount()) return
             updateOptimisticResponse(chunk)
           },
           pendingTextCallback: (chunk) => {
+            if (!sameSubmissionAccount()) return
             addPendingModerationResponse(chunk)
           },
           approvedTextCallback: (chunk) => {
+            if (!sameSubmissionAccount()) return
             approvePendingModerationResponse(chunk)
           },
           revealTextCallback: (text) => {
+            if (!sameSubmissionAccount()) return
             revealPendingModerationResponse(text)
           },
           inputModerationCallback: (payload) => {
+            if (!sameSubmissionAccount()) return
             flagOptimisticInputForAndroidModeration(payload)
           },
           onPairID: (id) => {
+            if (!sameSubmissionAccount()) return
             finalizeOptimisticMessage(id)
             // Legacy sends have no queue receipt to name the turn; record
             // under the real pair id (the optimistic id is already covered).
@@ -4554,13 +5103,18 @@ export default function SendMessage(props: SendMessageProps) {
             }
           },
           onImagePartial: (toolCallId, index, b64) => {
+            if (!sameSubmissionAccount()) return
             setImagePartial(toolCallId, index, b64)
           },
           onImageCompleted: (toolCallId, url, title) => {
+            if (!sameSubmissionAccount()) return
             setImageCompleted(toolCallId, url, title)
           },
-          onToolCalls: addToolCalls,
+          onToolCalls: (calls) => {
+            if (sameSubmissionAccount()) addToolCalls(calls)
+          },
           onToolCallProgress: (toolCallData) => {
+            if (!sameSubmissionAccount()) return
             // Handle image previews from tool call progress
             if (toolCallData.type === "image_preview") {
               const tcId = String(toolCallData.id || "")
@@ -4575,28 +5129,36 @@ export default function SendMessage(props: SendMessageProps) {
             }
           },
           onToolCallCompleted: (id, name) => {
+            if (!sameSubmissionAccount()) return
             addToolCallCompleted(id, name)
           },
           onToolResult: (toolResult) => {
+            if (!sameSubmissionAccount()) return
             addToolResult(toolResult)
           },
-          onArtifactPresented: handleArtifactPresented,
+          onArtifactPresented: (artifact) => {
+            if (sameSubmissionAccount()) handleArtifactPresented(artifact)
+          },
           onReasoningContent: (content) => {
+            if (!sameSubmissionAccount()) return
             addReasoningContent(content)
           },
           onReasoningComplete: () => {
+            if (!sameSubmissionAccount()) return
             setReasoningComplete()
           },
           onSeedMemories: (seedMemories) => {
+            if (!sameSubmissionAccount()) return
             addSeedMemories(seedMemories)
           },
           onUsage: (usage) => {
+            if (!sameSubmissionAccount()) return
             setTokenUsage(usage)
           },
         })
+        if (!sameSubmissionAccount()) return { status: "completed" }
         // Immediately reset waiting state when prompt completes
-        clearLocalPromptStream()
-        setIsWaitingForResponse(false)
+        finishSubmissionWaiting()
         // Refocus the textarea on desktop so the user can type their next
         // message without re-clicking. Native retains the focus it already had.
         if (!isMobile) {
@@ -4612,22 +5174,24 @@ export default function SendMessage(props: SendMessageProps) {
         dispatchMemoryUpdated({ action: "created" })
         receipt = { status: "completed" }
       } catch (error) {
+        if (!sameSubmissionAccount())
+          return {
+            status: "failed",
+            reason: "The account changed before the request finished.",
+          }
         if (submitCancelled) {
-          clearLocalPromptStream()
-          setIsWaitingForResponse(false)
+          finishSubmissionWaiting()
           return { status: "cancelled", reason: "The send was cancelled." }
         }
 
         if (error instanceof WorkspaceChangedDuringSubmitError) {
           toast.error(error.message)
           restoreInputAfterError()
-          setIsLocalStreamActive(false)
-          setIsWaitingForResponse(false)
+          finishSubmissionWaiting()
         } else if (error instanceof MessageEditDeletionError) {
           toast.error(error.message)
           restoreInputAfterError()
-          setIsLocalStreamActive(false)
-          setIsWaitingForResponse(false)
+          finishSubmissionWaiting()
           receipt = { status: "failed", reason: error.message }
         } else if (isModerationBlockedError(error)) {
           const moderationPayload =
@@ -4650,7 +5214,13 @@ export default function SendMessage(props: SendMessageProps) {
           })
           toast.error(ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST)
           if (blockedPairID || generatedOutputBlocked) {
-            rollbackOptimisticMessage()
+            rollbackOptimisticMessage({
+              uid: userID,
+              accountVersion: submissionAccountVersion,
+              sessionId: targetAgentID,
+              graphID: target.kgID,
+              pendingMessageID: ownedSubmission.pairID,
+            })
             setRollbackData(null)
             dispatchMemoryUpdated({ action: "created" })
             void refetchConversationHistory()
@@ -4662,8 +5232,7 @@ export default function SendMessage(props: SendMessageProps) {
           } else {
             restoreInputAfterError()
           }
-          clearLocalPromptStream()
-          setIsWaitingForResponse(false)
+          finishSubmissionWaiting()
           if (!user.isLoading) {
             user.refetch()
           }
@@ -4676,8 +5245,7 @@ export default function SendMessage(props: SendMessageProps) {
           setPaymentErrorDataUpdatedAt(user.dataUpdatedAt ?? 0)
           setPaymentError(true)
           restoreInputAfterError()
-          clearLocalPromptStream()
-          setIsWaitingForResponse(false)
+          finishSubmissionWaiting()
           setUsageLimitDialogOpen(true)
           if (!user.isLoading) {
             user.refetch()
@@ -4688,8 +5256,7 @@ export default function SendMessage(props: SendMessageProps) {
           }
         } else if (isProviderKeyUndecryptableError(error)) {
           restoreInputAfterError()
-          clearLocalPromptStream()
-          setIsWaitingForResponse(false)
+          finishSubmissionWaiting()
           setProviderKeyRecoveryDialogOpen(true)
           receipt = {
             status: "blocked",
@@ -4700,7 +5267,37 @@ export default function SendMessage(props: SendMessageProps) {
           (error.message === "Request cancelled" ||
             error.message.includes("context canceled"))
         ) {
-          // Cancellation is handled by handleStopGeneration, don't reset state here
+          const stopWasRequested = stopRequest()?.submission === ownedSubmission
+          // SSE termination, unlike the stop request receipt, is terminal.
+          // Keep the partial answer in the existing row instead of rollback.
+          if (sameSubmissionAccount()) {
+            if (ownedSubmission.pairID)
+              finalizeOptimisticMessage(ownedSubmission.pairID)
+            if (sameSubmissionScope()) {
+              finishSubmissionWaiting()
+              const restored = recoverSubmission(
+                submissionRevision,
+                submittedDraft,
+                submittedMentions
+              )
+              if (stopWasRequested) {
+                toast.info(
+                  t(
+                    restored
+                      ? msg("Response stopped. Your message has been restored.")
+                      : msg("Response generation stopped")
+                  )
+                )
+              }
+            } else {
+              retainFailedSubmission(
+                submissionRevision,
+                submittedDraft,
+                submittedMentions
+              )
+            }
+            setStopRequest(null)
+          }
           receipt = { status: "cancelled", reason: "The send was cancelled." }
         } else {
           console.error("❌ [SendMessage] Error in prompt:", error)
@@ -4762,8 +5359,7 @@ export default function SendMessage(props: SendMessageProps) {
 
           // Rollback optimistic message and restore the user's input
           restoreInputAfterError()
-          clearLocalPromptStream()
-          setIsWaitingForResponse(false)
+          finishSubmissionWaiting()
           if (!user.isLoading) {
             user.refetch()
           }
@@ -4771,6 +5367,8 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
     } finally {
+      if (stopRequest()?.submission === ownedSubmission) setStopRequest(null)
+      if (activeSubmission === ownedSubmission) activeSubmission = null
       submitInFlight = false
       submitCancelled = false
     }
@@ -5989,7 +6587,108 @@ export default function SendMessage(props: SendMessageProps) {
           class="composer-form-body px-3 py-2 relative w-full"
           data-composer-mode={composerVisualMode()}
           data-v2-composer-layout={v2ComposerLayout()}
+          style={{
+            "--v2-picker-viewport-height": modelPickerViewportHeight()
+              ? `${modelPickerViewportHeight()}px`
+              : undefined,
+          }}
         >
+          <Show when={stopRequestHere()}>
+            <p class="px-2 py-1 text-sm text-muted-foreground" role="status">
+              {stopRequestHere()?.state === "requesting"
+                ? t(msg("Requesting stop…"))
+                : stopRequestHere()?.state === "accepted"
+                  ? t(msg("Stop requested. Waiting for the response to end."))
+                  : stopRequestHere()?.retryable
+                    ? t(
+                        msg(
+                          "Cancellation is not confirmed. The response may still be running; you can try Stop again."
+                        )
+                      )
+                    : t(
+                        msg(
+                          "Cancellation is not confirmed. The response may still be running. Waiting for its status to update."
+                        )
+                      )}
+            </p>
+          </Show>
+          <For each={failedSubmissionsHere()}>
+            {(failed) => (
+              <details
+                class="mb-2 rounded-xl border border-border bg-card px-3 py-2 text-sm"
+                data-failed-submission={failed.id}
+              >
+                <summary class="cursor-pointer font-medium">
+                  <T>Message kept for recovery</T>
+                </summary>
+                <p class="mt-2 whitespace-pre-wrap break-words">
+                  {failed.data.messageText}
+                </p>
+                <p class="text-xs text-muted-foreground">
+                  <T>
+                    Kept in this tab with its original chat. Your current draft
+                    is unchanged.
+                  </T>
+                </p>
+                <Show
+                  when={
+                    failed.data.images.length +
+                      failed.data.documents.length +
+                      failed.data.audios.length >
+                    0
+                  }
+                >
+                  <p class="text-xs text-muted-foreground">
+                    {failed.data.images.length +
+                      failed.data.documents.length +
+                      failed.data.audios.length}{" "}
+                    <T>attachments kept</T>
+                  </p>
+                </Show>
+                <div class="mt-2 flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    class="min-h-11"
+                    disabled={composerHasContent()}
+                    onClick={() => {
+                      if (
+                        composerHasContent() ||
+                        failed.scope !== composerScopeKey()
+                      )
+                        return
+                      batch(() => {
+                        restoreComposerData(failed.data)
+                        setComposerMentions(failed.mentions)
+                      })
+                      setFailedComposerSubmissions((items) =>
+                        items.filter((item) => item.id !== failed.id)
+                      )
+                    }}
+                  >
+                    <T>Restore message</T>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    class="min-h-11"
+                    onClick={() =>
+                      setFailedComposerSubmissions((items) =>
+                        items.filter((item) => item.id !== failed.id)
+                      )
+                    }
+                  >
+                    <T>Discard saved message</T>
+                  </Button>
+                  <Show when={composerHasContent()}>
+                    <span class="text-xs text-muted-foreground">
+                      <T>Send or clear your current draft before restoring.</T>
+                    </span>
+                  </Show>
+                </div>
+              </details>
+            )}
+          </For>
           <Show when={isDragOver()}>
             <div class="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10">
               <div class="flex flex-col items-center gap-2 text-primary">
@@ -6626,14 +7325,27 @@ export default function SendMessage(props: SendMessageProps) {
                       class="v2-composer-deck-panel v2-composer-context-panel"
                       data-active={isV2ContextPanelVisible() ? "true" : "false"}
                       aria-hidden={!isV2ContextPanelVisible()}
+                      onFocusIn={() => setIsV2ContextFocused(true)}
+                      onFocusOut={(event) => {
+                        const panel = event.currentTarget
+                        requestAnimationFrame(() =>
+                          setIsV2ContextFocused(
+                            panel.contains(document.activeElement)
+                          )
+                        )
+                      }}
                     >
-                      <span class="v2-composer-deck-label">Context</span>
                       <DropdownMenu
                         open={isV2RecallMenuOpen()}
                         onOpenChange={setIsV2RecallMenuOpen}
                       >
                         <DropdownMenuTrigger
-                          class="v2-composer-context-chip"
+                          class="v2-composer-context-chip v2-composer-recall-chip"
+                          title={
+                            memoryRecallEnabled()
+                              ? t(msg("Memory recall on"))
+                              : t(msg("Memory recall off"))
+                          }
                           aria-label={
                             memoryRecallEnabled()
                               ? t(msg("Memory recall on"))
@@ -6679,263 +7391,200 @@ export default function SendMessage(props: SendMessageProps) {
                           }}
                         >
                           <V2Icon name="bookmark" />
-                          <span>
-                            Recall {memoryRecallEnabled() ? "on" : "off"}
+                          <span class="v2-composer-recall-label">
+                            Memory {memoryRecallEnabled() ? "on" : "off"}
                           </span>
-                          <ChevronDown class="size-3" aria-hidden="true" />
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent>
+                        <DropdownMenuContent
+                          onEscapeKeyDown={() => setIsV2ContextFocused(true)}
+                        >
                           {recallMenuItems()}
                         </DropdownMenuContent>
                       </DropdownMenu>
 
-                      <Show when={!isDesktopViewport()}>
-                        <DropdownMenu
-                          open={isV2ContextMenuOpen()}
-                          onOpenChange={setIsV2ContextMenuOpen}
-                        >
-                          <DropdownMenuTrigger
-                            ref={v2ModelContextTriggerRef}
-                            class="v2-composer-context-chip v2-composer-model-chip"
-                            aria-label={`${currentModelLabel()}, reasoning ${currentReasoningLabel()}`}
-                            tabIndex={isV2ContextPanelVisible() ? 0 : -1}
-                            disabled={
-                              !isV2ContextPanelVisible() || isUploading()
-                            }
-                            oncapture:pointerdown={(
-                              event: PointerEvent & {
-                                currentTarget: HTMLButtonElement
-                              }
-                            ) => {
-                              // Own pointer activation instead of Kobalte's
-                              // touch-click path: WebKit may omit that click
-                              // after a harmless amount of finger movement.
-                              event.stopPropagation()
-                              preserveV2ComposerContextFocus(event)
-                            }}
-                            oncapture:pointerup={(
-                              event: PointerEvent & {
-                                currentTarget: HTMLButtonElement
-                              }
-                            ) => {
-                              event.stopPropagation()
-                              if (completeV2ComposerContextTap(event)) {
-                                setIsV2ContextMenuOpen(!isV2ContextMenuOpen())
-                              }
-                            }}
-                            oncapture:pointercancel={(
-                              event: PointerEvent & {
-                                currentTarget: HTMLButtonElement
-                              }
-                            ) => {
-                              event.stopPropagation()
-                              cancelV2ComposerContextTap(event)
-                            }}
-                            oncapture:click={(
-                              event: MouseEvent & {
-                                currentTarget: HTMLButtonElement
-                              }
-                            ) => {
-                              if (event.detail === 0) return
-                              event.preventDefault()
-                              event.stopPropagation()
-                            }}
-                          >
-                            <V2Icon name="bolt" />
-                            <span class="v2-composer-model-name">
-                              {fusionActive()
-                                ? `Fusion · ${fusion.count()}`
-                                : currentModelLabel()}
-                            </span>
-                            <small>{currentReasoningLabel()}</small>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent
-                            align="start"
-                            class="v2-composer-context-menu v2-floating-menu v2-portal-scope"
-                          >
-                            <div class="v2-composer-context-menu-label">
-                              Model context
-                            </div>
-                            <DropdownMenuItem
-                              class="v2-composer-context-menu-item"
-                              onClick={openV2ModelSwitch}
-                            >
-                              <V2Icon name="bolt" />
-                              <span>Choose model</span>
-                              <span class="v2-composer-menu-value">
-                                {currentModelLabel()}
-                              </span>
-                            </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuSub>
-                              <DropdownMenuSubTrigger class="v2-composer-context-menu-item">
-                                <V2Icon name="check" />
-                                <span>Reasoning</span>
-                                <span class="v2-composer-menu-value">
-                                  {currentReasoningLabel()}
-                                </span>
-                              </DropdownMenuSubTrigger>
-                              <DropdownMenuSubContent class="v2-composer-context-submenu v2-floating-menu v2-portal-scope">
-                                <div class="v2-composer-context-menu-label">
-                                  Reasoning effort
-                                </div>
-                                <DropdownMenuItem
-                                  class="v2-composer-context-menu-item"
-                                  aria-label={`Automatic${currentReasoningEffort() === "" ? ", selected" : ""}`}
-                                  onClick={() => updateReasoningEffort("")}
-                                >
-                                  <span>Automatic</span>
-                                  <Show when={currentReasoningEffort() === ""}>
-                                    <V2Icon name="check" />
-                                  </Show>
-                                </DropdownMenuItem>
-                                <For each={availableReasoningLevels()}>
-                                  {(level) => (
-                                    <DropdownMenuItem
-                                      class="v2-composer-context-menu-item"
-                                      aria-label={`${level.label}${currentReasoningEffort() === level.value ? ", selected" : ""}`}
-                                      onClick={() =>
-                                        updateReasoningEffort(level.value)
-                                      }
-                                    >
-                                      <span>{level.label}</span>
-                                      <Show
-                                        when={
-                                          currentReasoningEffort() ===
-                                          level.value
-                                        }
-                                      >
-                                        <V2Icon name="check" />
-                                      </Show>
-                                    </DropdownMenuItem>
-                                  )}
-                                </For>
-                              </DropdownMenuSubContent>
-                            </DropdownMenuSub>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      </Show>
-                      <Show when={isDesktopViewport()}>
-                        <button
-                          ref={v2ModelContextTriggerRef}
-                          type="button"
-                          class="v2-composer-context-chip v2-composer-model-chip"
-                          aria-label={`${currentModelLabel()}, reasoning ${currentReasoningLabel()}`}
-                          aria-expanded={isV2ContextMenuOpen()}
-                          aria-controls="v2-composer-model-drawer"
-                          tabIndex={isV2ContextPanelVisible() ? 0 : -1}
-                          disabled={!isV2ContextPanelVisible() || isUploading()}
-                          onClick={(event) => {
-                            if (event.detail === 0) {
-                              setIsV2ContextMenuOpen(!isV2ContextMenuOpen())
-                            }
-                          }}
-                          onPointerDown={(event) => {
-                            // Open before the textarea blur can collapse and
-                            // disable this shelf. Keeping focus in the composer
-                            // makes the pill and drawer behave as one control.
+                      <button
+                        ref={v2ModelContextTriggerRef}
+                        type="button"
+                        class="v2-composer-context-chip v2-composer-model-chip"
+                        aria-label={`${currentModelLabel()}, reasoning ${currentReasoningLabel()}`}
+                        aria-expanded={
+                          isV2ContextMenuOpen() || isMobileModelPickerOpen()
+                        }
+                        aria-controls={
+                          isMobileModelPickerOpen()
+                            ? "v2-composer-model-picker"
+                            : "v2-composer-model-drawer"
+                        }
+                        tabIndex={isV2ContextPanelVisible() ? 0 : -1}
+                        disabled={!isV2ContextPanelVisible() || isUploading()}
+                        onClick={(event) => {
+                          if (event.detail === 0) {
+                            toggleV2ModelDrawer()
+                            return
+                          }
+                          event.preventDefault()
+                          event.stopPropagation()
+                        }}
+                        onPointerDown={(event) => {
+                          event.stopPropagation()
+                          if (isDesktopViewport()) {
+                            if (event.button !== 0) return
                             event.preventDefault()
                             vibrateLight()
-                            setIsV2ContextMenuOpen(!isV2ContextMenuOpen())
-                          }}
-                        >
-                          <V2Icon name="bolt" />
-                          <span class="v2-composer-model-name">
-                            {fusionActive()
-                              ? `Fusion · ${fusion.count()}`
-                              : currentModelLabel()}
-                          </span>
-                          <small>{currentReasoningLabel()}</small>
-                        </button>
-                      </Show>
+                            toggleV2ModelDrawer()
+                          } else {
+                            preserveV2ComposerContextFocus(event)
+                          }
+                        }}
+                        onPointerUp={(event) => {
+                          event.stopPropagation()
+                          if (
+                            !isDesktopViewport() &&
+                            completeV2ComposerContextTap(event)
+                          ) {
+                            toggleV2ModelDrawer()
+                          }
+                        }}
+                        onPointerCancel={(event) => {
+                          event.stopPropagation()
+                          cancelV2ComposerContextTap(event)
+                        }}
+                      >
+                        <span class="v2-composer-model-logo" aria-hidden="true">
+                          {getModelIcon(
+                            currentModelDisplayName(),
+                            currentModelDetails()?.provider as
+                              | Vendor
+                              | undefined,
+                            "size-4"
+                          ) ?? <Bot class="size-4" />}
+                        </span>
+                        <span class="v2-composer-model-name">
+                          {fusionActive()
+                            ? `Fusion · ${fusion.count()}`
+                            : currentModelDisplayName()}
+                        </span>
+                        <ChevronDown
+                          class="size-3 shrink-0"
+                          aria-hidden="true"
+                        />
+                      </button>
                     </div>
 
-                    <Show when={isDesktopViewport()}>
-                      <div
-                        id="v2-composer-model-drawer"
-                        class="v2-composer-deck-panel v2-composer-model-drawer-panel"
-                        data-active={
-                          v2ComposerLayout() === "model" ? "true" : "false"
-                        }
-                        role="menu"
-                        aria-label="Model context options"
-                        aria-hidden={v2ComposerLayout() !== "model"}
-                      >
-                        <div class="v2-composer-model-drawer-section">
-                          <div class="v2-composer-context-menu-label">
-                            Model
-                          </div>
+                    <div
+                      id="v2-composer-model-drawer"
+                      class="v2-composer-deck-panel v2-composer-model-drawer-panel"
+                      data-active={
+                        v2ComposerLayout() === "model" ? "true" : "false"
+                      }
+                      role="menu"
+                      aria-label="Model context options"
+                      aria-hidden={v2ComposerLayout() !== "model"}
+                    >
+                      <div class="v2-composer-model-drawer-section">
+                        <div class="v2-composer-context-menu-label">Model</div>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          class="v2-composer-context-menu-item v2-composer-model-choice"
+                          tabIndex={v2ComposerLayout() === "model" ? 0 : -1}
+                          onClick={openV2ModelSwitch}
+                        >
+                          <V2Icon name="bolt" />
+                          <span>Choose model</span>
+                          <span class="v2-composer-menu-value">
+                            {currentModelLabel()}
+                          </span>
+                        </button>
+                      </div>
+                      <div class="v2-composer-model-drawer-section">
+                        <div class="v2-composer-context-menu-label">
+                          Reasoning effort
+                        </div>
+                        <div
+                          class="v2-composer-reasoning-options"
+                          role="group"
+                          aria-label="Reasoning effort"
+                        >
                           <button
                             type="button"
-                            role="menuitem"
+                            role="menuitemradio"
                             class="v2-composer-context-menu-item"
+                            aria-checked={currentReasoningEffort() === ""}
                             tabIndex={v2ComposerLayout() === "model" ? 0 : -1}
-                            onClick={openV2ModelSwitch}
+                            onClick={() => {
+                              updateReasoningEffort("")
+                              closeV2ModelDrawer()
+                            }}
                           >
-                            <V2Icon name="bolt" />
-                            <span>Choose model</span>
-                            <span class="v2-composer-menu-value">
-                              {currentModelLabel()}
-                            </span>
+                            <span>Automatic</span>
+                            <Show when={currentReasoningEffort() === ""}>
+                              <V2Icon name="check" />
+                            </Show>
                           </button>
-                        </div>
-                        <div class="v2-composer-model-drawer-section">
-                          <div class="v2-composer-context-menu-label">
-                            Reasoning effort
-                          </div>
-                          <div
-                            class="v2-composer-reasoning-options"
-                            role="group"
-                            aria-label="Reasoning effort"
-                          >
-                            <button
-                              type="button"
-                              role="menuitemradio"
-                              class="v2-composer-context-menu-item"
-                              aria-checked={currentReasoningEffort() === ""}
-                              tabIndex={v2ComposerLayout() === "model" ? 0 : -1}
-                              onClick={() => {
-                                updateReasoningEffort("")
-                                setIsV2ContextMenuOpen(false)
-                              }}
-                            >
-                              <span>Automatic</span>
-                              <Show when={currentReasoningEffort() === ""}>
-                                <V2Icon name="check" />
-                              </Show>
-                            </button>
-                            <For each={availableReasoningLevels()}>
-                              {(level) => (
-                                <button
-                                  type="button"
-                                  role="menuitemradio"
-                                  class="v2-composer-context-menu-item"
-                                  aria-checked={
+                          <For each={availableReasoningLevels()}>
+                            {(level) => (
+                              <button
+                                type="button"
+                                role="menuitemradio"
+                                class="v2-composer-context-menu-item"
+                                aria-checked={
+                                  currentReasoningEffort() === level.value
+                                }
+                                tabIndex={
+                                  v2ComposerLayout() === "model" ? 0 : -1
+                                }
+                                onClick={() => {
+                                  updateReasoningEffort(level.value)
+                                  closeV2ModelDrawer()
+                                }}
+                              >
+                                <span>{level.label}</span>
+                                <Show
+                                  when={
                                     currentReasoningEffort() === level.value
                                   }
-                                  tabIndex={
-                                    v2ComposerLayout() === "model" ? 0 : -1
-                                  }
-                                  onClick={() => {
-                                    updateReasoningEffort(level.value)
-                                    setIsV2ContextMenuOpen(false)
-                                  }}
                                 >
-                                  <span>{level.label}</span>
-                                  <Show
-                                    when={
-                                      currentReasoningEffort() === level.value
-                                    }
-                                  >
-                                    <V2Icon name="check" />
-                                  </Show>
-                                </button>
-                              )}
-                            </For>
-                          </div>
+                                  <V2Icon name="check" />
+                                </Show>
+                              </button>
+                            )}
+                          </For>
                         </div>
                       </div>
-                    </Show>
+                    </div>
+
+                    <div
+                      id="v2-composer-model-picker"
+                      ref={(element) => (mobileModelPickerRef = element)}
+                      class="v2-composer-deck-panel v2-composer-model-picker-panel"
+                      data-active={isMobileModelPickerOpen() ? "true" : "false"}
+                      aria-hidden={!isMobileModelPickerOpen()}
+                      inert={!isMobileModelPickerOpen()}
+                      tabIndex={-1}
+                      onFocusIn={() => setIsV2ContextFocused(true)}
+                    >
+                      <Show when={isMobileModelPickerMounted()}>
+                        <Suspense
+                          fallback={
+                            <div
+                              class="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground"
+                              role="status"
+                            >
+                              <Loader2 class="size-4 animate-spin" />
+                              <T>Loading models...</T>
+                            </div>
+                          }
+                        >
+                          <ModelSwitchModal
+                            isOpen={isMobileModelPickerOpen()}
+                            presentation="drawer"
+                            onClose={closeModelSwitch}
+                            returnFocusTo={modelSwitchReturnFocusTo()}
+                          />
+                        </Suspense>
+                      </Show>
+                    </div>
 
                     <div
                       class="v2-composer-deck-panel v2-composer-scroll-panel"
@@ -6947,7 +7596,7 @@ export default function SendMessage(props: SendMessageProps) {
                       <button
                         type="button"
                         data-testid="composer-scroll-to-bottom"
-                        class="chat-history-pill v2-composer-context-chip v2-composer-scroll-chip"
+                        class="v2-composer-context-chip v2-composer-scroll-chip"
                         aria-label={
                           visibleScrollToBottomControl()?.label ??
                           "Jump to latest"
@@ -7442,103 +8091,127 @@ export default function SendMessage(props: SendMessageProps) {
                         </Tooltip>
                       </div>
 
-                      {/* Send / Stop / Queue button. Stop only shows while the
-                        active agent streams AND the composer is empty; a typed
-                        follow-up during a stream turns Send into Queue (same
-                        icon, handleSubmit auto-enqueues). */}
+                      {/* Keep Stop reachable beside a follow-up or file draft.
+                          An empty streaming composer retains its single Stop. */}
                       <div
                         class="v2-composer-send-slot"
                         data-composer-mode={composerVisualMode()}
+                        data-has-separate-stop={
+                          showSeparateStop() ? "true" : undefined
+                        }
                       >
-                        <Tooltip>
-                          <TooltipTrigger
-                            onClick={() => {
-                              if (
-                                isVisibleAgentStreaming() &&
-                                !composerHasText()
-                              ) {
-                                handleStopGeneration()
-                                return
+                        <div class="v2-composer-submit-actions flex items-center gap-2">
+                          <Show when={showSeparateStop()}>
+                            <Tooltip>
+                              <TooltipTrigger
+                                type="button"
+                                class="v2-composer-stop-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-destructive p-0 text-destructive-foreground transition-colors"
+                                aria-label={stopButtonLabel()}
+                                disabled={stoppingHere()}
+                                onClick={handleStopGeneration}
+                                onPointerDown={vibrateLight}
+                              >
+                                <Square class="h-5 w-5" />
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                <T>Stop generation</T>
+                              </TooltipContent>
+                            </Tooltip>
+                          </Show>
+                          <Tooltip>
+                            <TooltipTrigger
+                              type="button"
+                              onClick={() => {
+                                if (showStopInSendSlot()) {
+                                  handleStopGeneration()
+                                  return
+                                }
+                                handleSubmit()
+                              }}
+                              disabled={
+                                (showStopInSendSlot() && stoppingHere()) ||
+                                (!showStopInSendSlot() &&
+                                  (showSalesPitch() ||
+                                    isUploading() ||
+                                    isAuthLoading() ||
+                                    !!composerWriteBlockedReason()))
                               }
-                              handleSubmit()
-                            }}
-                            disabled={
-                              !(
-                                isVisibleAgentStreaming() && !composerHasText()
-                              ) &&
-                              (showSalesPitch() ||
-                                isUploading() ||
-                                isAuthLoading() ||
-                                !!composerWriteBlockedReason())
-                            }
-                            aria-label={
-                              isVisibleAgentStreaming() && !composerHasText()
-                                ? "Stop generation"
-                                : isAuthLoading()
-                                  ? "Signing in..."
-                                  : isUploading()
-                                    ? "Uploading files..."
-                                    : composerWriteBlockedReason()
-                                      ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
-                                      : shouldQueueSubmit()
-                                        ? "Queue message"
-                                        : editingMessage()
-                                          ? "Save message edit"
-                                          : "Send message"
-                            }
-                            class={
-                              isVisibleAgentStreaming() && !composerHasText()
-                                ? "inline-flex h-10 w-10 items-center justify-center rounded-full bg-destructive text-destructive-foreground ring-2 ring-primary/50 shadow-lg shadow-primary/50"
-                                : "inline-flex h-10 w-10 items-center justify-center rounded-full border-none bg-card p-0 ring-1 ring-border shadow-sm shadow-surface hover:scale-110 hover:ring-primary hover:shadow-md transition-all hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                            }
-                            onPointerDown={(event) => {
-                              if (
-                                isVisibleAgentStreaming() &&
-                                !composerHasText()
-                              ) {
-                                vibrateLight()
-                                return
+                              aria-label={
+                                showStopInSendSlot()
+                                  ? stopButtonLabel()
+                                  : isAuthLoading()
+                                    ? "Signing in..."
+                                    : isUploading()
+                                      ? "Uploading files..."
+                                      : composerWriteBlockedReason()
+                                        ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
+                                        : shouldQueueSubmit()
+                                          ? "Queue message"
+                                          : editingMessage()
+                                            ? "Save message edit"
+                                            : "Send message"
                               }
-                              handleSendPointerDown(event)
-                            }}
-                          >
-                            <Show
-                              when={
-                                isVisibleAgentStreaming() && !composerHasText()
-                              }
-                              fallback={<V2Icon name="send" />}
+                              class={cn(
+                                "v2-composer-submit-button inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full p-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed",
+                                showStopInSendSlot()
+                                  ? "bg-destructive text-destructive-foreground"
+                                  : "bg-card ring-1 ring-border",
+                                composerVisualMode() === "queue" &&
+                                  "flex-col gap-0"
+                              )}
+                              onPointerDown={(event) => {
+                                if (showStopInSendSlot()) {
+                                  vibrateLight()
+                                  return
+                                }
+                                handleSendPointerDown(event)
+                              }}
                             >
-                              <Square class="h-5 w-5" />
-                            </Show>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            <Switch fallback={<T>Send message</T>}>
-                              <Match when={showSalesPitch()}>
-                                <T>Buy credits or add an API key</T>
-                              </Match>
-                              <Match when={isAuthLoading()}>
-                                <T>Signing in...</T>
-                              </Match>
-                              <Match when={isUploading()}>
-                                <T>Uploading files...</T>
-                              </Match>
-                              <Match
-                                when={
-                                  isVisibleAgentStreaming() &&
-                                  !composerHasText()
+                              <Show
+                                when={showStopInSendSlot()}
+                                fallback={
+                                  <>
+                                    <V2Icon name="send" />
+                                    <Show
+                                      when={composerVisualMode() === "queue"}
+                                    >
+                                      <span
+                                        class="v2-composer-queue-label text-[10px] font-medium leading-none"
+                                        aria-hidden="true"
+                                      >
+                                        <T>Queue</T>
+                                      </span>
+                                    </Show>
+                                  </>
                                 }
                               >
-                                <T>Stop generation</T>
-                              </Match>
-                              <Match when={shouldQueueSubmit()}>
-                                <T>Queue message</T>
-                              </Match>
-                              <Match when={editingMessage()}>
-                                <T>Save message edit</T>
-                              </Match>
-                            </Switch>
-                          </TooltipContent>
-                        </Tooltip>
+                                <Square class="h-5 w-5" />
+                              </Show>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              <Switch fallback={<T>Send message</T>}>
+                                <Match when={showStopInSendSlot()}>
+                                  <T>Stop generation</T>
+                                </Match>
+                                <Match when={showSalesPitch()}>
+                                  <T>Buy credits or add an API key</T>
+                                </Match>
+                                <Match when={isAuthLoading()}>
+                                  <T>Signing in...</T>
+                                </Match>
+                                <Match when={isUploading()}>
+                                  <T>Uploading files...</T>
+                                </Match>
+                                <Match when={shouldQueueSubmit()}>
+                                  <T>Queue message</T>
+                                </Match>
+                                <Match when={editingMessage()}>
+                                  <T>Save message edit</T>
+                                </Match>
+                              </Switch>
+                            </TooltipContent>
+                          </Tooltip>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -7679,7 +8352,7 @@ export default function SendMessage(props: SendMessageProps) {
       {/* Lazily mount the model catalog modal only while open. When mounted
           while closed, its catalog queries can suspend during New Chat surface
           restoration and tear down the app-wide shell. */}
-      <Show when={isModelSwitchOpen()}>
+      <Show when={isModelSwitchOpen() && isDesktopViewport()}>
         <Suspense fallback={null}>
           <ModelSwitchModal
             isOpen

@@ -80,7 +80,20 @@ export default function V2ActivityIsland() {
       }
     }
     const handleKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape" && expanded()) setExpanded(false)
+      if (
+        event.key === "Escape" &&
+        expanded() &&
+        !event.isComposing &&
+        !event.defaultPrevented
+      ) {
+        event.preventDefault()
+        setExpanded(false)
+        queueMicrotask(() =>
+          rootRef
+            ?.querySelector<HTMLElement>(".v2-island-task-preview")
+            ?.focus({ preventScroll: true })
+        )
+      }
     }
     document.addEventListener("pointerdown", handlePointerDown)
     document.addEventListener("keydown", handleKeyDown)
@@ -124,7 +137,7 @@ export default function V2ActivityIsland() {
           }
           onClick={() => toggleV2NotificationsPopover()}
         >
-          <Bell aria-hidden="true" />
+          <Bell size={24} strokeWidth={1.5} aria-hidden="true" />
           <Show when={unread() > 0}>
             <span class="v2-card-indicator-count" aria-hidden="true">
               {unread()}
@@ -166,7 +179,14 @@ export default function V2ActivityIsland() {
                 aria-label={`Open activity for ${runningJobCount()} ${runningJobCount() === 1 ? "running task" : "running tasks"}`}
                 aria-expanded="false"
                 aria-controls="v2-island-task-detail"
-                onClick={() => setExpanded(true)}
+                onClick={() => {
+                  setExpanded(true)
+                  queueMicrotask(() =>
+                    rootRef
+                      ?.querySelector<HTMLElement>(".v2-island-action")
+                      ?.focus({ preventScroll: true })
+                  )
+                }}
               >
                 <span class="v2-island-mark" aria-hidden="true">
                   <V2Icon name="bolt" />

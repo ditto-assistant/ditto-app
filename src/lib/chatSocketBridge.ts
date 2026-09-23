@@ -847,6 +847,16 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
   // Match the bare `generativelanguage` token rather than the full hostname:
   // it identifies the same errors, and a hostname substring test trips
   // CodeQL's js/incomplete-url-substring-sanitization rule.
+  if (
+    /\b401\b|invalid[_ ]api[_ ]key|invalid_api_key|unauthorized/.test(
+      normalizedError
+    )
+  ) {
+    const provider = normalizedError.includes("openrouter")
+      ? "OpenRouter"
+      : "The selected AI provider"
+    return `**${provider} rejected the API key.** Your message is saved. Review the provider key in Agents & AI → Models or choose another model before retrying.`
+  }
   const isGoogleAIError =
     normalizedError.includes("generativelanguage") ||
     normalizedError.includes("google-ai") ||

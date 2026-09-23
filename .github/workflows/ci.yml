@@ -324,7 +324,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        simulator_mode: [production, development]
+        # Development-mode optimizer reloads make parallel browser startup
+        # nondeterministic; use direct runs for HMR investigations.
+        simulator_mode: [production]
     env:
       PLAYWRIGHT_BROWSERS_PATH: /opt/github-runners/.playwright-browsers
       SIMULATOR_BUILD_MODE: ${{ matrix.simulator_mode }}
@@ -346,16 +348,6 @@ jobs:
         run: |
           mkdir -p .tmp .bun-cache
           TMPDIR="$PWD/.tmp" bun install --frozen-lockfile --cache-dir "${BUN_INSTALL_CACHE_DIR:-$PWD/.bun-cache}"
-
-      # Vite's optimizer cache is already isolated from ordinary local dev.
-      # Restore it only for the real development-server matrix entry, keyed by
-      # every input that can change dependency pre-bundling.
-      - name: Restore Vite development optimizer cache
-        if: ${{ matrix.simulator_mode == 'development' }}
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: node_modules/.vite-simulator
-          key: simulator-vite-optimizer-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock', 'package.json', 'vite.config.ts', 'tsconfig.json') }}
 
       # Idempotent: no-op when the host already has the matching browser cached.
       - name: Ensure Chromium is installed

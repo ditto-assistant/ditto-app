@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import {
   clearV2FilePreviewRequest,
+  persistV2FileSelection,
+  readV2FileSelection,
   requestV2FilePreview,
   resetV2FilePreviewRequests,
   resolveV2PreviewTarget,
@@ -77,5 +79,18 @@ describe("v2 file preview requests", () => {
     requestV2FilePreview("artifact-1", null)
     clearV2FilePreviewRequest()
     expect(v2FilePreviewRequest()).toBeNull()
+  })
+})
+
+describe("file selection recovery", () => {
+  beforeEach(() => localStorage.clear())
+  it("stores only file identifiers, scoped to user and canonical graph", () => {
+    const selection = { artifactId: "artifact-1", agentId: "agent-1" }
+    persistV2FileSelection("a", "app_team_owner", selection)
+    expect(readV2FileSelection("a", "app_team_owner")).toEqual(selection)
+    expect(readV2FileSelection("b", "app_team_owner")).toBeNull()
+    expect(readV2FileSelection("a", "")).toBeNull()
+    persistV2FileSelection("a", "app_team_owner", null)
+    expect(readV2FileSelection("a", "app_team_owner")).toBeNull()
   })
 })

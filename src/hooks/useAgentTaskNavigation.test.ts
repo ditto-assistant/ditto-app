@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import {
   rightPaneTab,
   rightSidebarOpen,
@@ -31,12 +32,12 @@ describe("exact task navigation scope", () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
-  it("opens an exact desktop task beside chat without replacing the chat surface", () => {
+  it("opens an exact desktop task in the canonical Tasks surface", () => {
     requestAgentTask({ jobId: "job-shared", userId: "actor-a", kgID: "kg-1" })
 
-    expect(mainSurface()).toBe("chat")
-    expect(rightSidebarOpen()).toBe(true)
-    expect(rightPaneTab()).toBe("agent-tasks")
+    expect(mainSurface()).toBe("agent-tasks")
+    expect(rightSidebarOpen()).toBe(false)
+    expect(rightPaneTab()).toBe("files")
     expect(selectedAgentTaskForScope("actor-a", "kg-1")).toBe("job-shared")
     expect(selectedAgentTaskForScope("actor-a", "")).toBeUndefined()
     expect(selectedAgentTaskForScope("actor-b", "kg-1")).toBeUndefined()
@@ -60,6 +61,40 @@ describe("exact task navigation scope", () => {
 
     expect(mainSurface()).toBe("agent-tasks")
     expect(rightSidebarOpen()).toBe(false)
+  })
+
+  it("keeps the current selection and pane when a dirty editor cancels task navigation", async () => {
+    rememberSelectedAgentTask("guard-actor", "kg-1", "current-job")
+    setRightSidebarOpen(true)
+    let resolve!: (allowed: boolean) => void
+    const pending = new Promise<boolean>((done) => {
+      resolve = done
+    })
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () => pending,
+    })
+    try {
+      requestAgentTask({
+        jobId: "next-job",
+        userId: "guard-actor",
+        kgID: "kg-1",
+      })
+      expect(selectedAgentTaskForScope("guard-actor", "kg-1")).toBe(
+        "current-job"
+      )
+      expect(mainSurface()).toBe("chat")
+      expect(rightSidebarOpen()).toBe(true)
+      resolve(false)
+      await pending
+      expect(selectedAgentTaskForScope("guard-actor", "kg-1")).toBe(
+        "current-job"
+      )
+      expect(mainSurface()).toBe("chat")
+      expect(rightSidebarOpen()).toBe(true)
+    } finally {
+      unregister()
+    }
   })
 
   it("keeps independent selections across graph and account switches", () => {

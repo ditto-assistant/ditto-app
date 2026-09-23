@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -7,14 +7,19 @@ import {
   V2FilesDirectoryProvider,
 } from "./V2FilesDirectory"
 import {
+  persistV2FileSelection,
+  readV2FileSelection,
   requestV2FilePreview,
   resetV2FilePreviewRequests,
   v2FilePreviewRequest,
 } from "@/lib/v2FilePreview"
+import { registerSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import {
   clearRequestedFilesNavigation,
+  filesRouteState,
   requestFiles,
+  setFilesRouteState,
 } from "@/hooks/useHomeScreen"
 import V2FileDirectoryList, { v2ArtifactIcon } from "./V2FileDirectoryList"
 import type { V2ProjectSummary } from "./v2FilesState"
@@ -73,6 +78,9 @@ const mocks = vi.hoisted(() => ({
   } as Record<string, unknown>,
   useArtifacts: vi.fn(),
   useProjects: vi.fn(),
+  projectsError: false,
+  artifactsError: false,
+  projectRows: [] as V2ProjectSummary[],
   loadProject: vi.fn(),
   scope: (): {
     uid: string | undefined
@@ -185,7 +193,7 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
         mocks.feed.loaded = [...mocks.feed.loaded, next]
         mocks.feed.bump()
       },
-      isError: false,
+      isError: mocks.artifactsError,
       isLoading: false,
       isPending: false,
     }
@@ -193,8 +201,8 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
   useRecentProjects: (...args: unknown[]) => {
     mocks.useProjects(...args)
     return {
-      data: [],
-      isError: false,
+      data: mocks.projectRows,
+      isError: mocks.projectsError,
       isLoading: false,
       isPending: false,
     }
@@ -482,6 +490,14 @@ describe("V2FilesDirectory", () => {
   })
 
   beforeEach(() => {
+    mocks.projectsError = false
+    mocks.artifactsError = false
+    mocks.projectRows = []
+    setFilesRouteState({
+      category: "docs",
+      artifactId: null,
+      ownerAgentId: null,
+    })
     mocks.feed.loaded = [{ items: [artifact, otherArtifact, sharedArtifact] }]
     mocks.feed.remaining = []
     mocks.feed.fetches = 0
@@ -491,6 +507,7 @@ describe("V2FilesDirectory", () => {
   })
 
   afterEach(() => {
+    window.history.replaceState({}, "", "/")
     mocks.sessionsEmpty = false
     mocks.agentMetadata = []
     mocks.storageStatus = {
@@ -876,6 +893,45 @@ describe("V2FilesDirectory", () => {
     )
   })
 
+  it.each(["projects", "artifacts"] as const)(
+    "shows a Projects load error when only the %s source fails and no results are available",
+    async (source) => {
+      mocks.projectsError = source === "projects"
+      mocks.artifactsError = source === "artifacts"
+      mocks.feed.loaded = [{ items: [] }]
+      render(() => (
+        <V2FilesDirectoryProvider>
+          <DirectoryHarness />
+          <V2FileDirectoryList variant="main" />
+        </V2FilesDirectoryProvider>
+      ))
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Show projects" })
+      )
+      expect(screen.getByText("Projects could not be loaded.")).toBeVisible()
+      expect(screen.queryByText("No projects yet")).toBeNull()
+    }
+  )
+
+  it("keeps available legacy apps visible with a warning when Projects fail", async () => {
+    mocks.projectsError = true
+    mocks.feed.loaded = [{ items: [legacyTaxApp] }]
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+        <V2FileDirectoryList variant="main" />
+      </V2FilesDirectoryProvider>
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Show projects" }))
+    expect(
+      screen.getByRole("button", { name: /Open freelancer-tax-calc/ })
+    ).toBeVisible()
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Some projects could not be loaded. Showing available items."
+    )
+    expect(screen.queryByText("Projects could not be loaded.")).toBeNull()
+  })
+
   it("includes legacy standalone HTML apps in Projects", async () => {
     mocks.chatAgents = [financialAdviceAgent]
     mocks.feed.loaded = [{ items: [artifact, legacyTaxApp] }]
@@ -973,6 +1029,71 @@ describe("V2FilesDirectory", () => {
     }
   )
 
+  it("stars files independently of bookmarks, filters them, and restores stored view preferences", async () => {
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <V2FileDirectoryList variant="main" />
+    }
+    const first = render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Star Project brief" })
+    )
+    directory.setStarredOnly(true)
+    expect(directory.artifacts().map((file) => file.id)).toEqual([artifact.id])
+    directory.selectLayout("grid")
+    expect(document.querySelector(".v2-file-list")).toHaveClass("is-grid")
+    first.unmount()
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    expect(directory.layout()).toBe("grid")
+    expect(directory.isStarred(artifact)).toBe(true)
+    expect(directory.isStarred(otherArtifact)).toBe(false)
+    directory.setStarredOnly(true)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Unstar Project brief" })
+    )
+    expect(
+      screen.getByText("No starred files match these filters.")
+    ).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Clear filters" }))
+    expect(directory.artifacts()).toHaveLength(3)
+  })
+
+  it("filters by an actual file location and clears every filter together", () => {
+    mocks.feed.loaded = [
+      { items: [{ ...artifact, path: "research/brief.md" }, otherArtifact] },
+    ]
+    mocks.feed.bump()
+    let directory!: ReturnType<typeof useV2FilesDirectory>
+    const Capture = () => {
+      directory = useV2FilesDirectory()
+      return <div />
+    }
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <Capture />
+      </V2FilesDirectoryProvider>
+    ))
+    expect(directory.folderOptions()).toEqual(["", "research"])
+    directory.selectFolderFilter("research")
+    expect(directory.artifacts().map((file) => file.id)).toEqual([artifact.id])
+    directory.setQuery("missing")
+    directory.setStarredOnly(true)
+    directory.selectSourceFilter("generated")
+    expect(directory.artifacts()).toEqual([])
+    directory.clearFilters()
+    expect(directory.filtersActive()).toBe(false)
+    expect(directory.artifacts()).toHaveLength(2)
+  })
+
   it("sorts the shared directory by name, date, and size", async () => {
     render(() => (
       <V2FilesDirectoryProvider>
@@ -1019,7 +1140,7 @@ describe("V2FilesDirectory", () => {
   })
 
   it.each([true, false])(
-    "labels folder provenance without Recents (cached identity=%s)",
+    "labels each file owner without Recents (cached identity=%s)",
     (known) => {
       mocks.sessionsEmpty = true
       mocks.agentMetadata = known
@@ -1034,9 +1155,12 @@ describe("V2FilesDirectory", () => {
           <V2FileDirectoryList variant="main" />
         </V2FilesDirectoryProvider>
       ))
-      const folder = screen.getByText("research").closest("button")!
-      expect(folder).toHaveTextContent(known ? "Research agent" : "Agent")
-      expect(folder).not.toHaveTextContent("Main Agent")
+      const file = screen.getByRole("button", { name: "Open Project brief" })
+      expect(file).toHaveTextContent(known ? "Research agent" : "Agent")
+      expect(file).not.toHaveTextContent("Main Agent")
+      expect(
+        screen.getByRole("button", { name: "Show folder research" })
+      ).toBeInTheDocument()
       expect(mocks.useArtifacts).toHaveBeenCalledOnce()
     }
   )
@@ -1077,5 +1201,127 @@ describe("V2FilesDirectory", () => {
     expect(screen.getByTestId("storage-status")).toHaveTextContent(
       "DittoStorage paused"
     )
+  })
+  it.each(["/files", "/chat"])(
+    "does not replace an explicit landing URL with a remembered file: %s",
+    (path) => {
+      window.history.replaceState({}, "", path)
+      persistV2FileSelection("user-1", "", {
+        artifactId: "saved-file",
+        agentId: "main",
+      })
+      render(() => (
+        <V2FilesDirectoryProvider>
+          <DirectoryHarness />
+        </V2FilesDirectoryProvider>
+      ))
+      expect(screen.getByTestId("preview-target")).toHaveTextContent("none")
+    }
+  )
+
+  it("restores routed category and file, and publishes back to the folder", async () => {
+    setFilesRouteState({
+      category: "images",
+      artifactId: "image-2",
+      ownerAgentId: "agent-9",
+    })
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+    expect(screen.getByTestId("category")).toHaveTextContent("images")
+    expect(screen.getByTestId("preview-target")).toHaveTextContent(
+      "image-2/agent-9"
+    )
+    setFilesRouteState({
+      category: "projects",
+      artifactId: null,
+      ownerAgentId: null,
+    })
+    await waitFor(() =>
+      expect(screen.getByTestId("category")).toHaveTextContent("projects")
+    )
+    expect(screen.getByTestId("preview-target")).toHaveTextContent("none")
+    expect(filesRouteState().category).toBe("projects")
+  })
+
+  it("publishes file identity and category without relying on local storage", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+    await fireEvent.click(
+      screen.getByRole("button", { name: /^Open artifact$/ })
+    )
+    expect(filesRouteState()).toEqual({
+      category: "docs",
+      artifactId: "artifact-1",
+      ownerAgentId: "agent-9",
+    })
+    await fireEvent.click(screen.getByRole("button", { name: "Show projects" }))
+    expect(filesRouteState()).toEqual({
+      category: "projects",
+      artifactId: null,
+      ownerAgentId: null,
+    })
+  })
+
+  it("prefers an explicit requested file over the remembered selection", () => {
+    window.history.replaceState({}, "", "/files")
+    persistV2FileSelection("user-1", "", {
+      artifactId: "old-file",
+      agentId: "main",
+    })
+    requestV2FilePreview("new-file", "agent-9")
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+    expect(screen.getByTestId("preview-target")).toHaveTextContent(
+      "new-file/agent-9"
+    )
+  })
+
+  it("defers category, file replacement, and selection persistence until the editor allows leaving", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Open artifact" }))
+    let resolve!: (allowed: boolean) => void
+    const release = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () =>
+        new Promise((done) => {
+          resolve = done
+        }),
+    })
+    try {
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Show projects" })
+      )
+      expect(screen.getByTestId("category")).toHaveTextContent("docs")
+      expect(screen.getByTestId("preview-target")).toHaveTextContent(
+        "artifact-1/agent-9"
+      )
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Open second artifact" })
+      )
+      expect(readV2FileSelection("user-1", "")?.artifactId).toBe("artifact-1")
+      resolve(true)
+      await waitFor(() =>
+        expect(screen.getByTestId("preview-target")).toHaveTextContent(
+          "artifact-2/main"
+        )
+      )
+      expect(screen.getByTestId("category")).toHaveTextContent("docs")
+      expect(readV2FileSelection("user-1", "")?.artifactId).toBe("artifact-2")
+    } finally {
+      release()
+    }
   })
 })

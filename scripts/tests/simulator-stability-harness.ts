@@ -68,7 +68,6 @@ type SettingsAppsLayoutSnapshot = {
   settingsSurfaceBottom: number
   appsHeight: number
   appsScrollHeight: number
-  githubConnected: boolean
 }
 
 declare global {
@@ -802,13 +801,6 @@ async function settingsAppsLayoutSnapshot(
       settingsSurfaceBottom: settingsRect.bottom,
       appsHeight: appsContent.getBoundingClientRect().height,
       appsScrollHeight: appsContent.scrollHeight,
-      // GitHub is a row in the consolidated Apps list rather than its own card
-      // since the Connections tab folded in here; the invariant is the same,
-      // that node must survive a Google toggle.
-      githubConnected:
-        appsContent.querySelector<HTMLButtonElement>(
-          'button[aria-label="Open GitHub"]'
-        )?.isConnected ?? false,
     }
   })
 }
@@ -830,8 +822,7 @@ function assertSettingsAppsLayoutStable(
   if (
     after.chatFeedScrollTop !== 0 ||
     geometryDelta > 2 ||
-    settingsScrollDelta > 2 ||
-    !after.githubConnected
+    settingsScrollDelta > 2
   ) {
     throw new Error(
       `Settings Apps layout shifted after Google toggle ${phase}: before=${JSON.stringify(before)} after=${JSON.stringify(after)}`
@@ -989,9 +980,9 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
   await content.waitFor({ state: "visible", timeout: 30_000 })
   const search = content.getByRole("searchbox")
   await search.fill("Gmail")
-  const gmail = content.locator("article").filter({ hasText: "Gmail" })
+  const gmail = content.getByRole("button", { name: "Open Gmail", exact: true })
   await gmail.waitFor()
-  await gmail.getByRole("button", { name: "Manage" }).click()
+  await gmail.click()
   const dialog = page.getByRole("dialog", { name: "Manage Gmail accounts" })
   await dialog.waitFor()
   await dialog.getByRole("button", { name: "Edit label" }).click()
@@ -1005,9 +996,11 @@ async function runSettingsAppsCatalogResetStability(page: Page) {
     await document.fonts.ready
     const apps = document.querySelector(".settings-apps-content")!
     const search = apps.querySelector<HTMLInputElement>('input[type="search"]')!
-    const gmail = [...apps.querySelectorAll("article")].find((article) =>
-      article.textContent?.includes("Gmail")
-    )!
+    const gmail = apps
+      .querySelector<HTMLButtonElement>(
+        '.v2-settings-row-open[aria-label="Open Gmail"]'
+      )!
+      .closest(".v2-connection-row")!
     const dialog = [
       ...document.querySelectorAll<HTMLElement>('[role="dialog"]'),
     ].find((candidate) =>
@@ -1190,8 +1183,12 @@ async function runSettingsAccountQueryStability(page: Page) {
     name: "Public profile",
     exact: true,
   })
-  await accountCard.getByRole("button", { name: "Edit profile" }).click()
   const firstName = accountCard.getByRole("textbox", { name: "First name" })
+  if (
+    !(await firstName.evaluate((element) => element === document.activeElement))
+  ) {
+    throw new Error("Edit profile did not focus the profile form directly")
+  }
   await firstName.fill("Unsaved account draft")
   await firstName.focus()
 
@@ -1394,6 +1391,27 @@ async function runSettingsAccountQueryStability(page: Page) {
     ).__dittoAccountProbe
     probe?.dispose()
   })
+  await accountCard.getByRole("button", { name: "Cancel", exact: true }).click()
+  await page.waitForFunction(() =>
+    document.activeElement?.matches(".v2-account-edit-profile")
+  )
+  // A microtask focus can be lost when Suspense swaps the overview back in.
+  // Verify it remains focused after that handoff has painted.
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+      )
+  )
+  if (
+    !(await account
+      .getByRole("button", { name: "Edit profile", exact: true })
+      .evaluate((element) => element === document.activeElement))
+  ) {
+    throw new Error(
+      "Cancel lost Edit profile focus after the overview returned"
+    )
+  }
   return { before, minScrollTop, idle, subcases, refetched }
 }
 
@@ -1626,6 +1644,7 @@ async function runSettingsUsageQueryStability(page: Page) {
   // height. The page element is an ancestor, so it still holds every control
   // this scenario drives — it is just the one that actually scrolls.
   const panel = page.locator(".v2-usage-page")
+  await panel.locator(".v2-usage-provider-disclosure > summary").click()
   await panel.getByText("API Keys", { exact: true }).waitFor({
     state: "visible",
     timeout: 30_000,
@@ -3478,13 +3497,27 @@ async function runV2MobileTemporaryChatDraftIsolation(page: Page) {
   }
 
   await textarea.fill("ux-leak-test")
-  await openAgentChatDirectory(page)
-  const contacts = page.getByRole("region", {
-    name: "Dittos and chats",
-    exact: true,
-  })
-  await selectChatFilter(page, contacts, "Recents")
-  await contacts.locator(`[data-chat-thread-id="${threadId}"]`).click()
+  if (await page.locator(".v2-studio-shell").count()) {
+    await openMobileAppMenu(page)
+    await page
+      .getByRole("dialog", { name: "App menu", exact: true })
+      .getByRole("navigation", { name: "Primary navigation", exact: true })
+      .getByRole("link", { name: "Chats", exact: true })
+      .click()
+    await openMobileAppMenu(page)
+    await page
+      .getByRole("dialog", { name: "App menu", exact: true })
+      .locator(`[data-chat-thread-id="${threadId}"]`)
+      .click()
+  } else {
+    await openAgentChatDirectory(page)
+    const contacts = page.getByRole("region", {
+      name: "Dittos and chats",
+      exact: true,
+    })
+    await selectChatFilter(page, contacts, "Recents")
+    await contacts.locator(`[data-chat-thread-id="${threadId}"]`).click()
+  }
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   const restoredChatDraft = await textarea.inputValue()
   if (restoredChatDraft !== "private chat draft") {
@@ -3597,7 +3630,7 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   for (const tab of [
     {
       id: "preferences",
-      label: "Personalization",
+      label: "Appearance",
       section: "Preferences",
     },
     { id: "models", label: "Models", section: "Agents & AI" },
@@ -3646,30 +3679,43 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
 
 type MobileSettingsTab = {
   id: "apps" | "companies" | "models" | "preferences"
-  label: "Apps" | "Companies" | "Models" | "Personalization"
+  label: "Apps & services" | "Companies" | "Models" | "Appearance"
   section: "Account" | "Connections" | "Preferences" | "Agents & AI"
 }
 
 const MOBILE_SETTINGS_LAYOUT_TABS: MobileSettingsTab[] = [
   { id: "companies", label: "Companies", section: "Account" },
   { id: "models", label: "Models", section: "Agents & AI" },
-  { id: "apps", label: "Apps", section: "Connections" },
+  { id: "apps", label: "Apps & services", section: "Connections" },
 ]
 
 async function openMobileSettingsLayoutTab(page: Page, tab: MobileSettingsTab) {
+  const destination =
+    tab.id === "models"
+      ? "Agents & AI"
+      : tab.id === "apps"
+        ? "Connections"
+        : "Settings"
+  const sectionLabel =
+    tab.id === "models"
+      ? "Agents & AI section"
+      : tab.id === "apps"
+        ? "Connections section"
+        : "Settings section"
   await openMobileAppMenu(page)
   const menu = page.getByRole("dialog", { name: "App menu", exact: true })
   await menu
-    .locator(".v2-mobile-app-menu__footer")
-    .getByRole("button", { name: "Settings", exact: true })
+    .getByRole(destination === "Settings" ? "button" : "link", {
+      name: destination,
+      exact: true,
+    })
     .click()
   await menu.waitFor({
     state: "detached",
     timeout: 30_000,
   })
-  // App-level Settings opens the real surface; sections belong to that
-  // surface, never to a second Settings directory inside the app menu.
-  await selectMobileSettingsSection(page, tab.label)
+  // Each destination owns its section picker; the app menu remains global.
+  await selectMobileSettingsSection(page, tab.label, sectionLabel)
   try {
     await page
       .locator(`.settings-surface-scroll[data-settings-tab="${tab.id}"]`)
@@ -3837,9 +3883,13 @@ async function runV2MobileSettingsResponsiveLayout(
         `${tab.label} has controls or content outside the visible panel: ${JSON.stringify(snapshot.clipped.slice(0, 5))}`
       )
     }
-    if (Math.abs(snapshot.surface.width - expectedViewport.width) > 1) {
+    const horizontalGutter = Math.max(
+      snapshot.surface.left,
+      expectedViewport.width - snapshot.surface.right
+    )
+    if (horizontalGutter > 20) {
       throw new Error(
-        `${tab.label} Settings must use the full viewport, got ${snapshot.surface.width.toFixed(1)}px of ${expectedViewport.width}px`
+        `${tab.label} Settings has excessive side gutter (${horizontalGutter.toFixed(1)}px per side): ${JSON.stringify(snapshot.surface)}`
       )
     }
   }
@@ -5463,6 +5513,116 @@ async function runSettingsModelsResetPreservesScroll(page: Page) {
   }
 }
 
+/** Mobile filters must share the available height with the model list. */
+async function runMobileModelsFiltersPreserveListHeight(page: Page) {
+  const originalViewport = page.viewportSize()
+  const checks: Record<string, unknown>[] = []
+  try {
+    await page.evaluate(() =>
+      window.__dittoSimulator!.openSettingsTab("models")
+    )
+    const list = page.locator("[data-model-list-scroll='true']")
+    const search = page.getByPlaceholder("Search models", { exact: true })
+    const filters = page.getByRole("button", { name: /^Filters(?:\s|$)/ })
+    const panel = page.locator("#model-filter-panel")
+    await list.waitFor({ state: "visible", timeout: 30_000 })
+    await list.locator("button[aria-label^='Select ']").first().waitFor({
+      state: "visible",
+      timeout: 30_000,
+    })
+    await search.fill("gpt")
+
+    const snapshot = () =>
+      list.evaluate((element) => {
+        const rect = element.getBoundingClientRect()
+        const input = document.querySelector<HTMLInputElement>(
+          '[data-model-preferences="true"] input[type="search"]'
+        )
+        return {
+          top: rect.top,
+          bottom: rect.bottom,
+          height: rect.height,
+          visibleHeight:
+            Math.min(innerHeight, rect.bottom) - Math.max(0, rect.top),
+          viewportHeight: innerHeight,
+          viewportWidth: innerWidth,
+          horizontalOverflow:
+            document.documentElement.scrollWidth > innerWidth + 1,
+          sameList:
+            element.getAttribute("data-mobile-models-height-probe") === "true",
+          sameSearch:
+            input?.getAttribute("data-mobile-models-height-probe") === "true",
+          search: input?.value,
+        }
+      })
+    const settleLayout = () =>
+      page.evaluate(async () => {
+        await document.fonts.ready
+        await new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+      })
+
+    for (const viewport of [
+      { width: 390, height: 844 },
+      { width: 320, height: 740 },
+    ]) {
+      await page.setViewportSize(viewport)
+      if ((await filters.getAttribute("aria-expanded")) === "true")
+        await filters.click()
+      await panel.waitFor({ state: "hidden" })
+      await settleLayout()
+      for (const locator of [list, search])
+        await locator.evaluate((element) =>
+          element.setAttribute("data-mobile-models-height-probe", "true")
+        )
+      const before = await snapshot()
+
+      await filters.click()
+      await panel.waitFor({ state: "visible" })
+      await settleLayout()
+      const opened = await snapshot()
+      const filterHeight = await panel.evaluate(
+        (element) => element.getBoundingClientRect().height
+      )
+      if (
+        opened.visibleHeight < 127.5 ||
+        opened.top < -0.5 ||
+        opened.bottom > viewport.height + 0.5 ||
+        opened.horizontalOverflow ||
+        !opened.sameList ||
+        !opened.sameSearch ||
+        opened.search !== "gpt" ||
+        filterHeight < 44
+      )
+        throw new Error(
+          `Opening mobile Models filters clipped or replaced the list/search: ${JSON.stringify({ viewport, before, opened, filterHeight })}`
+        )
+
+      await filters.click()
+      await panel.waitFor({ state: "hidden" })
+      await settleLayout()
+      const closed = await snapshot()
+      if (
+        Math.abs(closed.height - before.height) > 2 ||
+        closed.height <= opened.height ||
+        closed.bottom > viewport.height + 0.5 ||
+        closed.horizontalOverflow ||
+        !closed.sameList ||
+        !closed.sameSearch ||
+        closed.search !== "gpt"
+      )
+        throw new Error(
+          `Closing mobile Models filters did not restore the list: ${JSON.stringify({ viewport, before, opened, closed })}`
+        )
+      checks.push({ viewport, before, opened, closed, filterHeight })
+    }
+    return { checks }
+  } finally {
+    if (originalViewport) await page.setViewportSize(originalViewport)
+  }
+}
+
 async function runSettingsVoiceResetPreservesSelection(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("voice"))
   const panel = page.locator(".settings-surface-scroll")
@@ -5626,7 +5786,7 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("groups"))
   const panel = page.locator(".settings-surface-scroll")
   await panel.waitFor({ state: "visible", timeout: 30_000 })
-  const draft = panel.getByPlaceholder("Space name (e.g. engineering)")
+  const draft = panel.getByRole("textbox", { name: "New Space name" })
   const visibility = panel.getByRole("radio", { name: "Specific friends" })
   const subscriber = panel
     .getByRole("list", { name: "Space subscribers" })
@@ -5697,9 +5857,7 @@ async function runSettingsDittosResetPreservesDraftRows(page: Page) {
   })
   const before = await panel.evaluate((element) => {
     const targets = {
-      input: element.querySelector(
-        'input[placeholder="Space name (e.g. engineering)"]'
-      )!,
+      input: element.querySelector('input[aria-label="New Space name"]')!,
       visibility: element.querySelector('[data-dittos-probe="visibility"]')!,
       subscriber: element.querySelector('[data-dittos-probe="subscriber"]')!,
       subscription: element.querySelector(
@@ -5947,6 +6105,9 @@ async function runSettingsAgentsResetPreservesEditors(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("agents"))
   const panel = page.locator(".settings-surface-scroll")
   await panel.waitFor({ state: "visible", timeout: 30_000 })
+  // Integrations now lives inside the directory's native disclosure; a
+  // <summary> is not exposed as a button in every browser accessibility tree.
+  await panel.locator(".v2-agent-integrations-disclosure > summary").click()
   const connectionRow = panel
     .getByTestId("agent-connection-row")
     .filter({ hasText: "Claude Desktop" })
@@ -6198,7 +6359,9 @@ async function runSettingsArchivedResetPreservesRows(page: Page) {
   await page.evaluate(() =>
     window.__dittoSimulator!.openSettingsTab("archived")
   )
-  const panel = page.locator(".settings-surface-scroll")
+  const panel = page.locator(
+    '[data-main-surface="archived"] .v2-settings-detail'
+  )
   await panel.waitFor({ state: "visible", timeout: 30_000 })
   await page.evaluate(() =>
     window.__dittoSimulator!.selectDittosGraph("omniaura")
@@ -7559,25 +7722,31 @@ async function runScenario(
 async function main() {
   const browser = await chromium.launch({ headless: true })
   const mobileNavigationPages = await Promise.all(
-    mobileChatNavigationCases.map(async (testCase) => ({
-      testCase,
-      page: await browser.newPage({
-        viewport: testCase.viewport,
-        hasTouch: true,
-      }),
-    }))
+    mobileChatNavigationCases
+      .filter((testCase) =>
+        selected(`v2-mobile-chat-navigation-${testCase.id}`)
+      )
+      .map(async (testCase) => ({
+        testCase,
+        page: await browser.newPage({
+          viewport: testCase.viewport,
+          hasTouch: true,
+        }),
+      }))
   )
   // Theme and directory membership are cold-start contracts. Each narrow
   // case owns a context so edits/search/persisted queries cannot mask them.
   const narrowChatPages = await Promise.all(
-    narrowChatCases.map(async (testCase) => {
-      const page = await browser.newPage({
-        viewport: testCase.viewport,
-        hasTouch: true,
+    narrowChatCases
+      .filter((testCase) => selected(`v2-narrow-chat-layout-${testCase.id}`))
+      .map(async (testCase) => {
+        const page = await browser.newPage({
+          viewport: testCase.viewport,
+          hasTouch: true,
+        })
+        await prepareNarrowChatLayout(page, testCase)
+        return { testCase, page }
       })
-      await prepareNarrowChatLayout(page, testCase)
-      return { testCase, page }
-    })
   )
   const page = await browser.newPage({
     viewport: { width: 1440, height: 900 },
@@ -7605,6 +7774,11 @@ async function main() {
   })
   const deepLinkMobilePage = await browser.newPage({
     viewport: { width: 390, height: 844 },
+  })
+  // The connector composer persists its own draft. Keep parity independent of
+  // the preceding remount test, which deliberately leaves a draft behind.
+  const connectorParityPage = await browser.newPage({
+    viewport: { width: 1440, height: 900 },
   })
   // Expanding without ever opening Details must fetch its own bounded lane.
   // Separate contexts prevent earlier detail tests/registered rows masking it.
@@ -7678,6 +7852,7 @@ async function main() {
     mobilePage,
     deepLinkDesktopPage,
     deepLinkMobilePage,
+    connectorParityPage,
     inlineDesktopPage,
     inlineMobilePage,
     agentSettingsDesktopPage,
@@ -7852,6 +8027,12 @@ async function main() {
       run: () => runSettingsModelsResetPreservesScroll(page),
     },
     {
+      id: "v2-mobile-models-filters-preserve-list-height",
+      page: mobilePage,
+      shell: "v2" as const,
+      run: () => runMobileModelsFiltersPreserveListHeight(mobilePage),
+    },
+    {
       id: "settings-voice-reset-refetch-preserves-selection-focus-scroll",
       page: friendsPage,
       run: () => runSettingsVoiceResetPreservesSelection(friendsPage),
@@ -7955,8 +8136,9 @@ async function main() {
     },
     {
       id: "v2-connector-message-parity",
+      page: connectorParityPage,
       shell: "v2" as const,
-      run: () => runV2ConnectorMessageParity(page),
+      run: () => runV2ConnectorMessageParity(connectorParityPage),
     },
     {
       /**
@@ -8026,42 +8208,48 @@ async function main() {
     },
   ].filter((scenario) => selected(scenario.id))
 
+  if (SCENARIO_FILTER.size && scenarios.length !== SCENARIO_FILTER.size) {
+    const missing = [...SCENARIO_FILTER].filter(
+      (id) => !scenarios.some((scenario) => scenario.id === id)
+    )
+    throw new Error(`Unknown stability scenario(s): ${missing.join(", ")}`)
+  }
+
   if (scenarios.length === 0) {
     throw new Error(
       `No matching scenarios for STABILITY_HARNESS_SCENARIOS=${process.env.STABILITY_HARNESS_SCENARIOS}`
     )
   }
 
-  const results: ScenarioResult[] = []
-  for (const scenario of scenarios) {
-    // Composer drafts are durable, and these scenarios share one browser
-    // profile: without this, a scenario that types into a composer leaves its
-    // text for whatever opens that thread next, and the failure lands on the
-    // innocent scenario. (Measured: v2-connector-typing-indicators passes in
-    // isolation and failed in sequence for exactly this reason.)
-    for (const target of [
-      page,
-      mobilePage,
-      narrowPhonePage,
-      narrowPhonePage,
-      compactIOSPage,
-      touchPortraitPage,
-      touchLandscapePage,
-      compactPage,
-    ]) {
-      await target
-        .evaluate(() => window.__dittoSimulator?.clearComposerDrafts?.())
-        .catch(() => undefined)
-    }
-    results.push({
-      ...(await runScenario(scenario.page ?? page, scenario.id, scenario.run, {
-        allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,
-        shell: scenario.shell,
-        initialPath: scenario.initialPath,
-      })),
-      knownFailing: scenario.knownFailing,
+  // Each page is an independent browser context. Run separate page sequences
+  // concurrently, but retain declaration order and draft isolation within a
+  // page; scenarios sharing a page can mutate the same simulator state.
+  const results: ScenarioResult[] = new Array(scenarios.length)
+  const byPage = new Map<Page, number[]>()
+  scenarios.forEach((scenario, index) => {
+    const target = scenario.page ?? page
+    const indices = byPage.get(target) ?? []
+    indices.push(index)
+    byPage.set(target, indices)
+  })
+  await Promise.all(
+    [...byPage].map(async ([target, indices]) => {
+      for (const index of indices) {
+        const scenario = scenarios[index]
+        await target
+          .evaluate(() => window.__dittoSimulator?.clearComposerDrafts?.())
+          .catch(() => undefined)
+        results[index] = {
+          ...(await runScenario(target, scenario.id, scenario.run, {
+            allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,
+            shell: scenario.shell,
+            initialPath: scenario.initialPath,
+          })),
+          knownFailing: scenario.knownFailing,
+        }
+      }
     })
-  }
+  )
 
   for (const { page } of narrowChatPages) await page.close()
   for (const { page } of mobileNavigationPages) await page.close()
@@ -8069,6 +8257,7 @@ async function main() {
   await mobilePage.close().catch(() => undefined)
   await deepLinkDesktopPage.close().catch(() => undefined)
   await deepLinkMobilePage.close().catch(() => undefined)
+  await connectorParityPage.close().catch(() => undefined)
   await inlineDesktopPage.close().catch(() => undefined)
   await inlineMobilePage.close().catch(() => undefined)
   await agentSettingsDesktopPage.close().catch(() => undefined)

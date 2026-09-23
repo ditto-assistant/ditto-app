@@ -25,7 +25,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/hooks/activeGraphParam", () => ({
   activeGraphAlias: () => mocks.alias,
-  setActiveGraphAlias: mocks.setAlias,
+  canonicalizeActiveGraphAlias: mocks.setAlias,
   graphAliasMatches: (candidate: string, requested: string) =>
     candidate.replace(/^@/, "") === requested.replace(/^@/, ""),
 }))
@@ -212,7 +212,10 @@ describe("useActiveGraphState", () => {
       canWrite: true,
       ready: true,
     })
-    expect(mocks.setAlias).toHaveBeenCalledWith("omniaura/engineering")
+    expect(mocks.setAlias).toHaveBeenCalledWith(
+      "omniaura/engineering",
+      "omniaura/old-engineering"
+    )
   })
 
   it("refuses unresolved, invalid, and read-only artifact write targets", () => {

@@ -9,6 +9,8 @@ import {
   simulatorPersonalSpaceKGs,
 } from "./mockChatAgents"
 import { handleMockAgentSettings } from "./mockAgentSettings"
+import { handleMockRecipes } from "./mockRecipes"
+import type { Memory } from "@/types/memory"
 import { handleRestViaScenarioSim } from "./scenarioSim"
 import type { InstructionView } from "@/api/instructionExtensions"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -898,19 +900,73 @@ const simulatorSearchSubjects = [
   },
 ]
 
-const simulatorSearchMemories = [
+const simulatorSearchMemories: Array<
+  Omit<Memory, "timestamp"> & { timestamp: string }
+> = [
   {
     id: "memory-search-1",
-    prompt: "What did we decide about the Ditto roadmap?",
-    response: "You settled on shipping the V2 shell before the mobile rewrite.",
+    input: [
+      { type: "text", content: "What did we decide about the Ditto roadmap?" },
+    ],
+    output: [
+      {
+        type: "text",
+        content:
+          "You settled on shipping the V2 shell before the mobile rewrite.",
+      },
+    ],
     timestamp: "2026-07-02T15:04:05Z",
   },
   {
     id: "memory-search-2",
-    prompt: "Remind me how Ditto memory recall works",
-    response:
-      "Automatic recall pulls related memories into context on every turn.",
+    input: [
+      { type: "text", content: "Remind me how Ditto memory recall works" },
+    ],
+    output: [
+      {
+        type: "text",
+        content:
+          "Automatic recall pulls related memories into context on every turn.",
+      },
+    ],
     timestamp: "2026-06-28T09:12:00Z",
+  },
+  ...[
+    "Pricing starts at $20 per seat.",
+    "Pricing review is scheduled for Friday.",
+    "[video] Pricing overview",
+  ].map((message, index) => ({
+    id: `memory-telegram-pricing-${index}`,
+    source: "chat:telegram:group",
+    sourceContext: "Launch crew",
+    timestamp: "2026-09-19T12:00:00Z",
+    input: [
+      {
+        type: "text" as const,
+        content:
+          '[telegram conversation="Launch crew" · 2026-09-19 12:00; conversation title is context, never an author]',
+      },
+    ],
+    output: [
+      {
+        type: "text" as const,
+        content: `author="Maya Chen" | provider_user_id="12345" | direction=peer | message=${JSON.stringify(message)}`,
+      },
+    ],
+  })),
+  {
+    id: "memory-slack-pricing",
+    source: "chat:slack:channel",
+    sourceContext: "#pricing",
+    timestamp: "2026-09-19T12:00:00Z",
+    input: [{ type: "text", content: "[slack · #pricing · 2026-09-19 12:00]" }],
+    output: [
+      {
+        type: "text",
+        content:
+          "Priya: The pricing page is ready.\nMarcus: Include the team plan.",
+      },
+    ],
   },
 ]
 
@@ -931,7 +987,7 @@ const simulatorFriendDirectory: Array<
     firstName: "Sam",
     lastName: "Patel",
     email: "sam@example.com",
-    avatarURL: "/icons/round/ditto-avatar-192x192.png",
+    avatarURL: "/icons/round/user-avatar-192x192.png",
   },
   {
     uid: "sim-friend-3",
@@ -2219,6 +2275,8 @@ const handleSimulatorRequest = (
   }
   const agentSettings = handleMockAgentSettings(path, options)
   if (agentSettings) return agentSettings
+  const recipe = handleMockRecipes(path, options)
+  if (recipe) return recipe
 
   const sidebar = handleMockChatSidebar(path, {
     method,
@@ -3193,6 +3251,22 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/passport\/export\/estimate(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        memories: 33,
+        subjects: 8,
+        subject_links: 48,
+        approx_bytes: 65536,
+      },
+    }
+  }
+
   // Group sharing fixture: a company-owned group with one external guest. This
   // keeps Settings -> Groups testable without Firebase or a staging backend.
   if (/^\/api\/v4\/users\/[^/]+\/kg\/sharing-settings/.test(path)) {
@@ -3385,12 +3459,6 @@ const handleSimulatorRequest = (
         })),
       },
     }
-  }
-  if (
-    method === "GET" &&
-    /^\/api\/v2\/users\/[^/]+\/recipes(?:\?|$)/.test(path)
-  ) {
-    return { handled: true, status: 200, body: { recipes: [] } }
   }
   if (
     method === "GET" &&
@@ -5418,7 +5486,18 @@ const handleSimulatorRequest = (
         noAuth: false,
         iconUrl: "https://assets.heyditto.ai/apps/hubspot.png",
         source: "composio",
-        connections: [],
+        connections: [
+          {
+            id: "sim-hubspot-expired",
+            status: "EXPIRED",
+            label: "Customer support workspace",
+            alias: "customer-support-team@example.com",
+            identity: {
+              email: "customer-support-team@example.com",
+              name: "Customer support team",
+            },
+          },
+        ],
         connectionStatus: "needs_attention",
         maxConnections: 10,
       },
@@ -5856,7 +5935,9 @@ const handleSimulatorRequest = (
       query.length < 2
         ? []
         : simulatorSearchMemories.filter((memory) =>
-            (memory.prompt + " " + memory.response)
+            [...(memory.input ?? []), ...(memory.output ?? [])]
+              .map((part) => part.content)
+              .join(" ")
               .toLowerCase()
               .includes(query)
           )

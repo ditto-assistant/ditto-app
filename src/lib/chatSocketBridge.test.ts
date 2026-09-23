@@ -34,6 +34,7 @@ import {
   promptStatusComposerIntent,
   promptStatusIsStreaming,
   promptStatusThreadWaiting,
+  streamErrorDisplayMessage,
 } from "./chatSocketBridge"
 
 // Mirror the socket layer: mocks keep module-scope firebase/fetch inert.
@@ -2221,5 +2222,19 @@ describe("connectorTypingEventNotices", () => {
       SELF
     )
     expect(notices[0]?.action).toBe("typing")
+  })
+})
+
+describe("provider authentication recovery", () => {
+  it("maps OpenRouter 401 to safe actionable copy instead of repeating credentials", () => {
+    const text = streamErrorDisplayMessage(
+      ChatSocketEventSchema.parse({
+        type: "stream.error",
+        error: "OpenRouter HTTP 401 unauthorized Bearer secret-example-token",
+      })
+    )
+    expect(text).toContain("OpenRouter rejected the API key")
+    expect(text).toContain("Agents & AI → Models")
+    expect(text).not.toContain("secret-example-token")
   })
 })

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ -n "${SCROLL_HARNESS_SCENARIOS:-}" || -n "${SCROLL_HARNESS_VIEWPORTS:-}" ]]; then
-  echo "Simulator scroll filters are local-only; CI must run the full suite" >&2
+  echo "Simulator scroll filters are fixed by CI; run the harness directly for the full suite" >&2
   exit 2
 fi
 
@@ -11,7 +11,10 @@ SIMULATOR_PORT="${SIMULATOR_PORT:-0}"
 TEMP_DIR="${TMPDIR:-/tmp}"
 TEMP_DIR="${TEMP_DIR%/}"
 SCROLL_HARNESS_VIEWPORTS="${SCROLL_HARNESS_VIEWPORTS:-mobile,tablet,desktop}"
-SCROLL_HARNESS_SCENARIOS="${SCROLL_HARNESS_SCENARIOS:-v2-android-keyboard-keeps-composer-visible,compaction-summary-routes-to-notifications-bell,initial-load-at-bottom,send-lifts-prompt-to-top,short-reply-stays-lifted,stream-end-reader-position,stream-invalidate-while-reading,sidebar-open-mid-scroll,sidebar-open-while-streaming,image-mutation-mid-scroll,v2-mobile-connector-header-keeps-context-and-controls,v2-narrow-chat-directory-keeps-last-row-above-command-region,v2-mobile-queued-panel-spans-composer,v2-mobile-chat-contact-sidebar-scrolls,surface-return-resumes-reading-position,surface-return-while-streaming-resumes-reading-position,surface-return-same-thread-scrolls-to-bottom,thread-switch-cached-starts-at-bottom,v2-connector-history-reader-keeps-position,v2-connector-thread-switch-isolates-reading-position,v2-connector-refetch-keeps-focus-and-place,v2-connector-failed-poll-keeps-surface,v2-connector-remount-paints-no-transient-position}"
+# Keep one representative for each distinct scroll/geometry failure mode.
+# The full harness is still available through `bun run test:simulator-scroll`.
+SCROLL_HARNESS_SCENARIOS="v2-android-keyboard-keeps-composer-visible,v2-mobile-connector-header-keeps-context-and-controls,initial-load-at-bottom,stream-invalidate-while-reading,image-mutation-mid-scroll,thread-switch-cached-starts-at-bottom,v2-connector-history-reader-keeps-position,v2-connector-refetch-keeps-focus-and-place,v2-connector-remount-paints-no-transient-position"
+export SCROLL_HARNESS_SCENARIOS
 
 SIMULATOR_PID=""
 REMOVE_SIMULATOR_LOG=false

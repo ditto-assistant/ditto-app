@@ -2,9 +2,11 @@ import { For, Show } from "solid-js"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { msg, useT } from "@/i18n"
 import {
   V2_PRIMARY_DESTINATIONS,
+  V2_TEMPORARY_DESTINATION,
   v2DestinationForSurface,
   type V2PrimaryDestination,
 } from "@/lib/v2Shell"
@@ -12,13 +14,12 @@ import {
 /** Mobile primary destinations live in the drawer, never below the composer. */
 export default function V2MobileNavigation(props: { onNavigate?: () => void }) {
   const t = useT()
-  const surfaces = useSurfaceCoordinator()
   return (
     <nav
       class="v2-mobile-primary-navigation"
       aria-label={t(msg("Primary navigation"))}
     >
-      <For each={V2_PRIMARY_DESTINATIONS.filter((item) => item.id !== "chats")}>
+      <For each={[...V2_PRIMARY_DESTINATIONS, V2_TEMPORARY_DESTINATION]}>
         {(destination) => (
           <V2DestinationButton
             destination={destination.id}
@@ -28,23 +29,6 @@ export default function V2MobileNavigation(props: { onNavigate?: () => void }) {
           />
         )}
       </For>
-      <button
-        type="button"
-        class="v2-tab-button"
-        classList={{ "is-selected": mainSurface() === "settings" }}
-        aria-current={mainSurface() === "settings" ? "page" : undefined}
-        aria-label={t(msg("Settings"))}
-        title={t(msg("Settings"))}
-        onClick={() => {
-          props.onNavigate?.()
-          surfaces.openSettings()
-        }}
-      >
-        <V2Icon name="sliders" class="v2-navigation-icon" aria-hidden="true" />
-        <span>
-          <strong>{t(msg("Settings"))}</strong>
-        </span>
-      </button>
     </nav>
   )
 }
@@ -62,25 +46,38 @@ export function V2DestinationButton(props: {
     !props.suppressSelection &&
     v2DestinationForSurface(mainSurface()) === props.destination
   const definition = () =>
-    V2_PRIMARY_DESTINATIONS.find((item) => item.id === props.destination)!
+    [...V2_PRIMARY_DESTINATIONS, V2_TEMPORARY_DESTINATION].find(
+      (item) => item.id === props.destination
+    )!
 
-  const navigate = (): void => {
+  const href = () => {
+    const graph = activeGraphAlias()
+    return `${definition().path}${graph && graph !== "main" ? `?graph=${encodeURIComponent(graph)}` : ""}`
+  }
+  const navigate = (event: MouseEvent): void => {
+    if (
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return
+    event.preventDefault()
     surfaces.openPrimary(props.destination)
     props.onNavigate?.()
   }
 
   return (
-    <button
-      type="button"
+    <a
+      href={href()}
       class={props.compact ? "v2-tab-button" : "v2-sidebar-nav-button"}
       classList={{
         "is-selected": selected(),
         "is-detached-temporary": !!props.detached,
       }}
       aria-current={selected() ? "page" : undefined}
-      aria-label={
-        props.compact || props.detached ? t(definition().label) : undefined
-      }
+      aria-label={t(definition().label)}
       title={props.compact ? t(definition().label) : undefined}
       onClick={navigate}
     >
@@ -96,7 +93,7 @@ export function V2DestinationButton(props: {
           <small>{t(destinationDescription(props.destination))}</small>
         </Show>
       </span>
-    </button>
+    </a>
   )
 }
 
@@ -106,6 +103,10 @@ function destinationIcon(destination: V2PrimaryDestination): V2IconName {
       return "chats"
     case "files":
       return "doc"
+    case "ai":
+      return "agents-settings"
+    case "connections":
+      return "connections-settings"
     case "friends":
       return "people"
     case "temporary":
@@ -121,7 +122,11 @@ function destinationDescription(destination: V2PrimaryDestination): string {
     case "friends":
       return msg("People and shared context")
     case "files":
-      return msg("Files, memories, and graphs")
+      return msg("Files, folders, and tasks")
+    case "ai":
+      return msg("Agents, workflows, and memory")
+    case "connections":
+      return msg("Connected services and tools")
     case "temporary":
       return msg("Chats that are never saved to memory")
   }

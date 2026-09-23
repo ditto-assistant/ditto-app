@@ -1090,14 +1090,14 @@ opencode mcp list`
               type="button"
               aria-pressed={activeProvider().id === provider.id}
               class={cn(
-                "flex min-w-max items-center gap-2 rounded-md border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "flex min-w-max shrink-0 items-center gap-2 whitespace-nowrap rounded-md border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 activeProvider().id === provider.id
                   ? "border-primary bg-primary/10 text-primary"
                   : "border-border bg-background hover:bg-muted"
               )}
               onClick={() => setActiveProviderId(provider.id)}
             >
-              <Dynamic component={provider.icon} class="h-4 w-4" />
+              <Dynamic component={provider.icon} class="h-4 w-4 shrink-0" />
               {provider.label}
             </button>
           )}

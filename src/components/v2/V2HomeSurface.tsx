@@ -1,5 +1,6 @@
-import { createEffect, Show, untrack } from "solid-js"
-import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
+import { createEffect, For, Show, untrack } from "solid-js"
+import { useComposeContext } from "@/contexts/ComposeContext"
+import { V2Icon } from "@/components/v2/V2Brand"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
   hasUnfinishedV2OnboardingWork,
@@ -14,7 +15,6 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
-import { T } from "@/i18n"
 
 export default function V2HomeSurface() {
   const { count: runningJobCount } = useRunningJobCount()
@@ -25,15 +25,13 @@ export default function V2HomeSurface() {
       <Show
         when={!pendingAgentThread()}
         fallback={
-          <section class="v2-thread-zero" aria-label="New chat">
-            <span class="v2-thread-zero-avatar" aria-hidden="true">
-              <V2Glyph />
-            </span>
-            <h2>New chat in {pendingAgentThread()?.agentName}</h2>
-            <p>
-              <T>Your first message starts a separate chat with this Ditto.</T>
-            </p>
-          </section>
+          <V2ThreadEmptyState
+            heading={
+              pendingAgentThread()?.agentId === "main"
+                ? "What can I help with?"
+                : `Message ${pendingAgentThread()?.agentName ?? "Ditto"}`
+            }
+          />
         }
       >
         <Show when={isDesktop()} fallback={<V2NarrowChatHome />}>
@@ -43,14 +41,11 @@ export default function V2HomeSurface() {
               class="v2-whats-next"
               onClick={requestAgentTasksContextual}
             >
-              <span>What’s next</span>
               <strong>
-                {runningJobCount()}{" "}
-                {runningJobCount() === 1 ? "task is" : "tasks are"} in progress
+                {runningJobCount()} {runningJobCount() === 1 ? "task" : "tasks"}{" "}
+                in progress
               </strong>
-              <small>
-                Open the real task queue without leaving this workspace behind.
-              </small>
+              <span>View tasks</span>
             </button>
           </Show>
         </Show>
@@ -79,8 +74,26 @@ function V2NarrowChatHome() {
   return <V2ThreadEmptyState />
 }
 
-export function V2ThreadEmptyState() {
+export function V2ThreadEmptyState(props: { heading?: string } = {}) {
   const auth = useAuth()
+  const compose = useComposeContext()
+  const starters = [
+    {
+      label: "Think it through",
+      icon: "memory-dropdown" as const,
+      prompt: "Help me think through ",
+    },
+    {
+      label: "Make a first draft",
+      icon: "doc" as const,
+      prompt: "Help me draft ",
+    },
+    {
+      label: "Find an answer",
+      icon: "search" as const,
+      prompt: "Help me find out ",
+    },
+  ]
 
   // Skipping a setup card should never be a one-way door. An account that put
   // setup off gets it back here — the one screen it is guaranteed to return to.
@@ -92,14 +105,35 @@ export function V2ThreadEmptyState() {
   return (
     <section class="v2-thread-zero" aria-label="Start a conversation">
       <div class="v2-thread-zero-compact">
+        <Show
+          when={
+            !pendingAgentThread() || pendingAgentThread()?.agentId === "main"
+          }
+        >
+          <span class="v2-studio-home-mark" role="img" aria-label="Ditto" />
+        </Show>
         <div class="v2-thread-zero-copy">
-          <span class="v2-thread-zero-avatar" aria-hidden="true">
-            <V2Glyph />
-          </span>
-          <h2>Start with what you need</h2>
-          <p>
-            Ask Ditto to find something, make something, or take the next step.
-          </p>
+          <h2>{props.heading ?? "What can I help with?"}</h2>
+          <Show when={!compose.message().trim()}>
+            <div class="v2-chat-starters" aria-label="Start with a prompt">
+              <For each={starters}>
+                {(starter) => (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      // User supplies the subject; nothing is sent until they submit.
+                      if (compose.message().trim()) return
+                      compose.setMessage(starter.prompt)
+                      compose.focusMainInput()
+                    }}
+                  >
+                    <V2Icon name={starter.icon} size={16} />
+                    <span>{starter.label}</span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
           <Show when={canResumeSetup()}>
             <button
               type="button"

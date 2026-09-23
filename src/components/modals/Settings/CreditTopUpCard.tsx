@@ -1,3 +1,4 @@
+import "./V2UsageSettings.css"
 import { useQuery } from "@tanstack/solid-query"
 import {
   Check,
@@ -577,6 +578,7 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
 
   return (
     <V2SettingsGroup
+      class="v2-credit-top-up-settings"
       title={
         <span class="flex items-center gap-2">
           <Coins class="h-4 w-4 text-muted-foreground" />
@@ -628,7 +630,7 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
         />
       </Show>
 
-      <div class="border-t p-4">
+      <div class="v2-credit-top-up-body border-t p-4">
         <Switch>
           <Match when={!isNativePlatform()}>
             <div class="space-y-3">

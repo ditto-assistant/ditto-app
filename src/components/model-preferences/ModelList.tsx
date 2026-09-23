@@ -1,5 +1,5 @@
 import { CircleAlert, Loader2, SearchX } from "lucide-solid"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { MAX_FUSION_MODELS } from "@/api/fusion"
@@ -40,6 +40,8 @@ interface ModelListProps {
   hasMore?: boolean
   isFetchingMore?: boolean
   onLoadMore?: () => void
+  /** Catalog/filter/search identity; result refetches must keep this stable. */
+  paginationKey?: string
   fusionEnabled: boolean
   isInFusion: (model: LLMModel) => boolean
   onToggleFusionModel: (model: LLMModel) => boolean
@@ -249,10 +251,18 @@ export const ModelList = (props: ModelListProps) => {
   // query is paging in the background) and the list races through all
   // remaining pages.
   let lastTriggeredHeight = 0
+  createEffect(
+    on(
+      () => props.paginationKey,
+      () => {
+        lastTriggeredHeight = 0
+      }
+    )
+  )
   const handleScroll = (event?: Event) => {
     const el = (event?.currentTarget as HTMLDivElement | null) ?? scrollRef
     if (!el) return
-    if (!props.hasMore || props.isFetchingMore) return
+    if (!props.hasMore || props.isFetchingMore || props.isCatalogLoading) return
     if (el.scrollHeight <= lastTriggeredHeight) return
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
     if (distanceFromBottom < 240) {
@@ -264,17 +274,11 @@ export const ModelList = (props: ModelListProps) => {
   return (
     <Show when={modelPrefs.preferences} fallback={null}>
       <div class="flex h-full min-h-0 w-full flex-col">
-        <div class="sticky top-0 z-10 hidden items-center justify-between bg-background/95 px-6 py-4 backdrop-blur supports-[backdrop-filter]:bg-background/60 md:flex">
-          <h2 class="text-lg font-semibold tracking-tight">
-            <T>Models</T>
-          </h2>
-        </div>
-
         {/* Keep the nested scroller mounted while a cold catalog resets. */}
         <div
           ref={(el) => (scrollRef = el)}
           onScroll={handleScroll}
-          class="min-h-0 flex-1 overflow-y-auto px-3 pb-24 md:px-6"
+          class="min-h-0 flex-1 overflow-y-auto px-4 py-3 md:px-6"
           data-model-list-scroll="true"
           data-scroll-reset-guard
           data-scroll-reset-key="model-list"
@@ -326,7 +330,7 @@ export const ModelList = (props: ModelListProps) => {
             <Show
               when={viewMode() === "grid"}
               fallback={
-                <div class="flex h-full flex-col gap-1 pb-8">
+                <div class="flex min-h-full flex-col gap-1 pb-4">
                   <For each={sortedFamilies()}>
                     {(family) => (
                       <ModelFamilyRow
@@ -404,7 +408,7 @@ export const ModelList = (props: ModelListProps) => {
             >
               {/* Family-based grid — fewer, richer cards */}
               <div class="pb-8">
-                <div class="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,300px),1fr))] gap-4">
                   <For each={sortedFamilies()}>
                     {(family) => (
                       <FamilyCard

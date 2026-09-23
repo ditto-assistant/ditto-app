@@ -5,6 +5,7 @@ import {
   settingsNavItems,
   settingsNavTitleForTab,
   type SettingsSection,
+  visibleNavigationSpaceItems,
   visibleSettingsNavItems,
 } from "./settingsNav"
 
@@ -22,20 +23,20 @@ beforeEach(() => {
 
 describe("settingsNavTitleForTab", () => {
   it("keeps the account page title explicit", () => {
-    expect(settingsNavTitleForTab("general")).toBe("Account Controls")
+    expect(settingsNavTitleForTab("general")).toBe("Profile")
   })
 
   it("uses the settings item label for section page titles", () => {
-    expect(settingsNavTitleForTab("preferences")).toBe("Personalization")
-    expect(settingsNavTitleForTab("apps")).toBe("Apps")
+    expect(settingsNavTitleForTab("preferences")).toBe("Appearance")
+    expect(settingsNavTitleForTab("apps")).toBe("Apps & services")
     expect(settingsNavTitleForTab("agents")).toBe("Agents")
     expect(settingsNavTitleForTab("models")).toBe("Models")
-    expect(settingsNavTitleForTab("usage")).toBe("Usage")
+    expect(settingsNavTitleForTab("usage")).toBe("Plans & usage")
     expect(settingsNavTitleForTab("friends")).toBe("Friends")
-    expect(settingsNavTitleForTab("groups")).toBe("Spaces")
+    expect(settingsNavTitleForTab("groups")).toBe("Memory settings")
     expect(settingsNavTitleForTab("storage")).toBe("Private Storage")
-    expect(settingsNavTitleForTab("mcp")).toBe("MCP")
-    expect(settingsNavTitleForTab("developer")).toBe("Developer")
+    expect(settingsNavTitleForTab("mcp")).toBe("MCP servers & tools")
+    expect(settingsNavTitleForTab("developer")).toBe("App development")
     expect(settingsNavTitleForTab("keyboard")).toBe("Keyboard Shortcuts")
   })
 })
@@ -77,19 +78,20 @@ describe("visibleSettingsNavItems", () => {
     ).toBe(true)
   })
 
-  it("fails closed for gated destinations while flags are unresolved", () => {
+  it("keeps core memory settings available while other flags are unresolved", () => {
     // Fail-closed is now the CALLER's contract: whoever builds the predicate
     // decides what "unresolved" means. `useFeature` returns false while the
     // query is pending, and that behaviour is covered in
     // useFeatures.reactivity.test.tsx against a real query client. Here the
     // nav's own obligation is asserted: given a predicate that reports nothing
-    // on, every gated destination is hidden and ungated ones remain.
+    // on, gated destinations are hidden. Core memory settings remain available
+    // because they do not depend on the dedicated-graphs feature.
     const ids = visibleSettingsNavItems(() => false).map((item) => item.id)
 
     expect(ids).not.toContain("apps")
     expect(ids).not.toContain("developer")
     expect(ids).not.toContain("companies")
-    expect(ids).not.toContain("groups")
+    expect(ids).toContain("groups")
     expect(ids).not.toContain("notifications")
     expect(ids).toContain("preferences")
   })
@@ -106,9 +108,9 @@ describe("visibleSettingsNavItems", () => {
 describe("settingsNavItems", () => {
   it("uses the seven-section information architecture without dropping a tab", () => {
     const expected: Record<SettingsSection, string[]> = {
-      Account: ["general", "friends", "groups", "usage", "companies"],
+      Account: ["general", "friends", "usage", "companies"],
       Preferences: ["preferences", "keyboard", "notifications", "voice"],
-      "Agents & AI": ["agents", "workflows", "models", "endpoints"],
+      "Agents & AI": ["groups", "agents", "workflows", "models", "endpoints"],
       Connections: [
         "apps",
         "ditto-code",
@@ -118,8 +120,8 @@ describe("settingsNavItems", () => {
         "secrets",
       ],
       "Data & Privacy": ["archived", "import", "passport", "danger"],
-      "Developer tools": ["code-mode", "developer", "dev"],
-      "Help & About": ["feedback", "about"],
+      Advanced: ["code-mode", "developer", "dev"],
+      Support: ["feedback", "about"],
     }
     const items = settingsNavItems()
     const actual = Object.fromEntries(
@@ -135,8 +137,8 @@ describe("settingsNavItems", () => {
       "Agents & AI",
       "Connections",
       "Data & Privacy",
-      "Developer tools",
-      "Help & About",
+      "Advanced",
+      "Support",
     ])
     expect(actual).toEqual(expected)
     expect(items.map((item) => item.id)).toHaveLength(28)
@@ -147,20 +149,20 @@ describe("settingsNavItems", () => {
     const items = settingsNavItems()
 
     expect(items.find((item) => item.id === "preferences")).toMatchObject({
-      label: "Personalization",
-      pageTitle: "Personalization",
+      label: "Appearance",
+      pageTitle: "Appearance",
     })
     expect(items.find((item) => item.id === "storage")).toMatchObject({
       label: "Private storage",
       pageTitle: "Private Storage",
     })
     expect(items.find((item) => item.id === "mcp")).toMatchObject({
-      label: "Agent tools",
-      pageTitle: "MCP",
+      label: "MCP servers & tools",
+      pageTitle: "MCP servers & tools",
     })
     expect(items.find((item) => item.id === "developer")).toMatchObject({
       label: "App development",
-      pageTitle: "Developer",
+      pageTitle: "App development",
     })
   })
 
@@ -219,18 +221,15 @@ describe("settingsNavItems", () => {
     expect(icon).not.toHaveAttribute("data-hugeicon-icon")
   })
 
-  it("uses the sculptural app mark for the Spaces destination", () => {
+  it("uses the graph icon for the Spaces destination", () => {
     const spacesItem = settingsNavItems().find((item) => item.id === "groups")
     const { container } = render(() => <>{spacesItem?.icon}</>)
 
-    const smile = container.querySelector(
-      "svg.v2-app-mark.v2-settings-ditto-smile"
-    )
-    expect(smile).toHaveAttribute("data-v2-app-mark", "sculptural-d")
-    expect(smile).toHaveAttribute("width", "16")
-    expect(smile).toHaveAttribute("height", "16")
-    expect(smile).toHaveAttribute("aria-hidden", "true")
-    expect(smile).not.toHaveAttribute("data-v2-icon")
+    const icon = container.querySelector('[data-v2-icon="graph"]')
+    expect(icon).toHaveAttribute("width", "16")
+    expect(icon).toHaveAttribute("height", "16")
+    expect(icon).toHaveAttribute("aria-hidden", "true")
+    expect(container.querySelector(".v2-app-mark")).toBeNull()
   })
 
   it("uses the supplied Agents Settings glyph only for the Agents destination", () => {
@@ -402,7 +401,7 @@ describe("settingsNavItems", () => {
     const developerIcon = container.querySelector(
       '[data-v2-icon="developer-settings"]'
     )
-    expect(developerItem?.section).toBe("Developer tools")
+    expect(developerItem?.section).toBe("Advanced")
     expect(developerIcon).toHaveAttribute("data-v2-icon-source", "provided")
     expect(developerIcon).toHaveAttribute(
       "data-v2-provided-icon",
@@ -412,7 +411,7 @@ describe("settingsNavItems", () => {
     expect(developerIcon?.querySelectorAll("path")).toHaveLength(4)
 
     const devIcon = container.querySelector('[data-v2-icon="dev-settings"]')
-    expect(devItem?.section).toBe("Developer tools")
+    expect(devItem?.section).toBe("Advanced")
     expect(devIcon).toHaveAttribute("data-v2-icon-source", "provided")
     expect(devIcon).toHaveAttribute(
       "data-v2-provided-icon",
@@ -446,5 +445,37 @@ describe("settingsNavItems", () => {
 
     expect(ids).not.toContain("dev")
     expect(ids).toContain("developer")
+  })
+})
+
+describe("primary space navigation", () => {
+  it("keeps AI and Connections out of personal Settings", () => {
+    const ids = visibleNavigationSpaceItems("settings", () => true).map(
+      (item) => item.id
+    )
+    expect(ids).toContain("companies")
+    expect(ids).toContain("preferences")
+    for (const tab of [
+      "agents",
+      "groups",
+      "models",
+      "workflows",
+      "apps",
+      "mcp",
+      "friends",
+      "archived",
+    ]) {
+      expect(ids).not.toContain(tab)
+    }
+  })
+  it("orders real AI and Connections pages and preserves feature gates", () => {
+    expect(
+      visibleNavigationSpaceItems("ai", () => true).map((item) => item.id)
+    ).toEqual(["agents", "groups", "workflows", "models", "endpoints"])
+    expect(
+      visibleNavigationSpaceItems("connections", () => false).map(
+        (item) => item.id
+      )
+    ).toEqual(["mcp", "ditto-code", "teleport", "storage", "secrets"])
   })
 })

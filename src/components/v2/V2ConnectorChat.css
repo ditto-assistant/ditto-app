@@ -439,6 +439,69 @@ button.v2-connector-attachment-state {
   flex: none;
 }
 
+.v2-connector-private-outcome {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  color: var(--foreground);
+}
+
+.v2-connector-private-outcome p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.v2-connector-private-details,
+.v2-connector-private-error-details {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.v2-connector-private-details summary,
+.v2-connector-private-error-details summary {
+  cursor: pointer;
+  min-height: 32px;
+  align-content: center;
+}
+
+.v2-connector-private-details[open] .chat-token-usage {
+  padding-top: 4px;
+}
+
+.v2-connector-private-recover {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--foreground);
+  background: var(--card);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.v2-connector-private-recover:hover {
+  background: var(--muted);
+}
+
+.v2-connector-private-recover:focus-visible,
+.v2-connector-private-details summary:focus-visible,
+.v2-connector-private-error-details summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.v2-connector-private-history-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  color: var(--muted-foreground);
+  font-size: 13px;
+}
+
 /* ------------------------------------------------- replies and reactions */
 
 /* The quoted parent above a reply. A left rule plus a tighter type scale is
@@ -1086,6 +1149,7 @@ button.v2-connector-attachment-state {
 /* -------------------------------------------------------------- composer */
 
 .v2-connector-composer {
+  --v2-composer-control: 48px;
   /* The mention picker floats above the WHOLE composer, so it clears the
      reply/edit chip instead of covering it. */
   position: relative;
@@ -1105,12 +1169,12 @@ button.v2-connector-attachment-state {
   gap: 8px;
 }
 
-/* Mode toggle + status line share one row; the note wraps under on narrow
-   viewports. */
+/* Only useful status lives above the field; the destination toggle stays in
+   the field row. Keep long connection names readable on narrow screens. */
 .v2-connector-composer-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 4px 10px;
   flex-wrap: wrap;
   min-width: 0;
 }
@@ -1136,9 +1200,9 @@ button.v2-connector-attachment-state {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 44px;
-  width: 44px;
-  min-width: 44px;
+  min-height: var(--v2-composer-control);
+  width: var(--v2-composer-control);
+  min-width: var(--v2-composer-control);
   padding: 0;
   border: none;
   border-radius: 999px;
@@ -1170,18 +1234,22 @@ button.v2-connector-attachment-state {
 /* The unmistakable privacy line while in Ditto mode. */
 .v2-connector-private-note {
   min-width: 0;
+  margin: 0;
   font-size: 12px;
-  line-height: 1.35;
+  line-height: 1.4;
   color: var(--v2-muted);
+  overflow-wrap: anywhere;
 }
 
 /* Thread-mode composer status when platform sending is unavailable (the
    toggle carries the same hint as its title). */
 .v2-connector-composer-hint {
   min-width: 0;
+  margin: 0;
   font-size: 12px;
-  line-height: 1.35;
-  color: var(--muted-foreground);
+  line-height: 1.4;
+  color: var(--v2-muted);
+  overflow-wrap: anywhere;
 }
 
 .v2-connector-composer-help {
@@ -1277,10 +1345,10 @@ button.v2-connector-attachment-state {
   flex: 1;
   min-width: 0;
   width: 100%;
-  min-height: calc(var(--v2-composer-control) - 2px);
+  min-height: var(--v2-composer-control);
   max-height: 200px;
   resize: none;
-  padding: 12px 15px 10px 10px;
+  padding: 14px 15px 14px 10px;
   border-radius: 0;
   border: 0;
   background: transparent;
@@ -1379,7 +1447,7 @@ button.v2-connector-attachment-state {
   flex: 0 0 auto;
   width: var(--v2-composer-control);
   height: var(--v2-composer-control);
-  min-height: 44px;
+  min-height: var(--v2-composer-control);
   display: grid;
   place-items: center;
   padding: 0;
@@ -1407,7 +1475,7 @@ button.v2-connector-attachment-state {
 
 .v2-connector-composer-attach:disabled,
 .v2-product-shell .v2-connector-composer-send:disabled {
-  color: var(--v2-ink);
+  color: var(--v2-muted);
   opacity: 1;
   cursor: default;
 }
@@ -1424,8 +1492,8 @@ button.v2-connector-attachment-state {
   box-shadow: inset 0 0 0 2px var(--v2-ink);
 }
 
-/* The same command-rail card as Ditto on desktop, with destination controls
-   above the input. Mobile retains the split pill and round action controls. */
+/* The same command-rail card as Ditto on desktop. Both layouts keep the
+   destination controls beside the text and reserve the top line for status. */
 @media (min-width: 1024px) {
   .v2-connector-composer {
     width: min(calc(100% - 24px), var(--v2-command-rail-max));
@@ -1447,7 +1515,7 @@ button.v2-connector-attachment-state {
     min-height: var(--v2-composer-control);
     border: 0;
     border-radius: 0;
-    padding: 11px 4px;
+    padding: 13px 4px;
     background: transparent;
   }
 
@@ -1866,7 +1934,6 @@ button.v2-connector-attachment-state {
 
 @media (max-width: 1023px) {
   .v2-connector-composer {
-    --v2-composer-control: 48px;
     padding: 6px 14px 0;
     border-top: 1px solid var(--v2-line);
     border-radius: 20px 20px 0 0;
@@ -1899,12 +1966,6 @@ button.v2-connector-attachment-state {
   .v2-connector-mode-toggle {
     margin: 0;
     background: transparent;
-  }
-
-  .v2-connector-mode-option {
-    width: 48px;
-    min-width: 48px;
-    min-height: 48px;
   }
 
   .v2-connector-mode-option[aria-pressed="true"] {

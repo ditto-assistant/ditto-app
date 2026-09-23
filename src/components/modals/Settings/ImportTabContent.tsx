@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  ChevronDown,
   Copy,
   ExternalLink,
   Loader2,
@@ -477,23 +478,16 @@ export default function ImportTabContent() {
         title={<T>Import memory</T>}
         description={
           <>
-            <T>
-              Bring your AI memory into Ditto. Drop a ChatGPT export, an
-              Obsidian vault folder, a Joplin export, or any folder of notes,
-              and Ditto indexes everything: searchable, in your workspace, and
-              available to every agent over MCP. To download a signed copy of
-              your memory, see the Passport tab.
-            </T>{" "}
+            <T>Choose a source, then add its export or files.</T>{" "}
             <a
               href={IMPORT_DOCS_URL}
               target="_blank"
               rel="noopener noreferrer"
               class="inline-flex items-center gap-1 font-medium text-primary underline underline-offset-4 hover:text-primary/80"
             >
-              <T>Open the full import guide</T>
+              <T>Import guide</T>
               <ExternalLink class="size-3.5" aria-hidden="true" />
             </a>
-            .
           </>
         }
       />
@@ -559,8 +553,8 @@ export default function ImportTabContent() {
                 !!job() ||
                 !!importBlockedReason()
               }
-              aria-label={t(msg("Passport source vendor"))}
-              class="h-9 w-full min-w-0 max-w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"
+              aria-label={t(msg("Import source"))}
+              class="h-11 w-full min-w-0 max-w-full rounded-md border bg-background px-3 text-sm text-foreground disabled:opacity-50"
             >
               <Show
                 when={!vendorsResource.loading}
@@ -589,41 +583,7 @@ export default function ImportTabContent() {
           <Show
             when={selectedVendor() !== "paste"}
             fallback={
-              <div class="space-y-2">
-                <div class="space-y-2 rounded-md border bg-muted/40 p-3">
-                  <div class="flex items-center justify-between gap-2">
-                    <p class="text-xs font-medium text-foreground">
-                      <T>
-                        Don't have an export yet? Send this prompt to your other
-                        AI, then paste its reply below.
-                      </T>
-                    </p>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      class="shrink-0 gap-1.5"
-                      onClick={copyExportPrompt}
-                      aria-label={t(msg("Copy export prompt"))}
-                    >
-                      <Show
-                        when={promptCopied()}
-                        fallback={
-                          <>
-                            <Copy class="size-3.5" />
-                            <T>Copy prompt</T>
-                          </>
-                        }
-                      >
-                        <Check class="size-3.5" />
-                        <T>Copied</T>
-                      </Show>
-                    </Button>
-                  </div>
-                  <pre class="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-background px-3 py-2 text-xs text-muted-foreground">
-                    {PASTE_EXPORT_PROMPT}
-                  </pre>
-                </div>
+              <div class="space-y-3">
                 <label
                   for="passport-paste-json"
                   class="text-xs font-medium text-muted-foreground"
@@ -632,12 +592,55 @@ export default function ImportTabContent() {
                 </label>
                 <textarea
                   id="passport-paste-json"
-                  class="min-h-32 w-full rounded-md border bg-background px-3 py-2 text-sm"
+                  class="min-h-32 w-full rounded-md border bg-background px-3 py-2 text-sm placeholder:text-muted-foreground placeholder:opacity-100"
                   placeholder='{"vendor":"paste","memories":[{"prompt":"...","response":"..."}]}'
                   value={pasteJSON()}
                   onInput={(e) => setPasteJSON(e.currentTarget.value)}
                   disabled={uploading() || !!importBlockedReason()}
                 />
+                <details class="group rounded-md border bg-muted/20">
+                  <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-sm marker:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    <span>
+                      <T>Need an export prompt?</T>
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      class="text-muted-foreground transition-transform group-open:rotate-180"
+                    >
+                      <ChevronDown class="size-4" />
+                    </span>
+                  </summary>
+                  <div class="space-y-2 border-t p-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <p class="text-xs text-muted-foreground">
+                        <T>Ask your other AI to export your memory as JSON.</T>
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        class="min-h-11 gap-1.5"
+                        onClick={copyExportPrompt}
+                        aria-label={t(msg("Copy export prompt"))}
+                      >
+                        <Show
+                          when={promptCopied()}
+                          fallback={
+                            <>
+                              <Copy class="size-3.5" />
+                              <T>Copy prompt</T>
+                            </>
+                          }
+                        >
+                          <Check class="size-3.5" />
+                          <T>Copied</T>
+                        </Show>
+                      </Button>
+                    </div>
+                    <pre class="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-background px-3 py-2 text-xs text-muted-foreground">
+                      {PASTE_EXPORT_PROMPT}
+                    </pre>
+                  </div>
+                </details>
               </div>
             }
           >

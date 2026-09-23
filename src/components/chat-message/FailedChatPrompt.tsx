@@ -8,6 +8,7 @@ import { Card, CardContent, CardFooter } from "@/components/ui/card"
 import { msg, T, useT } from "@/i18n"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { formatChatTimestamp } from "@/lib/time"
+import "./ChatResponsePresentation.css"
 
 interface FailedChatPromptProps {
   message: ChatSocketEvent
@@ -52,6 +53,26 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
   const isProviderCreditFailure = createMemo(
     () => props.message.code === "provider_insufficient_credits"
   )
+  const providerAuthFailure = createMemo(() => {
+    const error =
+      `${props.message.code ?? ""} ${props.message.error}`.toLowerCase()
+    return /\b401\b|invalid[_ ]api[_ ]key|invalid_api_key|provider_auth|unauthorized/.test(
+      error
+    )
+  })
+  const providerName = createMemo(() =>
+    /openrouter/i.test(props.message.error)
+      ? "OpenRouter"
+      : t(msg("AI provider"))
+  )
+  const failureTitle = createMemo(() => {
+    if (providerAuthFailure())
+      return t(msg("Provider connection needs attention"))
+    if (isProviderCreditFailure()) return t(msg("Provider credits needed"))
+    if (props.message.code === "generation_failed")
+      return t(msg("Response failed"))
+    return t(msg("Message needs attention"))
+  })
   const manageProviderKeys = () => {
     setSettingsSurfaceTab("models")
     requestSettings()
@@ -94,18 +115,18 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
 
   return (
     <article
-      class="flex w-full flex-col items-end"
+      class="chat-failed-turn flex w-full flex-col items-end"
       data-testid="failed-chat-prompt"
       data-message-id={props.message.messageID || props.message.id}
       aria-label={t(msg("Failed message"))}
     >
       <div class="flex w-full max-w-[95%] items-end justify-end gap-2 pt-2 sm:max-w-[85%]">
         <div class="min-w-0 max-w-full">
-          <Card class="gap-0 overflow-hidden rounded-2xl rounded-br-sm border-destructive/50 bg-destructive/[0.04] py-0 shadow-none">
+          <Card class="chat-failed-turn-card gap-0 overflow-hidden rounded-2xl rounded-br-sm border-border bg-background py-0 shadow-none">
             <CardContent class="space-y-3 p-3 sm:p-4">
               <div class="flex items-center gap-2 text-sm font-semibold text-destructive">
                 <AlertCircle aria-hidden="true" class="size-4 shrink-0" />
-                <T>Not sent</T>
+                {failureTitle()}
                 <Show when={timestamp()}>
                   <span class="ml-auto text-xs font-normal text-muted-foreground">
                     {timestamp()}
@@ -135,24 +156,31 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                 </div>
               </Show>
 
-              <p class="text-sm leading-relaxed text-muted-foreground">
-                {isProviderCreditFailure()
+              <p class="chat-failed-turn-explanation text-sm leading-relaxed text-muted-foreground">
+                {providerAuthFailure()
                   ? t(
                       msg(
-                        "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved."
-                      )
+                        "{{provider}} rejected the API key. Your message is saved. Review the key or choose another model before retrying."
+                      ),
+                      { provider: providerName() }
                     )
-                  : props.message.error ||
-                    t(
-                      msg(
-                        "Ditto couldn't generate a response. Your message is saved and can be retried."
+                  : isProviderCreditFailure()
+                    ? t(
+                        msg(
+                          "Your selected AI provider is out of credits. Add provider credits, switch models, or remove your API key to use Ditto billing. Your message is saved."
+                        )
                       )
-                    )}
+                    : props.message.error ||
+                      t(
+                        msg(
+                          "Ditto couldn't generate a response. Your message is saved and can be retried."
+                        )
+                      )}
               </p>
             </CardContent>
 
-            <CardFooter class="items-center justify-end gap-2 border-t border-destructive/20 bg-background/45 px-3 py-2.5 sm:px-4">
-              <Show when={isProviderCreditFailure()}>
+            <CardFooter class="chat-failed-turn-actions flex-wrap items-center justify-start gap-2 border-t border-border bg-background px-3 py-2.5 sm:px-4">
+              <Show when={isProviderCreditFailure() || providerAuthFailure()}>
                 <Button
                   variant="outline"
                   class="h-11"
@@ -160,6 +188,17 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
                 >
                   <T>Manage API keys</T>
                 </Button>
+              </Show>
+              <Show when={props.message.code}>
+                <details class="chat-failed-turn-diagnostics text-xs text-muted-foreground">
+                  <summary>{t(msg("Error details"))}</summary>
+                  <p>
+                    {t(msg("Error code"))}: {props.message.code}
+                  </p>
+                  <Show when={providerAuthFailure()}>
+                    <p>{t(msg("Provider authentication rejected"))}</p>
+                  </Show>
+                </details>
               </Show>
               {/* Dismiss is always offered — a turn that cannot be retried is
                   exactly the one a user most needs to be able to clear. */}

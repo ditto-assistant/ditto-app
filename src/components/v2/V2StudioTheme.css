@@ -1,0 +1,205 @@
+@import "./V2StudioChat.css";
+
+/* The approved studio layout uses the existing appearance roles. Named brand
+   palettes and accessibility presets remain usable; Carbon is the new neutral. */
+html:has(.v2-studio-shell)[data-ditto-theme="carbon"]:not(
+    [data-theme="custom"]
+  ):not([data-theme="high-contrast"]):not([data-theme="midnight"]):not(
+    [data-theme="sepia"]
+  )
+  :is(.v2-studio-shell, .v2-portal-scope) {
+  --ditto-canvas: #fafaf8;
+  --ditto-surface: #ffffff;
+  --ditto-raised: #f0f1ed;
+  --ditto-ink: #242a28;
+  --ditto-muted: #626e65;
+  --ditto-rule: #e1e5dd;
+  --ditto-action: #346752;
+  --ditto-action-ink: #ffffff;
+  --ditto-selection: #e7f0e9;
+  --ditto-island: #ffffff;
+  --ditto-island-raised: #f3f4f0;
+  --ditto-island-ink: #242a28;
+  --ditto-island-muted: #626e65;
+  --ditto-paper: #ffffff;
+  --ditto-paper-raised: #f3f4f0;
+  --ditto-paper-ink: #242a28;
+  --ditto-paper-muted: #626e65;
+  --v2-studio-sidebar: #f0f1ed;
+  --v2-studio-hover: #e7ebe3;
+  --v2-studio-accent: #346752;
+  --v2-studio-accent-soft: #e7f0e9;
+}
+html.dark:has(.v2-studio-shell)[data-ditto-theme="carbon"]:not(
+    [data-theme="custom"]
+  ):not([data-theme="high-contrast"]):not([data-theme="midnight"]):not(
+    [data-theme="sepia"]
+  )
+  :is(.v2-studio-shell, .v2-portal-scope) {
+  --ditto-canvas: #202522;
+  --ditto-surface: #262c28;
+  --ditto-raised: #2a312b;
+  --ditto-ink: #e8ece5;
+  --ditto-muted: #a4aea6;
+  --ditto-rule: #373f38;
+  --ditto-action: #9fc4aa;
+  --ditto-action-ink: #202522;
+  --ditto-selection: #304338;
+  --ditto-island: #262c28;
+  --ditto-island-raised: #2a312b;
+  --ditto-island-ink: #e8ece5;
+  --ditto-island-muted: #a4aea6;
+  --ditto-paper: #262c28;
+  --ditto-paper-raised: #2a312b;
+  --ditto-paper-ink: #e8ece5;
+  --ditto-paper-muted: #a4aea6;
+  --v2-studio-sidebar: #1b201d;
+  --v2-studio-hover: #303a32;
+  --v2-studio-accent: #badac0;
+  --v2-studio-accent-soft: #304338;
+}
+html:has(.v2-studio-shell) :is(.v2-studio-shell, .v2-portal-scope) {
+  --v2-studio-sidebar: var(--ditto-raised, var(--v2-raised));
+  --v2-studio-hover: var(--v2-control-hover);
+  --v2-studio-accent: var(--v2-action);
+  --v2-studio-accent-soft: var(--v2-selection);
+  --v2-accent-soft: var(--v2-studio-accent-soft);
+  --v2-accent-ink: var(--v2-studio-accent);
+  --v2-content-rail-max: 820px;
+  --v2-message-rail-max: 740px;
+  --v2-surface-rail-max: 1160px;
+  --v2-font-meta: 0.75rem;
+  --v2-font-control: 0.875rem;
+  --v2-font-body: 1rem;
+  --v2-font-section: 1.25rem;
+  --v2-font-title: 1.875rem;
+  --v2-radius-control: 8px;
+  --v2-radius-panel: 12px;
+  --v2-panel-radius: 12px;
+  --v2-message-radius: 16px;
+  --v2-floating-menu-shadow: 0 14px 45px
+    color-mix(in srgb, var(--v2-ink) 9%, transparent);
+  --v2-chat-card-shadow: none;
+  --v2-message-shadow: none;
+  --v2-motion-fast: 120ms;
+  --v2-motion-state: 190ms;
+  --v2-motion-surface: 240ms;
+  --v2-ease-out-quart: cubic-bezier(0.22, 1, 0.36, 1);
+  font-family: var(--font-brand);
+  font-weight: 400;
+  color: var(--v2-ink);
+}
+html
+  .v2-product-shell.v2-studio-shell
+  :is(h1, h2, h3, h4, h5, h6, .v2-header-title):not(
+    :where(.chat-text-user *, .chat-text-agent *)
+  ) {
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+html
+  .v2-product-shell.v2-studio-shell
+  :is(button, label, summary, [role="tab"]) {
+  font-weight: 400;
+}
+html
+  .v2-product-shell.v2-studio-shell
+  :is(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--v2-action);
+  outline-offset: 3px;
+}
+html
+  .v2-product-shell.v2-studio-shell
+  :is(.v2-directory-search, .v2-directory-search-input) {
+  border-radius: 8px;
+  box-shadow: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .v2-studio-shell,
+  .v2-studio-shell *,
+  .v2-studio-shell *::before,
+  .v2-studio-shell *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.v2-studio-shortcut {
+  margin-left: auto;
+  color: var(--v2-muted);
+  font-family: inherit;
+  font-size: 10px;
+  opacity: 0.8;
+  white-space: nowrap;
+}
+.v2-studio-sidebar.is-collapsed .v2-studio-shortcut,
+.v2-studio-sidebar.is-mobile .v2-studio-shortcut {
+  display: none;
+}
+.v2-studio-theme-toggle {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  border: 0;
+  background: none;
+  text-align: left;
+  color: var(--v2-muted);
+  font-size: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.v2-studio-theme-toggle:hover {
+  background: var(--v2-hover);
+  color: var(--v2-ink);
+}
+.v2-studio-sidebar.is-collapsed .v2-studio-theme-toggle span {
+  display: none;
+}
+.v2-studio-pinned-folders {
+  margin: 8px 0 20px;
+}
+.v2-studio-pinned-folders h2 {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--v2-muted);
+  padding: 0 10px;
+  margin-bottom: 8px;
+}
+.v2-studio-pinned-folders > div {
+  display: flex;
+  border-radius: 8px;
+}
+.v2-studio-pinned-folders > div:hover {
+  background: var(--v2-hover);
+}
+.v2-studio-pinned-folders button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 36px;
+  padding: 8px 10px;
+  font-size: 12px;
+  text-align: left;
+}
+.v2-studio-pinned-folders button:first-child {
+  flex: 1;
+}
+.v2-studio-unpin-folder {
+  opacity: 0;
+}
+.v2-studio-pinned-folders > div:hover .v2-studio-unpin-folder,
+.v2-studio-pinned-folders > div:focus-within .v2-studio-unpin-folder {
+  opacity: 1;
+}
+@media (max-width: 1279px) {
+  .v2-studio-theme-toggle,
+  .v2-studio-pinned-folders button {
+    min-height: 44px;
+  }
+  .v2-studio-unpin-folder {
+    opacity: 1;
+  }
+}

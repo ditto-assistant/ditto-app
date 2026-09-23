@@ -7,6 +7,7 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { KeyStorageProvider, KeyStorageStatus } from "@/api/keyStorage"
 import APIKeysTabContent from "./APIKeysTabContent"
 
 const mocks = vi.hoisted(() => ({
@@ -16,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   showConfirmationDialog: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  providers: [] as KeyStorageProvider[],
+  keys: [] as KeyStorageStatus[],
 }))
 
 vi.mock("sonner-solid", () => ({
@@ -61,22 +64,14 @@ vi.mock("@/hooks/useOrgInference", () => ({
 vi.mock("@/hooks/useKeyStorage", () => ({
   useKeyStorageProviders: () => ({
     data: {
-      providers: [
-        {
-          id: "openai",
-          displayName: "OpenAI",
-          category: "llm",
-          docsUrl: "https://platform.openai.com/api-keys",
-          params: [],
-        },
-      ],
+      providers: mocks.providers,
     },
     isLoading: false,
     isPending: false,
     isError: false,
   }),
   useUserKeyStorage: () => ({
-    data: { keys: [] },
+    data: { keys: mocks.keys },
     isLoading: false,
     isPending: false,
     isError: false,
@@ -98,6 +93,27 @@ vi.mock("@/hooks/useKeyStorage", () => ({
 describe("APIKeysTabContent", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.providers = [
+      {
+        id: "openai",
+        displayName: "OpenAI",
+        category: "llm",
+        docsUrl: "https://platform.openai.com/api-keys",
+        params: [],
+        acceptsBaseUrl: false,
+        keyPrefixHints: [],
+      },
+      {
+        id: "google",
+        displayName: "Gemini",
+        category: "llm",
+        docsUrl: "https://aistudio.google.com/apikey",
+        params: [],
+        acceptsBaseUrl: false,
+        keyPrefixHints: [],
+      },
+    ]
+    mocks.keys = []
     mocks.upsertMutateAsync.mockResolvedValue({ keys: [] })
   })
 
@@ -135,9 +151,116 @@ describe("APIKeysTabContent", () => {
     expect(group).toHaveClass("v2-settings-group")
     expect(group).not.toHaveClass("rounded-lg", "shadow-sm")
     expect(group.querySelector(".v2-settings-group-body")).toHaveClass(
-      "min-h-[560px]"
+      "min-h-0"
     )
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
     expect(screen.getByPlaceholderText("Paste API key")).toBeInTheDocument()
+  })
+
+  it("retains the selected provider and unsaved key when its category is clicked again", async () => {
+    render(() => <APIKeysTabContent embedded />)
+    const providers = await screen.findByRole("region", {
+      name: "Available providers",
+    })
+    await fireEvent.click(
+      within(providers).getByRole("button", { name: /Gemini/ })
+    )
+    const input = screen.getByPlaceholderText("Paste API key")
+    await fireEvent.input(input, { target: { value: "unsaved-dummy-key" } })
+    await fireEvent.click(screen.getByRole("button", { name: "Models" }))
+
+    expect(screen.getByRole("heading", { name: "Gemini" })).toBeInTheDocument()
+    expect(input).toHaveValue("unsaved-dummy-key")
+    expect(mocks.upsertMutateAsync).not.toHaveBeenCalled()
+    expect(mocks.updateMutateAsync).not.toHaveBeenCalled()
+    expect(mocks.deleteMutateAsync).not.toHaveBeenCalled()
+  })
+
+  it("requires a replacement key for connection changes and retains the saved parameters", async () => {
+    mocks.providers[0].params = [
+      { name: "account", label: "Account ID", placeholder: "", required: true },
+    ]
+    mocks.providers[0].acceptsBaseUrl = true
+    mocks.keys = [
+      {
+        provider: "openai",
+        configured: true,
+        enabled: true,
+        keyHint: "sk…test",
+        templateParams: { account: "old-account" },
+        baseUrlOverride: "https://old.example/v1",
+      },
+    ]
+    const saved = {
+      ...mocks.keys[0],
+      templateParams: { account: "new-account" },
+      baseUrlOverride: "https://new.example/v1",
+    }
+    mocks.upsertMutateAsync.mockResolvedValue({ keys: [saved] })
+    render(() => <APIKeysTabContent />)
+
+    const account = await screen.findByLabelText("Account ID")
+    const baseURL = screen.getByLabelText("Base URL")
+    const save = screen.getByRole("button", { name: "Save" })
+    fireEvent.input(account, { target: { value: "new-account" } })
+    fireEvent.input(baseURL, { target: { value: "https://new.example/v1/" } })
+    expect(save).toBeDisabled()
+    expect(
+      screen.getByText("Paste a replacement key to save connection changes.")
+    ).toBeInTheDocument()
+    expect(mocks.updateMutateAsync).not.toHaveBeenCalled()
+
+    fireEvent.input(screen.getByPlaceholderText("Paste a replacement key"), {
+      target: { value: "sk-replacement" },
+    })
+    fireEvent.click(save)
+    await waitFor(() =>
+      expect(mocks.upsertMutateAsync).toHaveBeenCalledWith([
+        {
+          provider: "openai",
+          key: "sk-replacement",
+          enabled: true,
+          templateParams: { account: "new-account" },
+          baseUrlOverride: "https://new.example/v1",
+        },
+      ])
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByText(
+          "Paste a replacement key to save connection changes."
+        )
+      ).not.toBeInTheDocument()
+    )
+    expect(account).toHaveValue("new-account")
+    expect(baseURL).toHaveValue("https://new.example/v1/")
+    expect(mocks.updateMutateAsync).not.toHaveBeenCalled()
+  })
+
+  it("does not report success when clearing a stored URL is unsupported", async () => {
+    mocks.providers[0].acceptsBaseUrl = true
+    mocks.keys = [
+      {
+        provider: "openai",
+        configured: true,
+        enabled: true,
+        baseUrlOverride: "https://old.example/v1",
+      },
+    ]
+    render(() => <APIKeysTabContent />)
+    fireEvent.input(await screen.findByLabelText("Base URL"), {
+      target: { value: "" },
+    })
+    fireEvent.input(screen.getByPlaceholderText("Paste a replacement key"), {
+      target: { value: "sk-replacement" },
+    })
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled()
+    expect(
+      screen.getByText(
+        "Enter a base URL, or remove this key before connecting without a custom URL."
+      )
+    ).toBeInTheDocument()
+    expect(mocks.upsertMutateAsync).not.toHaveBeenCalled()
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
   })
 })

@@ -8,9 +8,9 @@ import {
 } from "solid-js"
 import {
   AlertTriangle,
-  Bell,
   Bot,
   Check,
+  CircleCheck,
   FolderTree,
   Info,
   Link2,
@@ -233,12 +233,16 @@ export const V2NotificationList: Component<{
       when={v2Notifications().length > 0}
       fallback={
         <div class="v2-notifications-empty">
-          <Bell aria-hidden="true" />
-          <strong>You're all caught up</strong>
-          <span>
-            {props.emptyHint ??
-              "Agent updates, approvals, and connection changes land here."}
+          <span class="v2-notifications-empty-symbol">
+            <CircleCheck aria-hidden="true" />
           </span>
+          <div class="v2-notifications-empty-copy">
+            <strong>You're all caught up</strong>
+            <p>
+              {props.emptyHint ??
+                "Agent updates, approvals, and connection changes appear here."}
+            </p>
+          </div>
         </div>
       }
     >
@@ -336,14 +340,25 @@ export const V2NotificationList: Component<{
  */
 export const V2NotificationsPopover: Component = () => {
   let panelRef: HTMLElement | undefined
+  const closeAndRestoreFocus = () => {
+    const trigger = panelRef
+      ?.closest(".v2-island-anchor")
+      ?.querySelector<HTMLElement>(".v2-card-indicator-toggle")
+    toggleV2NotificationsPopover(false)
+    trigger?.focus({ preventScroll: true })
+  }
   // Escape closes the popover and hands focus back to the bell that opened
   // it, so keyboard users return to the control that opened the drawer.
   createEffect(() => {
     if (!v2NotificationsPopoverOpen()) return
+    queueMicrotask(() => {
+      if (v2NotificationsPopoverOpen()) panelRef?.focus({ preventScroll: true })
+    })
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return
-      toggleV2NotificationsPopover(false)
-      document.querySelector<HTMLElement>(".v2-card-indicator-toggle")?.focus()
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented)
+        return
+      event.preventDefault()
+      closeAndRestoreFocus()
     }
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node
@@ -368,48 +383,57 @@ export const V2NotificationsPopover: Component = () => {
   })
 
   return (
-    <Show when={v2NotificationsPopoverOpen()}>
-      <section
-        ref={(element) => {
-          panelRef = element
-        }}
-        id="v2-header-notifications-drawer"
-        class="v2-notifications-popover v2-header-notifications-drawer"
-        data-active="true"
-        role="dialog"
-        aria-label="Notifications"
-      >
-        <header class="v2-notifications-header">
-          <h2>Notifications</h2>
-          <div class="v2-notifications-header-actions">
-            <Show when={v2UnreadNotificationCount() > 0}>
-              <button
-                type="button"
-                class="v2-notifications-view-all"
-                onClick={() => markAllV2NotificationsSeen()}
-              >
-                Mark all read
-              </button>
-            </Show>
+    <section
+      ref={(element) => {
+        panelRef = element
+      }}
+      id="v2-header-notifications-drawer"
+      class="v2-notifications-popover v2-header-notifications-drawer"
+      data-active={v2NotificationsPopoverOpen() ? "true" : "false"}
+      inert={!v2NotificationsPopoverOpen()}
+      aria-hidden={v2NotificationsPopoverOpen() ? undefined : "true"}
+      role="dialog"
+      tabindex={-1}
+      aria-label="Notifications"
+    >
+      <header class="v2-notifications-header">
+        <h2>Notifications</h2>
+        <div class="v2-notifications-header-actions">
+          <Show when={v2UnreadNotificationCount() > 0}>
             <button
               type="button"
               class="v2-notifications-view-all"
-              onClick={() => {
-                toggleV2NotificationsPopover(false)
-                showV2Cards()
-              }}
+              onClick={() => markAllV2NotificationsSeen()}
             >
-              View all
+              Mark all read
             </button>
-          </div>
-        </header>
-        <V2NotificationList
-          onDismiss={(entry) =>
-            entry.serverId && dismissV2Notification(entry.serverId)
-          }
-        />
-      </section>
-    </Show>
+          </Show>
+          <button
+            type="button"
+            class="v2-notifications-view-all"
+            onClick={() => {
+              toggleV2NotificationsPopover(false)
+              showV2Cards()
+            }}
+          >
+            View all
+          </button>
+          <button
+            type="button"
+            class="v2-icon-action"
+            aria-label="Close notifications"
+            onClick={closeAndRestoreFocus}
+          >
+            <X size={20} aria-hidden="true" />
+          </button>
+        </div>
+      </header>
+      <V2NotificationList
+        onDismiss={(entry) =>
+          entry.serverId && dismissV2Notification(entry.serverId)
+        }
+      />
+    </section>
   )
 }
 

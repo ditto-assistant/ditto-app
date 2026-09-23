@@ -19,6 +19,7 @@ import {
 import { RepoPicker } from "@/components/agent-tasks/RepoPicker"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
+import { Label } from "@/components/ui/label"
 import {
   type ActiveGraphState,
   type ActiveGraphTarget,
@@ -126,6 +127,7 @@ export function SingleAgentTab(props: {
   accountVersion?: number
 }) {
   const t = useT()
+  const promptId = createUniqueId()
   const [prompt, setPrompt] = createSignal("")
   const [repoUrl, setRepoUrl] = createSignal("")
   const [billingMode, setBillingMode] = createSignal<
@@ -217,10 +219,11 @@ export function SingleAgentTab(props: {
       </p>
 
       <div class="space-y-1.5">
-        <label class="text-sm font-medium">
+        <Label for={promptId}>
           <T>Task</T>
-        </label>
+        </Label>
         <textarea
+          id={promptId}
           value={prompt()}
           onInput={(e) => setPrompt(e.currentTarget.value)}
           placeholder={t(msg("Describe what you want the agent to do…"))}
@@ -277,6 +280,7 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
   type Stage = "compose" | "planning" | "planned" | "approving"
   const t = useT()
   const maxParallelId = createUniqueId()
+  const goalId = createUniqueId()
   const [stage, setStage] = createSignal<Stage>("compose")
   const [goal, setGoal] = createSignal("")
   const [maxParallel, setMaxParallel] = createSignal(4)
@@ -381,10 +385,11 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
           </p>
 
           <div class="space-y-1.5">
-            <label class="text-sm font-medium">
+            <Label for={goalId}>
               <T>Goal</T>
-            </label>
+            </Label>
             <textarea
+              id={goalId}
               value={goal()}
               onInput={(e) => setGoal(e.currentTarget.value)}
               placeholder={t(

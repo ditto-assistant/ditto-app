@@ -47,10 +47,11 @@ describe("brand-kit wave material", () => {
     expect(waveSource).toContain('reducedMotion?.removeEventListener("change"')
   })
 
-  it("uses the live component in both the drawer and the waitlist", () => {
-    expect(shellSource).toMatch(
-      /function V2MobileSidebar\([\s\S]*?<V2MobileSidebarWave \/>/
-    )
+  it("keeps the animated wave in the waitlist and the app drawer lightweight", () => {
+    // The mobile app menu is an opaque, interactive navigation surface. Its
+    // decorative canvas was removed to keep the drawer lightweight; the
+    // waitlist still uses the live wave component.
+    expect(shellSource).not.toContain("V2MobileSidebarWave")
     const waitlist = readFileSync(
       resolve("src/components/v2/V2WaitlistScreen.tsx"),
       "utf8"
