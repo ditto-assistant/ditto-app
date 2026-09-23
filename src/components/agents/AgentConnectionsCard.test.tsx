@@ -1,0 +1,180 @@
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
+import { createStore } from "solid-js/store"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
+import AgentConnectionsCard from "./AgentConnectionsCard"
+
+interface QueryState {
+  isPending: boolean
+  isSuccess: boolean
+  isError: boolean
+  data: Record<string, unknown[]>
+  error: unknown
+  refetch: () => Promise<unknown>
+}
+
+const mocks = vi.hoisted(() => ({
+  keys: {} as QueryState,
+  grants: {} as QueryState,
+  agents: {} as QueryState,
+  uid: () => "user-1" as string | undefined,
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => (mocks.uid() ? { uid: mocks.uid() } : null) }),
+}))
+vi.mock("@/hooks/useMCPKeys", () => ({
+  useMCPKeysList: () => mocks.keys,
+  useRevokeMCPKey: () => ({ mutate: vi.fn() }),
+  getMCPKeyDisplayName: (name: string) => name,
+}))
+vi.mock("@/hooks/useChatAgents", () => ({
+  useOAuthGrants: () => mocks.grants,
+  useChatAgents: () => mocks.agents,
+  useRevokeOAuthGrant: () => ({ mutate: vi.fn() }),
+  useUpdateOAuthGrant: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useCreateChatAgent: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
+}))
+vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+vi.mock("@/components/agents/AgentConnectionForm", () => ({
+  MAIN_AGENT_ID: "main",
+  NEW_AGENT_ID: "new",
+  AgentPicker: () => <span>Agent picker</span>,
+}))
+
+const key = {
+  id: 1,
+  name: "Codex key",
+  createdAt: new Date("2026-09-01T12:00:00Z"),
+}
+const grant = {
+  id: "grant-1",
+  name: "Claude Desktop",
+  clientId: "claude",
+  agentId: "main",
+  createdAt: new Date("2026-09-01T12:00:00Z"),
+  lastUsedAt: null,
+  authorizationExpiresAt: null,
+  revokedAt: null,
+}
+const state = (data: QueryState["data"]): QueryState => ({
+  data,
+  isPending: false,
+  isSuccess: true,
+  isError: false,
+  error: null,
+  refetch: vi.fn().mockResolvedValue(undefined),
+})
+
+function setup() {
+  const [keys, setKeys] = createStore(state({ keys: [] }))
+  const [grants, setGrants] = createStore(state({ grants: [] }))
+  const [agents] = createStore(state({ agents: [] }))
+  const [uid, setUid] = createSignal<string | undefined>("user-1")
+  mocks.keys = keys
+  mocks.grants = grants
+  mocks.agents = agents
+  mocks.uid = uid
+  return { setKeys, setGrants, setUid }
+}
+const failed = {
+  isSuccess: false,
+  isError: true,
+  isPending: false,
+  error: new Error("Network unavailable"),
+}
+
+describe("MCP connections loading and recovery", () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it("shows setup advice only after both sources succeed empty", () => {
+    setup()
+    render(() => <AgentConnectionsCard />)
+    expect(screen.getByText(/No connections yet/)).toBeTruthy()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("keeps a pending source distinct from an empty result", () => {
+    const { setGrants } = setup()
+    setGrants({ isSuccess: false, isPending: true })
+    render(() => <AgentConnectionsCard />)
+    expect(screen.getByRole("status", { name: "Loading" })).toBeTruthy()
+    expect(screen.queryByText(/No connections yet/)).toBeNull()
+  })
+
+  it("shows a retryable error instead of setup advice when both requests fail", async () => {
+    const { setKeys, setGrants } = setup()
+    setKeys(failed)
+    setGrants(failed)
+    render(() => <AgentConnectionsCard />)
+    expect(screen.getByRole("alert").textContent).toContain(
+      "could not be loaded"
+    )
+    expect(screen.queryByText(/No connections yet/)).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Retry connections" })
+    )
+    expect(mocks.keys.refetch).toHaveBeenCalledOnce()
+    expect(mocks.grants.refetch).toHaveBeenCalledOnce()
+    setKeys({ ...state({ keys: [key] }) })
+    setGrants({ ...state({ grants: [] }) })
+    await waitFor(() => expect(screen.getByText("Codex key")).toBeTruthy())
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it.each(["keys", "grants"] as const)(
+    "retains usable rows and retries only the failed %s source",
+    async (source) => {
+      const { setKeys, setGrants } = setup()
+      setKeys({ data: { keys: [key] } })
+      setGrants({ data: { grants: [grant] } })
+      if (source === "keys") setKeys({ ...failed, data: { keys: [] } })
+      else setGrants({ ...failed, data: { grants: [] } })
+      render(() => <AgentConnectionsCard />)
+      expect(
+        screen.getByText(source === "keys" ? "Claude Desktop" : "Codex key")
+      ).toBeTruthy()
+      expect(screen.getByRole("alert").textContent).toContain("unavailable")
+      expect(screen.queryByText(/No connections yet/)).toBeNull()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Retry connections" })
+      )
+      expect(mocks[source].refetch).toHaveBeenCalledOnce()
+      expect(
+        mocks[source === "keys" ? "grants" : "keys"].refetch
+      ).not.toHaveBeenCalled()
+    }
+  )
+
+  it("preserves an inline edit during a background query failure", async () => {
+    const { setGrants } = setup()
+    setGrants({ data: { grants: [grant] } })
+    render(() => <AgentConnectionsCard />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Edit Claude Desktop" })
+    )
+    const input = screen.getByLabelText("Connection name") as HTMLInputElement
+    await fireEvent.input(input, { target: { value: "Work laptop" } })
+    setGrants(failed)
+    expect(screen.getByLabelText("Connection name")).toBe(input)
+    expect(input.value).toBe("Work laptop")
+    expect(screen.getByRole("alert")).toBeTruthy()
+  })
+
+  it("clears retained rows on account change and authorization failure", () => {
+    const { setGrants, setUid } = setup()
+    setGrants({ data: { grants: [grant] } })
+    render(() => <AgentConnectionsCard />)
+    expect(screen.getByText("Claude Desktop")).toBeTruthy()
+    setGrants({ ...failed, error: new DittoHTTPError(403, "Forbidden") })
+    expect(screen.queryByText("Claude Desktop")).toBeNull()
+    setGrants(state({ grants: [grant] }))
+    expect(screen.getByText("Claude Desktop")).toBeTruthy()
+    setUid("user-2")
+    expect(screen.queryByText("Claude Desktop")).toBeNull()
+  })
+})

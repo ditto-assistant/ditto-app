@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-solid"
+import { AlertCircle, CheckCircle2, ChevronRight, Loader2 } from "lucide-solid"
 import { Component, type JSX, Match, Show, Switch } from "solid-js"
 import {
   Dialog,
@@ -9,7 +9,10 @@ import {
 } from "@/components/ui/dialog"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
-import { V2SettingsActionRow } from "@/components/v2/V2SettingsPrimitives"
+import {
+  V2SettingsActionRow,
+  V2SettingsRow,
+} from "@/components/v2/V2SettingsPrimitives"
 
 /**
  * How one app reads at a glance.
@@ -28,27 +31,45 @@ export type SettingsAppStatus =
 
 export const SettingsAppStatusPill: Component<{
   status: SettingsAppStatus
+  compact?: boolean
+  availableLabel?: JSX.Element
   class?: string
 }> = (props) => {
-  const tone = (): string => {
+  const foreground = (): string => {
     switch (props.status) {
       case "attention":
-        return "border-destructive/30 bg-destructive/10 text-destructive"
+        return "var(--v2-danger, var(--status-danger))"
       case "connected":
-        return "border-[var(--status-positive)]/30 bg-[var(--status-positive)]/10 text-[var(--status-positive)]"
+        return "var(--v2-positive, var(--status-positive))"
       default:
-        return "border-border bg-muted text-muted-foreground"
+        return "var(--v2-muted, var(--muted-foreground))"
     }
   }
   return (
     <span
       class={cn(
-        "shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap",
-        tone(),
+        "inline-flex shrink-0 items-center gap-1 text-[11px] font-medium whitespace-nowrap",
+        !props.compact && "rounded-full border px-2 py-0.5",
         props.class
       )}
+      style={{
+        color: foreground(),
+        "border-color": `color-mix(in oklch, ${foreground()} 30%, transparent)`,
+        "background-color": props.compact
+          ? "transparent"
+          : `color-mix(in oklch, ${foreground()} 8%, var(--v2-surface, var(--card)))`,
+      }}
     >
-      <Switch fallback={<T>Not connected</T>}>
+      <Show when={props.status === "connected"}>
+        <CheckCircle2 class="h-3 w-3" aria-hidden="true" />
+      </Show>
+      <Show when={props.status === "attention"}>
+        <AlertCircle class="h-3 w-3" aria-hidden="true" />
+      </Show>
+      <Show when={props.status === "pending"}>
+        <Loader2 class="h-3 w-3 animate-spin" aria-hidden="true" />
+      </Show>
+      <Switch fallback={props.availableLabel ?? <T>Not connected</T>}>
         <Match when={props.status === "attention"}>
           <T>Needs attention</T>
         </Match>
@@ -79,31 +100,63 @@ export const SettingsAppRow: Component<{
   name: string
   summary: JSX.Element
   status: SettingsAppStatus
+  availableLabel?: JSX.Element
   /** Inline control shown before the pill. Must carry `relative z-10`. */
   action?: JSX.Element
-  onOpen: () => void
+  onOpen?: () => void
+  ariaLabel?: string
+  ariaHaspopup?: JSX.HTMLAttributes<HTMLElement>["aria-haspopup"]
+  disabled?: boolean
 }> = (props) => {
   const t = useT()
   return (
-    <V2SettingsActionRow
-      icon={props.icon}
-      iconStyle="bare"
-      title={props.name}
-      description={props.summary}
-      action={props.action}
-      trailing={
-        <>
-          <SettingsAppStatusPill status={props.status} />
-          <ChevronRight
-            class="h-4 w-4 shrink-0 text-muted-foreground"
-            aria-hidden="true"
-          />
-        </>
+    <Show
+      when={props.onOpen}
+      fallback={
+        <V2SettingsRow
+          class="v2-connection-row"
+          icon={props.icon}
+          iconStyle="bare"
+          title={props.name}
+          description={props.summary}
+          action={
+            <SettingsAppStatusPill
+              status={props.status}
+              availableLabel={props.availableLabel}
+            />
+          }
+        />
       }
-      ariaLabel={t(msg("Open {{name}}"), { name: props.name })}
-      ariaHaspopup="dialog"
-      onActivate={props.onOpen}
-    />
+    >
+      {(onOpen) => (
+        <V2SettingsActionRow
+          class="v2-connection-row"
+          icon={props.icon}
+          iconStyle="bare"
+          title={props.name}
+          description={props.summary}
+          action={props.action}
+          trailing={
+            <>
+              <SettingsAppStatusPill
+                status={props.status}
+                availableLabel={props.availableLabel}
+              />
+              <ChevronRight
+                class="h-4 w-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+            </>
+          }
+          ariaLabel={
+            props.ariaLabel ?? t(msg("Open {{name}}"), { name: props.name })
+          }
+          ariaHaspopup={props.ariaHaspopup ?? "dialog"}
+          disabled={props.disabled}
+          onActivate={() => onOpen()()}
+        />
+      )}
+    </Show>
   )
 }
 
@@ -156,7 +209,7 @@ export const SettingsAppDialog: Component<{
           </Show>
         </div>
       </DialogHeader>
-      <div class="space-y-4">{props.children}</div>
+      <div class="min-w-0 space-y-4">{props.children}</div>
     </DialogContent>
   </Dialog>
 )

@@ -133,6 +133,57 @@ describe("resolveDraftHydration precedence", () => {
     expect(resolved).toMatchObject({ prompt: "same", updatedAt: 9 })
   })
 
+  it.each(["thread", "ditto"] as const)(
+    "keeps an unsynced %s destination change over same-text server metadata",
+    (destination) => {
+      const replyTo = { messageId: "m-1", preview: "the question" }
+      saveDraft(scope(), {
+        prompt: "same reply",
+        updatedAt: 1000,
+        meta: { composerMode: destination, replyTo },
+      })
+
+      const resolved = resolveDraftHydration(readLocalDraft(scope()), {
+        prompt: "same reply",
+        updatedAt: 5000,
+        meta: {
+          composerMode: destination === "thread" ? "ditto" : "thread",
+          replyTo,
+        },
+      })
+
+      expect(resolved).toMatchObject({
+        prompt: "same reply",
+        source: "local",
+        meta: { composerMode: destination, replyTo },
+      })
+    }
+  )
+
+  it("adopts newer same-text server metadata after the local draft has synced", () => {
+    const replyTo = { messageId: "m-1", preview: "the question" }
+    const resolved = resolveDraftHydration(
+      {
+        prompt: "same reply",
+        updatedAt: 1000,
+        dirty: false,
+        meta: { composerMode: "thread", replyTo },
+      },
+      {
+        prompt: "same reply",
+        updatedAt: 2000,
+        meta: { composerMode: "ditto", replyTo },
+      }
+    )
+
+    expect(resolved).toMatchObject({
+      prompt: "same reply",
+      source: "server",
+      updatedAt: 2000,
+      meta: { composerMode: "ditto", replyTo },
+    })
+  })
+
   it("loses to any local edit when the server age is unknown", () => {
     const resolved = resolveDraftHydration(
       { prompt: "local", updatedAt: 1 },

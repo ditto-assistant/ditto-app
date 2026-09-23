@@ -1,0 +1,140 @@
+/* Owned by ChatMessage: the answer, its optional details, and its action row.
+   Geometry changes are immediate; the details controller preserves the reader
+   anchor instead of animating transcript height. Existing theme/font tokens win. */
+.chat-message-row.has-response-layout .chat-response-unavailable {
+  margin-block: 0;
+  color: var(--muted-foreground);
+  font-size: 1em;
+  line-height: 1.55;
+}
+
+.chat-message-row.has-response-layout .chat-message-timestamp {
+  order: 1;
+  margin-inline-start: 0.5rem;
+}
+
+.chat-message-row.has-response-layout
+  .chat-response-details
+  .chat-activity-group-trigger {
+  width: auto;
+  min-height: 44px;
+  gap: 0.375rem;
+}
+
+.chat-message-row.has-response-layout
+  .chat-response-details
+  .chat-activity-group-trigger
+  > div:first-child {
+  display: none;
+}
+
+.chat-message-row.has-response-layout
+  .chat-response-details
+  .chat-activity-group-trigger
+  > div:nth-child(2) {
+  flex: 0 1 auto;
+}
+
+.chat-message-row.has-response-layout
+  .chat-response-details
+  [data-slot="collapsible-content"] {
+  transition: none;
+}
+
+/* Reveal passive dates without changing row geometry or hiding action targets.
+   Touch keeps the date visible; More also exposes it to keyboard/touch users. */
+@media (hover: hover) and (pointer: fine) {
+  .chat-message-row .chat-message-meta .chat-message-timestamp {
+    opacity: 0;
+  }
+  .chat-message-row:hover .chat-message-meta .chat-message-timestamp,
+  .chat-message-row:focus-within .chat-message-meta .chat-message-timestamp {
+    opacity: 1;
+  }
+}
+
+/* Recovery belongs to the saved turn, with quieter chrome than its content. */
+.chat-failed-turn-card {
+  width: 100%;
+}
+.chat-failed-turn-explanation {
+  border-inline-start: 2px solid var(--destructive);
+  padding-inline-start: 12px;
+}
+.chat-failed-turn-diagnostics {
+  flex-basis: 100%;
+  order: 2;
+}
+.chat-failed-turn-diagnostics > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.chat-failed-turn-diagnostics > summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.chat-failed-turn-diagnostics p {
+  margin-block: 4px;
+  overflow-wrap: anywhere;
+}
+.chat-message-row.has-response-layout .chat-response-details {
+  margin-block: 4px;
+}
+.chat-message-row.has-response-layout
+  .chat-response-details
+  .chat-activity-group-trigger {
+  border-radius: 8px;
+  color: var(--muted-foreground);
+}
+
+/* Root rem scaling is the user's Appearance text-size setting. Keep prose at
+   its full reading size, rather than inheriting a compact tool-card text size. */
+.v2-product-shell
+  .chat-message-row
+  .chat-message-card
+  :is(.chat-text-user, .chat-text-agent),
+.v2-product-shell .chat-message-row .chat-message-card .markdown-content {
+  font-size: 1rem !important;
+}
+
+/* The 44px utility controls own their vertical space; avoid adding another
+   paragraph-sized gap around each rail and around nested parts containers. */
+.v2-product-shell .chat-message-row.has-response-layout,
+.v2-product-shell .chat-message-row.is-user {
+  margin-bottom: 8px;
+}
+.v2-product-shell .chat-message-row.has-response-layout .chat-message-parts {
+  margin-bottom: 0;
+}
+.v2-product-shell .chat-message-row.has-response-layout .chat-response-details {
+  margin-block: 0;
+}
+.v2-product-shell .chat-message-row.has-response-layout .chat-message-meta {
+  margin-top: 0 !important;
+}
+
+/* One utility rail: disclosure trigger and message actions are siblings;
+   expanded diagnostic content follows the entire rail at full width. */
+.chat-message-row.has-response-layout .chat-response-utility-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.chat-message-row.has-response-layout .chat-response-utility-row > button {
+  width: auto;
+  flex: 0 0 auto;
+}
+.chat-message-row.has-response-layout
+  .chat-response-utility-row
+  .chat-message-meta {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  margin-block: 0 !important;
+}
+.v2-product-shell .chat-message-row.is-user .chat-message-card {
+  box-shadow: none !important;
+}

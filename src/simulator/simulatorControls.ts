@@ -13,6 +13,7 @@ import { requestArtifactWorkspaceMode } from "@/hooks/useArtifactViewer"
 import {
   requestAgentTasks,
   requestFiles,
+  requestFriends,
   requestMainAgent,
   requestNewChat,
   requestSettings,
@@ -113,8 +114,11 @@ declare global {
       openNewChat: () => void
       openFilesSurface: () => void
       openFilesSurfacePreservingThread: () => void
+      openFriendsSurface: () => void
       openFilesPreview: (artifactId?: string, agentId?: string) => void
       openSettingsTab: (tab: SettingsSurfaceTab) => void
+      /** Hold the real scroll-preservation window while exercising Tab reveal. */
+      holdScrollPreservationForTabReveal: (durationMs?: number) => void
       invalidateConversations: () => Promise<void>
       resetConversations: () => Promise<void>
       refetchConversations: () => Promise<void>
@@ -429,6 +433,10 @@ export function installSimulatorControls(
       requestFiles()
       threads.setActiveThreadId(null, { invalidateConversations: false })
     },
+    openFriendsSurface: () => {
+      requestFriends()
+      threads.setActiveThreadId(null, { invalidateConversations: false })
+    },
     openFilesSurfacePreservingThread: () => {
       requestFiles()
     },
@@ -446,6 +454,9 @@ export function installSimulatorControls(
     openSettingsTab: (tab) => {
       setSettingsSurfaceTab(tab)
       requestSettings()
+    },
+    holdScrollPreservationForTabReveal: (durationMs = 800) => {
+      withScrollPreservationSync(() => {}, { durationMs })
     },
     invalidateConversations: async () => {
       await queryClient.invalidateQueries({

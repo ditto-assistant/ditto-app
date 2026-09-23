@@ -1,0 +1,60 @@
+import { describe, expect, it, vi } from "vitest"
+import { RecipeListResponseSchema, RecipeSchema } from "@/api/recipes"
+import { fetchDittoAPI } from "./mockFetchDittoAPI"
+import { handleMockRecipes } from "./mockRecipes"
+
+describe("simulator workflow persistence", () => {
+  it("keeps a deleted seed deleted after another request and module reload", async () => {
+    const path = "/api/v2/users/sim-recipe-delete-test/recipes"
+    const list = handleMockRecipes(path, {})!
+    const { recipes } = RecipeListResponseSchema.parse(list.body)
+    expect(recipes).toHaveLength(1)
+    expect(
+      handleMockRecipes(`${path}/${recipes[0].id}`, { method: "DELETE" })
+        ?.status
+    ).toBe(200)
+    expect(handleMockRecipes(path, {})?.body).toEqual({ recipes: [] })
+    vi.resetModules()
+    const reloaded = await import("./mockRecipes")
+    expect(reloaded.handleMockRecipes(path, {})?.body).toEqual({ recipes: [] })
+  })
+  it("reopens the latest draft through list and detail without duplicating it", async () => {
+    const path = "/api/v2/users/sim-recipe-test/recipes"
+    const spec = {
+      name: "Audit draft",
+      status: "draft",
+      steps: [{ name: "Review", kind: "agentic", goal: "First edit" }],
+    }
+    const created = await fetchDittoAPI(path, RecipeSchema, {
+      method: "POST",
+      body: spec,
+    })
+    expect(created.err).toBeFalsy()
+    const id = created.ok!.id
+    const updated = await fetchDittoAPI(`${path}/${id}`, RecipeSchema, {
+      method: "PATCH",
+      body: {
+        ...spec,
+        steps: [{ ...spec.steps[0], goal: "Final edit before leaving" }],
+      },
+    })
+    expect(updated.ok?.id).toBe(id)
+    const list = await fetchDittoAPI(path, RecipeListResponseSchema)
+    expect(list.ok?.recipes.filter((recipe) => recipe.id === id)).toHaveLength(
+      1
+    )
+    const detail = await fetchDittoAPI(`${path}/${id}`, RecipeSchema)
+    expect(detail.ok?.steps[0].goal).toBe("Final edit before leaving")
+    expect(detail.ok?.status).toBe("draft")
+    const otherUser = await fetchDittoAPI(
+      `/api/v2/users/other-user/recipes/${id}`,
+      RecipeSchema
+    )
+    expect(otherUser.err).toBeTruthy()
+    const promoted = await fetchDittoAPI(`${path}/${id}`, RecipeSchema, {
+      method: "PATCH",
+      body: { ...spec, status: "active" },
+    })
+    expect(promoted.ok?.status).toBe("active")
+  })
+})

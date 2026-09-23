@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   enqueueActivityIslandNotification,
@@ -136,6 +136,29 @@ describe("V2ActivityIsland", () => {
     expect(document.activeElement).toBe(bell)
   })
 
+  it("focuses the notification drawer and offers explicit dismissal", async () => {
+    render(() => <V2ActivityIsland />)
+    const bell = screen.getByRole("button", { name: "Notifications" })
+    await fireEvent.click(bell)
+    await waitFor(() =>
+      expect(
+        screen.getByRole("dialog", { name: "Notifications" })
+      ).toHaveFocus()
+    )
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Close notifications" })
+    )
+    expect(screen.queryByRole("dialog", { name: "Notifications" })).toBeNull()
+    expect(bell).toHaveFocus()
+  })
+
+  it("preserves an open notification drawer while Escape is composing text", async () => {
+    render(() => <V2ActivityIsland />)
+    await fireEvent.click(screen.getByRole("button", { name: "Notifications" }))
+    await fireEvent.keyDown(document, { key: "Escape", isComposing: true })
+    expect(v2NotificationsPopoverOpen()).toBe(true)
+  })
+
   it("ignores non-Escape keys while open", async () => {
     render(() => <V2ActivityIsland />)
 
@@ -198,6 +221,25 @@ describe("V2ActivityIsland", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Open tasks" }))
 
     expect(mocks.requestAgentTasks).toHaveBeenCalledOnce()
+  })
+
+  it("returns keyboard focus when task activity collapses", async () => {
+    mocks.runtime = "native-ios"
+    mocks.presentationMode = "physical"
+    mocks.count.mockReturnValue(1)
+    render(() => <V2ActivityIsland />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open activity for 1 running task" })
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Open tasks" })).toHaveFocus()
+    )
+    await fireEvent.keyDown(document, { key: "Escape" })
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Open activity for 1 running task" })
+      ).toHaveFocus()
+    )
   })
 
   it("keeps the notification bell active beside an idle physical island", async () => {

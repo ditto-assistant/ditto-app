@@ -1,13 +1,18 @@
-import { createRoot } from "solid-js"
-import { describe, expect, it, vi } from "vitest"
+import { createRoot, createSignal } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+const auth = vi.hoisted(() => ({ user: () => ({ uid: "u1" }) }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+  useAuth: () => ({ user: () => auth.user() }),
 }))
 
 import { useFormDraft } from "./useFormDraft"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+beforeEach(() => {
+  auth.user = () => ({ uid: "u1" })
+})
 
 interface Spec {
   goal: string
@@ -84,4 +89,121 @@ describe("useFormDraft", () => {
     expect(create).toHaveBeenCalledTimes(1)
     dispose()
   })
+
+  it("stop flushes the last edit before promotion and freezes later draft writes", async () => {
+    const { create, update, draft, dispose } = setup({ debounceMs: 20 })
+    draft.autosave({ goal: "final content" })
+    expect(draft.pending()).toBe(true)
+    expect(await draft.stop()).toBe("d1")
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(create.mock.calls[0][1]).toMatchObject({
+      goal: "final content",
+      status: "draft",
+    })
+    expect(draft.pending()).toBe(false)
+    draft.autosave({ goal: "must not overwrite promoted row" })
+    await sleep(40)
+    expect(update).not.toHaveBeenCalled()
+    draft.resume()
+    draft.autosave({ goal: "retry after failed submit" })
+    await draft.flush()
+    expect(update).toHaveBeenCalledWith(
+      "u1",
+      "d1",
+      expect.objectContaining({ goal: "retry after failed submit" })
+    )
+    dispose()
+  })
+
+  it("serializes a last update after an in-flight create without duplicate drafts", async () => {
+    const { create, update, draft, dispose } = setup({ debounceMs: 20 })
+    let finish!: (value: { ok: { id: string; goal: string } }) => void
+    create.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    draft.autosave({ goal: "first" })
+    const first = draft.flush()
+    await Promise.resolve()
+    draft.autosave({ goal: "last" })
+    const final = draft.flush()
+    finish({ ok: { id: "d1", goal: "first" } })
+    await Promise.all([first, final])
+    expect(create).toHaveBeenCalledTimes(1)
+    expect(update).toHaveBeenCalledWith(
+      "u1",
+      "d1",
+      expect.objectContaining({ goal: "last" })
+    )
+    expect(draft.pending()).toBe(false)
+    dispose()
+  })
+
+  it("never writes a queued old form into a newly signed-in account", async () => {
+    const [user, setUser] = createSignal({ uid: "u1" })
+    auth.user = user
+    const { create, update, draft, dispose } = setup()
+    draft.autosave({ goal: "belongs to u1" })
+    setUser({ uid: "u2" })
+    await draft.flush()
+    draft.resume()
+    draft.autosave({ goal: "old form after account switch" })
+    await draft.flush()
+    expect(create).not.toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
+    dispose()
+  })
+
+  it("ignores the ID of a create that returns after the account has changed", async () => {
+    const [user, setUser] = createSignal({ uid: "u1" })
+    auth.user = user
+    const { create, update, draft, dispose } = setup()
+    let finish!: (value: { ok: { id: string; goal: string } }) => void
+    create.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve
+        })
+    )
+    draft.autosave({ goal: "first" })
+    const pending = draft.flush()
+    await Promise.resolve()
+    setUser({ uid: "u2" })
+    finish({ ok: { id: "old-account-draft", goal: "first" } })
+    await pending
+    expect(draft.draftId()).toBeNull()
+    expect(update).not.toHaveBeenCalled()
+    dispose()
+  })
+
+  it.each(["account change", "disposal"])(
+    "rejects stop after %s instead of letting a caller promote or create in a new scope",
+    async (reason) => {
+      const [user, setUser] = createSignal({ uid: "u1" })
+      auth.user = user
+      const { create, draft, dispose } = setup()
+      let finish!: (value: { ok: { id: string; goal: string } }) => void
+      create.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve
+          })
+      )
+      draft.autosave({ goal: "last edit before submit" })
+      const promote = vi.fn()
+      const submit = draft.stop().then(promote)
+      const rejected = expect(submit).rejects.toThrow(
+        "form is no longer active"
+      )
+      await Promise.resolve()
+      if (reason === "account change") setUser({ uid: "u2" })
+      else dispose()
+      finish({ ok: { id: "old-draft", goal: "last edit before submit" } })
+      await rejected
+      expect(promote).not.toHaveBeenCalled()
+      if (reason === "account change") dispose()
+    }
+  )
 })

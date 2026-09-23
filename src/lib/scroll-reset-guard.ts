@@ -70,10 +70,16 @@ export const installScrollResetGuard = (
   let disposed = false
   let restoreScheduled = false
   let restoreRunId = 0
+  let keyboardFocusPending = false
+  let keyboardFocusRunId = 0
   let pendingTopClearTimer: ReturnType<typeof setTimeout> | undefined
 
   const isNearTop = () => element.scrollTop <= topTolerancePx
   const canTreatAsProgrammaticReset = (ignoreUserInputGrace = false) =>
+    !keyboardFocusPending &&
+    // Once upward input actually reaches the top, a drawer resize or content
+    // update must not restore the previous reading position over that intent.
+    pendingTopClearTimer === undefined &&
     lastNonTopScrollTop > topTolerancePx &&
     isNearTop() &&
     (ignoreUserInputGrace || now() - lastTopScrollIntentAt > userInputGraceMs)
@@ -103,7 +109,11 @@ export const installScrollResetGuard = (
   }
 
   const scheduleRestoreIfNeeded = (ignoreUserInputGrace = false) => {
-    if (restoreScheduled || lastNonTopScrollTop <= topTolerancePx) {
+    if (
+      keyboardFocusPending ||
+      restoreScheduled ||
+      lastNonTopScrollTop <= topTolerancePx
+    ) {
       return
     }
 
@@ -133,7 +143,10 @@ export const installScrollResetGuard = (
     pendingTopClearTimer = setTimeout(() => {
       pendingTopClearTimer = undefined
       if (disposed || !isNearTop()) return
-      if (now() - lastTopScrollIntentAt < userInputGraceMs) return
+      if (now() - lastTopScrollIntentAt < userInputGraceMs) {
+        scheduleIntentionalTopClear()
+        return
+      }
       cancelScheduledRestore()
       setLastNonTopScrollTop(0)
     }, userInputGraceMs)
@@ -176,6 +189,26 @@ export const installScrollResetGuard = (
     }
 
     const inputAt = now()
+
+    if (event instanceof KeyboardEvent && event.key === "Tab") {
+      if (event.defaultPrevented || eventStartedInNestedGuard(event)) return
+      // Native focus navigation may reveal a descendant at scrollTop=0.
+      // Yield even to queued mutation probes, then remember the browser's
+      // actual destination rather than mistaking it for an accidental reset.
+      clearPendingTopClear()
+      cancelScheduledRestore()
+      keyboardFocusPending = true
+      const runId = ++keyboardFocusRunId
+      requestAnimationFrame(() => {
+        if (disposed || runId !== keyboardFocusRunId) return
+        keyboardFocusPending = false
+        setLastNonTopScrollTop(
+          element.scrollTop > topTolerancePx ? element.scrollTop : 0
+        )
+        lastTopScrollIntentAt = Number.NEGATIVE_INFINITY
+      })
+      return
+    }
 
     if (event.type === "touchstart") {
       if (typeof TouchEvent !== "undefined" && event instanceof TouchEvent) {
@@ -223,6 +256,7 @@ export const installScrollResetGuard = (
   }
 
   const handleScroll = () => {
+    if (keyboardFocusPending) return
     if (element.scrollTop > topTolerancePx) {
       clearPendingTopClear()
       setLastNonTopScrollTop(element.scrollTop)
@@ -301,6 +335,8 @@ export const installScrollResetGuard = (
   return {
     dispose: () => {
       disposed = true
+      keyboardFocusRunId += 1
+      keyboardFocusPending = false
       cancelScheduledRestore()
       clearPendingTopClear()
       userInputEvents.forEach((eventName) => {
@@ -315,6 +351,8 @@ export const installScrollResetGuard = (
     },
     remember,
     reset: (scrollTop = element.scrollTop) => {
+      keyboardFocusRunId += 1
+      keyboardFocusPending = false
       cancelScheduledRestore()
       clearPendingTopClear()
       setLastNonTopScrollTop(scrollTop > topTolerancePx ? scrollTop : 0)

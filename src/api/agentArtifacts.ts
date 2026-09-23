@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { User } from "firebase/auth"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { DittoHTTPError, hasErrorStatus } from "@/types/errors"
@@ -367,12 +368,16 @@ export async function readAgentArtifactDetail(
   }
 }
 
-export function createAgentArtifact(input: CreateAgentArtifactInput) {
+export function createAgentArtifact(
+  input: CreateAgentArtifactInput,
+  options: { user?: User } = {}
+) {
   return fetchDittoAPIOrThrow(
     () => agentArtifactCreatePath(input.agentId, input.kg),
     AgentArtifactSchema,
     {
       method: "POST",
+      user: options.user,
       body: {
         path: input.path ?? "",
         title: input.title ?? "",
@@ -394,7 +399,8 @@ export function createAgentArtifact(input: CreateAgentArtifactInput) {
 }
 
 export function updateAgentArtifactContent(
-  input: UpdateAgentArtifactContentInput
+  input: UpdateAgentArtifactContentInput,
+  options: { user?: User } = {}
 ) {
   return fetchDittoAPIOrThrow(
     () =>
@@ -402,6 +408,7 @@ export function updateAgentArtifactContent(
     AgentArtifactSchema,
     {
       method: "PATCH",
+      user: options.user,
       body: {
         content: input.content,
         ...(input.path ? { path: input.path } : {}),

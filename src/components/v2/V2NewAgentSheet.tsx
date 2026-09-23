@@ -1,3 +1,4 @@
+import "./V2StudioAgentDetails.css"
 import {
   createEffect,
   createMemo,
@@ -52,6 +53,8 @@ export default function V2NewAgentSheet(props: {
   const search = useUnifiedMemorySearch()
 
   const [title, setTitle] = createSignal("")
+  const [purpose, setPurpose] = createSignal("")
+  const [instructions, setInstructions] = createSignal("")
   const [subjects, setSubjects] = createSignal<ThoughtTrainSeedItem[]>([])
   const [memories, setMemories] = createSignal<ThoughtTrainSeedItem[]>([])
   const [notes, setNotes] = createSignal<ThoughtTrainSeedItem[]>([])
@@ -74,7 +77,21 @@ export default function V2NewAgentSheet(props: {
     requestAnimationFrame(() => nameRef?.focus({ preventScroll: true }))
   })
 
-  const seedItems = createMemo(() => [...subjects(), ...memories(), ...notes()])
+  const seedItems = createMemo<ThoughtTrainSeedItem[]>(() => [
+    ...subjects(),
+    ...memories(),
+    ...notes(),
+    ...(instructions().trim()
+      ? [
+          {
+            type: "note" as const,
+            referenceId: "ditto-instructions",
+            label: "Instructions",
+            content: instructions().trim(),
+          },
+        ]
+      : []),
+  ])
   const hasSeeds = () => seedItems().length > 0
 
   // Debounced search, matching main's 300ms / 2-character threshold.
@@ -130,21 +147,28 @@ export default function V2NewAgentSheet(props: {
     const kg = kgID()
     const uid = user()?.uid
     if (kg === undefined || !uid) {
-      toast.error("Wait for this Space to finish loading")
+      toast.error("Wait for this memory to finish loading")
       return
     }
     const stillCurrent = () => mounted && kgID() === kg && user()?.uid === uid
     setIsSaving(true)
     try {
       const name = title().trim() || t(msg("New Ditto"))
-      const session = hasSeeds()
-        ? await createThread({ title: name, thoughtTrainItems: seedItems() })
-        : await (async () => {
-            const agent = await createAgent.mutateAsync({ name, kg })
-            const main = synthesizeAgentMainThread(agent)
-            if (stillCurrent()) registerThreadMetadata(main, [agent])
-            return main
-          })()
+      const session =
+        hasSeeds() || purpose().trim()
+          ? await createThread({
+              title: name,
+              thoughtTrainItems: seedItems(),
+              ...(purpose().trim()
+                ? { metadata: { description: purpose().trim() } }
+                : {}),
+            })
+          : await (async () => {
+              const agent = await createAgent.mutateAsync({ name, kg })
+              const main = synthesizeAgentMainThread(agent)
+              if (stillCurrent()) registerThreadMetadata(main, [agent])
+              return main
+            })()
       if (!stillCurrent()) return
       track("threads", {
         action: "create",
@@ -218,216 +242,246 @@ export default function V2NewAgentSheet(props: {
               />
             </label>
 
-            <section
-              class="v2-agent-section"
-              aria-label={t(msg("Add context"))}
-            >
-              <p class="v2-agent-section-title">{t(msg("Context"))}</p>
-              <p class="v2-agent-section-hint">
-                <T>
-                  Optional. Give your Ditto subjects, memories, or notes it
-                  should already know.
-                </T>
-              </p>
+            <label class="v2-agent-field">
+              <span>
+                <T>Purpose</T>
+              </span>
+              <textarea
+                rows="2"
+                value={purpose()}
+                placeholder={t(msg("What should this Ditto help with?"))}
+                onInput={(event) => setPurpose(event.currentTarget.value)}
+              />
+            </label>
+            <label class="v2-agent-field">
+              <span>
+                <T>Instructions</T>
+              </span>
+              <textarea
+                rows="3"
+                value={instructions()}
+                placeholder={t(msg("How should it approach the work?"))}
+                onInput={(event) => setInstructions(event.currentTarget.value)}
+              />
+            </label>
+            <details class="v2-agent-context-disclosure">
+              <summary>
+                <V2Icon name="plus" />
+                <T>Add knowledge and context</T>
+              </summary>
+              <section
+                class="v2-agent-section"
+                aria-label={t(msg("Add context"))}
+              >
+                <p class="v2-agent-section-title">{t(msg("Context"))}</p>
+                <p class="v2-agent-section-hint">
+                  <T>
+                    Optional. Give your Ditto subjects, memories, or notes it
+                    should already know.
+                  </T>
+                </p>
 
-              <Show when={hasSeeds()}>
-                <ul
-                  class="v2-agent-chips"
-                  aria-label={t(msg("Selected context"))}
-                >
-                  <For each={subjects()}>
-                    {(item, index) => (
-                      <li class="v2-agent-chip">
-                        <V2Icon name="subject" />
-                        <span>{item.label}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setSubjects((prev) =>
-                              prev.filter((_, i) => i !== index())
-                            )
-                          }
-                          aria-label={`Remove subject ${item.label}`}
-                        >
-                          <V2Icon name="close" />
-                        </button>
-                      </li>
-                    )}
-                  </For>
-                  <For each={memories()}>
-                    {(item, index) => (
-                      <li class="v2-agent-chip">
-                        <V2Icon name="graph" />
-                        <span>{item.label}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setMemories((prev) =>
-                              prev.filter((_, i) => i !== index())
-                            )
-                          }
-                          aria-label={`Remove memory ${item.label}`}
-                        >
-                          <V2Icon name="close" />
-                        </button>
-                      </li>
-                    )}
-                  </For>
-                  <For each={notes()}>
-                    {(item, index) => (
-                      <li class="v2-agent-chip">
-                        <V2Icon name="doc" />
-                        <span>{item.label}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setNotes((prev) =>
-                              prev.filter((_, i) => i !== index())
-                            )
-                          }
-                          aria-label={`Remove note ${item.label}`}
-                        >
-                          <V2Icon name="close" />
-                        </button>
-                      </li>
-                    )}
-                  </For>
-                </ul>
-              </Show>
-
-              <div class="v2-agent-search">
-                <V2Icon name="search" />
-                <input
-                  type="search"
-                  value={searchTerm()}
-                  placeholder={t(msg("Search subjects or memories"))}
-                  onInput={(event) => setSearchTerm(event.currentTarget.value)}
-                  aria-label={t(msg("Search subjects or memories"))}
-                  data-testid="v2-new-agent-search"
-                />
-              </div>
-
-              <Show when={searchTerm().length < 2}>
-                <Show
-                  when={topSubjectsResult.topSubjects().length > 0}
-                  fallback={
-                    <p class="v2-agent-empty">
-                      Just name it and start chatting — context can come later.
-                    </p>
-                  }
-                >
-                  <p class="v2-agent-group-label">
-                    {t(msg("Your top subjects"))}
-                  </p>
-                  <div class="v2-agent-options">
-                    <For each={topSubjectsResult.topSubjects()}>
-                      {(subject) => (
-                        <button
-                          type="button"
-                          class="v2-agent-option"
-                          disabled={subjects().some(
-                            (item) => item.referenceId === subject.id
-                          )}
-                          onClick={() =>
-                            addSubject(subject.id, subject.subjectText)
-                          }
-                        >
+                <Show when={hasSeeds()}>
+                  <ul
+                    class="v2-agent-chips"
+                    aria-label={t(msg("Selected context"))}
+                  >
+                    <For each={subjects()}>
+                      {(item, index) => (
+                        <li class="v2-agent-chip">
                           <V2Icon name="subject" />
-                          <span>{subject.subjectText}</span>
-                        </button>
+                          <span>{item.label}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSubjects((prev) =>
+                                prev.filter((_, i) => i !== index())
+                              )
+                            }
+                            aria-label={`Remove subject ${item.label}`}
+                          >
+                            <V2Icon name="close" />
+                          </button>
+                        </li>
                       )}
                     </For>
-                  </div>
+                    <For each={memories()}>
+                      {(item, index) => (
+                        <li class="v2-agent-chip">
+                          <V2Icon name="graph" />
+                          <span>{item.label}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMemories((prev) =>
+                                prev.filter((_, i) => i !== index())
+                              )
+                            }
+                            aria-label={`Remove memory ${item.label}`}
+                          >
+                            <V2Icon name="close" />
+                          </button>
+                        </li>
+                      )}
+                    </For>
+                    <For each={notes()}>
+                      {(item, index) => (
+                        <li class="v2-agent-chip">
+                          <V2Icon name="doc" />
+                          <span>{item.label}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setNotes((prev) =>
+                                prev.filter((_, i) => i !== index())
+                              )
+                            }
+                            aria-label={`Remove note ${item.label}`}
+                          >
+                            <V2Icon name="close" />
+                          </button>
+                        </li>
+                      )}
+                    </For>
+                  </ul>
                 </Show>
-              </Show>
 
-              <Show when={searchTerm().length >= 2}>
-                <Show
-                  when={!search.isSearching}
-                  fallback={
-                    <p class="v2-agent-empty">{t(msg("Searching…"))}</p>
-                  }
-                >
-                  <Show
-                    when={
-                      search.subjects.length > 0 || search.memories.length > 0
+                <div class="v2-agent-search">
+                  <V2Icon name="search" />
+                  <input
+                    type="search"
+                    value={searchTerm()}
+                    placeholder={t(msg("Search subjects or memories"))}
+                    onInput={(event) =>
+                      setSearchTerm(event.currentTarget.value)
                     }
+                    aria-label={t(msg("Search subjects or memories"))}
+                    data-testid="v2-new-agent-search"
+                  />
+                </div>
+
+                <Show when={searchTerm().length < 2}>
+                  <Show
+                    when={topSubjectsResult.topSubjects().length > 0}
                     fallback={
                       <p class="v2-agent-empty">
-                        No subjects or memories match “{searchTerm()}”.
+                        Add context now or come back to it later.
                       </p>
                     }
                   >
-                    <Show when={search.subjects.length > 0}>
-                      <p class="v2-agent-group-label">{t(msg("Subjects"))}</p>
-                      <div class="v2-agent-options">
-                        <For each={search.subjects}>
-                          {(subject) => (
-                            <button
-                              type="button"
-                              class="v2-agent-option"
-                              disabled={subjects().some(
-                                (item) => item.referenceId === subject.id
-                              )}
-                              onClick={() =>
-                                addSubject(subject.id, subject.subjectText)
-                              }
-                            >
-                              <V2Icon name="subject" />
-                              <span>{subject.subjectText}</span>
-                            </button>
-                          )}
-                        </For>
-                      </div>
-                    </Show>
-                    <Show when={search.memories.length > 0}>
-                      <p class="v2-agent-group-label">{t(msg("Memories"))}</p>
-                      <div class="v2-agent-options is-stacked">
-                        <For each={search.memories}>
-                          {(memory) => (
-                            <button
-                              type="button"
-                              class="v2-agent-option"
-                              disabled={memories().some(
-                                (item) => item.referenceId === memory.id
-                              )}
-                              onClick={() =>
-                                addMemory(memory.id, memoryLabel(memory.id))
-                              }
-                            >
-                              <V2Icon name="graph" />
-                              <span>{memoryLabel(memory.id)}</span>
-                            </button>
-                          )}
-                        </For>
-                      </div>
+                    <p class="v2-agent-group-label">
+                      {t(msg("Your top subjects"))}
+                    </p>
+                    <div class="v2-agent-options">
+                      <For each={topSubjectsResult.topSubjects()}>
+                        {(subject) => (
+                          <button
+                            type="button"
+                            class="v2-agent-option"
+                            disabled={subjects().some(
+                              (item) => item.referenceId === subject.id
+                            )}
+                            onClick={() =>
+                              addSubject(subject.id, subject.subjectText)
+                            }
+                          >
+                            <V2Icon name="subject" />
+                            <span>{subject.subjectText}</span>
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                </Show>
+
+                <Show when={searchTerm().length >= 2}>
+                  <Show
+                    when={!search.isSearching}
+                    fallback={
+                      <p class="v2-agent-empty">{t(msg("Searching…"))}</p>
+                    }
+                  >
+                    <Show
+                      when={
+                        search.subjects.length > 0 || search.memories.length > 0
+                      }
+                      fallback={
+                        <p class="v2-agent-empty">
+                          No subjects or memories match “{searchTerm()}”.
+                        </p>
+                      }
+                    >
+                      <Show when={search.subjects.length > 0}>
+                        <p class="v2-agent-group-label">{t(msg("Subjects"))}</p>
+                        <div class="v2-agent-options">
+                          <For each={search.subjects}>
+                            {(subject) => (
+                              <button
+                                type="button"
+                                class="v2-agent-option"
+                                disabled={subjects().some(
+                                  (item) => item.referenceId === subject.id
+                                )}
+                                onClick={() =>
+                                  addSubject(subject.id, subject.subjectText)
+                                }
+                              >
+                                <V2Icon name="subject" />
+                                <span>{subject.subjectText}</span>
+                              </button>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
+                      <Show when={search.memories.length > 0}>
+                        <p class="v2-agent-group-label">{t(msg("Memories"))}</p>
+                        <div class="v2-agent-options is-stacked">
+                          <For each={search.memories}>
+                            {(memory) => (
+                              <button
+                                type="button"
+                                class="v2-agent-option"
+                                disabled={memories().some(
+                                  (item) => item.referenceId === memory.id
+                                )}
+                                onClick={() =>
+                                  addMemory(memory.id, memoryLabel(memory.id))
+                                }
+                              >
+                                <V2Icon name="graph" />
+                                <span>{memoryLabel(memory.id)}</span>
+                              </button>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
                     </Show>
                   </Show>
                 </Show>
-              </Show>
 
-              <div class="v2-agent-note">
-                <input
-                  type="text"
-                  value={noteText()}
-                  placeholder={t(msg("Add a note…"))}
-                  aria-label={t(msg("Add a note"))}
-                  onInput={(event) => setNoteText(event.currentTarget.value)}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter") return
-                    event.preventDefault()
-                    addNote()
-                  }}
-                />
-                <button
-                  type="button"
-                  onClick={addNote}
-                  disabled={!noteText().trim()}
-                >
-                  Add
-                </button>
-              </div>
-            </section>
+                <div class="v2-agent-note">
+                  <input
+                    type="text"
+                    value={noteText()}
+                    placeholder={t(msg("Add a note…"))}
+                    aria-label={t(msg("Add a note"))}
+                    onInput={(event) => setNoteText(event.currentTarget.value)}
+                    onKeyDown={(event) => {
+                      if (event.key !== "Enter") return
+                      event.preventDefault()
+                      addNote()
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={addNote}
+                    disabled={!noteText().trim()}
+                  >
+                    Add
+                  </button>
+                </div>
+              </section>
+            </details>
           </div>
 
           <footer class="v2-agent-footer">

@@ -19,7 +19,7 @@ describe("V2 shared settings panel styles", () => {
     expect(primitives).toContain('cn("v2-settings-row"')
     expect(primitives).toContain('cn("v2-settings-empty"')
     expect(styles).toMatch(
-      /\.v2-settings-page \{[\s\S]*?gap: 28px;[\s\S]*?padding: 22px var\(--v2-settings-panel-gutter\) 36px;/
+      /\.v2-settings-page \{[\s\S]*?gap: 24px;[\s\S]*?padding: 28px var\(--v2-settings-panel-gutter\) 40px;/
     )
     expect(styles).toMatch(
       /\.v2-settings-group-body \{[\s\S]*?border-block: 1px solid var\(--v2-line\);[\s\S]*?border-radius: 0;[\s\S]*?background: transparent;[\s\S]*?box-shadow/s

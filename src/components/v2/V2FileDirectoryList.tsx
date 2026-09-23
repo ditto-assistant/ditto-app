@@ -1,12 +1,5 @@
-import {
-  createMemo,
-  createSignal,
-  For,
-  type JSX,
-  Match,
-  Show,
-  Switch,
-} from "solid-js"
+import { For, Match, onCleanup, onMount, Show, Switch } from "solid-js"
+import { createV2ListMotion } from "./v2ListMotion"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
@@ -18,6 +11,7 @@ import {
   v2FileKind,
 } from "@/components/v2/V2FileDirectoryControls"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
+import { v2FileFolder, v2FileIdentity } from "@/lib/v2FilePreferences"
 import type { V2FileCategory } from "@/components/v2/v2FilesState"
 import V2FileRowMenu from "@/components/v2/V2FileRowMenu"
 import { msg, useT } from "@/i18n"
@@ -131,14 +125,6 @@ export function v2GroupArtifactsByFolder(artifacts: AgentArtifact[]): {
     loose,
   }
 }
-
-/**
- * Which folders are open, kept at module scope so the tree survives the list
- * unmounting — opening a file replaces the directory with the previewer, and a
- * component-local signal collapsed every folder on the way back. A file
- * browser returns you where you were.
- */
-const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set())
 
 type V2FileDirectoryListProps = {
   variant: "main" | "sidebar"
@@ -402,6 +388,11 @@ function emptyDescription(category: V2FileCategory): string {
 
 export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
   const t = useT()
+  let listRef: HTMLDivElement | undefined
+  onMount(() => {
+    const dispose = createV2ListMotion(() => listRef)
+    onCleanup(dispose)
+  })
   const directory = useV2FilesDirectory()
   const isSidebar = () => props.variant === "sidebar"
   const artifacts = () =>
@@ -414,39 +405,6 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
       : directory.projects().slice(0, props.limit)
   const stateClass = () =>
     isSidebar() ? "v2-sidebar-state" : "v2-directory-state"
-
-  // Folders only make sense in the roomy main pane, and only when the list is
-  // not already narrowed by a search term the user typed.
-  const grouped = createMemo(() => v2GroupArtifactsByFolder(artifacts()))
-
-  // Prod badges each folder with the agent(s) whose files it holds: one agent
-  // by name, two named and joined, three or more counted.
-  const agentLabel = (agentIds: string[], more = false): string => {
-    if (agentIds.length === 0) return "Main Agent"
-    // `agentIds` is accumulated from the rows loaded so far, exactly like
-    // `fileCount`, so while pages remain it is a floor. Naming one or two
-    // agents would assert a completeness the feed cannot support — a third may
-    // sit behind the cursor — so fall back to the marked count form rather than
-    // floor-marking only half of "5 agents · 50+ files".
-    if (more) return `${agentIds.length}+ agents`
-    if (agentIds.length > 2) return `${agentIds.length} agents`
-    // Named from the agent roster, not from the loaded thread list: a badge
-    // that fell back to "Main Agent" whenever a thread title was missing
-    // labelled every connector folder as the user's own main agent.
-    const names = agentIds.map((agentId) => directory.agentDisplayName(agentId))
-    return names.length === 1 ? names[0] : `${names[0]} and ${names[1]}`
-  }
-  const showFolders = () =>
-    !isSidebar() && !directory.query().trim() && grouped().folders.length > 0
-
-  const isExpanded = (name: string) => expanded().has(name)
-  const toggleFolder = (name: string): void => {
-    setExpanded((current) => {
-      const next = new Set(current)
-      if (!next.delete(name)) next.add(name)
-      return next
-    })
-  }
 
   const createFile = (): void => {
     directory.showCreate()
@@ -480,7 +438,32 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
           kind={v2FileKind(artifact)}
           previewURL={isSidebar() ? undefined : artifactPreviewURL(artifact)}
           title={artifactLabel(artifact)}
-          detail={artifactDetail(artifact)}
+          detail={
+            isSidebar()
+              ? artifactDetail(artifact)
+              : [
+                  artifact.createdByName ||
+                    directory.agentDisplayName(artifact.agentId),
+                  v2FileKind(artifact),
+                  formatV2FileSize(artifact.sizeBytes),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+          }
+          layoutKey={v2FileIdentity(artifact)}
+          location={isSidebar() ? undefined : v2FileFolder(artifact)}
+          addedAt={artifact.createdAt}
+          onLocation={() =>
+            directory.selectFolderFilter(v2FileFolder(artifact))
+          }
+          starred={directory.isStarred(artifact)}
+          onToggleStarred={
+            isSidebar() ? undefined : () => directory.toggleStarred(artifact)
+          }
+          selected={
+            directory.previewTarget()?.artifactId === artifact.id &&
+            directory.previewTarget()?.agentId === artifact.agentId
+          }
           onClick={() => openArtifact(artifact)}
           actions={
             isSidebar() ? undefined : (
@@ -495,45 +478,9 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
     </For>
   )
 
-  // Folders render recursively so a subfolder appears under its parent instead
-  // of as another root row; children mount only once their parent is expanded.
-  const folderRows = (nodes: V2FileTreeNode[], depth: number): JSX.Element => (
-    <For each={nodes}>
-      {(folder) => (
-        <>
-          <V2FileDirectoryRow
-            class={isSidebar() ? "is-sidebar" : undefined}
-            depth={depth}
-            expanded={isExpanded(folder.path)}
-            icon="folder"
-            kind="DIR"
-            title={folder.name}
-            // `fileCount` and `agentIds` are derived from the rows LOADED SO
-            // FAR, not from a server total — the feed deliberately returns no
-            // total, because a cross-agent COUNT cannot use the ordered index
-            // as a range and would cost more than the page itself. So while
-            // more pages remain the figure is a floor, and it is rendered as
-            // `50+` rather than as a total it is not. Review finding: read
-            // unqualified it looks like a total and understates.
-            detail={`${agentLabel(folder.agentIds, directory.hasMoreFiles())} · ${folder.fileCount}${
-              directory.hasMoreFiles() ? "+" : ""
-            } ${folder.fileCount === 1 && !directory.hasMoreFiles() ? "file" : "files"}`}
-            label={`${isExpanded(folder.path) ? "Collapse" : "Expand"} ${folder.path}`}
-            onClick={() => toggleFolder(folder.path)}
-          />
-          <Show when={isExpanded(folder.path)}>
-            {folderRows(folder.folders, depth + 1)}
-            {fileRows(folder.files, depth + 1)}
-          </Show>
-        </>
-      )}
-    </For>
-  )
-
   const emptyReason = (): "filtered" | "search" | "empty" => {
     if (directory.query().trim()) return "search"
-    if (directory.agentFilter() !== null || directory.sourceFilter() !== "all")
-      return "filtered"
+    if (directory.filtersActive()) return "filtered"
     return "empty"
   }
   const canCreateInCategory = () =>
@@ -541,12 +488,36 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
 
   return (
     <div
+      ref={(element) => {
+        listRef = element
+      }}
       class={
         isSidebar() ? "v2-sidebar-compact-list is-file-list" : "v2-file-list"
       }
-      classList={{ "is-empty": !isSidebar() && directory.categoryEmpty() }}
+      classList={{
+        "is-empty": !isSidebar() && directory.categoryEmpty(),
+        "is-grid": !isSidebar() && directory.layout() === "grid",
+      }}
       aria-label={`${directory.categoryLabel()} files`}
     >
+      <Show when={!isSidebar()}>
+        <p class="v2-file-result-count" aria-live="polite" aria-atomic="true">
+          {directory.categoryPending()
+            ? "Loading files…"
+            : `${artifacts().length + projects().length}${directory.hasMoreFiles() ? "+" : ""} ${artifacts().length + projects().length === 1 && !directory.hasMoreFiles() ? "file" : "files"}${directory.filtersActive() ? " matching" : ""}`}
+        </p>
+        <Show
+          when={!directory.categoryEmpty() && directory.layout() === "list"}
+        >
+          <div class="v2-file-column-headings" aria-hidden="true">
+            <span>Name</span>
+            <span>Folder</span>
+            <span>Added</span>
+            <span />
+            <span />
+          </div>
+        </Show>
+      </Show>
       <Switch>
         <Match when={directory.categoryPending()}>
           <div class={stateClass()} role="status">
@@ -573,11 +544,23 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
         </Match>
         <Match when={directory.categoryEmpty() && emptyReason() !== "empty"}>
           <div class={stateClass()}>
-            {directory.agentFilter() !== null
-              ? `No files from ${directory.agentFilterLabel()}.`
-              : emptyReason() === "filtered" && directory.sourceFilterLabel()
-                ? `No files match ${directory.sourceFilterLabel()}.`
-                : "No matching files."}
+            {directory.starredOnly()
+              ? "No starred files match these filters."
+              : directory.folderFilter() !== null
+                ? `No matching files in ${directory.folderFilter() || "Top level"}.`
+                : directory.agentFilter() !== null
+                  ? `No files from ${directory.agentFilterLabel()}.`
+                  : emptyReason() === "filtered" &&
+                      directory.sourceFilterLabel()
+                    ? `No files match ${directory.sourceFilterLabel()}.`
+                    : "No matching files."}
+            <button
+              type="button"
+              class="v2-file-empty-clear"
+              onClick={directory.clearFilters}
+            >
+              Clear filters
+            </button>
           </div>
         </Match>
         <Match when={directory.categoryEmpty()}>
@@ -634,9 +617,22 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
                 icon="folder"
                 kind={project.projectType === "app" ? "APP" : "CODE"}
                 title={project.name}
-                detail={`${project.fileCount} ${
-                  project.fileCount === 1 ? "file" : "files"
-                }`}
+                detail={[
+                  project.description,
+                  `${project.fileCount} ${project.fileCount === 1 ? "file" : "files"}`,
+                  directory.agentDisplayName(project.agentId),
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+                layoutKey={`project:${project.agentId}:${project.projectDir}`}
+                location={isSidebar() ? undefined : project.projectDir}
+                addedAt={project.createdAt}
+                onLocation={() => void openProject(project)}
+                actions={
+                  isSidebar() ? undefined : (
+                    <span class="v2-file-project-spacer" />
+                  )
+                }
                 onClick={() => void openProject(project)}
               />
             )}
@@ -646,10 +642,7 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
         <Match
           when={directory.category() !== "projects" && artifacts().length > 0}
         >
-          <Show when={showFolders()} fallback={fileRows(artifacts())}>
-            {folderRows(grouped().folders, 0)}
-            {fileRows(grouped().loose)}
-          </Show>
+          {fileRows(artifacts())}
         </Match>
       </Switch>
       {/*
@@ -668,6 +661,17 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
           fetchNext={directory.loadMoreFiles}
           label={t(msg("files"))}
         />
+      </Show>
+      <Show
+        when={
+          directory.category() === "projects" &&
+          directory.categoryError() &&
+          !directory.categoryEmpty()
+        }
+      >
+        <div class={`${stateClass()} is-error`} role="alert">
+          Some projects could not be loaded. Showing available items.
+        </div>
       </Show>
       <Show when={directory.projectError()}>
         <div class={`${stateClass()} is-error`} role="alert">

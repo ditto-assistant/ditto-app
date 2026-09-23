@@ -19,6 +19,7 @@ import {
 import { createStore, reconcile } from "solid-js/store"
 import { Voice } from "@/api/voices"
 import { requestVoicePreview } from "@/api/voicePreview"
+import { Button } from "@/components/ui/button"
 import { useVoicePreference } from "@/hooks/useVoicePreference"
 import {
   RealtimeModelPreference,
@@ -28,6 +29,7 @@ import { useVoices } from "@/hooks/useVoices"
 import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import {
+  V2SettingsEmpty,
   V2SettingsGroup,
   V2SettingsIntro,
   V2SettingsPage,
@@ -133,6 +135,7 @@ const VoiceSettingsContent: Component = () => {
     null
   )
   const [previewLoading, setPreviewLoading] = createSignal<string | null>(null)
+  const [previewError, setPreviewError] = createSignal<string | null>(null)
   let previewAudio: HTMLAudioElement | null = null
   let previewAbort: AbortController | null = null
 
@@ -162,6 +165,7 @@ const VoiceSettingsContent: Component = () => {
     description: string
   ) {
     const wasSame = previewingVoice() === voiceName
+    setPreviewError(null)
     stopPreview()
     if (wasSame) return
 
@@ -189,12 +193,15 @@ const VoiceSettingsContent: Component = () => {
       })
       audio.addEventListener("error", () => {
         setPreviewingVoice(null)
+        setPreviewLoading(null)
+        setPreviewError(voiceName)
       })
 
       await audio.play()
     } catch (e) {
       if (!abort.signal.aborted) {
         console.error("Voice preview failed:", e)
+        setPreviewError(voiceName)
       }
       setPreviewLoading(null)
       setPreviewingVoice(null)
@@ -215,6 +222,47 @@ const VoiceSettingsContent: Component = () => {
     return groups
   })
 
+  const moveRealtimeModel = (event: KeyboardEvent): void => {
+    const keys = [
+      "ArrowRight",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowUp",
+      "Home",
+      "End",
+    ]
+    if (!keys.includes(event.key)) return
+    const options = REALTIME_MODELS.map((option) => option.id)
+    const selectedIndex = options.indexOf(selectedRealtimeModel())
+    const currentIndex = Math.max(
+      0,
+      options.indexOf(
+        (event.target as HTMLElement).getAttribute(
+          "data-realtime-model"
+        ) as RealtimeModelPreference
+      )
+    )
+    const baseIndex = selectedIndex < 0 ? currentIndex : selectedIndex
+    const nextIndex =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? options.length - 1
+          : event.key === "ArrowRight" || event.key === "ArrowDown"
+            ? (baseIndex + 1) % options.length
+            : (baseIndex - 1 + options.length) % options.length
+    event.preventDefault()
+    const next = options[nextIndex]
+    const group = event.currentTarget as HTMLElement
+    setRealtimeModel(next)
+    queueMicrotask(() => {
+      const button = group.querySelector<HTMLButtonElement>(
+        `[data-realtime-model="${next}"]`
+      )
+      button?.focus()
+    })
+  }
+
   return (
     <V2SettingsPage>
       <V2SettingsIntro
@@ -233,65 +281,74 @@ const VoiceSettingsContent: Component = () => {
             </span>
           </Show>
         }
-        bodyClass="grid gap-2 sm:grid-cols-2"
       >
-        <For each={REALTIME_MODELS}>
-          {(option) => {
-            const isSelected = () => selectedRealtimeModel() === option.id
-            return (
-              <button
-                type="button"
-                role="radio"
-                aria-checked={isSelected()}
-                class={cn(
-                  "relative flex min-h-28 w-full flex-col items-start gap-2 rounded-xl border p-4 text-left transition-colors",
-                  "hover:border-primary/50 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  isSelected()
-                    ? "border-primary bg-primary/5"
-                    : "border-border bg-background"
-                )}
-                onClick={() => setRealtimeModel(option.id)}
-              >
-                <span class="flex w-full items-start gap-3">
-                  <span
-                    class={cn(
-                      "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
-                      isSelected()
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-muted text-muted-foreground"
-                    )}
-                  >
-                    <Show
-                      when={option.id === "smart"}
-                      fallback={<Sparkles class="h-4 w-4" />}
+        <div
+          class="grid gap-2 sm:grid-cols-2"
+          role="radiogroup"
+          aria-label={t(msg("Live mode model"))}
+          onKeyDown={moveRealtimeModel}
+        >
+          <For each={REALTIME_MODELS}>
+            {(option) => {
+              const isSelected = () => selectedRealtimeModel() === option.id
+              return (
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={isSelected()}
+                  aria-label={t(option.name)}
+                  tabIndex={isSelected() ? 0 : -1}
+                  data-realtime-model={option.id}
+                  class={cn(
+                    "v2-voice-choice relative flex min-h-28 w-full flex-col items-start gap-2 rounded-xl border p-4 text-left transition-colors",
+                    "hover:border-primary/50 hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    isSelected()
+                      ? "border-primary bg-primary/5"
+                      : "border-border bg-background"
+                  )}
+                  onClick={() => setRealtimeModel(option.id)}
+                >
+                  <span class="flex w-full items-start gap-3">
+                    <span
+                      class={cn(
+                        "flex h-9 w-9 shrink-0 items-center justify-center rounded-full",
+                        isSelected()
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-muted text-muted-foreground"
+                      )}
                     >
-                      <Models class="h-4 w-4" />
-                    </Show>
-                  </span>
-                  <span class="min-w-0 flex-1">
-                    <span class="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
-                      {t(option.name)}
-                      <Show when={option.recommended}>
-                        <span class="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary">
-                          <T>Recommended</T>
-                        </span>
+                      <Show
+                        when={option.id === "smart"}
+                        fallback={<Sparkles class="h-4 w-4" />}
+                      >
+                        <Models class="h-4 w-4" />
                       </Show>
                     </span>
-                    <span class="mt-0.5 block text-xs text-muted-foreground">
-                      {option.model}
+                    <span class="min-w-0 flex-1">
+                      <span class="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+                        {t(option.name)}
+                        <Show when={option.recommended}>
+                          <span class="v2-voice-choice-recommended rounded-full px-2 py-0.5 text-[10px] font-medium">
+                            <T>Recommended</T>
+                          </span>
+                        </Show>
+                      </span>
+                      <span class="v2-voice-choice-detail mt-0.5 block text-xs">
+                        {option.model}
+                      </span>
                     </span>
+                    <Show when={isSelected()}>
+                      <Check class="h-4 w-4 shrink-0" />
+                    </Show>
                   </span>
-                  <Show when={isSelected()}>
-                    <Check class="h-4 w-4 shrink-0 text-primary" />
-                  </Show>
-                </span>
-                <span class="text-xs leading-relaxed text-muted-foreground">
-                  {t(option.description)}
-                </span>
-              </button>
-            )
-          }}
-        </For>
+                  <span class="v2-voice-choice-detail text-xs leading-relaxed">
+                    {t(option.description)}
+                  </span>
+                </button>
+              )
+            }}
+          </For>
+        </div>
       </V2SettingsGroup>
 
       <p class="text-xs text-muted-foreground">
@@ -326,120 +383,176 @@ const VoiceSettingsContent: Component = () => {
         <Show
           when={!query.isError || retainedVoices.length > 0}
           fallback={
-            <p class="text-sm text-destructive">
-              <T>Couldn't load voices. Try again later.</T>
-            </p>
+            <V2SettingsEmpty
+              title={t(msg("Couldn't load voices"))}
+              description={t(
+                msg("Check your connection, then reload the voice list.")
+              )}
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void query.refetch()}
+                >
+                  <T>Reload voices</T>
+                </Button>
+              }
+            />
           }
         >
           <div class="v2-settings-stack">
-            <For each={Object.entries(voicesByGender())}>
-              {([gender, genderVoices]) => (
-                <Show when={genderVoices.length > 0}>
-                  <V2SettingsGroup
-                    title={
-                      gender === "Male" ? (
-                        <T>Male voices</T>
-                      ) : (
-                        <T>Female voices</T>
-                      )
-                    }
-                  >
-                    <For each={genderVoices}>
-                      {(v) => {
-                        const name = shortName(v.name)
-                        const meta = VOICE_META[name]
-                        const isSelected = () => selectedVoice() === v.name
-                        const isPreviewing = () => previewingVoice() === v.name
-                        const isLoadingPreview = () =>
-                          previewLoading() === v.name
-                        return (
-                          <div
-                            class={cn(
-                              "v2-settings-row text-left transition-colors",
-                              "hover:bg-accent/50",
-                              isSelected() ? "bg-primary/5" : "bg-transparent"
-                            )}
-                          >
-                            <button
-                              class="flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left"
-                              onClick={() => setVoice(v.name)}
-                              aria-pressed={isSelected()}
-                            >
+            <Show
+              when={
+                voicesByGender().Female.length + voicesByGender().Male.length >
+                0
+              }
+              fallback={
+                <V2SettingsEmpty
+                  title={t(msg("No supported voices are available"))}
+                  description={t(
+                    msg(
+                      "Try reloading the voice list. If it stays empty, contact support."
+                    )
+                  )}
+                  action={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void query.refetch()}
+                    >
+                      <T>Reload voices</T>
+                    </Button>
+                  }
+                />
+              }
+            >
+              <For each={Object.entries(voicesByGender())}>
+                {([gender, genderVoices]) => (
+                  <Show when={genderVoices.length > 0}>
+                    <V2SettingsGroup
+                      title={
+                        gender === "Male" ? (
+                          <T>Male voices</T>
+                        ) : (
+                          <T>Female voices</T>
+                        )
+                      }
+                    >
+                      <For each={genderVoices}>
+                        {(v) => {
+                          const name = shortName(v.name)
+                          const meta = VOICE_META[name]
+                          const isSelected = () => selectedVoice() === v.name
+                          const isPreviewing = () =>
+                            previewingVoice() === v.name
+                          const isLoadingPreview = () =>
+                            previewLoading() === v.name
+                          return (
+                            <>
                               <div
                                 class={cn(
-                                  "flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
+                                  "v2-settings-row text-left transition-colors",
+                                  "hover:bg-accent/50",
                                   isSelected()
-                                    ? "bg-primary text-primary-foreground"
-                                    : "bg-muted text-muted-foreground"
+                                    ? "bg-primary/5"
+                                    : "bg-transparent"
                                 )}
                               >
-                                <Show
-                                  when={isSelected()}
-                                  fallback={<Volume2 class="h-4 w-4" />}
+                                <button
+                                  class="v2-voice-choice flex min-h-11 min-w-0 flex-1 items-center gap-3 text-left"
+                                  onClick={() => setVoice(v.name)}
+                                  aria-pressed={isSelected()}
                                 >
-                                  <Check class="h-4 w-4" />
-                                </Show>
-                              </div>
-                              <div class="min-w-0">
-                                <div class="text-sm font-medium truncate">
-                                  {meta?.label ?? name}
-                                </div>
-                                <div class="text-[11px] text-muted-foreground truncate">
-                                  {t(
-                                    meta?.description ??
-                                      genderLabel(v.ssmlGender)
+                                  <div
+                                    class={cn(
+                                      "flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
+                                      isSelected()
+                                        ? "bg-primary text-primary-foreground"
+                                        : "bg-muted text-muted-foreground"
+                                    )}
+                                  >
+                                    <Show
+                                      when={isSelected()}
+                                      fallback={<Volume2 class="h-4 w-4" />}
+                                    >
+                                      <Check class="h-4 w-4" />
+                                    </Show>
+                                  </div>
+                                  <div class="min-w-0">
+                                    <div class="text-sm font-medium truncate">
+                                      {meta?.label ?? name}
+                                    </div>
+                                    <div class="v2-voice-choice-detail text-[11px] truncate">
+                                      {t(
+                                        meta?.description ??
+                                          genderLabel(v.ssmlGender)
+                                      )}
+                                    </div>
+                                  </div>
+                                </button>
+                                <button
+                                  class={cn(
+                                    "flex h-11 w-11 shrink-0 items-center justify-center rounded-md transition-colors",
+                                    isPreviewing()
+                                      ? "bg-primary text-primary-foreground"
+                                      : "hover:bg-accent text-muted-foreground hover:text-foreground"
                                   )}
-                                </div>
-                              </div>
-                            </button>
-                            <button
-                              class={cn(
-                                "flex h-11 w-11 shrink-0 items-center justify-center rounded-md transition-colors",
-                                isPreviewing()
-                                  ? "bg-primary text-primary-foreground"
-                                  : "hover:bg-accent text-muted-foreground hover:text-foreground"
-                              )}
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                const label = meta?.label ?? name
-                                const desc = t(
-                                  meta?.description ?? genderLabel(v.ssmlGender)
-                                )
-                                playPreview(v.name, label, desc)
-                              }}
-                              aria-label={
-                                isPreviewing()
-                                  ? t(msg("Stop {{name}} preview"), {
-                                      name: meta?.label ?? name,
-                                    })
-                                  : t(msg("Preview {{name}} voice"), {
-                                      name: meta?.label ?? name,
-                                    })
-                              }
-                              disabled={isLoadingPreview()}
-                            >
-                              <Show
-                                when={!isLoadingPreview()}
-                                fallback={
-                                  <Loader2 class="h-3.5 w-3.5 animate-spin" />
-                                }
-                              >
-                                <Show
-                                  when={!isPreviewing()}
-                                  fallback={<Pause class="h-3.5 w-3.5" />}
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    const label = meta?.label ?? name
+                                    const desc = t(
+                                      meta?.description ??
+                                        genderLabel(v.ssmlGender)
+                                    )
+                                    playPreview(v.name, label, desc)
+                                  }}
+                                  aria-label={
+                                    isPreviewing()
+                                      ? t(msg("Stop {{name}} preview"), {
+                                          name: meta?.label ?? name,
+                                        })
+                                      : t(msg("Preview {{name}} voice"), {
+                                          name: meta?.label ?? name,
+                                        })
+                                  }
+                                  disabled={isLoadingPreview()}
                                 >
-                                  <Play class="h-3.5 w-3.5" />
-                                </Show>
+                                  <Show
+                                    when={!isLoadingPreview()}
+                                    fallback={
+                                      <Loader2 class="h-3.5 w-3.5 animate-spin" />
+                                    }
+                                  >
+                                    <Show
+                                      when={!isPreviewing()}
+                                      fallback={<Pause class="h-3.5 w-3.5" />}
+                                    >
+                                      <Play class="h-3.5 w-3.5" />
+                                    </Show>
+                                  </Show>
+                                </button>
+                              </div>
+                              <Show when={previewError() === v.name}>
+                                <p
+                                  class="px-3 pb-2 text-xs text-destructive"
+                                  role="status"
+                                >
+                                  {t(
+                                    msg(
+                                      "Couldn't play this voice preview. Try again."
+                                    )
+                                  )}
+                                </p>
                               </Show>
-                            </button>
-                          </div>
-                        )
-                      }}
-                    </For>
-                  </V2SettingsGroup>
-                </Show>
-              )}
-            </For>
+                            </>
+                          )
+                        }}
+                      </For>
+                    </V2SettingsGroup>
+                  </Show>
+                )}
+              </For>
+            </Show>
           </div>
         </Show>
       </Show>

@@ -118,8 +118,8 @@ async function assertPinnedDrawerNavigation(page: Page, menu: Locator) {
       return {
         siblingOrder:
           body.nextElementSibling === footer &&
-          account.nextElementSibling === pinned &&
-          footer.contains(pinned),
+          pinned.nextElementSibling === body &&
+          !footer.contains(pinned),
         primaryInBody: body.querySelectorAll(
           '[aria-label="Primary navigation"]'
         ).length,
@@ -132,7 +132,7 @@ async function assertPinnedDrawerNavigation(page: Page, menu: Locator) {
         directoryTop: directory.scrollTop,
         directoryMax: directory.scrollHeight - directory.clientHeight,
         outerScrollRange: body.scrollHeight - body.clientHeight,
-        controls: [...nav.querySelectorAll<HTMLButtonElement>("button")].map(
+        controls: [...nav.querySelectorAll<HTMLAnchorElement>("a")].map(
           (button) => {
             const rect = button.getBoundingClientRect()
             const hit = document.elementFromPoint(
@@ -143,7 +143,7 @@ async function assertPinnedDrawerNavigation(page: Page, menu: Locator) {
               ...rect.toJSON(),
               label: button.getAttribute("aria-label"),
               reachable:
-                !button.disabled &&
+                button.getAttribute("aria-disabled") !== "true" &&
                 button.tabIndex >= 0 &&
                 !!hit &&
                 button.contains(hit),
@@ -160,16 +160,23 @@ async function assertPinnedDrawerNavigation(page: Page, menu: Locator) {
       before.outerScrollRange <= 1 &&
       Math.abs(before.body.bottom - before.footer.top) <= 1 &&
       Math.abs(before.directory.bottom - before.footer.top) <= 1 &&
-      before.account.bottom <= before.pinned.top + 1 &&
-      before.pinned.bottom <= before.footer.bottom + 1 &&
-      before.settings.top >= before.pinned.top - 1 &&
+      before.account.bottom <= before.footer.bottom + 1 &&
+      before.pinned.bottom <= before.body.top + 1 &&
+      before.settings.top >= before.footer.top - 1 &&
       before.footer.bottom <= before.viewport.height + 1,
-    "All four destinations must share the bottom footer row below account, with the directory using all remaining space: " +
+    "All six destinations must precede the scrolling directory, with account and settings in the fixed footer: " +
       JSON.stringify(before)
   )
   assert(
     JSON.stringify(before.controls.map((control) => control.label)) ===
-      JSON.stringify(["Folders", "Social", "Temporary", "Settings"]) &&
+      JSON.stringify([
+        "Chats",
+        "Folders",
+        "Agents & AI",
+        "Connections",
+        "Friends",
+        "Temporary",
+      ]) &&
       before.controls.every(
         (control, index, controls) =>
           control.width >= 44 &&
@@ -207,9 +214,9 @@ async function assertPinnedDrawerNavigation(page: Page, menu: Locator) {
     "Long-list scrolling hid a row or moved/covered the pinned navigation: " +
       JSON.stringify({ before, after, last })
   )
-  const buttons = primary.getByRole("button")
+  const buttons = primary.getByRole("link")
   await buttons.nth(0).focus()
-  await waitForControlFocus(page, buttons.nth(0), "Pinned Folders")
+  await waitForControlFocus(page, buttons.nth(0), "Pinned Chats")
   for (const index of [1, 2, 3]) {
     await page.keyboard.press("Tab")
     await waitForControlFocus(
@@ -401,18 +408,85 @@ export async function runNarrowChatLayout(
   testCase: NarrowChatCase,
   artifactDirectory?: string
 ) {
+  if (await page.locator(".v2-studio-shell").count()) {
+    const composer = page.getByTestId("chat-composer-textarea")
+    await composer.waitFor({ state: "visible" })
+    const draft = `Retained narrow draft ${testCase.id}`
+    await composer.fill(draft)
+    const menuButton = page.getByRole("button", {
+      name: "Open app menu",
+      exact: true,
+    })
+    await menuButton.waitFor({ state: "visible" })
+    assert(
+      (await page.getByRole("button", { name: /Back to .* chats/ }).count()) ===
+        0,
+      "A fresh Main draft has a redundant Back control"
+    )
+    const originalComposer = await composer.elementHandle()
+    assert(originalComposer, "Studio narrow composer is missing")
+    try {
+      await openMobileAppMenu(page)
+      const menu = page.getByRole("dialog", { name: "App menu", exact: true })
+      const layout = await menu.evaluate((element) => {
+        const box = element.getBoundingClientRect()
+        const links = Array.from(
+          element.querySelectorAll<HTMLElement>(
+            ".v2-studio-primary-nav a[aria-label]"
+          )
+        ).map((link) => link.getBoundingClientRect())
+        return {
+          left: box.left,
+          right: box.right,
+          width: box.width,
+          links: links.length,
+          smallTargets: links.filter(
+            (link) => link.width < 44 || link.height < 44
+          ).length,
+        }
+      })
+      assert(
+        layout.left >= -1 &&
+          layout.right <= testCase.viewport.width &&
+          layout.width > 0 &&
+          layout.links === 5 &&
+          layout.smallTargets === 0,
+        `Studio mobile navigation is clipped: ${JSON.stringify(layout)}`
+      )
+      await closeMobileAppMenu(page)
+      assert(
+        (await composer.inputValue()) === draft &&
+          (await originalComposer.evaluate((node) => node.isConnected)),
+        "Studio mobile navigation lost the narrow draft"
+      )
+      return { ...layout, draftPreserved: true }
+    } finally {
+      await originalComposer.dispose()
+    }
+  }
   await closeMobileAppMenu(page)
   const composer = page.getByTestId("chat-composer-textarea")
   await composer.waitFor({ state: "visible" })
+  // Debug overlays obscure screenshots and can intercept the very controls
+  // this harness is exercising. Disable visuals only in this isolated page.
+  await page.evaluate(async () => {
+    const pulse = window.__SOLID_PULSE__
+    if (!pulse) return
+    await pulse.run("features.set", { name: "flash", on: false })
+    await pulse.run("features.set", { name: "queryOverlay", on: false })
+  })
   const underlyingDraft = `Retained narrow draft ${testCase.id}`
   await composer.fill(underlyingDraft)
   const navigation = page.locator(".v2-header-navigation")
   assert(
-    (await navigation.getByRole("button").count()) === 2 &&
+    (await navigation.getByRole("button").count()) === 1 &&
       (await navigation
         .getByRole("button", { name: "Open app menu", exact: true })
-        .count()) === 1,
-    "Pending Main draft must expose a dedicated app menu beside contextual Back"
+        .count()) === 1 &&
+      (await navigation
+        .getByRole("button", { name: "Back to chats" })
+        .count()) === 0,
+    "A fresh Main draft must expose app navigation without a redundant Back control"
   )
   const probe = await page.evaluateHandle(() => {
     const main = document.querySelector("#main-content")!
@@ -499,14 +573,21 @@ export async function runNarrowChatLayout(
       name: "Primary navigation",
       exact: true,
     })
-    for (const label of ["Folders", "Social", "Temporary", "Settings"])
-      await primary.getByRole("button", { name: label, exact: true }).waitFor()
+    for (const label of [
+      "Chats",
+      "Folders",
+      "Agents & AI",
+      "Connections",
+      "Friends",
+      "Temporary",
+    ])
+      await primary.getByRole("link", { name: label, exact: true }).waitFor()
     assert(
-      (await primary.getByRole("button").count()) === 4 &&
+      (await primary.getByRole("link").count()) === 6 &&
         (await primary
-          .getByRole("button", { name: "Chats", exact: true })
-          .count()) === 0,
-      "Primary navigation must contain four footer destinations without a Chats tile"
+          .getByRole("link", { name: "Chats", exact: true })
+          .count()) === 1,
+      "Primary navigation must contain six destination links including Chats"
     )
     assert(
       (await page
@@ -546,7 +627,7 @@ export async function runNarrowChatLayout(
     assert(
       (await menu
         .locator(
-          '.v2-mobile-app-menu__spaces, [aria-label="Spaces"], [aria-label^="Space:"]'
+          '.v2-mobile-app-menu__spaces, [aria-label="Memories"], [aria-label^="Memory:"]'
         )
         .count()) === 0,
       "Mobile drawer must not duplicate the header Space switcher"
@@ -603,7 +684,7 @@ export async function runNarrowChatLayout(
     )
     assert(
       JSON.stringify(chrome.buttons.map((button) => button.label)) ===
-        JSON.stringify(["Search everything", "Close app menu"]),
+        JSON.stringify(["Search Ditto", "Close app menu"]),
       "App menu header contains redundant controls"
     )
     const rects = [chrome.title, ...chrome.buttons]
@@ -706,7 +787,7 @@ export async function runNarrowChatLayout(
     // Check app-level controls separately from the contact rows already
     // measured above. A long roster must not obscure footer/global actions.
     const controls = menu
-      .locator("button")
+      .locator("button, a")
       .filter({ hasNot: page.locator(".v2-chat-contact-mark") })
     for (const control of await controls.all()) {
       if (await control.evaluate((node) => !!node.closest(".v2-chat-contacts")))
@@ -997,7 +1078,7 @@ export async function runNarrowChatLayout(
       "The directory-only peek mask also hid an active conversation"
     )
     await closeMobileAppMenu(page)
-    for (const destination of ["Folders", "Social", "Temporary"] as const) {
+    for (const destination of ["Folders", "Friends", "Temporary"] as const) {
       await navigateMobilePrimary(page, destination)
       await page
         .getByRole("button", { name: "Open app menu", exact: true })
@@ -1016,7 +1097,7 @@ export async function runNarrowChatLayout(
       await closeMobileAppMenu(page)
       const header = page.locator(".v2-shell-header")
       const trigger = header.getByRole("button", {
-        name: /^Space: .*Activate to switch Spaces\.$/,
+        name: /^Memory: .*Activate to switch memories\.$/,
       })
       await trigger.click({ trial: true })
       const box = await trigger.boundingBox()
@@ -1031,7 +1112,7 @@ export async function runNarrowChatLayout(
       await trigger.focus()
       await trigger.press("Enter")
       const picker = header.getByRole("menu", {
-        name: "Choose Space",
+        name: "Choose memory",
         exact: true,
       })
       await picker.waitFor()
@@ -1079,7 +1160,7 @@ export async function runNarrowChatLayout(
       await picker.waitFor({ state: "hidden" })
       await header
         .getByRole("button", {
-          name: "Space: " + label + ". Activate to switch Spaces.",
+          name: "Memory: " + label + ". Activate to switch memories.",
           exact: true,
         })
         .waitFor()
@@ -1134,7 +1215,7 @@ export async function runNarrowChatLayout(
 
     await openMobileAppMenu(page)
     await menu
-      .getByRole("button", { name: "Search everything", exact: true })
+      .getByRole("button", { name: "Search Ditto", exact: true })
       .click()
     await menu.waitFor({ state: "detached" })
     const search = page.getByRole("search", {
@@ -1142,7 +1223,7 @@ export async function runNarrowChatLayout(
       exact: true,
     })
     const input = search.getByRole("textbox", {
-      name: "Search agents, settings, and features",
+      name: "Search Ditto",
       exact: true,
     })
     await input.fill("Models")

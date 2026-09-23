@@ -3,7 +3,6 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  For,
   type JSX,
   lazy,
   on,
@@ -20,31 +19,24 @@ import {
   v2NotificationsPopoverOpen,
 } from "@/components/v2/v2Notifications"
 import { ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
-import { V2AppMark, V2Icon } from "@/components/v2/V2Brand"
-import V2ChatContactsSidebar from "@/components/v2/V2ChatContactsSidebar"
+import { V2Icon } from "@/components/v2/V2Brand"
+import V2ChatContactsSidebar from "./V2ChatContactsSidebar"
+import { buildV2SidebarHierarchy } from "./v2SidebarHierarchy"
 import V2MobileAppMenu from "@/components/v2/V2MobileAppMenu"
-import V2MobileSidebarWave from "@/components/v2/V2MobileSidebarWave"
-import { V2ChatsSidebarMenu } from "@/components/v2/V2ChatsSidebarMenu"
-import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ContactSheet from "@/components/v2/V2ContactSheet"
-import { buildV2SidebarHierarchy } from "@/components/v2/v2SidebarHierarchy"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
-import V2ProfileMenu, {
-  useV2ProfileIdentity,
-} from "@/components/v2/V2ProfileMenu"
-import V2SidebarContext from "@/components/v2/V2SidebarContext"
+import V2StudioSidebar from "./V2StudioSidebar"
+import V2StudioHeaderCard from "./V2StudioHeaderCard"
 import {
   useV2ShellNavigation,
   V2ShellNavigationContext,
 } from "@/components/v2/V2ShellNavigationContext"
-import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
 import V2FileSuggestionsReviewDialog from "@/components/v2/V2FileSuggestionsReviewDialog"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
-import type { MobileChatNavigationRequest } from "./v2MobileChatNavigation"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { createHotkey } from "@tanstack/solid-hotkeys"
@@ -57,9 +49,20 @@ import {
   restoreChatScrollState,
 } from "@/lib/chat-scroll"
 import { useThreads } from "@/hooks/useThreads"
-import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
+import { v2ChatHeaderTitle } from "./v2ChatHeaderTitle"
+import { v2ChatNeedsBack } from "./v2ChatNeedsBack"
+import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
 import {
-  rightPaneTab,
+  closeV2ContextPane,
+  toggleV2ContextPane,
+} from "./v2ContextPaneNavigation"
+import {
+  deferSurfaceLeave,
+  runAfterSurfaceLeave,
+} from "@/lib/surfaceLeaveGuard"
+import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
+import { useV2FilesDirectory } from "./V2FilesDirectory"
+import {
   rightSidebarOpen,
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
@@ -68,11 +71,7 @@ import {
   activateModalFocusTrap,
   restoreFocusAfterModalClose,
 } from "@/lib/modal-accessibility"
-import {
-  V2_DESKTOP_MEDIA_QUERY,
-  V2_PRIMARY_DESTINATIONS,
-  v2DestinationForSurface,
-} from "@/lib/v2Shell"
+import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import {
   clampDesktopSidebarWidth,
   desktopSidebarMaxWidth,
@@ -84,6 +83,8 @@ import {
 } from "@/components/v2/v2DesktopSidebarWidth"
 import "./v2.css"
 import "./V2DesktopWorkspaceEdge.css"
+import "./V2StudioTheme.css"
+import "./V2StudioShell.css"
 
 const V2_MOBILE_SIDEBAR_TRANSITION_MS = 240
 const V2_MOBILE_SIDEBAR_EDGE_WIDTH = 24
@@ -143,13 +144,14 @@ interface V2ShellProps {
 }
 
 export default function V2Shell(props: V2ShellProps) {
+  const { activeThreadId } = useThreads()
   const isDesktop = useMediaQuery(V2_DESKTOP_MEDIA_QUERY)
   const { isPWA } = getPlatformInfo()
   const t = useT()
   const [desktopSidebarCollapsed, setDesktopSidebarCollapsed] = createSignal(
     loadDesktopSidebarCollapsed()
   )
-  // `null` keeps the responsive CSS default (clamp(292px, 22vw, 316px)); a
+  // `null` keeps the approved 248px sidebar default; a
   // number pins the grid track to the width the user dragged to.
   const [desktopSidebarWidth, setDesktopSidebarWidth] = createSignal<
     number | null
@@ -170,9 +172,6 @@ export default function V2Shell(props: V2ShellProps) {
   const [sidebarDragOffset, setSidebarDragOffset] = createSignal(0)
   const { user } = useAuth()
   const activeKgID = useActiveGraphKgID()
-  const { activeThreadId } = useThreads()
-  const [chatNavigationRequest, setChatNavigationRequest] =
-    createSignal<MobileChatNavigationRequest>()
   createEffect(
     on([() => user()?.uid, activeKgID, isDesktop, mainSurface], () => {
       setContactSheetId(null)
@@ -197,10 +196,23 @@ export default function V2Shell(props: V2ShellProps) {
   const shellModal = useModal()
   // Search shares the persistent header on every viewport.
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
+  const [quickSearchChatsOnly, setQuickSearchChatsOnly] = createSignal(false)
   const openQuickSearch = (
-    entry: "keyboard_shortcut" | "sidebar" | "header"
+    entry: "keyboard_shortcut" | "sidebar" | "header",
+    chatsOnly = false
   ): void => {
-    track("search", { action: "view", entry })
+    if (
+      rightSidebarOpen() &&
+      deferSurfaceLeave(() => openQuickSearch(entry, chatsOnly))
+    )
+      return
+    setRightSidebarOpen(false)
+    track("search", {
+      action: "view",
+      entry,
+      ...(chatsOnly ? { context: "chats" } : {}),
+    })
+    setQuickSearchChatsOnly(chatsOnly)
     // Hand off directly from the mobile drawer so its modal lock and delayed
     // focus restoration cannot keep the header input behind an inert surface.
     if (sidebarMounted()) {
@@ -224,18 +236,16 @@ export default function V2Shell(props: V2ShellProps) {
     setQuickSearchOpen(false)
     requestAnimationFrame(() => {
       if (quickSearchOpen()) return
-      const trigger =
-        shellRef?.querySelector<HTMLButtonElement>(
-          ".v2-header-search-trigger"
-        ) ??
-        shellRef?.querySelector<HTMLButtonElement>(".v2-profile-menu-trigger")
+      const trigger = shellRef?.querySelector<HTMLButtonElement>(
+        isDesktop()
+          ? ".v2-studio-nav-search"
+          : ".v2-studio-header-leading .v2-studio-icon-button"
+      )
       trigger?.focus({ preventScroll: true })
       restoreFocusAfterModalClose(trigger)
     })
   }
   let sidebarCloseTimer: ReturnType<typeof setTimeout> | undefined
-  const pendingChatSearchFocusTimers = new Set<number>()
-  let chatSearchFocusToken = 0
   let sidebarReturnFocus: HTMLElement | null = null
   let sidebarDragStartX = 0
   let sidebarRevealWidth = 0
@@ -248,7 +258,6 @@ export default function V2Shell(props: V2ShellProps) {
     sidebarCloseTimer = undefined
   }
   const openSidebar = (returnFocusTo?: HTMLElement): void => {
-    setChatNavigationRequest(undefined)
     clearSidebarCloseTimer()
     sidebarTouchOpenGesture = null
     sidebarReturnFocus =
@@ -261,26 +270,11 @@ export default function V2Shell(props: V2ShellProps) {
     setSidebarClosing(false)
     setSidebarOpen(true)
   }
-  const openChatNavigation = (
-    kind: "owner" | "search",
-    returnFocusTo?: HTMLElement
-  ): void => {
-    batch(() => {
-      if (!sidebarOpen()) openSidebar()
-      // A touch click need not focus its button before the drawer opens.
-      if (returnFocusTo) sidebarReturnFocus = returnFocusTo
-      setChatNavigationRequest({
-        kind,
-        userId: user()?.uid,
-        kgID: activeKgID(),
-        threadId: activeThreadId(),
-        pendingAgentId: pendingAgentThread()?.agentId ?? null,
-      })
-    })
+  const openChatNavigation = (returnFocusTo?: HTMLElement): void => {
+    openSidebar(returnFocusTo)
   }
   const closeSidebar = (): void => {
     if (!sidebarOpen()) return
-    cancelPendingChatSearchFocus()
     clearSidebarCloseTimer()
     setSidebarDragging(false)
     setSidebarDragOffset(0)
@@ -298,11 +292,10 @@ export default function V2Shell(props: V2ShellProps) {
   }
   const sidebarMounted = (): boolean =>
     !isDesktop() && (sidebarOpen() || sidebarClosing())
-  const desktopContextPaneOpen = (): boolean =>
-    isDesktop() &&
-    mainSurface() !== "files" &&
-    mainSurface() !== "agent-tasks" &&
-    rightSidebarOpen()
+  // Context belongs to the conversation, including an editor opened from it.
+  // Surface coordinator leave guards run before any destination change.
+  const conversationSurface = (): boolean =>
+    ["chat", "new-chat", "temporary"].includes(mainSurface())
   let previewOwnerUserID = user()?.uid ?? null
 
   createEffect(() => {
@@ -315,8 +308,23 @@ export default function V2Shell(props: V2ShellProps) {
     desktopShowsContextPane() && !desktopSidebarCollapsed()
   const toggleDesktopSidebar = (): void => {
     const collapsed = !desktopSidebarCollapsed()
+    const container = shellRef?.querySelector<HTMLElement>(
+      ".messages-scroll-view"
+    )
+    const snapshot = container ? captureChatScrollState(container) : null
     setDesktopSidebarCollapsed(collapsed)
     persistDesktopSidebarCollapsed(collapsed)
+    queueMicrotask(() => {
+      if (collapsed !== desktopSidebarCollapsed()) return
+      if (container?.isConnected && snapshot)
+        restoreChatScrollState(snapshot, { container })
+      const toggle = shellRef?.querySelector<HTMLButtonElement>(
+        collapsed
+          ? '.v2-studio-sidebar [aria-label="Expand sidebar"]'
+          : '.v2-studio-sidebar [aria-label="Collapse sidebar"]'
+      )
+      toggle?.focus({ preventScroll: true })
+    })
   }
 
   // Panel resizing. The handle is a `role="separator"` on the panel's trailing
@@ -466,53 +474,10 @@ export default function V2Shell(props: V2ShellProps) {
     )
   }
 
-  const chatSearchInput = (): HTMLInputElement | undefined =>
-    Array.from(
-      document.querySelectorAll<HTMLInputElement>(
-        isDesktop()
-          ? "[data-v2-chat-search-input='true']"
-          : "#v2-mobile-sidebar [data-v2-agent-search]"
-      )
-    ).find(
-      (input) =>
-        input.isConnected &&
-        !input.closest("[inert], [aria-hidden='true']") &&
-        !input.disabled
-    )
-
-  const cancelPendingChatSearchFocus = (): void => {
-    chatSearchFocusToken += 1
-    for (const timer of pendingChatSearchFocusTimers) window.clearTimeout(timer)
-    pendingChatSearchFocusTimers.clear()
-  }
-
-  const focusChatSearchInput = (): boolean => {
-    const input = chatSearchInput()
-    if (!input) return false
-    input.focus({ preventScroll: true })
-    input.select()
-    return document.activeElement === input
-  }
-
   const openFocusedChatSearch = (): void => {
-    cancelPendingChatSearchFocus()
-    if (!isDesktop()) {
-      // Search lives only in the drawer; leave the selected transcript and
-      // composer mounted underneath it, including unsent drafts.
-      openChatNavigation("search")
-    } else {
-      if (focusChatSearchInput()) return
-      shellSurfaces.openChatDirectory()
-    }
-    const focusToken = chatSearchFocusToken
-    for (const delay of [0, 60, 160, 320]) {
-      const timer = window.setTimeout(() => {
-        pendingChatSearchFocusTimers.delete(timer)
-        if (focusToken !== chatSearchFocusToken) return
-        if (focusChatSearchInput()) cancelPendingChatSearchFocus()
-      }, delay)
-      pendingChatSearchFocusTimers.add(timer)
-    }
+    // The persistent header owns search on every viewport. Keeping the current
+    // surface untouched preserves the selected transcript and unsent draft.
+    openQuickSearch("keyboard_shortcut", true)
   }
 
   const beginSidebarCloseGesture = (
@@ -635,21 +600,12 @@ export default function V2Shell(props: V2ShellProps) {
       return
     }
 
-    const surface = mainSurface()
-    if (surface === "files" || surface === "agent-tasks") {
+    if (!conversationSurface()) {
       setRightSidebarOpen(false)
       return
     }
 
-    if (isDesktop()) return
-
-    // A desktop preview cannot simply disappear when the viewport crosses the
-    // shell breakpoint. Keep the requested artifact intact and hand ownership
-    // to the narrow layout's full Files surface.
-    const pane = rightPaneTab()
-    setRightSidebarOpen(false)
-    if (pane === "agent-tasks") shellSurfaces.openAgentTasks()
-    else shellSurfaces.openFiles()
+    // Conversation details belong to the attached header drawer at every size.
   })
 
   // The global shortcuts that used to live in TopBar, which V2 deleted
@@ -733,7 +689,6 @@ export default function V2Shell(props: V2ShellProps) {
   })
   onCleanup(() => {
     clearSidebarCloseTimer()
-    cancelPendingChatSearchFocus()
     sidebarTouchOpenGesture = null
     setRightSidebarOpen(false)
   })
@@ -763,7 +718,7 @@ export default function V2Shell(props: V2ShellProps) {
         ref={(element) => {
           shellRef = element
         }}
-        class="v2-product-shell"
+        class="v2-product-shell v2-studio-shell"
         classList={{
           "is-desktop-rail-only": isDesktop() && !desktopContextPaneVisible(),
           "is-desktop-sidebar-resizing": desktopSidebarResizing(),
@@ -788,10 +743,6 @@ export default function V2Shell(props: V2ShellProps) {
         >
           Skip to main content
         </a>
-
-        <div class="v2-shell-brand-wave" aria-hidden="true">
-          <V2MobileSidebarWave />
-        </div>
 
         <Show when={isDesktop()}>
           <aside
@@ -834,20 +785,11 @@ export default function V2Shell(props: V2ShellProps) {
         </Show>
 
         <Show when={sidebarMounted()}>
-          <V2MobileSidebar
-            open={sidebarOpen()}
-            onClose={closeSidebar}
-            chatNavigationRequest={chatNavigationRequest()}
-          />
+          <V2MobileSidebar open={sidebarOpen()} onClose={closeSidebar} />
         </Show>
 
         <div
           class="v2-shell-stage"
-          style={{
-            "grid-template-columns": desktopContextPaneOpen()
-              ? "minmax(0, 1fr) clamp(360px, 42vw, 680px)"
-              : undefined,
-          }}
           aria-hidden={sidebarMounted() ? "true" : undefined}
           inert={sidebarMounted() ? true : undefined}
         >
@@ -855,7 +797,11 @@ export default function V2Shell(props: V2ShellProps) {
             isDesktop={isDesktop()}
             contactSurfaceOpen={!!mobileContactSurfaceId()}
             onBackToContact={setMobileContactSurfaceId}
+            onBackToChats={(trigger) => openChatNavigation(trigger)}
+            showSidebarTrigger={!isDesktop()}
+            onToggleDesktopSidebar={toggleDesktopSidebar}
             quickSearchOpen={quickSearchOpen()}
+            quickSearchChatsOnly={quickSearchChatsOnly()}
             onOpenQuickSearch={() => openQuickSearch("header")}
             onCloseQuickSearch={() => setQuickSearchOpen(false)}
             onDismissQuickSearch={dismissQuickSearch}
@@ -901,21 +847,6 @@ export default function V2Shell(props: V2ShellProps) {
               )}
             </Show>
           </main>
-          <Show when={desktopContextPaneOpen()}>
-            <Suspense
-              fallback={
-                <aside
-                  class="relative z-20 col-start-2 row-start-1 row-end-3 flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-l border-border bg-background text-sm text-muted-foreground"
-                  aria-label={t(msg("Context pane"))}
-                  role="complementary"
-                >
-                  <T>Opening context…</T>
-                </aside>
-              }
-            >
-              <V2ContextRightPane />
-            </Suspense>
-          </Show>
         </div>
 
         <Show when={sidebarOpen()}>
@@ -947,149 +878,9 @@ function V2DesktopSidebarBoundary(props: {
   onToggle: () => void
 }) {
   return (
-    <Suspense
-      fallback={
-        <div class="v2-desktop-sidebar-layout" aria-busy="true">
-          <div class="v2-desktop-global-rail" aria-hidden="true" />
-          <Show when={desktopShowsContextPane() && !props.collapsed}>
-            <div class="v2-desktop-context-pane">
-              <div class="v2-desktop-context-header">
-                <span>Loading…</span>
-              </div>
-            </div>
-          </Show>
-        </div>
-      }
-    >
-      <V2DesktopSidebar collapsed={props.collapsed} onToggle={props.onToggle} />
+    <Suspense fallback={<div class="v2-studio-sidebar" aria-busy="true" />}>
+      <V2StudioSidebar collapsed={props.collapsed} onToggle={props.onToggle} />
     </Suspense>
-  )
-}
-
-function V2DesktopSidebar(props: { collapsed: boolean; onToggle: () => void }) {
-  const t = useT()
-  const surfaces = useSurfaceCoordinator()
-  const identity = useV2ProfileIdentity()
-  const settingsActive = () => mainSurface() === "settings"
-  const contextTitle = (): string => {
-    if (settingsActive()) return t(msg("Settings"))
-    return t(
-      {
-        chats: msg("Chats"),
-        files: msg("Folders"),
-        friends: msg("Social"),
-        temporary: msg("Temporary"),
-      }[v2DestinationForSurface(mainSurface()) ?? "chats"]
-    )
-  }
-  const contextDescription = (): string => {
-    if (settingsActive()) return t(msg("Account and workspace"))
-    return t(
-      {
-        chats: msg("Dittos & chats"),
-        files: msg("Browse by folder"),
-        friends: msg("People and shared context"),
-        temporary: msg("Temporary conversations"),
-      }[v2DestinationForSurface(mainSurface()) ?? "chats"]
-    )
-  }
-  const showNewChat = (): boolean =>
-    !settingsActive() && v2DestinationForSurface(mainSurface()) === "chats"
-
-  return (
-    <div class="v2-desktop-sidebar-layout">
-      <div class="v2-desktop-global-rail">
-        <div class="v2-desktop-rail-brand" aria-label="Ditto">
-          <V2AppMark size={32} label="Ditto" />
-        </div>
-        <div class="v2-desktop-rail-toggle-slot">
-          <button
-            type="button"
-            class="v2-desktop-sidebar-toggle"
-            classList={{ "is-hidden": !desktopShowsContextPane() }}
-            aria-label={props.collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            aria-controls="v2-desktop-context-pane"
-            aria-expanded={!props.collapsed}
-            aria-hidden={!desktopShowsContextPane() ? "true" : undefined}
-            tabindex={!desktopShowsContextPane() ? -1 : undefined}
-            disabled={!desktopShowsContextPane()}
-            title={props.collapsed ? "Expand sidebar" : "Collapse sidebar"}
-            onClick={props.onToggle}
-          >
-            <V2Icon name="sidebar" />
-          </button>
-        </div>
-        <nav aria-label="Primary navigation">
-          <For
-            each={V2_PRIMARY_DESTINATIONS.filter(
-              (destination) => destination.id !== "temporary"
-            )}
-          >
-            {(destination) => (
-              <V2DestinationButton
-                destination={destination.id}
-                compact
-                suppressSelection={settingsActive()}
-              />
-            )}
-          </For>
-        </nav>
-        <div class="v2-desktop-rail-utilities">
-          <button
-            type="button"
-            class="v2-desktop-rail-button"
-            classList={{ "is-selected": settingsActive() }}
-            aria-label={settingsActive() ? "Back to Chats" : "Settings"}
-            aria-current={settingsActive() ? "page" : undefined}
-            title={settingsActive() ? "Back to Chats" : "Settings"}
-            onClick={() =>
-              settingsActive()
-                ? surfaces.openPrimary("chats")
-                : surfaces.openSettings()
-            }
-          >
-            <Show when={settingsActive()} fallback={<V2Icon name="sliders" />}>
-              <V2Icon name="back" />
-            </Show>
-          </button>
-          <button
-            type="button"
-            class="v2-desktop-profile-button"
-            aria-label={`Open ${identity.name()} account settings`}
-            title={identity.name()}
-            onClick={() => surfaces.openSettings("general")}
-          >
-            <span aria-hidden="true">{identity.initials()}</span>
-          </button>
-        </div>
-      </div>
-
-      <Show when={desktopShowsContextPane() && !props.collapsed}>
-        <section
-          id="v2-desktop-context-pane"
-          class="v2-desktop-context-pane"
-          aria-label={`${contextTitle()} navigation`}
-        >
-          <header class="v2-desktop-context-header">
-            <span>
-              <strong>{contextTitle()}</strong>
-              <small>{contextDescription()}</small>
-            </span>
-            <Show when={showNewChat()}>
-              <V2ChatsSidebarMenu />
-            </Show>
-          </header>
-          <div class="v2-desktop-context-scroll">
-            <V2SidebarContext desktop />
-          </div>
-          <Show when={showNewChat()}>
-            <div class="v2-desktop-context-footer">
-              <V2CreateControl variant="sidebar" />
-            </div>
-          </Show>
-        </section>
-      </Show>
-    </div>
   )
 }
 
@@ -1130,16 +921,21 @@ function V2HeaderWorkspaceBoundary(props: {
 }
 
 function V2ShellHeader(props: {
+  onBackToChats: (trigger: HTMLButtonElement) => void
   isDesktop: boolean
   contactSurfaceOpen: boolean
   onBackToContact: (contactId: string) => void
+  showSidebarTrigger: boolean
+  onToggleDesktopSidebar: () => void
   quickSearchOpen: boolean
+  quickSearchChatsOnly: boolean
   onOpenQuickSearch: () => void
   onCloseQuickSearch: () => void
   onDismissQuickSearch: () => void
   loadOlderMessagesControl?: LoadOlderMessagesControl | null
 }) {
   const { activeThreadId, sessions, sidebarAgents } = useThreads()
+  const directory = useV2FilesDirectory()
   const shellNavigation = useV2ShellNavigation()
   const activeKgID = useActiveGraphKgID()
   const activeContact = createMemo(() => {
@@ -1188,9 +984,144 @@ function V2ShellHeader(props: {
   let headerRef: HTMLElement | undefined
   const headerSearchOpen = () => props.quickSearchOpen
   const isThread = () => mainSurface() === "chat"
-  const showContactBack = () =>
-    !props.contactSurfaceOpen &&
-    (isThread() || (mainSurface() === "new-chat" && !!pendingAgentThread()))
+  const contextDrawerOpen = () =>
+    ["chat", "new-chat", "temporary"].includes(mainSurface()) &&
+    rightSidebarOpen()
+  const [contextMounted, setContextMounted] = createSignal(contextDrawerOpen())
+  let contextPanel: HTMLElement | undefined
+  let contextTrigger: HTMLButtonElement | undefined
+  let contextCloseTimer: ReturnType<typeof setTimeout> | undefined
+  let contextReturnFocus: HTMLElement | null = null
+  const clearContextCloseTimer = () => {
+    if (contextCloseTimer !== undefined) clearTimeout(contextCloseTimer)
+    contextCloseTimer = undefined
+  }
+  const closeContextDrawer = () => closeV2ContextPane(directory.showList)
+  const switchFromContext = (open: () => void) => {
+    runAfterSurfaceLeave(() => {
+      batch(() => {
+        setRightSidebarOpen(false)
+        open()
+      })
+    })
+  }
+  createEffect(
+    on(contextDrawerOpen, (open) => {
+      clearContextCloseTimer()
+      if (open) {
+        contextReturnFocus =
+          document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : null
+        setMemoryDrawerOpen(false)
+        toggleV2NotificationsPopover(false)
+        props.onCloseQuickSearch()
+        setContextMounted(true)
+        queueMicrotask(() => {
+          if (contextDrawerOpen()) contextPanel?.focus({ preventScroll: true })
+        })
+      } else {
+        const hadFocus = contextPanel?.contains(document.activeElement)
+        queueMicrotask(() => {
+          if (
+            !hadFocus ||
+            contextDrawerOpen() ||
+            headerSearchOpen() ||
+            memoryDrawerOpen() ||
+            v2NotificationsPopoverOpen()
+          )
+            return
+          if (
+            document.activeElement !== document.body &&
+            !contextPanel?.contains(document.activeElement)
+          )
+            return
+          const target = contextTrigger?.isConnected
+            ? contextTrigger
+            : contextReturnFocus
+          if (target?.isConnected) target.focus({ preventScroll: true })
+        })
+        if (!interfaceSpatialMotionAllowed()) setContextMounted(false)
+        else
+          contextCloseTimer = setTimeout(() => {
+            if (!contextDrawerOpen()) setContextMounted(false)
+          }, 260)
+      }
+    })
+  )
+  createEffect(() => {
+    if (!contextDrawerOpen()) return
+    const outside = (event: PointerEvent) => {
+      const target = event.target
+      if (
+        !(target instanceof Element) ||
+        contextPanel?.contains(target) ||
+        contextTrigger?.contains(target)
+      )
+        return
+      // Header controls switch drawers as one transaction on click.
+      if (
+        target.closest(
+          ".v2-shell-header, [role='dialog'], [role='alertdialog'], [data-modal-root]"
+        )
+      )
+        return
+      closeContextDrawer()
+    }
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing)
+        return
+      if (
+        event.target instanceof Element &&
+        event.target.closest(
+          "[role='dialog'], [role='alertdialog'], [data-modal-root]"
+        )
+      )
+        return
+      event.preventDefault()
+      closeContextDrawer()
+    }
+    const leaveFocus = (event: FocusEvent) => {
+      const target = event.target
+      if (
+        !(target instanceof Element) ||
+        contextPanel?.contains(target) ||
+        headerRef?.contains(target)
+      )
+        return
+      if (
+        target.closest(
+          "[role='dialog'], [role='alertdialog'], [data-modal-root]"
+        )
+      )
+        return
+      closeContextDrawer()
+    }
+    document.addEventListener("pointerdown", outside)
+    document.addEventListener("keydown", escape)
+    document.addEventListener("focusin", leaveFocus)
+    onCleanup(() => {
+      document.removeEventListener("pointerdown", outside)
+      document.removeEventListener("keydown", escape)
+      document.removeEventListener("focusin", leaveFocus)
+    })
+  })
+  createEffect(
+    on(v2NotificationsPopoverOpen, (open) => {
+      if (!open || !contextDrawerOpen()) return
+      // Keep a dirty file editor mounted until its existing leave guard agrees.
+      toggleV2NotificationsPopover(false)
+      switchFromContext(() => toggleV2NotificationsPopover(true))
+    })
+  )
+  onCleanup(clearContextCloseTimer)
+  const showChatBack = () =>
+    v2ChatNeedsBack(
+      mainSurface(),
+      pendingAgentThread()?.agentId,
+      resolveMainAgentIdentity(activeKgID(), sidebarAgents(), sessions())
+        .agentId
+    )
   const activeSession = createMemo(() => {
     if (!isThread()) return null
     const id = activeThreadId()
@@ -1212,46 +1143,34 @@ function V2ShellHeader(props: {
         "agent-tasks": "Tasks",
         browser: "Browser",
         files: "Folders",
-        friends: "Social",
+        friends: "Friends",
         memories: "Memories",
         "new-chat": "Chats",
         temporary: "Temporary chat",
         settings: "Settings",
+        ai: "Agents & AI",
+        connections: "Connections",
+        archived: "Archive",
       }[surface]
     }
 
-    const id = activeThreadId()
-    if (!id) return "Chats"
-    const session = activeSession()
-    if (!session) return "Chat"
-    // A connector thread can share its name with another in the same folder,
-    // so the header takes the sidebar's disambiguated label — otherwise the row
-    // you clicked and the title you land on disagree. Only connector threads
-    // pay for the pass, and a unique title comes back unchanged.
-    if (session.type === "external" && session.metadata?.provider) {
-      return (
-        disambiguateConnectorTitles(
-          sessions().filter((entry) => entry.type === "external")
-        ).get(id) ||
-        session.title ||
-        "Chat"
-      )
-    }
-    return session.title || "Chat"
+    return v2ChatHeaderTitle(
+      activeThreadId(),
+      sessions(),
+      sidebarAgents(),
+      activeKgID()
+    )
   })
 
   const historyControl = () =>
     props.loadOlderMessagesControl?.visible
       ? props.loadOlderMessagesControl
       : null
-  const showWorkspaceInHeader = () =>
-    !props.isDesktop ||
-    mainSurface() === "chat" ||
-    mainSurface() === "new-chat" ||
-    mainSurface() === "files" ||
-    mainSurface() === "agent-tasks"
+  const showWorkspaceInHeader = () => true
   const visibleHistoryControl = () =>
-    memoryDrawerOpen() || v2NotificationsPopoverOpen() ? null : historyControl()
+    memoryDrawerOpen() || v2NotificationsPopoverOpen() || contextDrawerOpen()
+      ? null
+      : historyControl()
   const headerDrawerLayout = () =>
     headerSearchOpen()
       ? "search"
@@ -1259,9 +1178,11 @@ function V2ShellHeader(props: {
         ? "notifications"
         : memoryDrawerOpen()
           ? "memory"
-          : visibleHistoryControl()
-            ? "history"
-            : "idle"
+          : contextDrawerOpen()
+            ? "context"
+            : visibleHistoryControl()
+              ? "history"
+              : "idle"
 
   createEffect(() => {
     if (
@@ -1281,7 +1202,9 @@ function V2ShellHeader(props: {
     const controls = Array.from(headerRef.children).filter(
       (child): child is HTMLElement =>
         child instanceof HTMLElement &&
-        !child.matches(".v2-quick-search, [data-header-page-title]")
+        !child.matches(
+          ".v2-quick-search, .v2-header-context-drawer, [data-header-page-title]"
+        )
     )
     const previous = controls.map((element) => ({
       element,
@@ -1315,72 +1238,130 @@ function V2ShellHeader(props: {
       data-history-layout={visibleHistoryControl() ? "history" : "idle"}
       data-header-drawer-layout={headerDrawerLayout()}
     >
-      <Show
-        when={!props.isDesktop}
-        fallback={
-          <>
-            <h1 class="sr-only" data-header-page-title>
-              {headerTitle()}
-            </h1>
-            <button
-              type="button"
-              class="v2-icon-action v2-header-search-trigger"
-              aria-label="Search everything"
-              title="Search everything"
-              aria-expanded={headerSearchOpen()}
-              onClick={props.onOpenQuickSearch}
-            >
-              <V2Icon name="search" />
-            </button>
-          </>
-        }
-      >
-        <div class="v2-header-leading-actions">
-          <div class="v2-header-navigation">
-            <Show when={!props.isDesktop}>
-              <V2ProfileMenu />
-            </Show>
-            <Show when={showContactBack() && activeContact()}>
-              {(contact) => (
-                <button
-                  type="button"
-                  class="v2-header-back"
-                  aria-label={`Back to ${contact().name} chats`}
-                  onClick={() => props.onBackToContact(contact().id)}
-                >
-                  <V2Icon name="back" />
-                  <span class="v2-header-back-label">{contact().name}</span>
-                </button>
-              )}
-            </Show>
-          </div>
-          <Show when={!showContactBack()}>
-            <button
-              type="button"
-              class="v2-icon-action v2-header-search-trigger"
-              aria-label="Search everything"
-              title="Search everything"
-              aria-expanded={headerSearchOpen()}
-              onClick={props.onOpenQuickSearch}
-            >
-              <V2Icon name="search" />
-            </button>
+      <V2StudioHeaderCard />
+      <div class="v2-studio-header-leading">
+        <Show when={props.showSidebarTrigger}>
+          <button
+            type="button"
+            class="v2-studio-icon-button"
+            aria-label={props.isDesktop ? "Expand sidebar" : "Open app menu"}
+            aria-haspopup={props.isDesktop ? undefined : "dialog"}
+            aria-expanded={
+              props.isDesktop ? false : shellNavigation.sidebarOpen()
+            }
+            aria-controls={
+              props.isDesktop ? "v2-desktop-context-pane" : "v2-mobile-sidebar"
+            }
+            onClick={(event) =>
+              props.isDesktop
+                ? props.onToggleDesktopSidebar()
+                : shellNavigation.openSidebar(event.currentTarget)
+            }
+          >
+            <V2Icon name="sidebar" />
+          </button>
+        </Show>
+        <Show
+          when={!props.isDesktop && !props.contactSurfaceOpen && showChatBack()}
+        >
+          <button
+            type="button"
+            class="v2-studio-icon-button v2-studio-back"
+            aria-label={
+              activeContact()
+                ? `Back to ${activeContact()!.name} chats`
+                : "Back to chats"
+            }
+            onClick={(event) => {
+              const contact = activeContact()
+              if (contact) props.onBackToContact(contact.id)
+              else props.onBackToChats(event.currentTarget)
+            }}
+          >
+            <V2Icon name="back" />
+          </button>
+        </Show>
+        <div class="v2-studio-breadcrumbs">
+          <Show when={isThread()}>
+            <span>Chats</span>
+            <V2Icon name="forward" size={12} />
           </Show>
+          <h1 data-header-page-title>{headerTitle()}</h1>
         </div>
-
-        <h1 class="v2-header-title">{headerTitle()}</h1>
-      </Show>
+      </div>
+      <button
+        type="button"
+        class="v2-studio-icon-button v2-header-search-trigger"
+        aria-label="Search Ditto"
+        title="Search Ditto"
+        aria-expanded={headerSearchOpen()}
+        onClick={props.onOpenQuickSearch}
+      >
+        <V2Icon name="search" />
+      </button>
       <Show when={showWorkspaceInHeader()}>
         <V2HeaderWorkspaceBoundary
           drawerOpen={memoryDrawerOpen()}
           onDrawerOpenChange={(open) => {
+            if (open && contextDrawerOpen()) {
+              switchFromContext(() => {
+                toggleV2NotificationsPopover(false)
+                setMemoryDrawerOpen(true)
+              })
+              return
+            }
             if (open) toggleV2NotificationsPopover(false)
             setMemoryDrawerOpen(open)
           }}
         />
       </Show>
       <V2ActivityIslandBoundary />
-
+      <Show when={isThread()}>
+        <button
+          type="button"
+          ref={(element) => {
+            contextTrigger = element
+          }}
+          class="v2-studio-icon-button v2-studio-context-toggle"
+          aria-label={
+            rightSidebarOpen() ? "Hide chat details" : "Show chat details"
+          }
+          title="Chat details"
+          aria-expanded={rightSidebarOpen()}
+          aria-controls="v2-context-right-pane"
+          onClick={(event) => {
+            event.currentTarget.focus({ preventScroll: true })
+            toggleV2ContextPane(directory.showList)
+          }}
+        >
+          <V2Icon name="info" />
+        </button>
+      </Show>
+      <Show when={contextMounted()}>
+        <section
+          ref={(element) => {
+            contextPanel = element
+          }}
+          id="v2-context-right-pane"
+          class="v2-header-context-drawer"
+          role="region"
+          aria-label="Chat details"
+          tabindex="-1"
+          data-active={contextDrawerOpen() ? "true" : "false"}
+          inert={!contextDrawerOpen()}
+          aria-hidden={contextDrawerOpen() ? undefined : "true"}
+        >
+          <Suspense
+            fallback={
+              <div class="v2-header-context-loading" role="status">
+                <T>Loading chat details…</T>
+              </div>
+            }
+          >
+            <V2ContextRightPane headerDrawer />
+          </Suspense>
+        </section>
+      </Show>
       <div
         class="v2-header-history-deck"
         aria-hidden={visibleHistoryControl() ? undefined : "true"}
@@ -1454,6 +1435,9 @@ function V2ShellHeader(props: {
         <QuickSearch
           presentation="header"
           isOpen={headerSearchOpen()}
+          sections={props.quickSearchChatsOnly ? ["agents"] : undefined}
+          showAgentsWhenEmpty={props.quickSearchChatsOnly}
+          placeholder={props.quickSearchChatsOnly ? "Search chats…" : undefined}
           onClose={props.onCloseQuickSearch}
           onDismiss={props.onDismissQuickSearch}
         />
@@ -1461,11 +1445,7 @@ function V2ShellHeader(props: {
     </header>
   )
 }
-function V2MobileSidebar(props: {
-  onClose: () => void
-  open: boolean
-  chatNavigationRequest?: MobileChatNavigationRequest
-}) {
+function V2MobileSidebar(props: { onClose: () => void; open: boolean }) {
   const t = useT()
   let panelRef: HTMLDivElement | undefined
   onMount(() => {
@@ -1479,7 +1459,7 @@ function V2MobileSidebar(props: {
 
   return (
     <div
-      class="v2-sidebar-overlay v2-portal-scope is-global-sidebar"
+      class="v2-sidebar-overlay v2-portal-scope is-global-sidebar v2-studio-mobile-overlay"
       classList={{ "is-closing": !props.open }}
     >
       <div
@@ -1496,11 +1476,7 @@ function V2MobileSidebar(props: {
         aria-label={t(msg("App menu"))}
         tabindex="-1"
       >
-        <V2MobileSidebarWave />
-        <V2MobileAppMenu
-          onClose={props.onClose}
-          chatNavigationRequest={props.chatNavigationRequest}
-        />
+        <V2MobileAppMenu onClose={props.onClose} />
       </div>
     </div>
   )

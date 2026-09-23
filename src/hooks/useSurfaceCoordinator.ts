@@ -4,12 +4,16 @@ import {
   v2CardSurfaceView,
 } from "@/components/v2/v2CardSurfaceState"
 import {
+  getLastNavigationSpaceTab,
   mainSurface,
   type MainSurface,
   memoriesTab,
   type MemoriesTab,
   requestAgentTasks,
+  requestAI,
+  requestArchive,
   requestBrowser,
+  requestConnections,
   requestFiles,
   type RequestFilesOptions,
   requestFriends,
@@ -18,9 +22,11 @@ import {
   requestNewChat,
   requestSettings,
   requestTemporaryChats,
+  returnFromSettings,
+  setFilesMemoryView,
+  setFilesRouteState,
   setMainSurface,
   setMemoriesTab,
-  setSettingsSurfaceTab,
   settingsSurfaceTab,
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
@@ -33,19 +39,21 @@ import {
   startNewAgentThread,
 } from "@/hooks/usePendingAgentThread"
 import type { ParsedView } from "@/lib/viewRoutes"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 
 export type PrimarySurfaceDestination =
   | "chats"
   | "friends"
   | "files"
   | "temporary"
-export type V2FriendsView = "contacts" | "explore"
+  | "ai"
+  | "connections"
 type OpenTemporaryChatsOptions = {
   /** Put the caret in the composer once the surface is up. */
   focus?: boolean
 }
 
-const [friendsView, setFriendsView] = createSignal<V2FriendsView>("contacts")
+const [friendSearchOpen, setFriendSearchOpen] = createSignal(false)
 const [friendsSearchQuery, setFriendsSearchQuery] = createSignal("")
 const [selectedFriendshipId, setSelectedFriendshipId] = createSignal<
   number | null
@@ -62,7 +70,7 @@ export interface SurfaceCoordinator {
   activeThreadId: Accessor<string | null>
   settingsTab: Accessor<SettingsSurfaceTab>
   memoriesTab: Accessor<MemoriesTab>
-  friendsView: Accessor<V2FriendsView>
+  friendSearchOpen: Accessor<boolean>
   friendsSearchQuery: Accessor<string>
   selectedFriendshipId: Accessor<number | null>
   temporaryChatDraft: Accessor<string>
@@ -75,11 +83,17 @@ export interface SurfaceCoordinator {
   openMainAgent: () => void
   openThread: (threadId: string) => void
   openFiles: (options?: RequestFilesOptions) => void
-  openFriends: (view?: V2FriendsView) => void
+  openFriends: () => void
+  openFriendSearch: () => void
+  closeFriendSearch: () => void
   openFriend: (friendshipId: number) => void
   clearFriendSelection: () => void
   openTemporaryChats: (options?: OpenTemporaryChatsOptions) => void
   openSettings: (tab?: SettingsSurfaceTab) => void
+  returnFromSettings: () => void
+  openAI: (tab?: SettingsSurfaceTab) => void
+  openConnections: (tab?: SettingsSurfaceTab) => void
+  openArchive: () => void
   openMemories: (tab?: MemoriesTab) => void
   openAgentTasks: () => void
   openBrowser: () => void
@@ -98,7 +112,11 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   const activeKgID = useActiveGraphKgID()
   const mainIdentity = () =>
     resolveMainAgentIdentity(activeKgID(), sidebarAgents(), sessions())
+  const closeFriendSearch = (): void => {
+    setFriendSearchOpen(false)
+  }
   const leaveCardSurface = (): void => {
+    closeFriendSearch()
     clearPendingAgentThread()
     if (v2CardSurfaceView() !== "cards") return
     const target = showV2Chat()
@@ -113,6 +131,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     // query or render-time dependency is needed to label a Main draft.
     const main = agent ? undefined : mainIdentity()
     batch(() => {
+      closeFriendSearch()
       showV2Chat()
       setActiveThreadId(null)
       startNewAgentThread(
@@ -124,6 +143,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
 
   const openChatDirectory = (): void => {
     batch(() => {
+      closeFriendSearch()
       showV2Chat()
       setActiveThreadId(null)
       clearPendingAgentThread()
@@ -132,6 +152,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   }
 
   const openMainAgent = (): void => {
+    closeFriendSearch()
     const main = mainIdentity()
     if (main.virtual) {
       openNewChat({ agentId: main.agentId, agentName: main.name })
@@ -146,6 +167,7 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   const openThread = (threadId: string): void => {
     // Historical Search-card sessions open as ordinary conversations now —
     // the Cards surface hosts notifications, not threads (Aug 28 redesign).
+    closeFriendSearch()
     showV2Chat()
     setActiveThreadId(threadId)
     requestMainAgent()
@@ -156,11 +178,18 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     requestFiles(options)
   }
 
-  const openFriends = (view?: V2FriendsView): void => {
+  const openFriends = (): void => {
     leaveCardSurface()
-    if (view) setFriendsView(view)
-    if (view) setSelectedFriendshipId(null)
     requestFriends()
+  }
+
+  const openFriendSearch = (): void => {
+    batch(() => {
+      leaveCardSurface()
+      setSelectedFriendshipId(null)
+      requestFriends()
+      setFriendSearchOpen(true)
+    })
   }
 
   const openFriend = (friendshipId: number): void => {
@@ -185,8 +214,22 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
 
   const openSettings = (tab?: SettingsSurfaceTab): void => {
     leaveCardSurface()
-    if (tab) setSettingsSurfaceTab(tab)
-    requestSettings()
+    requestSettings(tab ?? getLastNavigationSpaceTab("settings"))
+  }
+
+  const openAI = (tab?: SettingsSurfaceTab): void => {
+    leaveCardSurface()
+    requestAI(tab)
+  }
+
+  const openConnections = (tab?: SettingsSurfaceTab): void => {
+    leaveCardSurface()
+    requestConnections(tab)
+  }
+
+  const openArchive = (): void => {
+    leaveCardSurface()
+    requestArchive()
   }
 
   const openMemories = (tab?: MemoriesTab): void => {
@@ -217,10 +260,16 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
         openFriends()
         break
       case "files":
-        openFiles({ workspaceId: null, view: "list", navigation: "browse" })
+        openFiles({ workspaceId: null, view: "recents", navigation: "browse" })
         break
       case "temporary":
         openTemporaryChats()
+        break
+      case "ai":
+        openAI()
+        break
+      case "connections":
+        openConnections()
         break
     }
   }
@@ -237,7 +286,13 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
         else openMainAgent()
         break
       case "files":
+        setFilesRouteState({
+          category: view.filesCategory ?? "docs",
+          artifactId: view.artifactId ?? null,
+          ownerAgentId: view.ownerAgentId ?? null,
+        })
         openFiles()
+        setFilesMemoryView("closed")
         break
       case "friends":
         openFriends()
@@ -248,8 +303,20 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
       case "settings":
         openSettings(view.settingsTab ?? undefined)
         break
+      case "ai":
+        openAI(view.settingsTab ?? undefined)
+        break
+      case "connections":
+        openConnections(view.settingsTab ?? undefined)
+        break
+      case "archived":
+        openArchive()
+        break
       case "memories":
-        openMemories(view.memoriesTab ?? undefined)
+        if (view.filesMemoryView) {
+          openFiles()
+          setFilesMemoryView(view.filesMemoryView)
+        } else openMemories(view.memoriesTab ?? undefined)
         break
       case "agent-tasks":
         openAgentTasks()
@@ -262,32 +329,45 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     }
   }
 
+  // Guard the complete public intent: selecting a thread, clearing an unsent
+  // target, and leaving cards are as much navigation as the final surface write.
+  const guarded =
+    <Args extends unknown[]>(action: (...args: Args) => void) =>
+    (...args: Args): void =>
+      runAfterSurfaceLeave(() => batch(() => action(...args)))
+
   return {
     surface: mainSurface,
     activeThreadId,
     settingsTab: settingsSurfaceTab,
     memoriesTab,
-    friendsView,
+    friendSearchOpen,
     friendsSearchQuery,
     selectedFriendshipId,
     temporaryChatDraft,
     temporaryChatFocusRequest,
     setTemporaryChatDraft,
     setFriendsSearchQuery,
-    openPrimary,
-    openNewChat,
-    openChatDirectory,
-    openMainAgent,
-    openThread,
-    openFiles,
-    openFriends,
-    openFriend,
-    clearFriendSelection,
-    openTemporaryChats,
-    openSettings,
-    openMemories,
-    openAgentTasks,
+    openPrimary: guarded(openPrimary),
+    openNewChat: guarded(openNewChat),
+    openChatDirectory: guarded(openChatDirectory),
+    openMainAgent: guarded(openMainAgent),
+    openThread: guarded(openThread),
+    openFiles: guarded(openFiles),
+    openFriends: guarded(openFriends),
+    openFriendSearch: guarded(openFriendSearch),
+    closeFriendSearch,
+    openFriend: guarded(openFriend),
+    clearFriendSelection: guarded(clearFriendSelection),
+    openTemporaryChats: guarded(openTemporaryChats),
+    openSettings: guarded(openSettings),
+    returnFromSettings: guarded(returnFromSettings),
+    openAI: guarded(openAI),
+    openConnections: guarded(openConnections),
+    openArchive: guarded(openArchive),
+    openMemories: guarded(openMemories),
+    openAgentTasks: guarded(openAgentTasks),
     openBrowser,
-    applyView,
+    applyView: guarded(applyView),
   }
 }

@@ -167,8 +167,26 @@ const AgentConnectionsCard: Component = () => {
     )
   })
 
+  const hasLoadError = () => keysQuery.isError || grantsQuery.isError
   const loading = () =>
-    (keysQuery.isPending || grantsQuery.isPending) && rows.length === 0
+    (keysQuery.isPending || grantsQuery.isPending) &&
+    rows.length === 0 &&
+    !hasLoadError()
+  const empty = () =>
+    keysQuery.isSuccess && grantsQuery.isSuccess && rows.length === 0
+  const [retrying, setRetrying] = createSignal(false)
+  const retryFailedConnections = async () => {
+    if (retrying()) return
+    setRetrying(true)
+    try {
+      await Promise.allSettled([
+        ...(keysQuery.isError ? [keysQuery.refetch()] : []),
+        ...(grantsQuery.isError ? [grantsQuery.refetch()] : []),
+      ])
+    } finally {
+      setRetrying(false)
+    }
+  }
 
   // Inline editor for one OAuth grant: name + agent.
   const [editing, setEditing] = createSignal<string | null>(null)
@@ -252,7 +270,37 @@ const AgentConnectionsCard: Component = () => {
             <Skeleton class="h-10 w-full" />
           </div>
         </Show>
-        <Show when={!loading() && rows.length === 0}>
+        <Show when={hasLoadError()}>
+          <div
+            role="alert"
+            class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3 text-sm"
+          >
+            <p class="w-full min-w-0 text-muted-foreground sm:w-auto sm:flex-1">
+              <Show
+                when={rows.length > 0}
+                fallback={<T>Connections could not be loaded.</T>}
+              >
+                <T>
+                  Some connection information is unavailable. Available
+                  connections are shown below.
+                </T>
+              </Show>
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              class="min-h-11 max-sm:w-full"
+              disabled={retrying()}
+              aria-busy={retrying()}
+              onClick={() => void retryFailedConnections()}
+            >
+              <Show when={!retrying()} fallback={<T>Retrying…</T>}>
+                <T>Retry connections</T>
+              </Show>
+            </Button>
+          </div>
+        </Show>
+        <Show when={empty()}>
           <p class="text-sm text-muted-foreground">
             <T>
               No connections yet. Create an MCP API key or authorize an MCP

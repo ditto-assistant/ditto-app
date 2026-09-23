@@ -228,6 +228,8 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
   }
 
   const clear = () => {
+    // Closing or clearing search also retires requests still in flight.
+    searchSeq++
     setState({
       isSearching: false,
       searchTerm: null,

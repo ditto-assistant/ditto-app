@@ -1,4 +1,12 @@
-import { fireEvent, render, screen, within } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
+import { createSignal, type JSX, Show } from "solid-js"
+import type { V2ChatContact } from "./v2ChatContacts"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   rightPaneTab,
@@ -8,128 +16,421 @@ import {
 } from "@/hooks/useArtifactViewer"
 import V2ContextRightPane from "./V2ContextRightPane"
 
+type PreviewTarget = {
+  artifactId: string
+  agentId: string
+  artifact: null
+} | null
 const mocks = vi.hoisted(() => ({
   showList: vi.fn(),
-  previewTarget: null as {
-    artifactId: string
-    agentId: string
-    artifact: null
-  } | null,
+  contact: (() => undefined) as () => V2ChatContact | undefined,
+  previewTarget: (() => null) as () => PreviewTarget,
+  setPreviewTarget: (() => {}) as (value: PreviewTarget) => void,
 }))
 
 vi.mock("@/components/v2/V2FilesDirectory", () => ({
   useV2FilesDirectory: () => ({
-    hasMoreFiles: () => false,
-    loadingMoreFiles: () => false,
-    loadMoreFiles: () => {},
-    previewTarget: () => mocks.previewTarget,
+    previewTarget: () => mocks.previewTarget(),
     showList: mocks.showList,
     noteOpenedArtifact: vi.fn(),
   }),
 }))
-
 vi.mock("@/components/v2/V2FilePreview", () => ({
-  default: () => <input aria-label="Unsaved file draft" />,
-}))
-
-vi.mock("@/components/agent-tasks/AgentJobsList", () => ({
-  AgentJobsList: () => (
-    <section aria-label="Task queue">Task queue content</section>
+  default: (props: { onBack?: () => void }) => (
+    <section aria-label="File preview">
+      <input aria-label="Unsaved file draft" />
+      <button onClick={props.onBack}>Close file preview</button>
+    </section>
   ),
 }))
+vi.mock("./V2ConversationContext", () => ({
+  V2ConversationMemories: () => (
+    <details>
+      <summary>Memories used 1</summary>
+    </details>
+  ),
+  default: () => (
+    <section aria-label="Conversation context">
+      <input aria-label="Retained context control" />
+      <button
+        onClick={() =>
+          mocks.setPreviewTarget({
+            artifactId: "conversation-file",
+            agentId: "main",
+            artifact: null,
+          })
+        }
+      >
+        Open conversation file
+      </button>
+    </section>
+  ),
+}))
+vi.mock("./useV2ActiveChatContact", () => ({
+  useV2ActiveChatContact: () => () => mocks.contact(),
+}))
+vi.mock("./V2ChatContactsSidebar", () => ({
+  default: (props: {
+    detailContactId?: string
+    embeddedDetails?: boolean
+    contextContent?: JSX.Element
+    contextFooter?: JSX.Element
+    onNavigate?: () => void
+  }) => (
+    <section
+      aria-label="Contact details"
+      data-contact-id={props.detailContactId}
+      data-embedded={String(props.embeddedDetails)}
+    >
+      <Show when={props.detailContactId}>
+        <button onClick={props.onNavigate}>Configure</button>
+      </Show>
+      {props.contextContent}
+      <Show when={props.detailContactId}>
+        <details>
+          <summary>Assistant files</summary>
+          <button
+            onClick={() => {
+              mocks.setPreviewTarget({
+                artifactId: "contact-file",
+                agentId: "main",
+                artifact: null,
+              })
+              setRightPaneTab("files")
+              props.onNavigate?.()
+            }}
+          >
+            Open contact file
+          </button>
+        </details>
+      </Show>
+      {props.contextFooter}
+    </section>
+  ),
+}))
+
+const contactFixture = (
+  kind: V2ChatContact["kind"] = "ditto"
+): V2ChatContact => ({
+  id: "active-contact",
+  kind,
+  name: kind === "app" ? "Slack" : "Main Ditto",
+  subtitle: "",
+  status: "active",
+  updatedAt: "2026-09-21T12:00:00Z",
+  conversations: [],
+})
 
 describe("V2ContextRightPane", () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    mocks.previewTarget = null
-    setRightPaneTab("agent-tasks")
+    const [preview, setPreview] = createSignal<PreviewTarget>(null)
+    mocks.previewTarget = preview
+    mocks.setPreviewTarget = setPreview
+    mocks.contact = () => undefined
+    mocks.showList.mockImplementation(() => {
+      setPreview(null)
+      setRightSidebarOpen(false)
+    })
+    setRightPaneTab("files")
     setRightSidebarOpen(true)
   })
 
-  it("orders Files before Tasks and switches tabs without replacing the pane", async () => {
+  it("opens one continuous overview without inspector tabs, About navigation or tasks", async () => {
+    mocks.contact = () => contactFixture()
     render(() => <V2ContextRightPane />)
+    const pane = screen.getByRole("complementary", { name: "Chat details" })
+    expect(pane).toHaveAttribute("id", "v2-context-right-pane")
+    expect(
+      within(pane).getByRole("heading", { name: "Chat details" })
+    ).toBeInTheDocument()
+    const context = await screen.findByRole("region", {
+      name: "Conversation context",
+    })
+    expect(context).toBeVisible()
+    expect(screen.getByRole("button", { name: "Configure" })).toBeVisible()
+    expect(screen.queryByText("Other chats")).not.toBeInTheDocument()
+    expect(screen.getByText("Assistant files")).toBeVisible()
+    expect(
+      screen.getByText("Memories used 1", { selector: "summary" })
+    ).toBeVisible()
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument()
+    expect(screen.queryByText("Tasks")).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /^About |Back to chat details/ })
+    ).not.toBeInTheDocument()
+  })
 
-    const pane = screen.getByRole("complementary", { name: "Context pane" })
-    const tabs = within(pane).getAllByRole("tab")
-    expect(tabs.map((tab) => tab.textContent)).toEqual(["Files", "Tasks"])
-    expect(tabs[1]).toHaveAttribute("aria-selected", "true")
-    expect(screen.getByRole("tabpanel")).toHaveAccessibleName("Tasks")
+  it.each(["contact", "agent-tasks"] as const)(
+    "keeps legacy %s selection on the same continuous overview",
+    async (selection) => {
+      setRightPaneTab(selection)
+      render(() => <V2ContextRightPane />)
+      expect(
+        await screen.findByRole("region", { name: "Conversation context" })
+      ).toBeVisible()
+      expect(screen.queryByRole("tablist")).not.toBeInTheDocument()
+      expect(screen.queryByText("Tasks")).not.toBeInTheDocument()
+    }
+  )
 
-    await fireEvent.click(tabs[0])
+  it("retains the context while cold contact identity resolves", async () => {
+    const [contact, setContact] = createSignal<V2ChatContact>()
+    mocks.contact = contact
+    render(() => <V2ContextRightPane />)
+    const input = await screen.findByLabelText("Retained context control")
+    await fireEvent.input(input, { target: { value: "Keep context" } })
+    expect(
+      screen.queryByRole("button", { name: "Configure" })
+    ).not.toBeInTheDocument()
+    setContact(contactFixture())
+    expect(
+      screen.getByRole("button", { name: "Configure" })
+    ).toBeInTheDocument()
+    expect(screen.getByLabelText("Retained context control")).toBe(input)
+    expect(input).toHaveValue("Keep context")
+  })
 
-    expect(screen.getByRole("complementary", { name: "Context pane" })).toBe(
-      pane
+  it.each([false, true])(
+    "restores file opener, scroll and mounted context after preview (header drawer: %s)",
+    async (headerDrawer) => {
+      mocks.contact = () => contactFixture()
+      render(() => <V2ContextRightPane headerDrawer={headerDrawer} />)
+      const opener = await screen.findByRole("button", {
+        name: "Open conversation file",
+      })
+      const overview = screen.getByRole("region", {
+        name: "Chat details overview",
+      })
+      const context = screen.getByLabelText("Retained context control")
+      overview.scrollTop = 130
+      fireEvent.scroll(overview)
+      opener.focus()
+      await fireEvent.click(opener)
+      expect(screen.getByLabelText("Unsaved file draft")).toBeInTheDocument()
+      expect(overview).toHaveAttribute("hidden")
+      expect((overview as HTMLElement & { inert: boolean }).inert).toBe(true)
+      expect(context).toBeInTheDocument()
+      overview.scrollTop = 0
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Close file preview" })
+      )
+      await waitFor(() => expect(opener).toHaveFocus())
+      expect(
+        screen.getByRole("region", { name: "Chat details overview" })
+      ).toBe(overview)
+      expect(overview.scrollTop).toBe(130)
+      expect(screen.getByLabelText("Retained context control")).toBe(context)
+      expect(rightSidebarOpen()).toBe(true)
+      expect(mocks.previewTarget()).toBeNull()
+    }
+  )
+
+  it.each(["Close chat details", "Close file preview"])(
+    "preserves a dirty preview when Stay blocks %s",
+    async (label) => {
+      const { registerSurfaceLeaveGuard } =
+        await import("@/lib/surfaceLeaveGuard")
+      mocks.setPreviewTarget({
+        artifactId: "draft.md",
+        agentId: "main",
+        artifact: null,
+      })
+      render(() => <V2ContextRightPane />)
+      const editor = screen.getByLabelText("Unsaved file draft")
+      await fireEvent.input(editor, { target: { value: "Unsaved draft" } })
+      const unregister = registerSurfaceLeaveGuard({
+        shouldBlock: () => true,
+        beforeLeave: async () => false,
+      })
+      try {
+        fireEvent.click(screen.getByRole("button", { name: label }))
+        await Promise.resolve()
+        expect(mocks.showList).not.toHaveBeenCalled()
+        expect(rightSidebarOpen()).toBe(true)
+        expect(editor).toHaveValue("Unsaved draft")
+      } finally {
+        unregister()
+      }
+    }
+  )
+
+  it("waits for a dirty file decision before returning to retained context", async () => {
+    const { registerSurfaceLeaveGuard } =
+      await import("@/lib/surfaceLeaveGuard")
+    mocks.setPreviewTarget({
+      artifactId: "draft.md",
+      agentId: "main",
+      artifact: null,
+    })
+    render(() => <V2ContextRightPane />)
+    let resolve!: (allowed: boolean) => void
+    const decision = new Promise<boolean>((done) => {
+      resolve = done
+    })
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: () => decision,
+    })
+    try {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Close file preview" })
+      )
+      expect(mocks.showList).not.toHaveBeenCalled()
+      expect(screen.getByLabelText("Unsaved file draft")).toBeInTheDocument()
+      resolve(true)
+      await decision
+      expect(mocks.showList).toHaveBeenCalledOnce()
+      expect(rightSidebarOpen()).toBe(true)
+      expect(
+        await screen.findByRole("region", { name: "Conversation context" })
+      ).toBeVisible()
+    } finally {
+      unregister()
+    }
+  })
+
+  it("closes for configuration navigation but keeps artifact navigation in the inspector", async () => {
+    mocks.contact = () => contactFixture()
+    render(() => <V2ContextRightPane />)
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Configure" })
+    )
+    expect(rightSidebarOpen()).toBe(false)
+    setRightSidebarOpen(true)
+    await fireEvent.click(screen.getByText("Assistant files"))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open contact file" })
     )
     expect(rightPaneTab()).toBe("files")
-    expect(tabs[0]).toHaveAttribute("aria-selected", "true")
-    expect(screen.getByRole("tabpanel")).toHaveAccessibleName("Files")
+    expect(rightSidebarOpen()).toBe(true)
+    expect(screen.getByLabelText("Unsaved file draft")).toBeInTheDocument()
   })
 
-  it("provides a clear close control for Tasks and the Files preview", async () => {
-    render(() => <V2ContextRightPane />)
-
-    const close = screen.getByRole("button", { name: "Close context pane" })
-    await fireEvent.click(close)
-    expect(rightSidebarOpen()).toBe(false)
-
-    setRightSidebarOpen(true)
-    setRightPaneTab("files")
-    await fireEvent.click(close)
-    expect(mocks.showList).toHaveBeenCalledOnce()
-  })
-
-  it("preserves unsaved file editor state while visiting Tasks", async () => {
-    mocks.previewTarget = {
-      artifactId: "draft.md",
-      agentId: "agent-1",
-      artifact: null,
+  it("contains narrow focus across native summaries, closes with Escape and restores its trigger", async () => {
+    mocks.contact = () => contactFixture()
+    const trigger = document.createElement("button")
+    document.body.append(trigger)
+    trigger.focus()
+    const rects = vi
+      .spyOn(HTMLElement.prototype, "getClientRects")
+      .mockReturnValue([{}] as unknown as DOMRectList)
+    const view = render(() => <V2ContextRightPane narrow />)
+    try {
+      const close = screen.getByRole("button", { name: "Close chat details" })
+      const last = await screen.findByText("Memories used 1", {
+        selector: "summary",
+      })
+      await waitFor(() => expect(close).toHaveFocus())
+      await fireEvent.keyDown(close, { key: "Tab", shiftKey: true })
+      expect(last).toHaveFocus()
+      await fireEvent.keyDown(last, { key: "Tab" })
+      expect(close).toHaveFocus()
+      await fireEvent.keyDown(close, { key: "Escape" })
+      expect(rightSidebarOpen()).toBe(false)
+      view.unmount()
+      expect(trigger).toHaveFocus()
+    } finally {
+      rects.mockRestore()
+      trigger.remove()
     }
-    setRightPaneTab("files")
-    render(() => <V2ContextRightPane />)
-
-    const tabs = screen.getAllByRole("tab")
-    const editor = screen.getByLabelText("Unsaved file draft")
-    await fireEvent.input(editor, { target: { value: "Keep this edit" } })
-
-    await fireEvent.click(tabs[1])
-
-    const filesPanel = document.getElementById("v2-context-panel-files")
-    expect(filesPanel).toHaveAttribute("hidden")
-    expect((filesPanel as HTMLElement & { inert: boolean }).inert).toBe(true)
-    expect(editor).toBeInTheDocument()
-    expect(editor).toHaveValue("Keep this edit")
-
-    await fireEvent.click(tabs[0])
-
-    expect(filesPanel).not.toHaveAttribute("hidden")
-    expect((filesPanel as HTMLElement & { inert: boolean }).inert).toBe(false)
-    expect(screen.getByLabelText("Unsaved file draft")).toBe(editor)
-    expect(editor).toHaveValue("Keep this edit")
   })
 
-  it("supports roving focus with horizontal tab keyboard controls", async () => {
-    render(() => <V2ContextRightPane />)
+  it("lets the header wrapper own the landmark and geometry", async () => {
+    render(() => (
+      <section
+        id="v2-context-right-pane"
+        role="region"
+        aria-label="Chat details"
+      >
+        <V2ContextRightPane headerDrawer narrow />
+      </section>
+    ))
+    const region = screen.getByRole("region", { name: "Chat details" })
+    const content = screen.getByTestId("v2-context-right-pane")
+    expect(region).toContainElement(content)
+    expect(document.querySelectorAll("#v2-context-right-pane")).toHaveLength(1)
+    expect(content.tagName).toBe("DIV")
+    expect(content).toHaveClass("is-header-drawer")
+    expect(content).not.toHaveClass(
+      "is-narrow",
+      "row-end-3",
+      "col-start-2",
+      "z-20",
+      "border-l"
+    )
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument()
+    expect(
+      await screen.findByRole("region", { name: "Conversation context" })
+    ).toBeVisible()
+  })
 
-    const [filesTab, tasksTab] = screen.getAllByRole("tab")
-    expect(filesTab).toHaveAttribute("tabindex", "-1")
-    expect(tasksTab).toHaveAttribute("tabindex", "0")
-    tasksTab.focus()
+  it("delegates header drawer focus, Tab and Escape handling to the parent", async () => {
+    const trigger = document.createElement("button")
+    document.body.append(trigger)
+    trigger.focus()
+    const keyDown = vi.fn()
+    const view = render(() => (
+      <section role="region" aria-label="Chat details" onKeyDown={keyDown}>
+        <V2ContextRightPane headerDrawer narrow />
+      </section>
+    ))
+    try {
+      await screen.findByRole("region", { name: "Conversation context" })
+      expect(trigger).toHaveFocus()
+      const close = screen.getByRole("button", { name: "Close chat details" })
+      close.focus()
+      const tab = new KeyboardEvent("keydown", {
+        key: "Tab",
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      fireEvent(close, tab)
+      expect(tab.defaultPrevented).toBe(false)
+      const escape = new KeyboardEvent("keydown", {
+        key: "Escape",
+        bubbles: true,
+        cancelable: true,
+      })
+      fireEvent(close, escape)
+      expect(escape.defaultPrevented).toBe(false)
+      expect(keyDown).toHaveBeenCalledTimes(2)
+      expect(rightSidebarOpen()).toBe(true)
+      await fireEvent.click(close)
+      expect(rightSidebarOpen()).toBe(false)
+      view.unmount()
+      expect(trigger).not.toHaveFocus()
+    } finally {
+      trigger.remove()
+    }
+  })
 
-    await fireEvent.keyDown(tasksTab, { key: "ArrowRight" })
-    expect(rightPaneTab()).toBe("files")
-    expect(filesTab).toHaveFocus()
-    expect(filesTab).toHaveAttribute("tabindex", "0")
-
-    await fireEvent.keyDown(filesTab, { key: "End" })
-    expect(rightPaneTab()).toBe("agent-tasks")
-    expect(tasksTab).toHaveFocus()
-
-    await fireEvent.keyDown(tasksTab, { key: "Home" })
-    expect(rightPaneTab()).toBe("files")
-    expect(filesTab).toHaveFocus()
-
-    await fireEvent.keyDown(filesTab, { key: "ArrowLeft" })
-    expect(rightPaneTab()).toBe("agent-tasks")
-    expect(tasksTab).toHaveFocus()
+  it("honors the dirty editor guard when closing the header drawer", async () => {
+    const { registerSurfaceLeaveGuard } =
+      await import("@/lib/surfaceLeaveGuard")
+    mocks.setPreviewTarget({
+      artifactId: "draft.md",
+      agentId: "main",
+      artifact: null,
+    })
+    render(() => <V2ContextRightPane headerDrawer />)
+    const editor = screen.getByLabelText("Unsaved file draft")
+    await fireEvent.input(editor, { target: { value: "Keep header draft" } })
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => true,
+      beforeLeave: async () => false,
+    })
+    try {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Close chat details" })
+      )
+      await Promise.resolve()
+      expect(mocks.showList).not.toHaveBeenCalled()
+      expect(rightSidebarOpen()).toBe(true)
+      expect(editor).toHaveValue("Keep header draft")
+    } finally {
+      unregister()
+    }
   })
 })

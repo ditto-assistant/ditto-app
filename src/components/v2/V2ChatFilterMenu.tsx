@@ -1,10 +1,12 @@
 import { createSignal, createUniqueId, Show } from "solid-js"
-import { ListFilter } from "lucide-solid"
+import { Archive, ListFilter } from "lucide-solid"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import type { V2ChatsOrganize } from "./v2ChatsSidebarPrefs"
@@ -13,6 +15,7 @@ import { msg, T, useT } from "@/i18n"
 export default function V2ChatFilterMenu(props: {
   value: V2ChatsOrganize
   onChange: (value: V2ChatsOrganize) => void
+  onOpenArchive?: () => void
 }) {
   const t = useT()
   const [open, setOpen] = createSignal(false)
@@ -92,6 +95,13 @@ export default function V2ChatFilterMenu(props: {
             </span>
           </DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
+        <Show when={props.onOpenArchive}>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => props.onOpenArchive?.()}>
+            <Archive size={18} aria-hidden="true" />
+            <T>Archive</T>
+          </DropdownMenuItem>
+        </Show>
       </DropdownMenuContent>
     </DropdownMenu>
   )

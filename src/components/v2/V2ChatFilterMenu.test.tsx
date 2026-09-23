@@ -31,6 +31,23 @@ afterEach(() => {
 })
 
 describe("compact chat filter", () => {
+  it("opens Archive without changing the chat grouping", async () => {
+    const change = vi.fn()
+    const openArchive = vi.fn()
+    render(() => (
+      <V2ChatFilterMenu
+        value="by-agent"
+        onChange={change}
+        onOpenArchive={openArchive}
+      />
+    ))
+    await press(screen.getByRole("button", { name: "Filter chats: Dittos" }))
+    await press(await screen.findByRole("menuitem", { name: "Archive" }))
+    expect(openArchive).toHaveBeenCalledOnce()
+    expect(change).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
+  })
+
   it.each(Object.entries(dictionaries))(
     "uses translated Ditto names and separate descriptions from %s",
     async (path, dictionary) => {
@@ -170,6 +187,7 @@ describe("compact chat filter", () => {
     const agents = await screen.findByRole("menuitemradio", {
       name: "Dittos",
     })
+    expect(screen.queryByRole("menuitem", { name: "Archive" })).toBeNull()
     const recents = screen.getByRole("menuitemradio", {
       name: "Recents",
     })

@@ -1,5 +1,11 @@
 /// <reference lib="dom" />
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { type JSX, Suspense } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -8,14 +14,17 @@ import WorkflowsSurface from "./WorkflowsSurface"
 type Deferred<T> = {
   promise: Promise<T>
   resolve: (value: T) => void
+  reject: (error: Error) => void
 }
 
 function deferred<T>(): Deferred<T> {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>((done) => {
+  let reject!: (error: Error) => void
+  const promise = new Promise<T>((done, fail) => {
     resolve = done
+    reject = fail
   })
-  return { promise, resolve }
+  return { promise, resolve, reject }
 }
 
 const state = vi.hoisted(() => ({
@@ -23,6 +32,8 @@ const state = vi.hoisted(() => ({
   recipesPending: undefined as Deferred<unknown> | undefined,
   actionsPending: undefined as Deferred<unknown> | undefined,
   toolsPending: undefined as Deferred<unknown> | undefined,
+  recipeDetail: vi.fn<() => Promise<unknown>>(),
+  showRecipes: false,
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
 }))
 
@@ -60,6 +71,15 @@ const automation = {
 }
 const automations = { automations: [automation] }
 const recipes = { recipes: [] }
+const recipe = {
+  id: "recipe-edit",
+  userId: "workflow-user",
+  name: "Research workflow",
+  enabled: true,
+  createdAt: "2026-09-19",
+  updatedAt: "2026-09-19",
+  steps: [],
+}
 const actions = {
   actions: [
     {
@@ -178,7 +198,11 @@ vi.mock("@/components/recipes/RecipeRunDetail", () => ({
 vi.mock("./WorkflowTemplateGallery", () => ({
   WorkflowTemplateGallery: () => null,
 }))
-vi.mock("./WorkflowEditor", () => ({ WorkflowEditor: () => null }))
+vi.mock("./WorkflowEditor", () => ({
+  WorkflowEditor: (props: { seedName?: string }) => (
+    <p>Editor: {props.seedName || "New workflow"}</p>
+  ),
+}))
 
 function renderSurface(client: QueryClient) {
   return render(() => (
@@ -213,10 +237,17 @@ beforeEach(() => {
   state.recipesPending = undefined
   state.actionsPending = undefined
   state.toolsPending = undefined
+  state.showRecipes = false
+  state.recipeDetail.mockReset().mockResolvedValue(recipe)
   state.fetch.mockReset()
   state.fetch.mockImplementation((url) => {
     if (url === "/api/v2/users/workflow-user/recipes")
-      return state.recipesPending?.promise ?? Promise.resolve(recipes)
+      return (
+        state.recipesPending?.promise ??
+        Promise.resolve(state.showRecipes ? { recipes: [recipe] } : recipes)
+      )
+    if (url === "/api/v2/users/workflow-user/recipes/recipe-edit")
+      return state.recipeDetail()
     if (url.startsWith("/api/v2/users/workflow-user/recipe-actions"))
       return state.actionsPending?.promise ?? Promise.resolve(actions)
     if (url === "/api/v2/users/workflow-user/automation-tools")
@@ -225,9 +256,87 @@ beforeEach(() => {
   })
 })
 
+describe("workflow edit loading", () => {
+  const client = () =>
+    new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+  it("shows loading, reports a detail failure, and retries into the editor", async () => {
+    state.showRecipes = true
+    const pending = deferred<unknown>()
+    state.recipeDetail.mockReturnValueOnce(pending.promise)
+    renderSurface(client())
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Research workflow/ })
+    )
+    expect(screen.getByRole("status")).toHaveTextContent("Loading workflow")
+    state.recipeDetail.mockRejectedValue(new Error("Connection unavailable"))
+    pending.reject(new Error("Connection unavailable"))
+    expect(
+      await screen.findByRole("alert", {}, { timeout: 10000 })
+    ).toHaveTextContent("Couldn't open this workflow")
+    const attempts = state.recipeDetail.mock.calls.length
+    state.recipeDetail.mockResolvedValue(recipe)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Retry opening workflow" })
+    )
+    expect(await screen.findByText("Editor: Research workflow")).toBeVisible()
+    expect(state.recipeDetail).toHaveBeenCalledTimes(attempts + 1)
+  }, 15000)
+
+  it.each(["New", "Daily project brief"])(
+    "ignores a late recipe after opening %s",
+    async (destination) => {
+      state.showRecipes = true
+      const pending = deferred<unknown>()
+      state.recipeDetail.mockReturnValueOnce(pending.promise)
+      const queryClient = client()
+      renderSurface(queryClient)
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Research workflow/ })
+      )
+      fireEvent.click(
+        screen.getByRole("button", { name: new RegExp(destination) })
+      )
+      const expected = destination === "New" ? "New workflow" : destination
+      expect(screen.getByText(`Editor: ${expected}`)).toBeVisible()
+      pending.resolve(recipe)
+      await pending.promise
+      await new Promise((done) => setTimeout(done, 0))
+      expect(screen.getByText(`Editor: ${expected}`)).toBeVisible()
+      expect(screen.queryByText("Editor: Research workflow")).toBeNull()
+    }
+  )
+})
+
 afterEach(() => cleanup())
 
 describe("WorkflowsSurface query resets", () => {
+  it("distinguishes configuring a workflow from running it and labels the recorded result", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    renderSurface(client)
+    await screen.findByRole("button", { name: /Daily project brief/ })
+    client.setQueryData(["automations", "", "workflow-user"], {
+      automations: [
+        {
+          ...automation,
+          lastRunStatus: "completed",
+          lastRunAt: "2026-09-20T12:00:00Z",
+        },
+      ],
+    })
+    expect(await screen.findByText("Last run")).toBeVisible()
+    expect(screen.getByText("Configure")).toBeVisible()
+    expect(screen.getByRole("button", { name: "Run now" })).toHaveTextContent(
+      "Run now"
+    )
+    expect(
+      document.querySelector('time[datetime="2026-09-20T12:00:00Z"]')
+    ).toBeInTheDocument()
+    client.clear()
+  })
+
   it("keeps the focused row, list, approval, and cap through delayed resets", async () => {
     const client = new QueryClient({
       defaultOptions: {

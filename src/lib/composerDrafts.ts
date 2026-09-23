@@ -336,7 +336,8 @@ export interface DraftHydration {
  * The rules, in order:
  *  - Nothing anywhere → empty.
  *  - One side only → that side.
- *  - Same text → the server's copy, so `updatedAt` converges and no conflict
+ *  - Unsynced local changes, including destination/reply metadata → local.
+ *  - Same synced text → the server's copy, so `updatedAt` converges and no conflict
  *    is invented out of two identical strings.
  *  - Otherwise the strictly newer `updatedAt` wins, and a tie goes LOCAL:
  *    the local record is the one that may hold an edit whose PATCH never
@@ -367,20 +368,8 @@ export const resolveDraftHydration = (
       updatedAt: local.updatedAt,
     }
   }
-  // Identical text on both sides still has to pick the richer metadata: a
-  // reply-only draft has prompt "" on both and differs only in its meta.
   const localRecord = local as DraftRecord
   const serverDraft = server as ServerDraft
-  if (localRecord.prompt === serverDraft.prompt) {
-    return {
-      prompt: serverDraft.prompt,
-      ...((serverDraft.meta ?? localRecord.meta)
-        ? { meta: serverDraft.meta ?? localRecord.meta }
-        : {}),
-      source: "server",
-      updatedAt: Math.max(serverDraft.updatedAt, localRecord.updatedAt),
-    }
-  }
   // An edit that has not reached the server is the newest thing that exists
   // for this scope, and no timestamp comparison can say otherwise: `updatedAt`
   // here is a CLIENT clock and the server's is its own, so comparing them
@@ -389,15 +378,27 @@ export const resolveDraftHydration = (
   // and, worse, a tombstone whose DELETE failed offline would lose to the row
   // it was meant to retract, putting already-sent text back in the composer.
   //
-  // Placed AFTER the identical-text branch on purpose: when both sides carry
-  // the same text there is no conflict to resolve, and that branch picks the
-  // richer metadata, which is better than preferring the local side blindly.
+  // Destination and reply changes are edits even when the text is identical.
+  // Resolve dirty metadata first so an older server copy cannot undo a toggle
+  // or restore a reply target the user just dismissed.
   if (localRecord.dirty) {
     return {
       prompt: localRecord.prompt,
       ...(localRecord.meta ? { meta: localRecord.meta } : {}),
       source: "local",
       updatedAt: localRecord.updatedAt,
+    }
+  }
+  // Once local changes are synced, equal text can converge on server data
+  // while retaining local metadata when the server response omits it.
+  if (localRecord.prompt === serverDraft.prompt) {
+    return {
+      prompt: serverDraft.prompt,
+      ...((serverDraft.meta ?? localRecord.meta)
+        ? { meta: serverDraft.meta ?? localRecord.meta }
+        : {}),
+      source: "server",
+      updatedAt: Math.max(serverDraft.updatedAt, localRecord.updatedAt),
     }
   }
   if (serverDraft.updatedAt > localRecord.updatedAt) {

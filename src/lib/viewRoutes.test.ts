@@ -40,7 +40,7 @@ describe("ordinary chat launch", () => {
 })
 
 describe("settings view routes", () => {
-  it("builds the canonical Dittos settings path", () => {
+  it("builds the AI memory settings path for legacy Settings callers", () => {
     expect(
       buildViewPath({
         surface: "settings",
@@ -48,14 +48,14 @@ describe("settings view routes", () => {
         settingsTab: "groups",
         memoriesTab: "map",
       })
-    ).toBe("/settings/dittos")
+    ).toBe("/ai/groups")
   })
 
   it.each(["dittos", "groups", "graphs"])(
     "opens the Dittos tab through %s",
     (path) => {
       expect(parsePathToView(`/settings/${path}`)).toMatchObject({
-        surface: "settings",
+        surface: "ai",
         settingsTab: "groups",
       })
     }
@@ -63,7 +63,7 @@ describe("settings view routes", () => {
 
   it("maps the legacy Graphs path to the Groups tab", () => {
     expect(parsePathToView("/settings/graphs")).toMatchObject({
-      surface: "settings",
+      surface: "ai",
       settingsTab: "groups",
     })
   })
@@ -76,21 +76,73 @@ describe("settings view routes", () => {
         settingsTab: "endpoints",
         memoriesTab: "map",
       })
-    ).toBe("/settings/router")
+    ).toBe("/ai/router")
   })
 
   it("parses the canonical Router path to the endpoints tab", () => {
     expect(parsePathToView("/settings/router")).toMatchObject({
-      surface: "settings",
+      surface: "ai",
       settingsTab: "endpoints",
     })
   })
 
   it("redirects the legacy Endpoints path to the endpoints tab", () => {
     expect(parsePathToView("/settings/endpoints")).toMatchObject({
-      surface: "settings",
+      surface: "ai",
       settingsTab: "endpoints",
     })
+  })
+})
+
+describe("configuration navigation spaces", () => {
+  it.each([
+    ["/ai", "ai", "agents"],
+    ["/ai/", "ai", "agents"],
+    ["/ai/models", "ai", "models"],
+    ["/ai/router", "ai", "endpoints"],
+    ["/ai/unknown", "ai", "agents"],
+    ["/ai/apps", "ai", "agents"],
+    ["/connections", "connections", "apps"],
+    ["/connections/mcp", "connections", "mcp"],
+    ["/connections/storage", "connections", "storage"],
+    ["/connections/unknown", "connections", "apps"],
+    ["/connections/models", "connections", "apps"],
+    ["/settings/models", "ai", "models"],
+    ["/settings/apps", "connections", "apps"],
+    ["/settings/preferences", "settings", "preferences"],
+  ] as const)(
+    "opens %s in its owning destination",
+    (path, surface, settingsTab) => {
+      expect(parsePathToView(path)).toEqual({
+        surface,
+        settingsTab,
+        threadId: null,
+        memoriesTab: null,
+      })
+    }
+  )
+
+  it.each([
+    ["ai", "agents", "/ai/agents"],
+    ["ai", "models", "/ai/models"],
+    ["ai", "endpoints", "/ai/router"],
+    ["ai", "apps", "/ai/agents"],
+    ["connections", "apps", "/connections/apps"],
+    ["connections", "mcp", "/connections/mcp"],
+    ["connections", "models", "/connections/apps"],
+    ["settings", "models", "/ai/models"],
+    ["settings", "storage", "/connections/storage"],
+    ["settings", "preferences", "/settings/preferences"],
+  ] as const)("round trips %s with tab %s", (surface, settingsTab, path) => {
+    expect(
+      buildViewPath({
+        surface,
+        settingsTab,
+        threadId: null,
+        memoriesTab: "map",
+      })
+    ).toBe(path)
+    expect(parsePathToView(path).surface).toBe(path.split("/")[1])
   })
 })
 
@@ -114,6 +166,11 @@ describe("V2 primary destination routes", () => {
     ["/files", "files"],
     ["/temporary", "temporary"],
     ["/search", "temporary"],
+    ["/files/tasks", "agent-tasks"],
+    ["/agents", "agent-tasks"],
+    ["/chat/archive", "archived"],
+    ["/settings/archived", "archived"],
+    ["/settings/friends", "friends"],
   ] as const)("parses %s as the %s surface", (path, surface) => {
     expect(parsePathToView(path)).toMatchObject({ surface })
   })
@@ -122,6 +179,8 @@ describe("V2 primary destination routes", () => {
     ["friends", "/friends"],
     ["files", "/files"],
     ["temporary", "/temporary"],
+    ["agent-tasks", "/files/tasks"],
+    ["archived", "/chat/archive"],
   ] as const)("builds the %s surface path", (surface, path) => {
     expect(
       buildViewPath({

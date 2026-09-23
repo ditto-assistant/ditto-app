@@ -4,7 +4,7 @@ import V2CreateControl from "./V2CreateSheet"
 
 const mocks = vi.hoisted(() => ({
   openNewChat: vi.fn(),
-  openFriends: vi.fn(),
+  openFriendSearch: vi.fn(),
   openSettings: vi.fn(),
   showCreate: vi.fn(),
   openUploadPicker: vi.fn(),
@@ -36,7 +36,7 @@ vi.mock("@/components/v2/V2NewAgentSheet", () => ({
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openNewChat: mocks.openNewChat,
-    openFriends: mocks.openFriends,
+    openFriendSearch: mocks.openFriendSearch,
     openSettings: mocks.openSettings,
   }),
 }))
@@ -97,6 +97,14 @@ describe("V2CreateControl", () => {
     fireEvent.click(screen.getByText("New Ditto"))
     fireEvent.click(screen.getByText("Finish agent"))
     expect(onNavigate).toHaveBeenCalledOnce()
+  })
+
+  it("opens Add friend search directly from Invite friend", () => {
+    render(() => <V2CreateControl />)
+    openCreateSheet()
+    fireEvent.click(screen.getByText("Invite friend"))
+    expect(mocks.openFriendSearch).toHaveBeenCalledOnce()
+    expect(screen.queryByRole("dialog")).toBeNull()
   })
 
   it("offers New Ditto directly under New chat", () => {

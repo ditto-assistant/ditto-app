@@ -69,6 +69,24 @@ describe("DialogContent", () => {
     document.body.innerHTML = ""
   })
 
+  it("dismisses through the shared close control and releases background focus lock", async () => {
+    const appRoot = document.createElement("div")
+    appRoot.id = "root"
+    document.body.appendChild(appRoot)
+    render(() => <TestDialog />, { container: appRoot })
+    const trigger = screen.getByRole("button", { name: "Open dialog" })
+    setVisibleRect(trigger)
+    fireEvent.click(trigger)
+    await Promise.resolve()
+    const close = screen.getByRole("button", { name: "Dismiss" })
+    fireEvent.click(close)
+    await Promise.resolve()
+    vi.runAllTimers()
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(appRoot).not.toHaveAttribute("aria-hidden")
+    expect(appRoot.inert).toBe(false)
+  })
+
   it("releases the app-root lock for controlled dialogs that stay mounted", async () => {
     const appRoot = document.createElement("div")
     appRoot.id = "root"

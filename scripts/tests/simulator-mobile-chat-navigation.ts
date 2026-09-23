@@ -9,6 +9,7 @@ import { version } from "../../package.json"
 import {
   closeMobileAppMenu,
   openAgentChatDirectory,
+  openMobileAppMenu,
 } from "./simulator-agent-chats"
 
 const menu = (page: Page) =>
@@ -48,14 +49,21 @@ async function assertSingleDirectory(page: Page) {
     exact: true,
   })
   assert(
-    (await primary.getByRole("button").count()) === 4 &&
+    (await primary.getByRole("link").count()) === 6 &&
       (await primary
-        .getByRole("button", { name: "Chats", exact: true })
-        .count()) === 0,
-    "Footer navigation must contain four destinations without a Chats tile"
+        .getByRole("link", { name: "Chats", exact: true })
+        .count()) === 1,
+    "Primary navigation must contain six destination links including Chats"
   )
-  for (const name of ["Folders", "Social", "Temporary", "Settings"])
-    await primary.getByRole("button", { name, exact: true }).waitFor()
+  for (const name of [
+    "Chats",
+    "Folders",
+    "Agents & AI",
+    "Connections",
+    "Friends",
+    "Temporary",
+  ])
+    await primary.getByRole("link", { name, exact: true }).waitFor()
   assert(
     (await menu(page)
       .locator(
@@ -67,7 +75,7 @@ async function assertSingleDirectory(page: Page) {
         .count()) === 0 &&
       (await menu(page)
         .locator(
-          '.v2-mobile-app-menu__spaces, [aria-label="Spaces"], [aria-label^="Space:"]'
+          '.v2-mobile-app-menu__spaces, [aria-label="Spaces"], [aria-label^="Memory:"]'
         )
         .count()) === 0,
     "Drawer must pin primary navigation below its directory without a Space switcher"
@@ -263,11 +271,65 @@ export const mobileChatNavigationCases = [
   { id: "tablet", viewport: { width: 768, height: 1024 }, path: "/" },
 ]
 
-export async function runMobileChatNavigation(page: Page) {
+async function runStudioMobileChatNavigation(page: Page) {
   const composer = page.getByTestId("chat-composer-textarea")
-  await page
-    .getByRole("heading", { name: "New chat in Main Ditto", exact: true })
-    .waitFor()
+  await composer.waitFor({ state: "visible" })
+  assert(
+    (await page.evaluate(
+      () => window.__dittoSimulator!.activeChat().threadId
+    )) === null,
+    "Fresh Studio launch selected an existing chat"
+  )
+  await composer.fill("Keep the unsent Main draft")
+  const main = await page.locator("#main-content").elementHandle()
+  const originalComposer = await composer.elementHandle()
+  assert(main && originalComposer, "Studio Main draft has no stable DOM owner")
+  try {
+    await openMobileAppMenu(page)
+    const menu = page.getByRole("dialog", { name: "App menu", exact: true })
+    const navigation = menu.getByRole("navigation", {
+      name: "Primary navigation",
+      exact: true,
+    })
+    for (const name of [
+      "Chats",
+      "Folders",
+      "Agents & AI",
+      "Connections",
+      "Friends",
+    ]) {
+      await navigation.getByRole("link", { name, exact: true }).waitFor()
+    }
+    assert(
+      (await navigation.getByRole("link").count()) === 5,
+      "Studio mobile navigation duplicated a destination"
+    )
+    await menu
+      .locator(".v2-studio-chat-group [data-chat-thread-id]")
+      .first()
+      .waitFor()
+    await closeMobileAppMenu(page)
+    assert(
+      (await composer.inputValue()) === "Keep the unsent Main draft" &&
+        (await main.evaluate((node) => node.isConnected)) &&
+        (await originalComposer.evaluate((node) => node.isConnected)) &&
+        (await page.evaluate(
+          () => window.__dittoSimulator!.activeChat().threadId
+        )) === null,
+      "Opening Studio navigation replaced or changed the Main draft"
+    )
+    return { destinations: 5, mainDraftPreserved: true }
+  } finally {
+    await main.dispose()
+    await originalComposer.dispose()
+  }
+}
+
+export async function runMobileChatNavigation(page: Page) {
+  if (await page.locator(".v2-studio-shell").count())
+    return runStudioMobileChatNavigation(page)
+  const composer = page.getByTestId("chat-composer-textarea")
+  await page.getByRole("heading", { name: "Chats", exact: true }).waitFor()
   await composer.waitFor({ state: "visible" })
   assert(
     (await page
@@ -282,7 +344,32 @@ export async function runMobileChatNavigation(page: Page) {
     "Fresh launch selected an existing chat"
   )
   await composer.fill("Keep the unsent Main draft")
-  const mainDraft = await backToContactSurface(page, "Main Ditto", null)
+  const mainDraftProbe = await retainUnderlyingChat(page)
+  const menuButton = page.getByRole("button", {
+    name: "Open app menu",
+    exact: true,
+  })
+  let mainDraftPreserved = false
+  try {
+    await menuButton.click()
+    await assertSingleDirectory(page)
+    await closeMobileAppMenu(page)
+    const mainDraft = await mainDraftProbe.evaluate((probe) => probe.snapshot())
+    assert(
+      mainDraft.connected &&
+        mainDraft.sameMain &&
+        mainDraft.sameComposer &&
+        mainDraft.removals === 0 &&
+        mainDraft.draft === "Keep the unsent Main draft" &&
+        mainDraft.active === mainDraft.before.active &&
+        mainDraft.url === mainDraft.before.url,
+      `Opening app navigation reset the Main draft: ${JSON.stringify(mainDraft)}`
+    )
+    mainDraftPreserved = true
+  } finally {
+    await mainDraftProbe.evaluate((probe) => probe.dispose())
+    await mainDraftProbe.dispose()
+  }
 
   await openAgentChatDirectory(page)
   const researchToggle = contacts(page).getByRole("button", {
@@ -515,7 +602,7 @@ export async function runMobileChatNavigation(page: Page) {
     "Back/search/Create enabled unrequested global chat lanes"
   )
   return {
-    mainDraft,
+    mainDraftPreserved,
     researchDraft,
     ownedChat,
     connectorChat,

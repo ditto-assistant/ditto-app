@@ -309,6 +309,130 @@ export function V2FileFilterMenu(props: { class?: string }) {
   )
 }
 
+export function V2FileStarIcon(props: { filled?: boolean }) {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill={props.filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      stroke-width="1.6"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="m12 3 2.78 5.63L21 9.54l-4.5 4.39 1.06 6.2L12 17.2l-5.56 2.93 1.06-6.2L3 9.54l6.22-.91L12 3Z" />
+    </svg>
+  )
+}
+
+export function V2FileLibraryToolbar() {
+  const directory = useV2FilesDirectory()
+  const sortLabel = () =>
+    V2_FILE_SORT_OPTIONS.find((item) => item.id === directory.sort())?.label ??
+    "Date"
+  return (
+    <div class="v2-file-library-toolbar">
+      <div class="v2-file-library-filters">
+        <Popover gutter={6} placement="bottom-start">
+          <PopoverTrigger
+            class="v2-file-toolbar-button"
+            aria-label="Filter by folder"
+          >
+            <V2Icon name="folder" />
+            <span>
+              {directory.folderFilter() === null
+                ? "All folders"
+                : directory.folderFilter() || "Top level"}
+            </span>
+            <V2Icon name="down" />
+          </PopoverTrigger>
+          <PopoverPortal>
+            <PopoverContent class="v2-file-toolbar-menu v2-floating-menu v2-portal-scope">
+              <strong>Folder</strong>
+              <button
+                type="button"
+                aria-pressed={directory.folderFilter() === null}
+                onClick={() => directory.selectFolderFilter(null)}
+              >
+                All folders
+                <Show when={directory.folderFilter() === null}>
+                  <V2Icon name="check" />
+                </Show>
+              </button>
+              <For each={directory.folderOptions()}>
+                {(folder) => (
+                  <button
+                    type="button"
+                    aria-pressed={directory.folderFilter() === folder}
+                    onClick={() => directory.selectFolderFilter(folder)}
+                  >
+                    <span>{folder || "Top level"}</span>
+                    <Show when={directory.folderFilter() === folder}>
+                      <V2Icon name="check" />
+                    </Show>
+                  </button>
+                )}
+              </For>
+            </PopoverContent>
+          </PopoverPortal>
+        </Popover>
+        <button
+          type="button"
+          class="v2-file-toolbar-button"
+          aria-pressed={directory.starredOnly()}
+          title="Starred files on this device"
+          onClick={() => directory.setStarredOnly(!directory.starredOnly())}
+        >
+          <V2FileStarIcon filled={directory.starredOnly()} />
+          <span>Starred</span>
+        </button>
+        <Popover gutter={6} placement="bottom-start">
+          <PopoverTrigger
+            class="v2-file-toolbar-button"
+            aria-label={`Sort files: ${sortLabel()}`}
+          >
+            <span>Sort: {sortLabel()}</span>
+            <V2Icon name="down" />
+          </PopoverTrigger>
+          <PopoverPortal>
+            <PopoverContent class="v2-file-toolbar-menu v2-floating-menu v2-portal-scope">
+              <strong>Sort by</strong>
+              <For each={V2_FILE_SORT_OPTIONS}>
+                {(option) => (
+                  <button
+                    type="button"
+                    aria-pressed={directory.sort() === option.id}
+                    onClick={() => directory.selectSort(option.id)}
+                  >
+                    <span>{option.label}</span>
+                    <Show when={directory.sort() === option.id}>
+                      <V2Icon name="check" />
+                    </Show>
+                  </button>
+                )}
+              </For>
+            </PopoverContent>
+          </PopoverPortal>
+        </Popover>
+        <Show when={directory.filtersActive()}>
+          <button
+            type="button"
+            class="v2-file-toolbar-clear"
+            onClick={directory.clearFilters}
+          >
+            Clear filters
+          </button>
+        </Show>
+      </div>
+
+      <Show when={directory.starredOnly()}>
+        <p class="v2-file-local-note">Stars are saved on this device.</p>
+      </Show>
+    </div>
+  )
+}
+
 export function V2FileDirectoryRow(props: {
   class?: string
   disabled?: boolean
@@ -328,6 +452,13 @@ export function V2FileDirectoryRow(props: {
   depth?: number
   /** Set on folder rows so assistive tech announces open/closed state. */
   expanded?: boolean
+  layoutKey?: string
+  location?: string
+  addedAt?: string
+  onLocation?: () => void
+  starred?: boolean
+  onToggleStarred?: () => void
+  selected?: boolean
 }) {
   const hasTypeIcon = () =>
     props.icon?.startsWith("file-") && props.icon !== "file-filter"
@@ -343,6 +474,7 @@ export function V2FileDirectoryRow(props: {
         props.depth ? { "--v2-file-row-depth": String(props.depth) } : undefined
       }
       disabled={props.disabled}
+      aria-current={props.selected ? "true" : undefined}
       aria-expanded={props.expanded}
       aria-label={props.label ?? `Open ${props.title}`}
       onClick={props.onClick}
@@ -379,9 +511,98 @@ export function V2FileDirectoryRow(props: {
 
   if (!props.actions) return row
   return (
-    <div class="v2-file-row-wrap">
+    <div
+      class="v2-file-row-wrap"
+      data-layout-key={props.layoutKey}
+      data-file-kind={props.icon}
+      classList={{
+        "is-selected": props.selected === true,
+        "has-metadata": props.location !== undefined,
+      }}
+    >
       {row}
+      <Show when={props.location !== undefined}>
+        <button
+          type="button"
+          class="v2-file-location"
+          onClick={props.onLocation}
+          title={props.location || "Top level"}
+          aria-label={`Show folder ${props.location || "Top level"}`}
+        >
+          <V2Icon name="folder" />
+          <span>{props.location || "Top level"}</span>
+        </button>
+        <time
+          class="v2-file-added"
+          datetime={props.addedAt}
+          title={
+            props.addedAt && Number.isFinite(Date.parse(props.addedAt))
+              ? new Date(props.addedAt).toLocaleString()
+              : undefined
+          }
+        >
+          {props.addedAt && Number.isFinite(Date.parse(props.addedAt))
+            ? new Date(props.addedAt).toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+                ...(new Date(props.addedAt).getFullYear() !==
+                new Date().getFullYear()
+                  ? { year: "numeric" }
+                  : {}),
+              })
+            : "—"}
+        </time>
+      </Show>
+      <Show when={props.onToggleStarred}>
+        <button
+          type="button"
+          class="v2-file-star"
+          aria-label={`${props.starred ? "Unstar" : "Star"} ${props.title}`}
+          aria-pressed={props.starred}
+          title={
+            props.starred ? "Remove star on this device" : "Star on this device"
+          }
+          onClick={props.onToggleStarred}
+        >
+          <V2FileStarIcon filled={props.starred} />
+        </button>
+      </Show>
       {props.actions}
+    </div>
+  )
+}
+
+export function V2FileLayoutToggle() {
+  const directory = useV2FilesDirectory()
+  return (
+    <div class="v2-file-layout-toggle" role="group" aria-label="File layout">
+      <button
+        type="button"
+        aria-label="List view"
+        aria-pressed={directory.layout() === "list"}
+        onClick={() => directory.selectLayout("list")}
+      >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <path d="M9 6h12M9 12h12M9 18h12M3 6h1M3 12h1M3 18h1" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        aria-label="Grid view"
+        aria-pressed={directory.layout() === "grid"}
+        onClick={() => directory.selectLayout("grid")}
+      >
+        <V2Icon name="grid" />
+      </button>
     </div>
   )
 }

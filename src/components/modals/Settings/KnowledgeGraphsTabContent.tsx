@@ -87,6 +87,8 @@ import {
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
+import { FLAG_DEDICATED_GRAPHS } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 
 function createRetainedQueryList<T, D>(
   query: { isSuccess: boolean; data?: D; error?: unknown },
@@ -1491,6 +1493,7 @@ function AppGraphsPanel() {
 }
 
 export default function KnowledgeGraphsTabContent() {
+  const dedicatedGraphsEnabled = useFeature(FLAG_DEDICATED_GRAPHS)
   const t = useT()
   const { user } = useAuth()
   const accessibleQuery = useAccessibleKnowledgeGraphs()
@@ -1585,11 +1588,11 @@ export default function KnowledgeGraphsTabContent() {
   return (
     <V2SettingsPage class="v2-settings-groups-page">
       <V2SettingsGroup
-        title={<T>Active Space</T>}
+        title={<T>Active Memory</T>}
         description={
           <T>
-            Manage the address and sharing for your Main Memory or another Space
-            you manage.
+            Manage the address and sharing for your Main Memory or another
+            Memory you manage.
           </T>
         }
         bodyClass="v2-settings-form-body"
@@ -1615,7 +1618,7 @@ export default function KnowledgeGraphsTabContent() {
               </p>
             </div>
             <Badge variant="outline">
-              <T>Company Space</T>
+              <T>Company Memory</T>
             </Badge>
           </div>
         </Show>
@@ -1626,8 +1629,8 @@ export default function KnowledgeGraphsTabContent() {
         fallback={
           <p class="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
             <T>
-              You don't manage this Space. Switch to your Main Memory or a Space
-              you manage to change its settings.
+              You don't manage this Memory. Switch to your Main Memory or a
+              Memory you manage to change its settings.
             </T>
           </p>
         }
@@ -1638,7 +1641,7 @@ export default function KnowledgeGraphsTabContent() {
           fallback={
             <div class="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" />
-              <T>Loading Space settings...</T>
+              <T>Loading Memory settings...</T>
             </div>
           }
         >
@@ -1689,9 +1692,11 @@ export default function KnowledgeGraphsTabContent() {
 
       {/* Dedicated graphs (a developer tool) live last — create + manage
           single-purpose graphs for agents/CI, below the everyday sharing UI. */}
-      <div class="border-t pt-6">
-        <DedicatedGraphsSection />
-      </div>
+      <Show when={dedicatedGraphsEnabled()}>
+        <div class="border-t pt-6">
+          <DedicatedGraphsSection />
+        </div>
+      </Show>
     </V2SettingsPage>
   )
 }

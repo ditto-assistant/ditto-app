@@ -21,6 +21,7 @@
  */
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
+import { navigationPathForTab } from "../src/lib/navigationSpaces"
 import {
   type Capability,
   type CapabilityManifest,
@@ -90,7 +91,7 @@ function build(): { manifest: CapabilityManifest; errors: string[] } {
   const capabilities: Capability[] = []
 
   // --- Settings-tab capabilities: derive metadata, merge prose ---
-  const proseTabs = new Set(settingsTabProse.map((p) => p.tab))
+  const proseTabs = new Set<string>(settingsTabProse.map((p) => p.tab))
   for (const item of nav) {
     if (!proseTabs.has(item.id)) {
       errors.push(
@@ -114,7 +115,7 @@ function build(): { manifest: CapabilityManifest; errors: string[] } {
         summary: p.summary,
         category: p.category,
         kind: "settings-tab",
-        deepLink: `/settings/${p.tab === "groups" ? "dittos" : p.tab}`,
+        deepLink: navigationPathForTab(p.tab),
         exampleQueries: p.exampleQueries,
         howTo: p.howTo ?? [],
         keywords: uniq([

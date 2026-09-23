@@ -11,6 +11,10 @@ const appsTab = readFileSync(
   resolve("src/components/modals/Settings/AppsTabContent.tsx"),
   "utf8"
 )
+const appRows = readFileSync(
+  resolve("src/components/modals/Settings/SettingsAppShell.tsx"),
+  "utf8"
+)
 const appCatalog = readFileSync(
   resolve("src/components/apps/AppCatalog.tsx"),
   "utf8"
@@ -55,11 +59,15 @@ describe("Settings → Apps rows", () => {
     )
     expect(styles).not.toContain(".v2-settings-row-open::after")
     expect(shell).toContain("<V2SettingsActionRow")
-    expect(shell).toContain('ariaLabel={t(msg("Open {{name}}")')
+    expect(shell).toMatch(
+      /ariaLabel=\{\s*props\.ariaLabel \?\? t\(msg\("Open \{\{name\}\}"\), \{ name: props\.name \}\)/
+    )
     // Only the inline action is lifted above the overlay. Lifting the whole
     // cluster would turn the status pill and chevron into dead spots.
     expect(shell).toContain("action={props.action}")
-    expect(appsTab).toMatch(/variant="outline"\s*\n\s*class="relative z-10"/)
+    expect(appRows).toContain("<V2SettingsActionRow")
+    expect(appRows).toContain("action={props.action}")
+    expect(appRows).toContain('ariaHaspopup={props.ariaHaspopup ?? "dialog"}')
   })
 
   it("keeps the row compact on a phone instead of a stacked block", () => {
@@ -91,9 +99,21 @@ describe("Settings → Apps rows", () => {
   })
 
   it("keeps connected status pills visibly green", () => {
-    expect(shell).toContain(
-      "border-[var(--status-positive)]/30 bg-[var(--status-positive)]/10 text-[var(--status-positive)]"
+    expect(shell).toMatch(
+      /case "connected":\s*return "var\(--v2-positive, var\(--status-positive\)\)"/
     )
+    expect(shell).toContain("color: foreground()")
+    expect(shell).toContain(
+      '"border-color": `color-mix(in oklch, ${foreground()} 30%, transparent)`'
+    )
+    expect(shell).toContain('props.compact\n          ? "transparent"')
+    expect(shell).toContain(
+      "`color-mix(in oklch, ${foreground()} 8%, var(--v2-surface, var(--card)))`"
+    )
+    expect(shell).toContain(
+      '<CheckCircle2 class="h-3 w-3" aria-hidden="true" />'
+    )
+    expect(shell).toContain("<T>Connected</T>")
   })
 
   it("keeps chat history automatic instead of exposing manual sync", () => {
@@ -110,8 +130,11 @@ describe("Settings → Apps rows", () => {
 describe("Apps tab consolidation", () => {
   it("lists chat apps first, then GitHub and Google Workspace", () => {
     const chatIndex = appsTab.indexOf("chat.apps()")
-    const githubIndex = appsTab.indexOf('name="GitHub"')
-    const googleIndex = appsTab.indexOf("GOOGLE_APP_ID")
+    const githubIndex = appsTab.indexOf('name: "GitHub"', chatIndex)
+    const googleIndex = appsTab.indexOf(
+      'name: t(msg("Google Workspace (legacy)"))',
+      chatIndex
+    )
     expect(chatIndex).toBeGreaterThan(-1)
     expect(chatIndex).toBeLessThan(githubIndex)
     expect(githubIndex).toBeLessThan(googleIndex)
@@ -119,7 +142,10 @@ describe("Apps tab consolidation", () => {
 
   it("keeps chat apps behind their own flag inside the shared tab", () => {
     expect(appsTab).toContain("useFeature(FLAG_CHAT_CONNECTORS)")
-    expect(appsTab).toContain("<Show when={chatAppsEnabled()}>")
+    expect(appsTab).toMatch(
+      /const apps: NativeCatalogApp\[\] = chatAppsEnabled\(\)\s*\? chat\.apps\(\)\.map/
+    )
+    expect(appsTab).toContain("if (chatAppsEnabled()) chat.retryLists()")
   })
 
   it("renders app invitations as flat settings rows without changing acceptance", () => {
@@ -178,12 +204,12 @@ describe("Apps tab consolidation", () => {
     expect(googlePanel).toContain("SettingsAppSection")
   })
 
-  it("keeps first-party apps and the catalog in one section", () => {
+  it("uses the shared connections catalog for native and Composio apps", () => {
     expect(appsTab).not.toContain("<T>More apps</T>")
-    expect(appsTab).toContain('<div class="border-t border-border p-4">')
-    expect(appsTab).toContain(
-      "<AppCatalog\n            nativeApps={[]}\n            embedded\n"
-    )
+    expect(appsTab).toContain("<AppCatalog")
+    expect(appsTab).toContain("connectionDirectory")
+    expect(appsTab).toContain("nativeApps={nativeApps()}")
+    expect(appCatalog).toContain("<SettingsAppRow")
     expect(appCatalog).toContain("<T>App catalog</T>")
   })
 
@@ -196,8 +222,8 @@ describe("Apps tab consolidation", () => {
   it("hides the legacy Google row for accounts that never used it", () => {
     // A "Not connected" row for a deprecated integration is a dead end: it can
     // only be opened, read, and closed again.
-    expect(appsTab).toContain(
-      "<Show when={googleAccounts().length > 0 || googleStatus.isError}>"
+    expect(appsTab).toMatch(
+      /if \(googleAccounts\(\)\.length > 0 \|\| googleStatus\.isError\)\s+apps\.push\(/
     )
   })
 

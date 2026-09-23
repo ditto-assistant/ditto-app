@@ -1,4 +1,4 @@
-import { type MainSurface, settingsReturnSurface } from "@/hooks/useHomeScreen"
+import { type MainSurface } from "@/hooks/useHomeScreen"
 import { msg } from "@/i18n"
 import type { PrimarySurfaceDestination } from "@/hooks/useSurfaceCoordinator"
 
@@ -12,7 +12,13 @@ export const V2_DESKTOP_MEDIA_QUERY = "(min-width: 1024px)"
 export interface V2DestinationDefinition {
   id: V2PrimaryDestination
   label: string
-  path: "/" | "/friends" | "/files" | "/temporary"
+  path:
+    | "/"
+    | "/friends"
+    | "/files/recents"
+    | "/ai/agents"
+    | "/connections/apps"
+    | "/temporary"
 }
 
 // Keep route ids stable while presenting the approved navigation language.
@@ -23,8 +29,8 @@ export interface V2DestinationDefinition {
 // have no reactive scope of their own.
 export const V2_DOCK_DESTINATIONS: readonly V2DestinationDefinition[] = [
   { id: "chats", label: msg("Chats"), path: "/" },
-  { id: "files", label: msg("Folders"), path: "/files" },
-  { id: "friends", label: msg("Social"), path: "/friends" },
+  { id: "files", label: msg("Folders"), path: "/files/recents" },
+  { id: "friends", label: msg("Friends"), path: "/friends" },
 ]
 
 export const V2_TEMPORARY_DESTINATION: V2DestinationDefinition = {
@@ -34,8 +40,11 @@ export const V2_TEMPORARY_DESTINATION: V2DestinationDefinition = {
 }
 
 export const V2_PRIMARY_DESTINATIONS: readonly V2DestinationDefinition[] = [
-  ...V2_DOCK_DESTINATIONS,
-  V2_TEMPORARY_DESTINATION,
+  V2_DOCK_DESTINATIONS[0],
+  V2_DOCK_DESTINATIONS[1],
+  { id: "ai", label: msg("Agents & AI"), path: "/ai/agents" },
+  { id: "connections", label: msg("Connections"), path: "/connections/apps" },
+  V2_DOCK_DESTINATIONS[2],
 ]
 
 export function v2DestinationForSurface(
@@ -44,6 +53,7 @@ export function v2DestinationForSurface(
   switch (surface) {
     case "new-chat":
     case "chat":
+    case "archived":
       return "chats"
     case "friends":
       return "friends"
@@ -53,8 +63,12 @@ export function v2DestinationForSurface(
       return "files"
     case "temporary":
       return "temporary"
+    case "ai":
+      return "ai"
+    case "connections":
+      return "connections"
     case "settings":
-      return v2DestinationForSurface(settingsReturnSurface()) ?? "chats"
+      return null
     default:
       return null
   }
@@ -95,6 +109,9 @@ export function shouldShowV2Composer(
       return true
     case "files":
     case "settings":
+    case "ai":
+    case "connections":
+    case "archived":
     case "friends":
     case "memories":
     case "agent-tasks":

@@ -46,6 +46,10 @@ import {
   type TextSpacing,
   type Theme,
 } from "@/lib/appearance"
+import {
+  interfaceMotionEnabled,
+  setInterfaceMotionEnabled,
+} from "@/lib/interfaceMotion"
 import { textScalePercent } from "@/lib/pinchTextScale"
 import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 
@@ -611,11 +615,8 @@ const PreferencesTabContent: Component<{
     >
       <header class="v2-personalization-intro">
         <div>
-          <h2>
-            <T>Make Ditto feel like yours</T>
-          </h2>
           <p>
-            <T>Changes apply as you choose them. There is no Save button.</T>
+            <T>Appearance changes apply immediately.</T>
           </p>
         </div>
         <p
@@ -635,8 +636,17 @@ const PreferencesTabContent: Component<{
         </p>
       </header>
 
-      <AppearancePreview />
-      <InstructionExtensionsSection />
+      <details class="v2-personalization-advanced">
+        <summary>
+          <span>
+            <strong>
+              <T>Preview appearance</T>
+            </strong>
+          </span>
+          <ChevronDown class="h-4 w-4" />
+        </summary>
+        <AppearancePreview />
+      </details>
 
       <div class="v2-interface-settings-list">
         <SettingsGroup title={t(msg("Theme"))}>
@@ -781,25 +791,37 @@ const PreferencesTabContent: Component<{
           </SettingsSection>
         </SettingsGroup>
 
-        <SettingsGroup title={t(msg("Motion & feedback"))}>
+        <SettingsGroup title={t(msg("Motion"))}>
           <SettingsSection
-            title={t(msg("Device motion"))}
-            description={t(
-              msg("Ditto follows your device's reduced-motion preference.")
-            )}
+            title={t(msg("Interface motion"))}
+            description={
+              reducedMotion()
+                ? t(
+                    msg(
+                      "Your device requests reduced motion. Ditto will keep transitions still."
+                    )
+                  )
+                : t(
+                    msg(
+                      "Allow small transitions when panels open. Saved on this device."
+                    )
+                  )
+            }
             icon={Settings2}
           >
-            <div class="v2-personalization-device-status">
-              <span class="v2-personalization-device-status-value">
-                <span aria-hidden="true" />
-                <strong>
-                  {reducedMotion() ? <T>Reduced</T> : <T>Full</T>}
-                </strong>
-              </span>
-              <small>
-                <T>Controlled by your device</T>
-              </small>
-            </div>
+            <button
+              type="button"
+              role="switch"
+              class="v2-studio-motion-switch"
+              aria-label={t(msg("Interface motion"))}
+              aria-checked={interfaceMotionEnabled() && !reducedMotion()}
+              disabled={reducedMotion()}
+              onClick={() =>
+                setInterfaceMotionEnabled(!interfaceMotionEnabled())
+              }
+            >
+              <span />
+            </button>
           </SettingsSection>
         </SettingsGroup>
 
@@ -860,6 +882,8 @@ const PreferencesTabContent: Component<{
             </button>
           </SettingsSection>
         </SettingsGroup>
+
+        <InstructionExtensionsSection />
 
         <section class="v2-personalization-reset" aria-labelledby="reset-title">
           <div>

@@ -135,11 +135,11 @@ body.platform-android .v2-product-shell {
 }
 
 .v2-product-shell button:focus-visible,
-.v2-product-shell input:focus-visible,
+.v2-product-shell input:not(.v2-directory-search-input):focus-visible,
 .v2-product-shell textarea:focus-visible,
 .v2-product-shell a:focus-visible,
 .v2-portal-scope button:focus-visible,
-.v2-portal-scope input:focus-visible,
+.v2-portal-scope input:not(.v2-directory-search-input):focus-visible,
 .v2-portal-scope textarea:focus-visible,
 .v2-portal-scope a:focus-visible {
   outline: 0;
@@ -266,9 +266,12 @@ body.platform-android .v2-product-shell {
   background: transparent;
 }
 
-.v2-shell-header .v2-workspace-trigger-icon .v2-icon {
-  width: 24px;
-  height: 24px;
+.v2-shell-header[data-device]
+  .v2-workspace-trigger
+  .v2-workspace-trigger-icon
+  .v2-icon {
+  width: var(--v2-icon-control-size, 24px) !important;
+  height: var(--v2-icon-control-size, 24px) !important;
 }
 
 .v2-shell-header .v2-workspace-trigger-label {
@@ -2952,6 +2955,60 @@ body.platform-android .v2-product-shell {
 .v2-search-field input::placeholder {
   color: var(--v2-muted);
   opacity: 0.9;
+}
+
+/* Directory filters share a field surface and type scale. The input remains
+   transparent so the pill owns one border and one focus indicator. */
+.v2-directory-search {
+  --v2-directory-placeholder: var(--v2-muted, var(--muted-foreground));
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  align-items: center;
+  gap: 10px;
+  padding-inline: 16px;
+  border: 1px solid var(--v2-line, var(--border));
+  border-radius: var(--v2-radius-pill, 999px);
+  background: var(--v2-raised, var(--muted));
+  color: var(--v2-muted, var(--muted-foreground));
+}
+
+.v2-directory-search:focus-within {
+  border-color: var(--v2-strong-line, var(--ring));
+  box-shadow: var(--v2-focus-ring, 0 0 0 2px var(--ring));
+}
+
+.v2-directory-search > .v2-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.v2-directory-search input {
+  width: 100%;
+  min-width: 0;
+  height: 46px;
+  border: 0;
+  padding: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--v2-ink, var(--foreground));
+  font: inherit;
+  font-size: var(--v2-font-control, 14px);
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.v2-directory-search input::placeholder {
+  color: var(--v2-directory-placeholder);
+  opacity: 1;
+}
+
+@media (max-width: 1023px) {
+  .v2-directory-search input {
+    font-size: 16px;
+  }
 }
 
 .v2-segmented {
@@ -9337,12 +9394,34 @@ button.v2-search-result {
   }
 }
 
+.v2-navigation-space-header {
+  min-height: 0;
+  justify-content: flex-start;
+  padding: 24px var(--v2-settings-panel-gutter, 20px) 16px;
+}
+
+.v2-navigation-space-header .v2-settings-depth-title {
+  font-size: clamp(22px, 2vw, 28px);
+  line-height: 1.2;
+  text-align: start;
+}
+
 .v2-settings-depth-header {
   display: grid;
-  grid-template-columns: var(--v2-target-min) minmax(0, 1fr) var(
-      --v2-target-min
-    );
+  width: min(100%, 920px);
+  margin-inline: auto;
+  grid-template-columns: var(--v2-target-min) minmax(0, 1fr) auto;
   gap: 8px;
+}
+
+.v2-settings-depth-header .v2-settings-depth-title {
+  font-size: clamp(20px, 2vw, 26px);
+  text-align: start;
+  white-space: normal;
+}
+
+.v2-settings-panel-system [data-model-preferences] {
+  background: var(--v2-surface);
 }
 
 .v2-settings-depth-title {
@@ -9894,9 +9973,8 @@ button.v2-search-result {
   }
 }
 
-/* Mobile has no sidebar to anchor a popover to, so Create arrives as a bottom
-   sheet: full-bleed, rounded where it meets the feed, square where it meets
-   the screen — the same grammar as the command drawer. */
+/* Standalone mobile Create controls use a bottom sheet. Sidebar controls fill
+   their owning card instead, on both mobile and desktop. */
 .v2-create-sheet.is-mobile {
   bottom: 0;
   left: 50%;
@@ -9916,6 +9994,23 @@ button.v2-search-result {
     opacity: 0;
     transform: translate3d(-50%, 16px, 0);
   }
+}
+
+.v2-create-sheet.is-attached {
+  grid-template-rows: auto minmax(0, 1fr);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.v2-create-sheet.is-attached > .v2-create-actions {
+  min-height: 0;
+  align-content: start;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.v2-create-sheet.is-attached .v2-create-actions small {
+  white-space: normal;
 }
 
 .v2-create-sheet > header {
@@ -10499,8 +10594,8 @@ button.v2-search-result {
   .v2-segmented
   button {
   border-radius: 11px;
-  font-size: var(--v2-font-meta);
-  font-weight: 680;
+  font-size: var(--v2-font-control);
+  font-weight: 600;
 }
 
 .v2-sidebar-section .v2-friends-surface.is-sidebar-directory .v2-person-row {
@@ -11651,25 +11746,28 @@ html.dark .v2-mobile-sidebar-wave {
 
 .v2-mobile-app-menu__navigation {
   flex: none;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--v2-line);
 }
 
 .v2-mobile-primary-navigation {
   display: grid;
   flex: none;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 2px;
-  padding: 4px 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 0;
 }
 
 .v2-mobile-primary-navigation .v2-tab-button {
   display: flex;
   min-width: 0;
-  min-height: 44px;
+  min-height: 56px;
   height: auto;
   flex-direction: column;
   justify-content: center;
-  gap: 3px;
-  padding: 4px 0;
+  gap: 5px;
+  padding: 6px 4px;
+  text-decoration: none;
   border-radius: 8px;
   background: transparent;
   color: var(--v2-muted);
@@ -11677,7 +11775,7 @@ html.dark .v2-mobile-sidebar-wave {
 
 .v2-mobile-primary-navigation .v2-tab-button strong {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
   overflow-wrap: anywhere;
@@ -11770,9 +11868,33 @@ html.dark .v2-mobile-sidebar-wave {
 }
 
 .v2-mobile-app-menu__footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 4px;
   flex: none;
-  padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+  padding: 4px 12px calc(4px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--v2-line);
+}
+
+.v2-mobile-app-menu__settings {
+  width: 44px;
+  height: 44px;
+  color: var(--v2-muted);
+}
+
+.v2-mobile-app-menu__settings:is(
+  :hover,
+  :focus-visible,
+  [aria-current="page"]
+) {
+  background: var(--v2-selection);
+  color: var(--v2-ink);
+}
+
+.v2-mobile-app-menu__settings:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
 }
 
 .v2-product-shell .v2-mobile-command-region.is-composer-hidden {
@@ -12001,6 +12123,18 @@ html.dark .v2-mobile-sidebar-wave {
   display: none;
 }
 
+.v2-mobile-space-links {
+  flex: none;
+  display: grid;
+  gap: 2px;
+  border-top: 1px solid var(--v2-line);
+  padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
+}
+
+.v2-mobile-space-links .v2-mobile-sidebar-settings-entry {
+  margin-block: 0;
+}
+
 .v2-mobile-sidebar-settings-entry {
   display: grid;
   width: calc(100% - 24px);
@@ -12082,7 +12216,7 @@ html.dark .v2-mobile-sidebar-wave {
 .v2-files-sidebar-folder {
   display: grid;
   min-height: 50px;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-template-columns: var(--v2-icon-control-size, 24px) minmax(0, 1fr);
   align-items: center;
   gap: 9px;
   width: 100%;
@@ -12092,7 +12226,7 @@ html.dark .v2-mobile-sidebar-wave {
   background: transparent;
   color: var(--v2-ink);
   cursor: pointer;
-  text-align: left;
+  text-align: start;
 }
 
 .v2-files-sidebar-folder:is(:hover, :focus-visible) {
@@ -12118,7 +12252,13 @@ html.dark .v2-mobile-sidebar-wave {
   color: var(--v2-ink);
 }
 
-.v2-files-sidebar-folder > span {
+.v2-files-sidebar-folder-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.v2-files-sidebar-folder-copy > span {
   min-width: 0;
   overflow: hidden;
   font-size: 13px;
@@ -12128,15 +12268,13 @@ html.dark .v2-mobile-sidebar-wave {
   white-space: nowrap;
 }
 
-.v2-files-sidebar-folder > small {
-  max-width: 88px;
-  overflow: hidden;
+.v2-files-sidebar-folder-copy > small {
+  min-width: 0;
   color: var(--v2-muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 520;
-  line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 .v2-files-sidebar-empty {
@@ -12189,7 +12327,7 @@ html.dark .v2-mobile-sidebar-wave {
    Models already speaks the compact V2 catalog language, so its semantic
    provider art and dense controls remain untouched. */
 .v2-settings-panel-system {
-  --v2-settings-panel-gutter: 14px;
+  --v2-settings-panel-gutter: 20px;
   background: transparent !important;
 }
 
@@ -12223,8 +12361,9 @@ html.dark .v2-mobile-sidebar-wave {
   display: grid;
   width: min(100%, 920px);
   margin-inline: auto;
-  gap: 28px;
-  padding: 22px var(--v2-settings-panel-gutter) 36px;
+  gap: 24px;
+  align-content: start;
+  padding: 28px var(--v2-settings-panel-gutter) 40px;
 }
 
 .v2-settings-intro {
@@ -12240,20 +12379,20 @@ html.dark .v2-mobile-sidebar-wave {
   min-width: 0;
 }
 
-.v2-settings-intro-copy h2 {
+.v2-settings-intro-copy :is(h1, h2) {
   margin: 0;
   color: var(--v2-ink);
-  font-size: 1.25rem;
+  font-size: 1.5rem;
   font-weight: 650;
-  line-height: 24px;
+  line-height: 1.2;
   letter-spacing: -0.025em;
 }
 
 .v2-settings-intro-copy p {
-  max-width: 62ch;
-  margin: 6px 0 0;
+  max-width: 64ch;
+  margin: 8px 0 0;
   color: var(--v2-muted);
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   line-height: var(--line-height-base, 1.6);
   letter-spacing: var(--letter-spacing-base, 0em);
 }
@@ -12263,6 +12402,80 @@ html.dark .v2-mobile-sidebar-wave {
   flex: none;
   align-items: center;
   gap: 8px;
+}
+
+.v2-directory-intro {
+  align-items: center;
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.v2-directory-primary-action {
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 16px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-control);
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.v2-directory-primary-action .v2-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.v2-directory-primary-action:is(:hover, :focus-visible) {
+  background: var(--v2-control-hover);
+}
+
+.v2-directory-primary-action:focus-visible {
+  outline: none;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-storage-file-heading:not(.is-desktop) {
+  flex-wrap: wrap;
+}
+
+.v2-storage-file-heading:not(.is-desktop) .v2-files-directory-tools {
+  flex: 1 0 100%;
+  width: 100%;
+}
+
+.v2-connection-action-label {
+  color: var(--v2-ink);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.v2-connection-account-summary {
+  color: var(--v2-ink);
+  font-weight: 500;
+}
+
+.v2-product-shell .v2-connection-filters > button {
+  height: 48px;
+  min-height: 48px;
+  border-color: var(--v2-line);
+  border-radius: var(--v2-radius-control);
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+}
+
+.v2-product-shell .v2-connection-filters > button:is(:hover, [data-expanded]) {
+  background: var(--v2-control-hover);
+}
+
+.v2-product-shell .v2-connection-filters > button:focus-visible {
+  box-shadow: var(--v2-focus-ring);
 }
 
 .v2-settings-group {
@@ -12470,7 +12683,9 @@ html.dark .v2-mobile-sidebar-wave {
   color: var(--v2-muted);
 }
 
-.v2-settings-row-icon :is(svg, .v2-icon) {
+.v2-settings-row:not(.v2-connection-row)
+  .v2-settings-row-icon
+  :is(svg, .v2-icon) {
   width: 16px;
   height: 16px;
 }
@@ -12480,6 +12695,30 @@ html.dark .v2-mobile-sidebar-wave {
   height: auto;
   border: 0;
   border-radius: 0;
+}
+
+/* Every service in the Connections directory uses the same mark frame.
+   Provider artwork retains its intrinsic geometry, including Workspace's
+   four small marks, rather than inheriting the generic row's 16px glyph. */
+.v2-connection-row > .v2-settings-row-icon {
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--v2-line);
+  border-radius: 50%;
+  background: var(--v2-raised);
+}
+
+.v2-connection-row > .v2-settings-row-icon > :not(.v2-connection-logo) {
+  border: 0;
+  background: transparent;
+}
+
+.v2-connection-row .v2-connection-logo {
+  width: 22px;
+  height: 22px;
+  border-radius: 0;
+  background: transparent;
+  object-fit: contain;
 }
 
 .v2-settings-row-copy {
@@ -12978,7 +13217,11 @@ html.dark .v2-mobile-sidebar-wave {
 
 .v2-settings-panel-system
   .settings-surface-scroll:not([data-settings-tab="models"])
-  :where(button, input, textarea):focus-visible {
+  :where(
+    button,
+    input:not(.v2-directory-search-input),
+    textarea
+  ):focus-visible {
   outline: 0 !important;
   box-shadow: var(--v2-focus-ring) !important;
 }
@@ -13275,6 +13518,13 @@ html.dark
 /* End mobile sidebar reveal. */
 
 /* The V2 shell owns presentation while existing chat controllers stay mounted. */
+.v2-product-shell {
+  --v2-chat-rail: 800px;
+  --v2-chat-font-size: 16px;
+  --v2-chat-leading: 1.6;
+  --v2-composer-control: 48px;
+}
+
 .v2-product-shell .chat-feed-container,
 .v2-product-shell .messages-container,
 .v2-product-shell .messages-scroll-view,
@@ -13297,15 +13547,15 @@ html.dark
    stranded a just-sent prompt mid-screen instead of lifting it to the top. */
 .v2-product-shell .messages-list {
   --chat-feed-bottom-reserve: 72px;
-  width: min(100%, var(--v2-content-rail-max));
+  width: min(100%, var(--v2-chat-rail));
   margin-inline: auto;
-  padding: 12px clamp(16px, 3vw, var(--v2-message-inset))
+  padding: 24px clamp(16px, 3vw, var(--v2-message-inset))
     calc(var(--chat-feed-bottom-reserve) + var(--gesture-buffer, 0px));
 }
 
 .v2-product-shell .chat-message-row {
   width: min(100%, var(--v2-message-rail-max));
-  margin: 0 auto 12px;
+  margin: 0 auto 16px;
 }
 
 .v2-product-shell .chat-message-bubble {
@@ -13372,27 +13622,6 @@ html.dark
 
 .v2-product-shell .chat-message-row.is-assistant .chat-message-card > div {
   padding: 2px 0 0 !important;
-}
-
-/* Flat paragraphs need a touch more leading than text boxed in a bubble.
-   The phone keeps it tighter: the whole point there is more transcript per
-   screen, and 14px at 1.5 still clears the reading floor. */
-.v2-product-shell .chat-message-row.is-assistant .chat-message-card .prose,
-.v2-product-shell
-  .chat-message-row.is-assistant
-  .chat-message-card
-  .chat-text-agent {
-  line-height: 1.6 !important;
-}
-
-@media (max-width: 1023px) {
-  .v2-product-shell .chat-message-row.is-assistant .chat-message-card .prose,
-  .v2-product-shell
-    .chat-message-row.is-assistant
-    .chat-message-card
-    .chat-text-agent {
-    line-height: 1.5 !important;
-  }
 }
 
 /* With no frame, the first and last paragraph margins would read as dead
@@ -13583,22 +13812,32 @@ html.dark
 .v2-product-shell .chat-message-card .chat-text-user,
 .v2-product-shell .chat-message-card .chat-text-agent {
   color: var(--v2-ink) !important;
-  font-size: 14px !important;
-  line-height: 1.5 !important;
+  font-size: var(--v2-chat-font-size) !important;
+  line-height: var(--v2-chat-leading) !important;
 }
 
 .v2-product-shell .chat-message-card .prose :where(p, ul, ol, pre, blockquote) {
-  margin-top: 0.55em;
-  margin-bottom: 0.55em;
+  margin-top: 0.75em;
+  margin-bottom: 0.75em;
+}
+
+/* Markdown owns the rendered paragraphs inside the prose wrapper. */
+.v2-product-shell .chat-message-card .markdown-content,
+.v2-product-shell .chat-message-card .markdown-content :where(p, li) {
+  line-height: var(--v2-chat-leading);
+}
+
+.v2-product-shell .chat-message-card .markdown-content > :first-child {
+  margin-top: 0;
+}
+
+.v2-product-shell .chat-message-card .markdown-content > :last-child {
+  margin-bottom: 0;
 }
 
 /* Light-mode conversations keep the compact iMessage geometry while using
    the same monochrome card material as onboarding. Rich Ditto parts remain
    inside the same real message row. */
-html:not(.dark) .v2-product-shell .chat-message-row {
-  margin-bottom: 6px;
-}
-
 html:not(.dark) .v2-product-shell .chat-message-row .chat-message-bubble {
   width: auto;
   max-width: min(84%, 44rem) !important;
@@ -13713,8 +13952,6 @@ html:not(.dark) .v2-product-shell .chat-message-card .prose,
 html:not(.dark) .v2-product-shell .chat-message-card .chat-text-user,
 html:not(.dark) .v2-product-shell .chat-message-card .chat-text-agent {
   color: inherit !important;
-  font-size: 15px !important;
-  line-height: 1.38 !important;
 }
 
 html:not(.dark)
@@ -13731,12 +13968,6 @@ html:not(.dark) .v2-product-shell .chat-message-card .prose > :first-child {
 
 html:not(.dark) .v2-product-shell .chat-message-card .prose > :last-child {
   margin-bottom: 0;
-}
-
-html:not(.dark) .v2-product-shell .chat-message-meta {
-  min-height: 32px;
-  margin-block: 0 6px !important;
-  color: var(--v2-muted);
 }
 
 html:not(.dark) .v2-product-shell .v2-message-glyph-avatar {
@@ -13775,11 +14006,12 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
 .v2-product-shell .chat-message-meta {
   display: flex !important;
   min-height: var(--v2-target-min);
-  margin-block: 2px 10px !important;
+  margin-block: 4px 0 !important;
   color: var(--v2-muted);
 }
 
 .v2-response-actions {
+  --v2-icon-control-size: 18px;
   display: flex;
   min-height: var(--v2-target-min);
   align-items: center;
@@ -13916,9 +14148,7 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
   display: grid !important;
   align-items: end;
   isolation: isolate;
-  grid-template-columns: var(--v2-composer-control) minmax(0, 1fr) var(
-      --v2-composer-control
-    );
+  grid-template-columns: var(--v2-composer-control) minmax(0, 1fr) auto;
   min-height: var(--v2-command-height);
   gap: 8px;
   width: min(100%, 720px) !important;
@@ -14010,6 +14240,23 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
 }
 .v2-product-shell .v2-composer-send-slot {
   grid-column: 3;
+}
+
+.v2-composer-submit-actions {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+
+.v2-product-shell .v2-composer-send-slot .v2-composer-submit-button {
+  flex-direction: column;
+  gap: 0;
+}
+
+.v2-composer-queue-label {
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 12px;
 }
 
 .v2-product-shell .v2-composer-plus-slot button,
@@ -14174,27 +14421,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   transition-delay: 0s, 0s, var(--v2-motion-state);
 }
 
-/* Jump to latest is a transient shortcut, not composer context. Keep the
-   button floating on its own so browsing history does not grow a full-width
-   shelf across the feed. */
-.v2-composer-context-deck[data-layout="scroll"] {
-  right: auto;
-  bottom: calc(100% + 8px);
-  left: 50%;
-  width: max-content;
-  max-width: calc(100% - 16px);
-  height: var(--v2-target-min);
-  min-height: var(--v2-target-min);
-  max-height: var(--v2-target-min);
-  overflow: visible;
-  border: 0;
-  border-radius: var(--v2-radius-pill);
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
-  transform: translate3d(-50%, 0, 0) scale(1);
-}
-
 .v2-composer-deck-panel {
   grid-area: 1 / 1;
   display: flex;
@@ -14219,16 +14445,21 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   transition-delay: 0s;
 }
 
-/* Context and the floating jump control occupy mutually exclusive deck states.
+/* Context and Jump to latest occupy mutually exclusive drawer states.
    Hide the outgoing panel immediately so they never crossfade over each other. */
 .v2-composer-context-deck[data-layout="scroll"] .v2-composer-context-panel,
 .v2-composer-context-deck[data-layout="context"] .v2-composer-scroll-panel,
 .v2-composer-context-deck[data-layout="model"] .v2-composer-scroll-panel,
+.v2-composer-context-deck[data-layout="picker"] .v2-composer-scroll-panel,
 /* Idle means no control is on offer. The scroll panel was only hidden for the
    two competing layouts, so in idle it still painted a dimmed, unclickable
    "Jump to latest" — most visibly floating over the Cards drawer, which has no
    conversation to jump within. */
 .v2-composer-context-deck[data-layout="idle"] .v2-composer-scroll-panel {
+  display: none;
+}
+
+.v2-composer-model-picker-panel {
   display: none;
 }
 
@@ -14246,16 +14477,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 .v2-composer-reasoning-options {
   display: grid;
   min-width: 0;
-}
-
-.v2-composer-deck-label {
-  flex: none;
-  padding-inline: 8px 6px;
-  color: var(--v2-muted);
-  font-size: var(--v2-font-meta);
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
 }
 
 .v2-composer-context-chip {
@@ -14305,23 +14526,42 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
 .v2-composer-model-chip {
   min-width: 0;
+  max-width: none;
   flex: 1;
-  justify-content: flex-start;
+  justify-content: flex-end;
+  color: var(--v2-muted);
+  font-weight: 500;
+}
+
+.v2-composer-model-logo {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+}
+
+.v2-composer-recall-chip {
+  color: var(--v2-muted);
+  font-weight: 500;
+}
+
+@media (max-width: 1023px) {
+  .v2-composer-recall-chip {
+    width: var(--v2-target-min);
+    padding: 0;
+  }
+
+  .v2-composer-recall-label {
+    display: none;
+  }
 }
 
 .v2-composer-model-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.v2-composer-model-chip small {
-  margin-left: auto;
-  color: var(--v2-muted);
-  font-size: var(--v2-font-meta);
-  font-weight: 760;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
 }
 
 .v2-composer-scroll-panel {
@@ -14364,15 +14604,15 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 }
 
 .v2-product-shell .v2-composer-scroll-chip {
-  width: auto;
+  width: 100%;
   max-width: none;
   gap: 6px;
   padding-inline: 8px;
 }
 
 @media (min-width: 1024px) {
-  /* Desktop reveals model context as the upper half of the composer card. The
-     scroll state overrides this with its standalone floating pill above. */
+  /* Desktop reveals context and Jump to latest in the upper half of the
+     same composer card. */
   .v2-composer-context-deck {
     right: -1px;
     bottom: calc(100% - 6px);
@@ -14390,21 +14630,21 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-product-shell
-    .composer-form-body[data-v2-composer-layout="scroll"]
-    > .v2-composer-context-deck[data-layout="scroll"] {
-    bottom: calc(100% + 8px);
-    height: 44px;
-    min-height: 44px;
-    padding: 0;
-  }
-
-  .v2-product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"]
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
     ) {
     border-top-color: transparent;
     border-radius: 0 0 28px 28px;
+  }
+
+  /* A history action needs only its tap target and the joined card edge. */
+  .v2-product-shell .v2-composer-context-deck[data-layout="scroll"] {
+    bottom: calc(100% - 1px);
+    height: 45px;
+    min-height: 45px;
+    padding: 0 7px;
   }
 
   /* Opening Model keeps the context controls as the drawer's attached handle
@@ -14475,8 +14715,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 @keyframes v2-context-menu-in {
   from {
     opacity: 0;
-    border-radius: 999px;
-    transform: translate3d(0, 9px, 0) scale(0.84);
+    transform: translate3d(0, 4px, 0);
   }
 }
 
@@ -14490,13 +14729,28 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   cursor: pointer !important;
 }
 
+/* Model identity remains readable even in the narrow-phone menu. */
+.v2-composer-context-menu-item.v2-composer-model-choice {
+  display: grid !important;
+  grid-template-columns: 18px minmax(0, 1fr);
+  column-gap: 9px !important;
+  row-gap: 3px !important;
+}
+
+.v2-composer-model-choice .v2-composer-menu-value {
+  grid-column: 2;
+  max-width: none;
+  margin-left: 0;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .v2-composer-context-menu-label {
   padding: 7px 9px 5px;
   color: var(--v2-muted);
   font-size: var(--v2-font-meta);
-  font-weight: 760;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-weight: 500;
 }
 
 /* A sentence of explanation under a menu group, not a selectable item. */
@@ -14541,10 +14795,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 }
 
 @media (max-width: 430px) {
-  .v2-composer-deck-label {
-    display: none;
-  }
-
   .v2-composer-context-chip {
     max-width: none;
   }
@@ -14744,9 +14994,13 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-shell-header,
-  .v2-depth-header {
+  .v2-depth-header:not(.v2-navigation-space-header) {
     min-height: 56px;
     padding: 6px 24px;
+  }
+
+  .v2-navigation-space-header {
+    padding: 28px 20px 16px;
   }
 
   .v2-depth-surface,
@@ -14785,14 +15039,12 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-product-shell .messages-list {
-    width: min(100%, var(--v2-content-rail-max));
+    width: min(100%, var(--v2-chat-rail));
     padding-inline: var(--v2-message-inset);
   }
 
   .v2-product-shell .composer-form-body {
-    grid-template-columns: var(--v2-composer-control) minmax(0, 1fr) var(
-        --v2-composer-control
-      );
+    grid-template-columns: var(--v2-composer-control) minmax(0, 1fr) auto;
     width: min(100%, var(--v2-content-rail-max)) !important;
     min-height: 56px;
     gap: 8px;
@@ -14861,10 +15113,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     opacity: 1;
   }
 
-  .v2-product-shell .chat-message-row {
-    margin-bottom: 5px;
-  }
-
   .v2-product-shell .chat-message-row.is-assistant .chat-message-bubble {
     width: 100%;
     max-width: 100% !important;
@@ -14897,7 +15145,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     .chat-message-card
     :where(.prose, .chat-text-user, .chat-text-agent) {
     color: inherit !important;
-    line-height: 1.42 !important;
   }
 
   .v2-product-shell .v2-message-glyph-avatar {
@@ -14947,7 +15194,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     z-index: 26;
     display: grid;
     --v2-composer-control: 48px;
-    --v2-composer-plus-control: 44px;
+    --v2-composer-plus-control: 48px;
     width: 100%;
     flex: 0 0 auto;
     grid-template-rows: auto;
@@ -14995,9 +15242,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     width: 100% !important;
     min-height: 48px;
     align-items: end;
-    grid-template-columns: var(--v2-composer-plus-control) minmax(0, 1fr) var(
-        --v2-composer-control
-      );
+    grid-template-columns: var(--v2-composer-plus-control) minmax(0, 1fr) auto;
     grid-template-rows: 0 auto;
     column-gap: 8px;
     row-gap: 0;
@@ -15053,9 +15298,35 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
 
   .v2-product-shell
     .v2-mobile-command-region
+    .composer-form-body[data-v2-composer-layout="model"] {
+    --v2-mobile-model-drawer-height: min(292px, 52dvh);
+    min-height: calc(var(--v2-mobile-model-drawer-height) + 56px) !important;
+    grid-template-rows: var(--v2-mobile-model-drawer-height) auto;
+    row-gap: 8px;
+    transition-delay: 0ms;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .composer-form-body[data-v2-composer-layout="picker"] {
+    --v2-mobile-picker-height: min(
+      640px,
+      calc(
+        var(--v2-picker-viewport-height, 100dvh) - 150px -
+          env(safe-area-inset-top, 0px)
+      )
+    );
+    min-height: calc(var(--v2-mobile-picker-height) + 56px) !important;
+    grid-template-rows: var(--v2-mobile-picker-height) auto;
+    row-gap: 8px;
+    transition-delay: 0ms;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
     .composer-form-body[data-v2-composer-layout="scroll"] {
-    min-height: 48px !important;
-    grid-template-rows: 0 auto;
+    min-height: 92px !important;
+    grid-template-rows: 44px auto;
     row-gap: 0;
   }
 
@@ -15092,6 +15363,8 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     .v2-mobile-command-region
     .v2-composer-context-deck:is(
       [data-layout="context"],
+      [data-layout="model"],
+      [data-layout="picker"],
       [data-layout="scroll"]
     ) {
     visibility: visible;
@@ -15101,20 +15374,113 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     transition-delay: 0ms;
   }
 
+  /* Model options grow inside the same footer. The context row remains the
+     handle and the choices scroll within the space above it on short screens. */
   .v2-product-shell
     .v2-mobile-command-region
-    .v2-composer-context-deck[data-layout="scroll"] {
-    position: absolute;
-    right: auto;
-    bottom: calc(100% + 8px);
-    left: 50%;
-    grid-column: auto;
-    grid-row: auto;
-    width: max-content;
-    max-width: calc(100% - 16px);
+    .v2-composer-context-deck:is(
+      [data-layout="model"],
+      [data-layout="picker"]
+    ) {
+    height: 100%;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr) 44px;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .v2-composer-context-deck:is([data-layout="model"], [data-layout="picker"])
+    .v2-composer-context-panel {
+    grid-area: 2 / 1;
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-composer-model-drawer-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+    min-height: 0;
+    height: 100%;
+    gap: 8px;
+    padding: 0 0 8px;
+    overscroll-behavior: contain;
+    touch-action: pan-y;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .v2-composer-model-drawer-panel
+    .v2-composer-reasoning-options {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .v2-composer-model-drawer-panel
+    .v2-composer-context-menu-item {
+    width: 100%;
+    min-height: 44px;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    text-align: left;
+    touch-action: pan-y;
+  }
+
+  .v2-product-shell
+    .v2-mobile-command-region
+    .v2-composer-model-drawer-panel
+    .v2-composer-context-menu-item:is(
+      :hover,
+      :focus-visible,
+      [aria-checked="true"]
+    ) {
+    background: var(--v2-control-hover);
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-composer-model-picker-panel {
+    display: block;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    outline: none;
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-model-picker {
+    display: block;
+    height: 100%;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    touch-action: pan-x pan-y;
+    scrollbar-width: thin;
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-model-picker-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: var(--v2-surface);
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-model-picker-controls {
+    padding: 4px 4px 10px;
+    background: transparent;
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-model-picker-results {
+    flex: none;
+    height: auto;
     overflow: visible;
-    padding: 0;
-    transform: translate3d(-50%, 0, 0);
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-model-picker button {
+    min-height: 44px;
+    touch-action: pan-x pan-y;
   }
 
   .v2-product-shell .v2-mobile-command-region .v2-composer-deck-panel {
@@ -15270,11 +15636,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     min-height: var(--v2-mobile-dock-search);
   }
 
-  .v2-product-shell .chat-message-row,
-  html:not(.dark) .v2-product-shell .chat-message-row {
-    margin-bottom: 5px;
-  }
-
   .v2-product-shell .chat-message-row .chat-message-bubble,
   html:not(.dark) .v2-product-shell .chat-message-row .chat-message-bubble {
     width: auto;
@@ -15363,8 +15724,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   html:not(.dark) .v2-product-shell .chat-message-card .chat-text-user,
   html:not(.dark) .v2-product-shell .chat-message-card .chat-text-agent {
     color: inherit !important;
-    font-size: 14px !important;
-    line-height: 1.42 !important;
   }
 
   .v2-product-shell .chat-message-card .prose > :first-child {
@@ -15378,7 +15737,6 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   .v2-product-shell .chat-message-meta,
   html:not(.dark) .v2-product-shell .chat-message-meta {
     min-height: var(--v2-target-min);
-    margin-block: 0 3px !important;
     gap: 4px;
     font-size: 11px;
   }
@@ -15449,9 +15807,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   .v2-product-shell .composer-form-body,
   html:not(.dark) .v2-product-shell .composer-form-body {
     width: 100% !important;
-    grid-template-columns: var(--v2-composer-plus-control) minmax(0, 1fr) var(
-        --v2-composer-control
-      );
+    grid-template-columns: var(--v2-composer-plus-control) minmax(0, 1fr) auto;
     min-height: 44px;
     gap: 6px;
     border: 0;
@@ -16349,7 +16705,8 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-segmented,
     .v2-search-filters,
     .v2-sidebar-segmented,
-    .v2-profile-tabs
+    .v2-profile-tabs,
+    .v2-connection-views
   ) {
   gap: 4px;
   border: 1px solid var(--v2-control-border);
@@ -16364,7 +16721,8 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-segmented > button,
     .v2-search-filters > button,
     .v2-sidebar-segmented > button,
-    .v2-profile-tabs > button
+    .v2-profile-tabs > button,
+    .v2-connection-views > button
   ) {
   min-height: var(--v2-target-min) !important;
   border: 0;
@@ -16384,7 +16742,8 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-segmented > button,
     .v2-search-filters > button,
     .v2-sidebar-segmented > button,
-    .v2-profile-tabs > button
+    .v2-profile-tabs > button,
+    .v2-connection-views > button
   ):is(:hover, :focus-visible):not(
     .is-selected,
     .is-active,
@@ -16401,7 +16760,8 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-segmented > button,
     .v2-search-filters > button,
     .v2-sidebar-segmented > button,
-    .v2-profile-tabs > button
+    .v2-profile-tabs > button,
+    .v2-connection-views > button
   ):is(
     .is-selected,
     .is-active,
@@ -16495,9 +16855,17 @@ html.dark
   color: var(--v2-action-ink);
 }
 
-/* Settings still renders some legacy primitives. Keep selectable controls
-   rectangular and tonal across desktop and mobile instead of inheriting the
-   shell's glossy pill material. */
+/* Only the selected Connections view needs a surface. */
+:is(.v2-product-shell, .v2-portal-scope) .v2-connection-views {
+  --v2-settings-selection-radius: var(--v2-radius-pill);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Settings still renders some legacy primitives. Keep their selected state
+   tonal and use the same foreground/background pair as segmented selectors. */
 .v2-settings-panel-system
   .settings-surface-scroll:not([data-settings-tab="models"])
   :is(button[role="tab"], button[role="radio"], button[aria-pressed]):not(
@@ -16507,7 +16875,7 @@ html.dark
   ):not(.v2-personalization-advanced-theme) {
   min-height: var(--v2-target-min);
   border-color: var(--v2-line) !important;
-  border-radius: 10px !important;
+  border-radius: var(--v2-settings-selection-radius, 10px) !important;
   background: transparent !important;
   box-shadow: none !important;
   font-size: var(--v2-font-control);
@@ -16528,30 +16896,23 @@ html.dark
     .v2-personalization-advanced-theme
   ) {
   border-color: transparent !important;
-  background: var(--v2-ink) !important;
-  color: var(--v2-surface) !important;
+  background: var(--v2-control-selected) !important;
+  color: var(--v2-control-selected-ink) !important;
   box-shadow: none !important;
 }
 
-html.dark
-  .v2-settings-panel-system
-  .settings-surface-scroll:not([data-settings-tab="models"])
-  :is(
-    button[role="tab"][aria-selected="true"],
-    button[role="radio"][aria-checked="true"],
-    button[aria-pressed="true"]
-  ):not([role="switch"]):not(.v2-settings-row-open):not(
-    .v2-interface-segment
-  ):not(.v2-personalization-theme-card):not(
-    .v2-personalization-advanced-theme
-  ) {
-  border-color: color-mix(in srgb, var(--v2-ink) 14%, transparent) !important;
-  background: color-mix(
-    in srgb,
-    var(--v2-raised) 82%,
-    var(--v2-ink) 18%
-  ) !important;
-  color: var(--v2-ink) !important;
+.v2-voice-choice-detail {
+  color: var(--v2-muted);
+}
+
+.v2-voice-choice-recommended {
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+}
+
+.v2-voice-choice:is([aria-checked="true"], [aria-pressed="true"])
+  .v2-voice-choice-detail {
+  color: var(--v2-control-selected-ink);
 }
 
 .v2-settings-panel-system [role="switch"] {
@@ -17365,11 +17726,6 @@ html.dark .v2-product-shell .v2-mobile-chat-directory {
     padding-block: calc(1px + var(--v2-space-2)) 1px;
   }
 
-  .v2-product-shell .v2-friends-header .v2-segmented {
-    width: 100%;
-    margin: 0;
-  }
-
   .v2-product-shell
     :is(
       .v2-thread-directory > header > span,
@@ -17792,6 +18148,23 @@ html:is(.dark, :not(.dark))
   box-shadow: none !important;
 }
 
+.v2-product-shell
+  .v2-composer-send-slot[data-composer-mode="queue"]
+  .v2-composer-submit-button
+  > :is(.v2-icon, svg) {
+  width: 22px !important;
+  height: 22px !important;
+}
+
+html:is(.dark, :not(.dark))
+  .v2-product-shell.v2-product-shell
+  .v2-mobile-command-region
+  .v2-composer-send-slot
+  .v2-composer-stop-button {
+  background: var(--v2-danger) !important;
+  color: var(--v2-danger-ink) !important;
+}
+
 /* Mobile navigation material exception. */
 @media (max-width: 1023px) {
   /* Mobile primary navigation is the deliberate exception to flat icon chrome.
@@ -17835,7 +18208,8 @@ html:is(.dark, :not(.dark))
     .v2-mobile-command-region
     :is(
       .v2-composer-plus-slot button,
-      .v2-composer-send-slot:not([data-composer-mode="stop"]) button
+      .v2-composer-send-slot:not([data-composer-mode="stop"])
+        button:not(.v2-composer-stop-button)
     ) {
     border: 1px solid var(--v2-line) !important;
     background: var(--v2-raised) !important;
@@ -17852,6 +18226,19 @@ html:is(.dark, :not(.dark))
   }
 }
 /* End mobile composer material exception. */
+.v2-product-shell.v2-product-shell
+  .v2-mobile-command-region
+  .v2-composer-send-slot
+  .v2-composer-stop-button
+  > svg,
+.v2-product-shell.v2-product-shell
+  .v2-mobile-command-region
+  .v2-composer-send-slot[data-composer-mode="stop"]
+  .v2-composer-submit-button
+  > svg {
+  width: 18px !important;
+  height: 18px !important;
+}
 
 /* Chat history header shelf -------------------------------------------------
    The top and bottom edges of chat now use the same physical model: one
@@ -17978,7 +18365,9 @@ html:is(.dark, :not(.dark))
 :is(.v2-header-memory-drawer, .v2-header-notifications-drawer) {
   position: absolute;
   z-index: 2;
-  top: calc(100% - 6px);
+  /* The positioned header's containing block includes its 4px border/padding
+     edge. Account for that so the visible overlap stays 6px at every height. */
+  top: calc(100% - 10px);
   right: 0;
   left: 0;
   display: block;
@@ -18198,10 +18587,10 @@ html.dark
 @media (min-width: 1024px) {
   .v2-product-shell .composer-form-body,
   html:not(.dark) .v2-product-shell .composer-form-body {
-    width: min(calc(100% - 24px), var(--v2-command-rail-max)) !important;
+    width: min(calc(100% - 24px), var(--v2-chat-rail)) !important;
     grid-template-columns:
       var(--v2-composer-control) minmax(0, 1fr) var(--v2-composer-control)
-      var(--v2-composer-control);
+      auto;
     min-height: 56px;
     gap: 4px;
     border: 1px solid var(--v2-line);
@@ -18214,13 +18603,15 @@ html.dark
   .v2-product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"]
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
     ),
   html:not(.dark)
     .v2-product-shell
     .composer-form-body:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"]
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
     ) {
     border-top-color: transparent;
     border-radius: 0 0 28px 28px;
@@ -18249,7 +18640,8 @@ html.dark
   .v2-product-shell
     .composer-form-body:focus-within:is(
       [data-v2-composer-layout="context"],
-      [data-v2-composer-layout="model"]
+      [data-v2-composer-layout="model"],
+      [data-v2-composer-layout="scroll"]
     ) {
     border-top-color: transparent;
   }
@@ -18995,6 +19387,10 @@ html.dark
   background: transparent;
 }
 
+.v2-personalization-settings {
+  container: appearance / inline-size;
+}
+
 .v2-personalization-settings .v2-interface-settings-row {
   display: grid;
   align-items: start;
@@ -19531,7 +19927,7 @@ html.dark
   flex: none;
 }
 
-@media (min-width: 760px) {
+@container appearance (min-width: 520px) {
   .v2-personalization-settings .v2-interface-settings-row {
     align-items: center;
     grid-template-columns: 32px minmax(150px, 0.78fr) minmax(260px, 1.22fr);
@@ -20447,6 +20843,17 @@ html.dark
   color: var(--v2-ink);
 }
 
+@media (min-width: 1024px) {
+  /* Studio headers can be shorter than the generic 64px search row. Keep the
+     field and its 44px close target inside the actual header bounds. */
+  .v2-shell-header[data-device="desktop"]
+    .v2-quick-search.is-header
+    .v2-quick-search-header {
+    height: 100%;
+    padding-block: 1px;
+  }
+}
+
 .v2-shell-header
   .v2-quick-search.is-header
   .v2-quick-search-results.has-content {
@@ -20605,12 +21012,6 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
     .v2-workspace-trigger-icon {
     width: 28px;
     height: 28px;
-  }
-  .v2-shell-header[data-mobile-thread-layout="connector"]
-    .v2-workspace-trigger-icon
-    .v2-icon {
-    width: 28px !important;
-    height: 28px !important;
   }
   .v2-shell-header[data-mobile-thread-layout="connector"]
     .v2-workspace-trigger-label {
@@ -20781,5 +21182,180 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
     animation: none;
     background-image: none;
     background-color: color-mix(in oklch, var(--v2-ink) 26%, transparent);
+  }
+}
+
+/* Header controls share the preview's optical scale and 48px hit areas.
+   Flexible side tracks center Memory whenever the available width allows it. */
+.v2-shell-header[data-device] {
+  --v2-header-leading-width: 48px;
+  --v2-header-trailing-width: 48px;
+}
+
+.v2-shell-header[data-device][data-mobile-thread-layout] {
+  grid-template-columns:
+    minmax(var(--v2-header-leading-width), 1fr)
+    minmax(0, max-content)
+    minmax(var(--v2-header-trailing-width), 1fr);
+  column-gap: 4px;
+  box-shadow: none;
+}
+
+.v2-shell-header[data-device]:has(.v2-card-indicator-toggle.has-count) {
+  --v2-header-trailing-width: 68px;
+}
+
+.v2-shell-header[data-device] > .v2-workspace-context {
+  grid-column: 2;
+  width: auto;
+  max-width: min(340px, 100%);
+  min-width: 0;
+  justify-self: center;
+}
+
+.v2-shell-header[data-device] .v2-workspace-trigger {
+  height: 48px;
+  min-height: 48px;
+  gap: 8px;
+  border: 1px solid color-mix(in oklab, var(--v2-line) 35%, transparent) !important;
+  border-radius: var(--v2-radius-pill);
+  padding-inline: 12px;
+  background: color-mix(
+    in oklab,
+    var(--v2-raised) 58%,
+    var(--v2-surface)
+  ) !important;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.v2-shell-header[data-device]
+  .v2-workspace-trigger:is(:hover, [aria-expanded="true"]) {
+  border-color: var(--v2-line) !important;
+  background: var(--v2-raised) !important;
+}
+
+.v2-shell-header[data-device] .v2-workspace-trigger:focus-visible {
+  outline: 2px solid var(--v2-ink);
+  outline-offset: 2px;
+}
+
+.v2-shell-header[data-device] .v2-workspace-trigger-label {
+  max-width: none;
+}
+
+.v2-shell-header[data-device] .v2-workspace-trigger .v2-workspace-trigger-icon,
+.v2-shell-header[data-device]
+  .v2-workspace-trigger
+  .v2-workspace-trigger-icon
+  .v2-icon {
+  width: 22px !important;
+  height: 22px !important;
+}
+
+.v2-shell-header[data-device] .v2-workspace-trigger-caret {
+  width: 12px;
+  height: 12px;
+}
+
+.v2-shell-header[data-device]
+  :is(
+    .v2-header-search-trigger,
+    .v2-header-back,
+    .v2-header-contact,
+    .v2-profile-menu-trigger,
+    .v2-card-indicator-toggle
+  ) {
+  width: 48px;
+  min-width: 48px;
+  height: 48px;
+  min-height: 48px;
+}
+
+.v2-shell-header[data-device] .v2-card-indicator-toggle.has-count {
+  width: auto;
+  min-width: 68px;
+}
+
+.v2-shell-header[data-device] > .v2-card-indicator-anchor {
+  grid-column: 3;
+  width: auto;
+  height: 48px;
+}
+
+.v2-shell-header[data-device]
+  :is(
+    .v2-header-search-trigger,
+    .v2-header-back,
+    .v2-header-contact,
+    .v2-card-indicator-toggle
+  )
+  > :is(.v2-icon, svg) {
+  width: 24px;
+  height: 24px;
+  stroke-width: 1.5;
+}
+
+.v2-header-back-chevron {
+  transform: rotate(180deg);
+}
+
+@media (max-width: 1023px) {
+  .v2-shell-header[data-device="mobile"][data-mobile-thread-layout] {
+    grid-template-rows: 63px 0;
+    row-gap: 0;
+  }
+
+  .v2-shell-header[data-device="mobile"][data-mobile-thread-layout][data-history-layout="history"] {
+    grid-template-rows: 63px 60px;
+  }
+
+  .v2-shell-header[data-device="mobile"] {
+    --v2-header-leading-width: 96px;
+    padding-inline: max(8px, env(safe-area-inset-left, 0px))
+      max(8px, env(safe-area-inset-right, 0px));
+  }
+
+  .v2-shell-header[data-device="mobile"]:has(.v2-header-contact) {
+    --v2-header-leading-width: 144px;
+  }
+
+  .v2-shell-header[data-device="mobile"] > .v2-header-leading-actions,
+  .v2-shell-header[data-device="mobile"]
+    > .v2-header-leading-actions:has(.v2-header-contact) {
+    width: var(--v2-header-leading-width);
+    min-width: var(--v2-header-leading-width);
+    height: 48px;
+  }
+
+  .v2-shell-header[data-device="mobile"] .v2-header-navigation {
+    width: 48px;
+    min-width: 48px;
+    height: 48px;
+  }
+}
+
+@media (max-width: 359px) {
+  .v2-shell-header[data-device="mobile"] .v2-workspace-trigger {
+    gap: 5px;
+    padding-inline: 7px;
+    font-size: 14px;
+  }
+}
+
+@media (max-width: 639px) {
+  .v2-connection-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .v2-connection-views > button {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 479px) {
+  .v2-connection-action-label {
+    display: none;
   }
 }

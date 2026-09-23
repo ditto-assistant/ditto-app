@@ -49,6 +49,9 @@ const response = {
 
 vi.mock("lucide-solid", () => ({
   Code2: (props: JSX.SvgSVGAttributes<SVGSVGElement>) => <svg {...props} />,
+  ChevronDown: (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
+    <svg {...props} />
+  ),
   ChevronRight: (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
     <svg {...props} />
   ),
@@ -115,6 +118,9 @@ describe("CodeModeDocsSurface query resets", () => {
     })
     client.setQueryData(["automation-tools", "code-mode-user"], response)
     renderSurface(client)
+    const disclosure = screen.getByText("Runtime and available tools")
+    expect(disclosure.closest("details")).not.toHaveAttribute("open")
+    fireEvent.click(disclosure)
 
     expect(
       await screen.findByText("tools.github.create_issue({ … })")
@@ -127,6 +133,7 @@ describe("CodeModeDocsSurface query resets", () => {
       defaultOptions: { queries: { retry: false } },
     })
     renderSurface(client)
+    fireEvent.click(screen.getByText("Runtime and available tools"))
 
     const signature = await screen.findByText(
       "tools.github.create_issue({ … })"

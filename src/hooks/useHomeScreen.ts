@@ -1,5 +1,14 @@
-import { createSignal } from "solid-js"
+import type { V2FileCategory } from "@/components/v2/v2FilesState"
+import { batch, createSignal } from "solid-js"
 import { rememberChatSurfaceDeparture } from "@/lib/chat-scroll"
+import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import {
+  getNavigationSpaceDefaultTab,
+  getSettingsTabSpace,
+  isNavigationSpace,
+  isNavigationSpaceTab,
+  type NavigationSpace,
+} from "@/lib/navigationSpaces"
 
 export type MainSurface =
   | "new-chat"
@@ -9,16 +18,31 @@ export type MainSurface =
   | "files"
   | "temporary"
   | "settings"
+  | "ai"
+  | "connections"
+  | "archived"
   | "agent-tasks"
   | "memories"
-type SettingsReturnSurface = Exclude<MainSurface, "settings">
+type SettingsReturnSurface = MainSurface
 type FilesReturnSurface = Exclude<MainSurface, "files">
 type AgentTasksReturnSurface = Exclude<MainSurface, "agent-tasks">
+
+export interface FilesRouteState {
+  category: V2FileCategory
+  artifactId: string | null
+  ownerAgentId: string | null
+}
+export const [filesRouteState, setFilesRouteState] =
+  createSignal<FilesRouteState>({
+    category: "docs",
+    artifactId: null,
+    ownerAgentId: null,
+  })
 
 export interface RequestFilesOptions {
   workspaceId?: string | null
   /** Explicit directory destination; omit when opening an individual file. */
-  view?: "list" | "projects"
+  view?: "list" | "projects" | "recents"
   /** Primary/category navigation is not a nested task-output visit. */
   navigation?: "browse"
 }
@@ -45,6 +69,8 @@ const [browserOpen, setBrowserOpen] = createSignal(false)
  * — a detached scroll container reads scrollTop 0. See chat-scroll.ts.
  */
 const setMainSurface = (next: MainSurface): MainSurface => {
+  if (next !== mainSurface() && deferSurfaceLeave(() => setMainSurface(next)))
+    return mainSurface()
   if (next !== "chat" && mainSurface() === "chat") {
     rememberChatSurfaceDeparture()
   }
@@ -57,6 +83,7 @@ const [browserAutoOpenSuppressed, setBrowserAutoOpenSuppressed] =
   createSignal(false)
 const [settingsReturnSurface, setSettingsReturnSurface] =
   createSignal<SettingsReturnSurface>("new-chat")
+let settingsReturnTab: SettingsSurfaceTab | undefined
 const [filesReturnSurface, setFilesReturnSurface] =
   createSignal<FilesReturnSurface>("new-chat")
 const [agentTasksReturnSurface, setAgentTasksReturnSurface] =
@@ -93,13 +120,18 @@ const autoOpenBrowser = () => {
 /** A new user turn earns a fresh auto-open. */
 const rearmBrowserAutoOpen = () => setBrowserAutoOpenSuppressed(false)
 const requestFiles = (options: RequestFilesOptions = {}) => {
+  if (deferSurfaceLeave(() => requestFiles(options))) return
   const currentSurface = mainSurface()
   if (options.navigation === "browse") {
     setFilesReturnSurface("new-chat")
   } else if (currentSurface !== "files") {
     setFilesReturnSurface(currentSurface)
   }
-  if (currentSurface !== "files" || options.view === "projects") {
+  if (
+    currentSurface !== "files" ||
+    options.view === "projects" ||
+    options.view === "recents"
+  ) {
     setFilesMemoryView("closed")
   }
   setRequestedFilesNavigation(options.view ? { ...options } : null)
@@ -113,16 +145,50 @@ const requestFileSuggestionReview = (request: FileSuggestionReviewRequest) => {
 }
 const clearFileSuggestionReviewRequest = () =>
   setFileSuggestionReviewRequest(null)
-const requestSettings = () => {
+const requestArchive = () => setMainSurface("archived")
+const requestNavigationSpace = (
+  space: NavigationSpace,
+  tab = getLastNavigationSpaceTab(space)
+) => {
+  if (
+    (space !== mainSurface() || tab !== settingsSurfaceTab()) &&
+    deferSurfaceLeave(() => requestNavigationSpace(space, tab))
+  )
+    return
   const currentSurface = mainSurface()
-  if (currentSurface !== "settings") {
+  if (currentSurface !== space) {
     setSettingsReturnSurface(currentSurface)
+    settingsReturnTab = isNavigationSpace(currentSurface)
+      ? settingsSurfaceTab()
+      : undefined
   }
-  setMainSurface("settings")
+  setSettingsSurfaceTab(
+    isNavigationSpaceTab(tab, space) ? tab : getNavigationSpaceDefaultTab(space)
+  )
+  setMainSurface(space)
 }
-const returnFromSettings = () => setMainSurface(settingsReturnSurface())
+// Legacy entry points set the tab before requesting Settings. Keep those links
+// working while moving the actual page into its owning primary destination.
+const requestSettings = (tab = settingsSurfaceTab()) => {
+  if (tab === "friends") return requestFriends()
+  if (tab === "archived") return requestArchive()
+  requestNavigationSpace(getSettingsTabSpace(tab), tab)
+}
+const requestAI = (tab?: SettingsSurfaceTab) =>
+  requestNavigationSpace("ai", tab)
+const requestConnections = (tab?: SettingsSurfaceTab) =>
+  requestNavigationSpace("connections", tab)
+const returnFromSettings = () => {
+  if (deferSurfaceLeave(returnFromSettings)) return
+  batch(() => {
+    if (settingsReturnTab) setSettingsSurfaceTab(settingsReturnTab)
+    setMainSurface(settingsReturnSurface())
+  })
+}
 const returnFromFiles = () => setMainSurface(filesReturnSurface())
 const requestAgentTasks = () => {
+  if (mainSurface() !== "agent-tasks" && deferSurfaceLeave(requestAgentTasks))
+    return
   const currentSurface = mainSurface()
   if (currentSurface !== "agent-tasks") {
     setAgentTasksReturnSurface(currentSurface)
@@ -136,11 +202,9 @@ const returnFromAgentTasks = () => {
     setMainSurface(agentTasksReturnSurface())
   }
 }
-// Workflows (formerly Automations + Recipes) lives as a Settings tab; opening it
-// selects that tab.
+// Workflows (formerly Automations + Recipes) belongs to the AI destination.
 const requestAutomations = () => {
-  setSettingsSurfaceTab("workflows")
-  requestSettings()
+  requestAI("workflows")
 }
 const requestMemories = () => setMainSurface("memories")
 const requestHome = requestNewChat
@@ -165,6 +229,7 @@ export interface RequestedThread {
 const [requestedThread, setRequestedThread] =
   createSignal<RequestedThread | null>(null)
 const requestThread = (target: RequestedThread) => {
+  if (deferSurfaceLeave(() => requestThread(target))) return
   setRequestedThread(target)
   setMainSurface("chat")
 }
@@ -198,6 +263,7 @@ const [activeSubjectData, setActiveSubjectData] =
 // live inside the Memories surface now; there is no separate full-page subject
 // view. Used by external entry points (quick search, chat subject links).
 const requestSubjectView = (subject: ActiveSubjectData) => {
+  if (deferSurfaceLeave(() => requestSubjectView(subject))) return
   setActiveSubjectData(subject)
   setMemoriesTab("subjects")
   setMainSurface("memories")
@@ -319,27 +385,44 @@ export const normalizeSettingsSurfaceTab = (
   }
 }
 
-const readSettingsTab = (): SettingsSurfaceTab => {
-  if (typeof window === "undefined") return "general"
+const getLastNavigationSpaceTab = (
+  space: NavigationSpace
+): SettingsSurfaceTab => {
+  const defaultTab = getNavigationSpaceDefaultTab(space)
+  if (typeof window === "undefined") return defaultTab
   try {
     const stored = normalizeSettingsSurfaceTab(
-      localStorage.getItem("settings:lastTab")
+      localStorage.getItem(`${space}:lastTab`)
     )
-    if (stored) return stored
+    if (stored && isNavigationSpaceTab(stored, space)) return stored
   } catch {
     // localStorage not available
   }
-  return "general"
+  return defaultTab
 }
 
 const [settingsSurfaceTab, setSettingsSurfaceTabSignal] =
-  createSignal<SettingsSurfaceTab>(readSettingsTab())
+  createSignal<SettingsSurfaceTab>(getLastNavigationSpaceTab("settings"))
 
 const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
+  if (
+    tab !== settingsSurfaceTab() &&
+    deferSurfaceLeave(() => setSettingsSurfaceTab(tab))
+  )
+    return
   setSettingsSurfaceTabSignal(tab)
+  // Some existing content panels select related pages directly. Keep their
+  // primary navigation ownership correct as well as their selected panel.
+  if (isNavigationSpace(mainSurface())) {
+    if (tab === "friends") requestFriends()
+    else if (tab === "archived") requestArchive()
+    else setMainSurface(getSettingsTabSpace(tab))
+  }
   if (typeof window === "undefined") return
   try {
-    localStorage.setItem("settings:lastTab", tab)
+    if (tab !== "friends" && tab !== "archived") {
+      localStorage.setItem(`${getSettingsTabSpace(tab)}:lastTab`, tab)
+    }
   } catch {
     // localStorage not available
   }
@@ -411,6 +494,10 @@ export {
   requestedFilesNavigation,
   clearRequestedFilesNavigation,
   requestAgentTasks,
+  requestAI,
+  requestArchive,
+  requestConnections,
+  getLastNavigationSpaceTab,
   requestAutomations,
   requestBrowser,
   autoOpenBrowser,

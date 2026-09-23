@@ -9,17 +9,18 @@ import { createSignal, Show } from "solid-js"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { msg } from "@/i18n"
 import { SettingsSectionSelector } from "./MobileSettingsSections"
-import { visibleSettingsNavItems } from "./settingsNav"
+import { visibleNavigationSpaceItems } from "./settingsNav"
 
 afterEach(cleanup)
 
 function setup(initial: SettingsSurfaceTab = "general") {
   const [active, setActive] = createSignal(initial)
   const change = vi.fn((tab: SettingsSurfaceTab) => setActive(tab))
-  const [items, setItems] = createSignal(visibleSettingsNavItems(() => true))
+  const [items, setItems] = createSignal(
+    visibleNavigationSpaceItems("settings", () => true)
+  )
   render(() => (
     <SettingsSectionSelector
       items={items()}
@@ -36,6 +37,27 @@ function setup(initial: SettingsSurfaceTab = "general") {
 }
 
 describe("mobile Settings section picker", () => {
+  it("shows the navigation space while describing the current section", async () => {
+    const change = vi.fn()
+    render(() => (
+      <SettingsSectionSelector
+        items={visibleNavigationSpaceItems("ai", () => true)}
+        activeTab="models"
+        contextLabel="Agents & AI"
+        label="Agents & AI section"
+        onSelect={change}
+      />
+    ))
+    const trigger = screen.getByRole("button", { name: "Agents & AI section" })
+    expect(trigger).toHaveAccessibleDescription("Models")
+    expect(trigger).toHaveTextContent("Agents & AI")
+    await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    expect(
+      await screen.findByRole("menuitemradio", { name: "Models" })
+    ).toHaveAttribute("aria-checked", "true")
+    expect(change).not.toHaveBeenCalled()
+  })
+
   it("retains open menu rows, focus and scroll across fresh same-ID items", async () => {
     const { trigger, change, setItems } = setup("preferences")
     trigger.focus()
@@ -44,27 +66,34 @@ describe("mobile Settings section picker", () => {
     await waitFor(() =>
       expect(document.activeElement?.getAttribute("role")).toBe("menuitemradio")
     )
-    const models = screen.getByRole("menuitemradio", { name: "Models" })
-    models.focus()
+    const preferences = screen.getByRole("menuitemradio", {
+      name: "Appearance",
+    })
+    preferences.focus()
     menu.scrollTop = 176
     const removed: Node[] = []
     const observer = new MutationObserver((records) => {
       for (const record of records) {
         for (const node of record.removedNodes) {
-          if (node === models || node.contains(models)) removed.push(node)
+          if (node === preferences || node.contains(preferences))
+            removed.push(node)
         }
       }
     })
     observer.observe(menu, { childList: true, subtree: true })
     try {
-      // visibleSettingsNavItems builds new objects when unchanged feature flags
+      // visibleNavigationSpaceItems builds new objects when unchanged feature flags
       // refresh. Keep the same live option a pending scroll/click targets.
-      setItems(visibleSettingsNavItems(() => true))
+      setItems(visibleNavigationSpaceItems("settings", () => true))
       await Promise.resolve()
       expect(screen.getByRole("menu", { name: "Settings section" })).toBe(menu)
-      expect(screen.getByRole("menuitemradio", { name: "Models" })).toBe(models)
+      expect(
+        screen.getByRole("menuitemradio", {
+          name: "Appearance",
+        })
+      ).toBe(preferences)
       expect(removed).toHaveLength(0)
-      expect(models).toHaveFocus()
+      expect(preferences).toHaveFocus()
       expect(menu.scrollTop).toBe(176)
       expect(trigger).toHaveAttribute("aria-expanded", "true")
       expect(change).not.toHaveBeenCalled()
@@ -74,37 +103,41 @@ describe("mobile Settings section picker", () => {
   })
 
   it("updates retained option labels and typeahead while removing gated options", async () => {
-    const { trigger, change, setItems, setActive } = setup("models")
+    const { trigger, change, setItems, setActive } = setup("preferences")
     trigger.focus()
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     await screen.findByRole("menu")
-    const account = screen.getByRole("menuitemradio", { name: "Account" })
+    const account = screen.getByRole("menuitemradio", { name: "Profile" })
     await waitFor(() => expect(account).toHaveFocus())
-    const models = screen.getByRole("menuitemradio", { name: "Models" })
+    const preferences = screen.getByRole("menuitemradio", {
+      name: "Appearance",
+    })
     expect(
       screen.getByRole("menuitemradio", { name: "Companies" })
     ).toBeVisible()
     setItems(
-      visibleSettingsNavItems(() => false).map((item) =>
-        item.id === "models" ? { ...item, label: msg("Zebra models") } : item
+      visibleNavigationSpaceItems("settings", () => false).map((item) =>
+        item.id === "preferences"
+          ? { ...item, label: msg("Zebra appearance") }
+          : item
       )
     )
     expect(
       screen.queryByRole("menuitemradio", { name: "Companies" })
     ).toBeNull()
-    expect(screen.getByRole("menuitemradio", { name: "Zebra models" })).toBe(
-      models
-    )
-    expect(models).toHaveAttribute("aria-checked", "true")
-    expect(trigger).toHaveAccessibleDescription("Zebra models")
+    expect(
+      screen.getByRole("menuitemradio", { name: "Zebra appearance" })
+    ).toBe(preferences)
+    expect(preferences).toHaveAttribute("aria-checked", "true")
+    expect(trigger).toHaveAccessibleDescription("Zebra appearance")
     expect(account).toHaveFocus()
     // Selecting the already-checked radio correctly emits no change; first
     // move the external selection, then exercise the refreshed typeahead item.
     setActive("general")
     await fireEvent.keyDown(account, { key: "z" })
-    await waitFor(() => expect(models).toHaveFocus())
-    await fireEvent.keyDown(models, { key: "Enter" })
-    expect(change).toHaveBeenCalledExactlyOnceWith("models")
+    await waitFor(() => expect(preferences).toHaveFocus())
+    await fireEvent.keyDown(preferences, { key: "Enter" })
+    expect(change).toHaveBeenCalledExactlyOnceWith("preferences")
     await waitFor(() => expect(trigger).toHaveFocus())
   })
 
@@ -131,8 +164,8 @@ describe("mobile Settings section picker", () => {
           <Show when={visible()}>
             <section aria-label="Settings surface">
               <SettingsSectionSelector
-                items={visibleSettingsNavItems(() => true)}
-                activeTab="apps"
+                items={visibleNavigationSpaceItems("settings", () => true)}
+                activeTab="companies"
                 onSelect={change}
               />
             </section>
@@ -175,8 +208,8 @@ describe("mobile Settings section picker", () => {
       trigger.focus()
       await fireEvent.keyDown(trigger, { key })
       const menu = await screen.findByRole("menu", { name: "Settings section" })
-      expect(getInteractiveOverlayRoot().contains(menu)).toBe(true)
-      expect(menu).toHaveClass("v2-portal-scope")
+      expect(menu.closest(".v2-studio-settings-disclosure")).not.toBeNull()
+      expect(menu.querySelectorAll('[role="group"]').length).toBeGreaterThan(1)
       expect(menu.closest('[aria-hidden="true"], [inert]')).toBeNull()
       await waitFor(() =>
         expect(document.activeElement?.getAttribute("role")).toBe(
@@ -190,46 +223,94 @@ describe("mobile Settings section picker", () => {
     }
   )
 
+  it("reveals the last option on ArrowUp and the first on reopening without moving the page", async () => {
+    const { trigger, change } = setup()
+    const menu = document.querySelector<HTMLElement>(
+      ".v2-studio-settings-section-groups"
+    )!
+    const rows = menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')
+    const first = rows[0]
+    const last = rows[rows.length - 1]
+    const page = menu.parentElement!
+    page.scrollTop = 90
+    Object.defineProperties(menu, {
+      clientHeight: { configurable: true, value: 200 },
+      clientWidth: { configurable: true, value: 300 },
+    })
+    vi.spyOn(menu, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(0, 100, 300, 200)
+    )
+    vi.spyOn(first, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(10, 120 - menu.scrollTop, 130, 44)
+    )
+    vi.spyOn(last, "getBoundingClientRect").mockImplementation(
+      () => new DOMRect(150, 600 - menu.scrollTop, 130, 44)
+    )
+    const lastFocus = vi.spyOn(last, "focus")
+    trigger.focus()
+    await fireEvent.keyDown(trigger, { key: "ArrowUp" })
+    await waitFor(() => expect(last).toHaveFocus())
+    expect(lastFocus).toHaveBeenCalledWith({ preventScroll: true })
+    expect(menu.scrollTop).toBe(347)
+    expect(last.getBoundingClientRect().bottom).toBeLessThan(300)
+    expect(page.scrollTop).toBe(90)
+
+    await fireEvent.keyDown(last, { key: "Escape" })
+    await fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    await waitFor(() => expect(first).toHaveFocus())
+    expect(menu.scrollTop).toBe(17)
+    expect(first.getBoundingClientRect().top).toBeGreaterThan(100)
+    expect(page.scrollTop).toBe(90)
+    expect(change).not.toHaveBeenCalled()
+  })
+
   it("navigates with typeahead and Enter, keeping the same trigger and current selection", async () => {
     const { trigger, change } = setup()
     trigger.focus()
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     const account = await screen.findByRole("menuitemradio", {
-      name: "Account",
+      name: "Profile",
     })
     await waitFor(() => expect(account).toHaveFocus())
-    await fireEvent.keyDown(account, { key: "p" })
-    const personalization = screen.getByRole("menuitemradio", {
-      name: "Personalization",
+    await fireEvent.keyDown(account, { key: "a" })
+    const appearance = screen.getByRole("menuitemradio", {
+      name: "Appearance",
     })
-    await waitFor(() => expect(personalization).toHaveFocus())
-    await fireEvent.keyDown(personalization, { key: "Enter" })
+    await waitFor(() => expect(appearance).toHaveFocus())
+    await fireEvent.keyDown(appearance, { key: "Enter" })
     await waitFor(() => expect(trigger).toHaveFocus())
     expect(change).toHaveBeenCalledExactlyOnceWith("preferences")
     expect(screen.getByRole("button", { name: "Settings section" })).toBe(
       trigger
     )
-    expect(trigger).toHaveAccessibleDescription("Personalization")
+    expect(trigger).toHaveAccessibleDescription("Appearance")
     await fireEvent.keyDown(trigger, { key: "ArrowDown" })
     expect(
-      await screen.findByRole("menuitemradio", { name: "Personalization" })
+      await screen.findByRole("menuitemradio", {
+        name: "Appearance",
+      })
     ).toHaveAttribute("aria-checked", "true")
   })
 
   it("selects by touch and reflects external deep-link changes without replacing the trigger", async () => {
-    const { trigger, change, setActive } = setup("apps")
-    expect(trigger).toHaveAccessibleDescription("Apps")
+    const { trigger, change, setActive } = setup("companies")
+    expect(trigger).toHaveAccessibleDescription("Companies")
     await fireEvent.pointerDown(trigger, { pointerType: "touch", button: 0 })
     await fireEvent.pointerUp(trigger, { pointerType: "touch", button: 0 })
     await fireEvent.click(trigger)
-    const models = await screen.findByRole("menuitemradio", { name: "Models" })
-    await fireEvent.pointerDown(models, { pointerType: "touch", button: 0 })
-    await fireEvent.pointerUp(models, { pointerType: "touch", button: 0 })
-    await fireEvent.click(models)
+    const preferences = await screen.findByRole("menuitemradio", {
+      name: "Appearance",
+    })
+    await fireEvent.pointerDown(preferences, {
+      pointerType: "touch",
+      button: 0,
+    })
+    await fireEvent.pointerUp(preferences, { pointerType: "touch", button: 0 })
+    await fireEvent.click(preferences)
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull())
-    expect(change).toHaveBeenCalledExactlyOnceWith("models")
+    expect(change).toHaveBeenCalledExactlyOnceWith("preferences")
     setActive("usage")
-    expect(trigger).toHaveAccessibleDescription("Usage")
+    expect(trigger).toHaveAccessibleDescription("Plans & usage")
     expect(screen.getByRole("button", { name: "Settings section" })).toBe(
       trigger
     )
