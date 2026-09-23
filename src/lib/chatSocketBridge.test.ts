@@ -36,6 +36,7 @@ import {
   promptStatusThreadWaiting,
   STOPPED_REPLY_MESSAGE,
   streamErrorDisplayMessage,
+  withStoppedNotice,
 } from "./chatSocketBridge"
 
 // Mirror the socket layer: mocks keep module-scope firebase/fetch inert.
@@ -2339,5 +2340,26 @@ describe("provider authentication recovery", () => {
     expect(text).toContain("OpenRouter rejected the API key")
     expect(text).toContain("Agents & AI → Models")
     expect(text).not.toContain("secret-example-token")
+  })
+})
+
+describe("withStoppedNotice", () => {
+  const partial = [{ type: "text", content: "At dusk the garden seems" }]
+
+  it("rebuilds the stopped marker for a saved stopped turn", () => {
+    expect(withStoppedNotice(partial, true)).toEqual([
+      ...partial,
+      { type: "text", content: STOPPED_REPLY_MESSAGE },
+    ])
+  })
+
+  it("never duplicates the marker the live row already carries", () => {
+    const live = [...partial, { type: "text", content: STOPPED_REPLY_MESSAGE }]
+    expect(withStoppedNotice(live, true)).toBe(live)
+  })
+
+  it("leaves turns that were not stopped untouched", () => {
+    expect(withStoppedNotice(partial, false)).toBe(partial)
+    expect(withStoppedNotice(partial, undefined)).toBe(partial)
   })
 })

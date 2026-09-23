@@ -844,6 +844,20 @@ function pairIDForEvent(event: ChatSocketEvent): string {
 
 export const STOPPED_REPLY_MESSAGE = "_You stopped this response._"
 
+/**
+ * Append the stopped marker to a saved turn the user stopped. The live row
+ * gets it from the stream terminal; a refetched or reloaded pair only has the
+ * persisted `tokenUsage.stopped` flag, so the marker is rebuilt from that.
+ */
+export function withStoppedNotice<T extends { type: string; content: string }>(
+  parts: T[],
+  stopped: boolean | undefined
+): T[] {
+  if (!stopped) return parts
+  if (parts.some((part) => part.content === STOPPED_REPLY_MESSAGE)) return parts
+  return [...parts, { type: "text", content: STOPPED_REPLY_MESSAGE } as T]
+}
+
 const CANCELED_STATUSES = new Set(["canceled", "cancelled", "stopped"])
 
 /**

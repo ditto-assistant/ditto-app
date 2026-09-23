@@ -120,6 +120,7 @@ import {
   chatQueueKey,
   type ChatQueueState,
   MAIN_SESSION_ID,
+  withStoppedNotice,
 } from "@/lib/chatSocketBridge"
 import { buildChatTimeline } from "@/lib/chatTimeline"
 import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
@@ -2524,6 +2525,8 @@ const MessageRow: Component<MessageRowProps> = (props) => {
         ...parts,
       ]
     }
+    // A saved stopped turn keeps its marker across refetches and reloads.
+    parts = withStoppedNotice(parts, msg.tokenUsage?.stopped)
     // Persisted usage snapshot (conversations endpoint). Messages streamed
     // this session already carry a token_usage part from the live chat.usage
     // event — don't double-render.
