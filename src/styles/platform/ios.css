@@ -203,29 +203,47 @@
   }
 }
 
-/* Native iOS treats labels and navigation as app chrome, not document text.
-   Scope this to Capacitor's platform classes so Safari/PWA and Android keep
-   their existing behavior. Body ownership also covers portalled menus/modals. */
-body.platform-native.platform-ios {
+/* Native iOS treats navigation and controls as app chrome, not document text.
+   Keep prose selectable by default: disabling selection on the body makes any
+   new Markdown surface silently impossible to copy. Scope only known chrome
+   containers and semantic controls to Capacitor's platform classes so
+   Safari/PWA and Android keep their existing behavior. */
+body.platform-native.platform-ios
+  :is(
+    nav,
+    aside,
+    header,
+    button,
+    label,
+    [role="button"],
+    [role="menuitem"],
+    [role="option"],
+    [role="tab"],
+    [role="toolbar"],
+    .v2-desktop-global-rail,
+    .v2-desktop-sidebar,
+    .v2-mobile-sidebar,
+    .v2-shell-header,
+    .v2-depth-header,
+    .main-surface-header,
+    .v2-card-conversation
+  ) {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
 
-/* These surfaces otherwise opt their entire subtree back into selection. */
-body.platform-native.platform-ios .v2-card-conversation,
+/* Explicit opt-outs for legacy selection helpers outside the chrome above. */
 body.platform-native.platform-ios .select-all {
   -webkit-user-select: none;
   user-select: none;
 }
 
-/* Preserve text selection and the native Copy menu in message bodies and
-   file content, including previewers rendered outside the app shell. */
+/* Chat messages inside non-selectable conversation cards must opt back in.
+   All other prose, including connector messages, tasks, memories and subject
+   surfaces, stays selectable through the body's default behavior. */
 body.platform-native.platform-ios .messages-scroll-view .chat-text-user,
-body.platform-native.platform-ios .messages-scroll-view .chat-text-agent,
-body.platform-native.platform-ios .v2-preview-canvas,
-body.platform-native.platform-ios .media-viewer-container.markdown,
-body.platform-native.platform-ios .media-viewer-container.csv {
+body.platform-native.platform-ios .messages-scroll-view .chat-text-agent {
   -webkit-user-select: text;
   user-select: text;
   -webkit-touch-callout: default;
