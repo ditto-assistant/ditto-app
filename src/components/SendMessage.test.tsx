@@ -1,3 +1,4 @@
+// DO NOT MERGE: CI measurement fixture for a composer-path change.
 /// <reference lib="dom" />
 /**
  * SendMessage Component Tests
