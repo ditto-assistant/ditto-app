@@ -28,7 +28,7 @@ import { useThreads } from "@/hooks/useThreads"
 import { useThreadStreaming } from "@/hooks/useThreadStreaming"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { disambiguateConnectorTitles } from "@/lib/connectorThreadTitles"
-import { V2_PRIMARY_DESTINATIONS } from "@/lib/v2Shell"
+import { shouldShowV2ChatHistory, V2_PRIMARY_DESTINATIONS } from "@/lib/v2Shell"
 import { msg, T, useT } from "@/i18n"
 
 /** One persistent hierarchy, backed by the same paginated sessions as chat. */
@@ -42,8 +42,7 @@ export default function V2StudioSidebar(props: {
   const surfaces = useSurfaceCoordinator()
   const navigation = useV2ShellNavigation()
   const settingsActive = () => mainSurface() === "settings"
-  const showChatHistory = () =>
-    ["chat", "new-chat", "temporary", "archived"].includes(mainSurface())
+  const showChatHistory = () => shouldShowV2ChatHistory(mainSurface())
   const navigate = (action: () => void) => {
     action()
     props.onNavigate?.()
@@ -162,9 +161,11 @@ export default function V2StudioSidebar(props: {
           type="button"
           class="v2-studio-footer-settings"
           aria-label={
-            settingsActive() ? t(msg("Back from settings")) : t(msg("Settings"))
+            settingsActive() ? t(msg("Exit settings")) : t(msg("Settings"))
           }
-          title={settingsActive() ? t(msg("Back")) : t(msg("Settings"))}
+          title={
+            settingsActive() ? t(msg("Exit settings")) : t(msg("Settings"))
+          }
           onClick={() =>
             navigate(() =>
               settingsActive()
@@ -176,7 +177,7 @@ export default function V2StudioSidebar(props: {
           <V2Icon name={settingsActive() ? "back" : "sliders"} />
           <span>
             <Show when={settingsActive()} fallback={<T>Settings</T>}>
-              <T>Back</T>
+              <T>Exit settings</T>
             </Show>
           </span>
         </button>

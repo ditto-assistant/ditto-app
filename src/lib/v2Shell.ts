@@ -74,6 +74,10 @@ export function v2DestinationForSurface(
   }
 }
 
+export function shouldShowV2ChatHistory(surface: MainSurface): boolean {
+  return ["chat", "new-chat", "temporary", "archived"].includes(surface)
+}
+
 export function shouldShowV2Dock(_surface: MainSurface): boolean {
   return true
 }

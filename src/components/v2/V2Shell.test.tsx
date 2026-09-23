@@ -612,6 +612,171 @@ describe("V2Shell desktop sidebar", () => {
     expect(window.localStorage.getItem(storageKey)).toBe("432")
   })
 
+  it.each([
+    "settings",
+    "files",
+    "ai",
+    "connections",
+    "friends",
+    "agent-tasks",
+    "memories",
+    "browser",
+  ])(
+    "uses compact navigation on %s without replacing the saved chat width",
+    (surface) => {
+      const storageKey = "ditto.v2.desktopSidebarWidth"
+      window.localStorage.setItem(storageKey, "373")
+      render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+      const shell = document.querySelector<HTMLElement>(".v2-product-shell")!
+      const main = screen.getByRole("main")
+      const sidebar = screen.getByRole("complementary", {
+        name: "Ditto navigation",
+      })
+      expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+        "373px"
+      )
+
+      setMainSurface(surface)
+      expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+        "224px"
+      )
+      expect(sidebar).toHaveAttribute("data-sidebar-state", "expanded")
+      expect(
+        screen.queryByRole("separator", { name: "Resize sidebar" })
+      ).toBeNull()
+      expect(window.localStorage.getItem(storageKey)).toBe("373")
+      expect(screen.getByRole("main")).toBe(main)
+
+      setMainSurface("chat")
+      expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+        "373px"
+      )
+      expect(
+        screen.getByRole("separator", { name: "Resize sidebar" })
+      ).toBeVisible()
+      expect(window.localStorage.getItem(storageKey)).toBe("373")
+      expect(screen.getByRole("main")).toBe(main)
+      expect(
+        screen.getByRole("complementary", { name: "Ditto navigation" })
+      ).toBe(sidebar)
+    }
+  )
+
+  it.each(["chat", "new-chat", "temporary", "archived"])(
+    "retains the resized sidebar on the %s chat-history surface",
+    (surface) => {
+      window.localStorage.setItem("ditto.v2.desktopSidebarWidth", "373")
+      setMainSurface(surface)
+      render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+      const shell = document.querySelector<HTMLElement>(".v2-product-shell")!
+      expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+        "373px"
+      )
+      expect(
+        screen.getByRole("separator", { name: "Resize sidebar" })
+      ).toBeVisible()
+    }
+  )
+
+  it("returns to the default chat width after compact navigation without saving a width", () => {
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    const shell = document.querySelector<HTMLElement>(".v2-product-shell")!
+    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe("")
+    setMainSurface("settings")
+    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+      "224px"
+    )
+    setMainSurface("new-chat")
+    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe("")
+    expect(
+      window.localStorage.getItem("ditto.v2.desktopSidebarWidth")
+    ).toBeNull()
+  })
+
+  it("keeps the rail collapsed across compact and chat surfaces until explicitly expanded", async () => {
+    window.localStorage.setItem("ditto.v2.desktopSidebarWidth", "373")
+    window.localStorage.setItem("ditto.v2.desktopSidebarCollapsed", "true")
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    const shell = document.querySelector<HTMLElement>(".v2-product-shell")!
+    const sidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+    for (const surface of [
+      "settings",
+      "files",
+      "chat",
+      "archived",
+      "settings",
+    ]) {
+      setMainSurface(surface)
+      expect(shell).toHaveClass("is-desktop-rail-only")
+      expect(sidebar).toHaveAttribute("data-sidebar-state", "collapsed")
+      expect(
+        screen.queryByRole("separator", { name: "Resize sidebar" })
+      ).toBeNull()
+      expect(window.localStorage.getItem("ditto.v2.desktopSidebarWidth")).toBe(
+        "373"
+      )
+      expect(
+        window.localStorage.getItem("ditto.v2.desktopSidebarCollapsed")
+      ).toBe("true")
+    }
+    await fireEvent.click(
+      within(sidebar).getByRole("button", { name: "Expand sidebar" })
+    )
+    expect(shell).not.toHaveClass("is-desktop-rail-only")
+    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+      "224px"
+    )
+    expect(
+      screen.queryByRole("separator", { name: "Resize sidebar" })
+    ).toBeNull()
+    setMainSurface("chat")
+    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+      "373px"
+    )
+    expect(
+      screen.getByRole("separator", { name: "Resize sidebar" })
+    ).toBeVisible()
+  })
+
+  it("finishes an active chat resize when Settings removes its handle", async () => {
+    const storageKey = "ditto.v2.desktopSidebarWidth"
+    window.localStorage.setItem(storageKey, "360")
+    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    const shell = document.querySelector<HTMLElement>(".v2-product-shell")!
+    const sidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+    vi.spyOn(sidebar, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 360, 900)
+    )
+    const handle = screen.getByRole("separator", { name: "Resize sidebar" })
+    await firePointer(handle, "pointerdown", 360, 1)
+    await firePointer(handle, "pointermove", 400, 1)
+    expect(shell).toHaveClass("is-desktop-sidebar-resizing")
+    expect(window.localStorage.getItem(storageKey)).toBe("360")
+
+    setMainSurface("settings")
+    expect(shell).not.toHaveClass("is-desktop-sidebar-resizing")
+    expect(
+      screen.queryByRole("separator", { name: "Resize sidebar" })
+    ).toBeNull()
+    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+      "224px"
+    )
+    expect(window.localStorage.getItem(storageKey)).toBe("400")
+
+    setMainSurface("chat")
+    expect(shell.style.getPropertyValue("--v2-desktop-sidebar-width")).toBe(
+      "400px"
+    )
+    expect(screen.getByRole("separator", { name: "Resize sidebar" })).not.toBe(
+      handle
+    )
+    expect(shell).not.toHaveClass("is-desktop-sidebar-resizing")
+  })
+
   it("keeps primary navigation and recent chat tools in one persistent sidebar", () => {
     render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
     const sidebar = screen.getByRole("complementary", {
@@ -1515,7 +1680,7 @@ describe("V2Shell desktop sidebar", () => {
       screen.getByRole("region", { name: "Settings sections" })
     )
     expect(
-      screen.getByRole("button", { name: "Back from settings" })
+      screen.getByRole("button", { name: "Exit settings" })
     ).not.toHaveAttribute("aria-current")
     expect(screen.queryByRole("button", { name: "Create" })).toBeNull()
     expectDesktopPrimaryNavigation()
@@ -1632,7 +1797,7 @@ describe("V2Shell desktop sidebar", () => {
       ).toHaveTextContent("Alan")
       expect(
         within(menu).getByRole("button", {
-          name: surface === "settings" ? "Back from settings" : "Settings",
+          name: surface === "settings" ? "Exit settings" : "Settings",
         })
       ).toBeVisible()
       expect(within(menu).getByRole("link", { name: "Chats" })).toBeVisible()
@@ -1686,8 +1851,7 @@ describe("V2Shell desktop sidebar", () => {
     ).toBeVisible()
     expect(
       within(footer).getByRole("button", {
-        name:
-          mocks.mainSurface === "settings" ? "Back from settings" : "Settings",
+        name: mocks.mainSurface === "settings" ? "Exit settings" : "Settings",
       })
     ).toBeVisible()
     expect(
@@ -2527,10 +2691,10 @@ describe("V2Shell desktop sidebar", () => {
 
     setMainSurface("settings")
     const back = within(sidebar).getByRole("button", {
-      name: "Back from settings",
+      name: "Exit settings",
     })
     expect(back).not.toHaveAttribute("aria-current")
-    expect(back).toHaveAttribute("title", "Back")
+    expect(back).toHaveAttribute("title", "Exit settings")
     expect(settingsGraphic).not.toBe("")
     fireEvent.click(back)
     expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
@@ -2627,7 +2791,7 @@ describe("V2Shell desktop sidebar", () => {
       screen.getByRole("region", { name: "Settings sections" })
     )
     expect(
-      within(sidebar).getByRole("button", { name: "Back from settings" })
+      within(sidebar).getByRole("button", { name: "Exit settings" })
     ).not.toHaveAttribute("aria-current")
   })
 

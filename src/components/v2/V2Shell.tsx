@@ -71,7 +71,7 @@ import {
   activateModalFocusTrap,
   restoreFocusAfterModalClose,
 } from "@/lib/modal-accessibility"
-import { V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
+import { shouldShowV2ChatHistory, V2_DESKTOP_MEDIA_QUERY } from "@/lib/v2Shell"
 import {
   clampDesktopSidebarWidth,
   desktopSidebarMaxWidth,
@@ -306,6 +306,10 @@ export default function V2Shell(props: V2ShellProps) {
   })
   const desktopContextPaneVisible = (): boolean =>
     desktopShowsContextPane() && !desktopSidebarCollapsed()
+  const desktopSidebarHasChatHistory = (): boolean =>
+    shouldShowV2ChatHistory(mainSurface())
+  const desktopSidebarCanResize = (): boolean =>
+    desktopContextPaneVisible() && desktopSidebarHasChatHistory()
   const toggleDesktopSidebar = (): void => {
     const collapsed = !desktopSidebarCollapsed()
     const container = shellRef?.querySelector<HTMLElement>(
@@ -422,14 +426,16 @@ export default function V2Shell(props: V2ShellProps) {
   // The captured handle can disappear before it receives pointerup (for
   // example, when a resized window switches to the mobile drawer).
   createEffect(() => {
-    if (!isDesktop() || !desktopContextPaneVisible())
-      finishDesktopSidebarResize()
+    if (!isDesktop() || !desktopSidebarCanResize()) finishDesktopSidebarResize()
   })
 
   // Re-clamping here rather than rewriting storage means shrinking the window
   // borrows width from the panel without discarding the user's preference —
   // widening it again restores the width they chose.
   const desktopSidebarTrackWidth = createMemo(() => {
+    // Navigation-only screens use a compact width without overwriting the
+    // user's chat-history width, which returns when they open Chats again.
+    if (!desktopSidebarHasChatHistory()) return V2_DESKTOP_SIDEBAR_MIN_WIDTH
     const preferred = desktopSidebarWidth()
     if (preferred === null) return null
     return clampDesktopSidebarWidth(preferred, desktopSidebarBounds().viewport)
@@ -757,7 +763,7 @@ export default function V2Shell(props: V2ShellProps) {
               collapsed={desktopSidebarCollapsed()}
               onToggle={toggleDesktopSidebar}
             />
-            <Show when={desktopContextPaneVisible()}>
+            <Show when={desktopSidebarCanResize()}>
               <div
                 class="v2-desktop-sidebar-resizer"
                 data-testid="v2-desktop-sidebar-resizer"

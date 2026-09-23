@@ -180,7 +180,7 @@ describe("Studio sidebar live navigation", () => {
     )
     expect(mocks.openSettings).toHaveBeenCalledWith("general")
   })
-  it("keeps Settings on other surfaces and turns it into Back on Settings", async () => {
+  it("keeps Settings on other surfaces and turns it into Exit settings on Settings", async () => {
     render(() => <V2StudioSidebar />)
     const settings = screen.getByRole("button", { name: "Settings" })
     expect(settings).toHaveAttribute("title", "Settings")
@@ -191,7 +191,7 @@ describe("Studio sidebar live navigation", () => {
     cleanup()
     mocks.surface = "settings"
     render(() => <V2StudioSidebar />)
-    const back = screen.getByRole("button", { name: /Back/ })
+    const back = screen.getByRole("button", { name: "Exit settings" })
     expect(screen.queryByRole("button", { name: "Settings" })).toBeNull()
     await fireEvent.click(back)
     expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
