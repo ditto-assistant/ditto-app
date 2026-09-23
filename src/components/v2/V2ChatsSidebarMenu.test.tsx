@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { V2ChatsSidebarMenu } from "./V2ChatsSidebarMenu"
 
 const mocks = vi.hoisted(() => ({
-  organize: "by-agent" as "by-agent" | "one-list",
+  organize: "by-agent" as "by-agent" | "by-app" | "one-list",
   sort: "updated" as "priority" | "updated" | "manual",
   deviceOnly: false,
   setOrganize: vi.fn(),
@@ -81,13 +81,15 @@ describe("V2ChatsSidebarMenu", () => {
     const byAgent = await screen.findByRole("menuitemradio", {
       name: "Dittos",
     })
+    const byApp = screen.getByRole("menuitemradio", { name: "Apps" })
     const flat = screen.getByRole("menuitemradio", { name: "Recents" })
     expect(byAgent).toHaveAttribute("aria-checked", "true")
+    expect(byApp).toHaveAttribute("aria-checked", "false")
     expect(flat).toHaveAttribute("aria-checked", "false")
 
-    await press(flat)
+    await press(byApp)
     await waitFor(() =>
-      expect(mocks.setOrganize).toHaveBeenCalledWith("one-list")
+      expect(mocks.setOrganize).toHaveBeenCalledWith("by-app")
     )
   })
 

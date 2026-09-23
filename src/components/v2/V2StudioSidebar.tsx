@@ -6,7 +6,7 @@ import { usePinnedFolders } from "./usePinnedFolders"
 import { useV2FilesDirectory } from "./V2FilesDirectory"
 import { V2_FILE_CATEGORIES } from "./v2FilesState"
 import { Key } from "@solid-primitives/keyed"
-import { createMemo, For, Show, Suspense } from "solid-js"
+import { createMemo, createSignal, For, Show, Suspense } from "solid-js"
 import type { Session } from "@/api/sessions"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
@@ -21,6 +21,9 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { mainSurface } from "@/hooks/useHomeScreen"
@@ -222,6 +225,10 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   const threads = useThreads()
   const { isThreadStreaming } = useThreadStreaming()
   const surfaces = useSurfaceCoordinator()
+  const [view, setView] = createSignal<"recent" | "apps">("apps")
+  const [expandedApps, setExpandedApps] = createSignal<ReadonlySet<string>>(
+    new Set()
+  )
   const rows = createMemo(() =>
     threads
       .sessions()
@@ -237,6 +244,29 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
   const connected = createMemo(() =>
     rows().filter((session) => !session.pinned && !!session.metadata?.provider)
   )
+  const appGroups = createMemo(() => {
+    const groups = new Map<
+      string,
+      { id: string; label: string; provider?: string; rows: Session[] }
+    >()
+    for (const session of rows().filter((row) => !row.pinned)) {
+      const provider = session.metadata?.provider?.trim().toLowerCase() || ""
+      const id = provider || "ditto"
+      const group = groups.get(id) ?? {
+        id,
+        label: provider ? appLabel(provider) : "Ditto",
+        provider: provider || undefined,
+        rows: [],
+      }
+      group.rows.push(session)
+      groups.set(id, group)
+    }
+    return [...groups.values()].sort(
+      (left, right) =>
+        Number(right.id === "ditto") - Number(left.id === "ditto") ||
+        left.label.localeCompare(right.label)
+    )
+  })
   const connectorLabels = createMemo(() =>
     disambiguateConnectorTitles(
       rows().filter((session) => session.type === "external")
@@ -250,6 +280,14 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     surfaces.openThread(session.id)
     props.onNavigate?.()
   }
+  const toggleAppGroup = (id: string) => {
+    setExpandedApps((current) => {
+      const next = new Set(current)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
   const ChatOptions = () => (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger
@@ -259,6 +297,18 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         <V2Icon name="more" />
       </DropdownMenuTrigger>
       <DropdownMenuContent class="v2-floating-menu v2-portal-scope">
+        <DropdownMenuRadioGroup
+          value={view()}
+          onChange={(value) => setView(value as "recent" | "apps")}
+        >
+          <DropdownMenuRadioItem value="recent" closeOnSelect>
+            <T>Recents</T>
+          </DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="apps" closeOnSelect>
+            <T>Apps</T>
+          </DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator />
         <DropdownMenuItem
           onSelect={() => {
             surfaces.openChatDirectory()
@@ -291,74 +341,121 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
     rows: Session[]
     pinned?: boolean
     options?: boolean
-  }) => (
-    <Show when={group.rows.length > 0}>
-      <section class="v2-studio-chat-group" aria-label={group.label}>
-        <div class="v2-studio-group-label">
-          <span>{group.label}</span>
-          <span class="v2-studio-group-actions">
-            <Show when={group.pinned}>
-              <V2Icon name="pin" size={12} />
-            </Show>
-            <Show when={group.options}>
-              <ChatOptions />
-            </Show>
-          </span>
-        </div>
-        <Key each={group.rows} by="id">
-          {(session) => (
-            <div
-              class="v2-studio-recent-row"
-              classList={{
-                "is-selected":
-                  mainSurface() === "chat" &&
-                  (threads.activeThreadId() ?? "main") === session().id,
-              }}
+    provider?: string
+    id?: string
+    collapsible?: boolean
+  }) => {
+    const isCollapsed = () =>
+      !!group.collapsible && !!group.id && !expandedApps().has(group.id)
+    const contentId = () =>
+      group.id ? `v2-studio-app-group-${group.id}` : undefined
+    const GroupName = () => (
+      <>
+        <Show when={group.provider}>
+          {(provider) => <ConnectorLogo provider={provider()} size={14} />}
+        </Show>
+        <span>{group.label}</span>
+        <Show when={group.collapsible && !group.pinned}>
+          <small>{group.rows.length}</small>
+        </Show>
+        <Show when={group.collapsible}>
+          <V2Icon
+            name="down"
+            size={12}
+            class={isCollapsed() ? "is-collapsed" : ""}
+          />
+        </Show>
+      </>
+    )
+    return (
+      <Show when={group.rows.length > 0}>
+        <section class="v2-studio-chat-group" aria-label={group.label}>
+          <div class="v2-studio-group-label">
+            <Show
+              when={group.collapsible && group.id}
+              fallback={
+                <span class="v2-studio-group-name">
+                  <GroupName />
+                </span>
+              }
             >
               <button
                 type="button"
-                class="v2-studio-recent"
-                data-chat-thread-id={session().id}
-                title={title(session())}
-                aria-label={`${title(session())}${session().metadata?.provider ? ` on ${session().metadata?.provider}` : ""}${threads.isThreadUnread(session()) ? ", unread" : ""}`}
-                aria-current={
-                  mainSurface() === "chat" &&
-                  (threads.activeThreadId() ?? "main") === session().id
-                    ? "page"
-                    : undefined
-                }
-                onClick={() => open(session())}
+                class="v2-studio-group-name v2-studio-app-group-toggle"
+                aria-label={`${isCollapsed() ? "Expand" : "Collapse"} ${group.label} chats`}
+                aria-expanded={!isCollapsed()}
+                aria-controls={contentId()}
+                onClick={() => toggleAppGroup(group.id!)}
               >
-                <Show
-                  when={session().metadata?.provider}
-                  fallback={<V2Icon name="chat" size={15} />}
-                >
-                  <ConnectorLogo
-                    provider={session().metadata?.provider}
-                    logoKey={session().metadata?.logoKey}
-                    size={17}
-                  />
-                </Show>
-                <span>
-                  <V2ThreadTitle
-                    threadId={session().id}
-                    title={title(session())}
-                    streaming={isThreadStreaming(session().id)}
-                  />
-                </span>
-                <Show when={threads.isThreadUnread(session())}>
-                  <i class="v2-studio-unread">
-                    <span class="sr-only">Unread</span>
-                  </i>
-                </Show>
+                <GroupName />
               </button>
-              <V2ThreadRowMenu session={session()} />
-            </div>
-          )}
-        </Key>
-      </section>
-    </Show>
-  )
+            </Show>
+            <span class="v2-studio-group-actions">
+              <Show when={group.pinned}>
+                <V2Icon name="pin" size={12} />
+              </Show>
+              <Show when={group.options}>
+                <ChatOptions />
+              </Show>
+            </span>
+          </div>
+          <div id={contentId()} hidden={isCollapsed()}>
+            <Key each={group.rows} by="id">
+              {(session) => (
+                <div
+                  class="v2-studio-recent-row"
+                  classList={{
+                    "is-selected":
+                      mainSurface() === "chat" &&
+                      (threads.activeThreadId() ?? "main") === session().id,
+                  }}
+                >
+                  <button
+                    type="button"
+                    class="v2-studio-recent"
+                    data-chat-thread-id={session().id}
+                    title={title(session())}
+                    aria-label={`${title(session())}${session().metadata?.provider ? ` on ${session().metadata?.provider}` : ""}${threads.isThreadUnread(session()) ? ", unread" : ""}`}
+                    aria-current={
+                      mainSurface() === "chat" &&
+                      (threads.activeThreadId() ?? "main") === session().id
+                        ? "page"
+                        : undefined
+                    }
+                    onClick={() => open(session())}
+                  >
+                    <Show
+                      when={session().metadata?.provider}
+                      fallback={<V2Icon name="chat" size={15} />}
+                    >
+                      <ConnectorLogo
+                        provider={session().metadata?.provider}
+                        logoKey={session().metadata?.logoKey}
+                        size={17}
+                      />
+                    </Show>
+                    <span>
+                      <V2ThreadTitle
+                        threadId={session().id}
+                        title={title(session())}
+                        streaming={isThreadStreaming(session().id)}
+                      />
+                    </span>
+                    <Show when={threads.isThreadUnread(session())}>
+                      <i class="v2-studio-unread">
+                        <span class="sr-only">Unread</span>
+                      </i>
+                    </Show>
+                  </button>
+                  <V2ThreadRowMenu session={session()} />
+                </div>
+              )}
+            </Key>
+          </div>
+        </section>
+      </Show>
+    )
+  }
   return (
     <>
       <Show when={!rows().length}>
@@ -392,12 +489,36 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
           quiet
         />
       </Show>
-      <Group label="Recent chats" rows={recent()} options={!pinned().length} />
-      <Group
-        label="Connected conversations"
-        rows={connected()}
-        options={!pinned().length && !recent().length}
-      />
+      <Show
+        when={view() === "apps"}
+        fallback={
+          <>
+            <Group
+              label="Recent chats"
+              rows={recent()}
+              options={!pinned().length}
+            />
+            <Group
+              label="Connected conversations"
+              rows={connected()}
+              options={!pinned().length && !recent().length}
+            />
+          </>
+        }
+      >
+        <Key each={appGroups()} by="id">
+          {(group) => (
+            <Group
+              label={group().label}
+              rows={group().rows}
+              provider={group().provider}
+              id={group().id}
+              collapsible
+              options={!pinned().length && group().id === appGroups()[0]?.id}
+            />
+          )}
+        </Key>
+      </Show>
       <InfiniteListSentinel
         hasMore={threads.hasNextPage}
         isFetching={threads.isFetchingNextPage}
@@ -407,6 +528,26 @@ function V2StudioRecentChats(props: { onNavigate?: () => void }) {
         quiet
       />
     </>
+  )
+}
+
+function appLabel(provider: string): string {
+  const known: Record<string, string> = {
+    discord: "Discord",
+    googlemessages: "Google Messages",
+    messenger: "Messenger",
+    signal: "Signal",
+    slack: "Slack",
+    telegram: "Telegram",
+    whatsapp: "WhatsApp",
+  }
+  return (
+    known[provider.replace(/[^a-z0-9]/g, "")] ||
+    provider.replace(
+      /(^|[-_\s]+)(\w)/g,
+      (_, gap: string, letter: string) =>
+        `${gap ? " " : ""}${letter.toUpperCase()}`
+    )
   )
 }
 

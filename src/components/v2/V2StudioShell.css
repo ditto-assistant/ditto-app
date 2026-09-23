@@ -240,6 +240,41 @@
   font-weight: 600;
   color: var(--v2-muted);
 }
+.v2-studio-group-name {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+.v2-studio-group-name > :is(svg, .v2-icon, img) {
+  flex: 0 0 auto;
+}
+.v2-studio-group-name small {
+  display: inline-grid;
+  min-width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--v2-raised);
+  color: var(--v2-muted);
+  font-size: 10px;
+}
+.v2-studio-app-group-toggle {
+  min-height: 26px;
+  margin: -5px 0;
+  padding: 4px 2px 4px 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.v2-studio-app-group-toggle .v2-icon {
+  transition: transform 140ms ease;
+}
+.v2-studio-app-group-toggle .v2-icon.is-collapsed {
+  transform: rotate(-90deg);
+}
 .v2-studio-recent-row {
   display: flex;
   align-items: center;

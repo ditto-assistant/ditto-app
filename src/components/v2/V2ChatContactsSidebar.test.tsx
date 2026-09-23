@@ -75,8 +75,10 @@ const mocks = vi.hoisted(() => ({
   unreadSessionIDs: [] as string[],
   agents: undefined as ChatAgent[] | undefined,
   agentRows: undefined as (() => ChatAgent[]) | undefined,
-  organize: "by-agent" as "by-agent" | "one-list",
-  organizeValue: undefined as (() => "by-agent" | "one-list") | undefined,
+  organize: "by-agent" as "by-agent" | "by-app" | "one-list",
+  organizeValue: undefined as
+    | (() => "by-agent" | "by-app" | "one-list")
+    | undefined,
   setOrganize: vi.fn(),
   sort: "updated" as "priority" | "updated" | "manual",
   manualOrders: {} as Record<string, string[]>,
@@ -575,9 +577,9 @@ describe("V2ChatContactsSidebar", () => {
   })
 
   it("switches the compact filter through existing preferences without replacing search", async () => {
-    const [organize, setOrganize] = createSignal<"by-agent" | "one-list">(
-      "by-agent"
-    )
+    const [organize, setOrganize] = createSignal<
+      "by-agent" | "by-app" | "one-list"
+    >("by-agent")
     mocks.organizeValue = organize
     mocks.setOrganize.mockImplementation(setOrganize)
     const { container } = render(() => <V2ChatContactsSidebar />)
@@ -609,6 +611,27 @@ describe("V2ChatContactsSidebar", () => {
     expect(screen.getByRole("button", { name: "Filter chats: Recents" })).toBe(
       filter
     )
+  })
+
+  it("groups chats by messaging app and opens the app's full scoped lane", async () => {
+    mocks.organize = "by-app"
+    render(() => <V2ChatContactsSidebar />)
+
+    expect(
+      screen.getByRole("searchbox", { name: "Search app chats" })
+    ).toBeVisible()
+    expect(
+      screen.queryByRole("button", { name: "Open Main Ditto details" })
+    ).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Open Telegram details" })
+    ).toBeVisible()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Telegram chats" })
+    )
+    expect(mocks.scopedProvider).toBe("telegram")
+    expect(screen.getByRole("button", { name: /^Mom/ })).toBeVisible()
   })
 
   it("keeps manual reordering within the visible agent section", async () => {
